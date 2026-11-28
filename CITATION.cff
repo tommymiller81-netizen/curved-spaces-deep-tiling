@@ -7,6 +7,8 @@ authors:
     given-names: "Thomas"
 license: GPL-2.0-or-later
 version: "3.0.0"
+doi: "10.5281/zenodo.24637028"
+date-released: "2026-11-28"
 repository-code: "https://github.com/tommymiller81-netizen/curved-spaces-deep-tiling"
 references:
   - type: software

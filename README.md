@@ -19,4 +19,4 @@ Curved Spaces is © 2022 Jeff Weeks and is distributed under the GNU General Pub
 
 ## Citation
 
-See `CITATION.cff`.
+Version 3.0.0 is archived on Zenodo, https://doi.org/10.5281/zenodo.24637028. See also `CITATION.cff`.
