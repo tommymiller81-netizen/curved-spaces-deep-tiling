@@ -1,0 +1,222 @@
+#!/bin/bash
+#
+#	build-mac.sh
+#
+#	Builds the macOS version of Curved Spaces (deep tiling) without Xcode's
+#	Metal Toolchain and without Xcode's asset catalog compiler.
+#	It needs only clang, from either the Command Line Tools or Xcode.
+#
+#	The program built this way compiles its GPU functions at run time
+#	from the .metal source files, and reads its textures from plain image
+#	files (see "Read Me - Deep Tiling.txt").  A build made with Xcode
+#	behaves exactly as before.
+#
+#	Usage, in Terminal:
+#
+#		cd "<folder containing this script>"
+#		bash build-mac.sh
+#
+#	The finished program is
+#
+#		Build (without Xcode)/Curved Spaces Deep Tiling.app
+#
+#	Added November 2026.
+
+set -eo pipefail
+
+APP_NAME="Curved Spaces Deep Tiling"
+EXECUTABLE_NAME="CurvedSpaces-DeepTiling"
+BUNDLE_ID="org.example.CurvedSpaces-DeepTiling"
+MARKETING_VERSION="4.2.2"
+BUILD_NUMBER="16"
+MIN_MACOS="11.0"
+
+HERE="$(cd "$(dirname "$0")" && pwd)"			#	.../04 Curved Spaces
+SHARED="$(cd "$HERE/../Shared" && pwd)"
+COMMON="$HERE/Source - common"
+APPLE="$HERE/Source - iOS & macOS"
+MAC_SUPPORT="$APPLE/Supporting files - macOS"
+PREBUILT="$MAC_SUPPORT/Prebuilt for build-mac.sh"
+
+OUT="${BUILD_DIR:-$HERE/Build (without Xcode)}"
+APP="$OUT/$APP_NAME.app"
+OBJ="$OUT/Objects"
+RES="$APP/Contents/Resources"
+
+MACOS_SDK="${MACOS_SDK:-$(xcrun --sdk macosx --show-sdk-path)}"
+CLANG="${CLANG:-$(xcrun --sdk macosx --find clang)}"
+ARCH="${ARCH:-$(uname -m)}"
+NJOBS="${NJOBS:-$(getconf _NPROCESSORS_ONLN)}"
+
+echo "Building \"$APP_NAME\" for $ARCH"
+echo "  compiler: $CLANG"
+echo "  SDK:      $MACOS_SDK"
+
+#	The same 34 source files as the CurvedSpaces-forMac target in the Xcode project.
+#	(The two .metal files go into Resources/Shaders instead, see below.)
+SOURCES=(
+	"$COMMON/C code/CurvedSpacesColors.c"
+	"$COMMON/C code/CurvedSpacesCube.c"
+	"$COMMON/C code/CurvedSpacesDirichlet.c"
+	"$COMMON/C code/CurvedSpacesFileIO.c"
+	"$COMMON/C code/CurvedSpacesGestures.c"
+	"$COMMON/C code/CurvedSpacesGyroscope.c"
+	"$COMMON/C code/CurvedSpacesInit.c"
+	"$COMMON/C code/CurvedSpacesMatrices.c"
+	"$COMMON/C code/CurvedSpacesMouse.c"
+	"$COMMON/C code/CurvedSpacesOptions.c"
+	"$COMMON/C code/CurvedSpacesProjection.c"
+	"$COMMON/C code/CurvedSpacesSafeMath.c"
+	"$COMMON/C code/CurvedSpacesSimulation.c"
+	"$COMMON/C code/CurvedSpacesSphere.c"
+	"$COMMON/C code/CurvedSpacesTiling.c"
+	"$APPLE/Classes - iOS-macOS/CurvedSpacesRenderer.m"
+	"$APPLE/Classes - macOS/CurvedSpacesAppDelegate-Mac.m"
+	"$APPLE/Classes - macOS/CurvedSpacesGraphicsViewMac.m"
+	"$APPLE/Classes - macOS/CurvedSpacesMain-Mac.m"
+	"$APPLE/Classes - macOS/CurvedSpacesWindowController.m"
+	"$SHARED/Geometry Games Classes - iOS-macOS/GeometryGamesModel.m"
+	"$SHARED/Geometry Games Classes - iOS-macOS/GeometryGamesRenderer.m"
+	"$SHARED/Geometry Games Classes - macOS/GeometryGamesAppDelegateMac.m"
+	"$SHARED/Geometry Games Classes - macOS/GeometryGamesGraphicsViewMac.m"
+	"$SHARED/Geometry Games Classes - macOS/GeometryGamesWindowController.m"
+	"$SHARED/Geometry Games Classes - macOS/GeometryGamesWindowMac.m"
+	"$SHARED/Geometry Games Utilities/GeometryGamesColorSpaces.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesLocalization.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesMatrix44.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesSound-none.m"
+	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-Common.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-Mac-iOS.m"
+	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-Mac.m"
+	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-SIMD.c"
+)
+
+#	Xcode finds the project's headers wherever they are, so list every folder that has some.
+INCLUDES=(
+	-I "$COMMON"
+	-I "$COMMON/C code"
+	-I "$APPLE/Classes - iOS-macOS"
+	-I "$APPLE/Classes - macOS"
+	-I "$SHARED"
+	-I "$SHARED/Geometry Games Classes - iOS-macOS"
+	-I "$SHARED/Geometry Games Classes - macOS"
+	-I "$SHARED/Geometry Games Utilities"
+)
+
+COMMON_FLAGS=(
+	-arch "$ARCH" -isysroot "$MACOS_SDK" -mmacosx-version-min="$MIN_MACOS"
+	-O2 -fno-common -DNS_BLOCK_ASSERTIONS=1
+	"${INCLUDES[@]}"
+)
+C_FLAGS=(-std=gnu11)
+OBJC_FLAGS=(-fobjc-arc)		#	no clang modules:  their cache would need several hundred MB of disk
+
+FRAMEWORKS=(
+	-framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore
+	-framework CoreGraphics -framework CoreImage -framework CoreText -framework ImageIO
+	-framework WebKit -framework AVFoundation
+)
+
+rm -rf "$APP" "$OBJ"
+mkdir -p "$OBJ" "$APP/Contents/MacOS" "$RES"
+
+#	Compile, NJOBS files at a time.
+compile_one()
+{
+	local theSource="$1" theObject="$2"
+	case "$theSource" in
+		*.c)	"$CLANG" "${COMMON_FLAGS[@]}" "${C_FLAGS[@]}"    -c "$theSource" -o "$theObject" ;;
+		*.m)	"$CLANG" "${COMMON_FLAGS[@]}" "${OBJC_FLAGS[@]}" -c "$theSource" -o "$theObject" ;;
+	esac
+}
+echo "Compiling ${#SOURCES[@]} source files..."
+PIDS=()
+FAILURES=0
+for theSource in "${SOURCES[@]}"; do
+	theObject="$OBJ/$(basename "${theSource%.*}").o"
+	compile_one "$theSource" "$theObject" &
+	PIDS+=($!)
+	if (( ${#PIDS[@]} >= NJOBS )); then
+		wait "${PIDS[0]}" || FAILURES=$((FAILURES + 1))
+		PIDS=("${PIDS[@]:1}")
+	fi
+done
+for thePID in "${PIDS[@]}"; do
+	wait "$thePID" || FAILURES=$((FAILURES + 1))
+done
+if (( FAILURES > 0 )); then
+	echo "*** $FAILURES file(s) failed to compile (see the messages above)."
+	exit 1
+fi
+
+echo "Linking..."
+"$CLANG" -arch "$ARCH" -isysroot "$MACOS_SDK" -mmacosx-version-min="$MIN_MACOS" -fobjc-arc \
+	"$OBJ"/*.o "${FRAMEWORKS[@]}" -o "$APP/Contents/MacOS/$EXECUTABLE_NAME"
+
+echo "Copying resources..."
+
+#	Folder references in the Xcode project, copied as folders
+for theFolder in "Languages" "Help - legacy format" "Thanks" "Sample Spaces"; do
+	ditto "$COMMON/Resources/$theFolder" "$RES/$theFolder"
+done
+
+#	Localized program names
+for theLproj in "$MAC_SUPPORT/Localized Bundle Names - macOS/"*.lproj; do
+	mkdir -p "$RES/$(basename "$theLproj")"
+	cp "$theLproj/InfoPlist.strings" "$RES/$(basename "$theLproj")/"
+done
+
+#	Main menu nib.  The prebuilt copy was compiled from CurvedSpacesDummyMenu.xib with
+#		ibtool --compile CurvedSpacesDummyMenu.nib CurvedSpacesDummyMenu.xib
+#	so that this script doesn't need Xcode's ibtool.
+cp "$PREBUILT/CurvedSpacesDummyMenu.nib" "$RES/"
+
+#	GPU functions, compiled at run time (see makeGPUFunctionLibraryFromSource:header:
+#	in GeometryGamesRenderer.m)
+mkdir -p "$RES/Shaders"
+cp	"$COMMON/CurvedSpacesGPUFunctions.metal"	"$COMMON/CurvedSpacesGPUDefinitions.h" \
+	"$COMMON/CurvedSpacesGPUFunctions-v2.1.metal"	"$COMMON/CurvedSpacesGPUDefinitions-v2.1.h" \
+	"$SHARED/GeometryGamesGPUFunctions.metal"	"$SHARED/GeometryGamesGPUDefinitions.h" \
+	"$RES/Shaders/"
+
+#	Textures, as plain image files (see LoadTexture() in CurvedSpacesRenderer.m).
+#	Each texture set holds a single base image; the program makes the mipmaps.
+#	The prebuilt cube map is the six faces of "blue marble.cubetextureset"
+#	stacked vertically, in the order +X, -X, +Y, -Y, +Z, -Z.
+mkdir -p "$RES/Textures/Cube maps"
+for theTextureSet in "$COMMON/CurvedSpacesTextures.xcassets/"*.textureset; do
+	theName="$(basename "$theTextureSet" .textureset)"
+	for theImage in "$theTextureSet/Universal.mipmapset/"*.jpg "$theTextureSet/Universal.mipmapset/"*.png; do
+		[ -f "$theImage" ] && cp "$theImage" "$RES/Textures/$theName.${theImage##*.}"
+	done
+done
+cp "$PREBUILT/blue marble.jpg" "$RES/Textures/Cube maps/"
+
+#	Program icon.  The prebuilt AppIcon.icns holds the PNG images
+#	of CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset (16 to 256 pixels).
+cp "$PREBUILT/AppIcon.icns" "$RES/"
+
+#	Info.plist, with the values that Xcode would fill in
+thePlist="$APP/Contents/Info.plist"
+cp "$MAC_SUPPORT/CurvedSpaces-forMac-Info.plist" "$thePlist"
+plutil -replace CFBundleExecutable			-string "$EXECUTABLE_NAME"		"$thePlist"
+plutil -replace CFBundleIdentifier			-string "$BUNDLE_ID"			"$thePlist"
+plutil -replace CFBundleName				-string "Curved Spaces"			"$thePlist"
+plutil -replace CFBundleDisplayName			-string "Curved Spaces"			"$thePlist"
+plutil -replace CFBundleShortVersionString	-string "$MARKETING_VERSION"	"$thePlist"
+plutil -replace CFBundleVersion				-string "$BUILD_NUMBER"			"$thePlist"
+plutil -replace LSMinimumSystemVersion		-string "$MIN_MACOS"			"$thePlist"
+plutil -replace CFBundleIconFile			-string "AppIcon"				"$thePlist"
+plutil -replace NSHighResolutionCapable		-bool   YES						"$thePlist"
+plutil -lint "$thePlist" > /dev/null
+printf "APPL????" > "$APP/Contents/PkgInfo"
+
+#	Ad hoc signature, which is all a program needs to run on the Mac that built it
+echo "Signing (ad hoc)..."
+codesign --force --sign - --timestamp=none "$APP"
+codesign --verify --strict "$APP"
+
+rm -rf "$OBJ"
+echo
+echo "Done:  $APP"
+echo "To run it:  open \"$APP\""

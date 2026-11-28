@@ -1,0 +1,26 @@
+//	GeometryGamesLocalizable.strings (it)
+//
+//	© 2022 by Jeff Weeks
+//	See TermsOfUse.txt
+
+//	Export panel
+"Image Size"	= "Dimensioni immagine";
+"Save Image"	= "Registra l’immagine";
+"Copy Image"	= "Copia l’immagine";
+"Untitled"		= "Senza titolo";
+
+//	Help menu
+"Contact"		= "Contatti";
+"Translators"	= "Traduttori";
+
+//	Contact panel
+"Contact-QuestionsPre"	= "Domande?";
+"Contact-Questions"		= "Contatta Jeff Weeks";
+"Contact-QuestionsPost"	= "";
+"Contact-MoreAppsPre"	= "Altre app disponibili su";
+"Contact-MoreAppsPost"	= "";
+
+//	Multi-touch gestures on macOS
+"MultiTouchMessage-Title"	= "Gesti Multi-Touch in macOS";
+"MultiTouchMessage-First"	= "Innanzitutto vai su Preferenze…";
+"MultiTouchMessage-Then"	= "e attiva Alternative touch.\nPoi tieni premuto il tasto Opzione quando vuoi ruotare, allargare/restringere o trascinare con due dita.";

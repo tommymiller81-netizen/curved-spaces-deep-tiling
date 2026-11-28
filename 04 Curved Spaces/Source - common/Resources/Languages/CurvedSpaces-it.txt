@@ -1,0 +1,120 @@
+//	Program:
+//		Curved Spaces
+//
+//	Language:
+//		Italiano
+//		Italian
+//
+//	Translators:
+//		Daniela Bigatti
+//		Isabella Eva Bigatti
+//		Davide Bigatti
+//
+//	Localized name:
+//		(full)	Spazi Curvi
+//		(short)	Spazi Curvi
+//
+//	Date:
+//		July 2021
+//
+//	© 2022 by Jeff Weeks
+//	See TermsOfUse.txt
+//
+//	This file should be saved as UTF-8.
+
+//	Application menu (macOS)
+"Curved Spaces"			= "Spazi Curvi"
+"About Curved Spaces"	= "Informazioni su Spazi Curvi"	//	with no '…' on macOS
+"About Curved Spaces…"	= "Informazioni su Spazi Curvi…"	//	with '…' on Windows
+"Hide Curved Spaces"	= "Nascondi Spazi Curvi"
+"Hide Others"			= "Nascondi altre"
+"Show All"				= "Mostra tutte"
+"Quit Curved Spaces"	= "Esci da Spazi Curvi"	//	macOS
+
+//	File menu
+"File"					= "File"
+"Open…"					= "Apri…"
+"Open New…"				= "Apri in una nuova finestra…"
+"Open Recent"			= "Apri recenti"
+"Clear Menu"			= "Cancella menu"
+"Export"				= "Esporta"
+"Copy Image"			= "Copia l’immagine"
+"Save Image"			= "Registra l’immagine"		//	with no '…' on iOS
+"Save Image…"			= "Registra l’immagine…"	//	with '…' on macOS
+							//	"Salva…" is the standard term that got established
+							//	back in the early days of DOS/Windows,
+							//	but "Registra…" it a better translation.
+							//	Daniela, Isabella Eva and Davide say it will
+							//	be good here, especially given that we're
+							//	saving an image and not an app's primary document.
+
+//	Space menu
+"Space"					= "Spazio"
+"Change Space…"			= "Cambia spazio…"	//	macOS only
+"Basic"					= "Basico"			//	iOS only
+"3-Torus"				= "Toro 3D"
+"Poincaré Dodec. Space"	= "Spazio dodecaedrico di Poincaré"	//	iOS only
+"Mirrored Dodecahedron"	= "Dodecaedro specchiato"	//	iOS only
+"Intermediate"			= "Intermedio"	//	iOS only
+"Shape of Space, 3rd edition"	= "Shape of Space, 3ª edizione"	//	iOS only
+"Advanced"				= "Avanzato"	//	iOS only
+							//	"avanzato" in Italian can also mean left over,
+							//	but usually is used also in this context
+"Spherical"				= "Sferico"		//	iOS only
+"Flat"					= "Piatto"		//	iOS only
+"Hyperbolic"			= "Iperbolico"	//	iOS only
+
+//	Space Selection Sheet (macOS)
+"Choose a Space"		= "Scegli uno spazio"
+"OK"					= "OK"
+
+"Done"					= "Fine"
+"Cancel"				= "Annulla"
+
+//	Options menu (iOS) / View menu (macOS)
+"Options"				= "Opzioni"
+"View"					= "Vista"
+"Centerpiece"			= "Oggetto centrale"
+"No Centerpiece"		= "Nessuno"
+"Earth"					= "Terra"
+"Galaxy"				= "Galassia"
+"Gyroscope"				= "Giroscopio"
+"Self"					= "La mia astronave"
+"Color Coding"			= "Colorare le facce associate"	//	or "Codifica a colori"
+"Clifford Parallels"	= "Parallele di Clifford"
+"CliffordNone"			= "Nessuna"
+"Bicolor"				= "Bicolore"
+"Centerlines"			= "<Centerlines>"	//	not used in public version - no need to translate it
+"One Set"				= "Un insieme"
+"Two Sets"				= "Due insiemi"
+"Three Sets"			= "Tre insiemi"
+"Vertex Figures"		= "Poliedri di vertice"
+"Fog"					= "Nebbia"
+
+//	Help menu
+"Help"					= "Aiuto"
+"How to Fly"			= "Come navigare"
+"Contact"				= "Contatti"
+"Thanks"				= "Ringraziamenti"
+"Translators"			= "Traduttori"
+"NSF"					= "NSF"
+"Close"					= "Chiudi"
+
+
+//	Window title
+				// Curved Spaces
+"WindowTitle"	= "Spazi Curvi"
+
+//	Save Panel (macOS)
+
+					// Save Image as PNG File
+"SavePanelTitle"	= "Registra l’immagine in formato PNG"
+
+					// image
+"DefaultFileName"	= "immagine"
+
+					// Width:
+"WidthLabel"		= "Larghezza:"
+
+					// Height:
+"HeightLabel"		= "Altezza:"

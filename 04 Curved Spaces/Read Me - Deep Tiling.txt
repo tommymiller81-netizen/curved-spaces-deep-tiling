@@ -1,0 +1,538 @@
+Curved Spaces -- deep hyperbolic tiling (version 3)
+===================================================
+
+This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
+GNU General Public License, version 2 or later), modified to tile hyperbolic
+spaces more deeply, with a Deep Tiling panel for the new settings.
+
+Version 3 adds a field of view down to 0.1 degree, a telescope build that
+tiles only a cone around the view and so reaches much deeper, fog with a
+chosen attenuation length, inverse-square dimming (the Hubble law in flat
+spaces, de Sitter in hyperbolic spaces), coloring by redshift, a brightness
+control, a light background, and controls for the vertex figures, the
+observer and the centerpiece.
+
+The file deep-tiling-v3.patch shows every change line by line, relative to
+Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the three binary files
+that version 2.1 added (see "Changes from Weeks' code") without their
+contents.
+
+
+Building without Xcode (build-mac.sh)
+-------------------------------------
+
+This needs only clang, from Apple's Command Line Tools or from Xcode.
+In Terminal:
+
+    cd "<this folder>/04 Curved Spaces"
+    bash build-mac.sh
+
+The script takes a few seconds and makes
+
+    04 Curved Spaces/Build (without Xcode)/Curved Spaces Deep Tiling.app
+
+which can be moved anywhere, for example to the Applications folder.  Its
+bundle identifier is org.example.CurvedSpaces-DeepTiling, so it keeps its own
+settings, separate from any other copy of Curved Spaces.
+
+A program built this way compiles its GPU functions when it starts, from the
+.metal files in its Resources/Shaders folder, and reads its textures from the
+image files in Resources/Textures.  If the version 3 GPU functions do not
+compile, the program shows the compiler's messages in a window, from which
+they can be copied, and continues with the version 2.1 GPU functions
+(CurvedSpacesGPUFunctions-v2.1.metal), which have Weeks' fog but none of
+the version 3 controls on the Light tab.  If those do not compile either,
+the program shows the messages and quits.
+
+The program has an ad hoc signature, which is enough to run it on the Mac
+that built it.  A copy downloaded or sent to another Mac may be blocked the
+first time it is opened; System Settings > Privacy & Security then offers
+"Open Anyway".
+
+
+Building with Xcode (free from the Mac App Store)
+-------------------------------------------------
+
+1.  Since Xcode 26 the Metal compiler is a separate download of about 700 MB.
+    In Xcode, choose Settings > Components and click Get next to Metal
+    Toolchain, or in Terminal run
+        xcodebuild -downloadComponent MetalToolchain
+    Without it the build stops at the first .metal file, with the message
+    "cannot execute tool 'metal' due to missing Metal Toolchain".
+2.  Open "04 Curved Spaces/Source - iOS & macOS/Curved Spaces.xcodeproj".
+3.  Choose the scheme "CurvedSpaces-forMac" and the destination "My Mac".
+4.  Click the project in the navigator, select the CurvedSpaces-forMac target,
+    and open Signing & Capabilities.  The project is set up for Jeff Weeks'
+    developer team.  Change Team to your own Personal Team (or None) and set
+    Signing Certificate to "Sign to Run Locally".  If Xcode reports that the
+    bundle identifier is not available, change it, for example to
+    org.example.CurvedSpaces-DeepTiling.
+5.  Product > Run (Command-R).
+
+In either version, Space > Change Space... (Command-O) opens the list of
+spaces; the hyperbolic ones are in the Hyperbolic folder and in
+"Shape of Space, 3rd edition".
+
+
+The Deep Tiling panel
+---------------------
+
+The panel opens next to the main window at launch.  View > Deep Tiling
+Controls... (Command-D) brings it back after it has been closed.  It has
+four tabs.  Below them it shows how many tiles (and, for objects at
+vertices, how many objects) the current view draws, and the volume estimate
+Vol = pi (sinh 2r - 2r) / (number of tiles), where r = b + 1 and b is the
+build radius.
+
+Distances.  d is the distance along the line of sight in the program's own
+units, in which spherical and hyperbolic spaces have curvature radius 1.
+It is a quantity of this program, not of the paper.  Where the paper's
+de Sitter quantities enter (Light tab), the light-travel distance h is taken
+to be proportional to d, with a constant of proportionality that the
+program does not fix (see "h = R at d" below).
+
+
+Tiling tab
+
+  Build tiling to   How far out the tiling is computed when a space is loaded.
+                    "Default" is 6.0 for the Seifert-Weber space and the
+                    mirrored dodecahedron and 5.0 for other hyperbolic spaces.
+                    Each item shows the expected number of tiles; items beyond
+                    the honeycomb limit (see Limits) are dimmed.  Changing it
+                    rebuilds the tiling and returns you to the center.  The
+                    setting carries over to the next space you open.  It
+                    applies to hyperbolic spaces only.
+
+  Draw out to       How far out tiles are drawn, from 0.25 up to the build
+                    radius, without rebuilding.
+
+  Field of view     The angle across the larger side of the view, from 0.1
+                    to 90 degrees (Weeks' program always uses 90).  The
+                    scroll wheel, or a two-finger swipe on a trackpad, changes
+                    it too, by about 10% per line.  Steering with the mouse
+                    slows in proportion, so the view turns at the same speed
+                    on the screen.  Below about 53 degrees the centerpieces
+                    keep their higher levels of detail out to more tiles, as
+                    in Weeks' Figure 16.3.
+
+  Draw deeper as the view narrows
+                    With a narrower field of view, draws deeper, so that the
+                    view holds about as many tiles as the 90-degree view holds
+                    at the "Draw out to" depth, but never deeper than the
+                    tiling was built.  The tile count in view is taken to be
+                    proportional to (solid angle of the view) x (volume of the
+                    ball of radius d), with ball volume (4/3) pi d^3 in flat
+                    space and pi (sinh 2d - 2d) in hyperbolic space.  The line
+                    below the checkbox shows the depth in use.
+
+  Flat comparison   The same as Space > Flat Comparison (Command-F).  Replaces
+                    the hyperbolic space with a cubic 3-torus of the same
+                    volume (the volume estimated from the tile count), so both
+                    spaces have the same number of tiles and objects per unit
+                    volume.  "Same number of tiles" draws the 3-torus out to
+                    r = [(3/4)(sinh 2D - 2D)]^(1/3), where D is the hyperbolic
+                    drawing depth, so both views hold the same number of tiles:
+                    r = 20.2 for D = 5, 39.4 for D = 6, 76.7 for D = 7 and
+                    149 for D = 8.  "Same depth" draws it out to D, as in
+                    version 2.  Choose the button again to go back to the
+                    hyperbolic space, at the depth it had.
+
+
+Telescope tab
+
+  Builds a new tiling that contains only the tiles near a cone around the
+  current direction of view, so that a narrow field of view can reach much
+  deeper than the full build.  The cone's half-angle is 1.25 times the angle
+  from the center of the view to its corners.  The telescope tiling contains
+
+  -   every tile within min(b, 5) + 1 of the starting point in hyperbolic
+      spaces, or within min(b, 11) + 2 Rout in flat spaces, where Rout is the
+      outradius of the Dirichlet domain; and
+  -   every tile out to the chosen depth (plus the same padding) whose center
+      lies within the angle alpha + asin(sinh m / sinh r) of the cone's axis
+      (alpha + asin(m / r) in flat spaces), where alpha is the cone's
+      half-angle, r the tile's distance and m = 2 Rout.
+
+  It is found by a breadth-first search through the face pairings of the
+  Dirichlet domain, keeping only the tiles that pass this test.
+
+  Depth             The depth menu shows the estimated number of tiles for
+                    the current window and field of view.  Depths that would
+                    need more than 12,000,000 tiles (about 6 GB while the
+                    tiling is built) are dimmed.
+
+  Build along this view
+                    Builds the telescope tiling.  While it is in use you can
+                    turn but not move.  The tab shows how far the view has
+                    turned from the cone's axis and says when part of the
+                    view lies outside the cone; "Rebuild along this view"
+                    then re-aims it.
+
+  Back to full tiling
+                    Rebuilds the full tiling, keeping your position and
+                    direction, and restores the drawing depth.
+
+  Point sources (Objects tab) keep distant objects visible, and hiding the
+  walls keeps them from covering the objects.  On one core of an Apple M1:
+
+                         depth   half-angle      tiles    build time
+      Seifert-Weber       11.0        2.0      1,192,248       3.4 s
+      Seifert-Weber       13.0        0.5      3,951,748      14.7 s
+      Hyperbolic First    10.0        1.0        733,758       2.7 s
+
+
+Objects tab
+
+  Centerpiece       Shows or hides the object in each tile, and chooses the
+                    Earth, the galaxy or the gyroscope (as View > Centerpiece).
+
+  Objects at        Tile centers (Weeks' original placement), Face centers,
+                    or Vertices.  See "Where the objects go" below.
+
+  Object size       1/8 to 8 times the normal size, in steps of a factor of
+                    the square root of 2.  With point sources it sets the point
+                    diameter: 4 pixels at size 1, never less than 1 pixel.
+
+  Point sources     Draws each object as a round point of fixed size on the
+                    screen, so distant objects remain visible.
+
+  Show walls        Shows or hides the walls of the tiles.
+
+  Show self         Shows or hides the observer's own images (as View > Self).
+
+  Show vertex figures
+                    Shows or hides the vertex figures (as View > Vertex
+                    Figures).
+
+  Vertex figure size
+                    1/4 to 4 times Weeks' size.  A figure never reaches more
+                    than 45% of the way along the shortest edge of the tile,
+                    so the figures at the two ends of an edge do not touch;
+                    the value then shows "max".
+
+
+Light tab
+
+  An image at distance d has its color multiplied by
+
+      brightness  x  exp(-d/lambda)  x  min(1, (D0/D_L)^2),
+
+  where the second factor applies when Fog is on, the third when
+  Inverse-square dimming is on, and D0 = 1.  In astronomical magnitudes the
+  image is fainter by
+
+      Delta m = 5 log10(D_L/D0) + 1.0857 d/lambda - 2.5 log10(brightness)
+
+  (for D_L > D0).  Nearer images keep their full brightness.
+
+  Fog, fog length   Extinction by a uniform fog with attenuation length lambda,
+                    from 1/4 to 256.  The formula is the same in all three
+                    geometries and does not depend on the drawing depth.  It
+                    replaces Weeks' fog, which was 0.75 sin^2(d/2) of the way
+                    to black in spherical spaces, (d/D)^2 in flat spaces and
+                    (1/2) ln cosh d / ln cosh D in hyperbolic spaces, with D
+                    the drawing depth.
+
+  Inverse-square dimming
+                    The luminosity distance D_L depends on the geometry:
+
+                      flat spaces         Hubble law with q0 = 1,
+                                          D_L = cz/H0, proportional to d:
+                                          the program uses D_L = d
+                      hyperbolic spaces   de Sitter, D_L = R tanh(h/R) with
+                                          h proportional to d: the program uses
+                                          D_L = R_dS tanh(d/R_dS)
+                      spherical spaces    none
+
+                    (as View > Inverse-Square Dimming).
+
+  Redshift colors   None, Red/blue or Pseudo-color.  Each image takes its hue
+                    from its redshift z and keeps its shading (the largest of
+                    its color components).  The colors depend on
+                    t = z/(1+z), the fractional drop in frequency, so each
+                    color always stands for the same z:  z = 0 at t = 0,
+                    z = 1/3 at t = 1/4, z = 1 at t = 1/2, z = 3 at t = 3/4.
+                    Red/blue runs from blue to red; Pseudo-color runs through
+                    blue, cyan, green, yellow and red.  The color bar shows
+                    the scale.  The redshift is
+
+                      hyperbolic spaces   z + 1 = cosh(h/R) = cosh(d/R_dS)
+                      flat spaces         z = d/R_dS (Hubble law)
+                      spherical spaces    none
+
+  h = R at d        (in flat spaces:  z = 1 at d)  The constant of
+                    proportionality between h and d is not known.  This
+                    slider sets it, as R_dS:  the distance d at which h = R
+                    (hyperbolic spaces), or at which z = 1 (flat spaces),
+                    from 1/4 to 10,000.  In flat spaces it affects only the
+                    colors.  The line below the slider shows h/R and z at the
+                    drawing depth.
+
+  Brightness        1/16 to 256, like an exposure setting.  "1x" resets it.
+
+  Light background  A white background, as View > Light Background.  Images
+                    fade towards white instead of black; point sources are
+                    black (or in their redshift colors).
+
+  Fog length, inverse-square dimming, redshift colors, brightness and the
+  light background need the version 3 GPU functions.  If those did not
+  compile, the tab says so and these controls are dimmed.
+
+
+Where the objects go
+--------------------
+
+Tile centers   One object at the center of each tile.
+
+Face centers   One object at the center of each face of the tiling.  Each face
+               is shared by two tiles.  Of each pair of glued faces only the
+               first carries an object, and a face glued to itself by a
+               reflection (as in the mirrored dodecahedron) carries its object
+               in only one of its two tiles.  Point sources are drawn on every
+               face of every tile; coincident points look the same as one.
+
+Vertices       One object at each vertex of the tiling.  The face pairings sort
+               the vertices of a tile into classes: the Seifert-Weber space has
+               1 class (all 20 vertices), Hyperbolic First has 6, and the
+               mirrored dodecahedron has 20, with 8 tiles meeting at each
+               vertex.  In a manifold each tile carries one object per class.
+               Where several tiles meet at a vertex through the same class (an
+               orbifold such as the mirrored dodecahedron), the tile whose
+               center is nearest the starting point carries the object.
+               One frame draws at most 4,194,304 vertex objects; beyond that
+               the farthest are left out, and the panel says so.  Choosing
+               Vertices in the mirrored dodecahedron takes about 0.9 s per
+               3.2 million tiles while the vertices are assigned to tiles.
+
+In the 3-sphere and the odd-order lens spaces, point sources and objects at
+vertices are not available; those spaces show ordinary objects at the tile
+centers instead.
+
+
+What was tested before release
+------------------------------
+
+The modifications were made on an Apple M1 Mac.
+
+-   The C code ("Source - common/C code" and the shared utilities) was compiled
+    with clang and tested with the program's own space files.  Tile counts
+    agree with N = pi (sinh 2r - 2r) / Vol.  The culling returns the same
+    visible tiles as Weeks' original code in random views.  The volume
+    estimates are 11.20 (Seifert-Weber), 4.30 (mirrored dodecahedron) and
+    0.942 (Hyperbolic First).  For objects at vertices, in six spaces
+    (Seifert-Weber, mirrored dodecahedron, Hyperbolic First, Poincare
+    dodecahedral space, Klein cubic, and a test cube with mirrored faces),
+    no vertex carries two objects and every vertex of each tile near the
+    center carries exactly one.
+-   Version 3:  the telescope build was compared with Weeks' full build in
+    five tests (Seifert-Weber to 6.0 with a 10-degree cone and to 7.5 with a
+    3-degree cone, Hyperbolic First to 5.0 with 15 degrees, the mirrored
+    dodecahedron to 5.5 with 8 degrees, and a flat 3-torus to 30 with
+    10 degrees).  In every test the telescope tiling contains every tile of
+    the full build that lies within the chosen depth and whose center lies in
+    the cone, or within one outradius of it.  The estimated tile counts agree
+    with the actual counts to within about 1%.
+-   Version 3:  both sets of GPU functions (CurvedSpacesGPUFunctions.metal and
+    the version 2.1 fallback) were compiled with Apple's Metal compiler (Metal
+    Toolchain for Xcode 27.2), with the header pasted in as the program does
+    at run time and with version 2.3 of the Metal Shading Language.  Both
+    compile without errors or warnings.
+-   Version 3 was built with build-mac.sh (clang, macOS 27.2 SDK).  All source
+    files compile and link, and the program's signature verifies.  The one
+    compiler warning is Weeks' own #warning in GeometryGamesWindowController.m.
+-   The program has not been run in the environment in which it was built,
+    which had no access to the GPU.  The panel's layout, the colors on the
+    screen, the scroll wheel and the creation of the GPU pipeline states are
+    therefore untested until the program runs on a Mac.  The iOS version was
+    not checked.
+
+
+Changes from Weeks' code
+------------------------
+
+Version 1 (kept):
+
+-   CurvedSpacesFileIO.c: horizon radius 6.0 (was 4.0) for the Seifert-Weber
+    space and the mirrored dodecahedron, and 5.0 (was 3.0) for all other
+    hyperbolic spaces.  A space counts as one of the first two when the first
+    line of its .gen file is "#  Seifert-Weber Dodecahedral Space" or
+    "#  Mirrored Right-Angled Dodecahedron".
+-   CurvedSpacesGPUFunctions.metal: instance_id is declared uint instead of
+    ushort.  With ushort, Metal cannot draw more than 65,535 tiles in one draw
+    call; Weeks' own comments in CurvedSpacesFileIO.c report the resulting
+    Metal error at radius 6.5.
+-   CurvedSpacesProjection.c: for hyperbolic spaces the far clipping plane is
+    at w = 0.5 instead of 1.0 (the light cone).  With 1.0, tiles more than
+    about 6 units away that lie within about half a degree of the center of the
+    view get depth values that round to exactly 1.0 in 32-bit floating point,
+    and the depth test discards them.  The depth of nearby objects changes by
+    0.1%.
+
+Version 2:
+
+-   C code: the build-radius and drawing-depth settings, the volume estimate,
+    the face centers and the vertex classes (CurvedSpaces-Common.h,
+    CurvedSpacesFileIO.c, CurvedSpacesOptions.c, CurvedSpacesInit.c,
+    CurvedSpacesDirichlet.c, CurvedSpacesMatrices.c).  The tiles are stored in
+    order of distance from the starting point, so the culling now stops at the
+    first tile that is too far away to be seen.
+-   GPU: point-source shader functions and a point-size uniform
+    (CurvedSpacesGPUFunctions.metal, CurvedSpacesGPUDefinitions.h).
+-   Objective-C: point sources, object size, object location and walls in
+    CurvedSpacesRenderer.m; the Deep Tiling panel and the flat comparison in
+    CurvedSpacesWindowController.m and .h; the two menu items in
+    CurvedSpacesAppDelegate-Mac.m.  The new interface text is in English only.
+
+Version 2.1 (building without Xcode's Metal compiler):
+
+-   GeometryGamesRenderer.m and .h: a new method,
+    makeGPUFunctionLibraryFromSource:header:, which both renderers call in
+    place of newDefaultLibrary.  In a build made with Xcode it returns the
+    default library, as before.  Otherwise it compiles the .metal file in
+    Resources/Shaders at run time, with the header that the file includes
+    pasted in place of its #include line, using version 2.3 of the Metal
+    Shading Language (the version Xcode uses for the macOS 11 deployment
+    target).
+-   CurvedSpacesRenderer.m: a new function, LoadTexture(), used for all six
+    textures.  In a build made with Xcode it loads the texture from the Asset
+    Catalog, as before.  Otherwise it loads the same image from
+    Resources/Textures.  Two-dimensional images are first drawn into a
+    premultiplied-alpha bitmap, because the program blends with premultiplied
+    alpha and galaxy.png has straight alpha.  The Earth's cube map is a single
+    image with its six faces stacked vertically.
+-   New files: build-mac.sh, and in "Source - iOS & macOS/Supporting files -
+    macOS/Prebuilt for build-mac.sh", CurvedSpacesDummyMenu.nib (compiled from
+    CurvedSpacesDummyMenu.xib with ibtool), AppIcon.icns (the PNG images of the
+    Mac AppIcon set) and blue marble.jpg (the six faces of
+    blue marble.cubetextureset, in the order +X, -X, +Y, -Y, +Z, -Z from top
+    to bottom).
+-   The Xcode project is unchanged.
+
+Version 3:
+
+-   GPU (CurvedSpacesGPUFunctions.metal, CurvedSpacesGPUDefinitions.h):  the
+    depth cues of the Light tab replace Weeks' three fog formulas.  The vertex
+    function computes each vertex's distance d (in hyperbolic space
+    d = arccosh(w/n), with w from the transformed position and the norm n from
+    the untransformed position, which keeps its precision far out), the
+    depth-cue factor and t = z/(1+z), and passes the last two to the fragment
+    function, which applies them after texturing and
+    fades towards the background color.  The uniforms gained seven values,
+    appended after the point size, so the version 2.1 functions still read the
+    uniforms correctly.
+-   New files: CurvedSpacesGPUFunctions-v2.1.metal and
+    CurvedSpacesGPUDefinitions-v2.1.h, the version 2.1 GPU functions, used
+    only if the version 3 ones fail to compile.  build-mac.sh copies them into
+    Resources/Shaders.
+-   GeometryGamesRenderer.m and .h:  makeGPUFunctionLibraryFromSource:header:
+    error:, which returns the compiler's messages instead of quitting.
+-   CurvedSpacesRenderer.m:  the fallback to the version 2.1 GPU functions,
+    with a check that every pipeline state was built; the new uniforms; the
+    field of view in the projection matrices and the culling; the "fog"
+    pipeline states whenever any depth cue is on; the light background;
+    the higher levels of detail for narrow views; and, above 65,536 visible
+    tiles, composing the tile and view matrices in parallel blocks (with the
+    same results, in the same order, as Weeks' loop).
+-   CurvedSpacesDirichlet.c:  the culling planes for any field of view; the
+    visible tiles are found in parallel blocks above 200,000 candidates, and
+    the final sort can be skipped (the telescope tiling is already sorted
+    by distance from the observer, who cannot move); the vertex figure size.
+-   CurvedSpacesTiling.c:  ConstructTelescopeHolonomyGroup(), the cone-limited
+    breadth-first search.
+-   CurvedSpacesFileIO.c:  BuildTelescopeTiling(), EstimateTelescopeTileCount()
+    and TelescopeAimAngle(); the flat comparison takes a build radius.
+-   CurvedSpacesOptions.c, CurvedSpacesInit.c, CurvedSpaces-Common.h:  the new
+    settings, the automatic depth (EffectiveHorizonRadius()), the redshift and
+    its colors (RedshiftOfDistance(), RedshiftColorRGB()).
+-   CurvedSpacesProjection.c:  FieldOfViewZoomFactor(), ViewSolidAngle(),
+    ViewHalfDiagonalAngle(); MakeProjectionMatrix() takes the zoom factor.
+-   CurvedSpacesMouse.c, CurvedSpacesSimulation.c:  steering scaled by the
+    field of view; no motion during a telescope build.
+-   CurvedSpacesWindowController.m and .h:  the Deep Tiling panel in four tabs,
+    with the color bar; CurvedSpacesAppDelegate-Mac.m:  View > Inverse-Square
+    Dimming and View > Light Background; CurvedSpacesGraphicsViewMac.m:  the
+    scroll wheel.
+
+
+Timings and memory
+------------------
+
+The number of tiles is the volume of a hyperbolic ball of radius r = b + 1
+divided by the volume of the space,
+
+      N = pi (sinh 2r - 2r) / Vol,
+
+so each +1.0 in the build radius b multiplies N by about e^2 = 7.4, and each
++0.5 by about 2.7.  The tile counts below agree with this formula to within 2%
+for b >= 5 and within 1% for b >= 6.
+
+Measured with Weeks' own tiling and culling code, on one core of an Apple M1,
+for a full-screen 3456 x 2234 view from the center of the space.  "CPU per
+frame" is the culling and sorting plus the per-tile matrix work done before
+each frame is drawn; it does not include the GPU's drawing time.
+"memory" is the peak memory used by the tiling code alone.
+* = more than 65,535 tiles in one draw call (needs the version 1 change).
+
+  Seifert-Weber space
+     b        tiles   visible   load (s)   CPU per frame (ms)   memory (MB)
+   4.0        3,045       481       0.00                  0.1             3
+   5.0       22,977     3,177       0.03                  0.7            16
+   6.0      170,097    22,157       0.29                  6.1            91
+   6.5      457,497    58,417       0.96                 18.5           240
+   7.0    1,246,199   158,286       3.17                 50.1           645  *
+   7.5    3,387,239   428,000      10.40                149.1         1,745  *
+   8.0    9,206,219 1,160,050      34.42                547.1         4,177  *
+
+  Mirrored dodecahedron
+     b        tiles   visible   load (s)   CPU per frame (ms)   memory (MB)
+   4.0        7,577     1,085       0.01                  0.2             6
+   5.0       60,137     7,899       0.07                  2.0            40
+   6.0      438,659    55,866       0.76                 17.1           230
+   6.5    1,192,159   151,144       2.55                 47.7           617  *
+   7.0    3,245,359   409,466       8.63                135.9         1,672  *
+   7.5    8,808,061 1,108,803      28.19                504.3         3,938  *
+
+  Smallest known manifold (Hyperbolic First)
+     b        tiles   visible   load (s)   CPU per frame (ms)   memory (MB)
+   3.0        4,851       470       0.01                  0.1             4
+   4.0       36,627     3,044       0.05                  0.8            24
+   5.0      271,151    21,300       0.67                  7.2           141
+   5.5      737,573    57,490       2.31                 21.9           376
+   6.0    2,004,875   154,931       7.09                 55.9         1,015  *
+   6.5    5,447,231   419,259      23.39                158.4         2,749  *
+
+Hyperbolic Second and Third have about 4% and 7% fewer tiles than
+Hyperbolic First at the same b (the ratio of their volumes).
+
+These timings were measured for version 1, which always draws as deep as it
+builds and sorts and composes on one core.  Drawing less deeply than the
+build radius takes less time per frame, and version 3 culls and composes
+large tilings in parallel.
+
+
+Limits
+------
+
+-   The honeycomb allocator in CurvedSpacesDirichlet.c refuses more than
+    24,403,223 tiles (a 4 GB safety check), whatever the amount of RAM.
+    That is reached at b = 8.49 (Seifert-Weber), 8.01 (mirrored
+    dodecahedron), and 7.25 (Hyperbolic First).  The telescope build has its
+    own limit of 12,000,000 tiles.
+-   The tiling is computed when a space is loaded, before the first frame
+    is drawn; at b = 8 the Seifert-Weber space took 34 s on the M1.
+-   Distant images become smaller than a pixel.  An object of radius 0.1
+    (the Earth) at distance d subtends about 0.2/sinh(d) radians, which is
+    one pixel at d = 6.8 on a 3456-pixel-wide full-screen view with a
+    90-degree field of view, and at d = 13.6 with a 0.1-degree field of view.
+-   The GPU works in 32-bit floating point.  At distance d the tile matrices
+    have entries up to about cosh d (1.6 million at d = 15), so the directions
+    of images there carry rounding errors of about 1e-7 radian.  That is less
+    than a pixel even with a 0.1-degree field of view (5e-7 radian per pixel
+    across 3456 pixels), but it distorts the shapes of images that small.
+-   HYPERBOLIC_TILING_RADIUS_PADDING (1.0) is unchanged.  Tiles whose
+    centers lie between b + 1 and b + (Dirichlet domain outradius) are not
+    generated, so a few tiles appear abruptly near the horizon, as in the
+    original program.
+-   Rebuilding the tiling (Build tiling to) returns you to the center of the
+    space.
+-   The new interface text is in English only.

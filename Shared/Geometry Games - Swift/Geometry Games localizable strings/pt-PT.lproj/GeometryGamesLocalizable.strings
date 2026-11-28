@@ -1,0 +1,26 @@
+//	GeometryGamesLocalizable.strings (pt-PT)
+//
+//	© 2022 by Jeff Weeks
+//	See TermsOfUse.txt
+
+//	Export panel
+"Image Size"	= "Tamanho de imagem";
+"Save Image"	= "Guardar imagem";
+"Copy Image"	= "Copiar imagem";
+"Untitled"		= "Sem título";
+
+//	Help menu
+"Contact"		= "Contacto";
+"Translators"	= "Tradutores";
+
+//	Contact panel
+"Contact-QuestionsPre"	= "Questões?";
+"Contact-Questions"		= "Contacta Jeff Weeks";
+"Contact-QuestionsPost"	= "";
+"Contact-MoreAppsPre"	= "Mais aplicações disponíveis em";
+"Contact-MoreAppsPost"	= "";
+
+//	Multi-touch gestures on macOS
+"MultiTouchMessage-Title"	= "Gestos multi-touch no macOS";
+"MultiTouchMessage-First"	= "Primeiro vai às Preferências…";
+"MultiTouchMessage-Then"	= "e ativa as Alternativas de toque.\nDepois mantém premida a tecla Opção sempre que quiseres rodar, afastar/juntar ou deslizar com dois dedos.";

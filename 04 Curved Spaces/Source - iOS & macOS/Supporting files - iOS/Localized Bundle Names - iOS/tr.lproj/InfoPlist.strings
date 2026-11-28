@@ -1,0 +1,6 @@
+/* Localized versions of Info.plist keys (Turkish) */
+
+"CFBundleDisplayName" = "Eğri Uzaylar";	/* short name */
+
+"NSPhotoLibraryUsageDescription"	= "Eğri Uzaylar geçerli görüntüyü Fotoğraflar uygulamasına aktarmanıza olanak tanır. Eğri Uzaylar fotoğraflarınıza asla bakmaz ve yalnızca siz açıkça istediğinizde yeni görüntüler ekler.";
+"NSPhotoLibraryAddUsageDescription"	= "Eğri Uzaylar geçerli görüntüyü Fotoğraflar uygulamasına aktarmanıza olanak tanır. Eğri Uzaylar fotoğraflarınıza asla bakmaz ve yalnızca siz açıkça istediğinizde yeni görüntüler ekler.";

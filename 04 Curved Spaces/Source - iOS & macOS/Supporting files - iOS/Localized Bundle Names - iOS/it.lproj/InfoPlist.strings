@@ -1,0 +1,6 @@
+/* Localized versions of Info.plist keys (English) */
+
+"CFBundleDisplayName" = "Curved Spaces";	/* short name */
+
+"NSPhotoLibraryUsageDescription"	= "Curved Spaces ti consente di esportare le tue immagini nella tua applicazione Foto.";
+"NSPhotoLibraryAddUsageDescription"	= "Curved Spaces ti consente di esportare le tue immagini nella tua applicazione Foto.";

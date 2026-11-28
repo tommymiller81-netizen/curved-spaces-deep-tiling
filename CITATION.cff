@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Curved Spaces Deep Tiling"
+type: software
+authors:
+  - family-names: "Miller"
+    given-names: "Thomas"
+license: GPL-2.0-or-later
+version: "3.0.0"
+repository-code: "https://github.com/tommymiller81-netizen/curved-spaces-deep-tiling"
+references:
+  - type: software
+    title: "Curved Spaces"
+    authors:
+      - family-names: "Weeks"
+        given-names: "Jeffrey R."
+    url: "https://www.geometrygames.org/CurvedSpaces/"
+    year: 2022

@@ -1,0 +1,115 @@
+//	Program:
+//		Curved Spaces
+//
+//	Language:
+//		Türkçe
+//		English
+//
+//	Translator:
+//		Süleyman Saltuk Güngör
+//		Suleyman Saltuk Gungor
+//
+//	Localized name:
+//		(full)	Eğri Uzaylar
+//		(short)	Eğri Uzaylar
+//
+//	Date:
+//		May 2022
+//
+//	© 2022 by Jeff Weeks
+//	See TermsOfUse.txt
+//
+//	This file should be saved as UTF-8.
+
+
+//	Application menu
+"Curved Spaces"			= "Eğri Uzaylar"
+"About Curved Spaces"	= "Eğri Uzaylar Hakkında"	//	with no '…' on macOS
+"About Curved Spaces…"	= "Eğri Uzaylar Hakkında…"	//	with '…' on Windows
+"Hide Curved Spaces"	= "Eğri Uzaylar'ı Gizle"
+"Hide Others"			= "Diğerlerini Gizle"
+"Show All"				= "Tümünü Göster"
+"Quit Curved Spaces"	= "Eğri Uzaylar'dan Çık"	//	macOS
+
+//	File menu
+"File"					= "Dosya"
+"Open…"					= "Aç…"
+"Open New…"				= "Yeni Aç…"
+"Open Recent"			= "Son Kullanılanı Aç"
+"Clear Menu"			= "Menüyü Temizle"
+"Export"				= "Aktar"
+"Copy Image"			= "Görüntüyü Kopyala"
+"Save Image"			= "Görüntüyü Kaydet"	//	with no '…' on iOS
+"Save Image…"			= "Görüntüyü Kaydet…"	//	with '…' on macOS
+"Exit"					= "Çık"	//	Windows
+
+//	Space menu
+"Space"					= "Uzay"
+"Change Space…"			= "Uzayı Değiştir…"				//	macOS only
+"Basic"					= "Temel düzey"					//	iOS only
+"3-Torus"				= "3-Simidi"						//	iOS only
+"Poincaré Dodec. Space"	= "Poincaré on iki yüzlüsel uzayı"	//	iOS only
+"Mirrored Dodecahedron"	= "Aynalı on iki yüzlün"		//	iOS only
+"Intermediate"			= "Orta düzey"					//	iOS only
+"Shape of Space, 3rd edition"	= "Shape of Space, 3rd edition"	//	iOS only
+"Advanced"				= "İleri düzey"					//	iOS only
+"Spherical"				= "Küresel"						//	iOS only
+"Flat"					= "Yassı"						//	iOS only
+"Hyperbolic"			= "Hiperbolik"					//	iOS only
+
+//	Space Selection Sheet (macOS)
+"Choose a Space"		= "Bir Uzay Seç"	//	"Seç" is familiar imperative
+											//		like French "choisis"
+											//	"Seçin" is formal imperative
+											//		like French "choisissez"
+"OK"					= "Tamam"
+
+//	To get the UIKit's official translations
+//	for "Done" and "Cancel", use the code
+//	found in my folder
+//
+//		Notes & Utilities/Done and Cancel translations/
+//
+"Done"					= "Bitti"
+"Cancel"				= "Vazgeç"	//	Apple says "Vazgeç"
+									//	Süleyman had proposed "İptal"
+
+//	Options menu (iOS) / View menu (macOS)
+"Options"				= "Seçenekler"
+"View"					= "Görüntü"	//	Apple says "Görüntü"
+									//	Süleyman had proposed "Görünüm"
+"Centerpiece"			= "Merkez Parça"
+"No Centerpiece"		= "Hiçbiri"	//	= "None".  Alternative: "Devredışı" = "Deactivated"
+"Earth"					= "Dünya"
+"Galaxy"				= "Gökada"
+"Gyroscope"				= "Denge Çarkı"
+"Self"					= "Uzay Gemisi"
+"Color Coding"			= "Renk Kodlaması"
+"Clifford Parallels"	= "Clifford Paralelleri"
+"CliffordNone"			= "Hiçbiri"
+"Bicolor"				= "İki Renk"
+"Centerlines"			= "Merkez Çizgileri"	//	not used in public version
+"One Set"				= "Tek Dizi"
+"Two Sets"				= "İki Dizi"
+"Three Sets"			= "Üç Dizi"
+"Vertex Figures"		= "Köşe Şekilleri"
+"Fog"					= "Sis"
+
+//	Help menu
+"Help"					= "Yardım"
+"How to Fly"			= "Nasıl Uçulur?"
+"Contact"				= "İletişim"
+"Thanks"				= "Teşekkürler"
+"Translators"			= "Çevirmenler"
+"NSF"					= "NSF"
+"Close"					= "Kapat"
+
+
+//	Window title
+"WindowTitle"	= "Eğri Uzaylar"
+
+//	Save Panel (macOS)
+"SavePanelTitle"	= "Görüntüyü PNG Dosyası Olarak Kaydet"
+"DefaultFileName"	= "görüntü"
+"WidthLabel"		= "Genişlik:"
+"HeightLabel"		= "Yükseklik:"
