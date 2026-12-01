@@ -907,6 +907,10 @@ static ErrorText LoadGenerators(
 			break;
 	}
 
+	//	Added November 2026 (version 6.0.1):  the space's own 90° depth, to which
+	//	a double-click on the "Draw out to" slider trims the drawing depth.
+	md->itsDefaultHorizonRadius = md->itsHorizonRadius;
+
 	//	Modified November 2026:  The user may ask for a different build depth
 	//	(the Deep Tiling panel's "Build tiling to" setting).
 	if (md->itsRequestedBuildRadius > 0.0)
@@ -2525,6 +2529,7 @@ void InstallLoadedSpace(
 	md->itsThreeSphereFlag		= aLoadedSpace->itsThreeSphereFlag;
 	md->itsHorizonRadius		= aLoadedSpace->itsHorizonRadius;
 	md->itsMaxHorizonRadius		= aLoadedSpace->itsMaxHorizonRadius;
+	md->itsDefaultHorizonRadius	= aLoadedSpace->itsDefaultHorizonRadius;	//	version 6.0.1
 	md->itsUserBodyPlacement	= aLoadedSpace->itsUserBodyPlacement;
 	md->itsUserSpeed			= aLoadedSpace->itsUserSpeed;
 	md->itsStartingPlacementFlag	= aLoadedSpace->itsStartingPlacementFlag;	//	version 6

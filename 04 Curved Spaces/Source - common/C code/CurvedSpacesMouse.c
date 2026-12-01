@@ -51,7 +51,10 @@ void MouseMoved(
 	//	Added November 2026 (version 3):  with a narrower field of view,
 	//	the same mouse motion turns the view through a proportionally smaller angle,
 	//	so the scenery still follows the mouse.
-	theCharacteristicSize *= FieldOfViewZoomFactor(md->itsFieldOfView);
+	//	Modified November 2026 (version 6.0.1):  turns only.  A slide keeps Weeks' scale
+	//	at every field of view (version 3 shrank it too, by 115 times at 1 degree).
+	if ( ! aTranslationFlag )
+		theCharacteristicSize *= FieldOfViewZoomFactor(md->itsFieldOfView);
 
 	//	Express aMouseLocation and aMouseMotion
 	//	as multiples of the characteristic size.

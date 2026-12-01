@@ -6,6 +6,8 @@
 
 #include "CurvedSpaces-Common.h"
 #include <math.h>	//	added November 2026 (version 3)
+#include <stdarg.h>	//	version 6.0.1:  AppendLegendLine()
+#include <stdio.h>	//	version 6.0.1:  snprintf() and vsnprintf() for LegendText()
 #include <string.h>	//	added November 2026 (version 5)
 
 
@@ -41,6 +43,8 @@ static const CenterpieceType	gObjectTypes[]	=
 									CenterpieceGalaxy,
 									CenterpieceEllipticalGalaxy,
 									CenterpieceGalaxyCluster,
+									CenterpieceQuasar,			//	version 6.0.1
+									CenterpiecePointSource,		//	version 6.0.1
 									CenterpieceGyroscope
 								};
 
@@ -63,8 +67,306 @@ ObjectLocation SlotLocation(
 	{
 		case ObjectSlotFace:	return ObjectsAtFaceCenters;
 		case ObjectSlotVertex:	return ObjectsAtVertices;
-		case ObjectSlotSeveral:	return ObjectsScattered;
-		default:				return ObjectsAtCellCenters;
+		case ObjectSlotSeveral:
+		case ObjectSlotSeveral2:	//	version 6.0.1
+		case ObjectSlotSeveral3:
+		case ObjectSlotSeveral4:	return ObjectsScattered;
+		default:					return ObjectsAtCellCenters;
+	}
+}
+
+bool KindDrawsPoints(
+	CenterpieceType	aKind)
+{
+	//	Added November 2026 (version 6.0.1):  a point source is a round point of fixed size
+	//	on the screen;  a quasar's nucleus is one too, drawn with its halo and host galaxy.
+	return (aKind == CenterpiecePointSource || aKind == CenterpieceQuasar);
+}
+
+bool IsSeveralSlot(
+	ObjectSlot	aSlot)
+{
+	//	Added November 2026 (version 6.0.1).
+	return (aSlot >= ObjectSlotSeveral && aSlot < ObjectSlotSeveral + MAX_SEVERAL_KINDS);
+}
+
+unsigned int SeveralKindsPresent(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6.0.1):  the rows of several per tile.
+	if (md->itsNumSeveralKinds < 1)
+		return 1;
+	if (md->itsNumSeveralKinds > MAX_SEVERAL_KINDS)
+		return MAX_SEVERAL_KINDS;
+	return md->itsNumSeveralKinds;
+}
+
+unsigned int SeveralFirst(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Added November 2026 (version 6.0.1):  the first of the shared points (ObjectSlotSeveral's)
+	//	that aSlot's objects take:  the rows before it take as many as their counts, whether
+	//	they're shown or not, so that hiding a row moves no other row's objects.
+	unsigned int	s,
+					theFirst;
+
+	theFirst = 0;
+	for (s = ObjectSlotSeveral; s < (unsigned int) aSlot && s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+		theFirst += md->itsObjects[s].itsCount;
+
+	return theFirst;
+}
+
+unsigned int SeveralTotal(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6.0.1):  how many points the rows of several per tile share.
+	unsigned int	theTotal;
+
+	theTotal = SeveralFirst(md, (ObjectSlot)(ObjectSlotSeveral + SeveralKindsPresent(md)));
+
+	return (theTotal < MAX_SCATTERED_OBJECTS ? theTotal : MAX_SCATTERED_OBJECTS);
+}
+
+unsigned int SeveralRoom(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Added November 2026 (version 6.0.1):  the most objects aSlot may have,
+	//	with the other rows as they are.
+	unsigned int	theOthers;
+
+	if ( ! IsSeveralSlot(aSlot) )
+		return MAX_SCATTERED_OBJECTS;
+	theOthers = SeveralTotal(md);
+	if ((unsigned int) aSlot < ObjectSlotSeveral + SeveralKindsPresent(md))
+		theOthers -= (md->itsObjects[aSlot].itsCount < theOthers ? md->itsObjects[aSlot].itsCount : theOthers);
+
+	return (theOthers < MAX_SCATTERED_OBJECTS ? MAX_SCATTERED_OBJECTS - theOthers : 1);
+}
+
+static void ShareSeveralSettings(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6.0.1):  every row of several per tile
+	//	gets ObjectSlotSeveral's settings for the points.
+	unsigned int	s;
+
+	for (s = ObjectSlotSeveral + 1; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
+	{
+		md->itsObjects[s].itsEvenlySpread		= md->itsObjects[ObjectSlotSeveral].itsEvenlySpread;
+		md->itsObjects[s].itsDifferentPerTile	= md->itsObjects[ObjectSlotSeveral].itsDifferentPerTile;
+		md->itsObjects[s].itsSeed				= md->itsObjects[ObjectSlotSeveral].itsSeed;
+	}
+}
+
+static void FitSeveralCounts(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6.0.1):  at most MAX_SCATTERED_OBJECTS in all,
+	//	taken from the last rows, each keeping at least one.
+	unsigned int	theTotal,
+					theExcess,
+					theCut,
+					s;
+
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
+	{
+		if (md->itsObjects[s].itsCount < 1)
+			md->itsObjects[s].itsCount = 1;
+		if (md->itsObjects[s].itsCount > MAX_SCATTERED_OBJECTS)
+			md->itsObjects[s].itsCount = MAX_SCATTERED_OBJECTS;
+	}
+	theTotal = SeveralFirst(md, (ObjectSlot)(ObjectSlotSeveral + SeveralKindsPresent(md)));
+	for (s = ObjectSlotSeveral + SeveralKindsPresent(md); s-- > ObjectSlotSeveral && theTotal > MAX_SCATTERED_OBJECTS; )
+	{
+		theExcess	= theTotal - MAX_SCATTERED_OBJECTS;
+		theCut		= md->itsObjects[s].itsCount - 1;
+		if (theCut > theExcess)
+			theCut = theExcess;
+		md->itsObjects[s].itsCount	-= theCut;
+		theTotal					-= theCut;
+	}
+}
+
+void FitSeveralKinds(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6.0.1):  after settings have been written directly
+	//	(see WriteModelSettings() in the window controller):  the number of rows within range,
+	//	the rows beyond it hidden, at most MAX_SCATTERED_OBJECTS objects in all, and the
+	//	points' settings shared.  The caller refreshes the points (RefreshAllScatterPoints()).
+	unsigned int	s;
+
+	md->itsNumSeveralKinds = SeveralKindsPresent(md);
+	for (s = ObjectSlotSeveral + md->itsNumSeveralKinds; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
+		md->itsObjects[s].itsShown = false;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
+		md->itsObjects[s].itsLocation = ObjectsScattered;
+	FitSeveralCounts(md);
+	ShareSeveralSettings(md);
+}
+
+void SetNumSeveralKinds(
+	ModelData		*md,
+	unsigned int	aNumKinds)
+{
+	//	Added November 2026 (version 6.0.1):  rows beyond the new number are hidden.
+	md->itsNumSeveralKinds = (aNumKinds < 1 ? 1 : (aNumKinds > MAX_SEVERAL_KINDS ? MAX_SEVERAL_KINDS : aNumKinds));
+	FitSeveralKinds(md);
+	RefreshScatterPoints(md, ObjectSlotSeveral);
+	SyncLegacyCenterpiece(md);
+	md->itsChangeCount++;
+}
+
+bool AddSeveralKind(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6.0.1):  one more row, shown, with the kind it had
+	//	(see SetUpObjectSettings()) unless an earlier row has that kind, in which case the first
+	//	kind no row has, and as many objects as it had (at most what's left).
+	ObjectSlot		theSlot;
+	unsigned int	theRoom,
+					i,
+					s;
+	bool			theKindUsed;
+
+	if (SeveralKindsPresent(md) >= MAX_SEVERAL_KINDS || SeveralTotal(md) >= MAX_SCATTERED_OBJECTS)
+		return false;
+	theSlot		= (ObjectSlot)(ObjectSlotSeveral + SeveralKindsPresent(md));
+	theRoom		= MAX_SCATTERED_OBJECTS - SeveralTotal(md);
+	theKindUsed	= ! IsObjectType(md->itsObjects[theSlot].itsKind);
+	for (s = ObjectSlotSeveral; s < (unsigned int) theSlot; s++)
+		if (md->itsObjects[s].itsKind == md->itsObjects[theSlot].itsKind)
+			theKindUsed = true;
+	for (i = 0; i < BUFFER_LENGTH(gObjectTypes) && theKindUsed; i++)
+	{
+		theKindUsed = false;
+		for (s = ObjectSlotSeveral; s < (unsigned int) theSlot; s++)
+			if (md->itsObjects[s].itsKind == gObjectTypes[i])
+				theKindUsed = true;
+		if ( ! theKindUsed )
+		{
+			md->itsObjects[theSlot].itsKind = gObjectTypes[i];
+			break;
+		}
+	}
+	if ( ! IsObjectType(md->itsObjects[theSlot].itsKind) )
+		md->itsObjects[theSlot].itsKind = CenterpieceGalaxy;
+	if (md->itsObjects[theSlot].itsCount < 1)
+		md->itsObjects[theSlot].itsCount = 1;
+	if (md->itsObjects[theSlot].itsCount > theRoom)
+		md->itsObjects[theSlot].itsCount = theRoom;
+	md->itsObjects[theSlot].itsShown = true;
+	md->itsNumSeveralKinds = SeveralKindsPresent(md) + 1;
+	ShareSeveralSettings(md);
+	RefreshScatterPoints(md, ObjectSlotSeveral);
+	SyncLegacyCenterpiece(md);
+	md->itsChangeCount++;
+
+	return true;
+}
+
+bool RemoveSeveralKind(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Added November 2026 (version 6.0.1):  the rows after aSlot move up one;
+	//	the points' settings stay those of the first row.
+	ObjectSettings	theFirstRow;
+	unsigned int	theNumKinds,
+					s;
+
+	theNumKinds = SeveralKindsPresent(md);
+	if (theNumKinds < 2 || ! IsSeveralSlot(aSlot) || (unsigned int) aSlot >= ObjectSlotSeveral + theNumKinds)
+		return false;
+	theFirstRow = md->itsObjects[ObjectSlotSeveral];
+	for (s = aSlot; s + 1 < ObjectSlotSeveral + theNumKinds; s++)
+		md->itsObjects[s] = md->itsObjects[s + 1];
+	md->itsObjects[ObjectSlotSeveral + theNumKinds - 1].itsShown = false;
+	md->itsObjects[ObjectSlotSeveral].itsEvenlySpread		= theFirstRow.itsEvenlySpread;
+	md->itsObjects[ObjectSlotSeveral].itsDifferentPerTile	= theFirstRow.itsDifferentPerTile;
+	md->itsObjects[ObjectSlotSeveral].itsSeed				= theFirstRow.itsSeed;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
+		md->itsObjects[s].itsLocation = ObjectsScattered;
+	md->itsNumSeveralKinds = theNumKinds - 1;
+	ShareSeveralSettings(md);
+	RefreshScatterPoints(md, ObjectSlotSeveral);
+	SyncLegacyCenterpiece(md);
+	md->itsChangeCount++;
+
+	return true;
+}
+
+void SetObjectLuminosity(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	double		aLuminosity)
+{
+	//	Added November 2026 (version 6.0.1).
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	if ( ! (aLuminosity >= MIN_OBJECT_LUMINOSITY) )
+		aLuminosity = MIN_OBJECT_LUMINOSITY;
+	if (aLuminosity > MAX_OBJECT_LUMINOSITY)
+		aLuminosity = MAX_OBJECT_LUMINOSITY;
+	md->itsObjects[aSlot].itsLuminosity = aLuminosity;
+	md->itsChangeCount++;
+}
+
+bool AnyLuminosityChanged(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6.0.1):  does any object shown have a luminosity other than 1?
+	//	(Then the GPU functions apply the depth cues, which carry the luminosity.)
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		if (ObjectIsShown(md, (ObjectSlot) s) && fabs(md->itsObjects[s].itsLuminosity - 1.0) > 1.0e-9)
+			return true;
+
+	return false;
+}
+
+ObjectLocation SlotDrawLocation(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	bool		aPlacementsAvailable)	//	Do the GPU functions have the placement tables?
+{
+	//	Added November 2026 (version 6.0.1), from the renderer's EffectiveObjectLocation() (version 5):
+	//	where a frame draws a placement's objects:  at the placement, or at the tiles' centers when it
+	//	isn't available (no face centers;  objects at vertices, at face centers or scattered in a space
+	//	that needs its back hemisphere drawn, which those don't support;  scattered objects with the
+	//	fallback GPU functions, or without their points).  The rows of several per tile share
+	//	ObjectSlotSeveral's points;  with the same points in every tile, each row takes its own run.
+	ObjectSlot	theGroup;
+
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return ObjectsAtCellCenters;
+
+	switch (SlotLocation(aSlot))
+	{
+		case ObjectsAtFaceCenters:
+			return ((md->itsNumFaceCenters > 0 && ! md->itsDrawBackHemisphere) ? ObjectsAtFaceCenters : ObjectsAtCellCenters);
+
+		case ObjectsAtVertices:
+			return (md->itsDrawBackHemisphere ? ObjectsAtCellCenters : ObjectsAtVertices);
+
+		case ObjectsScattered:
+			if (md->itsDrawBackHemisphere || ! aPlacementsAvailable)
+				return ObjectsAtCellCenters;
+			theGroup = (IsSeveralSlot(aSlot) ? ObjectSlotSeveral : aSlot);
+			if (md->itsObjects[theGroup].itsDifferentPerTile ?
+					(md->itsScatterPoolSize[theGroup] < SCATTER_POOL_SIZE || md->itsObjects[aSlot].itsCount == 0) :
+					 md->itsNumScatterPoints[theGroup] <= SeveralFirst(md, aSlot))
+			{
+				return ObjectsAtCellCenters;
+			}
+			return ObjectsScattered;
+
+		default:
+			return ObjectsAtCellCenters;
 	}
 }
 
@@ -147,7 +449,10 @@ void SetUpObjectSettings(
 										CenterpieceEarth,				//	tile centers
 										CenterpieceGalaxy,				//	face centers
 										CenterpieceEllipticalGalaxy,	//	vertices
-										CenterpieceGalaxy				//	several per tile
+										CenterpieceGalaxy,				//	several per tile
+										CenterpieceQuasar,				//	version 6.0.1:  the second kind several per tile,
+										CenterpieceEllipticalGalaxy,	//		the third
+										CenterpiecePointSource			//		and the fourth (see AddSeveralKind())
 									};
 	unsigned int	s;
 
@@ -156,11 +461,12 @@ void SetUpObjectSettings(
 		md->itsObjects[s].itsShown				= false;
 		md->itsObjects[s].itsKind				= theKinds[s];
 		md->itsObjects[s].itsLocation			= SlotLocation((ObjectSlot) s);
-		md->itsObjects[s].itsCount				= 10;
+		md->itsObjects[s].itsCount				= (s > ObjectSlotSeveral ? 4 : 10);	//	version 6.0.1:  4 in the added rows
 		md->itsObjects[s].itsEvenlySpread		= false;
 		md->itsObjects[s].itsDifferentPerTile	= false;
 		md->itsObjects[s].itsScale				= md->itsCenterpieceScale;
-		md->itsObjects[s].itsSeed				= s;
+		md->itsObjects[s].itsSeed				= (s > ObjectSlotSeveral ? ObjectSlotSeveral : s);	//	version 6.0.1:  shared
+		md->itsObjects[s].itsLuminosity			= 1.0;											//	version 6.0.1
 		md->itsNumScatterPoints[s]				= 0;
 		md->itsScatterPoolSize[s]				= 0;
 	}
@@ -169,7 +475,8 @@ void SetUpObjectSettings(
 		md->itsObjects[ObjectSlotCenter].itsKind	= md->itsCenterpieceType;
 		md->itsObjects[ObjectSlotCenter].itsShown	= true;
 	}
-	md->itsScatterChangeCount = 0;
+	md->itsScatterChangeCount	= 0;
+	md->itsNumSeveralKinds		= 1;	//	version 6.0.1
 }
 
 bool ObjectIsShown(
@@ -248,10 +555,10 @@ static void DoObjectPlacementWork(
 		if (md->itsVertexOwnership == NULL)
 			RefreshVertexOwnership(md);
 	}
-	if (aSlot == ObjectSlotSeveral
-	 && md->itsNumScatterPoints[aSlot] != md->itsObjects[aSlot].itsCount)
+	if (IsSeveralSlot(aSlot)	//	version 6.0.1:  the points all the rows share
+	 && md->itsNumScatterPoints[ObjectSlotSeveral] != SeveralTotal(md))
 	{
-		RefreshScatterPoints(md, aSlot);
+		RefreshScatterPoints(md, ObjectSlotSeveral);
 	}
 }
 
@@ -290,8 +597,8 @@ void SetObjectCount(
 		return;
 	if (aCount < 1)
 		aCount = 1;
-	if (aCount > MAX_SCATTERED_OBJECTS)
-		aCount = MAX_SCATTERED_OBJECTS;
+	if (aCount > SeveralRoom(md, aSlot))	//	version 6.0.1:  what the other rows leave
+		aCount = SeveralRoom(md, aSlot);
 	md->itsObjects[aSlot].itsCount = aCount;
 	RefreshScatterPoints(md, aSlot);
 	md->itsChangeCount++;
@@ -304,7 +611,10 @@ void SetObjectEvenlySpread(
 {
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
+	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows
+		aSlot = ObjectSlotSeveral;
 	md->itsObjects[aSlot].itsEvenlySpread = anEvenlySpreadFlag;
+	ShareSeveralSettings(md);
 	RefreshScatterPoints(md, aSlot);
 	md->itsChangeCount++;
 }
@@ -316,7 +626,10 @@ void SetObjectDifferentPerTile(
 {
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
+	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows
+		aSlot = ObjectSlotSeveral;
 	md->itsObjects[aSlot].itsDifferentPerTile = aDifferentFlag;
+	ShareSeveralSettings(md);
 	md->itsScatterChangeCount++;
 	md->itsChangeCount++;
 }
@@ -344,7 +657,10 @@ void SetObjectSeed(
 {
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
+	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows
+		aSlot = ObjectSlotSeveral;
 	md->itsObjects[aSlot].itsSeed = aSeed;
+	ShareSeveralSettings(md);
 	RefreshScatterPoints(md, aSlot);
 	md->itsChangeCount++;
 }
@@ -358,8 +674,20 @@ ErrorText RefreshScatterPoints(
 	//	from which each tile draws its own when itsDifferentPerTile is set.
 	ErrorText	theErrorMessage;
 
+	unsigned int	theCount;
+
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return NULL;
+
+	//	Version 6.0.1:  the rows of several per tile share ObjectSlotSeveral's points,
+	//	as many as all their counts together.
+	if (IsSeveralSlot(aSlot))
+	{
+		aSlot		= ObjectSlotSeveral;
+		theCount	= SeveralTotal(md);
+	}
+	else
+		theCount	= md->itsObjects[aSlot].itsCount;
 
 	md->itsNumScatterPoints[aSlot]	= 0;
 	md->itsScatterPoolSize[aSlot]	= 0;
@@ -374,11 +702,11 @@ ErrorText RefreshScatterPoints(
 	}
 
 	theErrorMessage = MakeScatterPoints(md->itsDirichletDomain, md->itsSpaceType,
-						md->itsObjects[aSlot].itsCount, md->itsObjects[aSlot].itsEvenlySpread,
+						theCount, md->itsObjects[aSlot].itsEvenlySpread,
 						md->itsObjects[aSlot].itsSeed, md->itsScatterPoints[aSlot]);
 	if (theErrorMessage != NULL)
 		return theErrorMessage;
-	md->itsNumScatterPoints[aSlot] = md->itsObjects[aSlot].itsCount;
+	md->itsNumScatterPoints[aSlot] = theCount;
 
 	theErrorMessage = MakeScatterPoints(md->itsDirichletDomain, md->itsSpaceType,
 						SCATTER_POOL_SIZE, false,
@@ -442,6 +770,214 @@ void SetShowVertexFigures(
 	md->itsChangeCount++;
 }
 
+void SetRightAngleMarks(
+	ModelData	*md,
+	bool		aRightAngleMarksFlag)
+{
+	//	Added November 2026 (version 6.0.1):  the vertex figures' mesh carries the marks.
+	if (md->itsRightAngleMarksFlag != aRightAngleMarksFlag)
+	{
+		md->itsRightAngleMarksFlag				= aRightAngleMarksFlag;
+		md->itsVertexFigureMeshNeedsReplacement	= true;
+	}
+	md->itsChangeCount++;
+}
+
+//	Added November 2026 (version 6.0.1):  the legend drawn in the view's bottom-left corner.
+
+void SetLegendFlag(
+	ModelData	*md,
+	bool		aLegendFlag)
+{
+	md->itsLegendFlag = aLegendFlag;
+	md->itsChangeCount++;
+}
+
+void SetLegendItems(
+	ModelData		*md,
+	unsigned int	someLegendItems)	//	LegendItem flags
+{
+	md->itsLegendItems = someLegendItems & ALL_LEGEND_ITEMS;
+	md->itsChangeCount++;
+}
+
+static void CopyUTF8(
+	char		*aDestination,
+	size_t		aDestinationSize,
+	const char	*aSource)
+{
+	//	Copy aSource, cutting it short if need be at the start of a UTF-8 character.
+	size_t	n;
+
+	if (aDestinationSize == 0)
+		return;
+	if (aSource == NULL)
+	{
+		aDestination[0] = 0;
+		return;
+	}
+	n = strlen(aSource);
+	if (n > aDestinationSize - 1)
+	{
+		n = aDestinationSize - 1;
+		while (n > 0 && (((unsigned char) aSource[n]) & 0xC0) == 0x80)	//	a continuation byte
+			n--;
+	}
+	memcpy(aDestination, aSource, n);
+	aDestination[n] = 0;
+}
+
+void SetLegendStrings(
+	ModelData	*md,
+	const char	*aSpaceName,		//	UTF-8, or NULL to leave as is
+	const char	*anObjectsText,
+	const char	*aProgramVersion)
+{
+	//	The window controller calls this at every refresh of its panel,
+	//	so only a change counts as one.
+	char	theSpaceName[LEGEND_NAME_SIZE],
+			theObjectsText[LEGEND_OBJECTS_SIZE],
+			theProgramVersion[LEGEND_NAME_SIZE];
+
+	CopyUTF8(theSpaceName,		sizeof(theSpaceName),		aSpaceName		!= NULL ? aSpaceName		: md->itsLegendSpaceName);
+	CopyUTF8(theObjectsText,		sizeof(theObjectsText),		anObjectsText	!= NULL ? anObjectsText	: md->itsLegendObjects);
+	CopyUTF8(theProgramVersion,	sizeof(theProgramVersion),	aProgramVersion	!= NULL ? aProgramVersion	: md->itsProgramVersion);
+	if (strcmp(theSpaceName,		md->itsLegendSpaceName)	!= 0
+	 || strcmp(theObjectsText,		md->itsLegendObjects)	!= 0
+	 || strcmp(theProgramVersion,	md->itsProgramVersion)	!= 0)
+	{
+		memcpy(md->itsLegendSpaceName,	theSpaceName,		sizeof(theSpaceName));
+		memcpy(md->itsLegendObjects,	theObjectsText,		sizeof(theObjectsText));
+		memcpy(md->itsProgramVersion,	theProgramVersion,	sizeof(theProgramVersion));
+		md->itsChangeCount++;
+	}
+}
+
+static void FormatWithSeparators(
+	unsigned long long	aCount,
+	char				*aBuffer,		//	at least 32 bytes
+	size_t				aBufferSize)
+{
+	char			theDigits[32];
+	unsigned int	theNumDigits,
+					i,
+					j;
+
+	theNumDigits = (unsigned int) snprintf(theDigits, sizeof(theDigits), "%llu", aCount);
+	for (i = 0, j = 0; i < theNumDigits && j + 2 < aBufferSize; i++)
+	{
+		if (i > 0 && (theNumDigits - i) % 3 == 0)
+			aBuffer[j++] = ',';
+		aBuffer[j++] = theDigits[i];
+	}
+	aBuffer[j] = 0;
+}
+
+static void AppendLegendLine(
+	char		*aBuffer,
+	size_t		aBufferSize,
+	const char	*aFormat,
+	...)
+{
+	//	Append one line (after a newline, unless it's the first), or nothing if it doesn't fit whole.
+	char	theLine[LEGEND_OBJECTS_SIZE + 64];
+	size_t	theLength,
+			theLineLength;
+	va_list	theArguments;
+
+	va_start(theArguments, aFormat);
+	vsnprintf(theLine, sizeof(theLine), aFormat, theArguments);
+	va_end(theArguments);
+
+	theLength		= strlen(aBuffer);
+	theLineLength	= strlen(theLine);
+	if (theLength + (theLength > 0 ? 1 : 0) + theLineLength + 1 > aBufferSize)
+		return;
+	if (theLength > 0)
+		aBuffer[theLength++] = '\n';
+	memcpy(aBuffer + theLength, theLine, theLineLength + 1);
+}
+
+void LegendText(
+	ModelData		*md,
+	unsigned int	aNumTilesVisible,	//	in the frame being drawn
+	char			*aBuffer,			//	output:  UTF-8, one line per item;  the renderer typesets
+	size_t			aBufferSize)		//		"r_max", "z_max" and "D_0" with subscripts
+{
+	unsigned int	theItems;
+	char			theCount[32];
+	bool			theCuesFlag;
+
+	if (aBuffer == NULL || aBufferSize == 0)
+		return;
+	aBuffer[0] = 0;
+	theItems	= md->itsLegendItems;
+	theCuesFlag	= md->itsDepthCuesAvailable && md->itsSpaceType != SpaceSpherical;
+
+	if ((theItems & LegendItemSpace) && md->itsLegendSpaceName[0] != 0)
+		AppendLegendLine(aBuffer, aBufferSize, "%s", md->itsLegendSpaceName);
+	if (theItems & LegendItemTilesVisible)
+	{
+		FormatWithSeparators(aNumTilesVisible, theCount, sizeof(theCount));
+		AppendLegendLine(aBuffer, aBufferSize, "Tiles visible: %s", theCount);
+	}
+	if (theItems & LegendItemDrawDepth)
+		AppendLegendLine(aBuffer, aBufferSize, "r_max = %.2f", EffectiveHorizonRadius(md));
+	if (theItems & LegendItemFieldOfView)
+		AppendLegendLine(aBuffer, aBufferSize, "Field of view: %.3g\u00B0", md->itsFieldOfView);
+	if (theItems & LegendItemBuildRadius)
+		AppendLegendLine(aBuffer, aBufferSize, "Tiling built to %.2f", md->itsMaxHorizonRadius);
+	if (theItems & LegendItemDeepTiling)
+	{
+		if (md->itsHornInstalled)
+			AppendLegendLine(aBuffer, aBufferSize, "Deep tiling built to %.2f", md->itsHorn.itsMaxDepth);
+		else
+			AppendLegendLine(aBuffer, aBufferSize, "No deep tiling");
+	}
+	if ((theItems & LegendItemObjects) && md->itsLegendObjects[0] != 0)
+		AppendLegendLine(aBuffer, aBufferSize, "%s", md->itsLegendObjects);
+	if (theItems & LegendItemBrightness)
+		AppendLegendLine(aBuffer, aBufferSize, "Brightness \u00D7 %.3g", md->itsBrightness);
+	if (theItems & LegendItemDimming)
+	{
+		if (md->itsDimmingFlag && theCuesFlag)
+			AppendLegendLine(aBuffer, aBufferSize, "D_0 = %.3g", md->itsDimmingReference);
+		else
+			AppendLegendLine(aBuffer, aBufferSize, "No dimming");
+	}
+	if (theItems & LegendItemRedshift)
+	{
+		if (md->itsRedshiftColoring != RedshiftColoringNone && theCuesFlag)
+		{
+			if (md->itsRedshiftRange < 100.0)
+				AppendLegendLine(aBuffer, aBufferSize, "z_max = %.3g", md->itsRedshiftRange);
+			else
+			{
+				FormatWithSeparators((unsigned long long) llround(md->itsRedshiftRange), theCount, sizeof(theCount));
+				AppendLegendLine(aBuffer, aBufferSize, "z_max = %s", theCount);
+			}
+		}
+		else
+			AppendLegendLine(aBuffer, aBufferSize, "No redshift colors");
+	}
+	if (theItems & LegendItemFog)
+	{
+		if (md->itsFogFlag)
+			AppendLegendLine(aBuffer, aBufferSize, "Fog length \u03BB = %.3g", md->itsFogLength);
+		else
+			AppendLegendLine(aBuffer, aBufferSize, "No fog");
+	}
+	if (theItems & LegendItemWalls)
+	{
+		if (md->itsShowWalls)
+			AppendLegendLine(aBuffer, aBufferSize, "Wall thickness %.0f%%", 100.0 * (1.0 - md->itsAperture));
+		else
+			AppendLegendLine(aBuffer, aBufferSize, "Walls hidden");
+	}
+	if ((theItems & LegendItemVersion) && md->itsProgramVersion[0] != 0)
+		AppendLegendLine(aBuffer, aBufferSize, "%s", md->itsProgramVersion);
+}
+
 void SetFogFlag(
 	ModelData	*md,
 	bool		aFogFlag)
@@ -480,14 +1016,6 @@ void SetCenterpieceScale(
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 		md->itsObjects[s].itsScale = aScale;
 	md->itsCenterpieceScale = aScale;
-	md->itsChangeCount++;
-}
-
-void SetPointSourceFlag(
-	ModelData	*md,
-	bool		aPointSourceFlag)
-{
-	md->itsPointSourceFlag = aPointSourceFlag;
 	md->itsChangeCount++;
 }
 
@@ -751,10 +1279,13 @@ static double HyperbolicBallVolume(double r)	//	in units of R³
 	return PI * (sinh(2.0*r) - 2.0*r);
 }
 
-double EffectiveHorizonRadius(
+static double UntrimmedHorizonRadius(
 	ModelData	*md)
 {
 	double	theDepth;
+
+	//	Version 6.0.1:  what EffectiveHorizonRadius() returned until version 6,
+	//	the deepest the tiling in place draws the current view, before any trim.
 
 	//	Added November 2026 (version 5):  with the automatic deep build's horn installed,
 	//	draw as deep as the automatic depth asks, as far as the deep tiling holds the view:
@@ -792,6 +1323,73 @@ double EffectiveHorizonRadius(
 	}
 
 	return theDepth;
+}
+
+double EffectiveHorizonRadius(
+	ModelData	*md)
+{
+	double	theDepth;
+
+	//	Modified November 2026 (version 6.0.1):  the depth to which tiles get drawn now.
+	//	The "Draw out to" slider may trim it (itsDepthTrim > 0) without changing what the tiling,
+	//	or the deep tiling, holds:  the deep tiling stays built for the full depth, and dragging
+	//	the slider back up draws deeper at once.
+	theDepth = UntrimmedHorizonRadius(md);
+	if (md->itsDepthTrim > 0.0 && md->itsDepthTrim < theDepth)
+		theDepth = md->itsDepthTrim;
+
+	return theDepth;
+}
+
+double DepthLimit(
+	ModelData	*md,
+	double		aViewWidth,				//	any units;  only the view's shape matters
+	double		aViewHeight,
+	bool		aDeepTilingPossible)	//	would the automatic deep build build a deep tiling for this view?
+{
+	double		theInPlace,
+				theDepth;
+	HornShape	theHorn;
+
+	//	Added November 2026 (version 6.0.1):  the "Draw out to" slider's upper limit, the deepest
+	//	the current field of view may be drawn.  Where a deep tiling can be built, that's the depth
+	//	"Draw deeper as the view narrows" asks for (as many tiles as the 90° view holds at the
+	//	full depth), as far as a deep tiling of HornBudget() tiles reaches;  elsewhere it's the depth
+	//	to which the tiling in place holds the view.  It doesn't depend on whether the deep tiling
+	//	has been built yet, so it changes only with the field of view, the view's shape and the settings.
+	theInPlace = UntrimmedHorizonRadius(md);
+
+	if ( ! (aDeepTilingPossible
+		 && md->itsAutoDepthFlag
+		 && md->itsFieldOfView < DEFAULT_FIELD_OF_VIEW
+		 && md->itsHorizonRadius > 0.0
+		 && ! md->itsTelescopeFlag
+		 && (md->itsSpaceType == SpaceHyperbolic || md->itsSpaceType == SpaceFlat)
+		 && md->itsDirichletDomain != NULL
+		 && md->itsHoneycomb != NULL
+		 && aViewWidth > 0.0 && aViewHeight > 0.0) )
+	{
+		return theInPlace;
+	}
+
+	theDepth = AutomaticDepth(md->itsSpaceType, md->itsHorizonRadius, md->itsFieldOfView);
+	MakeHornShape(md, aViewWidth, aViewHeight, &theHorn);
+	theDepth = fmin(theDepth, fmax(theHorn.itsFullRadius, HornDepthForBudget(md, &theHorn, HornBudget(md))));
+
+	return fmax(theDepth, theInPlace);
+}
+
+void SetDepthTrim(
+	ModelData	*md,
+	double		aTrim)	//	0 (or less) follows DepthLimit();  otherwise at least MIN_DEPTH_TRIM
+{
+	//	Added November 2026 (version 6.0.1).
+	if (aTrim > 0.0)
+		md->itsDepthTrim = (aTrim > MIN_DEPTH_TRIM ? aTrim : MIN_DEPTH_TRIM);
+	else
+		md->itsDepthTrim = 0.0;
+
+	md->itsChangeCount++;
 }
 
 double AutomaticDepth(

@@ -257,7 +257,9 @@ typedef enum
 	CenterpieceGalaxy,
 	CenterpieceGyroscope,
 	CenterpieceEllipticalGalaxy,	//	added November 2026 (version 4):  a spherical galaxy, drawn as a glowing ball
-	CenterpieceGalaxyCluster		//	added November 2026 (version 5):  a cluster of galaxies
+	CenterpieceGalaxyCluster,		//	added November 2026 (version 5):  a cluster of galaxies
+	CenterpiecePointSource,			//	added November 2026 (version 6.0.1):  a round point of fixed size on the screen
+	CenterpieceQuasar				//	added November 2026 (version 6.0.1):  a point-like nucleus, its halo and a faint host galaxy
 #ifdef SHAPE_OF_SPACE_CH_7
 	, CenterpieceCube	//	For figures in Chapter 7 of The Shape of Space
 #endif
@@ -371,9 +373,15 @@ typedef enum
 	ObjectSlotFace,		//	at the center of each face of the tiling
 	ObjectSlotVertex,	//	at each vertex of the tiling
 	ObjectSlotSeveral,	//	several at chosen points in each tile
+	ObjectSlotSeveral2,	//	version 6.0.1:  up to three more kinds several per tile, at the same points
+	ObjectSlotSeveral3,	//		(see SeveralFirst())
+	ObjectSlotSeveral4,
 	NUM_OBJECT_SLOTS
 } ObjectSlot;
-#define NUM_OBJECT_TYPES		8		//	room for every CenterpieceType
+#define MAX_SEVERAL_KINDS		4		//	version 6.0.1:  ObjectSlotSeveral to ObjectSlotSeveral4
+#define NUM_OBJECT_TYPES		9		//	room for every CenterpieceType (version 6.0.1:  and the cube)
+#define MIN_OBJECT_LUMINOSITY	(1.0/16.0)	//	version 6.0.1:  the range of each placement's luminosity
+#define MAX_OBJECT_LUMINOSITY	256.0
 #define MAX_SCATTERED_OBJECTS	64
 #define SCATTER_POOL_SIZE		1024	//	a power of 2 (see ScatterPoolIndex())
 
@@ -387,6 +395,8 @@ typedef struct
 					itsDifferentPerTile;	//	for ObjectsScattered:  each tile its own random points
 	double			itsScale;				//	size relative to the normal size (point size for point sources)
 	unsigned int	itsSeed;				//	for the random points
+	double			itsLuminosity;			//	version 6.0.1:  relative to the usual, MIN_ to MAX_OBJECT_LUMINOSITY;
+											//		it multiplies the brightness, before the inverse-square dimming
 } ObjectSettings;
 
 //	Added November 2026 (version 5):  the galaxy cluster, one fixed arrangement of
@@ -458,6 +468,7 @@ typedef struct
 #define DEFAULT_REDSHIFT_RANGE			200.0
 #define MIN_REDSHIFT_RANGE				0.1
 #define MAX_REDSHIFT_RANGE				1.0e6
+#define MIN_DEPTH_TRIM					0.25	//	the "Draw out to" slider's lower end (version 6.0.1)
 #define START_VIEW_HALF_ANGLE			0.95531661812450927816	//	atan(√2):  a 90° view of any shape (version 6, see ComputeStartingPlacement())
 #define CUSTOM_SPACE_APERTURE			0.9375	//	the thinnest walls that still show (version 6)
 #define DEFAULT_FOG_LENGTH				8.0		//	λ
@@ -510,6 +521,31 @@ typedef struct
 				itsPadding,			//	the search goes this much deeper, as the telescope build's does
 				itsHalfAngles[HORN_TABLE_SIZE + 1];
 } HornShape;
+
+//	Added November 2026 (version 6.0.1):  what the legend in the view shows, one line each,
+//	in this order (see LegendText()).
+typedef enum
+{
+	LegendItemSpace			= 0x0001,
+	LegendItemTilesVisible	= 0x0002,
+	LegendItemDrawDepth		= 0x0004,	//	r_max, the depth drawn now
+	LegendItemFieldOfView	= 0x0008,
+	LegendItemBuildRadius	= 0x0010,
+	LegendItemDeepTiling	= 0x0020,
+	LegendItemObjects		= 0x0040,
+	LegendItemBrightness	= 0x0080,
+	LegendItemDimming		= 0x0100,	//	D_0
+	LegendItemRedshift		= 0x0200,	//	z_max
+	LegendItemFog			= 0x0400,
+	LegendItemWalls			= 0x0800,
+	LegendItemVersion		= 0x1000
+} LegendItem;
+#define NUM_LEGEND_ITEMS		13
+#define ALL_LEGEND_ITEMS		0x1FFF
+#define DEFAULT_LEGEND_ITEMS	(LegendItemTilesVisible | LegendItemDrawDepth | LegendItemFieldOfView)
+#define LEGEND_NAME_SIZE		128		//	bytes of UTF-8, with the terminating zero
+#define LEGEND_OBJECTS_SIZE		512
+#define LEGEND_TEXT_SIZE		2048	//	for LegendText()'s buffer
 
 
 //	All platform-independent data about the space and
@@ -630,6 +666,18 @@ struct ModelData
 	
 	//	Draw vertex figures?
 	bool			itsShowVertexFigures;
+
+	//	Added November 2026 (version 6.0.1):  mark the vertex figures' right angles
+	//	(see MakeVertexFigureMesh())?
+	bool			itsRightAngleMarksFlag;
+
+	//	Added November 2026 (version 6.0.1):  the legend in the view's bottom-left corner
+	//	(see LegendText()), with the strings only the window controller knows.
+	bool			itsLegendFlag;
+	unsigned int	itsLegendItems;								//	LegendItem flags
+	char			itsLegendSpaceName[LEGEND_NAME_SIZE],
+					itsLegendObjects[LEGEND_OBJECTS_SIZE],
+					itsProgramVersion[LEGEND_NAME_SIZE];
 	
 	//	Enable fog?
 	bool			itsFogFlag;
@@ -663,12 +711,19 @@ struct ModelData
 	double			itsRequestedHorizonRadius;	//	0.0 = draw as deep as the honeycomb goes
 	double			itsRequestedBuildRadius;		//	0.0 = use the default depth for the space type
 
+	//	Added November 2026 (version 6.0.1):  the "Draw out to" slider in trim mode.
+	//	The slider shows the depth drawn now, up to DepthLimit() for the current field of view;
+	//	itsDepthTrim > 0 caps the drawn depth there (see EffectiveHorizonRadius()), and 0 follows
+	//	the limit.  A double-click trims to itsDefaultHorizonRadius, the 90° depth the space
+	//	gets with its default build (6.0 for the Seifert-Weber space, see LoadGenerators()).
+	double			itsDepthTrim,
+					itsDefaultHorizonRadius;
+
 	//	Size of the centerpiece relative to its normal size.
-	//	In point-source mode it sets the size of the points instead.
 	double			itsCenterpieceScale;
 
-	//	Draw each centerpiece as a round point of fixed size on the screen?
-	bool			itsPointSourceFlag;
+	//	Modified November 2026 (version 6.0.1):  the point sources are a kind of object
+	//	(CenterpiecePointSource), so each placement has its own;  itsPointSourceFlag is gone.
 
 	//	Put the centerpieces at the center of the Dirichlet domain (the default),
 	//	at the centers of its faces, or at its vertices?
@@ -684,6 +739,14 @@ struct ModelData
 	unsigned int	itsScatterPoolSize[NUM_OBJECT_SLOTS];
 	Vector			itsScatterPool[NUM_OBJECT_SLOTS][SCATTER_POOL_SIZE];
 	unsigned int	itsScatterChangeCount;
+
+	//	Added November 2026 (version 6.0.1):  how many kinds of object several per tile has rows for,
+	//	1 to MAX_SEVERAL_KINDS (ObjectSlotSeveral and the next ones).  The rows share one set
+	//	of points, held by ObjectSlotSeveral:  as many as all the rows' counts together, at most
+	//	MAX_SCATTERED_OBJECTS, and each row takes the next of them (see SeveralFirst()).
+	//	The rows share the points' settings too (evenly spread, different per tile, seed),
+	//	those of ObjectSlotSeveral.
+	unsigned int	itsNumSeveralKinds;
 
 	//	Draw the walls of the Dirichlet domain?
 	bool			itsShowWalls;
@@ -873,10 +936,27 @@ extern void			SetShowObserver(ModelData *md, bool aShowObserverChoice);
 extern void			SetShowColorCoding(ModelData *md, bool aShowColorCodingChoice);
 extern void			SetShowCliffordParallels(ModelData *md, CliffordMode aCliffordMode);
 extern void			SetShowVertexFigures(ModelData *md, bool aShowVertexFiguresChoice);
+extern void			SetRightAngleMarks(ModelData *md, bool aRightAngleMarksFlag);	//	version 6.0.1
+extern void			SetLegendFlag(ModelData *md, bool aLegendFlag);					//	version 6.0.1
+extern void			SetLegendItems(ModelData *md, unsigned int someLegendItems);
+extern void			SetLegendStrings(ModelData *md, const char *aSpaceName, const char *anObjectsText, const char *aProgramVersion);
+extern void			LegendText(ModelData *md, unsigned int aNumTilesVisible, char *aBuffer, size_t aBufferSize);
 extern void			SetFogFlag(ModelData *md, bool aFogFlag);
 extern void			SetHorizonRadius(ModelData *md, double aRadius);
 extern void			SetCenterpieceScale(ModelData *md, double aScale);
-extern void			SetPointSourceFlag(ModelData *md, bool aPointSourceFlag);
+extern bool			IsSeveralSlot(ObjectSlot aSlot);								//	version 6.0.1 from here on
+extern unsigned int	SeveralKindsPresent(ModelData *md);
+extern unsigned int	SeveralTotal(ModelData *md);
+extern unsigned int	SeveralFirst(ModelData *md, ObjectSlot aSlot);
+extern unsigned int	SeveralRoom(ModelData *md, ObjectSlot aSlot);
+extern bool			AddSeveralKind(ModelData *md);
+extern bool			RemoveSeveralKind(ModelData *md, ObjectSlot aSlot);
+extern void			SetNumSeveralKinds(ModelData *md, unsigned int aNumKinds);
+extern void			FitSeveralKinds(ModelData *md);
+extern void			SetObjectLuminosity(ModelData *md, ObjectSlot aSlot, double aLuminosity);
+extern bool			KindDrawsPoints(CenterpieceType aKind);
+extern ObjectLocation	SlotDrawLocation(ModelData *md, ObjectSlot aSlot, bool aPlacementsAvailable);
+extern bool			AnyLuminosityChanged(ModelData *md);
 extern void			SetObjectLocation(ModelData *md, ObjectLocation anObjectLocation);
 extern void			SetShowWalls(ModelData *md, bool aShowWallsFlag);
 //	Added November 2026 (version 3)
@@ -896,6 +976,8 @@ extern double		EffectiveVertexFigureScale(ModelData *md);
 extern void			SetFieldOfView(ModelData *md, double aFieldOfView);
 extern void			SetAutoDepthFlag(ModelData *md, bool anAutoDepthFlag);
 extern double		EffectiveHorizonRadius(ModelData *md);
+extern double		DepthLimit(ModelData *md, double aViewWidth, double aViewHeight, bool aDeepTilingPossible);	//	version 6.0.1
+extern void			SetDepthTrim(ModelData *md, double aTrim);													//	version 6.0.1
 #ifdef HANTZSCHE_WENDT_AXES
 extern void			SetShowHantzscheWendtAxes(ModelData *md, bool aShowHantzscheWendtAxesChoice);
 #endif
@@ -1005,9 +1087,12 @@ extern void			MakeDirichletMesh(DirichletDomain *aDirichletDomain, double aCurre
 extern void			FreeDirichletMesh(
 						unsigned int *aNumMeshVertices, double (**someMeshVertexPositions)[4], double (**someMeshVertexTexCoords)[3], double (**someMeshVertexColors)[4],
 						unsigned int *aNumMeshFacets, unsigned int (**someMeshFacets)[3]);
-extern void			MakeVertexFigureMesh(DirichletDomain *aDirichletDomain,
+extern void			MakeVertexFigureMesh(DirichletDomain *aDirichletDomain, bool aRightAngleMarksFlag,
 						unsigned int *aNumMeshVertices, double (**someMeshVertexPositions)[4], double (**someMeshVertexTexCoords)[3], double (**someMeshVertexColors)[4],
 						unsigned int *aNumMeshFacets, unsigned int (**someMeshFacets)[3]);
+extern unsigned int	CountRightAngleCorners(DirichletDomain *aDirichletDomain);	//	version 6.0.1
+extern bool			GetVertexFigureCorner(DirichletDomain *aDirichletDomain, unsigned int aCorner,
+						Vector *aVertex, Vector *aPointA, Vector *aPointB, bool *aRightAngle);	//	version 6.0.1
 extern void			FreeVertexFigureMesh(
 						unsigned int *aNumMeshVertices, double (**someMeshVertexPositions)[4], double (**someMeshVertexTexCoords)[3], double (**someMeshVertexColors)[4],
 						unsigned int *aNumMeshFacets, unsigned int (**someMeshFacets)[3]);

@@ -6,6 +6,10 @@
 
 #import "GeometryGamesRenderer.h"
 
+//	Added November 2026 (version 6.0.1):  the legend's image (see -encodeLegendWithEncoder:…),
+//	premultiplied RGBA in sRGB;  the caller releases it.
+CGImageRef	CreateLegendImage(NSString *aText, double aFontSizePx, bool aLightBackgroundFlag, double aMaxWidthPx);
+
 @interface CurvedSpacesRenderer : GeometryGamesRenderer
 
 - (id)initWithLayer:(CAMetalLayer *)aLayer device:(id<MTLDevice>)aDevice

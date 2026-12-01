@@ -35,11 +35,22 @@ enum
 //	in its low 16 bits and the (odd) step in its high 16 bits.  itsCount = 0 draws
 //	one object at each instance's own matrix, as before.  Point sources take their
 //	positions from the point buffer, one vertex per object and one instance per tile.
+//
+//	Added November 2026 (version 6.0.1):  several kinds of object per tile share one pool;
+//	with itsDifferentPerTile, object k of a kind takes the pool's point number itsFirst + k
+//	in the tile's sequence, so the kinds never share a point.  Each draw of an object also
+//	carries its luminosity, which multiplies its depth cue (see DepthCueFactor()), and
+//	a point source's size and color.  Zero in any of these last fields means the usual:
+//	luminosity 1, the uniforms' point size, white.
 #define GPU_SCATTER_POOL_SIZE	1024
 typedef struct
 {
 	unsigned int	itsCount,
-					itsDifferentPerTile;
+					itsDifferentPerTile,
+					itsFirst;			//	version 6.0.1 from here on
+	float			itsLuminosity,
+					itsPointSizePx,
+					itsPointColor[3];	//	linear RGB
 } ObjectPlacementData;
 
 enum

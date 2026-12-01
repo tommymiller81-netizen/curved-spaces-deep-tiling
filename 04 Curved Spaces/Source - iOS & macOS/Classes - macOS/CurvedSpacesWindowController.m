@@ -40,13 +40,31 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 
 //	Added November 2026:  Deep Tiling panel layout and helpers
 //	(Modified in version 4:  a Space tab, the restore buttons, and all tabs at once.)
-#define DTP_WIDTH			448
-#define DTP_HEIGHT			620		//	version 5:  590 + 30 for the Objects tab
+#define DTP_WIDTH			512		//	version 6.0.1:  448 + 64 for the Objects tab's luminosity column
+#define DTP_HEIGHT			700		//	version 5:  590 + 30 for the Objects tab;  version 6.0.1:  + 80 for its rows
+#define OBJECT_ROW_PITCH	26.0	//	version 6.0.1:  the Objects tab's rows
+
+//	Added November 2026 (version 6.0.1):  the memory a build needs, for the Tiling tab's menus.
+//	Measured (tests6/harness/mem_test.c, Seifert-Weber space and the mirrored dodecahedron):
+//	the peak while a full tiling is built is about 520 bytes per tile, and 2 MB besides.
+//	While a telescope tiling is built over the tiling already there, the peak grows by about
+//	390 to 510 bytes per telescope tile (the slopes between successive depths, 36 thousand to
+//	5.5 million tiles, tests6/out/mem_telescope_sweep.csv;  small telescopes add less per tile),
+//	so 520 bytes per tile is used for it too (MAX_TELESCOPE_TILES is about 6.2 GB).
+//	A menu dims the builds that would need more than half of this Mac's memory, which leaves
+//	the other half for macOS, other programs and the drawing.
+#define BYTES_PER_TILE_FULL			520.0
+#define BYTES_PER_TILE_TELESCOPE	520.0
+#define MEMORY_FRACTION_LIMIT		0.5
 #define DTP_MARGIN			 16
 #define DTP_STATUS_HEIGHT	146		//	room below the tabs for the status lines and the buttons
-#define DTP_NUM_TABS		  5
-#define DTP_GRID_COLUMNS	  3
+#define DTP_NUM_TABS		  4		//	version 6.0.1:  Space, Tiling (with the telescope), Objects, Light
+#define DTP_GRID_COLUMNS	  2		//	version 6.0.1:  the All view's columns
+#define DTP_PANEL_SIMPLE	  0		//	version 6.0.1:  the panel's three forms
+#define DTP_PANEL_TABS		  1
+#define DTP_PANEL_ALL		  2
 #define DTP_GRID_GAP		 10
+#define DTP_GRID_MARGIN		 12		//	version 6.0.1:  the All view's outer margin, so it fits a 16-inch MacBook Pro's screen
 #define DTP_TAB_MARGIN		 12
 #define DTP_LABEL_WIDTH		124
 #define DTP_VALUE_WIDTH		 72
@@ -54,11 +72,16 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define TILING_PADDING		1.0			//	HYPERBOLIC_TILING_RADIUS_PADDING in CurvedSpacesFileIO.c
 static NSTextField			*AddLabel(NSView *aParentView, NSString *aString, NSRect aFrame, bool aSmallFontFlag);
 static NSString				*DescribeTileCount(double aNumTiles);
+static NSString				*DescribeMemory(double aBytes);		//	version 6.0.1
+static bool					FitsInMemory(double aBytes);		//	version 6.0.1
 static NSString				*FormatCount(unsigned long aCount);
 static NSString				*FormatLargeCount(double aCount);	//	added November 2026 (version 4)
 //	Added November 2026 (version 3)
 static NSView				*AddTab(NSTabView *aTabView, NSString *aLabel);
 static NSPopUpButton		*AddPopUp(NSView *aParentView, NSRect aFrame, id aTarget, SEL anAction);
+static NSPopUpButton		*AddPanelModePopUp(NSView *aParentView, NSRect aFrame, id aTarget);	//	version 6.0.1
+static CGFloat				UsedHeight(NSView *aTabContents);									//	version 6.0.1
+static void					MirrorControl(NSView *aCopy, NSView *anOriginal, bool aFirstLineOnly);	//	version 6.0.1
 static NSSlider				*AddSlider(NSView *aParentView, NSRect aFrame, double aMinValue, double aMaxValue, id aTarget, SEL anAction, NSString *aSettingKey);
 static NSButton				*AddCheckbox(NSView *aParentView, NSString *aTitle, NSRect aFrame, id aTarget, SEL anAction);
 static void					TelescopeDepthList(SpaceType aSpaceType, const double **someDepths, unsigned int *aNumDepths);
@@ -67,6 +90,7 @@ static CGFloat				LinearToSRGB(double c);
 //	Added November 2026 (version 4)
 static NSArray<NSDictionary *>	*ListedSpaces(void);
 static NSString				*SpaceKeyForPath(NSString *aPath);
+static NSString				*PathForSpaceKey(NSString *aKey);
 static void					AttachRestoreDefaultMenu(NSView *aControl, NSString *aKey, id aTarget);
 static NSString				*DescribeBuildTime(double aSeconds);
 static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
@@ -502,6 +526,8 @@ static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 
 - (void)finish
 {
+	bool	theShownFlag	= (itsPanel != nil);
+
 	if (itsSession != NULL)
 	{
 		[NSApp endModalSession:itsSession];
@@ -509,6 +535,12 @@ static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 	}
 	[itsPanel orderOut:nil];
 	itsPanel = nil;
+
+	//	Added November 2026 (version 6.0.1):  the keyboard goes back to the main window.
+	//	Otherwise macOS may give it to the Deep Tiling panel, and the arrow keys
+	//	then move the panel's controls instead of the observer.
+	if (theShownFlag && [itsParentWindow isVisible] && ! [itsParentWindow isMiniaturized])
+		[itsParentWindow makeKeyWindow];
 }
 
 @end
@@ -573,6 +605,7 @@ static NSString *FormatDuration(
 
 static NSString * const	kSettingBuildRadius				= @"BuildRadius";		//	0 = the space's default
 static NSString * const	kSettingDrawDepth				= @"DrawDepth";			//	0 = as deep as built
+static NSString * const	kSettingDepthTrim				= @"DepthTrim";			//	version 6.0.1:  0 = follow the limit
 static NSString * const	kSettingFieldOfView				= @"FieldOfView";
 static NSString * const	kSettingAutoDepth				= @"AutoDepth";
 static NSString * const	kSettingFlatComparisonSameTiles	= @"FlatComparisonSameTiles";
@@ -586,6 +619,9 @@ static NSString * const	kSettingColorCoding				= @"ColorCoding";
 static NSString * const	kSettingShowSelf				= @"ShowSelf";
 static NSString * const	kSettingVertexFigures			= @"VertexFigures";
 static NSString * const	kSettingVertexFigureSize		= @"VertexFigureSize";
+static NSString * const	kSettingRightAngleMarks			= @"RightAngleMarks";	//	version 6.0.1
+static NSString * const	kSettingLegend					= @"Legend";				//	version 6.0.1
+static NSString * const	kSettingLegendItems				= @"LegendItems";			//	version 6.0.1:  LegendItem flags
 static NSString * const	kSettingFog						= @"Fog";
 static NSString * const	kSettingFogLength				= @"FogLength";
 static NSString * const	kSettingDimming					= @"Dimming";
@@ -603,7 +639,7 @@ static NSString * const	kSettingAutoDeepen				= @"AutoDeepen";		//	version 5
 //	its kind among them.  Version 4's Centerpiece, ObjectLocation and ObjectSize remain,
 //	describing the first placement shown (see SyncLegacyCenterpiece()).  States saved by
 //	versions 4 and 5 are converted when read (see SettingsWithObjectSlots()).
-#define NUM_OBJECT_KINDS	5
+#define NUM_OBJECT_KINDS	7		//	version 6.0.1:  and the quasar and the point source
 static const struct
 {
 	CenterpieceType	itsType;
@@ -617,6 +653,8 @@ static const struct
 	{CenterpieceGalaxy,				"Galaxy",			"Spiral galaxy",		"spiral galaxy",		false},	//	version 6:  "spiral"
 	{CenterpieceEllipticalGalaxy,	"EllipticalGalaxy",	"Elliptical galaxy",	"elliptical galaxy",	true},
 	{CenterpieceGalaxyCluster,		"GalaxyCluster",	"Galaxy cluster",		"galaxy cluster",		true},
+	{CenterpieceQuasar,				"Quasar",			"Quasar",				"quasar",				true},	//	version 6.0.1
+	{CenterpiecePointSource,		"PointSource",		"Point source",			"point source",			false},	//	version 6.0.1
 	{CenterpieceGyroscope,			"Gyroscope",		"Gyroscope",			"gyroscope",			false}
 };
 static const struct
@@ -629,7 +667,10 @@ static const struct
 	{"Center",	"Tile centers",		"at tile centers"},
 	{"Face",	"Face centers",		"at face centers"},
 	{"Vertex",	"Vertices",			"at vertices"},
-	{"Several",	"Several per tile",	"per tile"}
+	{"Several",	"Several per tile",	"per tile"},
+	{"Several2",	"",					"per tile"},	//	version 6.0.1:  more kinds several per tile,
+	{"Several3",	"",					"per tile"},	//		at the same points (see SeveralFirst())
+	{"Several4",	"",					"per tile"}
 };
 static NSString * const	kObjectShown			= @"Shown";
 static NSString * const	kObjectKind				= @"Kind";				//	version 6
@@ -639,6 +680,24 @@ static NSString * const	kObjectEvenlySpread		= @"EvenlySpread";
 static NSString * const	kObjectDifferentPerTile	= @"DifferentPerTile";
 static NSString * const	kObjectSize				= @"Size";
 static NSString * const	kObjectSeed				= @"Seed";
+static NSString * const	kObjectLuminosity		= @"Luminosity";			//	version 6.0.1
+static NSString * const	kObjectKinds			= @"Kinds";				//	version 6.0.1:  Object.Several.Kinds, the rows of several per tile
+static const char * const	gLuminosityNames[13] = {"1/16", "1/8", "1/4", "1/2", "1", "2", "4", "8", "16", "32", "64", "128", "256"};	//	version 6.0.1
+
+static NSString *LuminosityName(
+	double	aLuminosity)
+{
+	//	Added November 2026 (version 6.0.1):  1/16, 1/8, ... 256 for the slider's steps.
+	double	theExponent;
+	long	i;
+
+	theExponent	= log2(aLuminosity);
+	i			= lround(theExponent);
+	if (fabs(theExponent - (double) i) < 1.0e-6 && i >= -4 && i <= 8)
+		return @(gLuminosityNames[i + 4]);
+
+	return [NSString stringWithFormat:@"%.3g", aLuminosity];
+}
 static const unsigned int	gObjectCounts[] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64};	//	the Number per tile choices
 
 static NSString *ObjectSettingKey(
@@ -707,33 +766,77 @@ static ObjectSlot SlotForLocation(
 	}
 }
 
+//	Added November 2026 (version 6.0.1):  the legend's lines, in LegendItem order, for Legend Contents.
+static NSString * const	gLegendItemNames[NUM_LEGEND_ITEMS] =
+{
+	@"Space",
+	@"Tiles visible",
+	@"r_max (Draw out to)",
+	@"Field of view",
+	@"Build radius (Tiling built to)",
+	@"Deep tiling depth",
+	@"Objects shown",
+	@"Brightness",
+	@"D₀ (inverse-square dimming)",
+	@"z_max (redshift colors)",
+	@"Fog length",
+	@"Wall thickness",
+	@"Program version"
+};
+
 static NSString *DescribeShownObjects(
-	const ObjectSettings	*someObjects,	//	ModelData's itsObjects[]
-	bool					aCuesFlag)		//	version 3's GPU functions are available
+	const ObjectSettings	*someObjects,		//	ModelData's itsObjects[]
+	unsigned int			aNumSeveralKinds,	//	version 6.0.1:  the rows of several per tile
+	bool					aCuesFlag)			//	version 3's GPU functions are available
 {
 	//	One line for the Objects tab:  what is shown, and where.
-	NSMutableArray<NSString *>	*theParts;
-	const ObjectSettings		*theObject;
+	//	(Version 6.0.1:  the kinds several per tile together, with their points' description.)
+	NSMutableArray<NSString *>	*theParts,
+								*theSeveralNames;
+	NSMutableArray<NSArray *>	*theSeveralParts;	//	version 6.0.1:  [name, count, note] for each kind
+	NSArray						*thePart;
+	NSString					*thePoints;
+	const ObjectSettings		*theObject,
+								*theSeveral	= &someObjects[ObjectSlotSeveral];
+	NSString					*theNote;
 	unsigned int				s,
 								k;
 
-	theParts = [NSMutableArray arrayWithCapacity:NUM_OBJECT_SLOTS];
+	theParts		= [NSMutableArray arrayWithCapacity:NUM_OBJECT_SLOTS];
+	theSeveralParts	= [NSMutableArray arrayWithCapacity:MAX_SEVERAL_KINDS];
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		theObject	= &someObjects[s];
 		k			= ObjectKindOfType(theObject->itsKind);
-		if ( ! theObject->itsShown || k >= NUM_OBJECT_KINDS )
+		if ( ! theObject->itsShown || k >= NUM_OBJECT_KINDS
+		 || (IsSeveralSlot((ObjectSlot) s) && s >= ObjectSlotSeveral + aNumSeveralKinds) )
 			continue;
-		if (s == ObjectSlotSeveral)
-			[theParts addObject:[NSString stringWithFormat:@"%s, %u per tile, %@%@", gObjectKinds[k].itsSummaryName,
-								theObject->itsCount,
-								(theObject->itsDifferentPerTile ? @"different in each tile" :
-								(theObject->itsEvenlySpread ? @"evenly spread" : @"random")),
-								((gObjectKinds[k].itsNeedsCues && ! aCuesFlag) ? @" (not drawn on this Mac)" : @"")]];
+		theNote = ((gObjectKinds[k].itsNeedsCues && ! aCuesFlag) ? @" (not drawn on this Mac)" : @"");
+		if (IsSeveralSlot((ObjectSlot) s))
+			[theSeveralParts addObject:@[@(gObjectKinds[k].itsSummaryName), @(theObject->itsCount), theNote]];
 		else
 			[theParts addObject:[NSString stringWithFormat:@"%s %s%@", gObjectKinds[k].itsSummaryName,
-								gObjectSlots[s].itsSummaryPlace,
-								((gObjectKinds[k].itsNeedsCues && ! aCuesFlag) ? @" (not drawn on this Mac)" : @"")]];
+								gObjectSlots[s].itsSummaryPlace, theNote]];
+	}
+	//	One kind:  "galaxy cluster, 10 per tile, random";  several:  "galaxy cluster (10),
+	//	quasar (4) and point source (4) per tile, random".
+	thePoints = (theSeveral->itsDifferentPerTile ? @"different in each tile" : (theSeveral->itsEvenlySpread ? @"evenly spread" : @"random"));
+	if ([theSeveralParts count] == 1)
+	{
+		thePart = [theSeveralParts objectAtIndex:0];
+		[theParts addObject:[NSString stringWithFormat:@"%@, %@ per tile%@, %@",
+							[thePart objectAtIndex:0], [thePart objectAtIndex:1], [thePart objectAtIndex:2], thePoints]];
+	}
+	else
+	if ([theSeveralParts count] > 1)
+	{
+		theSeveralNames = [NSMutableArray arrayWithCapacity:[theSeveralParts count]];
+		for (thePart in theSeveralParts)
+			[theSeveralNames addObject:[NSString stringWithFormat:@"%@ (%@%@)", [thePart objectAtIndex:0], [thePart objectAtIndex:1],
+								([[thePart objectAtIndex:2] length] > 0 ? @", not drawn on this Mac" : @"")]];
+		[theParts addObject:[NSString stringWithFormat:@"%@ and %@ per tile, %@",
+							[[theSeveralNames subarrayWithRange:NSMakeRange(0, [theSeveralNames count] - 1)] componentsJoinedByString:@", "],
+							[theSeveralNames lastObject], thePoints]];
 	}
 
 	if ([theParts count] == 0)
@@ -755,7 +858,8 @@ static NSString * const	kCalibrationTelescope	= @"TelescopeSpeed";
 //	Keys in the program's preferences (NSUserDefaults)
 static NSString * const	kPrefSpaceStates		= @"DeepTilingSpaceStates";
 static NSString * const	kPrefLastSpace			= @"DeepTilingLastSpace";
-static NSString * const	kPrefShowAllTabs		= @"DeepTilingShowAllTabs";
+static NSString * const	kPrefShowAllTabs		= @"DeepTilingShowAllTabs";	//	version 4 to 6.0:  read once, for kPrefPanelMode
+static NSString * const	kPrefPanelMode			= @"DeepTilingPanelMode";	//	version 6.0.1:  DTP_PANEL_SIMPLE, _TABS or _ALL
 static NSString * const	kPrefStatesVersion		= @"DeepTilingStatesVersion";	//	version 6:  see StatesResetForVersion6()
 static NSString * const	kMainWindowFrameName	= @"DeepTilingMainWindow";		//	version 6:  the main window's saved frame
 static NSString * const	kPrefMovieSize			= @"DeepTilingMovieSize";		//	version 6:  1920 or 3840 pixels across
@@ -771,6 +875,52 @@ static double ClampWhole(double x, double aMin, double aMax)
 {
 	//	Added November 2026 (version 5):  a whole number from aMin to aMax, or aMin if x isn't a number.
 	return (x >= aMin ? (x <= aMax ? floor(x) : aMax) : aMin);
+}
+
+static NSDictionary *SettingsWithDepthTrim(
+	NSDictionary	*aSettings)	//	a saved state's settings
+{
+	NSMutableDictionary	*theSettings;
+
+	//	Added November 2026 (version 6.0.1):  until version 6 the "Draw out to" slider set DrawDepth,
+	//	the depth of the 90° view;  from 6.0.1 it trims the depth drawn (DepthTrim), and DrawDepth
+	//	stays "as deep as built".  A state saved before 6.0.1 has no DepthTrim:  it follows the limit.
+	if ( ! [aSettings isKindOfClass:[NSDictionary class]] || [aSettings objectForKey:kSettingDepthTrim] != nil )
+		return aSettings;
+
+	theSettings = [aSettings mutableCopy];
+	[theSettings setObject:@(0.0) forKey:kSettingDrawDepth];
+	[theSettings setObject:@(0.0) forKey:kSettingDepthTrim];
+
+	return theSettings;
+}
+
+static NSDictionary *SettingsWithPointSourceKind(
+	NSDictionary	*aSettings)	//	a placement's settings, as SettingsWithObjectSlots() returns them
+{
+	NSMutableDictionary	*theSettings;
+	unsigned int		s;
+
+	//	Added November 2026 (version 6.0.1):  until version 6 "Point sources" (PointSources)
+	//	drew every object shown as a point;  from 6.0.1 the point source is a kind of object.
+	//	A state saved with it on gets that kind in each placement it shows.
+	if ( ! [aSettings isKindOfClass:[NSDictionary class]] || [aSettings objectForKey:kSettingPointSources] == nil )
+		return aSettings;
+
+	theSettings = [aSettings mutableCopy];
+	if ([[aSettings objectForKey:kSettingPointSources] respondsToSelector:@selector(boolValue)]
+	 && [[aSettings objectForKey:kSettingPointSources] boolValue])
+	{
+		for (s = 0; s <= ObjectSlotSeveral; s++)	//	the placements version 6 had
+			if ([[theSettings objectForKey:ObjectSettingKey(s, kObjectShown)] respondsToSelector:@selector(boolValue)]
+			 && [[theSettings objectForKey:ObjectSettingKey(s, kObjectShown)] boolValue])
+			{
+				[theSettings setObject:@((int) CenterpiecePointSource) forKey:ObjectSettingKey(s, kObjectKind)];
+			}
+	}
+	[theSettings removeObjectForKey:kSettingPointSources];
+
+	return theSettings;
 }
 
 static NSDictionary *SettingsWithObjectSlots(
@@ -871,17 +1021,20 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 	theSettings = [NSMutableDictionary dictionaryWithDictionary:@{
 		kSettingBuildRadius:		@(md->itsRequestedBuildRadius),
 		kSettingDrawDepth:			@(md->itsRequestedHorizonRadius),
+		kSettingDepthTrim:			@(md->itsDepthTrim),				//	version 6.0.1
 		kSettingFieldOfView:		@(md->itsFieldOfView),
 		kSettingAutoDepth:			@(md->itsAutoDepthFlag),
 		kSettingCenterpiece:		@((int) md->itsCenterpieceType),
 		kSettingObjectLocation:		@((int) md->itsObjectLocation),
 		kSettingObjectSize:			@(md->itsCenterpieceScale),
-		kSettingPointSources:		@(md->itsPointSourceFlag),
 		kSettingShowWalls:			@(md->itsShowWalls),
 		kSettingColorCoding:		@(md->itsShowColorCoding),
 		kSettingShowSelf:			@(md->itsShowObserver),
 		kSettingVertexFigures:		@(md->itsShowVertexFigures),
 		kSettingVertexFigureSize:	@(md->itsVertexFigureScale),
+		kSettingRightAngleMarks:	@(md->itsRightAngleMarksFlag),	//	version 6.0.1
+		kSettingLegend:				@(md->itsLegendFlag),			//	version 6.0.1
+		kSettingLegendItems:		@(md->itsLegendItems),
 		kSettingFog:				@(md->itsFogFlag),
 		kSettingFogLength:			@(md->itsFogLength),
 		kSettingDimming:			@(md->itsDimmingFlag),
@@ -900,11 +1053,15 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		[theSettings setObject:@(md->itsObjects[s].itsShown)				forKey:ObjectSettingKey(s, kObjectShown)];
 		[theSettings setObject:@((int) md->itsObjects[s].itsKind)		forKey:ObjectSettingKey(s, kObjectKind)];
 		[theSettings setObject:@(md->itsObjects[s].itsCount)				forKey:ObjectSettingKey(s, kObjectCount)];
+		[theSettings setObject:@(md->itsObjects[s].itsScale)				forKey:ObjectSettingKey(s, kObjectSize)];
+		[theSettings setObject:@(md->itsObjects[s].itsLuminosity)		forKey:ObjectSettingKey(s, kObjectLuminosity)];	//	version 6.0.1
+		if (s > ObjectSlotSeveral)	//	version 6.0.1:  the later rows of several per tile share the first one's points
+			continue;
 		[theSettings setObject:@(md->itsObjects[s].itsEvenlySpread)		forKey:ObjectSettingKey(s, kObjectEvenlySpread)];
 		[theSettings setObject:@(md->itsObjects[s].itsDifferentPerTile)	forKey:ObjectSettingKey(s, kObjectDifferentPerTile)];
-		[theSettings setObject:@(md->itsObjects[s].itsScale)				forKey:ObjectSettingKey(s, kObjectSize)];
 		[theSettings setObject:@(md->itsObjects[s].itsSeed)				forKey:ObjectSettingKey(s, kObjectSeed)];
 	}
+	[theSettings setObject:@(SeveralKindsPresent(md)) forKey:ObjectSettingKey(ObjectSlotSeveral, kObjectKinds)];	//	version 6.0.1
 
 	return theSettings;
 }
@@ -920,12 +1077,14 @@ static void WriteModelSettings(
 	int				n;
 	unsigned int	s;
 
-	aSettings = SettingsWithObjectSlots(aSettings);	//	version 6
+	aSettings = SettingsWithPointSourceKind(SettingsWithObjectSlots(aSettings));	//	version 6 (and 6.0.1)
 
 #define SETTING(key)	(((v = [aSettings objectForKey:(key)]) != nil) && [v isKindOfClass:[NSNumber class]])
 
 	if (SETTING(kSettingBuildRadius))		md->itsRequestedBuildRadius		= ClampDouble([v doubleValue], 0.0, 20.0);
 	if (SETTING(kSettingDrawDepth))			md->itsRequestedHorizonRadius	= ClampDouble([v doubleValue], 0.0, 1.0e6);
+	if (SETTING(kSettingDepthTrim))			md->itsDepthTrim				= (ClampDouble([v doubleValue], 0.0, 1.0e6) > 0.0 ?	//	version 6.0.1
+												fmax(ClampDouble([v doubleValue], 0.0, 1.0e6), MIN_DEPTH_TRIM) : 0.0);
 	if (SETTING(kSettingFieldOfView))		md->itsFieldOfView				= ClampDouble([v doubleValue], MIN_FIELD_OF_VIEW, DEFAULT_FIELD_OF_VIEW);
 	if (SETTING(kSettingAutoDepth))			md->itsAutoDepthFlag			= [v boolValue];
 	if (SETTING(kSettingCenterpiece))
@@ -941,12 +1100,14 @@ static void WriteModelSettings(
 			md->itsObjectLocation = (ObjectLocation) n;
 	}
 	if (SETTING(kSettingObjectSize))		md->itsCenterpieceScale			= ClampDouble([v doubleValue], 0.125, 8.0);
-	if (SETTING(kSettingPointSources))		md->itsPointSourceFlag			= [v boolValue];
 	if (SETTING(kSettingShowWalls))			md->itsShowWalls				= [v boolValue];
 	if (SETTING(kSettingColorCoding))		md->itsShowColorCoding			= [v boolValue];
 	if (SETTING(kSettingShowSelf))			md->itsShowObserver				= [v boolValue];
 	if (SETTING(kSettingVertexFigures))		md->itsShowVertexFigures		= [v boolValue];
 	if (SETTING(kSettingVertexFigureSize))	md->itsVertexFigureScale		= ClampDouble([v doubleValue], MIN_VERTEX_FIGURE_SCALE, MAX_VERTEX_FIGURE_SCALE);
+	if (SETTING(kSettingRightAngleMarks))	SetRightAngleMarks(md, [v boolValue]);	//	version 6.0.1:  replaces the mesh when it changes
+	if (SETTING(kSettingLegend))			SetLegendFlag(md, [v boolValue]);		//	version 6.0.1
+	if (SETTING(kSettingLegendItems))		SetLegendItems(md, (unsigned int) [v longLongValue]);
 	if (SETTING(kSettingFog))				md->itsFogFlag					= [v boolValue];
 	if (SETTING(kSettingFogLength))			md->itsFogLength				= ClampDouble([v doubleValue], MIN_FOG_LENGTH, MAX_FOG_LENGTH);
 	if (SETTING(kSettingDimming))			md->itsDimmingFlag				= [v boolValue];
@@ -979,7 +1140,11 @@ static void WriteModelSettings(
 		if (SETTING(ObjectSettingKey(s, kObjectDifferentPerTile)))	md->itsObjects[s].itsDifferentPerTile	= [v boolValue];
 		if (SETTING(ObjectSettingKey(s, kObjectSize)))				md->itsObjects[s].itsScale				= ClampDouble([v doubleValue], 0.125, 8.0);
 		if (SETTING(ObjectSettingKey(s, kObjectSeed)))				md->itsObjects[s].itsSeed				= (unsigned int) ClampWhole([v doubleValue], 0.0, 4294967295.0);
+		if (SETTING(ObjectSettingKey(s, kObjectLuminosity)))		md->itsObjects[s].itsLuminosity			= ClampDouble([v doubleValue], MIN_OBJECT_LUMINOSITY, MAX_OBJECT_LUMINOSITY);	//	version 6.0.1
 	}
+	if (SETTING(ObjectSettingKey(ObjectSlotSeveral, kObjectKinds)))	//	version 6.0.1
+		md->itsNumSeveralKinds = (unsigned int) ClampWhole([v doubleValue], 1.0, MAX_SEVERAL_KINDS);
+	FitSeveralKinds(md);	//	version 6.0.1:  the rows within range, and their points' settings shared
 	SyncLegacyCenterpiece(md);
 
 #undef SETTING
@@ -1034,6 +1199,7 @@ static NSDictionary *CustomSpaceSettings(
 	//	in these settings:  no observer, no fog, inverse-square dimming, the thinnest walls,
 	//	"Draw deeper as the view narrows", and the Earth at the tile centers.
 	//	They also start with the motion stopped, at the starting view (see SetStartingPlacement()).
+	//	Version 6.0.1 adds right-angle marks on the vertex figures, and the legend.
 	NSMutableDictionary	*theSettings;
 
 	theSettings = [aDefaults mutableCopy];
@@ -1044,6 +1210,8 @@ static NSDictionary *CustomSpaceSettings(
 	[theSettings setObject:@YES							forKey:kSettingAutoDepth];
 	[theSettings setObject:@YES							forKey:ObjectSettingKey(ObjectSlotCenter, kObjectShown)];
 	[theSettings setObject:@(CenterpieceEarth)			forKey:ObjectSettingKey(ObjectSlotCenter, kObjectKind)];
+	[theSettings setObject:@YES							forKey:kSettingRightAngleMarks];	//	version 6.0.1
+	[theSettings setObject:@YES							forKey:kSettingLegend];				//	version 6.0.1
 
 	return theSettings;
 }
@@ -1185,6 +1353,7 @@ static bool HornBuildProgress(
 - (ErrorText)loadFlatComparison;
 - (void)deepTilingTimerFired:(NSTimer *)aTimer;
 - (bool)automaticDeepBuildAllowed:(ModelData *)md;	//	version 5
+- (bool)deepTilingPossible:(ModelData *)md;			//	version 6.0.1
 - (void)checkAutomaticDeepBuild;
 - (void)hornJobFinished:(HornBuildJob *)aJob;
 
@@ -1206,6 +1375,10 @@ static bool HornBuildProgress(
 - (void)applySettingInPlace:(NSString *)aKey value:(id)aValue;
 - (void)restoreDefaultsForCurrentSpace;
 - (void)layOutDeepTilingPanel;
+- (void)makeSimplePanel;						//	version 6.0.1
+- (NSSlider *)simpleSliderFor:(NSSlider *)anOriginal frame:(NSRect)aFrame in:(NSView *)aView;
+- (NSTextField *)simpleLabelFor:(NSTextField *)anOriginal frame:(NSRect)aFrame in:(NSView *)aView small:(bool)aSmallFlag firstLine:(bool)aFirstLineFlag;
+- (void)refreshSimplePanel;
 - (bool)setObjectLocationWithProgress:(ObjectLocation)aLocation;
 - (bool)prepareVertexOwnershipWithProgress;	//	version 5
 - (void)applyObjectSetting:(NSString *)aField ofSlot:(unsigned int)aSlot value:(NSNumber *)aValue;	//	version 6
@@ -1232,7 +1405,8 @@ static bool HornBuildProgress(
 
 	//	Added November 2026:  the Deep Tiling panel and the flat comparison.
 	NSPanel			*itsDeepTilingPanel;
-	NSPopUpButton	*itsBuildRadiusPopUp,
+	NSPopUpButton	*itsLegendContentsPopUp,		//	version 6.0.1:  a pull-down of LegendItem flags
+					*itsBuildRadiusPopUp,
 					*itsFlatModePopUp,			//	version 3 from here on
 					*itsTelescopeDepthPopUp,
 					*itsRedshiftPopUp,
@@ -1258,6 +1432,7 @@ static bool HornBuildProgress(
 					*itsDepthNote,
 					*itsTelescopeStatus,
 					*itsVertexFigureSizeValue,
+					*itsRightAngleMarksNote,		//	version 6.0.1
 					*itsWallThicknessValue,			//	version 6
 					*itsFogLengthValue,
 					*itsRedshiftRangeValue,			//	version 6
@@ -1267,8 +1442,7 @@ static bool HornBuildProgress(
 					*itsDepthCueNote,
 					*itsObjectSummary,				//	version 5 from here on
 					*itsAutoDeepenStatus;
-	NSButton		*itsPointSourceCheckbox,
-					*itsShowWallsCheckbox,
+	NSButton		*itsShowWallsCheckbox,
 					*itsFogCheckbox,
 					*itsFlatComparisonButton,
 					*itsAutoDepthCheckbox,
@@ -1276,15 +1450,27 @@ static bool HornBuildProgress(
 					*itsTelescopeBackButton,
 					*itsObserverCheckbox,
 					*itsVertexFiguresCheckbox,
+					*itsRightAngleMarksCheckbox,	//	version 6.0.1
+					*itsLegendCheckbox,				//	version 6.0.1
 					*itsDimmingCheckbox,
 					*itsBrightnessResetButton,
 					*itsLightBackgroundCheckbox,
 					*itsObjectNewPositionsButton,	//	version 5 from here on
 					*itsAutoDeepenCheckbox,
-					*itsSlotShownCheckboxes[NUM_OBJECT_SLOTS];	//	version 6
+					*itsSlotShownCheckboxes[NUM_OBJECT_SLOTS],	//	version 6
+					*itsSlotRemoveButtons[NUM_OBJECT_SLOTS],	//	version 6.0.1 from here on:  several per tile only
+					*itsAddKindButton;
+	NSPopUpButton	*itsSlotCountPopUps[NUM_OBJECT_SLOTS];		//	version 6.0.1:  several per tile only
+	NSSlider		*itsSlotLuminositySliders[NUM_OBJECT_SLOTS];	//	version 6.0.1
+	NSTextField		*itsSlotLuminosityValues[NUM_OBJECT_SLOTS],	//	version 6.0.1
+					*itsSeveralTotalLabel;
+	NSArray<NSView *>		*itsObjectsLowerViews;		//	version 6.0.1:  see -layOutObjectRows
+	NSArray<NSNumber *>		*itsObjectsLowerBaseYs;
+	unsigned int	itsObjectRowsLaidOut;
 	CurvedSpacesRedshiftColorBar	*itsRedshiftColorBar;
 	double			itsLastFieldOfView,			//	to notice scroll-wheel zooming
-					itsDepthBeforeTelescope;	//	drawing depth to restore after a telescope build
+					itsDepthBeforeTelescope,	//	drawing depth to restore after a telescope build
+					itsTrimBeforeTelescope;		//	version 6.0.1:  and the trim (0 = following the limit)
 	NSTimer			*itsDeepTilingTimer;
 	bool			itsDeepTilingPanelHasBeenPlaced;
 
@@ -1298,7 +1484,8 @@ static bool HornBuildProgress(
 	//	that holds as many tiles as the hyperbolic space out to itsHyperbolicDepth,
 	//	or out to itsHyperbolicDepth itself.
 	bool			itsFlatComparisonSameTiles;
-	double			itsHyperbolicDepth;
+	double			itsHyperbolicDepth,
+					itsHyperbolicTrim;		//	version 6.0.1:  the hyperbolic space's trim, for the way back
 
 	//	Added November 2026 (version 4):  the Space tab, the restore buttons,
 	//	all tabs at once, and the progress window's guard.
@@ -1314,10 +1501,16 @@ static bool HornBuildProgress(
 							*itsBackToCenterButton,
 							*itsColorCodingCheckbox,
 							*itsRestoreSpaceDefaultsButton,
-							*itsRestoreAllDefaultsButton,
-							*itsAllTabsCheckbox;
-	bool					itsShowAllTabs,
-							itsBusyFlag;		//	a long computation is running
+							*itsRestoreAllDefaultsButton;
+	NSPopUpButton			*itsPanelModePopUp,		//	version 6.0.1:  Simple, Tabs or All (was "Show all tabs at once")
+							*itsSimpleModePopUp;	//	the same, in the Simple panel
+	NSInteger				itsPanelMode;			//	DTP_PANEL_SIMPLE, DTP_PANEL_TABS or DTP_PANEL_ALL
+	bool					itsBusyFlag;		//	a long computation is running
+	//	Added November 2026 (version 6.0.1):  the Simple panel, whose controls mirror the tabs'
+	//	(see -makeSimplePanel and -simpleControlChanged:).
+	NSView					*itsSimpleView;
+	NSMutableArray<NSArray *>	*itsSimpleMirrors;		//	each @[copy, original, @(first line only)]
+	NSMutableArray<NSButton *>	*itsSimpleSpaceButtons;
 	double					itsTelescopeDepthChoice;	//	0 = the deepest available
 	NSDictionary			*itsLastSavedState;
 
@@ -1352,9 +1545,16 @@ static bool HornBuildProgress(
 		itsDeepTilingPanelHasBeenPlaced		= false;
 		itsFlatComparisonSameTiles			= true;		//	added November 2026 (version 3)
 		itsHyperbolicDepth					= 0.0;
+		itsHyperbolicTrim					= 0.0;
 		itsLastFieldOfView					= -1.0;
 		itsDepthBeforeTelescope				= 0.0;
-		itsShowAllTabs						= [[NSUserDefaults standardUserDefaults] boolForKey:kPrefShowAllTabs];	//	version 4
+		itsTrimBeforeTelescope				= 0.0;
+		//	Version 6.0.1:  the panel's form;  versions 4 to 6.0's "all tabs at once" becomes All.
+		if ([[NSUserDefaults standardUserDefaults] objectForKey:kPrefPanelMode] != nil)
+			itsPanelMode = MAX(DTP_PANEL_SIMPLE, MIN(DTP_PANEL_ALL, [[NSUserDefaults standardUserDefaults] integerForKey:kPrefPanelMode]));
+		else
+			itsPanelMode = ([[NSUserDefaults standardUserDefaults] boolForKey:kPrefShowAllTabs] ? DTP_PANEL_ALL : DTP_PANEL_TABS);
+		itsSimpleView						= nil;
 		itsBusyFlag							= false;
 		itsTelescopeDepthChoice				= 0.0;
 		itsLastSavedState					= nil;
@@ -1410,7 +1610,7 @@ static bool HornBuildProgress(
 			//	don't show the Choose Space sheet, but instead
 			//	just open the 3-Torus without asking the user.
 			[self openGeneratorFile:
-				[[[NSBundle mainBundle] resourcePath] stringByAppendingString:@"/Sample Spaces/Basic/3-Torus.gen"]];
+				[[[NSBundle mainBundle] resourcePath] stringByAppendingString:@"/Sample Spaces/Deep Tiling/3-Torus.gen"]];
 		}
 		else	//	not first launch
 		{
@@ -1526,9 +1726,9 @@ static bool HornBuildProgress(
 		return YES;
 	if (theAction == @selector(deepTilingRestoreDefault:))
 		return YES;
-	if (theAction == @selector(commandDeepTilingAllTabs:))
+	if (theAction == @selector(commandDeepTilingPanelMode:))	//	version 6.0.1
 	{
-		[aMenuItem setState:(itsShowAllTabs ? NSControlStateValueOn : NSControlStateValueOff)];
+		[aMenuItem setState:([aMenuItem tag] == itsPanelMode ? NSControlStateValueOn : NSControlStateValueOff)];
 		return YES;
 	}
 
@@ -1630,6 +1830,15 @@ static bool HornBuildProgress(
 	{
 		[itsModel lockModelData:&md];
 		[aMenuItem setState:(md->itsShowVertexFigures ? NSControlStateValueOn : NSControlStateValueOff)];
+		[itsModel unlockModelData:&md];
+
+		return YES;
+	}
+
+	if (theAction == @selector(commandLegend:))	//	version 6.0.1
+	{
+		[itsModel lockModelData:&md];
+		[aMenuItem setState:(md->itsLegendFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 		[itsModel unlockModelData:&md];
 
 		return YES;
@@ -1873,7 +2082,7 @@ static bool HornBuildProgress(
 	{
 		//	No generator file has yet been selected.
 		//	Expand the root directory "Sample Spaces"
-		//	and the "Basic" subdirectory within it,
+		//	and the "Basic" subdirectory within it (version 6.0.1:  "Deep Tiling", the first one now),
 		//	then tenatively select the first space "3-Torus".
 		[itsOutlineView expandItem:itsFileTree];
 #if   defined(START_STILL)				//	pre-select Basic : 3-Torus
@@ -1891,7 +2100,7 @@ static bool HornBuildProgress(
 #elif defined(CLIFFORD_FLOWS_FOR_TALKS)		//	pre-select Spherical : Binary Dihedral 12 L
 		[itsOutlineView expandItem:[itsFileTree objectAtIndex:4]];
 		[itsOutlineView selectRowIndexes:[NSIndexSet indexSetWithIndex:22] byExtendingSelection:NO];
-#else									//	pre-select Basic : 3-Torus
+#else									//	pre-select Deep Tiling : 3-Torus  (version 6.0.1)
 		[itsOutlineView expandItem:[itsFileTree objectAtIndex:1]];
 		[itsOutlineView selectRowIndexes:[NSIndexSet indexSetWithIndex: 2] byExtendingSelection:NO];
 #endif
@@ -2294,7 +2503,7 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	if ([[theState objectForKey:kStateSettings] isKindOfClass:[NSDictionary class]])
 	{
 		NSMutableDictionary	*theMerged = [theSettings mutableCopy];
-		[theMerged addEntriesFromDictionary:SettingsWithObjectSlots([theState objectForKey:kStateSettings])];	//	version 6
+		[theMerged addEntriesFromDictionary:SettingsWithDepthTrim(SettingsWithPointSourceKind(SettingsWithObjectSlots([theState objectForKey:kStateSettings])))];	//	versions 6 and 6.0.1
 		theSettings = theMerged;
 	}
 	if (theSameSpaceFlag)	//	reopening the current space keeps its current settings
@@ -2310,7 +2519,7 @@ static bool OpenContainingDirectoriesAndSelectItem(
 
 	theKey	= [[NSUserDefaults standardUserDefaults] stringForKey:kPrefLastSpace];
 	thePath	= (theKey != nil ? [[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"]
-									stringByAppendingPathComponent:theKey] : nil);
+									stringByAppendingPathComponent:PathForSpaceKey(theKey)] : nil);	//	version 6.0.1:  moved files
 
 	if (thePath != nil && [[NSFileManager defaultManager] fileExistsAtPath:thePath])
 		[self openSpaceWithSavedState:thePath];
@@ -2647,7 +2856,8 @@ CleanUpOpenSpace:
 								H,		//	height of a tab's content
 								theControlX,
 								theControlWidth,
-								theValueX;
+								theValueX,
+								theLowerTop	= 0.0;	//	version 6.0.1:  see -layOutObjectRows
 	unsigned int				i,
 								k,
 								s;	//	version 6:  an ObjectSlot
@@ -2684,9 +2894,9 @@ CleanUpOpenSpace:
 	[itsRestoreAllDefaultsButton setToolTip:@"Every space's settings and view go back to their defaults."];
 	[itsBottomView addSubview:itsRestoreAllDefaultsButton];
 
-	itsAllTabsCheckbox = AddCheckbox(itsBottomView, @"Show all tabs at once",
-							NSMakeRect(DTP_MARGIN, DTP_STATUS_HEIGHT - 58.0, DTP_WIDTH - 2.0*DTP_MARGIN, 20.0),
-							self, @selector(commandDeepTilingAllTabs:));
+	//	Version 6.0.1:  the panel's form (was "Show all tabs at once").
+	AddLabel(itsBottomView, @"Panel:", NSMakeRect(DTP_MARGIN, DTP_STATUS_HEIGHT - 60.0, 48.0, 20.0), false);
+	itsPanelModePopUp = AddPanelModePopUp(itsBottomView, NSMakeRect(DTP_MARGIN + 46.0, DTP_STATUS_HEIGHT - 64.0, 150.0, 28.0), self);
 
 	itsCountLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN, 54.0, DTP_WIDTH - 2.0*DTP_MARGIN, 34.0), true);
 	itsSpaceLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN,  6.0, DTP_WIDTH - 2.0*DTP_MARGIN, 46.0), true);
@@ -2740,6 +2950,28 @@ CleanUpOpenSpace:
 	[itsBackToCenterButton setToolTip:@"Go back to the starting point and stop."];
 	[theTab addSubview:itsBackToCenterButton];
 
+	//	Added November 2026 (version 6.0.1):  the legend in the view's bottom-left corner.
+	y -= 40.0;
+	itsLegendCheckbox = AddCheckbox(theTab, @"Show legend in the view",
+								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, 0.5*W - DTP_TAB_MARGIN - 4.0, 20.0), self, @selector(deepTilingLegendChanged:));
+	[itsLegendCheckbox setToolTip:@"A box in the view's bottom-left corner with the items checked under Legend Contents.  Saved and copied images and movies show it too."];
+	AttachRestoreDefaultMenu(itsLegendCheckbox, kSettingLegend, self);
+	itsLegendContentsPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0.5*W - 3.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 28.0) pullsDown:YES];
+	[itsLegendContentsPopUp addItemWithTitle:@"Legend Contents"];	//	a pull-down's first item is its title
+	for (i = 0; i < NUM_LEGEND_ITEMS; i++)
+	{
+		[itsLegendContentsPopUp addItemWithTitle:gLegendItemNames[i]];
+		[[itsLegendContentsPopUp lastItem] setTag:(NSInteger) (1u << i)];
+		[[itsLegendContentsPopUp lastItem] setTarget:self];
+		[[itsLegendContentsPopUp lastItem] setAction:@selector(deepTilingLegendItemChosen:)];
+	}
+	[[itsLegendContentsPopUp menu] addItem:[NSMenuItem separatorItem]];
+	[itsLegendContentsPopUp addItemWithTitle:@"Restore Default Contents"];
+	[[itsLegendContentsPopUp lastItem] setTag:0];
+	[[itsLegendContentsPopUp lastItem] setTarget:self];
+	[[itsLegendContentsPopUp lastItem] setAction:@selector(deepTilingLegendItemChosen:)];
+	[theTab addSubview:itsLegendContentsPopUp];
+
 	//	==== Tiling ====
 	theTab				= AddTab(itsTabView, @"Tiling");
 	itsTabContents[1]	= theTab;
@@ -2750,6 +2982,8 @@ CleanUpOpenSpace:
 	AttachRestoreDefaultMenu(theLabel, kSettingBuildRadius, self);
 	itsBuildRadiusPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 							self, @selector(deepTilingBuildRadiusChanged:));
+	[itsBuildRadiusPopUp setToolTip:[NSString stringWithFormat:@"Each radius shows the expected number of tiles, the memory the build needs (about 520 bytes per tile) and, when long enough to notice, the time.  Builds that would need more than half of this Mac's %.0f GB of memory are dimmed.",
+								(double) [[NSProcessInfo processInfo] physicalMemory] / 1.073741824e9]];	//	version 6.0.1
 	for (i = 0; i < sizeof(theBuildRadii)/sizeof(theBuildRadii[0]); i++)
 	{
 		[itsBuildRadiusPopUp addItemWithTitle:(theBuildRadii[i] == 0.0 ?
@@ -2762,9 +2996,10 @@ CleanUpOpenSpace:
 	//	Drawing depth (no rebuild)
 	y -= 34.0;
 	theLabel = AddLabel(theTab, @"Draw out to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingDrawDepth, self);
-	itsDepthSlider	= AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), 0.25, 1.0,
-							self, @selector(deepTilingDepthChanged:), kSettingDrawDepth);
+	AttachRestoreDefaultMenu(theLabel, kSettingDepthTrim, self);	//	version 6.0.1:  follows the limit again
+	itsDepthSlider	= AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), MIN_DEPTH_TRIM, 1.0,
+							self, @selector(deepTilingDepthChanged:), kSettingDepthTrim);
+	[itsDepthSlider setToolTip:@"The depth drawn now.  The right end is the deepest this field of view allows, and the slider follows it as you zoom.  Double-click to trim to this space's 90° depth; drag back to the right end to follow the limit again."];
 	itsDepthValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	//	Field of view, on a log scale from 0.1° to 90°
@@ -2814,49 +3049,117 @@ CleanUpOpenSpace:
 	[itsFlatComparisonButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, W - 2.0*DTP_TAB_MARGIN + 12.0, 32.0)];
 	[theTab addSubview:itsFlatComparisonButton];
 
-	//	==== Telescope ====
-	theTab				= AddTab(itsTabView, @"Telescope");
-	itsTabContents[2]	= theTab;
-	y					= H - DTP_TAB_MARGIN - 62.0;
-	AddLabel(theTab, @"Builds the tiling only inside a cone around the current view, 25% wider than the view, so a narrow field of view reaches much deeper. You can turn but not move. Point sources and hidden walls suit deep builds.",
-				NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 62.0), true);
-	y -= 36.0;
-	theLabel = AddLabel(theTab, @"Depth:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingTelescopeDepth, self);
-	itsTelescopeDepthPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
-							self, @selector(deepTilingTelescopeDepthChanged:));
-	y -= 40.0;
-	itsTelescopeBuildButton = [NSButton buttonWithTitle:@"Build along this view"
-								target:self action:@selector(telescopeBuild:)];
-	[itsTelescopeBuildButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-	[theTab addSubview:itsTelescopeBuildButton];
-	itsTelescopeBackButton = [NSButton buttonWithTitle:@"Back to full tiling"
-								target:self action:@selector(telescopeBack:)];
-	[itsTelescopeBackButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-	[theTab addSubview:itsTelescopeBackButton];
-	y -= 84.0;
-	itsTelescopeStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 80.0), true);
+	//	Telescope.  Modified November 2026 (version 6.0.1):  here in the Tiling tab (it was a tab
+	//	of its own), with its description in the tooltips.
+	{
+		NSString	*theTelescopeTip = @"The telescope builds the tiling only inside a cone around the current view, 25% wider than the view, so a narrow field of view reaches much deeper. You can turn but not move. Point sources and hidden walls suit deep builds.";
+
+		y -= 40.0;
+		theLabel = AddLabel(theTab, @"Telescope depth:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+		[theLabel setToolTip:theTelescopeTip];
+		AttachRestoreDefaultMenu(theLabel, kSettingTelescopeDepth, self);
+		itsTelescopeDepthPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+								self, @selector(deepTilingTelescopeDepthChanged:));
+		[itsTelescopeDepthPopUp setToolTip:[theTelescopeTip stringByAppendingFormat:@"  Each depth shows the expected number of tiles, the memory they add to the tiling already built (about 520 bytes per tile) and the time;  depths for which the two together would need more than half of this Mac's %.0f GB are dimmed.",
+								(double) [[NSProcessInfo processInfo] physicalMemory] / 1.073741824e9]];
+		y -= 38.0;
+		itsTelescopeBuildButton = [NSButton buttonWithTitle:@"Build along this view"
+									target:self action:@selector(telescopeBuild:)];
+		[itsTelescopeBuildButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+		[itsTelescopeBuildButton setToolTip:theTelescopeTip];
+		[theTab addSubview:itsTelescopeBuildButton];
+		itsTelescopeBackButton = [NSButton buttonWithTitle:@"Back to full tiling"
+									target:self action:@selector(telescopeBack:)];
+		[itsTelescopeBackButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+		[theTab addSubview:itsTelescopeBackButton];
+		y -= 50.0;
+		itsTelescopeStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 48.0), true);
+	}
 
 	//	==== Objects ====
 	theTab				= AddTab(itsTabView, @"Objects");
-	itsTabContents[3]	= theTab;
+	itsTabContents[2]	= theTab;	//	version 6.0.1:  was 3
 	y					= H - DTP_TAB_MARGIN - 26.0;
 	//	Modified November 2026 (version 6):  one row for each placement, each with
 	//	its own kind of object and size, and the settings of several per tile below.
+	//	Modified November 2026 (version 6.0.1):  each row its own luminosity too, and up to
+	//	four kinds several per tile, each with its own number, at points they share
+	//	(see -layOutObjectRows).
 	{
-		double	theKindX		= theControlX - 3.0,
-				theKindWidth	= 130.0,
-				theSizeValueW	= 44.0,
-				theSizeX		= theKindX + theKindWidth + 6.0,
-				theSizeWidth	= W - DTP_TAB_MARGIN - theSizeValueW - 4.0 - theSizeX;
+		double		theTitleW		= 113.0,
+					theKindX		= DTP_TAB_MARGIN + theTitleW + 2.0,
+					theKindWidth	= 147.0,
+					theValueW		= 32.0,
+					theSizeX		= theKindX + theKindWidth + 4.0,
+					theSliderW		= floor(0.5 * (W - DTP_TAB_MARGIN - theSizeX - 2.0*theValueW - 4.0)),
+					theLumX			= theSizeX + theSliderW + theValueW + 4.0;
+		NSTextField	*theHeader;
+
+		//	column titles
+		theHeader = AddLabel(theTab, @"Kind", NSMakeRect(theKindX + 3.0, y + 4.0, theKindWidth, 16.0), true);
+		[theHeader setTextColor:[NSColor secondaryLabelColor]];
+		theHeader = AddLabel(theTab, @"Size", NSMakeRect(theSizeX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
+		[theHeader setTextColor:[NSColor secondaryLabelColor]];
+		theHeader = AddLabel(theTab, @"Luminosity", NSMakeRect(theLumX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
+		[theHeader setTextColor:[NSColor secondaryLabelColor]];
+		[theHeader setToolTip:@"Each kind's luminosity, from 1/16 to 256 times the usual.  It multiplies the brightness before the inverse-square dimming, so with dimming on a more luminous object stays visible farther away."];
 
 		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 		{
-			if (s > 0)
-				y -= 30.0;
-			itsSlotShownCheckboxes[s] = AddCheckbox(theTab, @(gObjectSlots[s].itsTitle),
-										NSMakeRect(DTP_TAB_MARGIN, y, theKindX - DTP_TAB_MARGIN, 20.0),
-										self, @selector(deepTilingSlotShownChanged:));
+			y -= OBJECT_ROW_PITCH;
+			if (s == ObjectSlotSeveral)
+			{
+				//	several per tile:  the points, which the rows below share
+				theLabel = AddLabel(theTab, @"Several per tile:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, theTitleW, 20.0), false);
+				AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(ObjectSlotSeveral, kObjectEvenlySpread), self);
+				itsObjectPositionsPopUp = AddPopUp(theTab, NSMakeRect(theKindX, y - 3.0, theKindWidth, 28.0),
+										self, @selector(deepTilingObjectPositionsChanged:));
+				[itsObjectPositionsPopUp addItemWithTitle:@"Random"];
+				[[itsObjectPositionsPopUp lastItem] setTag:0];
+				[itsObjectPositionsPopUp addItemWithTitle:@"Evenly spread"];
+				[[itsObjectPositionsPopUp lastItem] setTag:1];
+				[itsObjectPositionsPopUp setToolTip:@"Random points, or points spread evenly through the tile.  All the kinds below share them, so no two objects sit at the same point."];
+				itsObjectDifferentPopUp = AddPopUp(theTab, NSMakeRect(theSizeX - 3.0, y - 3.0, W - DTP_TAB_MARGIN - theSizeX + 6.0, 28.0),
+										self, @selector(deepTilingObjectDifferentChanged:));
+				[itsObjectDifferentPopUp addItemWithTitle:@"Same in every tile"];
+				[[itsObjectDifferentPopUp lastItem] setTag:0];
+				[itsObjectDifferentPopUp addItemWithTitle:@"Different in each tile"];
+				[[itsObjectDifferentPopUp lastItem] setTag:1];
+				[itsObjectDifferentPopUp setToolTip:@"The same points in every tile, as every tile is an image of the same space, or each tile its own random points."];
+				y -= OBJECT_ROW_PITCH;
+			}
+
+			if (IsSeveralSlot((ObjectSlot) s))
+			{
+				//	the row's remove button, checkbox and number per tile
+				theButton = [NSButton buttonWithTitle:@"−" target:self action:@selector(deepTilingRemoveKind:)];
+				[theButton setBezelStyle:NSBezelStyleRoundRect];
+				[theButton setFrame:NSMakeRect(DTP_TAB_MARGIN, y, 22.0, 20.0)];
+				[theButton setTag:(NSInteger) s];
+				[theButton setToolTip:@"Removes this kind."];
+				[theTab addSubview:theButton];
+				itsSlotRemoveButtons[s] = theButton;
+				itsSlotShownCheckboxes[s] = AddCheckbox(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 27.0, y, 20.0, 20.0),
+											self, @selector(deepTilingSlotShownChanged:));
+				[itsSlotShownCheckboxes[s] setToolTip:@"Shows this kind."];
+				itsSlotCountPopUps[s] = AddPopUp(theTab, NSMakeRect(DTP_TAB_MARGIN + 47.0, y - 3.0, theKindX - DTP_TAB_MARGIN - 47.0, 28.0),
+											self, @selector(deepTilingObjectCountChanged:));
+				for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
+				{
+					[itsSlotCountPopUps[s] addItemWithTitle:[NSString stringWithFormat:@"%u", gObjectCounts[k]]];
+					[[itsSlotCountPopUps[s] lastItem] setTag:(NSInteger) gObjectCounts[k]];
+				}
+				[itsSlotCountPopUps[s] setTag:(NSInteger) s];
+				[itsSlotCountPopUps[s] setToolTip:@"How many of this kind in each tile (at most 64 of all the kinds together)."];
+			}
+			else
+			{
+				itsSlotRemoveButtons[s]		= nil;
+				itsSlotCountPopUps[s]		= nil;
+				itsSlotShownCheckboxes[s]	= AddCheckbox(theTab, @(gObjectSlots[s].itsTitle),
+												NSMakeRect(DTP_TAB_MARGIN, y, theTitleW, 20.0),
+												self, @selector(deepTilingSlotShownChanged:));
+			}
 			[itsSlotShownCheckboxes[s] setTag:(NSInteger) s];
 			AttachRestoreDefaultMenu(itsSlotShownCheckboxes[s], ObjectSettingKey(s, nil), self);
 
@@ -2870,62 +3173,46 @@ CleanUpOpenSpace:
 			}
 
 			//	size, on a log2 scale from 1/8 to 8
-			itsSlotSizeSliders[s] = AddSlider(theTab, NSMakeRect(theSizeX, y - 1.0, theSizeWidth, 24.0), -3.0, 3.0,
+			itsSlotSizeSliders[s] = AddSlider(theTab, NSMakeRect(theSizeX, y - 1.0, theSliderW, 24.0), -3.0, 3.0,
 										self, @selector(deepTilingSlotSizeChanged:), ObjectSettingKey(s, kObjectSize));
 			[itsSlotSizeSliders[s] setTag:(NSInteger) s];
 			[itsSlotSizeSliders[s] setNumberOfTickMarks:13];
 			[itsSlotSizeSliders[s] setAllowsTickMarkValuesOnly:YES];
-			[itsSlotSizeSliders[s] setToolTip:@"Size, from 1/8 to 8 times the usual size.  Double-click to restore the default."];
-			itsSlotSizeValues[s] = AddLabel(theTab, @"", NSMakeRect(W - DTP_TAB_MARGIN - theSizeValueW, y + 2.0, theSizeValueW, 20.0), true);
+			[itsSlotSizeSliders[s] setToolTip:@"Size, from 1/8 to 8 times the usual size (a point source's in pixels).  Double-click to restore the default."];
+			itsSlotSizeValues[s] = AddLabel(theTab, @"", NSMakeRect(theSizeX + theSliderW + 1.0, y + 3.0, theValueW, 18.0), true);
+
+			//	luminosity, on a log2 scale from 1/16 to 256 (version 6.0.1)
+			itsSlotLuminositySliders[s] = AddSlider(theTab, NSMakeRect(theLumX, y - 1.0, theSliderW, 24.0), -4.0, 8.0,
+										self, @selector(deepTilingSlotLuminosityChanged:), ObjectSettingKey(s, kObjectLuminosity));
+			[itsSlotLuminositySliders[s] setTag:(NSInteger) s];
+			[itsSlotLuminositySliders[s] setNumberOfTickMarks:13];
+			[itsSlotLuminositySliders[s] setAllowsTickMarkValuesOnly:YES];
+			[itsSlotLuminositySliders[s] setToolTip:@"Luminosity, from 1/16 to 256 times the usual.  It multiplies the brightness before the inverse-square dimming, so with dimming on a more luminous object stays visible farther away.  Double-click to restore the default."];
+			itsSlotLuminosityValues[s] = AddLabel(theTab, @"", NSMakeRect(theLumX + theSliderW + 1.0, y + 3.0, theValueW, 18.0), true);
 		}
 		[itsSlotShownCheckboxes[ObjectSlotFace] setToolTip:@"One object at the center of each face of the tiling. A spiral galaxy lies in the face."];
 		[itsSlotShownCheckboxes[ObjectSlotVertex] setToolTip:@"One object at each vertex of the tiling, its axis along the line from the tile's center."];
-		[itsSlotShownCheckboxes[ObjectSlotSeveral] setToolTip:@"Several objects in each tile, at the points chosen below."];
+		itsObjectCountPopUp = itsSlotCountPopUps[ObjectSlotSeveral];	//	version 5's "Number", now the first row's
+
+		//	another kind, how many in all, and new points (version 6.0.1)
+		y -= OBJECT_ROW_PITCH + 6.0;
+		itsAddKindButton = [NSButton buttonWithTitle:@"Add a kind" target:self action:@selector(deepTilingAddKind:)];
+		[itsAddKindButton setFrame:NSMakeRect(DTP_TAB_MARGIN + 21.0, y - 5.0, theKindX - DTP_TAB_MARGIN - 15.0, 32.0)];
+		[itsAddKindButton setToolTip:@"Another kind of object several per tile, at points of its own among the same points (at most four kinds)."];
+		[theTab addSubview:itsAddKindButton];
+		itsSeveralTotalLabel = AddLabel(theTab, @"", NSMakeRect(theKindX + 3.0, y + 3.0, theSizeX - theKindX + 20.0, 18.0), true);
+		itsObjectNewPositionsButton = [NSButton buttonWithTitle:@"New positions"
+								target:self action:@selector(deepTilingObjectNewPositions:)];
+		[itsObjectNewPositionsButton setFrame:NSMakeRect(theLumX - 6.0, y - 5.0, W - DTP_TAB_MARGIN - theLumX + 12.0, 32.0)];
+		[itsObjectNewPositionsButton setToolTip:@"Chooses new points."];
+		[theTab addSubview:itsObjectNewPositionsButton];
+		theLowerTop = y + 27.5;	//	the views from here down move up with fewer rows
 	}
 
-	//	several per tile:  how many, the same in every tile or not, and where
-	y -= 30.0;
-	theLabel = AddLabel(theTab, @"Number:", NSMakeRect(DTP_TAB_MARGIN + 22.0, y + 2.0, 60.0, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(ObjectSlotSeveral, kObjectCount), self);
-	itsObjectCountPopUp = AddPopUp(theTab, NSMakeRect(DTP_TAB_MARGIN + 82.0, y - 3.0, 70.0, 28.0),
-							self, @selector(deepTilingObjectCountChanged:));
-	for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
-	{
-		[itsObjectCountPopUp addItemWithTitle:[NSString stringWithFormat:@"%u", gObjectCounts[k]]];
-		[[itsObjectCountPopUp lastItem] setTag:(NSInteger) gObjectCounts[k]];
-	}
-	[itsObjectCountPopUp setToolTip:@"How many objects in each tile."];
-	itsObjectDifferentPopUp = AddPopUp(theTab, NSMakeRect(DTP_TAB_MARGIN + 160.0, y - 3.0, W - 2.0*DTP_TAB_MARGIN - 160.0, 28.0),
-							self, @selector(deepTilingObjectDifferentChanged:));
-	[itsObjectDifferentPopUp addItemWithTitle:@"Same in every tile"];
-	[[itsObjectDifferentPopUp lastItem] setTag:0];
-	[itsObjectDifferentPopUp addItemWithTitle:@"Different in each tile"];
-	[[itsObjectDifferentPopUp lastItem] setTag:1];
-	[itsObjectDifferentPopUp setToolTip:@"The same points in every tile, as every tile is an image of the same space, or each tile its own random points."];
-
-	y -= 30.0;
-	theLabel = AddLabel(theTab, @"Positions:", NSMakeRect(DTP_TAB_MARGIN + 22.0, y + 2.0, 70.0, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(ObjectSlotSeveral, kObjectEvenlySpread), self);
-	itsObjectPositionsPopUp = AddPopUp(theTab, NSMakeRect(DTP_TAB_MARGIN + 92.0, y - 3.0, 130.0, 28.0),
-							self, @selector(deepTilingObjectPositionsChanged:));
-	[itsObjectPositionsPopUp addItemWithTitle:@"Random"];
-	[[itsObjectPositionsPopUp lastItem] setTag:0];
-	[itsObjectPositionsPopUp addItemWithTitle:@"Evenly spread"];
-	[[itsObjectPositionsPopUp lastItem] setTag:1];
-	itsObjectNewPositionsButton = [NSButton buttonWithTitle:@"New positions"
-							target:self action:@selector(deepTilingObjectNewPositions:)];
-	[itsObjectNewPositionsButton setFrame:NSMakeRect(DTP_TAB_MARGIN + 228.0, y - 5.0, W - 2.0*DTP_TAB_MARGIN - 222.0, 32.0)];
-	[itsObjectNewPositionsButton setToolTip:@"Chooses new points."];
-	[theTab addSubview:itsObjectNewPositionsButton];
-
-	y -= 38.0;
-	itsObjectSummary = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 34.0), true);
+	y -= 52.0;	//	version 6.0.1:  three lines (was 38 and 34)
+	itsObjectSummary = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 48.0), true);
 
 	y -= 28.0;
-	itsPointSourceCheckbox = AddCheckbox(theTab, @"Point sources (fixed size on screen)",
-								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingPointSourceChanged:));
-	AttachRestoreDefaultMenu(itsPointSourceCheckbox, kSettingPointSources, self);
-	y -= 24.0;
 	itsShowWallsCheckbox = AddCheckbox(theTab, @"Show walls",
 								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingShowWallsChanged:));
 	AttachRestoreDefaultMenu(itsShowWallsCheckbox, kSettingShowWalls, self);
@@ -2949,8 +3236,15 @@ CleanUpOpenSpace:
 	AttachRestoreDefaultMenu(itsObserverCheckbox, kSettingShowSelf, self);
 	y -= 24.0;
 	itsVertexFiguresCheckbox = AddCheckbox(theTab, @"Show vertex figures",
-								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingVertexFiguresChanged:));
+								NSMakeRect(DTP_TAB_MARGIN, y, 170.0, 20.0), self, @selector(deepTilingVertexFiguresChanged:));
 	AttachRestoreDefaultMenu(itsVertexFiguresCheckbox, kSettingVertexFigures, self);
+
+	//	Added November 2026 (version 6.0.1):  right-angle marks on the vertex figures, on the same line.
+	itsRightAngleMarksCheckbox = AddCheckbox(theTab, @"Right-angle marks",
+								NSMakeRect(DTP_TAB_MARGIN + 176.0, y, 148.0, 20.0), self, @selector(deepTilingRightAngleMarksChanged:));
+	[itsRightAngleMarksCheckbox setToolTip:@"Where two edges of a face meet at a right angle, the vertex figure's side in that face becomes a small square bracket lying in the face."];
+	AttachRestoreDefaultMenu(itsRightAngleMarksCheckbox, kSettingRightAngleMarks, self);
+	itsRightAngleMarksNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 326.0, y + 2.0, W - 2.0*DTP_TAB_MARGIN - 326.0, 18.0), true);
 
 	//	Vertex figure size, on a log2 scale from 1/4 to 4
 	y -= 30.0;
@@ -2962,9 +3256,27 @@ CleanUpOpenSpace:
 	[itsVertexFigureSizeSlider setToolTip:@"Relative to Weeks' size.  Figures may not grow so large that they would overlap.  Double-click to restore the default."];
 	itsVertexFigureSizeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
+
+	//	Added November 2026 (version 6.0.1):  the views below the rows of several per tile,
+	//	which move up when fewer rows are shown (see -layOutObjectRows).
+	{
+		NSMutableArray<NSView *>	*theViews	= [NSMutableArray array];
+		NSMutableArray<NSNumber *>	*theBaseYs	= [NSMutableArray array];
+
+		for (NSView *theView in [theTab subviews])
+			if (NSMaxY([theView frame]) <= theLowerTop)
+			{
+				[theViews addObject:theView];
+				[theBaseYs addObject:@([theView frame].origin.y)];
+			}
+		itsObjectsLowerViews	= theViews;
+		itsObjectsLowerBaseYs	= theBaseYs;
+		itsObjectRowsLaidOut	= MAX_SEVERAL_KINDS;	//	as built
+	}
+
 	//	==== Light ====
 	theTab				= AddTab(itsTabView, @"Light");
-	itsTabContents[4]	= theTab;
+	itsTabContents[3]	= theTab;	//	version 6.0.1:  was 4
 	y					= H - DTP_TAB_MARGIN - 24.0;
 	itsFogCheckbox = AddCheckbox(theTab, @"Fog", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
 							self, @selector(deepTilingFogChanged:));
@@ -3047,10 +3359,14 @@ CleanUpOpenSpace:
 
 - (void)layOutDeepTilingPanel
 {
-	//	Added November 2026 (version 4):  show the five tabs one at a time,
-	//	with the status area below them, or all at once in a 3 × 2 grid
-	//	whose sixth cell holds the status area.  The panel keeps its top left corner
-	//	and stays on the screen; if the grid is larger than the screen, it scrolls.
+	//	Added November 2026 (version 4).  Modified November 2026 (version 6.0.1):  three forms.
+	//	Tabs:	the four tabs one at a time, with the status area below them.
+	//	All:	the four tabs at once in two columns (Space above Objects, Tiling above Light),
+	//			each box only as tall as its tab's contents, with the status area below
+	//			the shorter column.
+	//	Simple:	one column of the controls used most (see -makeSimplePanel).
+	//	The panel keeps its top left corner and stays on the screen;  if the All view
+	//	is larger than the screen, it scrolls.
 	NSRect			theOldFrame,
 					theScreenFrame,
 					theFrame;
@@ -3060,17 +3376,21 @@ CleanUpOpenSpace:
 	NSScrollView	*theScrollView;
 	NSBox			*theBox;
 	NSSize			theTabSize,
-					theBoxSize,
+					theBoxSize[DTP_NUM_TABS],
 					theGridSize,
 					theContentSize;
+	CGFloat			theUsed[DTP_NUM_TABS],
+					theColumnHeight[DTP_GRID_COLUMNS],
+					theColumnWidth,
+					x,
+					y;
 	NSInteger		theSelectedIndex;
 	unsigned int	i,
-					theRow,
-					theColumn;
-	CGFloat			x,
-					y;
+					theColumn,
+					theShorter;
 
-	static NSString * const	theTitles[DTP_NUM_TABS] = {@"Space", @"Tiling", @"Telescope", @"Objects", @"Light"};
+	static NSString * const		theTitles[DTP_NUM_TABS]		= {@"Space", @"Tiling", @"Objects", @"Light"};
+	static const unsigned int	theColumns[DTP_NUM_TABS]	= {0, 1, 0, 1};	//	Space and Objects left, Tiling and Light right
 
 	if (itsDeepTilingPanel == nil || itsTabView == nil)
 		return;
@@ -3084,10 +3404,11 @@ CleanUpOpenSpace:
 
 	[itsBottomView removeFromSuperview];
 	[itsTabView removeFromSuperview];
+	[itsSimpleView removeFromSuperview];
 
-	if ( ! itsShowAllTabs )
+	//	Each tab's contents go back to their tab, except in the All view.
+	if (itsPanelMode != DTP_PANEL_ALL)
 	{
-		//	One tab at a time
 		for (i = 0; i < DTP_NUM_TABS; i++)
 		{
 			[itsTabContents[i] removeFromSuperview];
@@ -3096,7 +3417,20 @@ CleanUpOpenSpace:
 			itsTabBoxes[i] = nil;
 		}
 		itsAllTabsView = nil;
+	}
 
+	if (itsPanelMode == DTP_PANEL_SIMPLE)
+	{
+		if (itsSimpleView == nil)
+			[self makeSimplePanel];
+		theRoot = [[NSView alloc] initWithFrame:[itsSimpleView bounds]];
+		[itsSimpleView setFrameOrigin:NSZeroPoint];
+		[theRoot addSubview:itsSimpleView];
+		[itsDeepTilingPanel setContentView:theRoot];
+		[itsDeepTilingPanel setContentSize:[itsSimpleView frame].size];
+	}
+	else if (itsPanelMode == DTP_PANEL_TABS)
+	{
 		theRoot = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_HEIGHT)];
 		[theRoot addSubview:itsTabView];
 		[itsBottomView setFrameOrigin:NSZeroPoint];
@@ -3113,53 +3447,66 @@ CleanUpOpenSpace:
 	}
 	else
 	{
-		//	All tabs at once.  Each tab's view moves into a box of its own,
+		//	All tabs at once.  Each tab's view moves into a box of its own, as tall as the
+		//	tab's contents (the Objects tab's with all four rows of several per tile),
 		//	and the tab view keeps empty placeholders.
-		theBox = [[NSBox alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 100.0)];
-		[theBox setTitle:@"Telescope"];
-		[theBox setContentViewMargins:NSZeroSize];
-		[theBox setFrameFromContentFrame:NSMakeRect(0.0, 0.0, theTabSize.width, theTabSize.height)];
-		theBoxSize = [theBox frame].size;
-
+		for (i = 0; i < DTP_NUM_TABS; i++)
+		{
+			theUsed[i] = fmin(theTabSize.height, UsedHeight(itsTabContents[i])
+						+ (i == 2 ? (MAX_SEVERAL_KINDS - MAX(1u, itsObjectRowsLaidOut)) * OBJECT_ROW_PITCH : 0.0));
+			theBox = [[NSBox alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 100.0)];
+			[theBox setTitle:theTitles[i]];
+			[theBox setContentViewMargins:NSZeroSize];
+			[theBox setFrameFromContentFrame:NSMakeRect(0.0, 0.0, theTabSize.width, theUsed[i])];
+			theBoxSize[i] = [theBox frame].size;
+		}
+		theColumnWidth = theBoxSize[0].width;
+		for (theColumn = 0; theColumn < DTP_GRID_COLUMNS; theColumn++)
+			theColumnHeight[theColumn] = 0.0;
+		for (i = 0; i < DTP_NUM_TABS; i++)
+			theColumnHeight[theColumns[i]] += theBoxSize[i].height + (theColumnHeight[theColumns[i]] > 0.0 ? DTP_GRID_GAP : 0.0);
+		theShorter = (theColumnHeight[0] <= theColumnHeight[1] ? 0 : 1);
 		theGridSize = NSMakeSize(
-			DTP_GRID_COLUMNS * theBoxSize.width + (DTP_GRID_COLUMNS - 1) * DTP_GRID_GAP + 2.0 * DTP_MARGIN,
-			2.0 * theBoxSize.height + DTP_GRID_GAP + 2.0 * DTP_MARGIN);
+			DTP_GRID_COLUMNS * theColumnWidth + (DTP_GRID_COLUMNS - 1) * DTP_GRID_GAP + 2.0 * DTP_GRID_MARGIN,
+			fmax(theColumnHeight[1 - theShorter], theColumnHeight[theShorter] + DTP_STATUS_HEIGHT) + 2.0 * DTP_GRID_MARGIN);
 		itsAllTabsView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theGridSize.width, theGridSize.height)];
 
-		for (i = 0; i <= DTP_NUM_TABS; i++)
+		for (theColumn = 0; theColumn < DTP_GRID_COLUMNS; theColumn++)
+			theColumnHeight[theColumn] = 0.0;	//	now the height used so far
+		for (i = 0; i < DTP_NUM_TABS; i++)
 		{
-			theRow		= i / DTP_GRID_COLUMNS;
-			theColumn	= i % DTP_GRID_COLUMNS;
-			x = DTP_MARGIN + theColumn * (theBoxSize.width + DTP_GRID_GAP);
-			y = theGridSize.height - DTP_MARGIN - (theRow + 1) * theBoxSize.height - theRow * DTP_GRID_GAP;
+			theColumn	= theColumns[i];
+			x			= DTP_GRID_MARGIN + theColumn * (theColumnWidth + DTP_GRID_GAP);
+			y			= theGridSize.height - DTP_GRID_MARGIN - theColumnHeight[theColumn] - theBoxSize[i].height;
+			theColumnHeight[theColumn] += theBoxSize[i].height + DTP_GRID_GAP;
 
-			if (i < DTP_NUM_TABS)
-			{
-				[[itsTabView tabViewItemAtIndex:i] setView:
-					[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theTabSize.width, theTabSize.height)]];
-				[itsTabContents[i] removeFromSuperview];
-				[itsTabContents[i] setFrameOrigin:NSZeroPoint];
+			[[itsTabView tabViewItemAtIndex:i] setView:
+				[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theTabSize.width, theTabSize.height)]];
+			[itsTabContents[i] removeFromSuperview];
+			//	The tab's top part shows;  the box's content view clips the rest.
+			[itsTabContents[i] setFrameOrigin:NSMakePoint(0.0, theUsed[i] - theTabSize.height)];
 
-				theBox = [[NSBox alloc] initWithFrame:NSMakeRect(x, y, theBoxSize.width, theBoxSize.height)];
-				[theBox setTitle:theTitles[i]];
-				[theBox setContentViewMargins:NSZeroSize];
-				[theBox setFrame:NSMakeRect(x, y, theBoxSize.width, theBoxSize.height)];
-				[[theBox contentView] addSubview:itsTabContents[i]];
-				[itsAllTabsView addSubview:theBox];
-				itsTabBoxes[i] = theBox;
-			}
-			else
-			{
-				//	The status area goes at the top of the last cell,
-				//	with its text lined up with the boxes'.
-				[itsBottomView setFrameOrigin:NSMakePoint(x - DTP_MARGIN, y + theBoxSize.height - DTP_STATUS_HEIGHT)];
-				[itsAllTabsView addSubview:itsBottomView];
-			}
+			theBox = [[NSBox alloc] initWithFrame:NSMakeRect(x, y, theBoxSize[i].width, theBoxSize[i].height)];
+			[theBox setTitle:theTitles[i]];
+			[theBox setContentViewMargins:NSZeroSize];
+			[theBox setFrame:NSMakeRect(x, y, theBoxSize[i].width, theBoxSize[i].height)];
+			if ([[theBox contentView] respondsToSelector:@selector(setClipsToBounds:)])
+				[[theBox contentView] setClipsToBounds:YES];
+			[[theBox contentView] addSubview:itsTabContents[i]];
+			[itsAllTabsView addSubview:theBox];
+			itsTabBoxes[i] = theBox;
 		}
 
-		theContentSize = NSMakeSize(
-			fmin(theGridSize.width,  theScreenFrame.size.width  - 16.0),
-			fmin(theGridSize.height, theScreenFrame.size.height - 40.0));
+		//	The status area below the shorter column, its text lined up with the boxes'.
+		x = DTP_GRID_MARGIN + theShorter * (theColumnWidth + DTP_GRID_GAP);
+		y = theGridSize.height - DTP_GRID_MARGIN - theColumnHeight[theShorter] - DTP_STATUS_HEIGHT + DTP_GRID_GAP;
+		[itsBottomView setFrameOrigin:NSMakePoint(x - DTP_MARGIN, y)];
+		[itsAllTabsView addSubview:itsBottomView];
+
+		theContentSize = NSMakeSize(	//	the screen less the panel's title bar
+			fmin(theGridSize.width,  theScreenFrame.size.width  - 8.0),
+			fmin(theGridSize.height, theScreenFrame.size.height
+				- ([itsDeepTilingPanel frame].size.height - [[itsDeepTilingPanel contentView] frame].size.height) - 4.0));
 		theScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theContentSize.width, theContentSize.height)];
 		[theScrollView setHasVerticalScroller:YES];
 		[theScrollView setHasHorizontalScroller:YES];
@@ -3188,7 +3535,204 @@ CleanUpOpenSpace:
 		theFrame.origin.y = NSMinY(theScreenFrame);
 	[itsDeepTilingPanel setFrame:theFrame display:YES];
 
-	[itsAllTabsCheckbox setState:(itsShowAllTabs ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsPanelModePopUp	selectItemWithTag:itsPanelMode];
+	[itsSimpleModePopUp	selectItemWithTag:itsPanelMode];
+}
+
+//	Added November 2026 (version 6.0.1):  the Simple panel.
+
+- (void)makeSimplePanel
+{
+	//	One column of the controls used most:  the Space tab's spaces and Back to the starting point;
+	//	Field of view and Draw out to, with one status line;  the four rows of objects (shown, kind,
+	//	size, luminosity);  Show walls and Wall thickness;  Brightness;  Show legend;  the panel's form.
+	//	Each control mirrors one in the tabs:  it shows what the original shows (MirrorControl()),
+	//	and a change goes to the original, whose own action then runs (-simpleControlChanged:).
+	//	The space buttons are their own, with the Space tab's action.
+	NSView			*v;
+	NSString		*theGroup		= nil;
+	NSButton		*theButton;
+	NSTextField		*theLabel;
+	CGFloat			W				= DTP_WIDTH,
+					theTop			= 2000.0,
+					y,
+					theColumnY[2],
+					theControlX		= DTP_MARGIN + DTP_LABEL_WIDTH + 6.0,
+					theValueX		= W - DTP_MARGIN - DTP_VALUE_WIDTH,
+					theControlWidth	= theValueX - 6.0 - theControlX,
+					theLowest;
+	unsigned int	theColumn		= 0,
+					s;
+
+	static NSString * const	theRowTitles[4] = {@"Tile centers", @"Face centers", @"Vertices", @"Several per tile"};
+
+	v						= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, W, theTop)];
+	itsSimpleMirrors		= [NSMutableArray array];
+	itsSimpleSpaceButtons	= [NSMutableArray array];
+
+	//	The spaces, in two columns:  the first group on the left, the others on the right.
+	theColumnY[0] = theColumnY[1] = theTop - DTP_MARGIN;
+	for (NSDictionary *theSpace in ListedSpaces())
+	{
+		if ( ! [[theSpace objectForKey:@"Group"] isEqualToString:theGroup] )
+		{
+			if (theGroup != nil)
+				theColumn = 1;
+			theGroup = [theSpace objectForKey:@"Group"];
+			theColumnY[theColumn] -= 20.0;
+			AddLabel(v, theGroup, NSMakeRect(DTP_MARGIN + theColumn * 0.5 * W, theColumnY[theColumn], 0.5 * W - DTP_MARGIN, 18.0), true);
+		}
+		theColumnY[theColumn] -= 22.0;
+		theButton = [NSButton radioButtonWithTitle:[theSpace objectForKey:@"Title"] target:self action:@selector(deepTilingSpaceChosen:)];
+		[theButton setFrame:NSMakeRect(DTP_MARGIN + 8.0 + theColumn * 0.5 * W, theColumnY[theColumn], 0.5 * W - DTP_MARGIN - 8.0, 20.0)];
+		[theButton setIdentifier:[theSpace objectForKey:@"Path"]];
+		[v addSubview:theButton];
+		[itsSimpleSpaceButtons addObject:theButton];
+	}
+	theColumnY[1] -= 38.0;
+	theButton = [NSButton buttonWithTitle:[itsBackToCenterButton title] target:self action:@selector(simpleControlChanged:)];
+	[theButton setFrame:NSMakeRect(0.5 * W - 6.0, theColumnY[1], 0.5 * W - DTP_MARGIN + 12.0, 32.0)];
+	[v addSubview:theButton];
+	[itsSimpleMirrors addObject:@[theButton, itsBackToCenterButton, @NO]];
+	y = fmin(theColumnY[0], theColumnY[1]);
+
+	//	Field of view and Draw out to, and the count of tiles drawn
+	y -= 36.0;
+	AddLabel(v, @"Field of view:", NSMakeRect(DTP_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	[self simpleSliderFor:itsFieldOfViewSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
+	[self simpleLabelFor:itsFieldOfViewValue frame:NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0) in:v small:false firstLine:false];
+	y -= 30.0;
+	AddLabel(v, @"Draw out to:", NSMakeRect(DTP_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	[self simpleSliderFor:itsDepthSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
+	[self simpleLabelFor:itsDepthValue frame:NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0) in:v small:false firstLine:false];
+	y -= 22.0;
+	[self simpleLabelFor:itsCountLabel frame:NSMakeRect(DTP_MARGIN, y, W - 2.0*DTP_MARGIN, 18.0) in:v small:true firstLine:true];
+
+	//	The four rows of objects, laid out as in the Objects tab
+	{
+		double		theTitleW		= 113.0,
+					theKindX		= DTP_MARGIN + theTitleW + 2.0,
+					theKindWidth	= 147.0,
+					theValueW		= 32.0,
+					theSizeX		= theKindX + theKindWidth + 4.0,
+					theSliderW		= floor(0.5 * (W - DTP_MARGIN - theSizeX - 2.0*theValueW - 4.0)),
+					theLumX			= theSizeX + theSliderW + theValueW + 4.0;
+
+		y -= 30.0;
+		theLabel = AddLabel(v, @"Kind", NSMakeRect(theKindX + 3.0, y + 4.0, theKindWidth, 16.0), true);
+		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		theLabel = AddLabel(v, @"Size", NSMakeRect(theSizeX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
+		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		theLabel = AddLabel(v, @"Luminosity", NSMakeRect(theLumX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
+		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		for (s = ObjectSlotCenter; s <= ObjectSlotSeveral; s++)
+		{
+			y -= OBJECT_ROW_PITCH;
+			theButton = AddCheckbox(v, theRowTitles[s], NSMakeRect(DTP_MARGIN, y + 2.0, theTitleW, 20.0), self, @selector(simpleControlChanged:));
+			[itsSimpleMirrors addObject:@[theButton, itsSlotShownCheckboxes[s], @NO]];
+			[itsSimpleMirrors addObject:@[AddPopUp(v, NSMakeRect(theKindX, y - 2.0, theKindWidth, 26.0), self, @selector(simpleControlChanged:)),
+											itsSlotKindPopUps[s], @NO]];
+			[self simpleSliderFor:itsSlotSizeSliders[s] frame:NSMakeRect(theSizeX, y, theSliderW, 24.0) in:v];
+			[self simpleLabelFor:itsSlotSizeValues[s] frame:NSMakeRect(theSizeX + theSliderW + 2.0, y + 3.0, theValueW + 6.0, 18.0) in:v small:true firstLine:false];
+			[self simpleSliderFor:itsSlotLuminositySliders[s] frame:NSMakeRect(theLumX, y, theSliderW, 24.0) in:v];
+			[self simpleLabelFor:itsSlotLuminosityValues[s] frame:NSMakeRect(theLumX + theSliderW + 2.0, y + 3.0, theValueW + 6.0, 18.0) in:v small:true firstLine:false];
+		}
+	}
+
+	//	Walls, brightness and the legend
+	y -= 34.0;
+	theButton = AddCheckbox(v, [itsShowWallsCheckbox title], NSMakeRect(DTP_MARGIN, y, 0.5 * W, 20.0), self, @selector(simpleControlChanged:));
+	[itsSimpleMirrors addObject:@[theButton, itsShowWallsCheckbox, @NO]];
+	y -= 28.0;
+	AddLabel(v, @"Wall thickness:", NSMakeRect(DTP_MARGIN + 20.0, y + 2.0, DTP_LABEL_WIDTH - 20.0, 20.0), false);
+	[self simpleSliderFor:itsWallThicknessSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
+	[self simpleLabelFor:itsWallThicknessValue frame:NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0) in:v small:false firstLine:false];
+	y -= 32.0;
+	AddLabel(v, @"Brightness:", NSMakeRect(DTP_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	[self simpleSliderFor:itsBrightnessSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
+	[self simpleLabelFor:itsBrightnessValue frame:NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0) in:v small:false firstLine:false];
+	y -= 30.0;
+	theButton = AddCheckbox(v, [itsLegendCheckbox title], NSMakeRect(DTP_MARGIN, y, 0.5 * W, 20.0), self, @selector(simpleControlChanged:));
+	[itsSimpleMirrors addObject:@[theButton, itsLegendCheckbox, @NO]];
+
+	//	The panel's form
+	y -= 40.0;
+	AddLabel(v, @"Panel:", NSMakeRect(DTP_MARGIN, y + 4.0, 48.0, 20.0), false);
+	itsSimpleModePopUp = AddPanelModePopUp(v, NSMakeRect(DTP_MARGIN + 46.0, y, 150.0, 28.0), self);
+	AddLabel(v, @"Tabs and All tabs at once have every control.", NSMakeRect(DTP_MARGIN + 206.0, y + 6.0, W - 2.0*DTP_MARGIN - 206.0, 18.0), true);
+
+	//	Trim the view to what it holds.
+	theLowest = theTop;
+	for (NSView *theView in [v subviews])
+		theLowest = fmin(theLowest, NSMinY([theView frame]));
+	theLowest -= DTP_MARGIN;
+	for (NSView *theView in [v subviews])
+		[theView setFrameOrigin:NSMakePoint(NSMinX([theView frame]), NSMinY([theView frame]) - theLowest)];
+	[v setFrameSize:NSMakeSize(W, theTop - theLowest)];
+	itsSimpleView = v;
+
+	[self refreshSimplePanel];
+}
+
+- (NSSlider *)simpleSliderFor:(NSSlider *)anOriginal frame:(NSRect)aFrame in:(NSView *)aView
+{
+	//	A slider that mirrors anOriginal, restoring the same setting when double-clicked.
+	NSSlider	*theCopy;
+
+	theCopy = AddSlider(aView, aFrame, [anOriginal minValue], [anOriginal maxValue], self, @selector(simpleControlChanged:), [anOriginal identifier]);
+	[itsSimpleMirrors addObject:@[theCopy, anOriginal, @NO]];
+
+	return theCopy;
+}
+
+- (NSTextField *)simpleLabelFor:(NSTextField *)anOriginal frame:(NSRect)aFrame in:(NSView *)aView small:(bool)aSmallFlag firstLine:(bool)aFirstLineFlag
+{
+	NSTextField	*theCopy;
+
+	theCopy = AddLabel(aView, @"", aFrame, aSmallFlag);
+	[itsSimpleMirrors addObject:@[theCopy, anOriginal, @(aFirstLineFlag)]];
+
+	return theCopy;
+}
+
+- (void)simpleControlChanged:(id)sender
+{
+	//	A Simple panel control gives its value to its original in the tabs,
+	//	and the original's action does the rest.
+	NSControl	*theOriginal;
+
+	for (NSArray *theMirror in itsSimpleMirrors)
+	{
+		if (theMirror[0] != sender)
+			continue;
+		theOriginal = theMirror[1];
+		if ([sender isKindOfClass:[NSPopUpButton class]])
+			[(NSPopUpButton *) theOriginal selectItemAtIndex:[(NSPopUpButton *) sender indexOfSelectedItem]];
+		else if ([sender isKindOfClass:[NSSlider class]])
+			[theOriginal setDoubleValue:[(NSSlider *) sender doubleValue]];
+		else if ([sender isKindOfClass:[NSButton class]] && [theOriginal isKindOfClass:[NSButton class]])
+			[(NSButton *) theOriginal setState:[(NSButton *) sender state]];
+		[NSApp sendAction:[theOriginal action] to:[theOriginal target] from:theOriginal];
+		break;
+	}
+	[self refreshSimplePanel];
+}
+
+- (void)refreshSimplePanel
+{
+	if (itsSimpleView == nil)
+		return;
+
+	for (NSArray *theMirror in itsSimpleMirrors)
+		MirrorControl(theMirror[0], theMirror[1], [theMirror[2] boolValue]);
+	for (NSButton *theButton in itsSimpleSpaceButtons)
+		for (NSButton *theOriginal in itsSpaceButtons)
+			if ([[theOriginal identifier] isEqualToString:[theButton identifier]])
+			{
+				[theButton setState:[theOriginal state]];
+				[theButton setEnabled:[theOriginal isEnabled]];
+			}
+	[itsSimpleModePopUp selectItemWithTag:itsPanelMode];
 }
 
 - (void)refreshDeepTilingPanel
@@ -3198,6 +3742,10 @@ CleanUpOpenSpace:
 	double				theMaxRadius,
 						theDepth,
 						theEffectiveDepth,
+						theDepthLimit,		//	version 6.0.1
+						theDepthTrim,
+						theDefaultDepth,
+						theShownDepth,
 						theVolume,
 						theRequestedBuild,
 						theRadius,
@@ -3228,8 +3776,7 @@ CleanUpOpenSpace:
 						theNumTelescopeDepths,
 						theNumBuildItems,
 						k;
-	bool				thePointFlag,
-						theWallsFlag,
+	bool				theWallsFlag,
 						theFogFlag,
 						theBackHemisphereFlag,
 						theAutoDepthFlag,
@@ -3239,10 +3786,15 @@ CleanUpOpenSpace:
 						theLightFlag,
 						theObserverFlag,
 						theVertexFiguresFlag,
+						theRightAngleMarksFlag,	//	version 6.0.1
 						theColorCodingFlag;
+	unsigned int		theNumRightAngles;		//	version 6.0.1
 	RedshiftColoring	theColoring;
 	ObjectSettings		theObjects[NUM_OBJECT_SLOTS];	//	version 5;  version 6:  by placement
 	const ObjectSettings	*theSeveral;
+	unsigned int		theNumSeveralKinds,				//	version 6.0.1
+						theSeveralTotal,
+						theSeveralRooms[NUM_OBJECT_SLOTS];
 	bool				theVerticesFlag,
 						theAutoDeepenFlag,
 						theAvailableFlag;
@@ -3264,12 +3816,16 @@ CleanUpOpenSpace:
 	theViewSize		= [itsCurvedSpacesView bounds].size;
 	theBuildItems	= [itsBuildRadiusPopUp itemArray];
 	theNumBuildItems = (unsigned int) MIN([theBuildItems count], (NSUInteger) MAX_BUILD_ITEMS);
+	[self layOutObjectRows];	//	version 6.0.1:  the rows of several per tile, as many as there are
 
 	[itsModel lockModelData:&md];
 	theSpaceType					= md->itsSpaceType;
 	theMaxRadius					= md->itsMaxHorizonRadius;
 	theDepth						= md->itsHorizonRadius;
 	theEffectiveDepth				= EffectiveHorizonRadius(md);
+	theDepthLimit					= DepthLimit(md, theViewSize.width, theViewSize.height, [self deepTilingPossible:md]);	//	version 6.0.1
+	theDepthTrim					= md->itsDepthTrim;
+	theDefaultDepth					= md->itsDefaultHorizonRadius;
 	theVolume						= md->itsVolumeEstimate;
 	theRequestedBuild				= md->itsRequestedBuildRadius;
 	theNumTiles						= ((md->itsHornInstalled && md->itsFullHoneycomb != NULL) ?	//	version 5:  the full tiling's count
@@ -3280,7 +3836,6 @@ CleanUpOpenSpace:
 	for (k = 0; k < md->itsNumVertexClasses; k++)
 		if (md->itsVertexStabilizerOrders[k] > theMaxStabilizerOrder)
 			theMaxStabilizerOrder = md->itsVertexStabilizerOrders[k];
-	thePointFlag					= md->itsPointSourceFlag;
 	theWallsFlag					= md->itsShowWalls;
 	theAperture						= md->itsAperture;	//	version 6
 	theFogFlag						= md->itsFogFlag;
@@ -3301,9 +3856,15 @@ CleanUpOpenSpace:
 	theBrightness					= md->itsBrightness;
 	theLightFlag					= md->itsLightBackgroundFlag;
 	memcpy(theObjects, md->itsObjects, sizeof(theObjects));	//	version 5
+	theNumSeveralKinds				= SeveralKindsPresent(md);	//	version 6.0.1
+	theSeveralTotal					= SeveralTotal(md);
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		theSeveralRooms[s]			= SeveralRoom(md, (ObjectSlot) s);
 	theAutoDeepenFlag				= md->itsAutoDeepenFlag;
 	theObserverFlag					= md->itsShowObserver;
 	theVertexFiguresFlag			= md->itsShowVertexFigures;
+	theRightAngleMarksFlag			= md->itsRightAngleMarksFlag;						//	version 6.0.1
+	theNumRightAngles				= CountRightAngleCorners(md->itsDirichletDomain);	//	version 6.0.1
 	theColorCodingFlag				= md->itsShowColorCoding;	//	version 4
 	theVertexFigureScale			= md->itsVertexFigureScale;
 	theEffectiveVertexFigureScale	= EffectiveVertexFigureScale(md);
@@ -3338,7 +3899,7 @@ CleanUpOpenSpace:
 	theCurrentKey	= SpaceKeyForPath(itsHyperbolicFilePath != nil ? itsHyperbolicFilePath : itsGeneratorFilePath);
 	theSpaceName	= [[itsGeneratorFilePath lastPathComponent] stringByDeletingPathExtension];
 	for (theButton in itsSpaceButtons)
-		[theButton setState:((theCurrentKey != nil && [theCurrentKey isEqualToString:[theButton identifier]]) ?
+		[theButton setState:((theCurrentKey != nil && [theCurrentKey isEqualToString:SpaceKeyForPath([theButton identifier])]) ?	//	version 6.0.1
 								NSControlStateValueOn : NSControlStateValueOff)];
 	if (itsGeneratorFilePath == nil)
 		theText = @"No space is open.";
@@ -3353,6 +3914,32 @@ CleanUpOpenSpace:
 		theText = [NSString stringWithFormat:@"Now showing:  %@", theSpaceName];
 	[itsCurrentSpaceLabel setStringValue:theText];
 	[itsBackToCenterButton setEnabled:(itsGeneratorFilePath != nil && ! theTelescopeFlag)];
+
+	//	Version 6.0.1:  the legend's controls, and the space's name for the legend.
+	{
+		bool			theLegendFlag;
+		unsigned int	theLegendItems;
+		NSString		*theLegendName,
+						*theVersion;
+
+		theLegendName	= (itsGeneratorFilePath == nil ? @"" :
+						  (itsHyperbolicFilePath != nil ?
+							[NSString stringWithFormat:@"Flat comparison for %@", [[itsHyperbolicFilePath lastPathComponent] stringByDeletingPathExtension]] :
+							theSpaceName));
+		theVersion		= [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+		[itsModel lockModelData:&md];
+		SetLegendStrings(md, [theLegendName UTF8String], NULL,
+			[(theVersion != nil ? [@"Curved Spaces Deep Tiling " stringByAppendingString:theVersion] : @"Curved Spaces Deep Tiling") UTF8String]);
+		theLegendFlag	= md->itsLegendFlag;
+		theLegendItems	= md->itsLegendItems;
+		[itsModel unlockModelData:&md];
+
+		[itsLegendCheckbox setState:(theLegendFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+		for (NSMenuItem *theItem in [itsLegendContentsPopUp itemArray])
+			if ([theItem tag] > 0)
+				[theItem setState:((theLegendItems & (unsigned int) [theItem tag]) != 0 ? NSControlStateValueOn : NSControlStateValueOff)];
+		[itsLegendContentsPopUp setEnabled:theLegendFlag];
+	}
 
 	//	---- Tiling tab ----
 
@@ -3372,9 +3959,10 @@ CleanUpOpenSpace:
 		if (theSpaceType == SpaceHyperbolic && theVolume > 0.0)
 		{
 			theEstimate = theBuildTiles[k];
-			[theItem setTitle:[NSString stringWithFormat:@"%.1f  (%@ tiles%@)", theRadius, DescribeTileCount(theEstimate),
+			[theItem setTitle:[NSString stringWithFormat:@"%.1f  (%@ tiles, %@%@)", theRadius, DescribeTileCount(theEstimate),
+								DescribeMemory(theEstimate * BYTES_PER_TILE_FULL),	//	version 6.0.1
 								DescribeBuildTime(theFullCalibration * theBuildSeconds[k])]];
-			[theItem setEnabled:(theEstimate < MAX_HONEYCOMB_CELLS)];
+			[theItem setEnabled:(theEstimate < MAX_HONEYCOMB_CELLS && FitsInMemory(theEstimate * BYTES_PER_TILE_FULL))];
 		}
 		else
 		{
@@ -3401,19 +3989,31 @@ CleanUpOpenSpace:
 					theMaxRadius, FormatCount(theNumTiles)];
 	[itsBuildRadiusNote setStringValue:theText];
 
-	//	Drawing depth
-	[itsDepthSlider setMinValue:0.25];
-	[itsDepthSlider setMaxValue:fmax(theMaxRadius, 0.25)];
-	[itsDepthSlider setDoubleValue:theDepth];
-	[itsDepthSlider setEnabled:(theMaxRadius > 0.25)];
-	[itsDepthValue setStringValue:[NSString stringWithFormat:@"%.2f", theDepth]];
+	//	Drawing depth.  Modified November 2026 (version 6.0.1):  the slider shows the depth
+	//	drawn now, up to the deepest this field of view allows (DepthLimit()), and a trim.
+	theShownDepth = (theDepthTrim > 0.0 ? fmin(theDepthTrim, theDepthLimit) : theDepthLimit);
+	[itsDepthSlider setMinValue:MIN_DEPTH_TRIM];
+	[itsDepthSlider setMaxValue:fmax(theDepthLimit, MIN_DEPTH_TRIM + 0.01)];
+	[itsDepthSlider setDoubleValue:theShownDepth];
+	[itsDepthSlider setEnabled:(theDepthLimit > MIN_DEPTH_TRIM)];
+	[itsDepthValue setStringValue:[NSString stringWithFormat:@"%.2f", theShownDepth]];
+	(void) theDepth;
 
 	//	Field of view
 	[itsFieldOfViewSlider setDoubleValue:log10(theFieldOfView)];
 	[itsFieldOfViewValue setStringValue:[NSString stringWithFormat:@"%.3g°", theFieldOfView]];
 	[itsAutoDepthCheckbox setState:(theAutoDepthFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	if (theEffectiveDepth > theDepth + 0.005)
-		theText = [NSString stringWithFormat:@"Drawing out to %.2f for this field of view. Scroll in the view to zoom.", theEffectiveDepth];
+	if (theDepthTrim > 0.0 && theDepthTrim < theDepthLimit - 0.005)
+		theText = [NSString stringWithFormat:@"Trimmed to %.2f; this field of view allows %.2f. Drag the slider to its right end to follow the limit.",
+					fmin(theDepthTrim, theDepthLimit), theDepthLimit];
+	else
+	if (theEffectiveDepth < theShownDepth - 0.005)
+		theText = [NSString stringWithFormat:@"Drawing out to %.2f until the deep tiling reaches %.2f (it builds while the view is still).",
+					theEffectiveDepth, theShownDepth];
+	else
+	if (theDefaultDepth > 0.0 && theShownDepth > theDefaultDepth + 0.005)
+		theText = [NSString stringWithFormat:@"Drawing out to %.2f, the deepest for this field of view. Double-click the slider to trim to %.2f.",
+					theShownDepth, theDefaultDepth];
 	else
 		theText = @"Scroll in the view to zoom.";
 	[itsDepthNote setStringValue:theText];
@@ -3441,14 +4041,17 @@ CleanUpOpenSpace:
 	for (k = 0; k < theNumTelescopeDepths; k++)
 	{
 		if (theTelescopeEstimates[k] > 0.0)
-			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g  (%@ tiles%@)",
+			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g  (%@ tiles, %@%@)",
 				theTelescopeDepths[k], DescribeTileCount(theTelescopeEstimates[k]),
+				DescribeMemory(theTelescopeEstimates[k] * BYTES_PER_TILE_TELESCOPE),	//	version 6.0.1
 				DescribeBuildTime(theTelescopeCalibration * theTelescopeSeconds[k])]];
 		else
 			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g", theTelescopeDepths[k]]];
 		[[itsTelescopeDepthPopUp lastItem] setTag:(NSInteger) lround(10.0 * theTelescopeDepths[k])];
 		[[itsTelescopeDepthPopUp lastItem] setEnabled:(theTelescopeEstimates[k] > 0.0
-													&& theTelescopeEstimates[k] < MAX_TELESCOPE_TILES)];
+													&& theTelescopeEstimates[k] < MAX_TELESCOPE_TILES
+													&& FitsInMemory(theNumTiles * BYTES_PER_TILE_FULL	//	version 6.0.1:  the tiling already built
+																+ theTelescopeEstimates[k] * BYTES_PER_TILE_TELESCOPE))];
 	}
 	if (theSelectedTag < 0 || ! [itsTelescopeDepthPopUp selectItemWithTag:theSelectedTag]
 	 || ! [[itsTelescopeDepthPopUp selectedItem] isEnabled])
@@ -3474,6 +4077,7 @@ CleanUpOpenSpace:
 
 	//	Modified November 2026 (version 6):  each placement's row.  Kinds that need
 	//	version 3's GPU functions can't be chosen if those didn't compile on this Mac.
+	//	(Version 6.0.1:  and each row's luminosity, and the rows of several per tile.)
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		[itsSlotShownCheckboxes[s] setState:(theObjects[s].itsShown ? NSControlStateValueOn : NSControlStateValueOff)];
@@ -3486,29 +4090,57 @@ CleanUpOpenSpace:
 		}
 		[itsSlotKindPopUps[s] selectItemWithTag:(NSInteger) theObjects[s].itsKind];
 		[itsSlotSizeSliders[s] setDoubleValue:log2(theObjects[s].itsScale)];
-		[itsSlotSizeValues[s] setStringValue:(thePointFlag ?
-			[NSString stringWithFormat:@"%.1f px", fmax(1.0, 4.0 * theObjects[s].itsScale)] :
-			[NSString stringWithFormat:@"× %.2f", theObjects[s].itsScale])];
+		[itsSlotSizeValues[s] setStringValue:(theObjects[s].itsKind == CenterpiecePointSource ?
+			[NSString stringWithFormat:@"%.0f px", fmax(1.0, 4.0 * theObjects[s].itsScale)] :
+			[NSString stringWithFormat:@"× %.2g", theObjects[s].itsScale])];
+		[itsSlotLuminositySliders[s] setDoubleValue:log2(theObjects[s].itsLuminosity)];
+		[itsSlotLuminosityValues[s] setStringValue:LuminosityName(theObjects[s].itsLuminosity)];
+
+		if (IsSeveralSlot((ObjectSlot) s))
+		{
+			//	the largest choice up to the number, and only as many as the other rows leave
+			theCount = gObjectCounts[0];
+			for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
+			{
+				if (gObjectCounts[k] <= theObjects[s].itsCount)
+					theCount = gObjectCounts[k];
+				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setEnabled:(gObjectCounts[k] <= theSeveralRooms[s])];
+			}
+			[itsSlotCountPopUps[s] selectItemWithTag:(NSInteger) theCount];
+			[itsSlotRemoveButtons[s] setHidden:(theNumSeveralKinds < 2 || s >= ObjectSlotSeveral + theNumSeveralKinds)];
+			[itsSlotShownCheckboxes[s] setEnabled:( ! theBackHemisphereFlag )];
+		}
 	}
 	[itsSlotShownCheckboxes[ObjectSlotFace]		setEnabled:( ! theBackHemisphereFlag )];
 	[itsSlotShownCheckboxes[ObjectSlotVertex]	setEnabled:( ! theBackHemisphereFlag )];
-	[itsSlotShownCheckboxes[ObjectSlotSeveral]	setEnabled:( ! theBackHemisphereFlag )];
+	[itsAddKindButton setEnabled:(theNumSeveralKinds < MAX_SEVERAL_KINDS && theSeveralTotal < MAX_SCATTERED_OBJECTS)];
+	[itsSeveralTotalLabel setStringValue:[NSString stringWithFormat:@"%u of at most %u per tile", theSeveralTotal, MAX_SCATTERED_OBJECTS]];
 
 	theSeveral	= &theObjects[ObjectSlotSeveral];
-	theCount	= gObjectCounts[0];	//	the largest choice up to the number
-	for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
-		if (gObjectCounts[k] <= theSeveral->itsCount)
-			theCount = gObjectCounts[k];
-	[itsObjectCountPopUp selectItemWithTag:(NSInteger) theCount];
 	[itsObjectDifferentPopUp selectItemWithTag:(theSeveral->itsDifferentPerTile ? 1 : 0)];
 	[itsObjectPositionsPopUp selectItemWithTag:((theSeveral->itsEvenlySpread && ! theSeveral->itsDifferentPerTile) ? 1 : 0)];
 	[itsObjectPositionsPopUp setEnabled:( ! theSeveral->itsDifferentPerTile )];
 	[itsObjectPositionsPopUp setToolTip:(theSeveral->itsDifferentPerTile ?
 		@"Different in each tile uses random points." : nil)];
 
-	[itsObjectSummary setStringValue:DescribeShownObjects(theObjects, theCuesFlag)];
+	[itsObjectSummary setStringValue:DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag)];
+	{
+		//	Version 6.0.1:  the same description for the legend, without "Shown: " and the period.
+		NSString	*theObjectsText = DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag);
 
-	[itsPointSourceCheckbox		setState:(thePointFlag			? NSControlStateValueOn : NSControlStateValueOff)];
+		if ([theObjectsText hasPrefix:@"Shown: "])
+			theObjectsText = [theObjectsText substringFromIndex:[@"Shown: " length]];
+		else
+			theObjectsText = @"No objects";
+		if ([theObjectsText hasSuffix:@"."])
+			theObjectsText = [theObjectsText substringToIndex:[theObjectsText length] - 1];
+		if ([theObjectsText length] > 0)
+			theObjectsText = [[[theObjectsText substringToIndex:1] uppercaseString] stringByAppendingString:[theObjectsText substringFromIndex:1]];
+		[itsModel lockModelData:&md];
+		SetLegendStrings(md, NULL, [theObjectsText UTF8String], NULL);
+		[itsModel unlockModelData:&md];
+	}
+
 	[itsShowWallsCheckbox		setState:(theWallsFlag			? NSControlStateValueOn : NSControlStateValueOff)];
 	[itsColorCodingCheckbox		setState:(theColorCodingFlag	? NSControlStateValueOn : NSControlStateValueOff)];
 	[itsObserverCheckbox		setState:(theObserverFlag		? NSControlStateValueOn : NSControlStateValueOff)];
@@ -3524,6 +4156,11 @@ CleanUpOpenSpace:
 	[itsVertexFigureSizeValue setStringValue:(theEffectiveVertexFigureScale < theVertexFigureScale - 1.0e-6 ?
 		[NSString stringWithFormat:@"× %.2f max", theEffectiveVertexFigureScale] :
 		[NSString stringWithFormat:@"× %.2f", theEffectiveVertexFigureScale])];
+
+	[itsRightAngleMarksCheckbox setState:(theRightAngleMarksFlag ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 6.0.1
+	[itsRightAngleMarksCheckbox setEnabled:(theVertexFiguresFlag && theNumRightAngles > 0)];
+	[itsRightAngleMarksNote setStringValue:(theNumRightAngles > 0 ?
+		[NSString stringWithFormat:@"%u right angles", theNumRightAngles] : @"none in this space")];
 
 	//	---- Light tab ----
 
@@ -3587,7 +4224,8 @@ CleanUpOpenSpace:
 	//	---- Below the tabs ----
 
 	[itsRestoreSpaceDefaultsButton setEnabled:(itsGeneratorFilePath != nil)];
-	[itsAllTabsCheckbox setState:(itsShowAllTabs ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsPanelModePopUp	selectItemWithTag:itsPanelMode];	//	version 6.0.1
+	[itsSimpleModePopUp	selectItemWithTag:itsPanelMode];
 
 	if (itsHyperbolicFilePath != nil)
 	{
@@ -3668,6 +4306,19 @@ static bool PlacementRowsDiffer(
 		 && md->itsDirichletDomain != NULL
 		 && md->itsHorizonRadius > 0.0
 		 && md->itsUserSpeed == 0.0
+		 && itsHyperbolicFilePath == nil);	//	not during the flat comparison
+}
+
+- (bool)deepTilingPossible:(ModelData *)md
+{
+	//	Added November 2026 (version 6.0.1):  would the automatic deep build build a deep tiling
+	//	for this space and these settings, once the view is still (see DepthLimit())?
+	return (md->itsAutoDeepenFlag
+		 && md->itsAutoDepthFlag
+		 && ! md->itsTelescopeFlag
+		 && (md->itsSpaceType == SpaceHyperbolic || md->itsSpaceType == SpaceFlat)
+		 && md->itsHoneycomb != NULL
+		 && md->itsDirichletDomain != NULL
 		 && itsHyperbolicFilePath == nil);	//	not during the flat comparison
 }
 
@@ -4014,7 +4665,7 @@ static double NarrowestFieldForDepth(
 		theText = @"The telescope build is for flat and hyperbolic spaces. Spherical spaces are always drawn whole.";
 	else
 	if (theConeHalfAngle >= 0.5*PI)
-		theText = @"Narrow the field of view (Tiling tab) to use the telescope build.";
+		theText = @"Narrow the field of view (above) to use the telescope build.";	//	version 6.0.1:  the telescope is in the Tiling tab
 	else
 		theText = [NSString stringWithFormat:
 					@"For this view the cone has half-angle %.3g°. Each depth shows the estimated number of tiles and time; the limit is %@ tiles.",
@@ -4022,6 +4673,8 @@ static double NarrowestFieldForDepth(
 	[itsTelescopeStatus setStringValue:theText];
 
 	[itsAutoDeepenStatus setStringValue:[self automaticDeepBuildStatus]];	//	version 5
+
+	[self refreshSimplePanel];	//	version 6.0.1
 }
 
 #pragma mark -
@@ -4235,6 +4888,14 @@ static double NarrowestFieldForDepth(
 		return;
 	}
 
+	if ([aKey isEqualToString:kSettingDepthTrim])	//	version 6.0.1
+	{
+		[itsModel lockModelData:&md];
+		SetDepthTrim(md, v);
+		[itsModel unlockModelData:&md];
+		return;
+	}
+
 	if ([aKey isEqualToString:kSettingDrawDepth])
 	{
 		[itsModel lockModelData:&md];
@@ -4306,12 +4967,14 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingFieldOfView])		SetFieldOfView(md, v);
 	else if ([aKey isEqualToString:kSettingAutoDepth])			SetAutoDepthFlag(md, b);
 	else if ([aKey isEqualToString:kSettingObjectSize])			SetCenterpieceScale(md, v);
-	else if ([aKey isEqualToString:kSettingPointSources])		SetPointSourceFlag(md, b);
 	else if ([aKey isEqualToString:kSettingShowWalls])			SetShowWalls(md, b);
 	else if ([aKey isEqualToString:kSettingColorCoding])		SetShowColorCoding(md, b);
 	else if ([aKey isEqualToString:kSettingShowSelf])			SetShowObserver(md, b);
 	else if ([aKey isEqualToString:kSettingVertexFigures])		SetShowVertexFigures(md, b);
 	else if ([aKey isEqualToString:kSettingVertexFigureSize])	SetVertexFigureScale(md, v);
+	else if ([aKey isEqualToString:kSettingRightAngleMarks])	SetRightAngleMarks(md, b);	//	version 6.0.1
+	else if ([aKey isEqualToString:kSettingLegend])			SetLegendFlag(md, b);		//	version 6.0.1
+	else if ([aKey isEqualToString:kSettingLegendItems])		SetLegendItems(md, (unsigned int) [aValue longLongValue]);
 	else if ([aKey isEqualToString:kSettingFog])				SetFogFlag(md, b);
 	else if ([aKey isEqualToString:kSettingFogLength])			SetFogLength(md, v);
 	else if ([aKey isEqualToString:kSettingDimming])			SetDimmingFlag(md, b);
@@ -4361,7 +5024,11 @@ static double NarrowestFieldForDepth(
 	else if ([aField isEqualToString:kObjectDifferentPerTile])	SetObjectDifferentPerTile(md, s, [aValue boolValue]);
 	else if ([aField isEqualToString:kObjectSize])				SetObjectScale(md, s, [aValue doubleValue]);
 	else if ([aField isEqualToString:kObjectSeed])				SetObjectSeed(md, s, (unsigned int) ClampWhole([aValue doubleValue], 0.0, 4294967295.0));
+	else if ([aField isEqualToString:kObjectLuminosity])		SetObjectLuminosity(md, s, [aValue doubleValue]);	//	version 6.0.1
+	else if ([aField isEqualToString:kObjectKinds])			SetNumSeveralKinds(md, (unsigned int) ClampWhole([aValue doubleValue], 1.0, MAX_SEVERAL_KINDS));
 	[itsModel unlockModelData:&md];
+	if ([aField isEqualToString:kObjectKinds])
+		[self layOutObjectRows];
 }
 
 - (void)restoreDefaultsForCurrentSpace
@@ -4489,6 +5156,20 @@ static double NarrowestFieldForDepth(
 	if ( ! [theKey isKindOfClass:[NSString class]] )
 		return;
 
+	//	Added November 2026 (version 6.0.1):  a double-click on "Draw out to" trims the depth
+	//	to the space's 90° depth (itsDefaultHorizonRadius);  its Restore Default menu item
+	//	goes back to following the limit (below, as for any other setting).
+	if ([theKey isEqualToString:kSettingDepthTrim] && sender == itsDepthSlider)
+	{
+		ModelData	*md	= NULL;
+
+		[itsModel lockModelData:&md];
+		SetDepthTrim(md, md->itsDefaultHorizonRadius);
+		[itsModel unlockModelData:&md];
+		[self refreshDeepTilingPanel];
+		return;
+	}
+
 	//	Added November 2026 (version 5);  modified (version 6):  "Object.<placement>"
 	//	stands for all of a placement's settings.
 	if (ParseObjectSettingKey([theKey stringByAppendingString:@".*"], &theSlot, &theField)
@@ -4496,7 +5177,7 @@ static double NarrowestFieldForDepth(
 	{
 		theDefaults = [self currentSpaceDefaultSettings];	//	version 6:  per space
 		for (theField in @[kObjectKind, kObjectCount, kObjectEvenlySpread, kObjectDifferentPerTile,
-							kObjectSize, kObjectSeed, kObjectShown])	//	shown last
+							kObjectSize, kObjectSeed, kObjectLuminosity, kObjectShown])	//	shown last;  version 6.0.1:  the luminosity
 		{
 			theValue = [theDefaults objectForKey:ObjectSettingKey(theSlot, theField)];
 			if (theValue != nil)
@@ -4513,13 +5194,17 @@ static double NarrowestFieldForDepth(
 	[self refreshDeepTilingPanel];
 }
 
-- (void)commandDeepTilingAllTabs:(id)sender
+- (void)commandDeepTilingPanelMode:(id)sender
 {
-	if (sender == itsAllTabsCheckbox)
-		itsShowAllTabs = ([itsAllTabsCheckbox state] == NSControlStateValueOn);
-	else
-		itsShowAllTabs = ! itsShowAllTabs;
-	[[NSUserDefaults standardUserDefaults] setBool:itsShowAllTabs forKey:kPrefShowAllTabs];
+	//	Added November 2026 (version 6.0.1):  Simple, Tabs or All, from the panels' pop-ups
+	//	or the View menu (whose items' tags are the forms).
+	NSInteger	theMode;
+
+	theMode = ([sender isKindOfClass:[NSPopUpButton class]] ? [[(NSPopUpButton *) sender selectedItem] tag] : [sender tag]);
+	if (theMode < DTP_PANEL_SIMPLE || theMode > DTP_PANEL_ALL)
+		return;
+	itsPanelMode = theMode;
+	[[NSUserDefaults standardUserDefaults] setInteger:itsPanelMode forKey:kPrefPanelMode];
 
 	[self layOutDeepTilingPanel];
 	[self showDeepTilingPanel];	//	refreshes it too
@@ -4707,6 +5392,8 @@ static double NarrowestFieldForDepth(
 		[itsModel lockModelData:&md];
 		InstallLoadedSpace(md, theCopy);
 		md->itsRequestedHorizonRadius = theDepth;
+		md->itsDefaultHorizonRadius	= theDepth;	//	version 6.0.1:  a double-click trims to the comparison's own depth
+		SetDepthTrim(md, 0.0);
 		[itsModel unlockModelData:&md];
 	}
 	FreeModelDataCopy(&theCopy);
@@ -4768,10 +5455,16 @@ static double NarrowestFieldForDepth(
 
 - (void)deepTilingDepthChanged:(id)sender
 {
-	ModelData	*md	= NULL;
+	ModelData	*md			= NULL;
+	double		theValue,
+				theLimit;
 
+	//	Modified November 2026 (version 6.0.1):  the slider trims the depth drawn;
+	//	at its right end it follows the limit for the field of view (see DepthLimit()).
+	theValue	= [(NSSlider *)sender doubleValue];
+	theLimit	= [(NSSlider *)sender maxValue];
 	[itsModel lockModelData:&md];
-	SetHorizonRadius(md, [itsDepthSlider doubleValue]);
+	SetDepthTrim(md, (theValue >= theLimit - fmax(0.005, 0.002 * (theLimit - MIN_DEPTH_TRIM))) ? 0.0 : theValue);
 	[itsModel unlockModelData:&md];
 
 	[self refreshDeepTilingPanel];
@@ -4850,9 +5543,94 @@ static double NarrowestFieldForDepth(
 
 - (void)deepTilingObjectCountChanged:(id)sender
 {
-	[self applySettingInPlace:ObjectSettingKey(ObjectSlotSeveral, kObjectCount)
-						value:@([[itsObjectCountPopUp selectedItem] tag])];
+	//	Modified November 2026 (version 6.0.1):  the number of the sender's row of several per tile.
+	NSInteger	s;
+
+	s = [sender tag];
+	if ( ! IsSeveralSlot((ObjectSlot) s) )
+		s = ObjectSlotSeveral;
+	[self applySettingInPlace:ObjectSettingKey((unsigned int) s, kObjectCount)
+						value:@([[(NSPopUpButton *)sender selectedItem] tag])];
 	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingSlotLuminosityChanged:(id)sender
+{
+	//	Added November 2026 (version 6.0.1):  on a log2 scale.
+	NSInteger	s;
+
+	s = [sender tag];
+	if (s >= 0 && s < NUM_OBJECT_SLOTS)
+		[self applySettingInPlace:ObjectSettingKey((unsigned int) s, kObjectLuminosity)
+							value:@(exp2([sender doubleValue]))];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingAddKind:(id)sender
+{
+	//	Added November 2026 (version 6.0.1):  another row of several per tile (see AddSeveralKind()).
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	AddSeveralKind(md);
+	[itsModel unlockModelData:&md];
+	[self layOutObjectRows];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingRemoveKind:(id)sender
+{
+	//	Added November 2026 (version 6.0.1):  the rows below move up (see RemoveSeveralKind()).
+	ModelData	*md	= NULL;
+	NSInteger	s;
+
+	s = [sender tag];
+	[itsModel lockModelData:&md];
+	if (s >= 0 && s < NUM_OBJECT_SLOTS)
+		RemoveSeveralKind(md, (ObjectSlot) s);
+	[itsModel unlockModelData:&md];
+	[self layOutObjectRows];
+	[self refreshDeepTilingPanel];
+}
+
+//	Added November 2026 (version 6.0.1):  the Objects tab shows the rows of several per tile
+//	that are present, and the views below them move up to close the gap.
+- (void)layOutObjectRows
+{
+	ModelData		*md	= NULL;
+	unsigned int	theNumKinds,
+					s;
+	NSUInteger		i;
+	bool			theHiddenFlag;
+	NSPoint			theOrigin;
+
+	if (itsModel == nil || itsObjectsLowerViews == nil)
+		return;
+	[itsModel lockModelData:&md];
+	theNumKinds = SeveralKindsPresent(md);
+	[itsModel unlockModelData:&md];
+	if (theNumKinds == itsObjectRowsLaidOut)
+		return;
+
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
+	{
+		theHiddenFlag = (s >= ObjectSlotSeveral + theNumKinds);
+		[itsSlotRemoveButtons[s]		setHidden:theHiddenFlag];
+		[itsSlotShownCheckboxes[s]		setHidden:theHiddenFlag];
+		[itsSlotCountPopUps[s]			setHidden:theHiddenFlag];
+		[itsSlotKindPopUps[s]			setHidden:theHiddenFlag];
+		[itsSlotSizeSliders[s]			setHidden:theHiddenFlag];
+		[itsSlotSizeValues[s]			setHidden:theHiddenFlag];
+		[itsSlotLuminositySliders[s]	setHidden:theHiddenFlag];
+		[itsSlotLuminosityValues[s]		setHidden:theHiddenFlag];
+	}
+	for (i = 0; i < [itsObjectsLowerViews count]; i++)
+	{
+		theOrigin	= [[itsObjectsLowerViews objectAtIndex:i] frame].origin;
+		theOrigin.y	= [[itsObjectsLowerBaseYs objectAtIndex:i] doubleValue] + (MAX_SEVERAL_KINDS - theNumKinds) * OBJECT_ROW_PITCH;
+		[[itsObjectsLowerViews objectAtIndex:i] setFrameOrigin:theOrigin];
+	}
+	itsObjectRowsLaidOut = theNumKinds;
 }
 
 - (void)deepTilingObjectPositionsChanged:(id)sender
@@ -4890,17 +5668,6 @@ static double NarrowestFieldForDepth(
 	[self refreshDeepTilingPanel];
 }
 
-- (void)deepTilingPointSourceChanged:(id)sender
-{
-	ModelData	*md	= NULL;
-
-	[itsModel lockModelData:&md];
-	SetPointSourceFlag(md, [itsPointSourceCheckbox state] == NSControlStateValueOn);
-	[itsModel unlockModelData:&md];
-
-	[self refreshDeepTilingPanel];
-}
-
 - (void)deepTilingShowWallsChanged:(id)sender
 {
 	ModelData	*md	= NULL;
@@ -4931,6 +5698,52 @@ static double NarrowestFieldForDepth(
 	SetShowVertexFigures(md, [itsVertexFiguresCheckbox state] == NSControlStateValueOn);
 	[itsModel unlockModelData:&md];
 
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingLegendChanged:(id)sender
+{
+	//	Added November 2026 (version 6.0.1).
+	[self applySettingInPlace:kSettingLegend value:@([itsLegendCheckbox state] == NSControlStateValueOn)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingLegendItemChosen:(id)sender
+{
+	//	Added November 2026 (version 6.0.1):  an item of Legend Contents turns its line on or off;
+	//	Restore Default Contents (tag 0) brings back the space's default lines.
+	ModelData		*md		= NULL;
+	unsigned int	theItems,
+					theTag	= (unsigned int) [sender tag];
+
+	[itsModel lockModelData:&md];
+	theItems = md->itsLegendItems;
+	[itsModel unlockModelData:&md];
+	if (theTag == 0)
+		theItems = (unsigned int) [[[self currentSpaceDefaultSettings] objectForKey:kSettingLegendItems] longLongValue];
+	else
+		theItems ^= theTag;
+	[self applySettingInPlace:kSettingLegendItems value:@(theItems)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)commandLegend:(id)sender
+{
+	//	Added November 2026 (version 6.0.1):  View > Legend.
+	ModelData	*md	= NULL;
+	bool		theFlag;
+
+	[itsModel lockModelData:&md];
+	theFlag = md->itsLegendFlag;
+	[itsModel unlockModelData:&md];
+	[self applySettingInPlace:kSettingLegend value:@( ! theFlag )];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingRightAngleMarksChanged:(id)sender
+{
+	//	Added November 2026 (version 6.0.1).
+	[self applySettingInPlace:kSettingRightAngleMarks value:@([itsRightAngleMarksCheckbox state] == NSControlStateValueOn)];
 	[self refreshDeepTilingPanel];
 }
 
@@ -5103,8 +5916,12 @@ static double NarrowestFieldForDepth(
 	if (theError == NULL)
 	{
 		if ( ! theTelescopeFlag )
-			itsDepthBeforeTelescope = md->itsRequestedHorizonRadius;	//	0 = as deep as built
+		{
+			itsDepthBeforeTelescope	= md->itsRequestedHorizonRadius;	//	0 = as deep as built
+			itsTrimBeforeTelescope	= md->itsDepthTrim;				//	version 6.0.1
+		}
 		InstallTelescopeTiling(md, &theHoneycomb, &theOwnership, &thePlacement, theDepth, theHalfAngle);
+		SetDepthTrim(md, 0.0);	//	version 6.0.1:  draw as deep as the telescope tiling goes
 		thePrediction = EstimateBuildSeconds(md, md->itsTelescopeNumTiles, true);
 	}
 	else	//	stopped or failed:  the observer goes on as before
@@ -5165,6 +5982,7 @@ static double NarrowestFieldForDepth(
 
 	theSettings = [self currentSettings];
 	[theSettings setObject:@(itsDepthBeforeTelescope) forKey:kSettingDrawDepth];
+	[theSettings setObject:@(itsTrimBeforeTelescope) forKey:kSettingDepthTrim];	//	version 6.0.1
 	[self openSpace:itsGeneratorFilePath settings:theSettings view:theView];	//	refreshes the panel
 }
 
@@ -5324,6 +6142,9 @@ static double NarrowestFieldForDepth(
 		{
 			theVolume	= md->itsVolumeEstimate;
 			theDepth	= md->itsHorizonRadius;
+			if (md->itsDepthTrim > 0.0 && md->itsDepthTrim < theDepth)	//	version 6.0.1:  the depth drawn at 90°
+				theDepth = md->itsDepthTrim;
+			itsHyperbolicTrim = md->itsDepthTrim;
 		}
 		[itsModel unlockModelData:&md];
 
@@ -5359,8 +6180,9 @@ static double NarrowestFieldForDepth(
 		//	and with the view it had.
 		theSettings = [self currentSettings];
 		[itsModel lockModelData:&md];
-		[theSettings setObject:@(itsFlatComparisonSameTiles ? itsHyperbolicDepth : md->itsHorizonRadius)
-						forKey:kSettingDrawDepth];
+		[theSettings setObject:@(0.0) forKey:kSettingDrawDepth];	//	version 6.0.1:  as deep as built, and the trim
+		[theSettings setObject:@(( ! itsFlatComparisonSameTiles && md->itsDepthTrim > 0.0) ? md->itsDepthTrim : itsHyperbolicTrim)
+						forKey:kSettingDepthTrim];
 		[itsModel unlockModelData:&md];
 		theView = [[self savedStateForSpaceKey:SpaceKeyForPath(itsHyperbolicFilePath)] objectForKey:kStateView];
 
@@ -5599,6 +6421,22 @@ static NSString *DescribeTileCount(
 	return [NSString stringWithFormat:@"%.1f million", aNumTiles / 1.0e6];
 }
 
+static NSString *DescribeMemory(
+	double	aBytes)
+{
+	//	Added November 2026 (version 6.0.1):  a build's memory, for the Tiling tab's menus.
+	if (aBytes < 1.0e9)
+		return [NSString stringWithFormat:@"%.0f MB", fmax(1.0, aBytes / 1.0e6)];
+	return [NSString stringWithFormat:@"%.1f GB", aBytes / 1.0e9];
+}
+
+static bool FitsInMemory(
+	double	aBytes)
+{
+	//	Added November 2026 (version 6.0.1):  would a build leave this Mac at least half its memory?
+	return aBytes <= MEMORY_FRACTION_LIMIT * (double) [[NSProcessInfo processInfo] physicalMemory];
+}
+
 static NSString *FormatCount(
 	unsigned long	aCount)
 {
@@ -5623,6 +6461,97 @@ static NSView *AddTab(
 	[theItem setView:theView];
 
 	return theView;
+}
+
+static NSPopUpButton *AddPanelModePopUp(
+	NSView	*aParentView,
+	NSRect	aFrame,
+	id		aTarget)
+{
+	//	Added November 2026 (version 6.0.1):  the panel's three forms (see -commandDeepTilingPanelMode:).
+	NSPopUpButton	*thePopUp;
+
+	thePopUp = AddPopUp(aParentView, aFrame, aTarget, @selector(commandDeepTilingPanelMode:));
+	[thePopUp addItemWithTitle:@"Simple"];				[[thePopUp lastItem] setTag:DTP_PANEL_SIMPLE];
+	[thePopUp addItemWithTitle:@"Tabs"];				[[thePopUp lastItem] setTag:DTP_PANEL_TABS];
+	[thePopUp addItemWithTitle:@"All tabs at once"];	[[thePopUp lastItem] setTag:DTP_PANEL_ALL];
+	[thePopUp setToolTip:@"Simple shows the controls used most;  Tabs shows every control, one tab at a time;  All tabs at once shows every tab side by side.  The View menu has the same choices."];
+
+	return thePopUp;
+}
+
+static CGFloat UsedHeight(
+	NSView	*aTabContents)
+{
+	//	Added November 2026 (version 6.0.1):  from the top of a tab's contents to the bottom
+	//	of its lowest visible view, plus a margin.
+	CGFloat	theLowest;
+
+	theLowest = NSHeight([aTabContents frame]);
+	for (NSView *theView in [aTabContents subviews])
+		if ( ! [theView isHidden] )
+			theLowest = fmin(theLowest, NSMinY([theView frame]));
+
+	return NSHeight([aTabContents frame]) - theLowest + DTP_TAB_MARGIN;
+}
+
+static void MirrorControl(
+	NSView	*aCopy,
+	NSView	*anOriginal,
+	bool	aFirstLineOnly)	//	a label shows only its original's first line?
+{
+	//	Added November 2026 (version 6.0.1):  a Simple panel control shows what its original
+	//	in the tabs shows (see -makeSimplePanel).
+	NSInteger	i;
+
+	[aCopy setHidden:[anOriginal isHidden]];
+	[aCopy setToolTip:[anOriginal toolTip]];
+	if ([anOriginal isKindOfClass:[NSPopUpButton class]])
+	{
+		NSPopUpButton	*theCopy		= (NSPopUpButton *) aCopy,
+						*theOriginal	= (NSPopUpButton *) anOriginal;
+
+		if ([theCopy numberOfItems] != [theOriginal numberOfItems])
+		{
+			[theCopy removeAllItems];
+			for (NSMenuItem *theItem in [theOriginal itemArray])
+				[[theCopy menu] addItem:([theItem isSeparatorItem] ? [NSMenuItem separatorItem] : [theItem copy])];
+		}
+		[theCopy setAutoenablesItems:[theOriginal autoenablesItems]];
+		for (i = 0; i < [theOriginal numberOfItems]; i++)
+		{
+			[[theCopy itemAtIndex:i] setTitle:[[theOriginal itemAtIndex:i] title]];
+			[[theCopy itemAtIndex:i] setEnabled:[[theOriginal itemAtIndex:i] isEnabled]];
+		}
+		[theCopy selectItemAtIndex:[theOriginal indexOfSelectedItem]];
+		[theCopy setEnabled:[theOriginal isEnabled]];
+	}
+	else if ([anOriginal isKindOfClass:[NSSlider class]])
+	{
+		NSSlider	*theCopy		= (NSSlider *) aCopy,
+					*theOriginal	= (NSSlider *) anOriginal;
+
+		[theCopy setMinValue:[theOriginal minValue]];
+		[theCopy setMaxValue:[theOriginal maxValue]];
+		[theCopy setNumberOfTickMarks:[theOriginal numberOfTickMarks]];
+		[theCopy setAllowsTickMarkValuesOnly:[theOriginal allowsTickMarkValuesOnly]];
+		[theCopy setDoubleValue:[theOriginal doubleValue]];
+		[theCopy setEnabled:[theOriginal isEnabled]];
+	}
+	else if ([anOriginal isKindOfClass:[NSButton class]])
+	{
+		[(NSButton *) aCopy setState:[(NSButton *) anOriginal state]];
+		[(NSButton *) aCopy setEnabled:[(NSButton *) anOriginal isEnabled]];
+	}
+	else if ([anOriginal isKindOfClass:[NSTextField class]])
+	{
+		NSString	*theText = [(NSTextField *) anOriginal stringValue];
+
+		if (aFirstLineOnly)
+			theText = [[theText componentsSeparatedByString:@"\n"] firstObject];
+		[(NSTextField *) aCopy setStringValue:(theText != nil ? theText : @"")];
+		[(NSTextField *) aCopy setTextColor:[(NSTextField *) anOriginal textColor]];
+	}
 }
 
 static NSPopUpButton *AddPopUp(
@@ -5738,14 +6667,15 @@ static CGFloat LinearToSRGB(
 static NSArray<NSDictionary *> *ListedSpaces(void)
 {
 	//	The spaces the Space tab offers.  "Change Space…" lists them all.
+	//	Version 6.0.1:  they are in the Deep Tiling folder (see SpaceKeyForPath() for their keys).
 	return @[
-		@{@"Group": @"Hyperbolic",	@"Title": @"Seifert Weber R",				@"Path": @"Hyperbolic/Seifert Weber R.gen"},
-		@{@"Group": @"Hyperbolic",	@"Title": @"Mirrored Dodecahedron",			@"Path": @"Hyperbolic/Mirrored Dodecahedron.gen"},
-		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic First",				@"Path": @"Hyperbolic/Hyperbolic First.gen"},
-		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic Second",				@"Path": @"Hyperbolic/Hyperbolic Second.gen"},
-		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic Third",				@"Path": @"Hyperbolic/Hyperbolic Third.gen"},
-		@{@"Group": @"Flat",		@"Title": @"3-Torus",						@"Path": @"Basic/3-Torus.gen"},
-		@{@"Group": @"Spherical",	@"Title": @"Poincaré Dodecahedral Space",	@"Path": @"Basic/Poincaré Dodecahedral Space.gen"}
+		@{@"Group": @"Hyperbolic",	@"Title": @"Seifert Weber R",				@"Path": @"Deep Tiling/Seifert Weber R.gen"},
+		@{@"Group": @"Hyperbolic",	@"Title": @"Mirrored Dodecahedron",			@"Path": @"Deep Tiling/Mirrored Dodecahedron.gen"},
+		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic First",				@"Path": @"Deep Tiling/Hyperbolic First.gen"},
+		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic Second",				@"Path": @"Deep Tiling/Hyperbolic Second.gen"},
+		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic Third",				@"Path": @"Deep Tiling/Hyperbolic Third.gen"},
+		@{@"Group": @"Flat",		@"Title": @"3-Torus",						@"Path": @"Deep Tiling/3-Torus.gen"},
+		@{@"Group": @"Spherical",	@"Title": @"Poincaré Dodecahedral Space",	@"Path": @"Deep Tiling/Poincaré Dodecahedral Space.gen"}
 	];
 }
 
@@ -5756,8 +6686,27 @@ static NSString *SpaceKeyForPath(
 	//	its path within the Sample Spaces folder (or, for a file elsewhere, its full path),
 	//	in Unicode's composed form, so that "Poincaré" is always spelled the same way.
 	//	Two files hold the same space as two others, so they share their states.
-	NSString	*theKey;
+	//	Version 6.0.1:  the Deep Tiling folder holds the Space tab's spaces, and Spherical Cube
+	//	moved from the Basic folder (now gone) to Spherical.  Those files keep the keys they had
+	//	in version 6.0, so their saved settings and views carry over.
+	static NSDictionary<NSString *, NSString *>	*theKeys = nil;
+	NSString	*theKey,
+				*theOldKey;
 	NSRange		theRange;
+
+	if (theKeys == nil)
+		theKeys = @{
+			@"Deep Tiling/Seifert Weber R.gen":				@"Hyperbolic/Seifert Weber R.gen",
+			@"Deep Tiling/Mirrored Dodecahedron.gen":			@"Hyperbolic/Mirrored Dodecahedron.gen",
+			@"Deep Tiling/Hyperbolic First.gen":				@"Hyperbolic/Hyperbolic First.gen",
+			@"Deep Tiling/Hyperbolic Second.gen":				@"Hyperbolic/Hyperbolic Second.gen",
+			@"Deep Tiling/Hyperbolic Third.gen":				@"Hyperbolic/Hyperbolic Third.gen",
+			@"Deep Tiling/3-Torus.gen":						@"Basic/3-Torus.gen",
+			[@"Deep Tiling/Poincaré Dodecahedral Space.gen" precomposedStringWithCanonicalMapping]:
+														[@"Basic/Poincaré Dodecahedral Space.gen" precomposedStringWithCanonicalMapping],
+			@"Spherical/Spherical Cube.gen":					@"Basic/Spherical Cube.gen",
+			@"Basic/Mirrored Dodecahedron.gen":				@"Hyperbolic/Mirrored Dodecahedron.gen",
+			@"Flat/Torus Cubic.gen":							@"Basic/3-Torus.gen"};
 
 	if (aPath == nil)
 		return nil;
@@ -5767,12 +6716,43 @@ static NSString *SpaceKeyForPath(
 	if (theRange.location != NSNotFound)
 		theKey = [theKey substringFromIndex:NSMaxRange(theRange)];
 
-	if ([theKey isEqualToString:@"Basic/Mirrored Dodecahedron.gen"])
-		theKey = @"Hyperbolic/Mirrored Dodecahedron.gen";
-	if ([theKey isEqualToString:@"Flat/Torus Cubic.gen"])
-		theKey = @"Basic/3-Torus.gen";
+	theOldKey = [theKeys objectForKey:theKey];
+	if (theOldKey != nil)
+		theKey = theOldKey;
 
 	return theKey;
+}
+
+static NSString *PathForSpaceKey(
+	NSString	*aKey)
+{
+	//	Added November 2026 (version 6.0.1):  where the space saved under aKey is now,
+	//	as a path within the Sample Spaces folder (or a full path, for a file elsewhere).
+	//	The inverse of SpaceKeyForPath() for the files that moved in version 6.0.1.
+	static NSDictionary<NSString *, NSString *>	*thePaths = nil;
+	NSString	*theKey,
+				*thePath;
+
+	if (aKey == nil)
+		return nil;
+
+	if (thePaths == nil)
+		thePaths = @{
+			@"Hyperbolic/Seifert Weber R.gen":				@"Deep Tiling/Seifert Weber R.gen",
+			@"Hyperbolic/Mirrored Dodecahedron.gen":			@"Deep Tiling/Mirrored Dodecahedron.gen",
+			@"Hyperbolic/Hyperbolic First.gen":				@"Deep Tiling/Hyperbolic First.gen",
+			@"Hyperbolic/Hyperbolic Second.gen":				@"Deep Tiling/Hyperbolic Second.gen",
+			@"Hyperbolic/Hyperbolic Third.gen":				@"Deep Tiling/Hyperbolic Third.gen",
+			@"Basic/3-Torus.gen":							@"Deep Tiling/3-Torus.gen",
+			[@"Basic/Poincaré Dodecahedral Space.gen" precomposedStringWithCanonicalMapping]:
+														[@"Deep Tiling/Poincaré Dodecahedral Space.gen" precomposedStringWithCanonicalMapping],
+			@"Basic/Spherical Cube.gen":						@"Spherical/Spherical Cube.gen",
+			@"Basic/Mirrored Dodecahedron.gen":				@"Deep Tiling/Mirrored Dodecahedron.gen"};
+
+	theKey	= [aKey precomposedStringWithCanonicalMapping];
+	thePath	= [thePaths objectForKey:theKey];
+
+	return (thePath != nil ? thePath : theKey);
 }
 
 static void AttachRestoreDefaultMenu(

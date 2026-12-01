@@ -16,6 +16,7 @@
 #include <math.h>	//	added November 2026
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>	//	added November 2026 (version 3), for ReportGPUFunctionFallback()
+#import <CoreText/CoreText.h>	//	added November 2026 (version 6.0.1), for CreateLegendImage()
 #endif
 
 //	Added November 2026:  the most objects drawn at vertices in one frame
@@ -40,6 +41,17 @@
 #define ELLIPTICAL_GALAXY_RADIUS	0.30
 #define ELLIPTICAL_GALAXY_SIDES		16
 #define ELLIPTICAL_GALAXY_COLOR		{1.00, 0.72, 0.45, 1.00}
+//	Added November 2026 (version 6.0.1):  the quasar, three glows that add their light
+//	(King profiles, as the elliptical galaxy's) and a point of fixed size for the nucleus:
+//	a faint warm host galaxy, a blue-white halo two fifths of its size, and a small bright core.
+#define QUASAR_HOST_RADIUS			0.30
+#define QUASAR_HOST_COLOR			{0.20, 0.144, 0.090, 0.0}	//	the elliptical galaxy's color, at 0.2
+#define QUASAR_HALO_RADIUS			0.12
+#define QUASAR_HALO_COLOR			{0.22, 0.34, 0.75, 0.0}
+#define QUASAR_CORE_RADIUS			0.02
+#define QUASAR_CORE_COLOR			{1.00, 1.10, 1.30, 0.0}
+#define QUASAR_NUCLEUS_PIXELS		3.0							//	at size 1
+#define QUASAR_NUCLEUS_COLOR		{0.80f, 0.90f, 1.00f}		//	linear RGB
 
 //	Added November 2026 (version 5):  the galaxy cluster (see MakeGalaxyCluster()
 //	in CurvedSpacesOptions.c), with radius CLUSTER_RADIUS in the program's units
@@ -265,6 +277,14 @@ typedef struct
 	bool								itsDifferentPerTile[NUM_OBJECT_SLOTS];
 	id<MTLBuffer>						itsPoints[NUM_OBJECT_SLOTS];		//	point sources' positions
 	NSUInteger							itsNumPoints[NUM_OBJECT_SLOTS];
+	//	Added November 2026 (version 6.0.1):  each placement's luminosity, whether it draws points
+	//	(point sources and quasar nuclei) and their size and color, and for a row of several per tile
+	//	with points different in each tile, the first of the points it takes (see SeveralFirst()).
+	float								itsLuminosity[NUM_OBJECT_SLOTS];
+	bool								itsPointsFlag[NUM_OBJECT_SLOTS];
+	float								itsPointSizePx[NUM_OBJECT_SLOTS],
+										itsPointColor[NUM_OBJECT_SLOTS][3];
+	unsigned int						itsFirst[NUM_OBJECT_SLOTS];
 }
 @end
 @implementation ObjectFrameData
@@ -276,6 +296,7 @@ typedef struct
 	unsigned int						itsCount;			//	objects per tile, or 0 for one at each instance's matrix
 	bool								itsDifferentPerTile;
 	__unsafe_unretained id<MTLBuffer>	itsPlacements;		//	translations, as float4x4
+	unsigned int						itsFirst;			//	version 6.0.1:  see ObjectPlacementData
 } ScatterDraw;
 
 
@@ -293,6 +314,7 @@ static MeshSet						*MakeGalaxyMeshSet(id<MTLDevice> aDevice);
 static MeshSet						*MakeEllipticalGalaxyMeshSet(id<MTLDevice> aDevice);	//	added November 2026 (version 4)
 static bool							CenterpieceIsTransparent(CenterpieceType aCenterpieceType);
 static void							MakeGalaxyClusterMeshSets(id<MTLDevice> aDevice, MeshSet **aGlowMeshSet, MeshSet **aSpiralMeshSet);	//	added November 2026 (version 5)
+static MeshSet						*MakeQuasarMeshSet(id<MTLDevice> aDevice);	//	added November 2026 (version 6.0.1)
 static void							AddGlowToArrays(CurvedSpacesVertexData *someVertices, UInt16 (*someFacets)[3],
 										unsigned int *aNumVertices, unsigned int *aNumFacets,
 										const double aCenter[3], double aRadius, const double aColor[4]);
@@ -314,6 +336,8 @@ static Mesh							*MakeMeshFromArrays(id<MTLDevice> aDevice,
 static unsigned int					GetNumLevelsOfDetail(MeshSet *aMeshSet);
 static id<MTLRenderPipelineState>	MakePointPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
 										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType);
+static id<MTLRenderPipelineState>	MakeLegendPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
+										bool aMultisamplingFlag);	//	version 6.0.1
 static simd_float4					ScaleCenterpieceVertex(simd_float4 aPosition, double aScale, SpaceType aSpaceType);
 static id<MTLTexture>				LoadTexture(MTKTextureLoader *aTextureLoader, NSString *aTextureName,
 										NSDictionary<MTKTextureLoaderOption, id> *someTextureLoaderOptions, NSError **anError);
@@ -351,6 +375,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 - (ViewProjectionMatrixSet)makeViewProjectionMatrixSetForImageSize:(CGSize)anImageSize modelData:(ModelData *)md;
 - (void)writeUniformsIntoBuffer:(id<MTLBuffer>)aUniformsBuffer forImageSize:(CGSize)anImageSize matrixSet:(ViewProjectionMatrixSet)aMatrixSet modelData:(ModelData *)md;
 - (void)writeSortedVisibleTilesIntoBufferSet:(TilingBufferSet *)aTilingBufferSet forImageSize:(CGSize)anImageSize matrixSet:(ViewProjectionMatrixSet)aMatrixSet modelData:(ModelData *)md;
+- (void)encodeLegendWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder renderPassDescriptor:(MTLRenderPassDescriptor *)aRenderPassDescriptor
+	modelData:(ModelData *)md;	//	version 6.0.1
 
 @end
 
@@ -363,6 +389,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	MeshSet						*itsUnrotatedObjectMeshSets[NUM_OBJECT_TYPES][2];
 	id<MTLTexture>				itsObjectTextures[NUM_OBJECT_TYPES];
 	bool						itsObjectMade[NUM_OBJECT_TYPES];
+
+	//	Added November 2026 (version 6.0.1):  the placement data for the placement being drawn,
+	//	with its luminosity and point size and color;  each draw adds its own count of objects
+	//	per tile (see ObjectPlacementData).  All zero outside -encodeObjectsWithEncoder:… .
+	ObjectPlacementData			itsSlotPlacement;
 
 	id<MTLBuffer>				itsUniformBuffer[NUM_INFLIGHT_BUFFERS];
 	TilingBufferSet				*itsTilingBufferSet[NUM_INFLIGHT_BUFFERS];
@@ -435,6 +466,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Added November 2026 (version 3).  Is the field of view narrow enough
 	//	for the higher levels of detail?  Set once per frame.
 	bool						itsNarrowView;
+
+	//	Added November 2026 (version 6.0.1):  the legend (see -encodeLegendWithEncoder:…).
+	//	The texture is remade whenever its text, size or colors change.
+	id<MTLRenderPipelineState>	itsLegendPipelineState;		//	nil if the GPU functions lack it
+	id<MTLDepthStencilState>	itsLegendDepthStencilState;	//	neither tests nor writes depth
+	id<MTLSamplerState>			itsLegendSampler;
+	id<MTLTexture>				itsLegendTexture;
+	NSString					*itsLegendTextureText;
+	double						itsLegendTextureFontPx,
+								itsLegendTextureMaxWidthPx;
+	bool						itsLegendTextureLight;
 }
 
 
@@ -550,6 +592,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 																header:@"CurvedSpacesGPUDefinitions-v2.1"];
 		[self makePipelineStatesWithLibrary:theGPUFunctionLibrary];
 	}
+
+	//	Added November 2026 (version 6.0.1):  the legend, from whichever GPU functions are in use.
+	//	Without it, the program runs as before, with no legend.
+	itsLegendPipelineState = (theGPUFunctionLibrary != nil ?
+		MakeLegendPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag) : nil);
 }
 
 - (void)makePipelineStatesWithLibrary:(id<MTLLibrary>)theGPUFunctionLibrary
@@ -677,6 +724,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsPointPipelineStateEuclideanFog	= nil;
 	itsPointPipelineStateHyperbolicFog	= nil;
 	itsPointPipelineStateNoFog			= nil;
+	itsLegendPipelineState				= nil;	//	version 6.0.1
 }
 
 - (void)setUpDepthStencilState
@@ -692,12 +740,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	are hidden by nearer opaque objects, but don't hide what's drawn after them.
 	[theDepthStencilDescriptor setDepthWriteEnabled:NO];
 	itsTransparentDepthStencilState = [itsDevice newDepthStencilStateWithDescriptor:theDepthStencilDescriptor];
+
+	//	Added November 2026 (version 6.0.1):  the legend goes over everything.
+	[theDepthStencilDescriptor setDepthCompareFunction:MTLCompareFunctionAlways];
+	itsLegendDepthStencilState = [itsDevice newDepthStencilStateWithDescriptor:theDepthStencilDescriptor];
 }
 
 - (void)shutDownDepthStencilState
 {
 	itsDepthStencilState			= nil;
 	itsTransparentDepthStencilState	= nil;
+	itsLegendDepthStencilState		= nil;	//	version 6.0.1
 }
 
 - (void)setUpFixedBuffersWithModelData:(ModelData *)md
@@ -801,6 +854,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[self forgetObjectMeshesAndTextures];
 	itsStoneVertexFigureTexture	= nil;
 	itsWhiteObserverTexture		= nil;
+	itsLegendTexture			= nil;	//	version 6.0.1
+	itsLegendTextureText		= nil;
 }
 
 - (void)setUpSamplers
@@ -821,11 +876,22 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[theDescriptor setMaxAnisotropy:16];
 	
 	itsAnisotropicTextureSampler = [itsDevice newSamplerStateWithDescriptor:theDescriptor];
+
+	//	Added November 2026 (version 6.0.1):  the legend's texture, drawn pixel for pixel.
+	theDescriptor = [[MTLSamplerDescriptor alloc] init];
+	[theDescriptor setNormalizedCoordinates:YES];
+	[theDescriptor setSAddressMode:MTLSamplerAddressModeClampToEdge];
+	[theDescriptor setTAddressMode:MTLSamplerAddressModeClampToEdge];
+	[theDescriptor setMinFilter:MTLSamplerMinMagFilterLinear];
+	[theDescriptor setMagFilter:MTLSamplerMinMagFilterLinear];
+	[theDescriptor setMipFilter:MTLSamplerMipFilterNotMipmapped];
+	itsLegendSampler = [itsDevice newSamplerStateWithDescriptor:theDescriptor];
 }
 
 - (void)shutDownSamplers
 {
-	itsAnisotropicTextureSampler = nil;
+	itsAnisotropicTextureSampler	= nil;
+	itsLegendSampler				= nil;	//	version 6.0.1
 }
 
 
@@ -1614,6 +1680,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	(and its glows, like the elliptical galaxy, use no texture).
 		case CenterpieceGalaxyCluster:	return LoadTexture(aTextureLoader, @"galaxy", someTextureLoaderOptions, anError);
 
+		//	Added November 2026 (version 6.0.1):  the quasar's glows use no texture, like the elliptical
+		//	galaxy's, and the point sources none at all.
+		case CenterpieceQuasar:
+			return [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1];
+		case CenterpiecePointSource:	return nil;
+
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:		return [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1 roughingFactor:0.0];
 #endif
@@ -1685,7 +1757,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						(md->itsFogFlag
 					  || (md->itsDimmingFlag && md->itsSpaceType != SpaceSpherical)
 					  || (md->itsRedshiftColoring != RedshiftColoringNone && md->itsSpaceType != SpaceSpherical)
-					  || md->itsBrightness != 1.0) :
+					  || md->itsBrightness != 1.0
+					  || AnyLuminosityChanged(md)) :	//	version 6.0.1:  the depth cue carries the luminosity
 						md->itsFogFlag);
 	itsNarrowView = (FieldOfViewZoomFactor(md->itsFieldOfView) >= 2.0);
 
@@ -1778,7 +1851,100 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								  fog:	theDepthCueFlag];
 	}
 
+	//	Added November 2026 (version 6.0.1):  the legend, last and over everything, so that it
+	//	appears on the screen, in saved and copied images and in movies alike.
+	if (md->itsLegendFlag)
+		[self encodeLegendWithEncoder:theRenderEncoder renderPassDescriptor:aRenderPassDescriptor modelData:md];
+
 	[theRenderEncoder endEncoding];
+}
+
+//	Added November 2026 (version 6.0.1):  the legend in the frame's bottom-left corner,
+//	its size a fixed fraction of the frame's height.
+#define LEGEND_FONT_FRACTION		0.016	//	of the frame's height
+#define LEGEND_MIN_FONT_PX			11.0
+#define LEGEND_MARGIN_FRACTION		0.015
+#define LEGEND_MAX_WIDTH_FRACTION	0.45	//	of the frame's width;  longer lines wrap
+- (void)encodeLegendWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder
+	renderPassDescriptor:(MTLRenderPassDescriptor *)aRenderPassDescriptor
+	modelData:(ModelData *)md
+{
+	id<MTLTexture>			theTarget;
+	double					theWidthPx,
+							theHeightPx,
+							theFontPx,
+							theMaxWidthPx,
+							theMarginPx;
+	char					theText[LEGEND_TEXT_SIZE];
+	NSString				*theString;
+	CGImageRef				theImage;
+	CFDataRef				theData;
+	MTLTextureDescriptor	*theDescriptor;
+	float					theRect[4];	//	(x0, y0, x1, y1) in clip coordinates
+
+	theTarget	= [[aRenderPassDescriptor colorAttachments][0] texture];
+	theWidthPx	= (double) [theTarget width];
+	theHeightPx	= (double) [theTarget height];
+	if (itsLegendPipelineState == nil || theWidthPx < 1.0 || theHeightPx < 1.0)
+		return;
+
+	//	The text, with this frame's count of visible tiles.
+	LegendText(md, (md->itsHoneycomb != NULL ? md->itsHoneycomb->itsNumVisibleCells : 0), theText, sizeof(theText));
+	if (theText[0] == 0)
+		return;
+	theString = [NSString stringWithUTF8String:theText];
+	if (theString == nil)
+		return;
+
+	theFontPx		= fmax(LEGEND_MIN_FONT_PX, round(LEGEND_FONT_FRACTION * theHeightPx));
+	theMaxWidthPx	= round(LEGEND_MAX_WIDTH_FRACTION * theWidthPx);
+	if (itsLegendTexture == nil
+	 || ! [theString isEqualToString:itsLegendTextureText]
+	 || theFontPx != itsLegendTextureFontPx
+	 || theMaxWidthPx != itsLegendTextureMaxWidthPx
+	 || md->itsLightBackgroundFlag != itsLegendTextureLight)
+	{
+		itsLegendTexture			= nil;
+		itsLegendTextureText		= theString;
+		itsLegendTextureFontPx		= theFontPx;
+		itsLegendTextureMaxWidthPx	= theMaxWidthPx;
+		itsLegendTextureLight		= md->itsLightBackgroundFlag;
+
+		theImage = CreateLegendImage(theString, theFontPx, md->itsLightBackgroundFlag, theMaxWidthPx);
+		if (theImage != NULL)
+		{
+			theData = CGDataProviderCopyData(CGImageGetDataProvider(theImage));
+			if (theData != NULL)
+			{
+				//	The bytes go in unchanged:  premultiplied RGBA, sRGB-encoded.
+				theDescriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB
+									width:CGImageGetWidth(theImage) height:CGImageGetHeight(theImage) mipmapped:NO];
+				[theDescriptor setUsage:MTLTextureUsageShaderRead];
+				itsLegendTexture = [itsDevice newTextureWithDescriptor:theDescriptor];
+				[itsLegendTexture replaceRegion:MTLRegionMake2D(0, 0, CGImageGetWidth(theImage), CGImageGetHeight(theImage))
+									mipmapLevel:0 withBytes:CFDataGetBytePtr(theData) bytesPerRow:CGImageGetBytesPerRow(theImage)];
+				CFRelease(theData);
+			}
+			CGImageRelease(theImage);
+		}
+	}
+	if (itsLegendTexture == nil)
+		return;
+
+	//	Whole pixels from the bottom-left corner, so each texel lands on one pixel.
+	theMarginPx = round(LEGEND_MARGIN_FRACTION * theHeightPx);
+	theRect[0] = (float) (2.0 *  theMarginPx								/ theWidthPx	- 1.0);
+	theRect[1] = (float) (2.0 *  theMarginPx								/ theHeightPx	- 1.0);
+	theRect[2] = (float) (2.0 * (theMarginPx + [itsLegendTexture width ])	/ theWidthPx	- 1.0);
+	theRect[3] = (float) (2.0 * (theMarginPx + [itsLegendTexture height])	/ theHeightPx	- 1.0);
+
+	[anEncoder setRenderPipelineState:itsLegendPipelineState];
+	[anEncoder setDepthStencilState:itsLegendDepthStencilState];
+	[anEncoder setCullMode:MTLCullModeNone];
+	[anEncoder setVertexBytes:theRect length:sizeof(theRect) atIndex:BufferIndexVertexAttributes];
+	[anEncoder setFragmentTexture:itsLegendTexture atIndex:TextureIndexPrimary];
+	[anEncoder setFragmentSamplerState:itsLegendSampler atIndex:SamplerIndexPrimary];
+	[anEncoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 }
 
 //	Added November 2026 (version 5):  every kind of object shown, each at its own placement.
@@ -1795,15 +1961,16 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					   modelData:	(ModelData *)md
 							 fog:	(bool)aFogFlag
 {
-	//	Point sources replace the objects, when chosen.  Otherwise the opaque kinds
+	//	Modified November 2026 (version 6.0.1):  the point sources are a kind of object,
+	//	drawn last, after the others, with the quasars' nuclei.  The opaque kinds
 	//	come first, in any order, and the partly transparent ones follow, back to front
 	//	in bands of distance:  in each band, from the farthest to the nearest, the galaxy
 	//	cluster, the elliptical galaxy and Weeks' galaxy.  Within a band the kinds
 	//	don't hide one another correctly, but nearer bands come out in front of farther ones.
 	//	Partly transparent objects write no depth (version 6), so overlapping ones
 	//	never cut holes in one another.
-	static const CenterpieceType	theTransparentKinds[3] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceGalaxy};
-	ObjectPlacementData				theNoPlacement = {0, 0};
+	static const CenterpieceType	theTransparentKinds[4] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceQuasar, CenterpieceGalaxy};
+	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}};	//	version 6.0.1:  all fields
 	ScatterDraw						theScatter;
 	TilingBufferSet					*theInstances;
 	unsigned int					s,
@@ -1825,33 +1992,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexPlacements];
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexTileSeeds];
 
-	//	point sources
-	if (md->itsPointSourceFlag && ! md->itsDrawBackHemisphere)
-	{
-		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-		{
-			if ( ! aFrame->itsShown[s] )
-				continue;
-
-			[self encodePointsWithEncoder:	anEncoder
-							  pointBuffer:	aFrame->itsPoints[s]
-							   pointCount:	aFrame->itsNumPoints[s]
-								   tiling:	(aFrame->itsLocation[s] == ObjectsAtVertices ?
-												aVertexTilingBufferSet : aTilingBufferSet)
-						 differentPerTile:	(aFrame->itsLocation[s] == ObjectsScattered && aFrame->itsDifferentPerTile[s])
-								spaceType:	md->itsSpaceType
-									  fog:	aFogFlag];
-		}
-		return;
-	}
-
 	//	opaque objects
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		t = aFrame->itsKind[s];
-		if ( ! aFrame->itsShown[s] || CenterpieceIsTransparent(t) )
+		if ( ! aFrame->itsShown[s] || CenterpieceIsTransparent(t) || t == CenterpiecePointSource )
 			continue;
 
+		[self setSlotPlacementForFrame:aFrame slot:s encoder:anEncoder];	//	version 6.0.1:  the luminosity
 		[anEncoder setFragmentTexture:itsObjectTextures[t] atIndex:TextureIndexPrimary];
 
 		switch (aFrame->itsLocation[s])
@@ -1876,7 +2024,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				break;
 
 			case ObjectsScattered:
-				theScatter = (ScatterDraw){aFrame->itsNumPerTile[s], aFrame->itsDifferentPerTile[s], aFrame->itsPlacements[s]};
+				theScatter = (ScatterDraw){aFrame->itsNumPerTile[s], aFrame->itsDifferentPerTile[s], aFrame->itsPlacements[s], aFrame->itsFirst[s]};
 				if (aFrame->itsMeshSets[s][0]->itsMeshes[0] != nil)
 				{
 					[self encodeTypicalSpaceWithEncoder:	anEncoder
@@ -1904,7 +2052,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	partly transparent objects, which Weeks' code leaves out of the spaces
 	//	that need their back hemisphere drawn (see -encodeFullSphereWithEncoder:…)
 	if (md->itsDrawBackHemisphere)
+	{
+		[self clearSlotPlacementWithEncoder:anEncoder];	//	version 6.0.1
 		return;
+	}
 	for (b = aTilingBufferSet->itsNumBands; b-- > 0; )
 	{
 		for (k = 0; k < BUFFER_LENGTH(theTransparentKinds); k++)
@@ -1915,6 +2066,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				if ( ! aFrame->itsShown[s] || aFrame->itsKind[s] != t )
 					continue;
 
+				[self setSlotPlacementForFrame:aFrame slot:s encoder:anEncoder];	//	version 6.0.1:  the luminosity
 				[anEncoder setFragmentTexture:itsObjectTextures[t] atIndex:TextureIndexPrimary];
 				theLevel = (t == CenterpieceGalaxyCluster ? aTilingBufferSet->itsClusterLevels[b] : 0);
 				if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
@@ -1939,7 +2091,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							break;
 
 						case ObjectsScattered:
-							theScatter = (ScatterDraw){aFrame->itsNumPerTile[s], aFrame->itsDifferentPerTile[s], aFrame->itsPlacements[s]};
+							theScatter = (ScatterDraw){aFrame->itsNumPerTile[s], aFrame->itsDifferentPerTile[s], aFrame->itsPlacements[s], aFrame->itsFirst[s]};
 							[self encodeTransparentMesh:theMeshSet->itsMeshes[theLevel] withEncoder:anEncoder
 								instances:aTilingBufferSet band:b scatter:&theScatter spaceType:md->itsSpaceType fog:aFogFlag];
 							break;
@@ -1958,6 +2110,44 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	}
 
 	[anEncoder setDepthStencilState:itsDepthStencilState];
+
+	//	Added November 2026 (version 6.0.1):  the point sources and the quasars' nuclei, last,
+	//	so that a nucleus shows in front of its own halo.  (The partly transparent objects
+	//	write no depth, so a distant nucleus shows through a nearer galaxy's glow too.)
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		if ( ! aFrame->itsShown[s] || ! aFrame->itsPointsFlag[s] )
+			continue;
+
+		[self setSlotPlacementForFrame:aFrame slot:s encoder:anEncoder];
+		[self encodePointsWithEncoder:	anEncoder
+						  pointBuffer:	aFrame->itsPoints[s]
+						   pointCount:	aFrame->itsNumPoints[s]
+							   tiling:	(aFrame->itsLocation[s] == ObjectsAtVertices ?
+											aVertexTilingBufferSet : aTilingBufferSet)
+					 differentPerTile:	(aFrame->itsLocation[s] == ObjectsScattered && aFrame->itsDifferentPerTile[s])
+								first:	aFrame->itsFirst[s]
+							spaceType:	md->itsSpaceType
+								  fog:	aFogFlag];
+	}
+	[self clearSlotPlacementWithEncoder:anEncoder];
+}
+
+//	Added November 2026 (version 6.0.1):  the placement data for the draws of placement aSlot,
+//	with its luminosity and its points' size and color, and back to none afterwards.
+- (void)setSlotPlacementForFrame:	(ObjectFrameData *)aFrame
+							slot:	(unsigned int)aSlot
+						 encoder:	(id<MTLRenderCommandEncoder>)anEncoder
+{
+	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, aFrame->itsLuminosity[aSlot], aFrame->itsPointSizePx[aSlot],
+						{aFrame->itsPointColor[aSlot][0], aFrame->itsPointColor[aSlot][1], aFrame->itsPointColor[aSlot][2]}};
+	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
+}
+
+- (void)clearSlotPlacementWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder
+{
+	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}};
+	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
 
 //	Added November 2026 (version 5):  one band of a partly transparent object's images.
@@ -2042,7 +2232,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					   atIndex:	BufferIndexTilingGroup];
 	if (aScatter != NULL && aScatter->itsCount > 0)
 	{
-		thePlacementData = (ObjectPlacementData){aScatter->itsCount, aScatter->itsDifferentPerTile ? 1 : 0};
+		thePlacementData						= itsSlotPlacement;	//	version 6.0.1:  with the luminosity
+		thePlacementData.itsCount				= aScatter->itsCount;
+		thePlacementData.itsDifferentPerTile	= (aScatter->itsDifferentPerTile ? 1 : 0);
+		thePlacementData.itsFirst				= aScatter->itsFirst;
 		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 		[anEncoder setVertexBuffer:aScatter->itsPlacements offset:0 atIndex:BufferIndexPlacements];
 		if (aScatter->itsDifferentPerTile)
@@ -2060,7 +2253,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	if (aScatter != NULL && aScatter->itsCount > 0)
 	{
-		thePlacementData = (ObjectPlacementData){0, 0};
+		thePlacementData = itsSlotPlacement;	//	version 6.0.1:  back to one object per instance
 		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 	}
 }
@@ -2437,8 +2630,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			{
 				return;
 			}
-			thePerTile			= aScatter->itsCount;
-			thePlacementData	= (ObjectPlacementData){aScatter->itsCount, aScatter->itsDifferentPerTile ? 1 : 0};
+			thePerTile								= aScatter->itsCount;
+			thePlacementData						= itsSlotPlacement;	//	version 6.0.1:  with the luminosity
+			thePlacementData.itsCount				= aScatter->itsCount;
+			thePlacementData.itsDifferentPerTile	= (aScatter->itsDifferentPerTile ? 1 : 0);
+			thePlacementData.itsFirst				= aScatter->itsFirst;
 			[aRenderEncoder setVertexBytes:	&thePlacementData
 									length:	sizeof(thePlacementData)
 								   atIndex:	BufferIndexPlacementData];
@@ -2499,7 +2695,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	Added November 2026 (version 5):  back to one object per instance.
 		if (aScatter != NULL && aScatter->itsCount > 0)
 		{
-			thePlacementData = (ObjectPlacementData){0, 0};
+			thePlacementData = itsSlotPlacement;	//	version 6.0.1
 			[aRenderEncoder setVertexBytes:	&thePlacementData
 									length:	sizeof(thePlacementData)
 								   atIndex:	BufferIndexPlacementData];
@@ -2585,6 +2781,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 		case CenterpieceEllipticalGalaxy:	//	added November 2026 (version 4):  spherical, so no spin
 		case CenterpieceGalaxyCluster:		//	added November 2026 (version 5):  no spin either
+		case CenterpieceQuasar:				//	added November 2026 (version 6.0.1):  nor here
+		case CenterpiecePointSource:
 			MatrixIdentity(&theSpin);
 			MatrixIdentity(&theTilt);
 			break;
@@ -2811,7 +3009,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	unsigned int	s,
 					p,
 					k,
-					theNumSources;
+					theNumSources,
+					theGroup,		//	version 6.0.1
+					theFirst;
+	static const float	theNucleusColor[3] = QUASAR_NUCLEUS_COLOR;	//	version 6.0.1
 	CenterpieceType	t;
 	Vector			*theSources;
 	simd_float4		*thePoints;
@@ -2822,15 +3023,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 #error SCATTER_POOL_SIZE must match GPU_SCATTER_POOL_SIZE, and the point buffer must hold the face centers.
 #endif
 
-	thePointsFlag = (md->itsPointSourceFlag && ! md->itsDrawBackHemisphere);
-
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		t = md->itsObjects[s].itsKind;
-		aFrame->itsKind[s]	= t;
+		aFrame->itsKind[s]			= t;
+		//	Version 6.0.1:  point sources and quasar nuclei are points, but not in the spaces
+		//	whose back hemisphere gets drawn, which leave out the partly transparent objects too.
+		thePointsFlag				= (KindDrawsPoints(t) && ! md->itsDrawBackHemisphere);
+		aFrame->itsPointsFlag[s]	= thePointsFlag;
 		aFrame->itsShown[s]	= (ObjectIsShown(md, (ObjectSlot) s)
 							&& (unsigned int) t < NUM_OBJECT_TYPES
-							&& itsUnrotatedObjectMeshSets[t][0] != nil);
+							&& (t == CenterpiecePointSource ?
+									thePointsFlag :
+									itsUnrotatedObjectMeshSets[t][0] != nil));
 		if ( ! aFrame->itsShown[s] )
 		{
 			//	Let go of what may be large.
@@ -2838,6 +3043,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			aFrame->itsPoints[s]		= nil;
 			continue;
 		}
+
+		//	Version 6.0.1:  the luminosity, and the points' size and color (0 for white).
+		aFrame->itsLuminosity[s]	= (float) md->itsObjects[s].itsLuminosity;
+		aFrame->itsFirst[s]			= 0;
+		for (k = 0; k < 3; k++)
+			aFrame->itsPointColor[s][k] = (t == CenterpieceQuasar ? theNucleusColor[k] : 0.0f);
+		aFrame->itsPointSizePx[s]	= (float) (t == CenterpieceQuasar ?
+											fmax(1.5, QUASAR_NUCLEUS_PIXELS * md->itsObjects[s].itsScale) :
+											fmax(1.0, 4.0 * md->itsObjects[s].itsScale));
 
 		aFrame->itsLocation[s]			= EffectiveObjectLocation(md, s, itsDepthCuesAvailable);
 		aFrame->itsNumPerTile[s]		= 0;
@@ -2847,20 +3061,41 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		theNumSources					= 0;
 		if (aFrame->itsLocation[s] == ObjectsScattered)
 		{
-			theDifferentFlag = md->itsObjects[s].itsDifferentPerTile;
+			//	Version 6.0.1:  the rows of several per tile share ObjectSlotSeveral's points;
+			//	each takes its own run of them (see SeveralFirst()).
+			theGroup			= (IsSeveralSlot((ObjectSlot) s) ? ObjectSlotSeveral : s);
+			theFirst			= (IsSeveralSlot((ObjectSlot) s) ? SeveralFirst(md, (ObjectSlot) s) : 0);
+			theDifferentFlag	= md->itsObjects[theGroup].itsDifferentPerTile;
 			if (theDifferentFlag)
 			{
-				theSources		= md->itsScatterPool[s];
-				theNumSources	= SCATTER_POOL_SIZE;
-				aFrame->itsNumPerTile[s] = md->itsObjects[s].itsCount;
+				if (md->itsScatterPoolSize[theGroup] == SCATTER_POOL_SIZE)
+				{
+					theSources		= md->itsScatterPool[theGroup];
+					theNumSources	= SCATTER_POOL_SIZE;
+				}
+				aFrame->itsNumPerTile[s]	= md->itsObjects[s].itsCount;
+				aFrame->itsFirst[s]			= theFirst;
 			}
 			else
 			{
-				theSources		= md->itsScatterPoints[s];
-				theNumSources	= md->itsNumScatterPoints[s];
-				aFrame->itsNumPerTile[s] = md->itsNumScatterPoints[s];
+				if (theFirst < md->itsNumScatterPoints[theGroup])
+				{
+					theSources		= md->itsScatterPoints[theGroup] + theFirst;
+					theNumSources	= md->itsNumScatterPoints[theGroup] - theFirst;
+					if (theNumSources > md->itsObjects[s].itsCount)
+						theNumSources = md->itsObjects[s].itsCount;
+				}
+				aFrame->itsNumPerTile[s] = theNumSources;
 			}
 			aFrame->itsDifferentPerTile[s] = theDifferentFlag;
+			if (theNumSources == 0 || aFrame->itsNumPerTile[s] == 0)
+			{
+				//	no points yet
+				aFrame->itsShown[s]			= false;
+				aFrame->itsPlacements[s]	= nil;
+				aFrame->itsPoints[s]		= nil;
+				continue;
+			}
 		}
 
 		if (thePointsFlag)
@@ -2869,43 +3104,49 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				aFrame->itsPoints[s] = [itsDevice newBufferWithLength:SCATTER_POOL_SIZE * sizeof(simd_float4) options:MTLResourceStorageModeShared];
 			thePoints = (simd_float4 *) [aFrame->itsPoints[s] contents];
 			aFrame->itsNumPoints[s] = 0;
-			if (thePoints == NULL)
-				continue;
-
-			switch (aFrame->itsLocation[s])
+			if (thePoints != NULL)
 			{
-				case ObjectsAtFaceCenters:
-					//	The points sit at the centers of all the faces, in the tile's own coordinates.
-					//	(Coincident points look the same as single points.)
-					for (k = 0; k < md->itsNumFaceCenters && k < MAX_FACE_CENTERS; k++)
-						thePoints[k] = (simd_float4){	(float) md->itsFaceCenters[k].v[0],
-														(float) md->itsFaceCenters[k].v[1],
-														(float) md->itsFaceCenters[k].v[2],
-														(float) md->itsFaceCenters[k].v[3]};
-					aFrame->itsNumPoints[s] = k;
-					break;
+				switch (aFrame->itsLocation[s])
+				{
+					case ObjectsAtFaceCenters:
+						//	The points sit at the centers of all the faces, in the tile's own coordinates.
+						//	(Coincident points look the same as single points.)
+						for (k = 0; k < md->itsNumFaceCenters && k < MAX_FACE_CENTERS; k++)
+							thePoints[k] = (simd_float4){	(float) md->itsFaceCenters[k].v[0],
+															(float) md->itsFaceCenters[k].v[1],
+															(float) md->itsFaceCenters[k].v[2],
+															(float) md->itsFaceCenters[k].v[3]};
+						aFrame->itsNumPoints[s] = k;
+						break;
 
-				case ObjectsScattered:
-					//	The objects' points, or the whole pool, from which
-					//	each tile's seed picks itsNumPerTile points.
-					for (k = 0; k < theNumSources; k++)
-						thePoints[k] = (simd_float4){	(float) theSources[k].v[0],
-														(float) theSources[k].v[1],
-														(float) theSources[k].v[2],
-														(float) theSources[k].v[3]};
-					aFrame->itsNumPoints[s] = aFrame->itsNumPerTile[s];
-					break;
+					case ObjectsScattered:
+						//	The objects' points, or the whole pool, from which
+						//	each tile's seed picks itsNumPerTile points.
+						for (k = 0; k < theNumSources; k++)
+							thePoints[k] = (simd_float4){	(float) theSources[k].v[0],
+															(float) theSources[k].v[1],
+															(float) theSources[k].v[2],
+															(float) theSources[k].v[3]};
+						aFrame->itsNumPoints[s] = aFrame->itsNumPerTile[s];
+						break;
 
-				default:
-					//	The center of the Dirichlet domain.  For objects at vertices
-					//	a single point at the basepoint suffices, because each vertex
-					//	object's instance matrix already carries the translation to its vertex.
-					thePoints[0] = (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
-					aFrame->itsNumPoints[s] = 1;
-					break;
+					default:
+						//	The center of the Dirichlet domain.  For objects at vertices
+						//	a single point at the basepoint suffices, because each vertex
+						//	object's instance matrix already carries the translation to its vertex.
+						thePoints[0] = (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
+						aFrame->itsNumPoints[s] = 1;
+						break;
+				}
 			}
-			continue;
+			if (t == CenterpiecePointSource)	//	version 6.0.1:  a quasar has its glows as well
+			{
+				aFrame->itsPlacements[s] = nil;
+				continue;
+			}
 		}
+		else
+			aFrame->itsPoints[s] = nil;
 
 		for (p = 0; p < 2; p++)
 		{
@@ -3018,13 +3259,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	 && aFrame->itsShown[s]
 	 && aFrame->itsLocation[s] == (theVertexFlag ? ObjectsAtVertices : ObjectsAtFaceCenters))
 	{
-		if (md->itsPointSourceFlag || CenterpieceIsTransparent(aFrame->itsKind[s]))
+		//	Version 6.0.1:  per placement.  A point source at the face centers needs no instances
+		//	of its own (its points use the tiles'), but a quasar's glows there do.
+		if (aFrame->itsPointsFlag[s] || CenterpieceIsTransparent(aFrame->itsKind[s]))
 			theFullBufferFlag	= true;
 		else
 			thePlainBuffersFlag	= true;
+		if (aFrame->itsKind[s] == CenterpiecePointSource && ! theVertexFlag)
+			theFullBufferFlag	= false;
 	}
-	if (md->itsPointSourceFlag && ! theVertexFlag)
-		theFullBufferFlag = false;	//	point sources at face centers use the tiles' instances
 
 	theNumAnchors = (theVertexFlag ? md->itsNumVertexClasses : md->itsNumFaceCenters);
 	if (theNumAnchors > MAX_ANCHORS)
@@ -3216,6 +3459,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					 pointCount:	(NSUInteger)aPointCount
 						 tiling:	(TilingBufferSet *)aTilingBufferSet
 			   differentPerTile:	(bool)aDifferentPerTileFlag		//	added November 2026 (version 5)
+						  first:	(unsigned int)aFirst				//	added November 2026 (version 6.0.1)
 					  spaceType:	(SpaceType)aSpaceType
 							fog:	(bool)aFogFlag
 {
@@ -3256,7 +3500,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	//	Added November 2026 (version 5):  with points that differ from tile to tile,
 	//	aPointBuffer holds the whole pool, and each tile's seed picks aPointCount of them.
-	thePlacementData = (ObjectPlacementData){0, aDifferentPerTileFlag ? 1 : 0};
+	thePlacementData						= itsSlotPlacement;	//	version 6.0.1:  the luminosity, size and color
+	thePlacementData.itsCount				= 0;
+	thePlacementData.itsDifferentPerTile	= (aDifferentPerTileFlag ? 1 : 0);
+	thePlacementData.itsFirst				= aFirst;
 	[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 	if (aDifferentPerTileFlag)
 		[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:0 atIndex:BufferIndexTileSeeds];
@@ -3266,11 +3513,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						vertexCount:	aPointCount
 					  instanceCount:	aTilingBufferSet->itsTotalNumTiles];
 
-	if (aDifferentPerTileFlag)
-	{
-		thePlacementData = (ObjectPlacementData){0, 0};
-		[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
-	}
+	thePlacementData = itsSlotPlacement;	//	version 6.0.1
+	[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 }
 
 - (void)adjustSizeOfMesh:	(Mesh *)aMesh
@@ -3461,6 +3705,253 @@ static id<MTLRenderPipelineState> MakePointPipelineState(
 	[thePipelineDescriptor setStencilAttachmentPixelFormat:MTLPixelFormatInvalid];
 
 	return [aDevice newRenderPipelineStateWithDescriptor:thePipelineDescriptor error:NULL];
+}
+
+//	Added November 2026 (version 6.0.1):  the legend's pipeline, with premultiplied-alpha blending.
+static id<MTLRenderPipelineState> MakeLegendPipelineState(
+	id<MTLDevice>		aDevice,
+	MTLPixelFormat		aColorPixelFormat,
+	id<MTLLibrary>		aGPUFunctionLibrary,
+	bool				aMultisamplingFlag)
+{
+	id<MTLFunction>					theGPUVertexFunction,
+									theGPUFragmentFunction;
+	MTLRenderPipelineDescriptor		*thePipelineDescriptor;
+	MTLRenderPipelineColorAttachmentDescriptor	*theColorAttachment;
+
+	theGPUVertexFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesLegendVertexFunction"];
+	theGPUFragmentFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesLegendFragmentFunction"];
+	if (theGPUVertexFunction == nil || theGPUFragmentFunction == nil)
+		return nil;
+
+	thePipelineDescriptor = [[MTLRenderPipelineDescriptor alloc] init];
+	[thePipelineDescriptor setLabel:@"Curved Spaces legend pipeline"];
+	[thePipelineDescriptor setSampleCount:(aMultisamplingFlag ? METAL_MULTISAMPLING_NUM_SAMPLES : 1)];
+	[thePipelineDescriptor setVertexFunction:  theGPUVertexFunction  ];
+	[thePipelineDescriptor setFragmentFunction:theGPUFragmentFunction];
+	[thePipelineDescriptor setInputPrimitiveTopology:MTLPrimitiveTopologyClassTriangle];
+	theColorAttachment = [thePipelineDescriptor colorAttachments][0];
+	[theColorAttachment setPixelFormat:aColorPixelFormat];
+	[theColorAttachment setBlendingEnabled:YES];
+	[theColorAttachment setRgbBlendOperation:MTLBlendOperationAdd];
+	[theColorAttachment setAlphaBlendOperation:MTLBlendOperationAdd];
+	[theColorAttachment setSourceRGBBlendFactor:MTLBlendFactorOne];
+	[theColorAttachment setSourceAlphaBlendFactor:MTLBlendFactorOne];
+	[theColorAttachment setDestinationRGBBlendFactor:MTLBlendFactorOneMinusSourceAlpha];
+	[theColorAttachment setDestinationAlphaBlendFactor:MTLBlendFactorOneMinusSourceAlpha];
+	[thePipelineDescriptor setDepthAttachmentPixelFormat:MTLPixelFormatDepth32Float];
+	[thePipelineDescriptor setStencilAttachmentPixelFormat:MTLPixelFormatInvalid];
+
+	return [aDevice newRenderPipelineStateWithDescriptor:thePipelineDescriptor error:NULL];
+}
+
+//	Added November 2026 (version 6.0.1):  the legend's image.
+#define LEGEND_PADDING_EM			0.55
+#define LEGEND_LINE_SPACING_EM		1.25
+#define LEGEND_CORNER_EM			0.45
+#define LEGEND_SUBSCRIPT_SCALE		0.70
+#define LEGEND_SUBSCRIPT_DROP_EM	0.16
+#define LEGEND_BACKING_ALPHA_DARK	0.55
+#define LEGEND_BACKING_ALPHA_LIGHT	0.75
+
+static NSArray<NSArray *> *LegendRuns(
+	NSString	*aLine)
+{
+	//	The line as runs @[text, @(subscript?)], with "r_max", "z_max" and "D_0" set as r, z and D
+	//	with subscripts "max", "max" and "0".
+	NSArray<NSArray<NSString *> *>	*theTokens	= @[@[@"r_max", @"r", @"max"], @[@"z_max", @"z", @"max"], @[@"D_0", @"D", @"0"]];
+	NSMutableArray<NSArray *>		*theRuns	= [NSMutableArray array];
+	NSUInteger						theStart	= 0,
+									theLength	= [aLine length];
+	NSRange							theFound,
+									theBest;
+	NSArray<NSString *>				*theToken,
+									*theBestToken;
+
+	while (theStart < theLength)
+	{
+		theBest			= NSMakeRange(NSNotFound, 0);
+		theBestToken	= nil;
+		for (theToken in theTokens)
+		{
+			theFound = [aLine rangeOfString:theToken[0] options:0 range:NSMakeRange(theStart, theLength - theStart)];
+			if (theFound.location != NSNotFound && (theBest.location == NSNotFound || theFound.location < theBest.location))
+			{
+				theBest			= theFound;
+				theBestToken	= theToken;
+			}
+		}
+		if (theBestToken == nil)
+		{
+			[theRuns addObject:@[[aLine substringFromIndex:theStart], @NO]];
+			break;
+		}
+		if (theBest.location > theStart)
+			[theRuns addObject:@[[aLine substringWithRange:NSMakeRange(theStart, theBest.location - theStart)], @NO]];
+		[theRuns addObject:@[theBestToken[1], @NO]];
+		[theRuns addObject:@[theBestToken[2], @YES]];
+		theStart = theBest.location + theBest.length;
+	}
+
+	return theRuns;
+}
+
+CGImageRef CreateLegendImage(
+	NSString	*aText,					//	lines separated by newlines (see LegendText())
+	double		aFontSizePx,
+	bool		aLightBackgroundFlag,	//	dark text on a light backing?
+	double		aMaxWidthPx)			//	longer lines without subscripts wrap
+{
+	CTFontRef						theFont,
+									theSubscriptFont;
+	CGColorSpaceRef					theColorSpace;
+	CGColorRef						theTextColor;
+	CGFloat							theTextComponents[4],
+									theAscent,
+									theDescent,
+									thePadding,
+									theLineSpacing,
+									theWidth,
+									theMaxWidth,
+									theX,
+									theY,
+									theIndent;
+	NSMutableArray<NSArray *>		*theVisualLines;	//	each an array of @[CTLine, @(subscript?), @(width)]
+	NSMutableArray<NSArray *>		*theVisualLine;
+	NSArray<NSArray *>				*theRuns;
+	NSArray							*theRun;
+	NSAttributedString				*theString;
+	CTTypesetterRef					theTypesetter;
+	CTLineRef						theCTLine;
+	CFIndex							theStart,
+									theCount,
+									theLength;
+	size_t							theImageWidth,
+									theImageHeight;
+	CGContextRef					theContext;
+	CGPathRef						theBacking;
+	CGImageRef						theImage;
+	NSUInteger						i;
+
+	if (aText == nil || [aText length] == 0 || !(aFontSizePx > 0.0))
+		return NULL;
+	if (aMaxWidthPx < 12.0 * aFontSizePx)
+		aMaxWidthPx = 12.0 * aFontSizePx;
+
+	theFont = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, aFontSizePx, NULL);
+	if (theFont == NULL)
+		return NULL;
+	theSubscriptFont		= CTFontCreateCopyWithAttributes(theFont, LEGEND_SUBSCRIPT_SCALE * aFontSizePx, NULL, NULL);
+	theColorSpace			= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	theTextComponents[0]	= theTextComponents[1] = theTextComponents[2] = (aLightBackgroundFlag ? 0.0 : 1.0);
+	theTextComponents[3]	= 1.0;
+	theTextColor			= CGColorCreate(theColorSpace, theTextComponents);
+
+	//	Lay out the lines.
+	theVisualLines = [NSMutableArray array];
+	for (NSString *theLine in [aText componentsSeparatedByString:@"\n"])
+	{
+		theRuns = LegendRuns(theLine);
+		if ([theRuns count] <= 1)
+		{
+			theString = [[NSAttributedString alloc] initWithString:theLine attributes:@{
+							(id)kCTFontAttributeName:				(__bridge id)theFont,
+							(id)kCTForegroundColorAttributeName:	(__bridge id)theTextColor}];
+			theTypesetter	= CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)theString);
+			theLength		= (CFIndex) [theLine length];
+			theStart		= 0;
+			do
+			{
+				//	A continuation line gets a hanging indent of one em.
+				theIndent	= (theStart > 0 ? round(aFontSizePx) : 0.0);
+				theCount	= (theLength > theStart ? CTTypesetterSuggestLineBreak(theTypesetter, theStart, aMaxWidthPx - theIndent) : 0);
+				if (theCount <= 0)
+					theCount = theLength - theStart;
+				theCTLine	= CTTypesetterCreateLine(theTypesetter, CFRangeMake(theStart, theCount));
+				theWidth	= CTLineGetTypographicBounds(theCTLine, NULL, NULL, NULL) - CTLineGetTrailingWhitespaceWidth(theCTLine);
+				[theVisualLines addObject:(theIndent > 0.0 ?
+					@[@[[NSNull null], @NO, @(theIndent)], @[CFBridgingRelease(theCTLine), @NO, @(theWidth)]] :
+					@[@[CFBridgingRelease(theCTLine), @NO, @(theWidth)]])];
+				theStart += theCount;
+			} while (theStart < theLength);
+			CFRelease(theTypesetter);
+		}
+		else
+		{
+			theVisualLine = [NSMutableArray array];
+			for (theRun in theRuns)
+			{
+				theString = [[NSAttributedString alloc] initWithString:theRun[0] attributes:@{
+								(id)kCTFontAttributeName:				(__bridge id)([theRun[1] boolValue] ? theSubscriptFont : theFont),
+								(id)kCTForegroundColorAttributeName:	(__bridge id)theTextColor}];
+				theCTLine	= CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)theString);
+				theWidth	= CTLineGetTypographicBounds(theCTLine, NULL, NULL, NULL);
+				[theVisualLine addObject:@[CFBridgingRelease(theCTLine), theRun[1], @(theWidth)]];
+			}
+			[theVisualLines addObject:theVisualLine];
+		}
+	}
+
+	//	The image's size.
+	theAscent		= CTFontGetAscent(theFont);
+	theDescent		= CTFontGetDescent(theFont);
+	thePadding		= round(LEGEND_PADDING_EM * aFontSizePx);
+	theLineSpacing	= round(LEGEND_LINE_SPACING_EM * aFontSizePx);
+	theMaxWidth		= 0.0;
+	for (theVisualLine in theVisualLines)
+	{
+		theWidth = 0.0;
+		for (theRun in theVisualLine)
+			theWidth += [theRun[2] doubleValue];
+		theMaxWidth = fmax(theMaxWidth, theWidth);
+	}
+	theImageWidth	= (size_t) ceil(theMaxWidth + 2.0 * thePadding);
+	theImageHeight	= (size_t) ceil(2.0 * thePadding + theAscent + theDescent + ([theVisualLines count] - 1) * theLineSpacing);
+
+	//	The backing, then the text.
+	theContext = CGBitmapContextCreate(NULL, theImageWidth, theImageHeight, 8, 0, theColorSpace,
+					kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+	theImage = NULL;
+	if (theContext != NULL)
+	{
+		CGContextClearRect(theContext, CGRectMake(0.0, 0.0, theImageWidth, theImageHeight));
+		theBacking = CGPathCreateWithRoundedRect(CGRectMake(0.0, 0.0, theImageWidth, theImageHeight),
+						LEGEND_CORNER_EM * aFontSizePx, LEGEND_CORNER_EM * aFontSizePx, NULL);
+		CGContextAddPath(theContext, theBacking);
+		if (aLightBackgroundFlag)
+			CGContextSetRGBFillColor(theContext, 1.0, 1.0, 1.0, LEGEND_BACKING_ALPHA_LIGHT);
+		else
+			CGContextSetRGBFillColor(theContext, 0.0, 0.0, 0.0, LEGEND_BACKING_ALPHA_DARK);
+		CGContextFillPath(theContext);
+		CGPathRelease(theBacking);
+
+		CGContextSetShouldSmoothFonts(theContext, false);	//	the backing is translucent
+		CGContextSetTextMatrix(theContext, CGAffineTransformIdentity);
+		theY = theImageHeight - thePadding - theAscent;
+		for (i = 0; i < [theVisualLines count]; i++)
+		{
+			theX = thePadding;
+			for (theRun in theVisualLines[i])
+			{
+				if (theRun[0] != [NSNull null])	//	not an indent
+				{
+					CGContextSetTextPosition(theContext, theX,
+						theY - i * theLineSpacing - ([theRun[1] boolValue] ? LEGEND_SUBSCRIPT_DROP_EM * aFontSizePx : 0.0));
+					CTLineDraw((__bridge CTLineRef) theRun[0], theContext);
+				}
+				theX += [theRun[2] doubleValue];
+			}
+		}
+		theImage = CGBitmapContextCreateImage(theContext);
+		CGContextRelease(theContext);
+	}
+
+	CGColorRelease(theTextColor);
+	CGColorSpaceRelease(theColorSpace);
+	CFRelease(theSubscriptFont);
+	CFRelease(theFont);
+
+	return theImage;
 }
 
 //	Added November 2026:  the object-size slider.
@@ -3671,6 +4162,8 @@ static MeshSet *MakeCenterpieceMeshSet(
 			MakeGalaxyClusterMeshSets(aDevice, &theGlows, &theSpirals);
 			return theGlows;
 		}
+		case CenterpiecePointSource:	return MakeEmptyMeshSet();			//	added November 2026 (version 6.0.1):  points only
+		case CenterpieceQuasar:			return MakeQuasarMeshSet(aDevice);	//	added November 2026 (version 6.0.1)
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:		return MakeCubeMeshSet(aDevice);
 #endif
@@ -3869,7 +4362,36 @@ static bool CenterpieceIsTransparent(	//	added November 2026 (version 4)
 	//	The galaxies are partly transparent, so they get drawn last, back to front.
 	return (aCenterpieceType == CenterpieceGalaxy
 		 || aCenterpieceType == CenterpieceEllipticalGalaxy
-		 || aCenterpieceType == CenterpieceGalaxyCluster);	//	added November 2026 (version 5)
+		 || aCenterpieceType == CenterpieceGalaxyCluster	//	added November 2026 (version 5)
+		 || aCenterpieceType == CenterpieceQuasar);		//	added November 2026 (version 6.0.1)
+}
+
+//	Added November 2026 (version 6.0.1):  the quasar's glows (see QUASAR_HOST_RADIUS etc.),
+//	all at the center, drawn as the elliptical galaxy is.  The nucleus is a point
+//	(see -encodeObjectsWithEncoder:…).
+static MeshSet *MakeQuasarMeshSet(
+	id<MTLDevice>	aDevice)
+{
+	CurvedSpacesVertexData	theVertices[3 * (ELLIPTICAL_GALAXY_SIDES + 1)];
+	UInt16					theFacets[3 * ELLIPTICAL_GALAXY_SIDES][3];
+	unsigned int			theNumVertices	= 0,
+							theNumFacets	= 0;
+	MeshSet					*theMeshSet;
+	static const double		theCenter[3]	= {0.0, 0.0, 0.0},
+							theHostColor[4]	= QUASAR_HOST_COLOR,
+							theHaloColor[4]	= QUASAR_HALO_COLOR,
+							theCoreColor[4]	= QUASAR_CORE_COLOR;
+
+	AddGlowToArrays(theVertices, theFacets, &theNumVertices, &theNumFacets, theCenter, QUASAR_HOST_RADIUS, theHostColor);
+	AddGlowToArrays(theVertices, theFacets, &theNumVertices, &theNumFacets, theCenter, QUASAR_HALO_RADIUS, theHaloColor);
+	AddGlowToArrays(theVertices, theFacets, &theNumVertices, &theNumFacets, theCenter, QUASAR_CORE_RADIUS, theCoreColor);
+
+	theMeshSet								= MakeEmptyMeshSet();
+	theMeshSet->itsMeshes[0]				= MakeMeshFromVertexData(aDevice, theVertices, theNumVertices, theFacets, theNumFacets);
+	theMeshSet->itsMeshes[0]->itsCubeMapFlag	= false;
+	theMeshSet->itsMeshes[0]->itsEllipticalFlag	= true;
+
+	return theMeshSet;
 }
 
 //	Added November 2026 (version 5):  the galaxy cluster.
@@ -4081,40 +4603,10 @@ static ObjectLocation EffectiveObjectLocation(
 	unsigned int	aKind,
 	bool			aPlacementsAvailable)	//	Do the GPU functions have the placement tables?
 {
-	//	Added November 2026 (version 5).  Where this frame draws a placement's objects
-	//	(version 6:  aKind is the placement, an ObjectSlot):  at the placement, or at
-	//	the tiles' centers when it isn't available (no face centers;  objects at vertices,
-	//	at face centers or scattered in a space that needs its back hemisphere drawn,
-	//	which those don't support;  scattered objects with the fallback GPU functions,
-	//	or without their points).
-	ObjectSettings	*theSettings;
-
-	if (aKind >= NUM_OBJECT_SLOTS)
-		return ObjectsAtCellCenters;
-	theSettings = &md->itsObjects[aKind];
-
-	switch (SlotLocation((ObjectSlot) aKind))
-	{
-		case ObjectsAtFaceCenters:
-			return ((md->itsNumFaceCenters > 0 && ! md->itsDrawBackHemisphere) ? ObjectsAtFaceCenters : ObjectsAtCellCenters);
-
-		case ObjectsAtVertices:
-			return (md->itsDrawBackHemisphere ? ObjectsAtCellCenters : ObjectsAtVertices);
-
-		case ObjectsScattered:
-			if (md->itsDrawBackHemisphere || ! aPlacementsAvailable)
-				return ObjectsAtCellCenters;
-			if (theSettings->itsDifferentPerTile ?
-					(md->itsScatterPoolSize[aKind] < SCATTER_POOL_SIZE || theSettings->itsCount == 0) :
-					 md->itsNumScatterPoints[aKind] == 0)
-			{
-				return ObjectsAtCellCenters;
-			}
-			return ObjectsScattered;
-
-		default:
-			return ObjectsAtCellCenters;
-	}
+	//	Added November 2026 (version 5);  version 6:  aKind is the placement, an ObjectSlot.
+	//	Modified November 2026 (version 6.0.1):  the rule is SlotDrawLocation()'s, in C,
+	//	where the rows of several per tile find their shared points.
+	return SlotDrawLocation(md, (ObjectSlot) aKind, aPlacementsAvailable);
 }
 
 static unsigned int NumObjectParts(
@@ -4244,6 +4736,7 @@ static MeshSet *MakeVertexFigureMeshSet(
 		//	(which we must free when we're done with them).
 		//
 		MakeVertexFigureMesh(	md->itsDirichletDomain,
+								md->itsRightAngleMarksFlag,	//	version 6.0.1
 								&theNumMeshVertices,
 								&theMeshVertexPositions,
 								&theMeshVertexTexCoords,

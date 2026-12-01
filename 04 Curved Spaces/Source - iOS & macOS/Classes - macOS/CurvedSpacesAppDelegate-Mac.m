@@ -88,8 +88,18 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 
 - (void)showHowToFlyAtLaunch
 {
+	id			theController;
+
 	//	Added November 2026 (version 6).
 	[self showHelpPageWithIndex:HelpHowToFly];
+
+	//	Modified November 2026 (version 6.0.1):  the keyboard goes to the main window
+	//	(the window whose delegate is the window controller), so the arrow keys fly at once,
+	//	whichever window macOS chose after the launch build.
+	theController = [[self geometryGamesWindowControllers] firstObject];
+	for (NSWindow *theWindow in [NSApp windows])
+		if ([theWindow delegate] == theController && [theWindow isVisible] && ! [theWindow isMiniaturized])
+			[theWindow makeKeyWindow];
 }
 
 - (void)showHelpPageWithIndex:(unsigned int)aHelpPageIndex
@@ -297,12 +307,21 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		[theMenu addItemWithTitle:GetLocalizedTextAsNSString(u"Self")
 			action:@selector(commandObserver:) keyEquivalent:@""];
 
+		//	Added November 2026 (version 6.0.1, English only)
+		[theMenu addItemWithTitle:@"Legend"
+			action:@selector(commandLegend:) keyEquivalent:@""];
+
 		//	Added November 2026 (English only)
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Deep Tiling Controls…"
 			action:@selector(commandDeepTilingPanel:) keyEquivalent:@"d"];
-		[theMenu addItemWithTitle:@"Show All Deep Tiling Tabs at Once"	//	added November 2026 (version 4)
-			action:@selector(commandDeepTilingAllTabs:) keyEquivalent:@""];
+		//	Modified November 2026 (version 6.0.1):  the panel's three forms (was "Show All Deep Tiling Tabs at Once").
+		[[theMenu addItemWithTitle:@"Simple Deep Tiling Panel"
+			action:@selector(commandDeepTilingPanelMode:) keyEquivalent:@""] setTag:0];	//	DTP_PANEL_SIMPLE
+		[[theMenu addItemWithTitle:@"Deep Tiling Panel with Tabs"
+			action:@selector(commandDeepTilingPanelMode:) keyEquivalent:@""] setTag:1];	//	DTP_PANEL_TABS
+		[[theMenu addItemWithTitle:@"Deep Tiling Panel with All Tabs at Once"
+			action:@selector(commandDeepTilingPanelMode:) keyEquivalent:@""] setTag:2];	//	DTP_PANEL_ALL
 
 #ifdef HANTZSCHE_WENDT_AXES
 //		[theMenu addItemWithTitle:GetLocalizedTextAsNSString(u"Hantzsche-Wendt Axes")
@@ -387,16 +406,21 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 
 - (BOOL)validateMenuItem:(NSMenuItem *)aMenuItem
 {
-#ifdef ALLOW_MULTIPLE_WINDOWS
 	SEL	theAction;
 	
 	theAction = [aMenuItem action];
 
+#ifdef ALLOW_MULTIPLE_WINDOWS
 	if (theAction == @selector(commandNewWindow:))
 	{
 		return YES;
 	}
 #endif
+
+	//	Added November 2026 (version 6.0.1):  the shared delegate enables Help only,
+	//	which left About Curved Spaces Deep Tiling dimmed in version 6.
+	if (theAction == @selector(commandAboutDeepTiling:))
+		return YES;
 
 	return [super validateMenuItem:aMenuItem];
 }

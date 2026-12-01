@@ -170,7 +170,7 @@ static const Char16	* const	gAdvancedSubfolderNames[] =
 			GEOMETRY_GAMES_ASSERT(theRow < BUFFER_LENGTH(gBasicSpaces), "Invalid row index");
 
 			theTitle		= GetLocalizedTextAsNSString(gBasicSpaces[theRow].itsNameKey);
-			theRelativePath	= [NSString stringWithFormat:@"Basic/%@.gen",
+			theRelativePath	= [NSString stringWithFormat:@"Deep Tiling/%@.gen",
 								GetNSStringFromZeroTerminatedString(gBasicSpaces[theRow].itsFileName)];
 			theCheckmark	= [itsGeneratorFileRelativePath isEqualToString:theRelativePath];
 
@@ -231,7 +231,7 @@ static const Char16	* const	gAdvancedSubfolderNames[] =
 
 			GEOMETRY_GAMES_ASSERT(theRow < BUFFER_LENGTH(gBasicSpaces), "Invalid row index");
 
-			itsGeneratorFileRelativePath = [NSString stringWithFormat:@"Basic/%@.gen",
+			itsGeneratorFileRelativePath = [NSString stringWithFormat:@"Deep Tiling/%@.gen",
 						GetNSStringFromZeroTerminatedString(gBasicSpaces[theRow].itsFileName)];
 
 			//	Reload the table so the checkmark will appear

@@ -58,9 +58,9 @@
 		itsGeneratorFileRelativePath	= nil;	//	redundant, but makes our intentions clear
 
 #ifdef SCREENSHOT_FOR_GEOMETRY_GAMES_CURVED_SPACES_PAGE
-		[self openGeneratorFile:@"Basic/Mirrored Dodecahedron.gen"];	//	sets itsGeneratorFileRelativePath
+		[self openGeneratorFile:@"Deep Tiling/Mirrored Dodecahedron.gen"];	//	sets itsGeneratorFileRelativePath
 #else
-		[self openGeneratorFile:@"Basic/3-Torus.gen"];	//	sets itsGeneratorFileRelativePath
+		[self openGeneratorFile:@"Deep Tiling/3-Torus.gen"];	//	sets itsGeneratorFileRelativePath
 #endif
 	}
 	return self;
@@ -360,14 +360,14 @@
 
 							switch (theScreenshotIndex)
 							{
-								case 1:	theGeneratorFileRelativePath = @"Basic/Mirrored Dodecahedron.gen";			break;
-								case 2:	theGeneratorFileRelativePath = @"Basic/3-Torus.gen";						break;
-								case 3:	theGeneratorFileRelativePath = @"Basic/Poincaré Dodecahedral Space.gen";	break;
+								case 1:	theGeneratorFileRelativePath = @"Deep Tiling/Mirrored Dodecahedron.gen";			break;
+								case 2:	theGeneratorFileRelativePath = @"Deep Tiling/3-Torus.gen";						break;
+								case 3:	theGeneratorFileRelativePath = @"Deep Tiling/Poincaré Dodecahedral Space.gen";	break;
 								case 4:	theGeneratorFileRelativePath = @"Flat/Sixth Turn.gen";						break;
 								
 								//	Screenshots 5 gets created only for iPhone (not iPad),
 								//	and the space itself is just barely visible.
-								case 5:	theGeneratorFileRelativePath = @"Basic/3-Torus.gen";	break;
+								case 5:	theGeneratorFileRelativePath = @"Deep Tiling/3-Torus.gen";	break;
 								
 								default:
 									GEOMETRY_GAMES_ABORT("Invalid value of theScreenshotIndex");

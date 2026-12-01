@@ -166,18 +166,52 @@
 	[itsModel unlockModelData:&md];
 }
 
+//	Added November 2026 (version 6.0.1):  the view keeps every mouse-down,
+//	so a drag that starts in it steers or slides and never moves the window,
+//	and the first click in an inactive window already steers.
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)anEvent
+{
+	UNUSED_PARAMETER(anEvent);
+
+	return YES;
+}
+
+- (BOOL)mouseDownCanMoveWindow
+{
+	return NO;
+}
+
+- (void)mouseDown:(NSEvent *)anEvent
+{
+	UNUSED_PARAMETER(anEvent);
+
+	//	Keep the event here (NSView's -mouseDown: would pass it up the responder chain),
+	//	and keep the keyboard with this view, for the arrow keys and the spacebar.
+	[[self window] makeFirstResponder:self];
+}
+
 - (void)mouseDragged:(NSEvent *)anEvent
 {
 	unsigned int	theModifierFlags;
+	bool			theSlideFlag;
 	ModelData		*md				= NULL;
 
 	theModifierFlags = (unsigned int) [anEvent modifierFlags];
+
+	//	Modified November 2026 (version 6.0.1):  the Option key slides too,
+	//	for Macs on which something outside the program takes Shift-drags.
+#ifdef CENTERPIECE_DISPLACEMENT
+	theSlideFlag = ((theModifierFlags & NSEventModifierFlagShift) != 0);
+#else
+	theSlideFlag = ((theModifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagOption)) != 0);
+#endif
 
 	[itsModel lockModelData:&md];
 	MouseMoved(	md,
 				[self mouseLocation:anEvent],
 				[self mouseDisplacement:anEvent],
-				theModifierFlags & NSEventModifierFlagShift,	//	rotation or translation
+				theSlideFlag,									//	rotation or translation
 				theModifierFlags & NSEventModifierFlagControl,	//	x and y axes or z axis
 				theModifierFlags & NSEventModifierFlagOption);	//	used with CENTERPIECE_DISPLACEMENT only
 	[itsModel unlockModelData:&md];

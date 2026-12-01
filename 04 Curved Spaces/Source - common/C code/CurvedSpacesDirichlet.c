@@ -2357,8 +2357,241 @@ void FreeDirichletMesh(
 }
 
 
+//	Added November 2026 (version 6.0.1):  right-angle marks on the vertex figures.
+//	Where two edges of a face meet at a right angle (within RIGHT_ANGLE_TOLERANCE),
+//	the side of the vertex figure in that face, the hypotenuse of the small right triangle
+//	at the corner, may give way to a right-angle mark:  the two far sides of the square
+//	on the triangle's legs, drawn as two strips in the face's plane, moved a little
+//	towards the tile's center so that they sit in front of the wall.
+#define RIGHT_ANGLE_TOLERANCE		1.0e-6	//	radians
+#define RIGHT_ANGLE_MARK_THICKNESS	0.25	//	as a fraction of the mark's side
+#define RIGHT_ANGLE_MARK_LIFT		0.005	//	the fraction of the way to the tile's center
+
+static double SpaceInnerProduct(
+	SpaceType		aSpaceType,
+	const Vector	*a,
+	const Vector	*b)
+{
+	switch (aSpaceType)
+	{
+		case SpaceSpherical:	return a->v[0]*b->v[0] + a->v[1]*b->v[1] + a->v[2]*b->v[2] + a->v[3]*b->v[3];
+		case SpaceHyperbolic:	return a->v[0]*b->v[0] + a->v[1]*b->v[1] + a->v[2]*b->v[2] - a->v[3]*b->v[3];
+		default:				return a->v[0]*b->v[0] + a->v[1]*b->v[1] + a->v[2]*b->v[2];	//	flat:  x, y and z
+	}
+}
+
+static double CornerCosine(
+	SpaceType		aSpaceType,
+	const Vector	*aVertex,	//	all three normalized relative to aSpaceType
+	const Vector	*aPointA,
+	const Vector	*aPointB)
+{
+	//	The cosine of the angle at aVertex between the geodesics to aPointA and aPointB,
+	//	from their tangent vectors at aVertex.
+	Vector			theTangentA,
+					theTangentB;
+	double			theVV,
+					theFactorA,
+					theFactorB,
+					theNormA,
+					theNormB;
+	unsigned int	i;
+
+	if (aSpaceType == SpaceSpherical || aSpaceType == SpaceHyperbolic)
+	{
+		theVV		= SpaceInnerProduct(aSpaceType, aVertex, aVertex);	//	+1 or -1
+		theFactorA	= SpaceInnerProduct(aSpaceType, aPointA, aVertex) / theVV;
+		theFactorB	= SpaceInnerProduct(aSpaceType, aPointB, aVertex) / theVV;
+	}
+	else
+	{
+		theFactorA	= 1.0;	//	flat:  w = 1 for all three points
+		theFactorB	= 1.0;
+	}
+	for (i = 0; i < 4; i++)
+	{
+		theTangentA.v[i] = aPointA->v[i] - theFactorA * aVertex->v[i];
+		theTangentB.v[i] = aPointB->v[i] - theFactorB * aVertex->v[i];
+	}
+	theNormA = SpaceInnerProduct(aSpaceType, &theTangentA, &theTangentA);
+	theNormB = SpaceInnerProduct(aSpaceType, &theTangentB, &theTangentB);
+	if ( ! (theNormA > 0.0 && theNormB > 0.0) )
+		return 1.0;	//	degenerate:  no angle
+
+	return SpaceInnerProduct(aSpaceType, &theTangentA, &theTangentB) / sqrt(theNormA * theNormB);
+}
+
+static bool CornerIsRightAngle(
+	DirichletDomain	*aDirichletDomain,
+	HEVertex		*aVertex,
+	HEHalfEdge		*anOutboundHalfEdge,	//	from aVertex
+	HEHalfEdge		*aNextHalfEdge)			//	the next one around aVertex;  the two bound a face
+{
+	return fabs(CornerCosine(aDirichletDomain->itsSpaceType, &aVertex->itsNormalizedPosition,
+				&anOutboundHalfEdge->itsOuterPoint, &aNextHalfEdge->itsOuterPoint))
+			< sin(RIGHT_ANGLE_TOLERANCE);
+}
+
+unsigned int CountRightAngleCorners(
+	DirichletDomain	*aDirichletDomain)
+{
+	//	The corners of faces of the Dirichlet domain where its edges meet at right angles
+	//	(see RIGHT_ANGLE_TOLERANCE), each counted once per vertex.
+	HEVertex		*theVertex;
+	HEHalfEdge		*theHalfEdge;
+	unsigned int	theCount;
+
+	if (aDirichletDomain == NULL)
+		return 0;
+	theCount = 0;
+	for (	theVertex = aDirichletDomain->itsVertexList;
+			theVertex != NULL;
+			theVertex = theVertex->itsNext)
+	{
+		theHalfEdge = theVertex->itsOutboundHalfEdge;
+		do
+		{
+			if (CornerIsRightAngle(aDirichletDomain, theVertex, theHalfEdge, theHalfEdge->itsMate->itsCycle))
+				theCount++;
+			theHalfEdge = theHalfEdge->itsMate->itsCycle;
+		} while (theHalfEdge != theVertex->itsOutboundHalfEdge);
+	}
+
+	return theCount;
+}
+
+bool GetVertexFigureCorner(
+	DirichletDomain	*aDirichletDomain,
+	unsigned int	aCorner,		//	in the order MakeVertexFigureMesh() goes:  vertex by vertex, and around each
+	Vector			*aVertex,		//	output:  the vertex, normalized relative to the space type
+	Vector			*aPointA,		//	output:  the vertex figure's corner on the first edge
+	Vector			*aPointB,		//	output:  and on the next edge;  the two edges bound a face
+	bool			*aRightAngle)	//	output:  do they meet at a right angle?
+{
+	//	Added November 2026 (version 6.0.1), for the tests and figures:  one corner of a face.
+	HEVertex		*theVertex;
+	HEHalfEdge		*theHalfEdge;
+	unsigned int	theCount;
+
+	if (aDirichletDomain == NULL)
+		return false;
+	theCount = 0;
+	for (	theVertex = aDirichletDomain->itsVertexList;
+			theVertex != NULL;
+			theVertex = theVertex->itsNext)
+	{
+		theHalfEdge = theVertex->itsOutboundHalfEdge;
+		do
+		{
+			if (theCount == aCorner)
+			{
+				*aVertex		= theVertex->itsNormalizedPosition;
+				*aPointA		= theHalfEdge->itsOuterPoint;
+				*aPointB		= theHalfEdge->itsMate->itsCycle->itsOuterPoint;
+				*aRightAngle	= CornerIsRightAngle(aDirichletDomain, theVertex, theHalfEdge, theHalfEdge->itsMate->itsCycle);
+				return true;
+			}
+			theCount++;
+			theHalfEdge = theHalfEdge->itsMate->itsCycle;
+		} while (theHalfEdge != theVertex->itsOutboundHalfEdge);
+	}
+
+	return false;
+}
+
+static void RightAngleMarkPoint(
+	SpaceType		aSpaceType,
+	const Vector	*aVertex,	//	the corner
+	const Vector	*aPointA,	//	on one edge
+	const Vector	*aPointB,	//	on the other
+	double			u,			//	0 at aVertex, 1 at aPointA
+	double			v,			//	0 at aVertex, 1 at aPointB
+	Vector			*aPoint)	//	output
+{
+	//	The point aVertex + u (aPointA - aVertex) + v (aPointB - aVertex) of the face's plane,
+	//	moved RIGHT_ANGLE_MARK_LIFT of the way towards the tile's center (0,0,0,1), normalized.
+	//	(In the projective model planes and geodesics are linear, so these combinations stay
+	//	in the face's plane;  for a mark this small the square closes to within its thickness.)
+	Vector			thePoint;
+	unsigned int	i;
+
+	for (i = 0; i < 4; i++)
+	{
+		thePoint.v[i] = aVertex->v[i] + u * (aPointA->v[i] - aVertex->v[i]) + v * (aPointB->v[i] - aVertex->v[i]);
+		thePoint.v[i] = (1.0 - RIGHT_ANGLE_MARK_LIFT) * thePoint.v[i] + (i == 3 ? RIGHT_ANGLE_MARK_LIFT : 0.0);
+	}
+	if (VectorNormalize(&thePoint, aSpaceType, aPoint) != NULL)
+		*aPoint = thePoint;
+}
+
+static void AddVertexFigureQuadPair(
+	const Vector	*aNearInner,
+	const Vector	*aNearOuter,
+	const Vector	*aFarInner,
+	const Vector	*aFarOuter,
+	bool			aParity,			//	which way the tangential texture coordinate runs
+	double			(**aPosition)[4],	//	input and output:  running pointers into the mesh's arrays
+	double			(**aTexCoords)[3],
+	double			(**aColor)[4],
+	unsigned int	(**aMeshFace)[3],
+	unsigned int	*aMeshVertexIndex)	//	input and output
+{
+	//	Added November 2026 (version 6.0.1), from Weeks' MakeVertexFigureMesh():
+	//	one white outward-facing trapezoid and one grey inward-facing trapezoid,
+	//	8 vertices and 4 facets.
+	static const double	theWhiteColor[4]		= {1.0, 1.0, 1.0, 1.0},	//	pre-multiplied (αR, αG, αB, α)
+						theGreyColor[4]			= {0.5, 0.5, 0.5, 1.0},	//	pre-multiplied (αR, αG, αB, α)
+						theTangential[2][4]		= {{0.85, 1.00, 0.15, 0.00}, {0.15, 0.00, 0.85, 1.00}},
+						theRadial[4]			= {1.0, 0.0, 1.0, 0.0};
+	const Vector		*thePoints[4]			= {aNearInner, aNearOuter, aFarInner, aFarOuter};
+	const double		*theColor;
+	unsigned int		theSide,
+						k,
+						c;
+
+	for (theSide = 0; theSide < 2; theSide++)	//	light, then dark
+	{
+		theColor = (theSide == 0 ? theWhiteColor : theGreyColor);
+		for (k = 0; k < 4; k++)
+		{
+			for (c = 0; c < 4; c++)
+				(**aPosition)[c] = thePoints[k]->v[c];
+			(*aPosition)++;
+			(**aTexCoords)[0] = theTangential[aParity ? 1 : 0][k];
+			(**aTexCoords)[1] = theRadial[k];
+			(**aTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
+			(*aTexCoords)++;
+			for (c = 0; c < 4; c++)
+				(**aColor)[c] = theColor[c];
+			(*aColor)++;
+		}
+	}
+
+	//	light facets
+	(**aMeshFace)[0] = *aMeshVertexIndex + 0;
+	(**aMeshFace)[1] = *aMeshVertexIndex + 1;
+	(**aMeshFace)[2] = *aMeshVertexIndex + 2;
+	(*aMeshFace)++;
+	(**aMeshFace)[0] = *aMeshVertexIndex + 2;
+	(**aMeshFace)[1] = *aMeshVertexIndex + 1;
+	(**aMeshFace)[2] = *aMeshVertexIndex + 3;
+	(*aMeshFace)++;
+	//	dark facets
+	(**aMeshFace)[0] = *aMeshVertexIndex + 4;
+	(**aMeshFace)[1] = *aMeshVertexIndex + 6;
+	(**aMeshFace)[2] = *aMeshVertexIndex + 5;
+	(*aMeshFace)++;
+	(**aMeshFace)[0] = *aMeshVertexIndex + 5;
+	(**aMeshFace)[1] = *aMeshVertexIndex + 6;
+	(**aMeshFace)[2] = *aMeshVertexIndex + 7;
+	(*aMeshFace)++;
+
+	*aMeshVertexIndex += 8;
+}
+
 void MakeVertexFigureMesh(
 	DirichletDomain	*aDirichletDomain,				//	input
+	bool			aRightAngleMarksFlag,			//	input (version 6.0.1):  mark the right angles?
 	unsigned int	*aNumMeshVertices,				//	output
 	double			(**someMeshVertexPositions)[4],	//	output
 	double			(**someMeshVertexTexCoords)[3],	//	output
@@ -2376,9 +2609,7 @@ void MakeVertexFigureMesh(
 					(*theMeshFace)[3];
 	bool			theParity;
 	HEHalfEdge		*theNextHalfEdge;
-	
-	static const double	theWhiteColor[4]	= {1.0, 1.0, 1.0, 1.0},	//	pre-multiplied (αR, αG, αB, α)
-						theGreyColor[4]		= {0.5, 0.5, 0.5, 1.0};	//	pre-multiplied (αR, αG, αB, α)
+	Vector			theMarkPoints[6];	//	version 6.0.1:  a right-angle mark's corners
 
 	GEOMETRY_GAMES_ASSERT(
 			aDirichletDomain		!= NULL
@@ -2436,6 +2667,22 @@ void MakeVertexFigureMesh(
 		//	Increment the counts.
 		*aNumMeshVertices	+= 2 * 4 * theVertexOrder;
 		*aNumMeshFacets		+= 2 * 2 * theVertexOrder;
+
+		//	Added November 2026 (version 6.0.1):  a right-angle mark takes two pairs of trapezoids
+		//	instead of one.
+		if (aRightAngleMarksFlag)
+		{
+			theHalfEdge = theVertex->itsOutboundHalfEdge;
+			do
+			{
+				if (CornerIsRightAngle(aDirichletDomain, theVertex, theHalfEdge, theHalfEdge->itsMate->itsCycle))
+				{
+					*aNumMeshVertices	+= 2 * 4;
+					*aNumMeshFacets		+= 2 * 2;
+				}
+				theHalfEdge = theHalfEdge->itsMate->itsCycle;
+			} while (theHalfEdge != theVertex->itsOutboundHalfEdge);
+		}
 	}
 	
 	//	Allocate the arrays.  The caller will take responsibility
@@ -2475,189 +2722,36 @@ void MakeVertexFigureMesh(
 			theNextHalfEdge = theHalfEdge->itsMate->itsCycle;
 
 
-			//	Vertices
-			
-			//		light near inner vertex
-
-			(*thePosition)[0] = theHalfEdge->itsInnerPoint.v[0];
-			(*thePosition)[1] = theHalfEdge->itsInnerPoint.v[1];
-			(*thePosition)[2] = theHalfEdge->itsInnerPoint.v[2];
-			(*thePosition)[3] = theHalfEdge->itsInnerPoint.v[3];
-			thePosition++;
-			
-			(*theTexCoords)[0] = (theParity ? 0.15 : 0.85);
-			(*theTexCoords)[1] = 1.0;
-			(*theTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
-			theTexCoords++;
-			
-			(*theColor)[0] = theWhiteColor[0];
-			(*theColor)[1] = theWhiteColor[1];
-			(*theColor)[2] = theWhiteColor[2];
-			(*theColor)[3] = theWhiteColor[3];
-			theColor++;
-			
-			//		light near outer vertex
-
-			(*thePosition)[0] = theHalfEdge->itsOuterPoint.v[0];
-			(*thePosition)[1] = theHalfEdge->itsOuterPoint.v[1];
-			(*thePosition)[2] = theHalfEdge->itsOuterPoint.v[2];
-			(*thePosition)[3] = theHalfEdge->itsOuterPoint.v[3];
-			thePosition++;
-			
-			(*theTexCoords)[0] = (theParity ? 0.00 : 1.00);
-			(*theTexCoords)[1] = 0.0;
-			(*theTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
-			theTexCoords++;
-			
-			(*theColor)[0] = theWhiteColor[0];
-			(*theColor)[1] = theWhiteColor[1];
-			(*theColor)[2] = theWhiteColor[2];
-			(*theColor)[3] = theWhiteColor[3];
-			theColor++;
-			
-			//		light far inner vertex
-
-			(*thePosition)[0] = theNextHalfEdge->itsInnerPoint.v[0];
-			(*thePosition)[1] = theNextHalfEdge->itsInnerPoint.v[1];
-			(*thePosition)[2] = theNextHalfEdge->itsInnerPoint.v[2];
-			(*thePosition)[3] = theNextHalfEdge->itsInnerPoint.v[3];
-			thePosition++;
-			
-			(*theTexCoords)[0] = (theParity ? 0.85 : 0.15);
-			(*theTexCoords)[1] = 1.0;
-			(*theTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
-			theTexCoords++;
-			
-			(*theColor)[0] = theWhiteColor[0];
-			(*theColor)[1] = theWhiteColor[1];
-			(*theColor)[2] = theWhiteColor[2];
-			(*theColor)[3] = theWhiteColor[3];
-			theColor++;
-			
-			//		light far outer vertex
-
-			(*thePosition)[0] = theNextHalfEdge->itsOuterPoint.v[0];
-			(*thePosition)[1] = theNextHalfEdge->itsOuterPoint.v[1];
-			(*thePosition)[2] = theNextHalfEdge->itsOuterPoint.v[2];
-			(*thePosition)[3] = theNextHalfEdge->itsOuterPoint.v[3];
-			thePosition++;
-			
-			(*theTexCoords)[0] = (theParity ? 1.00 : 0.00);
-			(*theTexCoords)[1] = 0.0;
-			(*theTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
-			theTexCoords++;
-			
-			(*theColor)[0] = theWhiteColor[0];
-			(*theColor)[1] = theWhiteColor[1];
-			(*theColor)[2] = theWhiteColor[2];
-			(*theColor)[3] = theWhiteColor[3];
-			theColor++;
-			
-			//		dark near inner vertex
-
-			(*thePosition)[0] = theHalfEdge->itsInnerPoint.v[0];
-			(*thePosition)[1] = theHalfEdge->itsInnerPoint.v[1];
-			(*thePosition)[2] = theHalfEdge->itsInnerPoint.v[2];
-			(*thePosition)[3] = theHalfEdge->itsInnerPoint.v[3];
-			thePosition++;
-			
-			(*theTexCoords)[0] = (theParity ? 0.15 : 0.85);
-			(*theTexCoords)[1] = 1.0;
-			(*theTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
-			theTexCoords++;
-			
-			(*theColor)[0] = theGreyColor[0];
-			(*theColor)[1] = theGreyColor[1];
-			(*theColor)[2] = theGreyColor[2];
-			(*theColor)[3] = theGreyColor[3];
-			theColor++;
-			
-			//		dark near outer vertex
-
-			(*thePosition)[0] = theHalfEdge->itsOuterPoint.v[0];
-			(*thePosition)[1] = theHalfEdge->itsOuterPoint.v[1];
-			(*thePosition)[2] = theHalfEdge->itsOuterPoint.v[2];
-			(*thePosition)[3] = theHalfEdge->itsOuterPoint.v[3];
-			thePosition++;
-			
-			(*theTexCoords)[0] = (theParity ? 0.00 : 1.00);
-			(*theTexCoords)[1] = 0.0;
-			(*theTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
-			theTexCoords++;
-			
-			(*theColor)[0] = theGreyColor[0];
-			(*theColor)[1] = theGreyColor[1];
-			(*theColor)[2] = theGreyColor[2];
-			(*theColor)[3] = theGreyColor[3];
-			theColor++;
-			
-			//		dark far inner vertex
-
-			(*thePosition)[0] = theNextHalfEdge->itsInnerPoint.v[0];
-			(*thePosition)[1] = theNextHalfEdge->itsInnerPoint.v[1];
-			(*thePosition)[2] = theNextHalfEdge->itsInnerPoint.v[2];
-			(*thePosition)[3] = theNextHalfEdge->itsInnerPoint.v[3];
-			thePosition++;
-			
-			(*theTexCoords)[0] = (theParity ? 0.85 : 0.15);
-			(*theTexCoords)[1] = 1.0;
-			(*theTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
-			theTexCoords++;
-			
-			(*theColor)[0] = theGreyColor[0];
-			(*theColor)[1] = theGreyColor[1];
-			(*theColor)[2] = theGreyColor[2];
-			(*theColor)[3] = theGreyColor[3];
-			theColor++;
-			
-			//		dark far outer vertex
-
-			(*thePosition)[0] = theNextHalfEdge->itsOuterPoint.v[0];
-			(*thePosition)[1] = theNextHalfEdge->itsOuterPoint.v[1];
-			(*thePosition)[2] = theNextHalfEdge->itsOuterPoint.v[2];
-			(*thePosition)[3] = theNextHalfEdge->itsOuterPoint.v[3];
-			thePosition++;
-			
-			(*theTexCoords)[0] = (theParity ? 1.00 : 0.00);
-			(*theTexCoords)[1] = 0.0;
-			(*theTexCoords)[2] = 0.0;	//	unused for non-cubemap texture
-			theTexCoords++;
-			
-			(*theColor)[0] = theGreyColor[0];
-			(*theColor)[1] = theGreyColor[1];
-			(*theColor)[2] = theGreyColor[2];
-			(*theColor)[3] = theGreyColor[3];
-			theColor++;
-
-
-			//	Facets
-			
-			//		light facets
-			
-			(*theMeshFace)[0] = theMeshVertexIndex + 0;
-			(*theMeshFace)[1] = theMeshVertexIndex + 1;
-			(*theMeshFace)[2] = theMeshVertexIndex + 2;
-			theMeshFace++;
-			
-			(*theMeshFace)[0] = theMeshVertexIndex + 2;
-			(*theMeshFace)[1] = theMeshVertexIndex + 1;
-			(*theMeshFace)[2] = theMeshVertexIndex + 3;
-			theMeshFace++;
-			
-			//		dark facets
-			
-			(*theMeshFace)[0] = theMeshVertexIndex + 4;
-			(*theMeshFace)[1] = theMeshVertexIndex + 6;
-			(*theMeshFace)[2] = theMeshVertexIndex + 5;
-			theMeshFace++;
-			
-			(*theMeshFace)[0] = theMeshVertexIndex + 5;
-			(*theMeshFace)[1] = theMeshVertexIndex + 6;
-			(*theMeshFace)[2] = theMeshVertexIndex + 7;
-			theMeshFace++;
-		
-			//		advance theMeshVertexIndex
-			theMeshVertexIndex += 8;
+			//	Modified November 2026 (version 6.0.1):  the trapezoids come from AddVertexFigureQuadPair(),
+			//	and where the corner is a right angle, a right-angle mark may replace them:  two strips
+			//	along the far sides of the square on the corner's legs (see RIGHT_ANGLE_MARK_THICKNESS).
+			if (aRightAngleMarksFlag
+			 && CornerIsRightAngle(aDirichletDomain, theVertex, theHalfEdge, theNextHalfEdge))
+			{
+				RightAngleMarkPoint(aDirichletDomain->itsSpaceType, &theVertex->itsNormalizedPosition,
+					&theHalfEdge->itsOuterPoint, &theNextHalfEdge->itsOuterPoint, 1.0 - RIGHT_ANGLE_MARK_THICKNESS, 0.0, &theMarkPoints[0]);
+				RightAngleMarkPoint(aDirichletDomain->itsSpaceType, &theVertex->itsNormalizedPosition,
+					&theHalfEdge->itsOuterPoint, &theNextHalfEdge->itsOuterPoint, 1.0, 0.0, &theMarkPoints[1]);
+				RightAngleMarkPoint(aDirichletDomain->itsSpaceType, &theVertex->itsNormalizedPosition,
+					&theHalfEdge->itsOuterPoint, &theNextHalfEdge->itsOuterPoint, 1.0 - RIGHT_ANGLE_MARK_THICKNESS, 1.0 - RIGHT_ANGLE_MARK_THICKNESS, &theMarkPoints[2]);
+				RightAngleMarkPoint(aDirichletDomain->itsSpaceType, &theVertex->itsNormalizedPosition,
+					&theHalfEdge->itsOuterPoint, &theNextHalfEdge->itsOuterPoint, 1.0, 1.0, &theMarkPoints[3]);
+				RightAngleMarkPoint(aDirichletDomain->itsSpaceType, &theVertex->itsNormalizedPosition,
+					&theHalfEdge->itsOuterPoint, &theNextHalfEdge->itsOuterPoint, 0.0, 1.0 - RIGHT_ANGLE_MARK_THICKNESS, &theMarkPoints[4]);
+				RightAngleMarkPoint(aDirichletDomain->itsSpaceType, &theVertex->itsNormalizedPosition,
+					&theHalfEdge->itsOuterPoint, &theNextHalfEdge->itsOuterPoint, 0.0, 1.0, &theMarkPoints[5]);
+				//	from the first leg's end to the square's far corner, and on to the second leg's end
+				AddVertexFigureQuadPair(&theMarkPoints[0], &theMarkPoints[1], &theMarkPoints[2], &theMarkPoints[3],
+					theParity, &thePosition, &theTexCoords, &theColor, &theMeshFace, &theMeshVertexIndex);
+				AddVertexFigureQuadPair(&theMarkPoints[2], &theMarkPoints[3], &theMarkPoints[4], &theMarkPoints[5],
+					! theParity, &thePosition, &theTexCoords, &theColor, &theMeshFace, &theMeshVertexIndex);
+			}
+			else
+			{
+				AddVertexFigureQuadPair(&theHalfEdge->itsInnerPoint, &theHalfEdge->itsOuterPoint,
+					&theNextHalfEdge->itsInnerPoint, &theNextHalfEdge->itsOuterPoint,
+					theParity, &thePosition, &theTexCoords, &theColor, &theMeshFace, &theMeshVertexIndex);
+			}
 
 
 			//	Let the tangential texture coordinate

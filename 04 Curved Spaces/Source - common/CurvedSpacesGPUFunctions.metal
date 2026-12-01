@@ -112,6 +112,12 @@ struct FragmentInput
 //	Images with D_L ≤ D₀ keep their full brightness.
 //	All lengths are in the program's own units.
 
+//	Added November 2026 (version 6.0.1):  a draw's luminosity, 1 unless the draw sets one.
+static float DrawLuminosity(constant ObjectPlacementData &aPlacement)
+{
+	return (aPlacement.itsLuminosity > 0.0f ? aPlacement.itsLuminosity : 1.0f);
+}
+
 static bool DepthCuesWanted()
 {
 	//	The "fog" pipeline states compute the depth cues,
@@ -159,13 +165,14 @@ static float ViewDistance(
 
 static float DepthCueFactor(
 	float								aDistance,
-	constant CurvedSpacesUniformData	&uniforms)
+	constant CurvedSpacesUniformData	&uniforms,
+	float								aLuminosity)	//	added November 2026 (version 6.0.1):  the object's, or 1
 {
 	float	theFactor,
 			theLuminosityDistance;
 
-	//	brightness
-	theFactor = uniforms.itsBrightness;
+	//	brightness, times the object's luminosity (version 6.0.1)
+	theFactor = uniforms.itsBrightness * aLuminosity;
 
 	//	fog
 	theFactor *= exp( - aDistance * uniforms.itsFogInverseLength );
@@ -474,7 +481,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 		if (placement.itsDifferentPerTile != 0)
 		{
 			theSeed		= tileSeeds[theTile];
-			theObject	= ((theSeed & 0xFFFFu) + theObject * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1);
+			theObject	= ((theSeed & 0xFFFFu) + (placement.itsFirst + theObject) * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1);
 		}
 		theCenter = placements[theObject] * in.pos;
 	}
@@ -532,7 +539,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	if (DepthCuesWanted())
 	{
 		theDistance	= ViewDistance(theTransformedPosition, theModelPosition);
-		theDepthCue	= DepthCueFactor(theDistance, uniforms);
+		theDepthCue	= DepthCueFactor(theDistance, uniforms, DrawLuminosity(placement));	//	version 6.0.1:  the luminosity
 		theFogValue	= half(1.0f - exp( - theDistance * uniforms.itsFogInverseLength ));
 		theRedshift	= RedshiftParameter(theDistance, uniforms);	//	added November 2026 (version 3)
 	}
@@ -729,12 +736,12 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	if (placement.itsDifferentPerTile != 0)
 	{
 		theSeed		= tileSeeds[iid];
-		thePoint	= ((theSeed & 0xFFFFu) + vid * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1);
+		thePoint	= ((theSeed & 0xFFFFu) + (placement.itsFirst + vid) * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1);
 	}
 
 	theTransformedPosition	= tilingGroup[iid] * pointPositions[thePoint];
 	out.position			= uniforms.itsProjectionMatrixForBoxFull * theTransformedPosition;
-	out.pointSize			= uniforms.itsPointSizePx;
+	out.pointSize			= (placement.itsPointSizePx > 0.0f ? placement.itsPointSizePx : uniforms.itsPointSizePx);	//	version 6.0.1:  each placement's
 
 	//	Modified November 2026 (version 3):  brightness, fog and inverse-square dimming,
 	//	as in CurvedSpacesVertexFunction.  For a point source, the dimming factor
@@ -742,7 +749,7 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	if (DepthCuesWanted())
 	{
 		theDistance	= ViewDistance(theTransformedPosition, pointPositions[thePoint]);
-		theDepthCue	= DepthCueFactor(theDistance, uniforms);
+		theDepthCue	= DepthCueFactor(theDistance, uniforms, DrawLuminosity(placement));	//	version 6.0.1:  the luminosity
 		theRedshift	= RedshiftParameter(theDistance, uniforms);
 	}
 	else
@@ -752,7 +759,14 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	}
 
 	//	Added November 2026 (version 3):  the point's own color, white or by redshift.
-	theColor = (theRedshift >= 0.0f ? RedshiftColor(half(theRedshift), uniforms) : half3(1.0h));
+	//	(Version 6.0.1:  or the placement's color, such as a quasar nucleus's blue-white.)
+	if (theRedshift >= 0.0f)
+		theColor = RedshiftColor(half(theRedshift), uniforms);
+	else
+	if (placement.itsPointColor[0] > 0.0f || placement.itsPointColor[1] > 0.0f || placement.itsPointColor[2] > 0.0f)
+		theColor = half3(placement.itsPointColor[0], placement.itsPointColor[1], placement.itsPointColor[2]);
+	else
+		theColor = half3(1.0h);
 
 	//	White (or redshift-colored) points dimmed towards black,
 	//	or on a white background black (or colored) points faded towards white.
@@ -783,4 +797,37 @@ fragment half4 CurvedSpacesPointFragmentFunction(
 		discard_fragment();
 
 	return in.color;
+}
+
+
+//	Added November 2026 (version 6.0.1):  the legend, a texture drawn in a rectangle
+//	in the frame's bottom-left corner, after everything else (see -encodeLegendWithEncoder:…).
+
+struct LegendVertexOutput
+{
+	float4	position	[[ position ]];
+	float2	texCoords;
+};
+
+vertex LegendVertexOutput CurvedSpacesLegendVertexFunction(
+	uint				vid		[[ vertex_id ]],
+	constant float4		&aRect	[[ buffer(BufferIndexVertexAttributes) ]])	//	(x0, y0, x1, y1) in clip coordinates
+{
+	LegendVertexOutput	out;
+	float2				theCorner;
+
+	//	A triangle strip:  (0,0), (1,0), (0,1), (1,1).  The texture's first row is at its top.
+	theCorner		= float2((vid & 1u) != 0u ? 1.0 : 0.0, (vid & 2u) != 0u ? 1.0 : 0.0);
+	out.position	= float4(mix(aRect.xy, aRect.zw, theCorner), 0.0, 1.0);
+	out.texCoords	= float2(theCorner.x, 1.0 - theCorner.y);
+
+	return out;
+}
+
+fragment half4 CurvedSpacesLegendFragmentFunction(
+	LegendVertexOutput	in			[[ stage_in ]],
+	texture2d<half>		aTexture	[[ texture(TextureIndexPrimary) ]],
+	sampler				aSampler	[[ sampler(SamplerIndexPrimary) ]])
+{
+	return aTexture.sample(aSampler, in.texCoords);	//	premultiplied alpha
 }

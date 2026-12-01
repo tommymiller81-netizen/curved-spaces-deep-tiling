@@ -43,10 +43,11 @@ void SetUpModelData(ModelData *md)
 
 	//	Added November 2026 for deep hyperbolic tiling.
 	md->itsMaxHorizonRadius			= 0.0;
+	md->itsDepthTrim				= 0.0;	//	version 6.0.1:  follow the limit
+	md->itsDefaultHorizonRadius		= 0.0;	//	version 6.0.1:  LoadGenerators() sets it
 	md->itsRequestedHorizonRadius	= 0.0;
 	md->itsRequestedBuildRadius		= 0.0;
 	md->itsCenterpieceScale			= 1.0;
-	md->itsPointSourceFlag			= false;
 	md->itsObjectLocation			= ObjectsAtCellCenters;
 	md->itsShowWalls				= true;
 	md->itsVolumeEstimate			= 0.0;
@@ -167,6 +168,12 @@ void SetUpModelData(ModelData *md)
 	md->itsCliffordFlowZWEnabled = false;
 #endif
 	md->itsShowVertexFigures	= false;
+	md->itsRightAngleMarksFlag	= false;	//	version 6.0.1:  Weeks' vertex figures (on for the Space tab's spaces)
+	md->itsLegendFlag			= false;	//	version 6.0.1:  no legend (on for the Space tab's spaces)
+	md->itsLegendItems			= DEFAULT_LEGEND_ITEMS;
+	md->itsLegendSpaceName[0]	= 0;
+	md->itsLegendObjects[0]		= 0;
+	md->itsProgramVersion[0]		= 0;
 #if (defined(HIGH_RESOLUTION_SCREENSHOT)	\
   || defined(SHAPE_OF_SPACE_CH_15)			\
   || (SHAPE_OF_SPACE_CH_16 == 3))

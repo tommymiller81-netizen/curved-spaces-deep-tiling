@@ -360,3 +360,36 @@ fragment half4 CurvedSpacesPointFragmentFunction(
 
 	return in.color;
 }
+
+
+//	Added November 2026 (version 6.0.1):  the legend, a texture drawn in a rectangle
+//	in the frame's bottom-left corner, after everything else (see -encodeLegendWithEncoder:…).
+
+struct LegendVertexOutput
+{
+	float4	position	[[ position ]];
+	float2	texCoords;
+};
+
+vertex LegendVertexOutput CurvedSpacesLegendVertexFunction(
+	uint				vid		[[ vertex_id ]],
+	constant float4		&aRect	[[ buffer(BufferIndexVertexAttributes) ]])	//	(x0, y0, x1, y1) in clip coordinates
+{
+	LegendVertexOutput	out;
+	float2				theCorner;
+
+	//	A triangle strip:  (0,0), (1,0), (0,1), (1,1).  The texture's first row is at its top.
+	theCorner		= float2((vid & 1u) != 0u ? 1.0 : 0.0, (vid & 2u) != 0u ? 1.0 : 0.0);
+	out.position	= float4(mix(aRect.xy, aRect.zw, theCorner), 0.0, 1.0);
+	out.texCoords	= float2(theCorner.x, 1.0 - theCorner.y);
+
+	return out;
+}
+
+fragment half4 CurvedSpacesLegendFragmentFunction(
+	LegendVertexOutput	in			[[ stage_in ]],
+	texture2d<half>		aTexture	[[ texture(TextureIndexPrimary) ]],
+	sampler				aSampler	[[ sampler(SamplerIndexPrimary) ]])
+{
+	return aTexture.sample(aSampler, in.texCoords);	//	premultiplied alpha
+}

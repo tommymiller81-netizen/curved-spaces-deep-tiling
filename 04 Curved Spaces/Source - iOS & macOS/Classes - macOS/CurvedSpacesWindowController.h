@@ -46,7 +46,7 @@
 - (void)commandLightBackground:(id)sender;	//	added November 2026 (version 3)
 - (void)commandRestoreSpaceDefaults:(id)sender;	//	added November 2026 (version 4)
 - (void)commandRestoreAllDefaults:(id)sender;	//	added November 2026 (version 4)
-- (void)commandDeepTilingAllTabs:(id)sender;	//	added November 2026 (version 4)
+- (void)commandDeepTilingPanelMode:(id)sender;	//	added November 2026 (version 6.0.1:  was -commandDeepTilingAllTabs:)
 
 - (void)languageDidChange;
 
