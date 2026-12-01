@@ -47,11 +47,12 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 //	Added November 2026 (version 6.0.1):  the memory a build needs, for the Tiling tab's menus.
 //	Measured again for version 6.1 (tests6/harness/build_hash_test.c, Seifert-Weber space and
 //	the mirrored dodecahedron, on eight cores):  the peak while a full tiling is built is about
-//	330 bytes per tile (328 from 0.46 to 9.2 million tiles), and 2 MB besides.  While a telescope
-//	tiling is built over the tiling already there, the peak grows by about 310 to 340 bytes per
-//	telescope tile (the slopes between successive depths, 0.1 to 5.5 million tiles), so 340 bytes
-//	per tile is used for both (MAX_TELESCOPE_TILES is about 4.1 GB).  Version 6.0.1 needed about
-//	520 bytes per tile, before its search kept the tiles in a hash table.
+//	336 bytes per tile (the slopes from 0.17 to 3.2 million tiles), and 2 MB besides.  While a
+//	telescope tiling is built over the tiling already there, the peak grows by about 326 to 350
+//	bytes per telescope tile (the slopes between successive depths, 0.07 to 5.5 million tiles),
+//	so 340 bytes per tile is used for both (MAX_TELESCOPE_TILES is about 4.1 GB).  These include
+//	the 8 bytes per tile that the fill keeps (Honeycell's itsFillNumbers and itsFillWord).
+//	Version 6.0.1 needed about 520 bytes per tile, before its search kept the tiles in a hash table.
 //	A menu dims the builds that would need more than half of this Mac's memory, which leaves
 //	the other half for macOS, other programs and the drawing.
 #define BYTES_PER_TILE_FULL			340.0
@@ -633,6 +634,16 @@ static NSString * const	kSettingBrightness				= @"Brightness";
 static NSString * const	kSettingLightBackground			= @"LightBackground";
 static NSString * const	kSettingAperture				= @"Aperture";
 static NSString * const	kSettingAutoDeepen				= @"AutoDeepen";		//	version 5
+static NSString * const	kSettingFillPercent				= @"FillPercent";		//	version 6.1 from here on:  which tiles
+static NSString * const	kSettingFillEvenly				= @"FillEvenly";		//		are filled, and how many objects
+static NSString * const	kSettingFillTrend				= @"FillTrend";			//		several per tile they show
+static NSString * const	kSettingFillFarPercent			= @"FillFarPercent";	//		(see RefreshTileFill())
+static NSString * const	kSettingFillDistance			= @"FillDistance";
+static NSString * const	kSettingCountTrend				= @"CountTrend";
+static NSString * const	kSettingCountFarFactor			= @"CountFarFactor";
+static NSString * const	kSettingCountDistance			= @"CountDistance";
+static NSString * const	kSettingCountScatter			= @"CountScatter";
+static NSString * const	kSettingTileFillGroup			= @"Fill.*";			//	not a setting:  all of the above, for Restore Default
 
 //	Added November 2026 (version 5):  each kind of object had its own settings,
 //	under keys "Object.<kind>.<field>".  Modified November 2026 (version 6):  each placement
@@ -845,6 +856,87 @@ static NSString *DescribeShownObjects(
 	return [NSString stringWithFormat:@"Shown: %@.", [theParts componentsJoinedByString:@"; "]];
 }
 
+//	Added December 2026 (version 6.1):  the fill's settings, as the controller keeps them
+//	for the panel (see -refreshDeepTilingPanel).
+typedef struct
+{
+	double			itsPercent,
+					itsFarPercent,
+					itsDistance,
+					itsCountFarFactor,
+					itsCountDistance;
+	bool			itsEvenlyFlag,
+					itsFillVaries,
+					itsCountsVary;
+	DistanceTrend	itsTrend,
+					itsCountTrend;
+	CountScatter	itsCountScatter;
+} TileFillSummary;
+
+static NSString *FormatFillPercent(
+	double	aPercent)
+{
+	if (aPercent > 0.0 && aPercent < 1.0)
+		return [NSString stringWithFormat:@"%.2g%%", aPercent];
+	return [NSString stringWithFormat:@"%.0f%%", aPercent];
+}
+
+static NSString *FormatFillDistance(
+	double	aDistance)
+{
+	return [NSString stringWithFormat:@"%.3g", aDistance];
+}
+
+static NSString *FormatCountFactor(
+	double	aFactor)
+{
+	return [NSString stringWithFormat:@"× %.2g", aFactor];
+}
+
+static NSString *TrendName(
+	DistanceTrend	aTrend)
+{
+	return (aTrend == TrendExponential ? @"exponential" : @"linear");
+}
+
+static NSString *DescribeTileFill(
+	const TileFillSummary	*aFill,
+	bool					aSeveralShownFlag)	//	any kind several per tile shown?
+{
+	//	A sentence or two for the Objects tab's summary, or the empty string when every tile
+	//	shows the same objects:  "Tiles filled: 30% at the start, 5% from d = 4 on (exponential),
+	//	spread evenly.  Numbers per tile: × 0.25 from d = 4 on (linear), exponential scatter."
+	NSMutableArray<NSString *>	*theSentences,
+								*theParts;
+
+	theSentences = [NSMutableArray arrayWithCapacity:2];
+	if (aFill->itsFillVaries)
+	{
+		if (aFill->itsTrend == TrendNone)
+			[theSentences addObject:[NSString stringWithFormat:@"Tiles filled: %@, %@.",
+				FormatFillPercent(aFill->itsPercent), (aFill->itsEvenlyFlag ? @"spread evenly" : @"at random")]];
+		else
+			[theSentences addObject:[NSString stringWithFormat:@"Tiles filled: %@ at the start, %@ from d = %@ on (%@), %@.",
+				FormatFillPercent(aFill->itsPercent), FormatFillPercent(aFill->itsFarPercent),
+				FormatFillDistance(aFill->itsDistance), TrendName(aFill->itsTrend),
+				(aFill->itsEvenlyFlag ? @"spread evenly" : @"at random")]];
+	}
+	if (aFill->itsCountsVary && aSeveralShownFlag)
+	{
+		theParts = [NSMutableArray arrayWithCapacity:2];
+		if (aFill->itsCountTrend != TrendNone && aFill->itsCountFarFactor != 1.0)
+			[theParts addObject:[NSString stringWithFormat:@"%@ from d = %@ on (%@)",
+				FormatCountFactor(aFill->itsCountFarFactor), FormatFillDistance(aFill->itsCountDistance), TrendName(aFill->itsCountTrend)]];
+		if (aFill->itsCountScatter == ScatterUniform)
+			[theParts addObject:@"uniform scatter"];
+		if (aFill->itsCountScatter == ScatterExponential)
+			[theParts addObject:@"exponential scatter"];
+		[theSentences addObject:[NSString stringWithFormat:@"Numbers per tile: %@.", [theParts componentsJoinedByString:@", "]]];
+	}
+
+	return [theSentences componentsJoinedByString:@"  "];
+}
+
 //	The saved state of a space:  {"Settings": {...}, "View": {"Matrix": [16 numbers], "Parity": 0 or 1},
 //	"Calibration": {"FullSpeed": ..., "TelescopeSpeed": ...}}.  The calibration (how fast this Mac builds
 //	this space's tilings, relative to EstimateBuildSeconds()) survives "Restore Defaults".
@@ -1045,7 +1137,16 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		kSettingBrightness:			@(md->itsBrightness),
 		kSettingLightBackground:	@(md->itsLightBackgroundFlag),
 		kSettingAperture:			@(md->itsAperture),
-		kSettingAutoDeepen:			@(md->itsAutoDeepenFlag)	//	version 5
+		kSettingAutoDeepen:			@(md->itsAutoDeepenFlag),	//	version 5
+		kSettingFillPercent:		@(md->itsFillPercent),		//	version 6.1 from here on
+		kSettingFillEvenly:			@(md->itsFillEvenlyFlag),
+		kSettingFillTrend:			@((int) md->itsFillTrend),
+		kSettingFillFarPercent:		@(md->itsFillFarPercent),
+		kSettingFillDistance:		@(md->itsFillDistance),
+		kSettingCountTrend:			@((int) md->itsCountTrend),
+		kSettingCountFarFactor:		@(md->itsCountFarFactor),
+		kSettingCountDistance:		@(md->itsCountDistance),
+		kSettingCountScatter:		@((int) md->itsCountScatter)
 	}];
 
 	//	Version 6:  each placement's settings
@@ -1124,6 +1225,30 @@ static void WriteModelSettings(
 	if (SETTING(kSettingLightBackground))	md->itsLightBackgroundFlag		= [v boolValue];
 	if (SETTING(kSettingAperture))			md->itsAperture					= ClampDouble([v doubleValue], 0.0, 1.0);
 	if (SETTING(kSettingAutoDeepen))		md->itsAutoDeepenFlag			= [v boolValue];	//	version 5
+	if (SETTING(kSettingFillPercent))		md->itsFillPercent				= ClampDouble([v doubleValue], 0.0, 100.0);	//	version 6.1 from here on
+	if (SETTING(kSettingFillEvenly))		md->itsFillEvenlyFlag			= [v boolValue];
+	if (SETTING(kSettingFillTrend))
+	{
+		n = [v intValue];
+		if (n >= (int) TrendNone && n <= (int) TrendExponential)
+			md->itsFillTrend = (DistanceTrend) n;
+	}
+	if (SETTING(kSettingFillFarPercent))	md->itsFillFarPercent			= ClampDouble([v doubleValue], 0.0, 100.0);
+	if (SETTING(kSettingFillDistance))		md->itsFillDistance				= ClampDouble([v doubleValue], MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
+	if (SETTING(kSettingCountTrend))
+	{
+		n = [v intValue];
+		if (n >= (int) TrendNone && n <= (int) TrendExponential)
+			md->itsCountTrend = (DistanceTrend) n;
+	}
+	if (SETTING(kSettingCountFarFactor))	md->itsCountFarFactor			= ClampDouble([v doubleValue], 0.0, MAX_COUNT_FAR_FACTOR);
+	if (SETTING(kSettingCountDistance))		md->itsCountDistance			= ClampDouble([v doubleValue], MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
+	if (SETTING(kSettingCountScatter))
+	{
+		n = [v intValue];
+		if (n >= (int) ScatterNone && n <= (int) ScatterExponential)
+			md->itsCountScatter = (CountScatter) n;
+	}
 
 	//	Version 6:  each placement's settings (a version 4 or 5 state's
 	//	came from its objects', in SettingsWithObjectSlots() above)
@@ -1146,6 +1271,7 @@ static void WriteModelSettings(
 	if (SETTING(ObjectSettingKey(ObjectSlotSeveral, kObjectKinds)))	//	version 6.0.1
 		md->itsNumSeveralKinds = (unsigned int) ClampWhole([v doubleValue], 1.0, MAX_SEVERAL_KINDS);
 	FitSeveralKinds(md);	//	version 6.0.1:  the rows within range, and their points' settings shared
+	FitTileFillSettings(md);	//	version 6.1
 	SyncLegacyCenterpiece(md);
 
 #undef SETTING
@@ -1384,6 +1510,8 @@ static bool HornBuildProgress(
 - (bool)prepareVertexOwnershipWithProgress;	//	version 5
 - (void)applyObjectSetting:(NSString *)aField ofSlot:(unsigned int)aSlot value:(NSNumber *)aValue;	//	version 6
 - (NSString *)automaticDeepBuildStatus;
+- (void)makeFillPopover;						//	version 6.1
+- (void)refreshFillControls:(const TileFillSummary *)aFill severalShown:(bool)aSeveralShownFlag;
 @end
 
 
@@ -1465,6 +1593,22 @@ static bool HornBuildProgress(
 	NSSlider		*itsSlotLuminositySliders[NUM_OBJECT_SLOTS];	//	version 6.0.1
 	NSTextField		*itsSlotLuminosityValues[NUM_OBJECT_SLOTS],	//	version 6.0.1
 					*itsSeveralTotalLabel;
+	NSSlider		*itsFillSlider,				//	version 6.1 from here on:  the fill (see RefreshTileFill()),
+					*itsFillFarSlider,			//		the slider and the pop-up in the Objects tab,
+					*itsFillDistanceSlider,		//		the rest in a popover (see -makeFillPopover)
+					*itsCountFarSlider,
+					*itsCountDistanceSlider;
+	NSTextField		*itsFillValue,
+					*itsFillFarValue,
+					*itsFillDistanceValue,
+					*itsCountFarValue,
+					*itsCountDistanceValue;
+	NSPopUpButton	*itsFillEvenlyPopUp,
+					*itsFillTrendPopUp,
+					*itsCountTrendPopUp,
+					*itsCountScatterPopUp;
+	NSButton		*itsFillOptionsButton;
+	NSPopover		*itsFillPopover;
 	NSArray<NSView *>		*itsObjectsLowerViews;		//	version 6.0.1:  see -layOutObjectRows
 	NSArray<NSNumber *>		*itsObjectsLowerBaseYs;
 	unsigned int	itsObjectRowsLaidOut;
@@ -3208,6 +3352,29 @@ CleanUpOpenSpace:
 		[itsObjectNewPositionsButton setToolTip:@"Chooses new points."];
 		[theTab addSubview:itsObjectNewPositionsButton];
 		theLowerTop = y + 27.5;	//	the views from here down move up with fewer rows
+
+		//	Added December 2026 (version 6.1):  how many of the tiles show their objects, chosen
+		//	at random or spread evenly;  the trends with distance and the scatter of the numbers
+		//	several per tile are in a popover (see -makeFillPopover).
+		y -= OBJECT_ROW_PITCH + 4.0;
+		theLabel = AddLabel(theTab, @"Tiles filled:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, theTitleW, 20.0), false);
+		AttachRestoreDefaultMenu(theLabel, kSettingTileFillGroup, self);
+		[theLabel setToolTip:@"The fraction of the tiles that show their objects, all of a tile's objects together.  The others show only their walls.  The tile at the start always shows its objects."];
+		itsFillSlider = AddSlider(theTab, NSMakeRect(theKindX, y - 1.0, theKindWidth - theValueW - 6.0, 24.0), 0.0, 100.0,
+								self, @selector(deepTilingFillPercentChanged:), kSettingFillPercent);
+		[itsFillSlider setToolTip:@"The percentage of the tiles that show their objects (at the start, if it changes with distance;  see Fill…).  Double-click to restore the default."];
+		itsFillValue = AddLabel(theTab, @"", NSMakeRect(theKindX + theKindWidth - theValueW - 5.0, y + 3.0, theValueW + 8.0, 18.0), true);
+		itsFillEvenlyPopUp = AddPopUp(theTab, NSMakeRect(theSizeX - 3.0, y - 3.0, theLumX - theSizeX - 2.0, 28.0),
+								self, @selector(deepTilingFillEvenlyChanged:));
+		[itsFillEvenlyPopUp addItemWithTitle:@"Random"];
+		[[itsFillEvenlyPopUp lastItem] setTag:0];
+		[itsFillEvenlyPopUp addItemWithTitle:@"Evenly"];
+		[[itsFillEvenlyPopUp lastItem] setTag:1];
+		[itsFillEvenlyPopUp setToolTip:@"Which tiles are filled:  each tile at random, or by a fixed rule that spreads the filled tiles more evenly than chance, so that fewer of them are neighbors.  Either way a tile's choice depends on the tile alone, so it is the same in every tiling the program builds."];
+		itsFillOptionsButton = [NSButton buttonWithTitle:@"Fill…" target:self action:@selector(deepTilingFillOptions:)];
+		[itsFillOptionsButton setFrame:NSMakeRect(theLumX - 6.0, y - 5.0, W - DTP_TAB_MARGIN - theLumX + 12.0, 32.0)];
+		[itsFillOptionsButton setToolTip:@"How the fraction filled and the numbers several per tile change with the distance from the start, and how the numbers vary from tile to tile."];
+		[theTab addSubview:itsFillOptionsButton];
 	}
 
 	y -= 52.0;	//	version 6.0.1:  three lines (was 38 and 34)
@@ -3796,6 +3963,8 @@ CleanUpOpenSpace:
 	unsigned int		theNumSeveralKinds,				//	version 6.0.1
 						theSeveralTotal,
 						theSeveralRooms[NUM_OBJECT_SLOTS];
+	TileFillSummary		theFill;							//	version 6.1
+	bool				theSeveralShownFlag;
 	bool				theVerticesFlag,
 						theAutoDeepenFlag,
 						theAvailableFlag;
@@ -3861,6 +4030,21 @@ CleanUpOpenSpace:
 	theSeveralTotal					= SeveralTotal(md);
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 		theSeveralRooms[s]			= SeveralRoom(md, (ObjectSlot) s);
+	theFill.itsPercent				= md->itsFillPercent;		//	version 6.1
+	theFill.itsFarPercent			= md->itsFillFarPercent;
+	theFill.itsDistance				= md->itsFillDistance;
+	theFill.itsCountFarFactor		= md->itsCountFarFactor;
+	theFill.itsCountDistance		= md->itsCountDistance;
+	theFill.itsEvenlyFlag			= md->itsFillEvenlyFlag;
+	theFill.itsFillVaries			= FillVaries(md);
+	theFill.itsCountsVary			= CountsVary(md);
+	theFill.itsTrend				= md->itsFillTrend;
+	theFill.itsCountTrend			= md->itsCountTrend;
+	theFill.itsCountScatter			= md->itsCountScatter;
+	theSeveralShownFlag				= false;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+		if (md->itsObjects[s].itsShown)
+			theSeveralShownFlag = true;
 	theAutoDeepenFlag				= md->itsAutoDeepenFlag;
 	theObserverFlag					= md->itsShowObserver;
 	theVertexFiguresFlag			= md->itsShowVertexFigures;
@@ -4124,10 +4308,17 @@ CleanUpOpenSpace:
 	[itsObjectPositionsPopUp setToolTip:(theSeveral->itsDifferentPerTile ?
 		@"Different in each tile uses random points." : nil)];
 
-	[itsObjectSummary setStringValue:DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag)];
+	//	(Version 6.1:  and the fill, if some tiles differ from the others.)
+	[itsObjectSummary setStringValue:[NSString stringWithFormat:@"%@%@%@",
+		DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag),
+		([DescribeTileFill(&theFill, theSeveralShownFlag) length] > 0 ? @"  " : @""),
+		DescribeTileFill(&theFill, theSeveralShownFlag)]];
+	[self refreshFillControls:&theFill severalShown:theSeveralShownFlag];	//	version 6.1
 	{
 		//	Version 6.0.1:  the same description for the legend, without "Shown: " and the period.
-		NSString	*theObjectsText = DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag);
+		//	(Version 6.1:  the fill follows, after a semicolon.)
+		NSString	*theObjectsText = DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag),
+					*theFillText	= DescribeTileFill(&theFill, theSeveralShownFlag);
 
 		if ([theObjectsText hasPrefix:@"Shown: "])
 			theObjectsText = [theObjectsText substringFromIndex:[@"Shown: " length]];
@@ -4137,6 +4328,13 @@ CleanUpOpenSpace:
 			theObjectsText = [theObjectsText substringToIndex:[theObjectsText length] - 1];
 		if ([theObjectsText length] > 0)
 			theObjectsText = [[[theObjectsText substringToIndex:1] uppercaseString] stringByAppendingString:[theObjectsText substringFromIndex:1]];
+		if ([theFillText length] > 1 && ! [theObjectsText isEqualToString:@"No objects"])
+		{
+			theFillText = [theFillText stringByReplacingOccurrencesOfString:@".  " withString:@"; "];
+			theFillText = [theFillText substringToIndex:[theFillText length] - 1];	//	the period
+			theFillText = [[[theFillText substringToIndex:1] lowercaseString] stringByAppendingString:[theFillText substringFromIndex:1]];
+			theObjectsText = [NSString stringWithFormat:@"%@; %@", theObjectsText, theFillText];
+		}
 		[itsModel lockModelData:&md];
 		SetLegendStrings(md, NULL, [theObjectsText UTF8String], NULL);
 		[itsModel unlockModelData:&md];
@@ -4985,6 +5183,15 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingBrightness])			SetBrightness(md, v);
 	else if ([aKey isEqualToString:kSettingLightBackground])	SetLightBackgroundFlag(md, b);
 	else if ([aKey isEqualToString:kSettingAperture])			WriteModelSettings(md, @{kSettingAperture: aValue});
+	else if ([aKey isEqualToString:kSettingFillPercent])		SetFillPercent(md, v);			//	version 6.1 from here on
+	else if ([aKey isEqualToString:kSettingFillEvenly])		SetFillEvenly(md, b);
+	else if ([aKey isEqualToString:kSettingFillTrend])			SetFillTrend(md, (DistanceTrend)[aValue intValue]);
+	else if ([aKey isEqualToString:kSettingFillFarPercent])	SetFillFarPercent(md, v);
+	else if ([aKey isEqualToString:kSettingFillDistance])		SetFillDistance(md, v);
+	else if ([aKey isEqualToString:kSettingCountTrend])		SetCountTrend(md, (DistanceTrend)[aValue intValue]);
+	else if ([aKey isEqualToString:kSettingCountFarFactor])	SetCountFarFactor(md, v);
+	else if ([aKey isEqualToString:kSettingCountDistance])		SetCountDistance(md, v);
+	else if ([aKey isEqualToString:kSettingCountScatter])		SetCountScatter(md, (CountScatter)[aValue intValue]);
 	if (md->itsHornInstalled && HornShouldGiveWay(md))	//	version 6:  automatic depth off, or a 90° view
 		RestoreFullTiling(md);
 	[itsModel unlockModelData:&md];
@@ -5183,6 +5390,22 @@ static double NarrowestFieldForDepth(
 			theValue = [theDefaults objectForKey:ObjectSettingKey(theSlot, theField)];
 			if (theValue != nil)
 				[self applySettingInPlace:ObjectSettingKey(theSlot, theField) value:theValue];
+		}
+		[self refreshDeepTilingPanel];
+		return;
+	}
+
+	//	Added December 2026 (version 6.1):  the fill's settings all together.
+	if ([theKey isEqualToString:kSettingTileFillGroup])
+	{
+		theDefaults = [self currentSpaceDefaultSettings];
+		for (NSString *theFillKey in @[kSettingFillPercent, kSettingFillEvenly, kSettingFillTrend, kSettingFillFarPercent,
+										kSettingFillDistance, kSettingCountTrend, kSettingCountFarFactor,
+										kSettingCountDistance, kSettingCountScatter])
+		{
+			theValue = [theDefaults objectForKey:theFillKey];
+			if (theValue != nil)
+				[self applySettingInPlace:theFillKey value:theValue];
 		}
 		[self refreshDeepTilingPanel];
 		return;
@@ -5746,6 +5969,231 @@ static double NarrowestFieldForDepth(
 	//	Added November 2026 (version 6.0.1).
 	[self applySettingInPlace:kSettingRightAngleMarks value:@([itsRightAngleMarksCheckbox state] == NSControlStateValueOn)];
 	[self refreshDeepTilingPanel];
+}
+
+
+//	Added December 2026 (version 6.1):  the fill (see RefreshTileFill()).
+
+- (void)deepTilingFillPercentChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingFillPercent value:@(round([itsFillSlider doubleValue]))];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingFillEvenlyChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingFillEvenly value:@([[itsFillEvenlyPopUp selectedItem] tag] == 1)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingFillTrendChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingFillTrend value:@([[itsFillTrendPopUp selectedItem] tag])];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingFillFarChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingFillFarPercent value:@(round([itsFillFarSlider doubleValue]))];
+	[self refreshDeepTilingPanel];
+}
+
+static double TwoFigures(
+	double	aValue)
+{
+	//	aValue rounded to two significant figures, so that the settings come out as simple numbers.
+	return [[NSString stringWithFormat:@"%.2g", aValue] doubleValue];
+}
+
+- (void)deepTilingFillDistanceChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingFillDistance value:@(TwoFigures(exp2([itsFillDistanceSlider doubleValue])))];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingCountTrendChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingCountTrend value:@([[itsCountTrendPopUp selectedItem] tag])];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingCountFarChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingCountFarFactor value:@(TwoFigures(exp2([itsCountFarSlider doubleValue])))];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingCountDistanceChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingCountDistance value:@(TwoFigures(exp2([itsCountDistanceSlider doubleValue])))];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingCountScatterChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingCountScatter value:@([[itsCountScatterPopUp selectedItem] tag])];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingFillOptions:(id)sender
+{
+	if (itsFillPopover == nil)
+		[self makeFillPopover];
+	if ([itsFillPopover isShown])
+	{
+		[itsFillPopover performClose:self];
+		return;
+	}
+	[self refreshDeepTilingPanel];	//	sets the popover's controls
+	[itsFillPopover showRelativeToRect:[itsFillOptionsButton bounds] ofView:itsFillOptionsButton preferredEdge:NSRectEdgeMinY];
+}
+
+#define FILL_POPOVER_WIDTH		376.0
+#define FILL_POPOVER_HEIGHT		374.0
+#define FILL_POPOVER_MARGIN		14.0
+#define FILL_POPOVER_LABEL_W	86.0
+#define FILL_POPOVER_VALUE_W	54.0
+#define FILL_POPOVER_PITCH		28.0
+
+- (void)makeFillPopover
+{
+	//	The fill's less common settings:  how the fraction filled and the numbers several per tile
+	//	change with the distance d from the start, and how the numbers vary from tile to tile.
+	NSViewController	*theController;
+	NSView				*theView;
+	NSTextField			*theLabel;
+	NSBox				*theLine;
+	double				x,
+						y,
+						w,
+						theSliderW;
+	unsigned int		i;
+	NSPopUpButton		*theTrendPopUps[2];
+	static const char	*theTrendTitles[3] = {"Same at every distance", "Linear in d, up to D", "Exponential in d, up to D"};
+
+	theView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, FILL_POPOVER_WIDTH, FILL_POPOVER_HEIGHT)];
+	x			= FILL_POPOVER_MARGIN + FILL_POPOVER_LABEL_W + 4.0;
+	w			= FILL_POPOVER_WIDTH - FILL_POPOVER_MARGIN - x;
+	theSliderW	= w - FILL_POPOVER_VALUE_W - 4.0;
+	y			= FILL_POPOVER_HEIGHT - FILL_POPOVER_MARGIN - 20.0;
+
+	//	the fraction filled
+	theLabel = AddLabel(theView, @"Tiles filled, with the distance d from the start",
+						NSMakeRect(FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 20.0), false);
+	[theLabel setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
+	y -= FILL_POPOVER_PITCH;
+	AddLabel(theView, @"Trend:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	itsFillTrendPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingFillTrendChanged:));
+	[itsFillTrendPopUp setToolTip:@"From the percentage in the Objects tab at d = 0 to the percentage below at d = D, and that percentage beyond D."];
+	y -= FILL_POPOVER_PITCH;
+	theLabel = AddLabel(theView, @"Filled at D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingFillFarPercent, self);
+	itsFillFarSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), 0.0, 100.0,
+							self, @selector(deepTilingFillFarChanged:), kSettingFillFarPercent);
+	itsFillFarValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
+	y -= FILL_POPOVER_PITCH;
+	theLabel = AddLabel(theView, @"D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingFillDistance, self);
+	itsFillDistanceSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), log2(MIN_FILL_DISTANCE), log2(MAX_FILL_DISTANCE),
+							self, @selector(deepTilingFillDistanceChanged:), kSettingFillDistance);
+	[itsFillDistanceSlider setToolTip:@"The distance from the start at which the percentage filled reaches its far value.  Double-click to restore the default."];
+	itsFillDistanceValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
+
+	y -= 0.5 * FILL_POPOVER_PITCH + 2.0;
+	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(FILL_POPOVER_MARGIN, y + 6.0, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 1.0)];
+	[theLine setBoxType:NSBoxSeparator];
+	[theView addSubview:theLine];
+
+	//	the numbers several per tile
+	y -= FILL_POPOVER_PITCH - 4.0;
+	theLabel = AddLabel(theView, @"Numbers several per tile",
+						NSMakeRect(FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 20.0), false);
+	[theLabel setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
+	y -= FILL_POPOVER_PITCH;
+	AddLabel(theView, @"Trend:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	itsCountTrendPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingCountTrendChanged:));
+	[itsCountTrendPopUp setToolTip:@"Each kind's number in the Objects tab at d = 0, times the factor below at d = D, and that factor beyond D."];
+	y -= FILL_POPOVER_PITCH;
+	theLabel = AddLabel(theView, @"Factor at D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingCountFarFactor, self);
+	itsCountFarSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), -6.0, log2(MAX_COUNT_FAR_FACTOR),
+							self, @selector(deepTilingCountFarChanged:), kSettingCountFarFactor);
+	[itsCountFarSlider setToolTip:@"What the numbers are multiplied by at d = D and beyond, from 1/64 to 8.  Double-click to restore the default."];
+	itsCountFarValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
+	y -= FILL_POPOVER_PITCH;
+	theLabel = AddLabel(theView, @"D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingCountDistance, self);
+	itsCountDistanceSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), log2(MIN_FILL_DISTANCE), log2(MAX_FILL_DISTANCE),
+							self, @selector(deepTilingCountDistanceChanged:), kSettingCountDistance);
+	[itsCountDistanceSlider setToolTip:@"The distance from the start at which the factor reaches its far value.  Double-click to restore the default."];
+	itsCountDistanceValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
+	y -= FILL_POPOVER_PITCH;
+	AddLabel(theView, @"Scatter:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	itsCountScatterPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingCountScatterChanged:));
+	[itsCountScatterPopUp addItemWithTitle:@"None"];
+	[[itsCountScatterPopUp lastItem] setTag:ScatterNone];
+	[itsCountScatterPopUp addItemWithTitle:@"Uniform, 0 to 2 times"];
+	[[itsCountScatterPopUp lastItem] setTag:ScatterUniform];
+	[itsCountScatterPopUp addItemWithTitle:@"Exponential, mean 1"];
+	[[itsCountScatterPopUp lastItem] setTag:ScatterExponential];
+	[itsCountScatterPopUp setToolTip:@"Each filled tile's numbers times a factor of its own, of mean 1:  uniform from 0 to 2, or exponential (cut off at 4.8).  All the kinds in a tile share the factor."];
+
+	theTrendPopUps[0] = itsFillTrendPopUp;
+	theTrendPopUps[1] = itsCountTrendPopUp;
+	for (i = 0; i < 2; i++)
+	{
+		[theTrendPopUps[i] addItemWithTitle:@(theTrendTitles[0])];
+		[[theTrendPopUps[i] lastItem] setTag:TrendNone];
+		[theTrendPopUps[i] addItemWithTitle:@(theTrendTitles[1])];
+		[[theTrendPopUps[i] lastItem] setTag:TrendLinear];
+		[theTrendPopUps[i] addItemWithTitle:@(theTrendTitles[2])];
+		[[theTrendPopUps[i] lastItem] setTag:TrendExponential];
+	}
+
+	//	a note
+	y -= 84.0;
+	AddLabel(theView, @"Beyond D the values at D hold;  an exponential trend reaches no lower than 0.01% and 1/64.  "
+						@"A tile is filled or empty as a whole, and the tile at the start is always filled.  "
+						@"A filled tile shows each kind's number times the trend and the scatter factor, rounded at random "
+						@"to a whole number of the same mean, and at most 64 objects in all.",
+			NSMakeRect(FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 84.0), true);
+
+	theController = [[NSViewController alloc] init];
+	[theController setView:theView];
+	itsFillPopover = [[NSPopover alloc] init];
+	[itsFillPopover setContentViewController:theController];
+	[itsFillPopover setContentSize:NSMakeSize(FILL_POPOVER_WIDTH, FILL_POPOVER_HEIGHT)];
+	[itsFillPopover setBehavior:NSPopoverBehaviorTransient];
+}
+
+- (void)refreshFillControls:(const TileFillSummary *)aFill severalShown:(bool)aSeveralShownFlag
+{
+	//	The fill's controls in the Objects tab and, if it has been made, the popover.
+	[itsFillSlider setDoubleValue:aFill->itsPercent];
+	[itsFillValue setStringValue:FormatFillPercent(aFill->itsPercent)];
+	[itsFillEvenlyPopUp selectItemWithTag:(aFill->itsEvenlyFlag ? 1 : 0)];
+	[itsFillOptionsButton setTitle:((aFill->itsTrend != TrendNone || aFill->itsCountsVary) ? @"Fill… ✓" : @"Fill…")];
+
+	if (itsFillPopover == nil)
+		return;
+
+	[itsFillTrendPopUp selectItemWithTag:(NSInteger) aFill->itsTrend];
+	[itsFillFarSlider setDoubleValue:aFill->itsFarPercent];
+	[itsFillFarSlider setEnabled:(aFill->itsTrend != TrendNone)];
+	[itsFillFarValue setStringValue:FormatFillPercent(aFill->itsFarPercent)];
+	[itsFillDistanceSlider setDoubleValue:log2(aFill->itsDistance)];
+	[itsFillDistanceSlider setEnabled:(aFill->itsTrend != TrendNone)];
+	[itsFillDistanceValue setStringValue:FormatFillDistance(aFill->itsDistance)];
+
+	[itsCountTrendPopUp selectItemWithTag:(NSInteger) aFill->itsCountTrend];
+	[itsCountFarSlider setDoubleValue:log2(fmax(aFill->itsCountFarFactor, 1.0 / 64.0))];
+	[itsCountFarSlider setEnabled:(aFill->itsCountTrend != TrendNone)];
+	[itsCountFarValue setStringValue:FormatCountFactor(aFill->itsCountFarFactor)];
+	[itsCountDistanceSlider setDoubleValue:log2(aFill->itsCountDistance)];
+	[itsCountDistanceSlider setEnabled:(aFill->itsCountTrend != TrendNone)];
+	[itsCountDistanceValue setStringValue:FormatFillDistance(aFill->itsCountDistance)];
+	[itsCountScatterPopUp selectItemWithTag:(NSInteger) aFill->itsCountScatter];
+	(void) aSeveralShownFlag;
 }
 
 - (void)deepTilingWallThicknessChanged:(id)sender

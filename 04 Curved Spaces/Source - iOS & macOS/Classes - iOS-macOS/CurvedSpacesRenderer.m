@@ -217,6 +217,16 @@ typedef struct
 					itsReflectedSeedBuffer,
 					itsFullSeedBuffer;
 
+	//	Added December 2026 (version 6.1):  each tile's fill word (Honeycell's itsFillWord),
+	//	in the same orders as the plain, reflected, full and inverted buffers above, when some
+	//	tile differs from the others in what it shows (see TileFillActive());  otherwise nil.
+	//	The sets of objects at the vertices and face centers have none:  their instances
+	//	are objects, and the empty tiles' objects are left out of them.
+	id<MTLBuffer>	itsPlainFillBuffer,
+					itsReflectedFillBuffer,
+					itsFullFillBuffer,
+					itsInvertedFillBuffer;
+
 	//	Added November 2026 (version 5):  bands of distance for the partly transparent
 	//	objects, as ranges [itsBandEdges[b], itsBandEdges[b+1]) of front-to-back indices
 	//	(tiles, or objects for the vertex objects), with the galaxy cluster's level
@@ -394,6 +404,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	with its luminosity and point size and color;  each draw adds its own count of objects
 	//	per tile (see ObjectPlacementData).  All zero outside -encodeObjectsWithEncoder:… .
 	ObjectPlacementData			itsSlotPlacement;
+
+	//	Added December 2026 (version 6.1):  whether the draws now under way are a placement's
+	//	objects, which an empty tile leaves out (see -bindFillsForTiling:…).
+	bool						itsFillApplies;
 
 	id<MTLBuffer>				itsUniformBuffer[NUM_INFLIGHT_BUFFERS];
 	TilingBufferSet				*itsTilingBufferSet[NUM_INFLIGHT_BUFFERS];
@@ -1192,6 +1206,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aTilingBufferSet->itsFullSeedBuffer			= nil;
 		aTilingBufferSet->itsNumBands				= 0;
 
+		//	Added December 2026 (version 6.1).
+		aTilingBufferSet->itsPlainFillBuffer		= nil;
+		aTilingBufferSet->itsReflectedFillBuffer	= nil;
+		aTilingBufferSet->itsFullFillBuffer			= nil;
+		aTilingBufferSet->itsInvertedFillBuffer		= nil;
+
 		return;
 	}
 
@@ -1402,7 +1422,118 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Added November 2026 (version 5):  the tiles' choices of scattered objects,
 	//	and the bands of distance for the partly transparent objects.
 	[self writeSeedsIntoBufferSet:aTilingBufferSet viewMatrix:&aMatrixSet.itsViewMatrix modelData:md];
+	[self writeFillsIntoBufferSet:aTilingBufferSet viewMatrix:&aMatrixSet.itsViewMatrix modelData:md];	//	version 6.1
 	[self writeBandsIntoBufferSet:aTilingBufferSet forImageSize:anImageSize modelData:md];
+}
+
+//	Added December 2026 (version 6.1).
+- (void)writeFillsIntoBufferSet:	(TilingBufferSet *)aTilingBufferSet
+					 viewMatrix:	(const Matrix *)aViewMatrix
+					  modelData:	(ModelData *)md
+{
+	//	When some tile differs from the others in what it shows, each visible tile's fill word
+	//	(see RefreshTileFill(), which brings the words up to date first), in the same three
+	//	orders as the tiles' matrices, and every tile's, in the honeycomb's order, for the
+	//	back hemisphere of the spaces that need it drawn.
+	unsigned int	theNumCells,
+					theNumAllCells,
+					thePlainCount,
+					theReflectedCount,
+					i;
+	NSUInteger		theLength,
+					theAllLength;
+	uint32_t		*thePlainFills,
+					*theReflectedFills,
+					*theFullFills,
+					*theInvertedFills	= NULL;
+	Honeycell		*theCell;
+
+#if (TILE_FILL_EMPTY != GPU_TILE_FILL_EMPTY || TILE_FILL_COUNT_BITS != GPU_TILE_FILL_COUNT_BITS || TILE_FILL_COUNT_MASK != GPU_TILE_FILL_COUNT_MASK)
+#error The GPU functions must read the fill words as RefreshTileFill() writes them.
+#endif
+
+	theNumCells		= md->itsHoneycomb->itsNumVisibleCells;
+	theNumAllCells	= md->itsHoneycomb->itsNumCells;
+	if ( ! TileFillActive(md) || theNumCells == 0 )
+	{
+		aTilingBufferSet->itsPlainFillBuffer		= nil;
+		aTilingBufferSet->itsReflectedFillBuffer	= nil;
+		aTilingBufferSet->itsFullFillBuffer			= nil;
+		aTilingBufferSet->itsInvertedFillBuffer		= nil;
+		return;
+	}
+
+	RefreshTileFill(md);
+
+	theLength = theNumCells * sizeof(uint32_t);
+	if ([aTilingBufferSet->itsFullFillBuffer length] < theLength)
+	{
+		aTilingBufferSet->itsPlainFillBuffer		= [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theLength) options:MTLResourceStorageModeShared];
+		aTilingBufferSet->itsReflectedFillBuffer	= [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theLength) options:MTLResourceStorageModeShared];
+		aTilingBufferSet->itsFullFillBuffer			= [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theLength) options:MTLResourceStorageModeShared];
+	}
+	if (md->itsDrawBackHemisphere)
+	{
+		theAllLength = theNumAllCells * sizeof(uint32_t);
+		if ([aTilingBufferSet->itsInvertedFillBuffer length] < theAllLength)
+			aTilingBufferSet->itsInvertedFillBuffer = [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theAllLength) options:MTLResourceStorageModeShared];
+		theInvertedFills = (uint32_t *) [aTilingBufferSet->itsInvertedFillBuffer contents];
+	}
+	else
+		aTilingBufferSet->itsInvertedFillBuffer = nil;
+	thePlainFills		= (uint32_t *) [aTilingBufferSet->itsPlainFillBuffer		contents];
+	theReflectedFills	= (uint32_t *) [aTilingBufferSet->itsReflectedFillBuffer	contents];
+	theFullFills		= (uint32_t *) [aTilingBufferSet->itsFullFillBuffer		contents];
+	if (thePlainFills == NULL || theReflectedFills == NULL || theFullFills == NULL
+	 || (md->itsDrawBackHemisphere && theInvertedFills == NULL))
+	{
+		aTilingBufferSet->itsPlainFillBuffer		= nil;
+		aTilingBufferSet->itsReflectedFillBuffer	= nil;
+		aTilingBufferSet->itsFullFillBuffer			= nil;
+		aTilingBufferSet->itsInvertedFillBuffer		= nil;
+		return;
+	}
+
+	thePlainCount		= 0;
+	theReflectedCount	= 0;
+	for (i = 0; i < theNumCells; i++)
+	{
+		theCell = md->itsHoneycomb->itsVisibleCells[i];
+		if (theCell->itsMatrix.itsParity == aViewMatrix->itsParity)
+			thePlainFills[thePlainCount++]			= theCell->itsFillWord;
+		else
+			theReflectedFills[theReflectedCount++]	= theCell->itsFillWord;
+		theFullFills[theNumCells - 1 - i] = theCell->itsFillWord;
+	}
+	if (theInvertedFills != NULL)
+		for (i = 0; i < theNumAllCells; i++)
+			theInvertedFills[i] = md->itsHoneycomb->itsCells[i].itsFillWord;
+}
+
+//	Added December 2026 (version 6.1):  for a draw of a placement's objects one or more per tile,
+//	the fill words of the tiles in aFillBuffer (one of aTilingBufferSet's, or nil), from tile
+//	aFirstTile on, and placement data that tells the GPU functions to read them.  Returns false,
+//	binding nothing, if the fill doesn't apply:  when the draws aren't a placement's objects
+//	(see -setSlotPlacementForFrame:…), when the instances are objects rather than tiles (the
+//	vertex and face sets), or when every tile shows the same.
+- (bool)bindFillsForTiling:	(TilingBufferSet *)aTilingBufferSet
+						buffer:	(id<MTLBuffer>)aFillBuffer
+						  from:	(NSUInteger)aFirstTile
+					   encoder:	(id<MTLRenderCommandEncoder>)anEncoder
+{
+	if ( ! itsFillApplies || aTilingBufferSet->itsFullFillBuffer == nil || aFillBuffer == nil )
+		return false;
+	[anEncoder setVertexBuffer:aFillBuffer offset:aFirstTile * sizeof(uint32_t) atIndex:BufferIndexTileFills];
+	return true;
+}
+
+- (void)setPlacementData:	(ObjectPlacementData)aPlacementData
+				   fillFlag:	(bool)aFillFlag
+					encoder:	(id<MTLRenderCommandEncoder>)anEncoder
+{
+	//	Added December 2026 (version 6.1).
+	aPlacementData.itsFillFlags = (aFillFlag ? 1 : 0);
+	[anEncoder setVertexBytes:&aPlacementData length:sizeof(aPlacementData) atIndex:BufferIndexPlacementData];
 }
 
 //	Added November 2026 (version 5).
@@ -1970,7 +2101,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Partly transparent objects write no depth (version 6), so overlapping ones
 	//	never cut holes in one another.
 	static const CenterpieceType	theTransparentKinds[4] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceQuasar, CenterpieceGalaxy};
-	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}};	//	version 6.0.1:  all fields
+	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};	//	version 6.0.1:  all fields (version 6.1:  and the fill's)
 	ScatterDraw						theScatter;
 	TilingBufferSet					*theInstances;
 	unsigned int					s,
@@ -1991,6 +2122,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					  atIndex:	BufferIndexPlacementData];
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexPlacements];
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexTileSeeds];
+	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexTileFills];	//	version 6.1
 
 	//	opaque objects
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
@@ -2140,13 +2272,16 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						 encoder:	(id<MTLRenderCommandEncoder>)anEncoder
 {
 	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, aFrame->itsLuminosity[aSlot], aFrame->itsPointSizePx[aSlot],
-						{aFrame->itsPointColor[aSlot][0], aFrame->itsPointColor[aSlot][1], aFrame->itsPointColor[aSlot][2]}};
+						{aFrame->itsPointColor[aSlot][0], aFrame->itsPointColor[aSlot][1], aFrame->itsPointColor[aSlot][2]},
+						0, (IsSeveralSlot((ObjectSlot) aSlot) ? 1 + aSlot - ObjectSlotSeveral : 0)};	//	version 6.1:  the row
+	itsFillApplies = true;	//	version 6.1:  an empty tile shows none of these (see -bindFillsForTiling:…)
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
 
 - (void)clearSlotPlacementWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder
 {
-	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}};
+	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
+	itsFillApplies = false;	//	version 6.1
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
 
@@ -2165,6 +2300,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								thePerTile;
 	id<MTLRenderPipelineState>	thePipelineState;
 	ObjectPlacementData			thePlacementData;
+	bool						theFillFlag;	//	added December 2026 (version 6.1)
 
 	if (aMesh == nil
 	 || aMesh->itsNumFacets == 0
@@ -2230,12 +2366,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[anEncoder setVertexBuffer:	anInstanceSet->itsFullBackToFrontTilingBuffer
 						offset:	(theTotal - theLast) * sizeof(simd_float4x4)
 					   atIndex:	BufferIndexTilingGroup];
+	theFillFlag = [self bindFillsForTiling:anInstanceSet buffer:anInstanceSet->itsFullFillBuffer
+						from:(theTotal - theLast) encoder:anEncoder];	//	version 6.1
+	if (theFillFlag && ! (aScatter != NULL && aScatter->itsCount > 0))
+		[self setPlacementData:itsSlotPlacement fillFlag:true encoder:anEncoder];
 	if (aScatter != NULL && aScatter->itsCount > 0)
 	{
 		thePlacementData						= itsSlotPlacement;	//	version 6.0.1:  with the luminosity
 		thePlacementData.itsCount				= aScatter->itsCount;
 		thePlacementData.itsDifferentPerTile	= (aScatter->itsDifferentPerTile ? 1 : 0);
 		thePlacementData.itsFirst				= aScatter->itsFirst;
+		thePlacementData.itsFillFlags			= (theFillFlag ? 1 : 0);	//	version 6.1
 		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 		[anEncoder setVertexBuffer:aScatter->itsPlacements offset:0 atIndex:BufferIndexPlacements];
 		if (aScatter->itsDifferentPerTile)
@@ -2251,9 +2392,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				indexBufferOffset:		0
 				instanceCount:			(theLast - theFirst) * thePerTile];
 
-	if (aScatter != NULL && aScatter->itsCount > 0)
+	if ((aScatter != NULL && aScatter->itsCount > 0) || theFillFlag)
 	{
-		thePlacementData = itsSlotPlacement;	//	version 6.0.1:  back to one object per instance
+		thePlacementData = itsSlotPlacement;	//	version 6.0.1:  back to one object per instance (version 6.1:  and no fill)
 		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 	}
 }
@@ -2303,6 +2444,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	Mesh						*theMesh;
 	id<MTLRenderPipelineState>	thePipelineStateBoxFront	= nil,
 								thePipelineStateBoxBack		= nil;
+	bool						theFillFlag;	//	added December 2026 (version 6.1)
 	
 	GEOMETRY_GAMES_ASSERT(aSpaceType == SpaceSpherical, "expected spherical space");
 	
@@ -2357,6 +2499,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[aRenderEncoder setCullMode:MTLCullModeBack];
 	[aRenderEncoder setFrontFacingWinding:MTLWindingClockwise];
 
+	//	Added December 2026 (version 6.1):  an object's images in the empty tiles are left out.
+	theFillFlag = [self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsInvertedFillBuffer
+						from:0 encoder:aRenderEncoder];
+	if (theFillFlag)
+		[self setPlacementData:itsSlotPlacement fillFlag:true encoder:aRenderEncoder];
+
 	//	back hemisphere
 	[aRenderEncoder setRenderPipelineState:thePipelineStateBoxBack];
 	[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsInvertedTilingBuffer
@@ -2370,6 +2518,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					instanceCount:			aTilingBufferSet->itsNumInvertedTiles];
 
 	//	front hemisphere
+	if (theFillFlag)	//	version 6.1
+		[self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsFullFillBuffer from:0 encoder:aRenderEncoder];
 	[aRenderEncoder setRenderPipelineState:thePipelineStateBoxFront];
 	[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullBackToFrontTilingBuffer
 						offset:0
@@ -2380,6 +2530,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					indexBuffer:			theMesh->itsIndexBuffer
 					indexBufferOffset:		0
 					instanceCount:			aTilingBufferSet->itsTotalNumTiles];
+
+	if (theFillFlag)	//	version 6.1
+		[self setPlacementData:itsSlotPlacement fillFlag:false encoder:aRenderEncoder];
 }
 
 - (void)encodeTypicalSpaceWithEncoder:	(id<MTLRenderCommandEncoder>)aRenderEncoder
@@ -2392,6 +2545,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 {
 	unsigned int				thePerTile;			//	added November 2026 (version 5)
 	ObjectPlacementData			thePlacementData;
+	bool						theFillFlag;		//	added December 2026 (version 6.1)
 	unsigned int				theNumLevelsOfDetail;
 	id<MTLRenderPipelineState>	thePipelineState	= nil;
 	unsigned int				thePlainLevelCutoffs[MAX_NUM_LOD_LEVELS + 1],
@@ -2591,6 +2745,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							offset:0
 							atIndex:BufferIndexTilingGroup];
 
+		//	Added December 2026 (version 6.1):  the empty tiles' objects left out.
+		theFillFlag = [self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsFullFillBuffer
+							from:0 encoder:aRenderEncoder];
+		if (theFillFlag)
+			[self setPlacementData:itsSlotPlacement fillFlag:true encoder:aRenderEncoder];
+
 		[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
 						indexCount:				3 * theMesh->itsNumFacets
 						indexType:				MTLIndexTypeUInt16
@@ -2610,6 +2770,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 #else	//	typical case
 						instanceCount:			aTilingBufferSet->itsTotalNumTiles];
 #endif
+		if (theFillFlag)	//	version 6.1
+			[self setPlacementData:itsSlotPlacement fillFlag:false encoder:aRenderEncoder];
 	}
 	else	//	! anAlphaBlendingFlag
 	{
@@ -2623,6 +2785,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	Added November 2026 (version 5):  several objects in each tile, at the placements'
 		//	points, the same in every tile or chosen by each tile's seed (see ObjectPlacementData).
 		thePerTile = 1;
+		//	Added December 2026 (version 6.1):  the empty tiles' objects left out (the plain and
+		//	reflected fill buffers are bound below, with the tiles' matrices).
+		theFillFlag = (itsFillApplies && aTilingBufferSet->itsFullFillBuffer != nil);
+		if (theFillFlag && ! (aScatter != NULL && aScatter->itsCount > 0))
+			[self setPlacementData:itsSlotPlacement fillFlag:true encoder:aRenderEncoder];
 		if (aScatter != NULL && aScatter->itsCount > 0)
 		{
 			if (aScatter->itsDifferentPerTile
@@ -2635,6 +2802,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			thePlacementData.itsCount				= aScatter->itsCount;
 			thePlacementData.itsDifferentPerTile	= (aScatter->itsDifferentPerTile ? 1 : 0);
 			thePlacementData.itsFirst				= aScatter->itsFirst;
+			thePlacementData.itsFillFlags			= (theFillFlag ? 1 : 0);	//	version 6.1
 			[aRenderEncoder setVertexBytes:	&thePlacementData
 									length:	sizeof(thePlacementData)
 								   atIndex:	BufferIndexPlacementData];
@@ -2662,6 +2830,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsPlainSeedBuffer
 									offset:				thePlainLevelCutoffs[theLevel] * sizeof(uint32_t)
 									atIndex:			BufferIndexTileSeeds];
+				if (theFillFlag)	//	version 6.1
+					[self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsPlainFillBuffer
+									from:thePlainLevelCutoffs[theLevel] encoder:aRenderEncoder];
 				[aRenderEncoder setFrontFacingWinding:MTLWindingClockwise];			//	Metal's default
 				[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
 								indexCount:				3 * theMesh->itsNumFacets
@@ -2682,6 +2853,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsReflectedSeedBuffer
 									offset:				theReflectedLevelCutoffs[theLevel] * sizeof(uint32_t)
 									atIndex:			BufferIndexTileSeeds];
+				if (theFillFlag)	//	version 6.1
+					[self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsReflectedFillBuffer
+									from:theReflectedLevelCutoffs[theLevel] encoder:aRenderEncoder];
 				[aRenderEncoder setFrontFacingWinding:MTLWindingCounterClockwise];	//	the opposite of Metal's default
 				[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
 								indexCount:				3 * theMesh->itsNumFacets
@@ -2693,7 +2867,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		}
 
 		//	Added November 2026 (version 5):  back to one object per instance.
-		if (aScatter != NULL && aScatter->itsCount > 0)
+		//	(Version 6.1:  and no fill.)
+		if ((aScatter != NULL && aScatter->itsCount > 0) || theFillFlag)
 		{
 			thePlacementData = itsSlotPlacement;	//	version 6.0.1
 			[aRenderEncoder setVertexBytes:	&thePlacementData
@@ -3063,8 +3238,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		{
 			//	Version 6.0.1:  the rows of several per tile share ObjectSlotSeveral's points;
 			//	each takes its own run of them (see SeveralFirst()).
+			//	(Version 6.1:  each takes as many as it may show in a tile;  see SeveralCap().)
 			theGroup			= (IsSeveralSlot((ObjectSlot) s) ? ObjectSlotSeveral : s);
-			theFirst			= (IsSeveralSlot((ObjectSlot) s) ? SeveralFirst(md, (ObjectSlot) s) : 0);
+			theFirst			= (IsSeveralSlot((ObjectSlot) s) ? SeveralCapFirst(md, (ObjectSlot) s) : 0);
 			theDifferentFlag	= md->itsObjects[theGroup].itsDifferentPerTile;
 			if (theDifferentFlag)
 			{
@@ -3073,7 +3249,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					theSources		= md->itsScatterPool[theGroup];
 					theNumSources	= SCATTER_POOL_SIZE;
 				}
-				aFrame->itsNumPerTile[s]	= md->itsObjects[s].itsCount;
+				aFrame->itsNumPerTile[s]	= SeveralCap(md, (ObjectSlot) s);	//	version 6.1:  was itsCount
 				aFrame->itsFirst[s]			= theFirst;
 			}
 			else
@@ -3082,8 +3258,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				{
 					theSources		= md->itsScatterPoints[theGroup] + theFirst;
 					theNumSources	= md->itsNumScatterPoints[theGroup] - theFirst;
-					if (theNumSources > md->itsObjects[s].itsCount)
-						theNumSources = md->itsObjects[s].itsCount;
+					if (theNumSources > SeveralCap(md, (ObjectSlot) s))	//	version 6.1:  was itsCount
+						theNumSources = SeveralCap(md, (ObjectSlot) s);
 				}
 				aFrame->itsNumPerTile[s] = theNumSources;
 			}
@@ -3111,12 +3287,20 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					case ObjectsAtFaceCenters:
 						//	The points sit at the centers of all the faces, in the tile's own coordinates.
 						//	(Coincident points look the same as single points.)
+						//	Version 6.1:  when some tiles are empty, only at the faces whose objects
+						//	the tile carries (see FaceCenterKind), so that a face's point shows
+						//	when and only when its object would.
+						p = 0;
 						for (k = 0; k < md->itsNumFaceCenters && k < MAX_FACE_CENTERS; k++)
-							thePoints[k] = (simd_float4){	(float) md->itsFaceCenters[k].v[0],
+						{
+							if (FillVaries(md) && md->itsFaceCenterKinds[k] == FaceCenterSecondary)
+								continue;
+							thePoints[p++] = (simd_float4){	(float) md->itsFaceCenters[k].v[0],
 															(float) md->itsFaceCenters[k].v[1],
 															(float) md->itsFaceCenters[k].v[2],
 															(float) md->itsFaceCenters[k].v[3]};
-						aFrame->itsNumPoints[s] = k;
+						}
+						aFrame->itsNumPoints[s] = p;
 						break;
 
 					case ObjectsScattered:
@@ -3226,7 +3410,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					theTilePlainFlag,
 					theFullBufferFlag,
 					thePlainBuffersFlag,
-					theCappedFlag;
+					theCappedFlag,
+					theFillFlag;	//	added December 2026 (version 6.1)
 	unsigned int	s,
 					theBand,
 					theNumBands;
@@ -3310,6 +3495,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	if (theVertexFlag)	//	at most MAX_VERTEX_CLASSES = 64
 		theAllClasses = (theNumAnchors >= 64 ? ~(uint64_t)0 : (((uint64_t)1 << theNumAnchors) - 1));
 
+	//	Added December 2026 (version 6.1):  an empty tile carries no objects.
+	//	(-writeSortedVisibleTilesIntoBufferSet:… has brought the tiles' fill words up to date.)
+	theFillFlag = FillVaries(md);
+
 	//	Count the objects, and how many come out plain or mirror-reversed,
 	//	stopping before MAX_VERTEX_OBJECTS would be exceeded.
 	theNumVisibleCells	= md->itsHoneycomb->itsNumVisibleCells;
@@ -3338,6 +3527,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		}
 		else
 			theCount = theNumAlways + (theTilePlainFlag ? theNumPlainOnly : 0);
+		if (theFillFlag && (theCell->itsFillWord & TILE_FILL_EMPTY) != 0)	//	version 6.1:  an empty tile
+			theCount = 0;
 
 		if (theNumPlain + theNumReflected + theCount > MAX_VERTEX_OBJECTS)
 		{
@@ -3406,6 +3597,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	for (i = 0; i < theNumCellsUsed; i++)
 	{
 		theCell				= md->itsHoneycomb->itsVisibleCells[i];
+		if (theFillFlag && (theCell->itsFillWord & TILE_FILL_EMPTY) != 0)	//	version 6.1:  an empty tile
+			continue;
 		theTilePlainFlag	= ((theCell->itsMatrix.itsParity == ImagePositive) == theViewIsPlain);
 		theMask				= theAllClasses;
 		if (theVertexFlag)
@@ -3465,6 +3658,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 {
 	id<MTLRenderPipelineState>	thePipelineState	= nil;
 	ObjectPlacementData			thePlacementData;
+	bool						theFillFlag;	//	added December 2026 (version 6.1)
 
 	if (aPointBuffer == nil || aPointCount == 0 || aTilingBufferSet->itsTotalNumTiles == 0)
 		return;
@@ -3500,10 +3694,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	//	Added November 2026 (version 5):  with points that differ from tile to tile,
 	//	aPointBuffer holds the whole pool, and each tile's seed picks aPointCount of them.
+	//	(Version 6.1:  and the tiles' fill words, unless the instances are the vertex objects.)
+	theFillFlag = [self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsFullFillBuffer
+						from:0 encoder:aRenderEncoder];
 	thePlacementData						= itsSlotPlacement;	//	version 6.0.1:  the luminosity, size and color
 	thePlacementData.itsCount				= 0;
 	thePlacementData.itsDifferentPerTile	= (aDifferentPerTileFlag ? 1 : 0);
 	thePlacementData.itsFirst				= aFirst;
+	thePlacementData.itsFillFlags			= (theFillFlag ? 1 : 0);
 	[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 	if (aDifferentPerTileFlag)
 		[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:0 atIndex:BufferIndexTileSeeds];

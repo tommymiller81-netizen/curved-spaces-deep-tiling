@@ -219,6 +219,8 @@ typedef struct
 	Vector			itsCellCenterInWorldSpace;
 	double			itsDistanceCameraToCellCenter;
 	uint32_t		itsScatterSeed;	//	added November 2026 (version 5):  see TileScatterSeed()
+	uint32_t		itsFillNumbers,	//	added December 2026 (version 6.1):  see RefreshTileFill()
+					itsFillWord;	//	version 6.1:  whether the tile is filled, and its numbers several per tile
 } Honeycell;
 typedef struct
 {
@@ -240,6 +242,13 @@ typedef struct
 					itsNumVisiblePlainCells,		//	non mirror-reversed, after accounting for view matrix parity
 					itsNumVisibleReflectedCells;	//	    mirror-reversed, after accounting for view matrix parity
 	Honeycell		**itsVisibleCells;
+
+	//	Added December 2026 (version 6.1):  whether the cells' itsFillNumbers hold their
+	//	random and their even numbers yet, and the signature of the settings that the cells'
+	//	itsFillWord was computed for, or 0 if none (see RefreshTileFill()).
+	bool			itsFillRandomReady,
+					itsFillEvenReady;
+	uint64_t		itsFillSignature;
 } Honeycomb;
 
 //	Added November 2026 (version 3):  coloring by redshift.
@@ -384,6 +393,29 @@ typedef enum
 #define MAX_OBJECT_LUMINOSITY	256.0
 #define MAX_SCATTERED_OBJECTS	64
 #define SCATTER_POOL_SIZE		1024	//	a power of 2 (see ScatterPoolIndex())
+
+//	Added December 2026 (version 6.1):  some tiles filled and the others empty, and the number
+//	of each kind several per tile varying from tile to tile, both perhaps with the distance d
+//	from the start (the basepoint), from their values at d = 0 to their far values at d = D,
+//	and the far values beyond (see RefreshTileFill() and FillFraction()).
+typedef enum
+{
+	TrendNone,			//	the same at every distance
+	TrendLinear,		//	linear in d up to D
+	TrendExponential	//	exponential in d up to D
+} DistanceTrend;
+typedef enum
+{
+	ScatterNone,		//	every tile the same number
+	ScatterUniform,		//	the number times a factor uniform from 0 to 2
+	ScatterExponential	//	the number times an exponential factor of mean 1 (cut off at 4.83)
+} CountScatter;
+#define TILE_FILL_EMPTY			0x80000000u	//	in a cell's itsFillWord:  the tile shows no objects;
+#define TILE_FILL_COUNT_BITS	7				//		otherwise row r of several per tile shows
+#define TILE_FILL_COUNT_MASK	0x7Fu			//		(itsFillWord >> 7r) & 0x7F objects
+#define MIN_FILL_DISTANCE		0.125			//	the range of the distance D
+#define MAX_FILL_DISTANCE		1024.0
+#define MAX_COUNT_FAR_FACTOR	8.0				//	the range of the factor at D (from 0)
 
 typedef struct
 {
@@ -748,6 +780,24 @@ struct ModelData
 	//	those of ObjectSlotSeveral.
 	unsigned int	itsNumSeveralKinds;
 
+	//	Added December 2026 (version 6.1):  which tiles show their objects, and how many
+	//	of each kind several per tile each one shows (see RefreshTileFill()).  A tile is filled
+	//	when its number, random or spread evenly, is less than the fraction filled at its
+	//	distance d from the start:  itsFillPercent at d = 0, itsFillFarPercent at d = itsFillDistance
+	//	and beyond, along itsFillTrend in between.  A filled tile shows each row's count times
+	//	the trend factor (1 at d = 0, itsCountFarFactor at d = itsCountDistance and beyond)
+	//	times the tile's scatter factor (mean 1), rounded at random to a whole number with
+	//	the same mean.  The tile at the start is always filled.
+	double			itsFillPercent,			//	0 to 100;  100 fills every tile, as before
+					itsFillFarPercent,
+					itsFillDistance;
+	bool			itsFillEvenlyFlag;		//	false = at random, true = spread evenly
+	DistanceTrend	itsFillTrend,
+					itsCountTrend;
+	double			itsCountFarFactor,
+					itsCountDistance;
+	CountScatter	itsCountScatter;
+
 	//	Draw the walls of the Dirichlet domain?
 	bool			itsShowWalls;
 
@@ -953,6 +1003,27 @@ extern bool			AddSeveralKind(ModelData *md);
 extern bool			RemoveSeveralKind(ModelData *md, ObjectSlot aSlot);
 extern void			SetNumSeveralKinds(ModelData *md, unsigned int aNumKinds);
 extern void			FitSeveralKinds(ModelData *md);
+extern void			SetFillPercent(ModelData *md, double aPercent);					//	version 6.1 from here on
+extern void			SetFillEvenly(ModelData *md, bool anEvenlyFlag);
+extern void			SetFillTrend(ModelData *md, DistanceTrend aTrend);
+extern void			SetFillFarPercent(ModelData *md, double aPercent);
+extern void			SetFillDistance(ModelData *md, double aDistance);
+extern void			SetCountTrend(ModelData *md, DistanceTrend aTrend);
+extern void			SetCountFarFactor(ModelData *md, double aFactor);
+extern void			SetCountDistance(ModelData *md, double aDistance);
+extern void			SetCountScatter(ModelData *md, CountScatter aScatter);
+extern void			FitTileFillSettings(ModelData *md);
+extern void			SetUpTileFillSettings(ModelData *md);
+extern bool			FillVaries(ModelData *md);
+extern bool			CountsVary(ModelData *md);
+extern bool			TileFillActive(ModelData *md);
+extern double		FillFraction(ModelData *md, double aDistance);
+extern double		CountTrendFactor(ModelData *md, double aDistance);
+extern double		CountScatterFactor(CountScatter aScatter, double aUniform);
+extern double		CountScatterMax(CountScatter aScatter);
+extern unsigned int	SeveralCap(ModelData *md, ObjectSlot aSlot);
+extern unsigned int	SeveralCapFirst(ModelData *md, ObjectSlot aSlot);
+extern unsigned int	SeveralCapTotal(ModelData *md);
 extern void			SetObjectLuminosity(ModelData *md, ObjectSlot aSlot, double aLuminosity);
 extern bool			KindDrawsPoints(CenterpieceType aKind);
 extern ObjectLocation	SlotDrawLocation(ModelData *md, ObjectSlot aSlot, bool aPlacementsAvailable);
@@ -1060,6 +1131,7 @@ extern void			SetTilingThreadCount(unsigned int aNumThreads);	//	version 6.1:  f
 extern unsigned int	TilingThreadCount(void);						//	version 6.1
 extern bool			ParallelForReportingProgress(void *aContext, void (*aTask)(void *aContext, unsigned int aTask),
 						unsigned int aNumTasks, ProgressPhase aPhase, double aTotal);	//	version 6.1
+extern void			ParallelFor(void *aContext, void (*aTask)(void *aContext, unsigned int aTask), unsigned int aNumTasks);	//	version 6.1
 extern ErrorText	NeedsBackHemisphere(MatrixList *aHolonomyGroup, SpaceType aSpaceType, bool *aDrawBackHemisphereFlag);
 extern ErrorText	ConstructHornHolonomyGroup(MatrixList *aFacePairings, Matrix *aViewMatrix, const HornShape *aHorn,
 						unsigned int aMaxNumTiles, MatrixList **aHolonomyGroup);	//	added November 2026 (version 5)
@@ -1078,6 +1150,12 @@ extern uint64_t		SplitMix64(uint64_t *aState);		//	added November 2026 (version 
 extern double		RandomFraction(uint64_t *aState);	//	uniform in [0, 1)
 extern unsigned int	ScatterPoolIndex(uint64_t aTileHash, unsigned int anObjectIndex);
 extern uint32_t		TileScatterSeed(Matrix *aTileMatrix);	//	added November 2026 (version 5)
+extern uint64_t		TileFillSignature(ModelData *md);		//	added December 2026 (version 6.1)
+extern void			RefreshTileFill(ModelData *md);
+extern double		TileFillResolution(MatrixList *aFacePairings);
+extern void			TileFillNumbers(const Vector *aCellCenter, const Matrix *aCellMatrix, MatrixList *aFacePairings,
+						double aResolution, bool anEvenFlag, uint32_t *someNumbers);
+extern unsigned int	TileFillCount(uint32_t aFillWord, unsigned int aRow);
 extern void			FreeDirichletDomain(DirichletDomain **aDirichletDomain);
 extern double		DirichletDomainOutradius(DirichletDomain *aDirichletDomain);
 extern void			StayInDirichletDomain(DirichletDomain *aDirichletDomain, Matrix *aPlacement);

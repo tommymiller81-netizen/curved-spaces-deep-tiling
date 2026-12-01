@@ -556,7 +556,7 @@ static void DoObjectPlacementWork(
 			RefreshVertexOwnership(md);
 	}
 	if (IsSeveralSlot(aSlot)	//	version 6.0.1:  the points all the rows share
-	 && md->itsNumScatterPoints[ObjectSlotSeveral] != SeveralTotal(md))
+	 && md->itsNumScatterPoints[ObjectSlotSeveral] != SeveralCapTotal(md))	//	(version 6.1:  see SeveralCap())
 	{
 		RefreshScatterPoints(md, ObjectSlotSeveral);
 	}
@@ -680,11 +680,13 @@ ErrorText RefreshScatterPoints(
 		return NULL;
 
 	//	Version 6.0.1:  the rows of several per tile share ObjectSlotSeveral's points,
-	//	as many as all their counts together.
+	//	as many as all their counts together.  (Version 6.1:  as many as the most that
+	//	the rows may show in a tile, more than their counts when the counts vary from
+	//	tile to tile;  see SeveralCap().)
 	if (IsSeveralSlot(aSlot))
 	{
 		aSlot		= ObjectSlotSeveral;
-		theCount	= SeveralTotal(md);
+		theCount	= SeveralCapTotal(md);
 	}
 	else
 		theCount	= md->itsObjects[aSlot].itsCount;
@@ -735,6 +737,394 @@ ErrorText RefreshAllScatterPoints(
 	md->itsScatterChangeCount++;
 
 	return theErrorMessage;
+}
+
+
+//	Added December 2026 (version 6.1):  some tiles filled and the others empty, and the number
+//	of each kind several per tile varying from tile to tile.  The functions below give
+//	the fraction filled and the factors for the numbers;  RefreshTileFill() in
+//	CurvedSpacesDirichlet.c applies them to the tiles.
+//
+//	A trend runs from its value at d = 0 to its far value at d = D, linearly or exponentially
+//	in the distance d from the start, and keeps the far value beyond D.  An exponential trend
+//	can't start or end at 0, so there a fill of 0% counts as FILL_EXPONENTIAL_FLOOR and a factor
+//	of 0 as COUNT_EXPONENTIAL_FLOOR.
+//
+//	The scatter multiplies a tile's numbers by a factor of mean 1, either uniform from 0 to 2
+//	or exponential, cut off where 1% of the exponential distribution remains (at 4.6 times its
+//	scale) and divided by the mean of what remains, so that the factor ranges from 0 to 4.83.
+//	Each row of several per tile may show up to SeveralCap() objects in a tile:  its count times
+//	the largest trend factor and scatter factor, at most MAX_SCATTERED_OBJECTS for all the rows
+//	together (the counts themselves always fit;  the rows share what room is left).
+
+#define FILL_EXPONENTIAL_FLOOR		1.0e-4
+#define COUNT_EXPONENTIAL_FLOOR		(1.0 / 64.0)
+#define SCATTER_EXPONENTIAL_CUT		4.6
+#define DEFAULT_FILL_FAR_PERCENT	10.0
+#define DEFAULT_FILL_DISTANCE		4.0
+#define DEFAULT_COUNT_FAR_FACTOR	0.25
+
+static double ClampFillValue(
+	double	aValue,
+	double	aMin,
+	double	aMax)
+{
+	if ( ! (aValue >= aMin) )	//	catches NaN too
+		return aMin;
+	if (aValue > aMax)
+		return aMax;
+	return aValue;
+}
+
+void FitTileFillSettings(
+	ModelData	*md)
+{
+	//	The settings within their ranges, after they've been written directly
+	//	(see WriteModelSettings() in the window controller) or set up.
+	md->itsFillPercent		= ClampFillValue(md->itsFillPercent,	0.0, 100.0);
+	md->itsFillFarPercent	= ClampFillValue(md->itsFillFarPercent,	0.0, 100.0);
+	md->itsFillDistance		= ClampFillValue(md->itsFillDistance,	MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
+	md->itsCountFarFactor	= ClampFillValue(md->itsCountFarFactor,	0.0, MAX_COUNT_FAR_FACTOR);
+	md->itsCountDistance	= ClampFillValue(md->itsCountDistance,	MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
+	if ((unsigned int) md->itsFillTrend > (unsigned int) TrendExponential)
+		md->itsFillTrend = TrendNone;
+	if ((unsigned int) md->itsCountTrend > (unsigned int) TrendExponential)
+		md->itsCountTrend = TrendNone;
+	if ((unsigned int) md->itsCountScatter > (unsigned int) ScatterExponential)
+		md->itsCountScatter = ScatterNone;
+}
+
+void SetUpTileFillSettings(
+	ModelData	*md)
+{
+	//	Every tile filled, with every row's own number, as before version 6.1.
+	md->itsFillPercent		= 100.0;
+	md->itsFillEvenlyFlag	= false;
+	md->itsFillTrend		= TrendNone;
+	md->itsFillFarPercent	= DEFAULT_FILL_FAR_PERCENT;
+	md->itsFillDistance		= DEFAULT_FILL_DISTANCE;
+	md->itsCountTrend		= TrendNone;
+	md->itsCountFarFactor	= DEFAULT_COUNT_FAR_FACTOR;
+	md->itsCountDistance	= DEFAULT_FILL_DISTANCE;
+	md->itsCountScatter		= ScatterNone;
+}
+
+static void TileFillSettingChanged(
+	ModelData	*md)
+{
+	//	The rows of several per tile may now show more or fewer objects at most,
+	//	and so need more or fewer points.  The tiles themselves are refreshed when next drawn
+	//	(see RefreshTileFill()).
+	FitTileFillSettings(md);
+	if (md->itsNumScatterPoints[ObjectSlotSeveral] != SeveralCapTotal(md))
+		RefreshScatterPoints(md, ObjectSlotSeveral);
+	md->itsChangeCount++;
+}
+
+void SetFillPercent(
+	ModelData	*md,
+	double		aPercent)
+{
+	md->itsFillPercent = aPercent;
+	TileFillSettingChanged(md);
+}
+
+void SetFillEvenly(
+	ModelData	*md,
+	bool		anEvenlyFlag)
+{
+	md->itsFillEvenlyFlag = anEvenlyFlag;
+	TileFillSettingChanged(md);
+}
+
+void SetFillTrend(
+	ModelData		*md,
+	DistanceTrend	aTrend)
+{
+	md->itsFillTrend = aTrend;
+	TileFillSettingChanged(md);
+}
+
+void SetFillFarPercent(
+	ModelData	*md,
+	double		aPercent)
+{
+	md->itsFillFarPercent = aPercent;
+	TileFillSettingChanged(md);
+}
+
+void SetFillDistance(
+	ModelData	*md,
+	double		aDistance)
+{
+	md->itsFillDistance = aDistance;
+	TileFillSettingChanged(md);
+}
+
+void SetCountTrend(
+	ModelData		*md,
+	DistanceTrend	aTrend)
+{
+	md->itsCountTrend = aTrend;
+	TileFillSettingChanged(md);
+}
+
+void SetCountFarFactor(
+	ModelData	*md,
+	double		aFactor)
+{
+	md->itsCountFarFactor = aFactor;
+	TileFillSettingChanged(md);
+}
+
+void SetCountDistance(
+	ModelData	*md,
+	double		aDistance)
+{
+	md->itsCountDistance = aDistance;
+	TileFillSettingChanged(md);
+}
+
+void SetCountScatter(
+	ModelData		*md,
+	CountScatter	aScatter)
+{
+	md->itsCountScatter = aScatter;
+	TileFillSettingChanged(md);
+}
+
+bool FillVaries(
+	ModelData	*md)
+{
+	//	Does any tile stay empty?
+	return md->itsFillPercent < 100.0
+		|| (md->itsFillTrend != TrendNone && md->itsFillFarPercent < 100.0);
+}
+
+bool CountsVary(
+	ModelData	*md)
+{
+	//	Does any row of several per tile show other numbers than its count?
+	return (md->itsCountTrend != TrendNone && md->itsCountFarFactor != 1.0)
+		|| md->itsCountScatter != ScatterNone;
+}
+
+bool TileFillActive(
+	ModelData	*md)
+{
+	//	Does any tile differ from the others in what it shows?  If not, everything
+	//	is drawn as before version 6.1.
+	return FillVaries(md) || CountsVary(md);
+}
+
+static double TrendValue(
+	DistanceTrend	aTrend,
+	double			aNearValue,		//	at d = 0
+	double			aFarValue,		//	at d = aReach and beyond
+	double			aReach,
+	double			aFloor,			//	for the exponential trend
+	double			aDistance)
+{
+	double	t;
+
+	if (aTrend == TrendNone || ! (aReach > 0.0))
+		return aNearValue;
+
+	t = aDistance / aReach;
+	if ( ! (t > 0.0) )
+		t = 0.0;
+	if (t > 1.0)
+		t = 1.0;
+
+	if (aTrend == TrendLinear)
+		return aNearValue + (aFarValue - aNearValue) * t;
+
+	if (aNearValue <= 0.0 && aFarValue <= 0.0)
+		return 0.0;
+	aNearValue	= fmax(aNearValue, aFloor);
+	aFarValue	= fmax(aFarValue,  aFloor);
+	return aNearValue * pow(aFarValue / aNearValue, t);
+}
+
+double FillFraction(
+	ModelData	*md,
+	double		aDistance)	//	from the start
+{
+	//	The fraction of the tiles filled at aDistance from the start.
+	return TrendValue(md->itsFillTrend, 0.01 * md->itsFillPercent, 0.01 * md->itsFillFarPercent,
+						md->itsFillDistance, FILL_EXPONENTIAL_FLOOR, aDistance);
+}
+
+double CountTrendFactor(
+	ModelData	*md,
+	double		aDistance)	//	from the start
+{
+	//	The factor for the numbers several per tile at aDistance from the start.
+	return TrendValue(md->itsCountTrend, 1.0, md->itsCountFarFactor,
+						md->itsCountDistance, COUNT_EXPONENTIAL_FLOOR, aDistance);
+}
+
+static double ExponentialScatterMean(void)
+{
+	//	The mean of the exponential distribution (scale 1) cut off at SCATTER_EXPONENTIAL_CUT.
+	return 1.0 - SCATTER_EXPONENTIAL_CUT * exp(-SCATTER_EXPONENTIAL_CUT) / (1.0 - exp(-SCATTER_EXPONENTIAL_CUT));
+}
+
+double CountScatterFactor(
+	CountScatter	aScatter,
+	double			aUniform)	//	uniform in [0, 1)
+{
+	//	A tile's scatter factor, of mean 1, from a uniform random number.
+	switch (aScatter)
+	{
+		case ScatterUniform:
+			return 2.0 * aUniform;
+
+		case ScatterExponential:
+			//	the inverse of the cut-off distribution function, divided by the mean
+			return - log1p( - aUniform * (1.0 - exp(-SCATTER_EXPONENTIAL_CUT)) ) / ExponentialScatterMean();
+
+		default:
+			return 1.0;
+	}
+}
+
+double CountScatterMax(
+	CountScatter	aScatter)
+{
+	//	The largest scatter factor.
+	switch (aScatter)
+	{
+		case ScatterUniform:		return 2.0;
+		case ScatterExponential:	return SCATTER_EXPONENTIAL_CUT / ExponentialScatterMean();
+		default:					return 1.0;
+	}
+}
+
+static void SeveralCaps(
+	ModelData		*md,
+	unsigned int	someCaps[MAX_SEVERAL_KINDS])	//	output, for the rows present (0 beyond)
+{
+	unsigned int	theNumRows,
+					theCounts[MAX_SEVERAL_KINDS],
+					theExtras[MAX_SEVERAL_KINDS],
+					theTotal,
+					theExtraTotal,
+					theRoom,
+					theGiven,
+					theBest,
+					r;
+	double			theFactor,
+					theShares[MAX_SEVERAL_KINDS];
+
+	theNumRows = SeveralKindsPresent(md);
+	theTotal = 0;
+	for (r = 0; r < MAX_SEVERAL_KINDS; r++)
+	{
+		someCaps[r]		= 0;
+		theCounts[r]	= 0;
+		theExtras[r]	= 0;
+		theShares[r]	= 0.0;
+	}
+	for (r = 0; r < theNumRows; r++)
+	{
+		theCounts[r] = md->itsObjects[ObjectSlotSeveral + r].itsCount;
+		if (theCounts[r] < 1)
+			theCounts[r] = 1;
+		if (theCounts[r] > MAX_SCATTERED_OBJECTS)
+			theCounts[r] = MAX_SCATTERED_OBJECTS;
+		theTotal += theCounts[r];
+		someCaps[r] = theCounts[r];
+	}
+
+	//	Each row's most:  its count times the largest factors, rounded up.
+	theFactor = CountScatterMax(md->itsCountScatter);
+	if (md->itsCountTrend != TrendNone && md->itsCountFarFactor > 1.0)
+		theFactor *= md->itsCountFarFactor;
+	if ( ! CountsVary(md) || theFactor <= 1.0 || theTotal >= MAX_SCATTERED_OBJECTS)
+		return;
+
+	theExtraTotal = 0;
+	for (r = 0; r < theNumRows; r++)
+	{
+		theExtras[r] = (unsigned int) ceil(theCounts[r] * theFactor - 1.0e-9) - theCounts[r];
+		if (theExtras[r] > MAX_SCATTERED_OBJECTS)
+			theExtras[r] = MAX_SCATTERED_OBJECTS;
+		theExtraTotal += theExtras[r];
+	}
+
+	//	The room left after the counts, shared in proportion to what the rows would add.
+	theRoom = MAX_SCATTERED_OBJECTS - theTotal;
+	if (theExtraTotal <= theRoom)
+	{
+		for (r = 0; r < theNumRows; r++)
+			someCaps[r] += theExtras[r];
+		return;
+	}
+	theGiven = 0;
+	for (r = 0; r < theNumRows; r++)
+	{
+		theShares[r]	= (double) theExtras[r] * theRoom / theExtraTotal;
+		someCaps[r]		+= (unsigned int) floor(theShares[r]);
+		theGiven		+= (unsigned int) floor(theShares[r]);
+		theShares[r]	-= floor(theShares[r]);
+	}
+	while (theGiven < theRoom)	//	the rest to the largest remainders, earlier rows first
+	{
+		theBest = 0;
+		for (r = 1; r < theNumRows; r++)
+			if (theShares[r] > theShares[theBest])
+				theBest = r;
+		someCaps[theBest]++;
+		theShares[theBest] = -1.0;
+		theGiven++;
+	}
+}
+
+unsigned int SeveralCap(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	The most objects that aSlot's row of several per tile may show in a tile:
+	//	its count, unless the counts vary from tile to tile.
+	unsigned int	theCaps[MAX_SEVERAL_KINDS];
+
+	if ( ! IsSeveralSlot(aSlot) )
+		return md->itsObjects[aSlot].itsCount;
+	if ( ! CountsVary(md) )
+		return md->itsObjects[aSlot].itsCount;
+	SeveralCaps(md, theCaps);
+	return theCaps[aSlot - ObjectSlotSeveral];
+}
+
+unsigned int SeveralCapFirst(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	As SeveralFirst(), with the rows taking as many points as they may show.
+	unsigned int	theCaps[MAX_SEVERAL_KINDS],
+					theFirst,
+					s;
+
+	if ( ! CountsVary(md) )
+		return SeveralFirst(md, aSlot);
+	SeveralCaps(md, theCaps);
+	theFirst = 0;
+	for (s = ObjectSlotSeveral; s < (unsigned int) aSlot && s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+		theFirst += theCaps[s - ObjectSlotSeveral];
+	return theFirst;
+}
+
+unsigned int SeveralCapTotal(
+	ModelData	*md)
+{
+	//	As SeveralTotal(), with the rows taking as many points as they may show.
+	unsigned int	theTotal;
+
+	if ( ! CountsVary(md) )
+		return SeveralTotal(md);
+	theTotal = SeveralCapFirst(md, (ObjectSlot)(ObjectSlotSeveral + SeveralKindsPresent(md)));
+	return (theTotal < MAX_SCATTERED_OBJECTS ? theTotal : MAX_SCATTERED_OBJECTS);
 }
 
 void SetShowObserver(

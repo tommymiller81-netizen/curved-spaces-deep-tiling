@@ -24,7 +24,8 @@ enum
 	BufferIndexUniforms			= 2,
 	BufferIndexPlacements		= 3,	//	added November 2026 (version 5):  several objects per tile
 	BufferIndexTileSeeds		= 4,
-	BufferIndexPlacementData	= 5
+	BufferIndexPlacementData	= 5,
+	BufferIndexTileFills		= 6	//	added December 2026 (version 6.1):  see ObjectPlacementData
 };
 
 //	Added November 2026 (version 5):  several objects in each tile, at the points of a table
@@ -42,7 +43,17 @@ enum
 //	carries its luminosity, which multiplies its depth cue (see DepthCueFactor()), and
 //	a point source's size and color.  Zero in any of these last fields means the usual:
 //	luminosity 1, the uniforms' point size, white.
+//
+//	Added December 2026 (version 6.1):  with itsFillFlags set, the tile fills buffer holds
+//	each tile's fill word (see RefreshTileFill()), in the same order as the tiles' matrices.
+//	A tile whose word has GPU_TILE_FILL_EMPTY set shows none of its objects, and a filled
+//	tile shows the first (word >> 7r) & 0x7F objects of row r of several per tile, the row
+//	being itsSeveralRow - 1 (itsSeveralRow = 0 for the other placements).  The objects
+//	left out are moved outside the clipping box.
 #define GPU_SCATTER_POOL_SIZE	1024
+#define GPU_TILE_FILL_EMPTY			0x80000000u
+#define GPU_TILE_FILL_COUNT_BITS	7u
+#define GPU_TILE_FILL_COUNT_MASK	0x7Fu
 typedef struct
 {
 	unsigned int	itsCount,
@@ -51,6 +62,8 @@ typedef struct
 	float			itsLuminosity,
 					itsPointSizePx,
 					itsPointColor[3];	//	linear RGB
+	unsigned int	itsFillFlags,		//	version 6.1 from here on
+					itsSeveralRow;
 } ObjectPlacementData;
 
 enum

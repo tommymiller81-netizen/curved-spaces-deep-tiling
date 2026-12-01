@@ -1864,6 +1864,9 @@ static Honeycomb *AllocateHoneycomb(
 		//	For safe error handling, immediately set all pointers to NULL.
 		theHoneycomb->itsCells			= NULL;
 		theHoneycomb->itsVisibleCells	= NULL;
+		theHoneycomb->itsFillRandomReady	= false;	//	added December 2026 (version 6.1)
+		theHoneycomb->itsFillEvenReady		= false;
+		theHoneycomb->itsFillSignature		= 0;
 	}
 	else
 		goto CleanUpAllocateHoneycomb;
@@ -2007,6 +2010,10 @@ ErrorText MergeHoneycombs(
 	for (i = 0, k = aFirst->itsNumCells; i < aSecond->itsNumCells; i++)
 		if ( ! theDuplicates[i] )
 			(*aMerged)->itsCells[k++] = aSecond->itsCells[i];
+	//	Added December 2026 (version 6.1):  the cells keep their fill numbers, if both had them
+	//	(see RefreshTileFill()).
+	(*aMerged)->itsFillRandomReady	= (aFirst->itsFillRandomReady && aSecond->itsFillRandomReady);
+	(*aMerged)->itsFillEvenReady	= (aFirst->itsFillEvenReady   && aSecond->itsFillEvenReady);
 
 	if (aFirstOwnership != NULL || aSecondOwnership != NULL)
 	{
@@ -3809,6 +3816,359 @@ uint32_t TileScatterSeed(
 
 	return (uint32_t)( theHash        & (SCATTER_POOL_SIZE - 1))
 		 | (uint32_t)(((theHash >> 32) & (SCATTER_POOL_SIZE - 1)) | 1u) << 16;
+}
+
+
+#pragma mark -
+#pragma mark Tile fill (added December 2026, version 6.1)
+
+//	Which tiles show their objects, and how many of each kind several per tile
+//	(see the comments on itsFillPercent in ModelData, and FillFraction() and
+//	SeveralCap() in CurvedSpacesOptions.c).
+//
+//	Each tile has two numbers, both fixed by the tile itself, so that the same tile
+//	gets the same numbers in the full tiling, the telescope's and the deep tiling's
+//	horn, whatever the rounding errors of the searches that found it:
+//
+//		- its random number u, from FillHash() of the image of the basepoint, rounded
+//		  to a grid of spacing FILL_GRID_FRACTION times the smallest distance from the
+//		  basepoint to its images across the faces (TileFillResolution()).  Unlike
+//		  TileHash()'s rounding, this one stays finer than the spacing of the tiles
+//		  at every distance, so different tiles get different hashes.
+//
+//		- its even number v = (r + u2) / (k + 1), where k is the number of faces,
+//		  r the number of the tile's k neighbors across them whose hashes are smaller
+//		  than its own, and u2 another uniform number from the hash.  v is uniform
+//		  from 0 to 1 like u, but neighbors' values repel one another:  a tile with
+//		  v < 1/(k + 1) has the smallest hash among its neighbors, so no two such tiles
+//		  are neighbors.  Filling the tiles with v below the fraction wanted therefore
+//		  spreads the filled tiles more evenly than filling those with u below it.
+//
+//	Both are stored as 16-bit numbers in itsFillNumbers (u low, v high), computed when
+//	first needed.  A tile is filled when its number, plus 1/2, over 65536, is less than
+//	the fraction filled at its distance from the start;  the tile at the start always is.
+//	A filled tile's numbers several per tile take a scatter factor and roundings from
+//	random numbers seeded by u alone, so that they stay the same whether the tiles
+//	are filled at random or evenly.
+
+#define FILL_GRID_FRACTION		0.02
+#define FILL_CELLS_PER_TASK		0x4000
+#define FILL_START_DISTANCE		1.0e-9	//	the tile at the start, always filled
+
+static uint64_t FillHash(
+	const Vector	*aPoint,
+	double			anInverseSpacing)
+{
+	uint64_t		theHash,
+					theState;
+	unsigned int	i;
+
+	theHash = 0x84222325CBF29CE4ull;
+	for (i = 0; i < 4; i++)
+	{
+		theState	= theHash ^ (uint64_t)(int64_t) llround(aPoint->v[i] * anInverseSpacing);
+		theHash		= SplitMix64(&theState);
+	}
+
+	return theHash;
+}
+
+double TileFillResolution(
+	MatrixList	*aFacePairings)
+{
+	//	The spacing of FillHash()'s grid:  FILL_GRID_FRACTION times the smallest distance,
+	//	in the coordinates themselves, from the basepoint (0,0,0,1) to its images across
+	//	the faces.  No two images of the basepoint come nearer one another in these
+	//	coordinates than 2 sinh(s/2), s being the smallest distance between them in space,
+	//	which is at most √(cosh s) times smaller than the distance to the nearest image.
+	double			theSmallest,
+					theSquare,
+					x;
+	unsigned int	i,
+					j;
+
+	theSmallest = 0.0;
+	if (aFacePairings != NULL)
+	{
+		for (i = 0; i < aFacePairings->itsNumMatrices; i++)
+		{
+			theSquare = 0.0;
+			for (j = 0; j < 4; j++)
+			{
+				x = aFacePairings->itsMatrices[i].m[3][j] - (j == 3 ? 1.0 : 0.0);
+				theSquare += x * x;
+			}
+			if (theSquare > 0.0 && (theSmallest == 0.0 || theSquare < theSmallest * theSmallest))
+				theSmallest = sqrt(theSquare);
+		}
+	}
+
+	return (theSmallest > 0.0 ? FILL_GRID_FRACTION * theSmallest : 1.0e-3);
+}
+
+void TileFillNumbers(
+	const Vector	*aCellCenter,		//	the image of the basepoint
+	const Matrix	*aCellMatrix,
+	MatrixList		*aFacePairings,		//	may be NULL
+	double			aResolution,		//	see TileFillResolution()
+	bool			anEvenFlag,			//	the even number too?
+	uint32_t		*someNumbers)		//	input and output:  u in the low 16 bits, v in the high 16
+{
+	double			theInverseSpacing,
+					theEven;
+	uint64_t		theHash;
+	unsigned int	theRank,
+					theNumNeighbors,
+					i;
+	Vector			theNeighborPoint,
+					theNeighborCenter;
+
+	theInverseSpacing	= 1.0 / aResolution;
+	theHash				= FillHash(aCellCenter, theInverseSpacing);
+	*someNumbers		= (*someNumbers & 0xFFFF0000u) | (uint32_t)(theHash >> 48);
+
+	if ( ! anEvenFlag )
+		return;
+
+	//	The neighbor across face i has the matrix g_i M, so its center is the face pairing's
+	//	image of the basepoint (its last row) times M.
+	theRank			= 0;
+	theNumNeighbors	= 0;
+	if (aFacePairings != NULL)
+	{
+		for (i = 0; i < aFacePairings->itsNumMatrices; i++)
+		{
+			theNeighborPoint = (Vector){{	aFacePairings->itsMatrices[i].m[3][0],
+											aFacePairings->itsMatrices[i].m[3][1],
+											aFacePairings->itsMatrices[i].m[3][2],
+											aFacePairings->itsMatrices[i].m[3][3]}};
+			VectorTimesMatrix(&theNeighborPoint, (Matrix *) aCellMatrix, &theNeighborCenter);
+			if (FillHash(&theNeighborCenter, theInverseSpacing) < theHash)
+				theRank++;
+			theNumNeighbors++;
+		}
+	}
+	theEven = ((double) theRank + ((double)((theHash >> 32) & 0xFFFF) + 0.5) / 65536.0) / (double)(theNumNeighbors + 1);
+	theEven = floor(theEven * 65536.0);
+	if (theEven > 65535.0)
+		theEven = 65535.0;
+	if (theEven < 0.0)
+		theEven = 0.0;
+	*someNumbers = (*someNumbers & 0x0000FFFFu) | ((uint32_t) theEven << 16);
+}
+
+unsigned int TileFillCount(
+	uint32_t		aFillWord,
+	unsigned int	aRow)	//	0 to MAX_SEVERAL_KINDS - 1
+{
+	//	How many objects row aRow of several per tile shows in a filled tile.
+	return (aFillWord >> (TILE_FILL_COUNT_BITS * aRow)) & TILE_FILL_COUNT_MASK;
+}
+
+static double CellDistanceFromStart(
+	const Vector	*aCellCenter,
+	SpaceType		aSpaceType)
+{
+	switch (aSpaceType)
+	{
+		case SpaceSpherical:	return acos(fmin(fmax(aCellCenter->v[3], -1.0), 1.0));
+		case SpaceFlat:			return sqrt(aCellCenter->v[0] * aCellCenter->v[0]
+										  + aCellCenter->v[1] * aCellCenter->v[1]
+										  + aCellCenter->v[2] * aCellCenter->v[2]);
+		case SpaceHyperbolic:	return acosh(fmax(aCellCenter->v[3], 1.0));
+		default:				return 0.0;
+	}
+}
+
+static void MixIntoSignature(
+	uint64_t	*aSignature,
+	uint64_t	aValue)
+{
+	uint64_t	theState;
+
+	theState	= *aSignature ^ aValue;
+	*aSignature	= SplitMix64(&theState);
+}
+
+static uint64_t DoubleBits(
+	double	aValue)
+{
+	uint64_t	theBits;
+
+	memcpy(&theBits, &aValue, sizeof(theBits));
+	return theBits;
+}
+
+uint64_t TileFillSignature(
+	ModelData	*md)
+{
+	//	A number for everything the cells' itsFillWord depends on, never 0.
+	uint64_t		theSignature;
+	unsigned int	theNumRows,
+					r;
+
+	theSignature = 0x2545F4914F6CDD1Dull;
+	MixIntoSignature(&theSignature, DoubleBits(md->itsFillPercent));
+	MixIntoSignature(&theSignature, DoubleBits(md->itsFillFarPercent));
+	MixIntoSignature(&theSignature, DoubleBits(md->itsFillDistance));
+	MixIntoSignature(&theSignature, DoubleBits(md->itsCountFarFactor));
+	MixIntoSignature(&theSignature, DoubleBits(md->itsCountDistance));
+	MixIntoSignature(&theSignature, (uint64_t) md->itsFillEvenlyFlag);
+	MixIntoSignature(&theSignature, (uint64_t) md->itsFillTrend);
+	MixIntoSignature(&theSignature, (uint64_t) md->itsCountTrend);
+	MixIntoSignature(&theSignature, (uint64_t) md->itsCountScatter);
+	MixIntoSignature(&theSignature, (uint64_t) md->itsSpaceType);
+	theNumRows = SeveralKindsPresent(md);
+	MixIntoSignature(&theSignature, (uint64_t) theNumRows);
+	for (r = 0; r < theNumRows; r++)
+	{
+		MixIntoSignature(&theSignature, (uint64_t) md->itsObjects[ObjectSlotSeveral + r].itsCount);
+		MixIntoSignature(&theSignature, (uint64_t) SeveralCap(md, (ObjectSlot)(ObjectSlotSeveral + r)));
+	}
+
+	return theSignature | 1;
+}
+
+typedef struct
+{
+	ModelData		*itsModelData;		//	read only
+	Honeycomb		*itsHoneycomb;
+	MatrixList		*itsFacePairings;
+	double			itsResolution;
+	bool			itsRandomWanted,	//	compute the random numbers?
+					itsEvenWanted,		//	compute the even numbers?
+					itsEvenlyFlag,		//	fill by the even numbers?
+					itsFillVaries,
+					itsCountsVary;
+	unsigned int	itsNumRows,
+					itsCounts[MAX_SEVERAL_KINDS],
+					itsCaps[MAX_SEVERAL_KINDS];
+} TileFillJob;
+
+static void TileFillTask(
+	void			*aJob,
+	unsigned int	aTask)
+{
+	TileFillJob		*theJob		= (TileFillJob *) aJob;
+	ModelData		*md			= theJob->itsModelData;
+	unsigned int	theStart	= aTask * FILL_CELLS_PER_TASK,
+					theEnd		= theStart + FILL_CELLS_PER_TASK,
+					theNumber,
+					theCount,
+					i,
+					r;
+	Honeycell		*theCell;
+	double			theDistance,
+					theTrend,
+					theScatter,
+					theMean;
+	uint64_t		theState;
+	uint32_t		theWord;
+
+	if (theEnd > theJob->itsHoneycomb->itsNumCells)
+		theEnd = theJob->itsHoneycomb->itsNumCells;
+
+	for (i = theStart; i < theEnd; i++)
+	{
+		theCell = &theJob->itsHoneycomb->itsCells[i];
+
+		if (theJob->itsRandomWanted || theJob->itsEvenWanted)
+			TileFillNumbers(&theCell->itsCellCenterInWorldSpace, &theCell->itsMatrix,
+							theJob->itsFacePairings, theJob->itsResolution,
+							theJob->itsEvenWanted, &theCell->itsFillNumbers);
+
+		theDistance = CellDistanceFromStart(&theCell->itsCellCenterInWorldSpace, md->itsSpaceType);
+
+		//	filled or empty?
+		if (theJob->itsFillVaries && theDistance > FILL_START_DISTANCE)
+		{
+			theNumber = (theJob->itsEvenlyFlag ? (theCell->itsFillNumbers >> 16) : (theCell->itsFillNumbers & 0xFFFFu));
+			if ( ! (((double) theNumber + 0.5) / 65536.0 < FillFraction(md, theDistance)) )
+			{
+				theCell->itsFillWord = TILE_FILL_EMPTY;
+				continue;
+			}
+		}
+
+		//	the numbers several per tile
+		theWord = 0;
+		if (theJob->itsCountsVary)
+		{
+			theTrend	= CountTrendFactor(md, theDistance);
+			theState	= 0x9E3779B97F4A7C15ull ^ (uint64_t)(theCell->itsFillNumbers & 0xFFFFu);
+			theScatter	= CountScatterFactor(md->itsCountScatter, RandomFraction(&theState));
+			for (r = 0; r < theJob->itsNumRows; r++)
+			{
+				theMean		= theJob->itsCounts[r] * theTrend * theScatter;
+				theMean		= floor(theMean + RandomFraction(&theState));
+				theCount	= (theMean > 0.0 ? (theMean < (double) theJob->itsCaps[r] ? (unsigned int) theMean : theJob->itsCaps[r]) : 0);
+				theWord		|= (uint32_t) theCount << (TILE_FILL_COUNT_BITS * r);
+			}
+		}
+		else
+		{
+			for (r = 0; r < theJob->itsNumRows; r++)
+				theWord |= (uint32_t) theJob->itsCaps[r] << (TILE_FILL_COUNT_BITS * r);
+		}
+		theCell->itsFillWord = theWord;
+	}
+}
+
+void RefreshTileFill(
+	ModelData	*md)
+{
+	//	Brings the cells' itsFillWord up to date with the settings, if any tile differs
+	//	from the others (see TileFillActive()).  The renderer calls this before it draws,
+	//	so a new honeycomb or new settings take effect at the next frame.
+	Honeycomb		*theHoneycomb;
+	uint64_t		theSignature;
+	bool			theEvenWanted;
+	TileFillJob		theJob;
+	unsigned int	r;
+
+	theHoneycomb = md->itsHoneycomb;
+	if (theHoneycomb == NULL || theHoneycomb->itsNumCells == 0 || ! TileFillActive(md))
+		return;
+
+	theSignature	= TileFillSignature(md);
+	theEvenWanted	= (md->itsFillEvenlyFlag && FillVaries(md));
+	if (theHoneycomb->itsFillSignature == theSignature
+	 && theHoneycomb->itsFillRandomReady
+	 && (theHoneycomb->itsFillEvenReady || ! theEvenWanted))
+	{
+		return;
+	}
+
+	theJob.itsModelData		= md;
+	theJob.itsHoneycomb		= theHoneycomb;
+	theJob.itsRandomWanted	= ! theHoneycomb->itsFillRandomReady;
+	theJob.itsEvenWanted	= (theEvenWanted && ! theHoneycomb->itsFillEvenReady);
+	theJob.itsEvenlyFlag	= md->itsFillEvenlyFlag;
+	theJob.itsFillVaries	= FillVaries(md);
+	theJob.itsCountsVary	= CountsVary(md);
+	theJob.itsNumRows		= SeveralKindsPresent(md);
+	for (r = 0; r < MAX_SEVERAL_KINDS; r++)
+	{
+		theJob.itsCounts[r]	= (r < theJob.itsNumRows ? md->itsObjects[ObjectSlotSeveral + r].itsCount : 0);
+		theJob.itsCaps[r]	= (r < theJob.itsNumRows ? SeveralCap(md, (ObjectSlot)(ObjectSlotSeveral + r)) : 0);
+		if (theJob.itsCaps[r] > TILE_FILL_COUNT_MASK)
+			theJob.itsCaps[r] = TILE_FILL_COUNT_MASK;
+	}
+	theJob.itsFacePairings	= NULL;
+	theJob.itsResolution	= 1.0e-3;
+	if (theJob.itsRandomWanted || theJob.itsEvenWanted)
+	{
+		theJob.itsFacePairings	= GetDirichletDomainFacePairings(md->itsDirichletDomain);	//	NULL for the 3-sphere
+		theJob.itsResolution	= TileFillResolution(theJob.itsFacePairings);
+	}
+
+	ParallelFor(&theJob, TileFillTask, (theHoneycomb->itsNumCells + FILL_CELLS_PER_TASK - 1) / FILL_CELLS_PER_TASK);
+
+	FreeMatrixList(&theJob.itsFacePairings);
+	theHoneycomb->itsFillRandomReady	= true;
+	if (theJob.itsEvenWanted)
+		theHoneycomb->itsFillEvenReady	= true;
+	theHoneycomb->itsFillSignature		= theSignature;
 }
 
 

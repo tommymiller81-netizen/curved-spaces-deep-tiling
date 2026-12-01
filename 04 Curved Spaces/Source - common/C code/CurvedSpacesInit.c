@@ -129,6 +129,7 @@ void SetUpModelData(ModelData *md)
 	//	Added November 2026 (version 5):  the settings of each kind of object,
 	//	from the single centerpiece chosen above.
 	SetUpObjectSettings(md);
+	SetUpTileFillSettings(md);	//	added December 2026 (version 6.1):  every tile filled
 
 	md->itsDirichletWallsMeshNeedsRefresh	= true;	//	no mesh is present at launch
 	md->itsVertexFigureMeshNeedsReplacement	= true;	//	no mesh is present at launch

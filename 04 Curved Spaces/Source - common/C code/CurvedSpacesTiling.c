@@ -1208,12 +1208,13 @@ static void SimpleParallelWorker(void *aJob)
 }
 #endif
 
-static void ParallelFor(
+void ParallelFor(
 	void			*aContext,
 	void			(*aTask)(void *aContext, unsigned int aTask),
 	unsigned int	aNumTasks)
 {
 	//	Runs aTask for every task number, on as many cores as TilingThreadCount() allows.
+	//	(Exported for RefreshTileFill() in CurvedSpacesDirichlet.c.)
 
 	unsigned int		theNumWorkers,
 						i;
@@ -2530,10 +2531,6 @@ typedef struct
 	MatrixList				*itsList;
 } TileCopyJob;
 
-static void ParallelFor(
-	void			*aContext,
-	void			(*aTask)(void *aContext, unsigned int aTask),
-	unsigned int	aNumTasks);
 
 static void CopyKeysTask(void *aJob, unsigned int aTask)
 {
