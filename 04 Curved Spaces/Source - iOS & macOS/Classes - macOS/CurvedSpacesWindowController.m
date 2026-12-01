@@ -45,16 +45,17 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define OBJECT_ROW_PITCH	26.0	//	version 6.0.1:  the Objects tab's rows
 
 //	Added November 2026 (version 6.0.1):  the memory a build needs, for the Tiling tab's menus.
-//	Measured (tests6/harness/mem_test.c, Seifert-Weber space and the mirrored dodecahedron):
-//	the peak while a full tiling is built is about 520 bytes per tile, and 2 MB besides.
-//	While a telescope tiling is built over the tiling already there, the peak grows by about
-//	390 to 510 bytes per telescope tile (the slopes between successive depths, 36 thousand to
-//	5.5 million tiles, tests6/out/mem_telescope_sweep.csv;  small telescopes add less per tile),
-//	so 520 bytes per tile is used for it too (MAX_TELESCOPE_TILES is about 6.2 GB).
+//	Measured again for version 6.1 (tests6/harness/build_hash_test.c, Seifert-Weber space and
+//	the mirrored dodecahedron, on eight cores):  the peak while a full tiling is built is about
+//	330 bytes per tile (328 from 0.46 to 9.2 million tiles), and 2 MB besides.  While a telescope
+//	tiling is built over the tiling already there, the peak grows by about 310 to 340 bytes per
+//	telescope tile (the slopes between successive depths, 0.1 to 5.5 million tiles), so 340 bytes
+//	per tile is used for both (MAX_TELESCOPE_TILES is about 4.1 GB).  Version 6.0.1 needed about
+//	520 bytes per tile, before its search kept the tiles in a hash table.
 //	A menu dims the builds that would need more than half of this Mac's memory, which leaves
 //	the other half for macOS, other programs and the drawing.
-#define BYTES_PER_TILE_FULL			520.0
-#define BYTES_PER_TILE_TELESCOPE	520.0
+#define BYTES_PER_TILE_FULL			340.0
+#define BYTES_PER_TILE_TELESCOPE	340.0
 #define MEMORY_FRACTION_LIMIT		0.5
 #define DTP_MARGIN			 16
 #define DTP_STATUS_HEIGHT	146		//	room below the tabs for the status lines and the buttons
@@ -2982,8 +2983,8 @@ CleanUpOpenSpace:
 	AttachRestoreDefaultMenu(theLabel, kSettingBuildRadius, self);
 	itsBuildRadiusPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 							self, @selector(deepTilingBuildRadiusChanged:));
-	[itsBuildRadiusPopUp setToolTip:[NSString stringWithFormat:@"Each radius shows the expected number of tiles, the memory the build needs (about 520 bytes per tile) and, when long enough to notice, the time.  Builds that would need more than half of this Mac's %.0f GB of memory are dimmed.",
-								(double) [[NSProcessInfo processInfo] physicalMemory] / 1.073741824e9]];	//	version 6.0.1
+	[itsBuildRadiusPopUp setToolTip:[NSString stringWithFormat:@"Each radius shows the expected number of tiles, the memory the build needs (about %.0f bytes per tile) and, when long enough to notice, the time.  Builds that would need more than half of this Mac's %.0f GB of memory are dimmed.",
+								BYTES_PER_TILE_FULL, (double) [[NSProcessInfo processInfo] physicalMemory] / 1.073741824e9]];	//	version 6.0.1 (6.1:  the bytes per tile from BYTES_PER_TILE_FULL)
 	for (i = 0; i < sizeof(theBuildRadii)/sizeof(theBuildRadii[0]); i++)
 	{
 		[itsBuildRadiusPopUp addItemWithTitle:(theBuildRadii[i] == 0.0 ?
@@ -3060,8 +3061,8 @@ CleanUpOpenSpace:
 		AttachRestoreDefaultMenu(theLabel, kSettingTelescopeDepth, self);
 		itsTelescopeDepthPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 								self, @selector(deepTilingTelescopeDepthChanged:));
-		[itsTelescopeDepthPopUp setToolTip:[theTelescopeTip stringByAppendingFormat:@"  Each depth shows the expected number of tiles, the memory they add to the tiling already built (about 520 bytes per tile) and the time;  depths for which the two together would need more than half of this Mac's %.0f GB are dimmed.",
-								(double) [[NSProcessInfo processInfo] physicalMemory] / 1.073741824e9]];
+		[itsTelescopeDepthPopUp setToolTip:[theTelescopeTip stringByAppendingFormat:@"  Each depth shows the expected number of tiles, the memory they add to the tiling already built (about %.0f bytes per tile) and the time;  depths for which the two together would need more than half of this Mac's %.0f GB are dimmed.",
+								BYTES_PER_TILE_TELESCOPE, (double) [[NSProcessInfo processInfo] physicalMemory] / 1.073741824e9]];
 		y -= 38.0;
 		itsTelescopeBuildButton = [NSButton buttonWithTitle:@"Build along this view"
 									target:self action:@selector(telescopeBuild:)];

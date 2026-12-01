@@ -59,31 +59,36 @@ static void			PlanLoadProgress(ModelData *md, MatrixList *aGeneratorList);						
 
 
 //	Added November 2026 (version 4):  the expected cost of each step of a build,
-//	in microseconds per tile on one core of an Apple M1, measured with this code
-//	for builds of about a million tiles (see "Read Me - Deep Tiling.txt").
-//	They set each stage's share of the progress bar.  The whole build takes
-//	longer per tile as the tiling grows, about in proportion to N^0.18
-//	(BUILD_TIME_EXPONENT), which EstimateBuildSeconds() includes.
-#define COST_TILE_HYPERBOLIC		2.5		//	finding the tiles of a hyperbolic space (1.9 to 3.1 in the sample spaces)
-#define COST_TILE_FLAT				2.7		//	finding the tiles of a flat space, per pass (2.7 to 2.9)
-#define COST_TILE_TELESCOPE			3.1		//	the telescope's search in a hyperbolic space (2.8 to 3.5)
-#define COST_TILE_TELESCOPE_FLAT	2.0		//	the same in a flat space (1.8 to 2.3)
-#define COST_TILE_SORTING			0.26	//	sorting the tiles, copying them out and freeing the search's memory
-#define COST_TILE_DOMAIN			0.035	//	the Dirichlet domain
-#define COST_TILE_HONEYCOMB			0.03	//	the honeycomb
-#define COST_TILE_VERTICES			0.27	//	objects at the shared vertices of the mirrored dodecahedron
+//	in microseconds per tile, measured with this code for builds of about a million tiles
+//	(see "Read Me - Deep Tiling.txt").  They set each stage's share of the progress bar.
+//	The whole build takes longer per tile as the tiling grows, about in proportion to
+//	N^BUILD_TIME_EXPONENT, which EstimateBuildSeconds() includes.
+//	(Version 6.1:  measured again on all eight cores of an Apple M1, 4 performance and
+//	4 efficiency cores, since the builds now use all the cores;  version 6.0.1's values,
+//	for one core, were 2.5, 2.7, 3.1, 2.0, 0.26, 0.035, 0.03 and the exponent 0.18.
+//	The objects at shared vertices are still done on one core.)
+#define COST_TILE_HYPERBOLIC		0.27	//	finding the tiles of a hyperbolic space (0.22 to 0.32 in the sample spaces)
+#define COST_TILE_FLAT				0.235	//	finding the tiles of a flat space, per pass (0.22 to 0.25)
+#define COST_TILE_TELESCOPE			0.40	//	the telescope's search in a hyperbolic space (0.35 to 0.52)
+#define COST_TILE_TELESCOPE_FLAT	0.52	//	the same in a flat space (0.46 to 0.58)
+#define COST_TILE_SORTING			0.035	//	sorting the tiles, copying them out and freeing the search's memory (0.029 to 0.044)
+#define COST_TILE_DOMAIN			0.03	//	the Dirichlet domain (0.016 to 0.068)
+#define COST_TILE_HONEYCOMB			0.02	//	the honeycomb (0.016 to 0.034)
+#define COST_TILE_VERTICES			0.27	//	objects at the shared vertices of the mirrored dodecahedron (one core)
 #define COST_TILE_VERTICES_SHARING	0.002	//	the same, per tile and per stabilizer element
-#define BUILD_TIME_EXPONENT			0.18
+#define BUILD_TIME_EXPONENT			0.10	//	0.01 to 0.17 between one and nine million tiles
 
 //	The searches' steps don't take equal times.  With a fraction x of the tiles done,
 //	about x^p of the search's time has passed, with these values of p
-//	(see ProgressStage's itsShape), measured on one core of an M1 for builds of
-//	0.7 to 3.4 million tiles of the Seifert-Weber space, the mirrored dodecahedron
-//	and Hyperbolic First, and of 0.27 to 1.1 million tiles of the cubic and hexagonal 3-tori.
-#define SHAPE_TILES_HYPERBOLIC		0.82	//	0.76 to 0.86
-#define SHAPE_TILES_FLAT			1.35	//	1.32 to 1.36
-#define SHAPE_TELESCOPE_HYPERBOLIC	0.95	//	0.89 to 1.05
-#define SHAPE_TELESCOPE_FLAT		1.40	//	1.35 to 1.47
+//	(see ProgressStage's itsShape), measured on the eight cores of an M1 for builds of
+//	0.46 to 3.4 million tiles of the Seifert-Weber space, the mirrored dodecahedron
+//	and Hyperbolic First, Second and Third, of 0.3 to 1 million tiles of the cubic and
+//	hexagonal 3-tori, and for telescopes of 0.7 to 4 million tiles.
+//	(Version 6.0.1's values, for one core, were 0.82, 1.35, 0.95 and 1.40.)
+#define SHAPE_TILES_HYPERBOLIC		0.74	//	0.57 to 0.81
+#define SHAPE_TILES_FLAT			0.97	//	0.82 to 1.03
+#define SHAPE_TELESCOPE_HYPERBOLIC	1.02	//	0.98 to 1.07
+#define SHAPE_TELESCOPE_FLAT		0.98	//	0.96 to 1.00
 
 
 ErrorText LoadGeneratorFile(
@@ -2615,8 +2620,9 @@ double EstimateBuildSeconds(
 	bool		aTelescopeFlag)
 {
 	//	How long a full build (or a telescope build) of aNumTiles tiles should take
-	//	on one core of an Apple M1 (see the COST_ constants).  The program rescales
-	//	this by the speed it measured in its own earlier builds of the same space.
+	//	on an Apple M1 (see the COST_ constants;  version 6.1:  on all its cores).
+	//	The program rescales this by the speed it measured in its own earlier builds
+	//	of the same space.
 	double			theCostPerTile,
 					theSharing		= 0.0;
 	unsigned int	k;

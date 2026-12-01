@@ -1742,17 +1742,53 @@ void StayInDirichletDomain(
 }
 
 
+//	Added December 2026 (version 6.1):  the cells of a honeycomb, a piece at a time,
+//	so that ConstructHoneycomb() can use all the cores.
+#define HONEYCOMB_CELLS_PER_TASK	0x4000
+
+typedef struct
+{
+	MatrixList	*itsHolonomyGroup;
+	Honeycomb	*itsHoneycomb;
+} HoneycombCellsJob;
+
+static void HoneycombCellsTask(
+	void			*aJob,
+	unsigned int	aTask)
+{
+	HoneycombCellsJob	*theJob			= (HoneycombCellsJob *) aJob;
+	unsigned int		theStart		= aTask * HONEYCOMB_CELLS_PER_TASK,
+						theEnd			= theStart + HONEYCOMB_CELLS_PER_TASK,
+						i;
+	Vector				theBasepoint	= {{0.0, 0.0, 0.0, 1.0}};
+
+	if (theEnd > theJob->itsHolonomyGroup->itsNumMatrices)
+		theEnd = theJob->itsHolonomyGroup->itsNumMatrices;
+
+	for (i = theStart; i < theEnd; i++)
+	{
+		//	Set the matrix.
+		theJob->itsHoneycomb->itsCells[i].itsMatrix = theJob->itsHolonomyGroup->itsMatrices[i];
+
+		//	Compute the image of the basepoint (0,0,0,1).
+		VectorTimesMatrix(	&theBasepoint,
+							&theJob->itsHolonomyGroup->itsMatrices[i],
+							&theJob->itsHoneycomb->itsCells[i].itsCellCenterInWorldSpace);
+
+		//	Added November 2026 (version 5):  the tile's choice of scattered objects.
+		theJob->itsHoneycomb->itsCells[i].itsScatterSeed = TileScatterSeed(&theJob->itsHolonomyGroup->itsMatrices[i]);
+	}
+}
+
 ErrorText ConstructHoneycomb(
 	MatrixList		*aHolonomyGroup,	//	input
 	DirichletDomain	*aDirichletDomain,	//	input
 	Honeycomb		**aHoneycomb)		//	output
 {
-	ErrorText		theErrorMessage	= NULL;
-	unsigned int	theNumVertices;
-	HEVertex		*theVertex;
-	unsigned int	i;
-
-	static Vector	theBasepoint		= {{0.0, 0.0, 0.0, 1.0}};
+	ErrorText			theErrorMessage	= NULL;
+	unsigned int		theNumVertices;
+	HEVertex			*theVertex;
+	HoneycombCellsJob	theCellsJob;	//	added December 2026 (version 6.1)
 
 	if (aHolonomyGroup == NULL)
 		return u"ConstructHoneycomb() received a NULL holonomy group.";
@@ -1788,26 +1824,16 @@ ErrorText ConstructHoneycomb(
 	}
 
 	//	For each cell...
-	for (i = 0; i < aHolonomyGroup->itsNumMatrices; i++)
+	//	(Modified December 2026, version 6.1:  on all the cores, 16,384 cells at a time;
+	//	see HoneycombCellsTask().  Progress is reported as before.)
+	theCellsJob.itsHolonomyGroup	= aHolonomyGroup;
+	theCellsJob.itsHoneycomb		= *aHoneycomb;
+	if ( ! ParallelForReportingProgress(&theCellsJob, HoneycombCellsTask,
+			(aHolonomyGroup->itsNumMatrices + HONEYCOMB_CELLS_PER_TASK - 1) / HONEYCOMB_CELLS_PER_TASK,
+			ProgressPhaseHoneycomb, aHolonomyGroup->itsNumMatrices) )
 	{
-		//	Added November 2026 (version 4):  report progress, and stop if asked to.
-		if ((i & 0x3FFF) == 0
-		 && ! ReportProgress(ProgressPhaseHoneycomb, i, aHolonomyGroup->itsNumMatrices))
-		{
-			theErrorMessage = BUILD_CANCELLED;
-			goto CleanUpConstructHoneycomb;
-		}
-
-		//	Set the matrix.
-		(*aHoneycomb)->itsCells[i].itsMatrix = aHolonomyGroup->itsMatrices[i];
-
-		//	Compute the image of the basepoint (0,0,0,1).
-		VectorTimesMatrix(	&theBasepoint,
-							&aHolonomyGroup->itsMatrices[i],
-							&(*aHoneycomb)->itsCells[i].itsCellCenterInWorldSpace);
-
-		//	Added November 2026 (version 5):  the tile's choice of scattered objects.
-		(*aHoneycomb)->itsCells[i].itsScatterSeed = TileScatterSeed(&aHolonomyGroup->itsMatrices[i]);
+		theErrorMessage = BUILD_CANCELLED;
+		goto CleanUpConstructHoneycomb;
 	}
 
 CleanUpConstructHoneycomb:

@@ -480,7 +480,7 @@ typedef struct
 #define MAX_VERTEX_FIGURE_SCALE			4.0
 #define MIN_BRIGHTNESS					(1.0/16.0)
 #define MAX_BRIGHTNESS					256.0
-#define MAX_TELESCOPE_TILES				12000000	//	about 6 GB while the telescope tiling is built
+#define MAX_TELESCOPE_TILES				12000000	//	about 4 GB while the telescope tiling is built (version 6.1; 6 GB before)
 #define MAX_HONEYCOMB_CELLS				(0xFFFFFFFFu / (unsigned int) sizeof(Honeycell))	//	version 6:  the limit in AllocateHoneycomb()
 #define TELESCOPE_CONE_MARGIN			1.25		//	the cone's half-angle, relative to the view's half-diagonal
 
@@ -1056,6 +1056,10 @@ extern void			SetProgressStageSteps(unsigned int aStage, double aNumSteps);
 extern void			SuppressProgress(bool aSuppressFlag);
 extern bool			ReportProgress(ProgressPhase aPhase, double aDone, double aTotal);
 extern ErrorText	ConstructHolonomyGroup(MatrixList *aGeneratorList, double aTilingRadius, MatrixList **aHolonomyGroup);
+extern void			SetTilingThreadCount(unsigned int aNumThreads);	//	version 6.1:  for the tests (0 means all the cores)
+extern unsigned int	TilingThreadCount(void);						//	version 6.1
+extern bool			ParallelForReportingProgress(void *aContext, void (*aTask)(void *aContext, unsigned int aTask),
+						unsigned int aNumTasks, ProgressPhase aPhase, double aTotal);	//	version 6.1
 extern ErrorText	NeedsBackHemisphere(MatrixList *aHolonomyGroup, SpaceType aSpaceType, bool *aDrawBackHemisphereFlag);
 extern ErrorText	ConstructHornHolonomyGroup(MatrixList *aFacePairings, Matrix *aViewMatrix, const HornShape *aHorn,
 						unsigned int aMaxNumTiles, MatrixList **aHolonomyGroup);	//	added November 2026 (version 5)
