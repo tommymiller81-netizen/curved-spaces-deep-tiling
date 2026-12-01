@@ -72,6 +72,14 @@ void SetUpModelData(ModelData *md)
 	md->itsTelescopeHalfAngle		= 0.0;
 	md->itsTelescopeAxis			= (Vector){{0.0, 0.0, 1.0, 0.0}};
 	md->itsTelescopeNumTiles		= 0;
+	md->itsAutoDeepenFlag			= true;		//	added November 2026 (version 5)
+	md->itsHornInstalled			= false;
+	md->itsFullHoneycomb			= NULL;
+	md->itsFullVertexOwnership		= NULL;
+	md->itsSpaceGeneration			= 0;
+	md->itsViewWidthPx				= 0.0;
+	md->itsViewHeightPx				= 0.0;
+	MatrixIdentity(&md->itsHornPlacement);
 	md->itsFullBuildRadius			= 0.0;
 	md->itsTilesPerUnitVolume		= 0.0;
 
@@ -113,6 +121,10 @@ void SetUpModelData(ModelData *md)
 	md->itsAperture				= 0.25;
 	md->itsCenterpieceType		= CenterpieceEarth;
 #endif
+
+	//	Added November 2026 (version 5):  the settings of each kind of object,
+	//	from the single centerpiece chosen above.
+	SetUpObjectSettings(md);
 
 	md->itsDirichletWallsMeshNeedsRefresh	= true;	//	no mesh is present at launch
 	md->itsVertexFigureMeshNeedsReplacement	= true;	//	no mesh is present at launch
@@ -176,6 +188,7 @@ void ShutDownModelData(ModelData *md)
 {
 	//	Free any allocated memory.
 	//	Leave other information untouched.
+	RestoreFullTiling(md);	//	added November 2026 (version 5):  frees the horn, so that the full tiling gets freed below
 	FreeDirichletDomain(&md->itsDirichletDomain);
 	FreeHoneycomb(&md->itsHoneycomb);
 	ClearVertexClasses(md);	//	added November 2026

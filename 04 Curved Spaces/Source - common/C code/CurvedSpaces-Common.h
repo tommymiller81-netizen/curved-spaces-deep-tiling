@@ -218,6 +218,7 @@ typedef struct
 	Matrix			itsMatrix;
 	Vector			itsCellCenterInWorldSpace;
 	double			itsDistanceCameraToCellCenter;
+	uint32_t		itsScatterSeed;	//	added November 2026 (version 5):  see TileScatterSeed()
 } Honeycell;
 typedef struct
 {
@@ -255,7 +256,8 @@ typedef enum
 	CenterpieceEarth,
 	CenterpieceGalaxy,
 	CenterpieceGyroscope,
-	CenterpieceEllipticalGalaxy	//	added November 2026 (version 4):  a spherical galaxy, drawn as a glowing ball
+	CenterpieceEllipticalGalaxy,	//	added November 2026 (version 4):  a spherical galaxy, drawn as a glowing ball
+	CenterpieceGalaxyCluster		//	added November 2026 (version 5):  a cluster of galaxies
 #ifdef SHAPE_OF_SPACE_CH_7
 	, CenterpieceCube	//	For figures in Chapter 7 of The Shape of Space
 #endif
@@ -342,8 +344,75 @@ typedef enum
 {
 	ObjectsAtCellCenters,	//	at the center of each tile (Curved Spaces' usual behavior)
 	ObjectsAtFaceCenters,	//	at the center of each face of the tiling
-	ObjectsAtVertices		//	at each vertex of the tiling
+	ObjectsAtVertices,		//	at each vertex of the tiling
+	ObjectsScattered		//	added November 2026 (version 5):  several at chosen points in each tile
 } ObjectLocation;
+
+//	Added November 2026 (version 5):  several kinds of objects at once.
+//
+//	Each kind of centerpiece (Earth, galaxy, elliptical galaxy, galaxy cluster,
+//	gyroscope) has its own settings, in ModelData's itsObjects[], indexed by
+//	CenterpieceType.  ObjectsScattered puts itsCount objects in each tile,
+//	at random or evenly spread points of the Dirichlet domain:  either the same
+//	points in every tile, so that every tile holds images of the same objects,
+//	as in a multiply connected space, or, with itsDifferentPerTile, points
+//	chosen for each tile from a pool of SCATTER_POOL_SIZE random points
+//	(see TileHash() and ScatterPoolIndex()).  itsCenterpieceType remains,
+//	as the first kind shown (or CenterpieceNone), for the code that expects
+//	a single centerpiece.
+#define NUM_OBJECT_TYPES		8		//	room for every CenterpieceType
+#define MAX_SCATTERED_OBJECTS	64
+#define SCATTER_POOL_SIZE		1024	//	a power of 2 (see ScatterPoolIndex())
+
+typedef struct
+{
+	bool			itsShown;
+	ObjectLocation	itsLocation;
+	unsigned int	itsCount;				//	for ObjectsScattered:  1 to MAX_SCATTERED_OBJECTS
+	bool			itsEvenlySpread,		//	for ObjectsScattered:  evenly spread points rather than random ones
+					itsDifferentPerTile;	//	for ObjectsScattered:  each tile its own random points
+	double			itsScale;				//	size relative to the normal size (point size for point sources)
+	unsigned int	itsSeed;				//	for the random points
+} ObjectSettings;
+
+//	Added November 2026 (version 5):  the galaxy cluster, one fixed arrangement of
+//	galaxies, the same in every image (see MakeGalaxyCluster() in CurvedSpacesOptions.c).
+//	Lengths are in units of the cluster's radius.
+#define CLUSTER_NUM_ELLIPTICALS		40		//	besides the brightest galaxy
+#define CLUSTER_NUM_SPIRALS			10
+#define CLUSTER_MAX_MEMBERS			(2 + CLUSTER_NUM_ELLIPTICALS + CLUSTER_NUM_SPIRALS)
+#define CLUSTER_NEAR_ELLIPTICALS	12		//	how many ellipticals and spirals moderately distant
+#define CLUSTER_NEAR_SPIRALS		3		//		images show, besides the brightest galaxy and the light
+
+typedef enum
+{
+	ClusterLight,		//	the intracluster light, a large faint glow
+	ClusterElliptical,	//	a glow, drawn as the elliptical galaxy is
+	ClusterSpiral		//	Weeks' galaxy image on a square
+} ClusterMemberType;
+
+typedef struct
+{
+	ClusterMemberType	itsType;
+	double				itsCenter[3];
+	double				itsRadius;		//	the glow's radius, or half the square's side
+	double				itsColor[3];	//	linear sRGB, premultiplied:  the glow's color at its center,
+										//		or the factor for the spiral's image
+	double				itsAxes[2][3];	//	spirals only:  orthonormal axes of the square
+	double				itsLuminosity;	//	in units of L* (0 for the intracluster light)
+} ClusterMember;
+
+typedef struct
+{
+	unsigned int	itsNumMembers;
+	ClusterMember	itsMembers[CLUSTER_MAX_MEMBERS];	//	the intracluster light, the brightest galaxy,
+														//		the other ellipticals, then the spirals,
+														//		each group by decreasing luminosity
+	double			itsNearLightColor[3];				//	the intracluster light's color in moderately distant
+														//		images, which show only the brightest galaxies:
+														//		it also carries the light of the galaxies left out
+	ClusterMember	itsDistantImage;					//	one glow with the cluster's total light
+} GalaxyCluster;
 
 //	Added November 2026:  objects at the vertices of the tiling.
 //
@@ -382,6 +451,31 @@ typedef enum
 #define MAX_BRIGHTNESS					256.0
 #define MAX_TELESCOPE_TILES				12000000	//	about 6 GB while the telescope tiling is built
 #define TELESCOPE_CONE_MARGIN			1.25		//	the cone's half-angle, relative to the view's half-diagonal
+
+//	Added November 2026 (version 5):  the horn, the region of the automatic deep build.
+//	Seen from the observer, looking along the direction of view, it holds the tiles that
+//	"Draw deeper as the view narrows" draws for every field of view from 90° down to the
+//	narrowest one its depth allows:  at a distance d beyond the drawing depth D, the cone
+//	(TELESCOPE_CONE_MARGIN times the half-diagonal) of the field whose automatic depth is d,
+//	and nearer than D the cone of the 90° view (see HornHalfAngle() in CurvedSpacesFileIO.c).
+//	Tiles whose centers lie within itsMargin of the horn are kept too.  The half-angles
+//	are tabulated at HORN_TABLE_SIZE + 1 evenly spaced distances from D to itsTableEnd.
+#define HORN_TABLE_SIZE					1024
+typedef struct HornBuildInputs	HornBuildInputs;	//	see PrepareHornBuild()
+#define HORN_TILE_BUDGET				6000000		//	about 1.7 GB while the horn is built (measured, Seifert-Weber space)
+typedef struct
+{
+	SpaceType	itsSpaceType;
+	double		itsDrawDepth,		//	D, the drawing depth of the 90° view ("Draw out to")
+				itsMaxDepth,		//	the horn's depth, at most itsTableEnd
+				itsTableEnd,		//	the automatic depth of the narrowest field of view
+				itsAspect,			//	the view's half-diagonal over its half-width along the larger side
+				itsWideHalfAngle,	//	the cone half-angle of the 90° view
+				itsMargin,
+				itsSinhMargin,		//	sinh(itsMargin), or itsMargin in flat space
+				itsPadding,			//	the search goes this much deeper, as the telescope build's does
+				itsHalfAngles[HORN_TABLE_SIZE + 1];
+} HornShape;
 
 
 //	All platform-independent data about the space and
@@ -540,6 +634,17 @@ struct ModelData
 	//	at the centers of its faces, or at its vertices?
 	ObjectLocation	itsObjectLocation;
 
+	//	Added November 2026 (version 5):  the settings of each kind of object,
+	//	and the points of the Dirichlet domain where scattered objects go
+	//	(normalized relative to the SpaceType).  itsScatterChangeCount
+	//	tells the renderer when the points have changed.
+	ObjectSettings	itsObjects[NUM_OBJECT_TYPES];
+	unsigned int	itsNumScatterPoints[NUM_OBJECT_TYPES];
+	Vector			itsScatterPoints[NUM_OBJECT_TYPES][MAX_SCATTERED_OBJECTS];
+	unsigned int	itsScatterPoolSize[NUM_OBJECT_TYPES];
+	Vector			itsScatterPool[NUM_OBJECT_TYPES][SCATTER_POOL_SIZE];
+	unsigned int	itsScatterChangeCount;
+
 	//	Draw the walls of the Dirichlet domain?
 	bool			itsShowWalls;
 
@@ -649,6 +754,20 @@ struct ModelData
 	Vector			itsTelescopeAxis;		//	the cone's axis, a unit tangent vector at the observer (world coordinates)
 	unsigned int	itsTelescopeNumTiles;	//	tiles in the telescope build
 
+	//	Added November 2026 (version 5):  the automatic deep build (see HornShape).
+	//	While itsHornInstalled is set, itsHoneycomb holds the horn's tiles and
+	//	itsFullHoneycomb the full tiling, which comes back as soon as the observer
+	//	moves, or turns farther than the horn covers (see RestoreFullTiling()).
+	bool			itsAutoDeepenFlag,		//	"Deepen automatically when the view is still"
+					itsHornInstalled;
+	Honeycomb		*itsFullHoneycomb;
+	uint64_t		*itsFullVertexOwnership;
+	HornShape		itsHorn;				//	the installed horn, with its depth in itsMaxDepth
+	Matrix			itsHornPlacement;		//	the observer's placement it was built for
+	unsigned int	itsSpaceGeneration;		//	changes whenever the space or its full tiling is replaced
+	double			itsViewWidthPx,			//	the size of the last frame drawn
+					itsViewHeightPx;
+
 	//	For the telescope's estimates:  the radius of the last full build,
 	//	and the number of tiles per unit volume (flat and hyperbolic spaces).
 	double			itsFullBuildRadius,
@@ -682,10 +801,29 @@ typedef struct
 extern double		CharacteristicViewSize(double aFrameWidth, double aFrameHeight);
 extern void			MakeProjectionMatrix(double aFrameWidth, double aFrameHeight, double aZoomFactor, SpaceType aSpaceType, ClippingBoxPortion aClippingBoxPortion, double aProjectionMatrix[4][4]);
 extern double		FieldOfViewZoomFactor(double aFieldOfView);	//	added November 2026 (version 3)
+extern double		AutomaticDepth(SpaceType aSpaceType, double aDepth, double aFieldOfView);	//	added November 2026 (version 5)
 extern double		ViewSolidAngle(double aZoomFactor);			//	added November 2026 (version 3)
 
 //	in CurvedSpacesOptions.c
 extern void			SetCenterpiece(ModelData *md, CenterpieceType aCenterpieceChoice);
+//	Added November 2026 (version 5):  several kinds of objects
+extern void			SetUpObjectSettings(ModelData *md);
+extern bool			IsObjectType(CenterpieceType aType);
+extern void			SetObjectShown(ModelData *md, CenterpieceType aType, bool aShownFlag);
+extern void			SetObjectPlacement(ModelData *md, CenterpieceType aType, ObjectLocation aLocation);
+extern void			SetObjectCount(ModelData *md, CenterpieceType aType, unsigned int aCount);
+extern void			SetObjectEvenlySpread(ModelData *md, CenterpieceType aType, bool anEvenlySpreadFlag);
+extern void			SetObjectDifferentPerTile(ModelData *md, CenterpieceType aType, bool aDifferentFlag);
+extern void			SetObjectScale(ModelData *md, CenterpieceType aType, double aScale);
+extern void			SetObjectSeed(ModelData *md, CenterpieceType aType, unsigned int aSeed);
+extern bool			ObjectIsShown(ModelData *md, CenterpieceType aType);
+extern bool			AnyObjectShown(ModelData *md);
+extern bool			AnyObjectsAtVertices(ModelData *md);
+extern void			SyncLegacyCenterpiece(ModelData *md);
+extern ErrorText	RefreshScatterPoints(ModelData *md, CenterpieceType aType);
+extern ErrorText	RefreshAllScatterPoints(ModelData *md);
+extern void			MakeGalaxyCluster(GalaxyCluster *aCluster, uint64_t aSeed);	//	added November 2026 (version 5)
+extern bool			ClusterMemberIsNear(unsigned int anIndex);
 extern void			SetShowObserver(ModelData *md, bool aShowObserverChoice);
 extern void			SetShowColorCoding(ModelData *md, bool aShowColorCodingChoice);
 extern void			SetShowCliffordParallels(ModelData *md, CliffordMode aCliffordMode);
@@ -730,6 +868,21 @@ extern ErrorText	LoadGeneratorFile(ModelData *md, Byte *anInputText);
 extern ErrorText	LoadFlatComparisonSpace(ModelData *md, double aVolume, double aBuildRadius);
 extern ErrorText	BuildTelescopeTiling(ModelData *md, double aConeDepth, double aConeHalfAngle);	//	added November 2026 (version 3)
 extern double		EstimateTelescopeTileCount(ModelData *md, double aConeDepth, double aConeHalfAngle);
+extern void			MakeHornShape(ModelData *md, double aViewWidth, double aViewHeight, HornShape *aHorn);	//	added November 2026 (version 5)
+extern double		HornHalfAngle(const HornShape *aHorn, double aDistance);
+extern double		HornCoverageDepth(const HornShape *aHorn, double anAngle);
+extern double		EstimateHornTileCount(ModelData *md, const HornShape *aHorn, double aMaxDepth);
+extern double		HornDepthForBudget(ModelData *md, const HornShape *aHorn, double aBudget);
+extern ErrorText	ComputeHornTiling(ModelData *md, Matrix *aUserBodyPlacement, const HornShape *aHorn,
+						Honeycomb **aHoneycomb, uint64_t **aVertexOwnership);
+extern ErrorText	PrepareHornBuild(ModelData *md, const HornShape *aHorn, HornBuildInputs **anInputs);
+extern ErrorText	RunHornBuild(HornBuildInputs *anInputs, Honeycomb **aHoneycomb);
+extern void			FreeHornBuild(HornBuildInputs **anInputs);
+extern double		EstimateHornTiles(SpaceType aSpaceType, double aTilesPerUnitVolume, const HornShape *aHorn, double aMaxDepth);
+extern void			InstallHornTiling(ModelData *md, Honeycomb **aHoneycomb, const HornShape *aHorn, const Matrix *aPlacement);
+extern void			RestoreFullTiling(ModelData *md);
+extern double		HornCoverage(ModelData *md);
+extern bool			HornShouldGiveWay(ModelData *md);
 extern double		TelescopeAimAngle(ModelData *md);
 extern double		ViewHalfDiagonalAngle(double aViewWidth, double aViewHeight, double aFieldOfView);
 extern void			ClearVertexClasses(ModelData *md);
@@ -761,12 +914,23 @@ extern void			SuppressProgress(bool aSuppressFlag);
 extern bool			ReportProgress(ProgressPhase aPhase, double aDone, double aTotal);
 extern ErrorText	ConstructHolonomyGroup(MatrixList *aGeneratorList, double aTilingRadius, MatrixList **aHolonomyGroup);
 extern ErrorText	NeedsBackHemisphere(MatrixList *aHolonomyGroup, SpaceType aSpaceType, bool *aDrawBackHemisphereFlag);
+extern ErrorText	ConstructHornHolonomyGroup(MatrixList *aFacePairings, Matrix *aViewMatrix, const HornShape *aHorn,
+						unsigned int aMaxNumTiles, MatrixList **aHolonomyGroup);	//	added November 2026 (version 5)
 extern ErrorText	ConstructTelescopeHolonomyGroup(MatrixList *aFacePairings, Matrix *aViewMatrix, SpaceType aSpaceType,
 						double aBallRadius, double aConeDepth, double aConeHalfAngle, double aMargin,
 						unsigned int aMaxNumTiles, MatrixList **aHolonomyGroup);	//	added November 2026 (version 3)
 
 //	in CurvedSpacesDirichlet.c
 extern ErrorText	ConstructDirichletDomain(MatrixList *aHolonomyGroup, DirichletDomain **aDirichletDomain);
+//	Added November 2026 (version 5):  points for scattered objects
+extern bool			DirichletDomainContainsPoint(DirichletDomain *aDirichletDomain, Vector *aPoint);
+extern ErrorText	MakeScatterPoints(DirichletDomain *aDirichletDomain, SpaceType aSpaceType, unsigned int aNumPoints,
+						bool anEvenlySpreadFlag, unsigned int aSeed, Vector *somePoints);
+extern uint64_t		TileHash(Matrix *aTileMatrix);
+extern uint64_t		SplitMix64(uint64_t *aState);		//	added November 2026 (version 5)
+extern double		RandomFraction(uint64_t *aState);	//	uniform in [0, 1)
+extern unsigned int	ScatterPoolIndex(uint64_t aTileHash, unsigned int anObjectIndex);
+extern uint32_t		TileScatterSeed(Matrix *aTileMatrix);	//	added November 2026 (version 5)
 extern void			FreeDirichletDomain(DirichletDomain **aDirichletDomain);
 extern double		DirichletDomainOutradius(DirichletDomain *aDirichletDomain);
 extern void			StayInDirichletDomain(DirichletDomain *aDirichletDomain, Matrix *aPlacement);

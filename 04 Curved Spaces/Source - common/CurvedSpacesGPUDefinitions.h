@@ -21,8 +21,26 @@ enum
 {
 	BufferIndexVertexAttributes	= 0,
 	BufferIndexTilingGroup		= 1,
-	BufferIndexUniforms			= 2
+	BufferIndexUniforms			= 2,
+	BufferIndexPlacements		= 3,	//	added November 2026 (version 5):  several objects per tile
+	BufferIndexTileSeeds		= 4,
+	BufferIndexPlacementData	= 5
 };
+
+//	Added November 2026 (version 5):  several objects in each tile, at the points of a table
+//	of placements (translations in the tile's own coordinates).  With itsCount > 0 the
+//	instance index counts objects:  object k of tile t has instance index t * itsCount + k,
+//	and sits at placement k, or, with itsDifferentPerTile, at placement
+//	(start + k * step) mod GPU_SCATTER_POOL_SIZE, where the tile's seed holds start
+//	in its low 16 bits and the (odd) step in its high 16 bits.  itsCount = 0 draws
+//	one object at each instance's own matrix, as before.  Point sources take their
+//	positions from the point buffer, one vertex per object and one instance per tile.
+#define GPU_SCATTER_POOL_SIZE	1024
+typedef struct
+{
+	unsigned int	itsCount,
+					itsDifferentPerTile;
+} ObjectPlacementData;
 
 enum
 {

@@ -41,6 +41,26 @@
 #define ELLIPTICAL_GALAXY_SIDES		16
 #define ELLIPTICAL_GALAXY_COLOR		{1.00, 0.72, 0.45, 1.00}
 
+//	Added November 2026 (version 5):  the galaxy cluster (see MakeGalaxyCluster()
+//	in CurvedSpacesOptions.c), with radius CLUSTER_RADIUS in the program's units
+//	at normal size.  Images whose cluster is less than CLUSTER_NEAR_PIXELS in radius
+//	on the screen show only the brightest galaxies, and images less than
+//	CLUSTER_DISTANT_PIXELS a single glow (see -writeBandsIntoBufferSet:…).
+#define CLUSTER_RADIUS				0.45
+#define CLUSTER_NEAR_PIXELS			40.0
+#define CLUSTER_DISTANT_PIXELS		8.0
+#define CLUSTER_SEED				1
+
+//	At most CLUSTER_MAX_FULL_IMAGES images show every galaxy, and at most
+//	CLUSTER_MAX_NEAR_IMAGES more the brightest ones, which keeps the cost bounded
+//	in flat spaces, where distant clusters shrink only slowly.
+#define CLUSTER_MAX_FULL_IMAGES		4096
+#define CLUSTER_MAX_NEAR_IMAGES		49152
+
+//	Added November 2026 (version 5):  the partly transparent objects are drawn back to
+//	front in bands of distance, every kind in a band before the next nearer band.
+#define MAX_BANDS					16
+
 //	How fast should the galaxy, Earth and gyroscope spin?
 //	Express their speeds as integer multiples of the default rotation speed.
 //	The reason they're integer multiples is that itsRotationAngle
@@ -176,6 +196,22 @@ typedef struct
 	//	by the antipodal map as well as the view matrix.
 	//
 	id<MTLBuffer>	itsInvertedTilingBuffer;
+
+	//	Added November 2026 (version 5):  each tile's choice of scattered objects
+	//	(Honeycell's itsScatterSeed), in the same orders as the plain, reflected
+	//	and full buffers above, when some kind of object differs from tile to tile;
+	//	otherwise nil.
+	id<MTLBuffer>	itsPlainSeedBuffer,
+					itsReflectedSeedBuffer,
+					itsFullSeedBuffer;
+
+	//	Added November 2026 (version 5):  bands of distance for the partly transparent
+	//	objects, as ranges [itsBandEdges[b], itsBandEdges[b+1]) of front-to-back indices
+	//	(tiles, or objects for the vertex objects), with the galaxy cluster's level
+	//	of detail in each band.
+	unsigned int	itsNumBands,
+					itsBandEdges[MAX_BANDS + 1],
+					itsClusterLevels[MAX_BANDS];
 }
 @end
 @implementation TilingBufferSet
@@ -189,6 +225,7 @@ typedef struct
 					itsIndexBuffer;
 	bool			itsCubeMapFlag;	//	true = cube map;  false = traditional texture
 	bool			itsEllipticalFlag;	//	added November 2026 (version 4):  the elliptical galaxy's disk
+	bool			itsNoDepthWriteFlag;	//	added November 2026 (version 5):  drawn without writing depth
 }
 @end
 @implementation Mesh
@@ -215,12 +252,40 @@ typedef struct
 @interface FaceCenterpiece : NSObject
 {
 @public
-	MeshSet	*itsMeshSet;
+	MeshSet	*itsMeshSet,
+			*itsSecondMeshSet;	//	added November 2026 (version 5):  the galaxy cluster's spirals, or nil
 	bool	itsPlainTilesOnly;	//	draw only in tiles with the same parity as the view?
 }
 @end
 @implementation FaceCenterpiece
 @end
+
+//	Added November 2026 (version 5):  one frame's objects, for every kind shown.
+//	Each kind has one or two parts (the galaxy cluster's glows and spirals).
+@interface ObjectFrameData : NSObject
+{
+@public
+	bool								itsShown[NUM_OBJECT_TYPES];
+	ObjectLocation						itsLocation[NUM_OBJECT_TYPES];		//	where this frame draws them
+	MeshSet								*itsMeshSets[NUM_OBJECT_TYPES][2];	//	with the current rotation and size
+	NSMutableArray<FaceCenterpiece *>	*itsFaceObjects[NUM_OBJECT_TYPES];
+	id<MTLBuffer>						itsPlacements[NUM_OBJECT_TYPES];	//	scattered objects' translations
+	unsigned int						itsNumPerTile[NUM_OBJECT_TYPES];
+	bool								itsDifferentPerTile[NUM_OBJECT_TYPES];
+	id<MTLBuffer>						itsPoints[NUM_OBJECT_TYPES];		//	point sources' positions
+	NSUInteger							itsNumPoints[NUM_OBJECT_TYPES];
+}
+@end
+@implementation ObjectFrameData
+@end
+
+//	Added November 2026 (version 5):  several objects per tile (see ObjectPlacementData).
+typedef struct
+{
+	unsigned int						itsCount;			//	objects per tile, or 0 for one at each instance's matrix
+	bool								itsDifferentPerTile;
+	__unsafe_unretained id<MTLBuffer>	itsPlacements;		//	translations, as float4x4
+} ScatterDraw;
 
 
 
@@ -236,6 +301,14 @@ static MeshSet						*MakeEarthMeshSet(id<MTLDevice> aDevice);
 static MeshSet						*MakeGalaxyMeshSet(id<MTLDevice> aDevice);
 static MeshSet						*MakeEllipticalGalaxyMeshSet(id<MTLDevice> aDevice);	//	added November 2026 (version 4)
 static bool							CenterpieceIsTransparent(CenterpieceType aCenterpieceType);
+static void							MakeGalaxyClusterMeshSets(id<MTLDevice> aDevice, MeshSet **aGlowMeshSet, MeshSet **aSpiralMeshSet);	//	added November 2026 (version 5)
+static void							AddGlowToArrays(CurvedSpacesVertexData *someVertices, UInt16 (*someFacets)[3],
+										unsigned int *aNumVertices, unsigned int *aNumFacets,
+										const double aCenter[3], double aRadius, const double aColor[4]);
+static Mesh							*MakeMeshFromVertexData(id<MTLDevice> aDevice, CurvedSpacesVertexData *someVertices, unsigned int aNumVertices,
+										UInt16 (*someFacets)[3], unsigned int aNumFacets);
+static ObjectLocation				EffectiveObjectLocation(ModelData *md, unsigned int aKind, bool aPlacementsAvailable);
+static unsigned int					NumObjectParts(unsigned int aKind);
 static MeshSet						*MakeGyroscopeMeshSet(id<MTLDevice> aDevice);
 #ifdef SHAPE_OF_SPACE_CH_7
 static MeshSet						*MakeCubeMeshSet(id<MTLDevice> aDevice);
@@ -293,14 +366,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 @implementation CurvedSpacesRenderer
 {
-	//	Which centerpiece do itsUnrotatedCenterpieceMeshSet
-	//	and itsCenterpieceTexture currently represent?
-	CenterpieceType				itsCenterpieceType;
+	//	Modified November 2026 (version 5):  every kind of object has its own meshes
+	//	and texture, made when the kind is first shown (see -updateMeshesAndTexturesAsNeededUsingModelData:).
+	//	Part 1 is the galaxy cluster's spirals;  the other kinds have only part 0.
+	MeshSet						*itsUnrotatedObjectMeshSets[NUM_OBJECT_TYPES][2];
+	id<MTLTexture>				itsObjectTextures[NUM_OBJECT_TYPES];
+	bool						itsObjectMade[NUM_OBJECT_TYPES];
 
 	id<MTLBuffer>				itsUniformBuffer[NUM_INFLIGHT_BUFFERS];
 	TilingBufferSet				*itsTilingBufferSet[NUM_INFLIGHT_BUFFERS];
-	MeshSet						*itsRotatedCenterpieceMeshSet[NUM_INFLIGHT_BUFFERS],	//	Earth, galaxy or gyroscope, with current rotation applied
-								*itsTransformedObserverMeshSet[NUM_INFLIGHT_BUFFERS];
+	ObjectFrameData				*itsObjectFrames[NUM_INFLIGHT_BUFFERS];	//	added November 2026 (version 5)
+	MeshSet						*itsTransformedObserverMeshSet[NUM_INFLIGHT_BUFFERS];
 	
 	id<MTLRenderPipelineState>	itsRenderPipelineStateSphericalFogBoxFull,
 								itsRenderPipelineStateSphericalFogBoxFullCubeMap,
@@ -322,7 +398,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								itsRenderPipelineStateNoFogBoxFrontCubeMap,
 								itsRenderPipelineStateNoFogBoxBack,
 								itsRenderPipelineStateNoFogBoxBackCubeMap;
-	id<MTLDepthStencilState>	itsDepthStencilState;
+	id<MTLDepthStencilState>	itsDepthStencilState,
+								itsTransparentDepthStencilState;	//	added November 2026 (version 5):  tests depth without writing it
 
 	//	Added November 2026:  point sources, and objects at the centers of faces or at vertices.
 	id<MTLRenderPipelineState>	itsPointPipelineStateSphericalFog,
@@ -336,25 +413,21 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								itsEllipticalPipelineStateEuclideanFog,
 								itsEllipticalPipelineStateHyperbolicFog,
 								itsEllipticalPipelineStateNoFog;
-	id<MTLBuffer>				itsPointPositionBuffer[NUM_INFLIGHT_BUFFERS];
-	NSMutableArray<FaceCenterpiece *>	*itsFaceCenterpieces[NUM_INFLIGHT_BUFFERS];
 	TilingBufferSet				*itsVertexTilingBufferSet[NUM_INFLIGHT_BUFFERS];	//	one instance matrix per vertex object
 
 	//	itsDirichletWallsMeshSet and itsVertexFigureMeshSet
 	//	get used directly by the GPU.
-	//	By contrast, itsUnrotatedCenterpieceMeshSet and
+	//	By contrast, itsUnrotatedObjectMeshSets and
 	//	itsUntransformedObserverMeshSet serve only
 	//	as the input data that gets transformed and written to
-	//	itsRotatedCenterpieceMeshSet and itsTransformedObserverMeshSet
+	//	itsObjectFrames and itsTransformedObserverMeshSet
 	//	once per frame.
 	MeshSet						*itsDirichletWallsMeshSet,
-								*itsUnrotatedCenterpieceMeshSet,
 								*itsVertexFigureMeshSet,
 								*itsUntransformedObserverMeshSet;
 
 	id<MTLTexture>				itsWoodWallTexture,
 								itsPaperWallTexture,
-								itsCenterpieceTexture,	//	for Earth, galaxy or gyroscope
 								itsStoneVertexFigureTexture,
 								itsWhiteObserverTexture;
 
@@ -403,8 +476,6 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//
 	
 	[super setUpGraphicsWithModelData:md];
-	
-	itsCenterpieceType = md->itsCenterpieceType;
 
 	[self setUpPipelineStates];
 	//	Added November 2026 (version 3).
@@ -624,11 +695,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[theDepthStencilDescriptor setDepthCompareFunction:MTLCompareFunctionLess];
 	[theDepthStencilDescriptor setDepthWriteEnabled:YES];
 	itsDepthStencilState = [itsDevice newDepthStencilStateWithDescriptor:theDepthStencilDescriptor];
+
+	//	Added November 2026 (version 5):  the glows and the galaxy cluster's spirals
+	//	are hidden by nearer opaque objects, but don't hide what's drawn after them.
+	[theDepthStencilDescriptor setDepthWriteEnabled:NO];
+	itsTransparentDepthStencilState = [itsDevice newDepthStencilStateWithDescriptor:theDepthStencilDescriptor];
 }
 
 - (void)shutDownDepthStencilState
 {
-	itsDepthStencilState = nil;
+	itsDepthStencilState			= nil;
+	itsTransparentDepthStencilState	= nil;
 }
 
 - (void)setUpFixedBuffersWithModelData:(ModelData *)md
@@ -636,7 +713,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsDirichletWallsMeshSet = MakeEmptyMeshSet();
 	RefreshDirichletWalls(itsDirichletWallsMeshSet, itsDevice, md);
 	
-	itsUnrotatedCenterpieceMeshSet	= MakeCenterpieceMeshSet(itsCenterpieceType, itsDevice);
+	//	Modified November 2026 (version 5):  the objects' meshes get made when first needed.
+	[self forgetObjectMeshesAndTextures];
 	itsVertexFigureMeshSet			= MakeVertexFigureMeshSet(itsDevice, md);
 	itsUntransformedObserverMeshSet	= MakeObserverMeshSet(itsDevice);
 }
@@ -644,7 +722,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 - (void)shutDownFixedBuffers
 {
 	itsDirichletWallsMeshSet		= nil;
-	itsUnrotatedCenterpieceMeshSet	= nil;
+	[self forgetObjectMeshesAndTextures];
 	itsVertexFigureMeshSet			= nil;
 	itsUntransformedObserverMeshSet	= nil;
 }
@@ -657,10 +735,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	{
 		itsUniformBuffer[i]					= [itsDevice newBufferWithLength:sizeof(CurvedSpacesUniformData) options:MTLResourceStorageModeShared];
 		itsTilingBufferSet[i]				= MakeEmptyTilingBufferSet();
-		itsRotatedCenterpieceMeshSet[i]		= MakeEmptyMeshSet();
+		itsObjectFrames[i]					= [[ObjectFrameData alloc] init];	//	added November 2026 (version 5)
 		itsTransformedObserverMeshSet[i]	= MakeEmptyMeshSet();
-		itsPointPositionBuffer[i]			= [itsDevice newBufferWithLength:MAX_FACE_CENTERS * sizeof(simd_float4) options:MTLResourceStorageModeShared];
-		itsFaceCenterpieces[i]				= [[NSMutableArray<FaceCenterpiece *> alloc] initWithCapacity:MAX_FACE_CENTERS];
 		itsVertexTilingBufferSet[i]			= MakeEmptyTilingBufferSet();
 	}
 }
@@ -673,10 +749,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	{
 		itsUniformBuffer[i]					= nil;
 		itsTilingBufferSet[i]				= nil;
-		itsRotatedCenterpieceMeshSet[i]		= nil;
+		itsObjectFrames[i]					= nil;
 		itsTransformedObserverMeshSet[i]	= nil;
-		itsPointPositionBuffer[i]			= nil;
-		itsFaceCenterpieces[i]				= nil;
 		itsVertexTilingBufferSet[i]			= nil;
 	}
 }
@@ -719,10 +793,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	itsPaperWallTexture			= LoadTexture(theTextureLoader, @"paper", theTextureLoaderOptions, &theError);
 
-	itsCenterpieceTexture		= [self loadTextureForCenterpiece:	itsCenterpieceType
-											textureLoader:			theTextureLoader
-											textureLoaderOptions:	theTextureLoaderOptions
-											error:					&theError];
+	//	(Modified November 2026, version 5:  the objects' textures get loaded when first needed.)
 
 	itsStoneVertexFigureTexture	= LoadTexture(theTextureLoader, @"stone", theTextureLoaderOptions, &theError);
 
@@ -733,7 +804,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 {
 	itsWoodWallTexture			= nil;
 	itsPaperWallTexture			= nil;
-	itsCenterpieceTexture		= nil;
+	[self forgetObjectMeshesAndTextures];
 	itsStoneVertexFigureTexture	= nil;
 	itsWhiteObserverTexture		= nil;
 }
@@ -791,21 +862,16 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					 forKey:	@"tiling buffer set"];
 
 	[self updateMeshesAndTexturesAsNeededUsingModelData:md];
-	
-	[self writeRotatedCenterpieceIntoMeshSet:itsRotatedCenterpieceMeshSet[anInflightBufferIndex] modelData:md];
-	[theDictionary setValue:	itsRotatedCenterpieceMeshSet[anInflightBufferIndex]
-					 forKey:	@"rotated centerpiece mesh set"];
 
-	//	Added November 2026:  point sources, and objects at the centers of faces or at vertices.
-	[theDictionary setValue:	@([self writePointPositionsIntoBuffer:itsPointPositionBuffer[anInflightBufferIndex] modelData:md])
-					 forKey:	@"point count"];
-	[theDictionary setValue:	itsPointPositionBuffer[anInflightBufferIndex]
-					 forKey:	@"point buffer"];
-	[self writeFaceCenterpiecesIntoArray:itsFaceCenterpieces[anInflightBufferIndex] modelData:md];
-	[theDictionary setValue:	itsFaceCenterpieces[anInflightBufferIndex]
-					 forKey:	@"face centerpieces"];
+	//	Modified November 2026 (version 5):  every kind of object shown,
+	//	as meshes, face copies, scattered placements and point sources.
+	[self writeObjectFrame:itsObjectFrames[anInflightBufferIndex] modelData:md];
+	[theDictionary setValue:	itsObjectFrames[anInflightBufferIndex]
+					 forKey:	@"object frame"];
 	[self writeVertexObjectsIntoBufferSet:	itsVertexTilingBufferSet[anInflightBufferIndex]
 							   viewMatrix:	&theViewProjectionMatrixSet.itsViewMatrix
+							  objectFrame:	itsObjectFrames[anInflightBufferIndex]
+								   tiling:	itsTilingBufferSet[anInflightBufferIndex]
 								modelData:	md];
 	[theDictionary setValue:	itsVertexTilingBufferSet[anInflightBufferIndex]
 					 forKey:	@"vertex tiling buffer set"];
@@ -823,8 +889,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	ViewProjectionMatrixSet				theViewProjectionMatrixSet;
 	id<MTLBuffer>						theOneShotUniformBuffer;
 	TilingBufferSet						*theOneShotTilingBufferSet;
-	MeshSet								*theOneShotCenterpieceMeshSet,
-										*theOneShotObserverMeshSet;
+	MeshSet								*theOneShotObserverMeshSet;
+	ObjectFrameData						*theOneShotObjectFrame;		//	added November 2026 (version 5)
 	
 	theDictionary = [[NSMutableDictionary<NSString *, id> alloc] initWithCapacity:2];
 
@@ -848,31 +914,20 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	[self updateMeshesAndTexturesAsNeededUsingModelData:md];
 
-	theOneShotCenterpieceMeshSet = MakeEmptyMeshSet();
-	[self writeRotatedCenterpieceIntoMeshSet:theOneShotCenterpieceMeshSet modelData:md];
-	[theDictionary setValue:	theOneShotCenterpieceMeshSet
-					 forKey:	@"rotated centerpiece mesh set"];
-
-	//	Added November 2026:  point sources, and objects at the centers of faces or at vertices.
+	//	Modified November 2026 (version 5):  every kind of object shown.
 	{
-		id<MTLBuffer>						theOneShotPointBuffer;
-		NSMutableArray<FaceCenterpiece *>	*theOneShotFaceCenterpieces;
-		TilingBufferSet						*theOneShotVertexTilingBufferSet;
+		TilingBufferSet	*theOneShotVertexTilingBufferSet;
 
-		theOneShotPointBuffer = [itsDevice newBufferWithLength:MAX_FACE_CENTERS * sizeof(simd_float4) options:MTLResourceStorageModeShared];
-		[theDictionary setValue:	@([self writePointPositionsIntoBuffer:theOneShotPointBuffer modelData:md])
-						 forKey:	@"point count"];
-		[theDictionary setValue:	theOneShotPointBuffer
-						 forKey:	@"point buffer"];
-
-		theOneShotFaceCenterpieces = [[NSMutableArray<FaceCenterpiece *> alloc] initWithCapacity:MAX_FACE_CENTERS];
-		[self writeFaceCenterpiecesIntoArray:theOneShotFaceCenterpieces modelData:md];
-		[theDictionary setValue:	theOneShotFaceCenterpieces
-						 forKey:	@"face centerpieces"];
+		theOneShotObjectFrame = [[ObjectFrameData alloc] init];
+		[self writeObjectFrame:theOneShotObjectFrame modelData:md];
+		[theDictionary setValue:	theOneShotObjectFrame
+						 forKey:	@"object frame"];
 
 		theOneShotVertexTilingBufferSet = MakeEmptyTilingBufferSet();
 		[self writeVertexObjectsIntoBufferSet:	theOneShotVertexTilingBufferSet
 								   viewMatrix:	&theViewProjectionMatrixSet.itsViewMatrix
+								  objectFrame:	theOneShotObjectFrame
+									   tiling:	theOneShotTilingBufferSet
 									modelData:	md];
 		[theDictionary setValue:	theOneShotVertexTilingBufferSet
 						 forKey:	@"vertex tiling buffer set"];
@@ -1050,6 +1105,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aTilingBufferSet->itsFullBackToFrontTilingBuffer		= nil;
 		aTilingBufferSet->itsInvertedTilingBuffer				= nil;
 
+		//	Added November 2026 (version 5).
+		aTilingBufferSet->itsPlainSeedBuffer		= nil;
+		aTilingBufferSet->itsReflectedSeedBuffer	= nil;
+		aTilingBufferSet->itsFullSeedBuffer			= nil;
+		aTilingBufferSet->itsNumBands				= 0;
+
 		return;
 	}
 
@@ -1072,6 +1133,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	(Modified November 2026, version 3:  field of view, automatic depth,
 	//	and no sorting for the telescope build, whose tiles are already
 	//	sorted by distance from the observer, who may turn but not move.)
+	//	(Modified November 2026, version 5:  the automatic deep build's horn, also built
+	//	for an observer who stays put, skips the full sort too;  its coverage depends
+	//	on the view's shape, kept in md for EffectiveHorizonRadius().)
+	md->itsViewWidthPx	= anImageSize.width;
+	md->itsViewHeightPx	= anImageSize.height;
 	CullAndSortVisibleCells(md->itsHoneycomb,
 							&aMatrixSet.itsViewMatrix,
 							anImageSize.width,
@@ -1080,7 +1146,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							EffectiveHorizonRadius(md),
 							DirichletDomainOutradius(md->itsDirichletDomain),
 							md->itsSpaceType,
-							! md->itsTelescopeFlag);
+							! (md->itsTelescopeFlag || md->itsHornInstalled));
 
 	//	There should always be a cell containing the origin,
 	//	and it should be visible.  Nevertheless the code below
@@ -1251,6 +1317,185 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			theInvertedMatrix == theInvertedBufferData + aTilingBufferSet->itsNumInvertedTiles,
 			"Wrote unexpected number of inverted back-hemisphere matrices in -writeSortedVisibleTilesIntoBufferSet:...");
 	}
+
+	//	Added November 2026 (version 5):  the tiles' choices of scattered objects,
+	//	and the bands of distance for the partly transparent objects.
+	[self writeSeedsIntoBufferSet:aTilingBufferSet viewMatrix:&aMatrixSet.itsViewMatrix modelData:md];
+	[self writeBandsIntoBufferSet:aTilingBufferSet forImageSize:anImageSize modelData:md];
+}
+
+//	Added November 2026 (version 5).
+- (void)writeSeedsIntoBufferSet:	(TilingBufferSet *)aTilingBufferSet
+					 viewMatrix:	(const Matrix *)aViewMatrix
+					  modelData:	(ModelData *)md
+{
+	//	For objects that differ from tile to tile, each visible tile's seed
+	//	(see TileScatterSeed()), in the same three orders as the tiles' matrices:
+	//	the plain and reflected tiles front to back, and all of them back to front,
+	//	with the parity test of -writeSortedVisibleTilesIntoBufferSet:… .
+	bool			theSeedsWanted;
+	unsigned int	theNumCells,
+					thePlainCount,
+					theReflectedCount,
+					t,
+					i;
+	NSUInteger		theLength;
+	uint32_t		*thePlainSeeds,
+					*theReflectedSeeds,
+					*theFullSeeds;
+	Honeycell		*theCell;
+
+	theSeedsWanted = false;
+	for (t = 0; t < NUM_OBJECT_TYPES; t++)
+		if (ObjectIsShown(md, (CenterpieceType)t)
+		 && md->itsObjects[t].itsDifferentPerTile
+		 && EffectiveObjectLocation(md, t, itsDepthCuesAvailable) == ObjectsScattered)
+		{
+			theSeedsWanted = true;
+		}
+
+	theNumCells = md->itsHoneycomb->itsNumVisibleCells;
+	if ( ! theSeedsWanted || theNumCells == 0 )
+	{
+		aTilingBufferSet->itsPlainSeedBuffer		= nil;
+		aTilingBufferSet->itsReflectedSeedBuffer	= nil;
+		aTilingBufferSet->itsFullSeedBuffer			= nil;
+		return;
+	}
+
+	theLength = theNumCells * sizeof(uint32_t);
+	if ([aTilingBufferSet->itsFullSeedBuffer length] < theLength)
+	{
+		aTilingBufferSet->itsPlainSeedBuffer		= [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theLength) options:MTLResourceStorageModeShared];
+		aTilingBufferSet->itsReflectedSeedBuffer	= [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theLength) options:MTLResourceStorageModeShared];
+		aTilingBufferSet->itsFullSeedBuffer			= [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theLength) options:MTLResourceStorageModeShared];
+	}
+	thePlainSeeds		= (uint32_t *) [aTilingBufferSet->itsPlainSeedBuffer		contents];
+	theReflectedSeeds	= (uint32_t *) [aTilingBufferSet->itsReflectedSeedBuffer	contents];
+	theFullSeeds		= (uint32_t *) [aTilingBufferSet->itsFullSeedBuffer			contents];
+	if (thePlainSeeds == NULL || theReflectedSeeds == NULL || theFullSeeds == NULL)
+	{
+		aTilingBufferSet->itsPlainSeedBuffer		= nil;
+		aTilingBufferSet->itsReflectedSeedBuffer	= nil;
+		aTilingBufferSet->itsFullSeedBuffer			= nil;
+		return;
+	}
+
+	thePlainCount		= 0;
+	theReflectedCount	= 0;
+	for (i = 0; i < theNumCells; i++)
+	{
+		theCell = md->itsHoneycomb->itsVisibleCells[i];
+		if (theCell->itsMatrix.itsParity == aViewMatrix->itsParity)
+			thePlainSeeds[thePlainCount++]			= theCell->itsScatterSeed;
+		else
+			theReflectedSeeds[theReflectedCount++]	= theCell->itsScatterSeed;
+		theFullSeeds[theNumCells - 1 - i] = theCell->itsScatterSeed;
+	}
+}
+
+//	Added November 2026 (version 5).
+- (void)writeBandsIntoBufferSet:	(TilingBufferSet *)aTilingBufferSet
+				   forImageSize:	(CGSize)anImageSize
+					  modelData:	(ModelData *)md
+{
+	//	The partly transparent objects get drawn back to front, every kind in a band
+	//	of distance before the next nearer band.  The bands' edges come at the tile
+	//	indices 1, 8, 64, …, and where the galaxy cluster's images change their level
+	//	of detail:  where the cluster's radius on the screen falls below CLUSTER_NEAR_PIXELS
+	//	and CLUSTER_DISTANT_PIXELS (or the counts of CLUSTER_MAX_FULL_IMAGES and
+	//	CLUSTER_MAX_NEAR_IMAGES are reached).  An object of radius ρ at distance d looks about
+	//	ρ/S(d) radians in radius, with S(d) = sinh d in hyperbolic space and d in flat space;
+	//	a spherical space shows every image of the cluster in full.
+	unsigned int	theNumTiles,
+					theEdges[MAX_BANDS + 3],
+					theNumEdges,
+					theNearIndex,
+					theDistantIndex,
+					theEdge,
+					theValue,
+					b,
+					i,
+					j;
+	double			thePixelsPerUnit,
+					theRadius;
+
+	theNumTiles		= aTilingBufferSet->itsTotalNumTiles;
+	theNumEdges		= 0;
+	theNearIndex	= theNumTiles;
+	theDistantIndex	= theNumTiles;
+
+	for (theEdge = 1; theEdge < theNumTiles && theNumEdges < 9; theEdge *= 8)
+		theEdges[theNumEdges++] = theEdge;
+
+	if (ObjectIsShown(md, CenterpieceGalaxyCluster)
+	 && md->itsSpaceType != SpaceSpherical
+	 && theNumTiles > 0)
+	{
+		thePixelsPerUnit	= 0.5 * fmax(anImageSize.width, anImageSize.height) * FieldOfViewZoomFactor(md->itsFieldOfView);
+		theRadius			= CLUSTER_RADIUS * md->itsObjects[CenterpieceGalaxyCluster].itsScale;
+		theNearIndex		= [self firstVisibleTileBeyondSize:thePixelsPerUnit * theRadius / CLUSTER_NEAR_PIXELS
+												modelData:md];
+		theDistantIndex		= [self firstVisibleTileBeyondSize:thePixelsPerUnit * theRadius / CLUSTER_DISTANT_PIXELS
+												modelData:md];
+		if (theNearIndex > CLUSTER_MAX_FULL_IMAGES)
+			theNearIndex = CLUSTER_MAX_FULL_IMAGES;
+		if (theDistantIndex > theNearIndex + CLUSTER_MAX_NEAR_IMAGES)
+			theDistantIndex = theNearIndex + CLUSTER_MAX_NEAR_IMAGES;
+		if (theNearIndex > 0 && theNearIndex < theNumTiles)
+			theEdges[theNumEdges++] = theNearIndex;
+		if (theDistantIndex > 0 && theDistantIndex < theNumTiles)
+			theEdges[theNumEdges++] = theDistantIndex;
+	}
+
+	//	Sort the edges, drop repeats, and make the bands.
+	for (i = 1; i < theNumEdges; i++)
+	{
+		theValue = theEdges[i];
+		for (j = i; j > 0 && theEdges[j-1] > theValue; j--)
+			theEdges[j] = theEdges[j-1];
+		theEdges[j] = theValue;
+	}
+	b = 0;
+	aTilingBufferSet->itsBandEdges[b] = 0;
+	for (i = 0; i < theNumEdges; i++)
+		if (theEdges[i] > aTilingBufferSet->itsBandEdges[b] && b + 1 < MAX_BANDS)
+			aTilingBufferSet->itsBandEdges[++b] = theEdges[i];
+	if (theNumTiles > aTilingBufferSet->itsBandEdges[b])
+		aTilingBufferSet->itsBandEdges[++b] = theNumTiles;
+	aTilingBufferSet->itsNumBands = b;
+
+	for (b = 0; b < aTilingBufferSet->itsNumBands; b++)
+		aTilingBufferSet->itsClusterLevels[b] =
+			(aTilingBufferSet->itsBandEdges[b] < theNearIndex ? 0 :
+			(aTilingBufferSet->itsBandEdges[b] < theDistantIndex ? 1 : 2));
+}
+
+//	Added November 2026 (version 5).
+- (unsigned int)firstVisibleTileBeyondSize:	(double)aSize		//	S(d), see -writeBandsIntoBufferSet:…
+								 modelData:	(ModelData *)md
+{
+	//	The visible tiles come sorted near to far, so a binary search finds
+	//	the first one whose distance d has S(d) ≥ aSize.
+	double			theDistance;
+	unsigned int	theLow,
+					theHigh,
+					theMiddle;
+
+	theDistance = (md->itsSpaceType == SpaceHyperbolic ? asinh(aSize) : aSize);
+
+	theLow	= 0;
+	theHigh	= md->itsHoneycomb->itsNumVisibleCells;
+	while (theLow < theHigh)
+	{
+		theMiddle = theLow + (theHigh - theLow) / 2;
+		if (md->itsHoneycomb->itsVisibleCells[theMiddle]->itsDistanceCameraToCellCenter < theDistance)
+			theLow = theMiddle + 1;
+		else
+			theHigh = theMiddle;
+	}
+
+	return theLow;
 }
 
 
@@ -1259,6 +1504,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	MTKTextureLoader							*theTextureLoader;
 	NSDictionary<MTKTextureLoaderOption, id>	*theTextureLoaderOptions;
 	NSError										*theError = nil;
+	unsigned int								t;
 
 	if (md->itsDirichletWallsMeshNeedsRefresh)
 	{
@@ -1266,32 +1512,68 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		md->itsDirichletWallsMeshNeedsRefresh = false;
 	}
 
-	if (itsCenterpieceType != md->itsCenterpieceType)
+	//	Modified November 2026 (version 5):  each kind of object gets its meshes
+	//	and texture when it is first shown, and keeps them.
+	theTextureLoader		= nil;
+	theTextureLoaderOptions	= nil;
+	for (t = 0; t < NUM_OBJECT_TYPES; t++)
 	{
-		theTextureLoader		= [[MTKTextureLoader alloc] initWithDevice:itsDevice];
-		theTextureLoaderOptions	=
-		@{
-			MTKTextureLoaderOptionTextureUsage			:	@(MTLTextureUsageShaderRead),
-			MTKTextureLoaderOptionTextureStorageMode	:	@(MTLStorageModePrivate),
-			MTKTextureLoaderOptionAllocateMipmaps		:	@(YES),
-			MTKTextureLoaderOptionGenerateMipmaps		:	@(YES)	//	-newTextureWithName:… ignores this option
-																	//		(as confirmed in its documentation).
-																	//	Instead, the Asset Catalog provides the mipmaps.
-		};
+		if ( ! ObjectIsShown(md, (CenterpieceType)t) || itsObjectMade[t] )
+			continue;
 
-		itsCenterpieceType				= md->itsCenterpieceType;
-		itsUnrotatedCenterpieceMeshSet	= MakeCenterpieceMeshSet(md->itsCenterpieceType, itsDevice);
-		itsCenterpieceTexture			= [self
-											loadTextureForCenterpiece:	md->itsCenterpieceType
-											textureLoader:				theTextureLoader
-											textureLoaderOptions:		theTextureLoaderOptions
-											error:						&theError];
+		if (theTextureLoader == nil)
+		{
+			theTextureLoader		= [[MTKTextureLoader alloc] initWithDevice:itsDevice];
+			theTextureLoaderOptions	=
+			@{
+				MTKTextureLoaderOptionTextureUsage			:	@(MTLTextureUsageShaderRead),
+				MTKTextureLoaderOptionTextureStorageMode	:	@(MTLStorageModePrivate),
+				MTKTextureLoaderOptionAllocateMipmaps		:	@(YES),
+				MTKTextureLoaderOptionGenerateMipmaps		:	@(YES)	//	-newTextureWithName:… ignores this option
+																		//		(as confirmed in its documentation).
+																		//	Instead, the Asset Catalog provides the mipmaps.
+			};
+		}
+
+		if (t == CenterpieceGalaxyCluster)
+		{
+			MeshSet	*theGlows	= nil,
+					*theSpirals	= nil;
+
+			MakeGalaxyClusterMeshSets(itsDevice, &theGlows, &theSpirals);
+			itsUnrotatedObjectMeshSets[t][0] = theGlows;
+			itsUnrotatedObjectMeshSets[t][1] = theSpirals;
+		}
+		else
+		{
+			itsUnrotatedObjectMeshSets[t][0] = MakeCenterpieceMeshSet((CenterpieceType)t, itsDevice);
+			itsUnrotatedObjectMeshSets[t][1] = nil;
+		}
+		itsObjectTextures[t]	= [self loadTextureForCenterpiece:	(CenterpieceType)t
+										textureLoader:				theTextureLoader
+										textureLoaderOptions:		theTextureLoaderOptions
+										error:						&theError];
+		itsObjectMade[t]		= true;
 	}
 
 	if (md->itsVertexFigureMeshNeedsReplacement)
 	{
 		itsVertexFigureMeshSet = MakeVertexFigureMeshSet(itsDevice, md);
 		md->itsVertexFigureMeshNeedsReplacement = false;
+	}
+}
+
+//	Added November 2026 (version 5).
+- (void)forgetObjectMeshesAndTextures
+{
+	unsigned int	t;
+
+	for (t = 0; t < NUM_OBJECT_TYPES; t++)
+	{
+		itsUnrotatedObjectMeshSets[t][0]	= nil;
+		itsUnrotatedObjectMeshSets[t][1]	= nil;
+		itsObjectTextures[t]				= nil;
+		itsObjectMade[t]					= false;
 	}
 }
 
@@ -1312,6 +1594,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	themselves, so its texture is plain white (and goes unused).
 		case CenterpieceEllipticalGalaxy:
 			return [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1];
+
+		//	Added November 2026 (version 5):  the galaxy cluster's spirals use Weeks' galaxy image
+		//	(and its glows, like the elliptical galaxy, use no texture).
+		case CenterpieceGalaxyCluster:	return LoadTexture(aTextureLoader, @"galaxy", someTextureLoaderOptions, anError);
 
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:		return [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1 roughingFactor:0.0];
@@ -1361,26 +1647,18 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 {
 	id<MTLBuffer>				theUniformBuffer;
 	TilingBufferSet				*theTilingBufferSet;
-	MeshSet						*theCenterpieceMeshSet,
-								*theObserverMeshSet;
-	id<MTLBuffer>				thePointBuffer;					//	added November 2026
-	NSUInteger					thePointCount;
-	NSArray<FaceCenterpiece *>	*theFaceCenterpieces;
-	FaceCenterpiece				*theFaceCenterpiece;
-	TilingBufferSet				*thePlainOnlyTilingBufferSet;
-	TilingBufferSet				*theVertexTilingBufferSet;
+	MeshSet						*theObserverMeshSet;
+	ObjectFrameData				*theObjectFrame;				//	added November 2026 (version 5)
+	TilingBufferSet				*theVertexTilingBufferSet;		//	added November 2026
 	id<MTLRenderCommandEncoder>	theRenderEncoder;
 	bool						theDepthCueFlag;	//	added November 2026 (version 3)
 
 	//	Unpack the dictionary of inflight data buffers.
 	theUniformBuffer		= [someInflightDataBuffers objectForKey:@"uniform buffer"				];
 	theTilingBufferSet		= [someInflightDataBuffers objectForKey:@"tiling buffer set"			];
-	theCenterpieceMeshSet	= [someInflightDataBuffers objectForKey:@"rotated centerpiece mesh set"	];
 	theObserverMeshSet		= [someInflightDataBuffers objectForKey:@"transformed observer mesh set"];
 	//	Added November 2026
-	thePointBuffer			= [someInflightDataBuffers objectForKey:@"point buffer"					];
-	thePointCount			= [[someInflightDataBuffers objectForKey:@"point count"] unsignedIntegerValue];
-	theFaceCenterpieces		= [someInflightDataBuffers objectForKey:@"face centerpieces"			];
+	theObjectFrame			= [someInflightDataBuffers objectForKey:@"object frame"					];
 	theVertexTilingBufferSet	= [someInflightDataBuffers objectForKey:@"vertex tiling buffer set"	];
 
 	//	Added November 2026 (version 3):  use the "fog" pipeline states
@@ -1470,71 +1748,303 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//
 		//	Modified November 2026:  the centerpiece may be drawn as point sources,
 		//	and at the centers of the faces or at the vertices instead of the center of each tile.
-		//	Objects at vertices use theVertexTilingBufferSet, which holds one instance matrix
-		//	per object (see -writeVertexObjectsIntoBufferSet:viewMatrix:modelData:).
+		//	Modified November 2026 (version 5):  several kinds of objects at once, each at its
+		//	own placement, which may put several in each tile (see -encodeObjectsWithEncoder:…).
 		//
-		if (md->itsPointSourceFlag && ! md->itsDrawBackHemisphere)
-		{
-			if (md->itsCenterpieceType != CenterpieceNone)
-			{
-				[self encodePointsWithEncoder:	theRenderEncoder
-								  pointBuffer:	thePointBuffer
-								   pointCount:	thePointCount
-									   tiling:	(md->itsObjectLocation == ObjectsAtVertices ?
-													theVertexTilingBufferSet : theTilingBufferSet)
-									spaceType:	md->itsSpaceType
-										  fog:	theDepthCueFlag];
-			}
-		}
-		else
-		{
-			[theRenderEncoder
-				setFragmentTexture:itsCenterpieceTexture
-				atIndex:TextureIndexPrimary];
+		[self encodeObjectsWithEncoder:	theRenderEncoder
+						  objectFrame:	theObjectFrame
+							   tiling:	theTilingBufferSet
+						 vertexTiling:	theVertexTilingBufferSet
+						uniformBuffer:	theUniformBuffer
+							modelData:	md
+								  fog:	theDepthCueFlag];
+	}
 
-			if (md->itsObjectLocation == ObjectsAtFaceCenters && [theFaceCenterpieces count] > 0)
-			{
-				thePlainOnlyTilingBufferSet = MakePlainOnlyTilingBufferSet(theTilingBufferSet);
-				for (theFaceCenterpiece in theFaceCenterpieces)
+	[theRenderEncoder endEncoding];
+}
+
+//	Added November 2026 (version 5):  every kind of object shown, each at its own placement.
+- (void)encodeObjectsWithEncoder:	(id<MTLRenderCommandEncoder>)anEncoder
+					 objectFrame:	(ObjectFrameData *)aFrame
+						  tiling:	(TilingBufferSet *)aTilingBufferSet
+					vertexTiling:	(TilingBufferSet *)aVertexTilingBufferSet
+				   uniformBuffer:	(id<MTLBuffer>)aUniformBuffer
+					   modelData:	(ModelData *)md
+							 fog:	(bool)aFogFlag
+{
+	//	Point sources replace the objects, when chosen.  Otherwise the opaque kinds
+	//	come first, in any order, and the partly transparent ones follow, back to front
+	//	in bands of distance:  in each band, from the farthest to the nearest, the galaxy
+	//	cluster, the elliptical galaxy and Weeks' galaxy.  Within a band the kinds
+	//	don't hide one another correctly, but nearer bands come out in front of farther ones.
+	static const CenterpieceType	theTransparentKinds[3] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceGalaxy};
+	ObjectPlacementData				theNoPlacement = {0, 0};
+	TilingBufferSet					*thePlainOnlyTilingBufferSet	= nil;
+	FaceCenterpiece					*theFace;
+	ScatterDraw						theScatter;
+	unsigned int					t,
+									k,
+									p,
+									b,
+									theLevel;
+	MeshSet							*theMeshSet;
+
+	if (aFrame == nil)
+		return;
+
+	//	Each draw finds placement data, tile seeds and placements bound;  the GPU functions
+	//	read the last two only for scattered objects, so the uniform buffer stands in otherwise.
+	[anEncoder setVertexBytes:	&theNoPlacement
+					   length:	sizeof(theNoPlacement)
+					  atIndex:	BufferIndexPlacementData];
+	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexPlacements];
+	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexTileSeeds];
+
+	//	point sources
+	if (md->itsPointSourceFlag && ! md->itsDrawBackHemisphere)
+	{
+		for (t = 0; t < NUM_OBJECT_TYPES; t++)
+		{
+			if ( ! aFrame->itsShown[t] )
+				continue;
+
+			[self encodePointsWithEncoder:	anEncoder
+							  pointBuffer:	aFrame->itsPoints[t]
+							   pointCount:	aFrame->itsNumPoints[t]
+								   tiling:	(aFrame->itsLocation[t] == ObjectsAtVertices ?
+												aVertexTilingBufferSet : aTilingBufferSet)
+						 differentPerTile:	(aFrame->itsLocation[t] == ObjectsScattered && aFrame->itsDifferentPerTile[t])
+								spaceType:	md->itsSpaceType
+									  fog:	aFogFlag];
+		}
+		return;
+	}
+
+	//	opaque objects
+	for (t = 0; t < NUM_OBJECT_TYPES; t++)
+	{
+		if ( ! aFrame->itsShown[t] || CenterpieceIsTransparent((CenterpieceType)t) )
+			continue;
+
+		[anEncoder setFragmentTexture:itsObjectTextures[t] atIndex:TextureIndexPrimary];
+
+		switch (aFrame->itsLocation[t])
+		{
+			case ObjectsAtFaceCenters:
+				if (thePlainOnlyTilingBufferSet == nil)
+					thePlainOnlyTilingBufferSet = MakePlainOnlyTilingBufferSet(aTilingBufferSet);
+				for (theFace in aFrame->itsFaceObjects[t])
 				{
-					[self encodeMeshWithEncoder:	theRenderEncoder
-										meshSet:	theFaceCenterpiece->itsMeshSet
-										 tiling:	((theFaceCenterpiece->itsPlainTilesOnly && ! CenterpieceIsTransparent(itsCenterpieceType)) ?
-														thePlainOnlyTilingBufferSet : theTilingBufferSet)
+					[self encodeMeshWithEncoder:	anEncoder
+										meshSet:	theFace->itsMeshSet
+										 tiling:	(theFace->itsPlainTilesOnly ? thePlainOnlyTilingBufferSet : aTilingBufferSet)
 									  spaceType:	md->itsSpaceType
 							 drawBackHemisphere:	md->itsDrawBackHemisphere
-								  alphaBlending:	CenterpieceIsTransparent(itsCenterpieceType)
-											fog:	theDepthCueFlag];
+								  alphaBlending:	false
+											fog:	aFogFlag];
 				}
-			}
-			else
-			if (md->itsObjectLocation == ObjectsAtVertices && ! md->itsDrawBackHemisphere)
-			{
-				if (theVertexTilingBufferSet->itsTotalNumTiles > 0)
+				break;
+
+			case ObjectsAtVertices:
+				if (aVertexTilingBufferSet->itsTotalNumTiles > 0)
 				{
-					[self encodeMeshWithEncoder:	theRenderEncoder
-										meshSet:	theCenterpieceMeshSet
-										 tiling:	theVertexTilingBufferSet
+					[self encodeMeshWithEncoder:	anEncoder
+										meshSet:	aFrame->itsMeshSets[t][0]
+										 tiling:	aVertexTilingBufferSet
 									  spaceType:	md->itsSpaceType
 							 drawBackHemisphere:	false
-								  alphaBlending:	CenterpieceIsTransparent(itsCenterpieceType)
-											fog:	theDepthCueFlag];
+								  alphaBlending:	false
+											fog:	aFogFlag];
 				}
-			}
-			else
-			{
-				[self encodeMeshWithEncoder:	theRenderEncoder
-									meshSet:	theCenterpieceMeshSet
-									 tiling:	theTilingBufferSet
+				break;
+
+			case ObjectsScattered:
+				theScatter = (ScatterDraw){aFrame->itsNumPerTile[t], aFrame->itsDifferentPerTile[t], aFrame->itsPlacements[t]};
+				if (aFrame->itsMeshSets[t][0]->itsMeshes[0] != nil)
+				{
+					[self encodeTypicalSpaceWithEncoder:	anEncoder
+												meshSet:	aFrame->itsMeshSets[t][0]
+												 tiling:	aTilingBufferSet
+											  spaceType:	md->itsSpaceType
+										  alphaBlending:	false
+													fog:	aFogFlag
+												scatter:	&theScatter];
+				}
+				break;
+
+			default:	//	ObjectsAtCellCenters
+				[self encodeMeshWithEncoder:	anEncoder
+									meshSet:	aFrame->itsMeshSets[t][0]
+									 tiling:	aTilingBufferSet
 								  spaceType:	md->itsSpaceType
 						 drawBackHemisphere:	md->itsDrawBackHemisphere
-							  alphaBlending:	CenterpieceIsTransparent(itsCenterpieceType)
-										fog:	theDepthCueFlag];
+							  alphaBlending:	false
+										fog:	aFogFlag];
+				break;
+		}
+	}
+
+	//	partly transparent objects, which Weeks' code leaves out of the spaces
+	//	that need their back hemisphere drawn (see -encodeFullSphereWithEncoder:…)
+	if (md->itsDrawBackHemisphere)
+		return;
+	for (b = aTilingBufferSet->itsNumBands; b-- > 0; )
+	{
+		for (k = 0; k < BUFFER_LENGTH(theTransparentKinds); k++)
+		{
+			t = theTransparentKinds[k];
+			if ( ! aFrame->itsShown[t] )
+				continue;
+
+			[anEncoder setFragmentTexture:itsObjectTextures[t] atIndex:TextureIndexPrimary];
+			theLevel = (t == CenterpieceGalaxyCluster ? aTilingBufferSet->itsClusterLevels[b] : 0);
+
+			for (p = 0; p < NumObjectParts(t); p++)
+			{
+				switch (aFrame->itsLocation[t])
+				{
+					case ObjectsAtFaceCenters:
+						for (theFace in aFrame->itsFaceObjects[t])
+						{
+							theMeshSet = (p == 0 ? theFace->itsMeshSet : theFace->itsSecondMeshSet);
+							if (theMeshSet != nil && theLevel < MAX_NUM_LOD_LEVELS)
+								[self encodeTransparentMesh:theMeshSet->itsMeshes[theLevel] withEncoder:anEncoder
+									instances:aTilingBufferSet band:b scatter:NULL spaceType:md->itsSpaceType fog:aFogFlag];
+						}
+						break;
+
+					case ObjectsAtVertices:
+						theMeshSet = aFrame->itsMeshSets[t][p];
+						if (theMeshSet != nil && theLevel < MAX_NUM_LOD_LEVELS)
+							[self encodeTransparentMesh:theMeshSet->itsMeshes[theLevel] withEncoder:anEncoder
+								instances:aVertexTilingBufferSet band:b scatter:NULL spaceType:md->itsSpaceType fog:aFogFlag];
+						break;
+
+					case ObjectsScattered:
+						theMeshSet	= aFrame->itsMeshSets[t][p];
+						theScatter	= (ScatterDraw){aFrame->itsNumPerTile[t], aFrame->itsDifferentPerTile[t], aFrame->itsPlacements[t]};
+						if (theMeshSet != nil && theLevel < MAX_NUM_LOD_LEVELS)
+							[self encodeTransparentMesh:theMeshSet->itsMeshes[theLevel] withEncoder:anEncoder
+								instances:aTilingBufferSet band:b scatter:&theScatter spaceType:md->itsSpaceType fog:aFogFlag];
+						break;
+
+					default:	//	ObjectsAtCellCenters
+						theMeshSet = aFrame->itsMeshSets[t][p];
+						if (theMeshSet != nil && theLevel < MAX_NUM_LOD_LEVELS)
+							[self encodeTransparentMesh:theMeshSet->itsMeshes[theLevel] withEncoder:anEncoder
+								instances:aTilingBufferSet band:b scatter:NULL spaceType:md->itsSpaceType fog:aFogFlag];
+						break;
+				}
 			}
 		}
 	}
 
-	[theRenderEncoder endEncoding];
+	[anEncoder setDepthStencilState:itsDepthStencilState];
+}
+
+//	Added November 2026 (version 5):  one band of a partly transparent object's images.
+- (void)encodeTransparentMesh:	(Mesh *)aMesh
+				  withEncoder:	(id<MTLRenderCommandEncoder>)anEncoder
+					instances:	(TilingBufferSet *)anInstanceSet	//	the tiles, or the vertex objects
+						 band:	(unsigned int)aBand
+					  scatter:	(const ScatterDraw *)aScatter		//	may be NULL
+					spaceType:	(SpaceType)aSpaceType
+						  fog:	(bool)aFogFlag
+{
+	unsigned int				theTotal,
+								theFirst,
+								theLast,
+								thePerTile;
+	id<MTLRenderPipelineState>	thePipelineState;
+	ObjectPlacementData			thePlacementData;
+
+	if (aMesh == nil
+	 || aMesh->itsNumFacets == 0
+	 || aBand >= anInstanceSet->itsNumBands
+	 || anInstanceSet->itsFullBackToFrontTilingBuffer == nil)
+	{
+		return;
+	}
+
+	theTotal	= anInstanceSet->itsTotalNumTiles;
+	theFirst	= anInstanceSet->itsBandEdges[aBand];
+	theLast		= anInstanceSet->itsBandEdges[aBand + 1];
+	if (theLast > theTotal)
+		theLast = theTotal;
+	if (theFirst >= theLast)
+		return;
+
+	thePerTile = 1;
+	if (aScatter != NULL && aScatter->itsCount > 0)
+	{
+		if (aScatter->itsDifferentPerTile && anInstanceSet->itsFullSeedBuffer == nil)
+			return;
+		thePerTile = aScatter->itsCount;
+	}
+
+	//	The pipeline:  the elliptical galaxy's, for the glows, or the blended one.
+	if (aMesh->itsEllipticalFlag)
+	{
+		if ( ! aFogFlag )
+			thePipelineState = itsEllipticalPipelineStateNoFog;
+		else
+		switch (aSpaceType)
+		{
+			case SpaceSpherical:	thePipelineState = itsEllipticalPipelineStateSphericalFog;	break;
+			case SpaceHyperbolic:	thePipelineState = itsEllipticalPipelineStateHyperbolicFog;	break;
+			default:				thePipelineState = itsEllipticalPipelineStateEuclideanFog;	break;
+		}
+	}
+	else
+	{
+		if ( ! aFogFlag )
+			thePipelineState = itsRenderPipelineStateNoFogBoxFullBlended;
+		else
+		switch (aSpaceType)
+		{
+			case SpaceSpherical:	thePipelineState = itsRenderPipelineStateSphericalFogBoxFullBlended;	break;
+			case SpaceHyperbolic:	thePipelineState = itsRenderPipelineStateHyperbolicFogBoxFullBlended;	break;
+			default:				thePipelineState = itsRenderPipelineStateEuclideanFogBoxFullBlended;	break;
+		}
+	}
+	if (thePipelineState == nil)
+		return;
+
+	[anEncoder setRenderPipelineState:thePipelineState];
+	[anEncoder setDepthStencilState:((aMesh->itsEllipticalFlag || aMesh->itsNoDepthWriteFlag) ?
+										itsTransparentDepthStencilState : itsDepthStencilState)];
+	[anEncoder setCullMode:MTLCullModeNone];				//	the transparent content is 2-sided
+	[anEncoder setFrontFacingWinding:MTLWindingClockwise];	//	unnecessary but harmless
+	[anEncoder setVertexBuffer:aMesh->itsVertexBuffer offset:0 atIndex:BufferIndexVertexAttributes];
+
+	//	The band's instances [theFirst, theLast), counted front to back,
+	//	are [theTotal - theLast, theTotal - theFirst) in the back-to-front buffer.
+	[anEncoder setVertexBuffer:	anInstanceSet->itsFullBackToFrontTilingBuffer
+						offset:	(theTotal - theLast) * sizeof(simd_float4x4)
+					   atIndex:	BufferIndexTilingGroup];
+	if (aScatter != NULL && aScatter->itsCount > 0)
+	{
+		thePlacementData = (ObjectPlacementData){aScatter->itsCount, aScatter->itsDifferentPerTile ? 1 : 0};
+		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
+		[anEncoder setVertexBuffer:aScatter->itsPlacements offset:0 atIndex:BufferIndexPlacements];
+		if (aScatter->itsDifferentPerTile)
+			[anEncoder setVertexBuffer:	anInstanceSet->itsFullSeedBuffer
+								offset:	(theTotal - theLast) * sizeof(uint32_t)
+							   atIndex:	BufferIndexTileSeeds];
+	}
+
+	[anEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
+				indexCount:				3 * aMesh->itsNumFacets
+				indexType:				MTLIndexTypeUInt16
+				indexBuffer:			aMesh->itsIndexBuffer
+				indexBufferOffset:		0
+				instanceCount:			(theLast - theFirst) * thePerTile];
+
+	if (aScatter != NULL && aScatter->itsCount > 0)
+	{
+		thePlacementData = (ObjectPlacementData){0, 0};
+		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
+	}
 }
 
 - (void)encodeMeshWithEncoder:	(id<MTLRenderCommandEncoder>)aRenderEncoder
@@ -1567,7 +2077,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 									 tiling:	aTilingBufferSet
 								  spaceType:	aSpaceType
 							  alphaBlending:	anAlphaBlendingFlag
-										fog:	aFogFlag];
+										fog:	aFogFlag
+									scatter:	NULL];
 	}
 }
 
@@ -1666,7 +2177,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							spaceType:	(SpaceType)aSpaceType
 						alphaBlending:	(bool)anAlphaBlendingFlag
 								  fog:	(bool)aFogFlag
+							  scatter:	(const ScatterDraw *)aScatter	//	added November 2026 (version 5); may be NULL
 {
+	unsigned int				thePerTile;			//	added November 2026 (version 5)
+	ObjectPlacementData			thePlacementData;
 	unsigned int				theNumLevelsOfDetail;
 	id<MTLRenderPipelineState>	thePipelineState	= nil;
 	unsigned int				thePlainLevelCutoffs[MAX_NUM_LOD_LEVELS + 1],
@@ -1895,6 +2409,26 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 #endif
 		[aRenderEncoder setCullMode:MTLCullModeBack];
 
+		//	Added November 2026 (version 5):  several objects in each tile, at the placements'
+		//	points, the same in every tile or chosen by each tile's seed (see ObjectPlacementData).
+		thePerTile = 1;
+		if (aScatter != NULL && aScatter->itsCount > 0)
+		{
+			if (aScatter->itsDifferentPerTile
+			 && (aTilingBufferSet->itsPlainSeedBuffer == nil || aTilingBufferSet->itsReflectedSeedBuffer == nil))
+			{
+				return;
+			}
+			thePerTile			= aScatter->itsCount;
+			thePlacementData	= (ObjectPlacementData){aScatter->itsCount, aScatter->itsDifferentPerTile ? 1 : 0};
+			[aRenderEncoder setVertexBytes:	&thePlacementData
+									length:	sizeof(thePlacementData)
+								   atIndex:	BufferIndexPlacementData];
+			[aRenderEncoder setVertexBuffer:aScatter->itsPlacements
+									offset:0
+								   atIndex:BufferIndexPlacements];
+		}
+
 		for (theLevel = 0; theLevel < theNumLevelsOfDetail; theLevel++)
 		{
 			theMesh = aMeshSet->itsMeshes[theLevel];
@@ -1910,13 +2444,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsPlainFrontToBackTilingBuffer
 								offset:				thePlainLevelCutoffs[theLevel] * sizeof(simd_float4x4)
 								atIndex:			BufferIndexTilingGroup];
+				if (aScatter != NULL && aScatter->itsCount > 0 && aScatter->itsDifferentPerTile)	//	added November 2026 (version 5)
+					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsPlainSeedBuffer
+									offset:				thePlainLevelCutoffs[theLevel] * sizeof(uint32_t)
+									atIndex:			BufferIndexTileSeeds];
 				[aRenderEncoder setFrontFacingWinding:MTLWindingClockwise];			//	Metal's default
 				[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
 								indexCount:				3 * theMesh->itsNumFacets
 								indexType:				MTLIndexTypeUInt16
 								indexBuffer:			theMesh->itsIndexBuffer
 								indexBufferOffset:		0
-								instanceCount:			theNumPlainInstances];
+								instanceCount:			theNumPlainInstances * thePerTile];
 			}
 
 			//	reflected images (if any)
@@ -1926,14 +2464,27 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsReflectedFrontToBackTilingBuffer
 								offset:				theReflectedLevelCutoffs[theLevel] * sizeof(simd_float4x4)
 								atIndex:			BufferIndexTilingGroup];
+				if (aScatter != NULL && aScatter->itsCount > 0 && aScatter->itsDifferentPerTile)	//	added November 2026 (version 5)
+					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsReflectedSeedBuffer
+									offset:				theReflectedLevelCutoffs[theLevel] * sizeof(uint32_t)
+									atIndex:			BufferIndexTileSeeds];
 				[aRenderEncoder setFrontFacingWinding:MTLWindingCounterClockwise];	//	the opposite of Metal's default
 				[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
 								indexCount:				3 * theMesh->itsNumFacets
 								indexType:				MTLIndexTypeUInt16
 								indexBuffer:			theMesh->itsIndexBuffer
 								indexBufferOffset:		0
-								instanceCount:			theNumReflectedInstances];
+								instanceCount:			theNumReflectedInstances * thePerTile];
 			}
+		}
+
+		//	Added November 2026 (version 5):  back to one object per instance.
+		if (aScatter != NULL && aScatter->itsCount > 0)
+		{
+			thePlacementData = (ObjectPlacementData){0, 0};
+			[aRenderEncoder setVertexBytes:	&thePlacementData
+									length:	sizeof(thePlacementData)
+								   atIndex:	BufferIndexPlacementData];
 		}
 	}
 }
@@ -1942,16 +2493,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 #pragma mark -
 #pragma mark mesh transformations
 
-- (void)writeRotatedCenterpieceIntoMeshSet:(MeshSet *)aRotatedCenterpieceMeshSet modelData:(ModelData *)md
-{
-	[self writeRotatedCenterpieceIntoMeshSet:aRotatedCenterpieceMeshSet modelData:md facePlacement:NULL];
-}
-
 //	Modified November 2026:  aFacePlacement (may be NULL) moves the centerpiece
 //	to the center of a face, and md->itsCenterpieceScale sets its size.
-- (void)writeRotatedCenterpieceIntoMeshSet:(MeshSet *)aRotatedCenterpieceMeshSet modelData:(ModelData *)md
-	facePlacement:(const Matrix *)aFacePlacement
+//	Modified November 2026 (version 5):  any kind of object, and either of its parts
+//	(see itsUnrotatedObjectMeshSets), with the kind's own size.
+- (void)writeRotatedObject:(unsigned int)aKind part:(unsigned int)aPart intoMeshSet:(MeshSet *)aRotatedCenterpieceMeshSet
+	modelData:(ModelData *)md facePlacement:(const Matrix *)aFacePlacement
 {
+	MeshSet					*theUnrotatedMeshSet;	//	added November 2026 (version 5)
+	double					theScale;
 	unsigned int			theNumLevelsOfDetail,
 							theLevel;
 	NSUInteger				theVertexBufferLengthInBytes,
@@ -1975,7 +2525,16 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 #endif
 
 
-	switch (md->itsCenterpieceType)
+	theUnrotatedMeshSet	= itsUnrotatedObjectMeshSets[aKind][aPart];
+	theScale			= md->itsObjects[aKind].itsScale;
+	if (theUnrotatedMeshSet == nil || theUnrotatedMeshSet->itsMeshes[0] == nil)
+	{
+		for (theLevel = 0; theLevel < MAX_NUM_LOD_LEVELS; theLevel++)
+			aRotatedCenterpieceMeshSet->itsMeshes[theLevel] = nil;
+		return;
+	}
+
+	switch ((CenterpieceType)aKind)
 	{
 		case CenterpieceNone:
 			MatrixIdentity(&theSpin);
@@ -1998,6 +2557,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			break;
 
 		case CenterpieceEllipticalGalaxy:	//	added November 2026 (version 4):  spherical, so no spin
+		case CenterpieceGalaxyCluster:		//	added November 2026 (version 5):  no spin either
 			MatrixIdentity(&theSpin);
 			MatrixIdentity(&theTilt);
 			break;
@@ -2019,7 +2579,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	thePlacementAsSIMD = ConvertMatrix44ToSIMD(theOrientation.m);	//	translational component is zero
 #endif
 
-	theNumLevelsOfDetail = GetNumLevelsOfDetail(itsUnrotatedCenterpieceMeshSet);
+	theNumLevelsOfDetail = GetNumLevelsOfDetail(theUnrotatedMeshSet);
 
 	for (theLevel = 0; theLevel < theNumLevelsOfDetail; theLevel++)
 	{
@@ -2030,8 +2590,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 		//	... and that it contains buffers of the correct size.
 
-		theVertexBufferLengthInBytes	= [itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsVertexBuffer length];
-		theIndexBufferLengthInBytes		= [itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsIndexBuffer  length];
+		theVertexBufferLengthInBytes	= [theUnrotatedMeshSet->itsMeshes[theLevel]->itsVertexBuffer length];
+		theIndexBufferLengthInBytes		= [theUnrotatedMeshSet->itsMeshes[theLevel]->itsIndexBuffer  length];
 
 		GEOMETRY_GAMES_ASSERT(theVertexBufferLengthInBytes > 0, "Source vertex buffer is empty");
 		GEOMETRY_GAMES_ASSERT(theIndexBufferLengthInBytes > 0,  "Source index buffer is empty" );
@@ -2041,10 +2601,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			  indexBufferBytes:	theIndexBufferLengthInBytes];
 
 		//	Copy itsNumFacets.
-		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsNumFacets = itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsNumFacets;
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsNumFacets = theUnrotatedMeshSet->itsMeshes[theLevel]->itsNumFacets;
 
 		//	Copy the vertex data.
-		theSrcVertexData = (CurvedSpacesVertexData *) [itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsVertexBuffer contents];
+		theSrcVertexData = (CurvedSpacesVertexData *) [theUnrotatedMeshSet->itsMeshes[theLevel]->itsVertexBuffer contents];
 		theDstVertexData = (CurvedSpacesVertexData *) [aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsVertexBuffer contents];
 		memcpy(theDstVertexData, theSrcVertexData, theVertexBufferLengthInBytes);
 
@@ -2064,21 +2624,22 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			//	we need to pass simd_mul(matrix, row vector).
 			//
 			theDstVertexData[i].pos = simd_mul(thePlacementAsSIMD,
-				ScaleCenterpieceVertex(theSrcVertexData[i].pos, md->itsCenterpieceScale, md->itsSpaceType));	//	scaling added November 2026
+				ScaleCenterpieceVertex(theSrcVertexData[i].pos, theScale, md->itsSpaceType));	//	scaling added November 2026
 
 			//	Added November 2026 (version 4):  the elliptical galaxy's disk carries its center
 			//	in pos (placed above, at the tile's or the face's center) and its radius in tex.z,
 			//	kept small enough that the 16-gon's corners stay inside a hyperbolic space
 			//	and within a quarter-turn in a spherical one.
-			if (itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag)
+			//	(Modified in version 5:  each glow's own radius, for the galaxy cluster.)
+			if (theUnrotatedMeshSet->itsMeshes[theLevel]->itsEllipticalFlag)
 			{
-				theDstVertexData[i].tex.z = (float) fmin(ELLIPTICAL_GALAXY_RADIUS * md->itsCenterpieceScale,
+				theDstVertexData[i].tex.z = (float) fmin(theSrcVertexData[i].tex.z * theScale,
 					md->itsSpaceType == SpaceHyperbolic ? 2.2 : (md->itsSpaceType == SpaceSpherical ? 0.45 * PI : 1.0e6));
 			}
 		}
 
 		//	Copy the index data.
-		theSrcIndexData = (UInt16 (*)[3]) [itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsIndexBuffer contents];
+		theSrcIndexData = (UInt16 (*)[3]) [theUnrotatedMeshSet->itsMeshes[theLevel]->itsIndexBuffer contents];
 		theDstIndexData = (UInt16 (*)[3]) [aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsIndexBuffer contents];
 		memcpy(theDstIndexData, theSrcIndexData, theIndexBufferLengthInBytes);
 
@@ -2086,7 +2647,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	If itsCenterpiecePlacement has negative chirality,
 		//	then reverse the order of each triangle's indices,
 		//	so that aRotatedCenterpieceMeshSet always has
-		//	the same winding sense as itsUnrotatedCenterpieceMeshSet.
+		//	the same winding sense as theUnrotatedMeshSet.
 		//
 		if (md->itsCenterpiecePlacement.itsParity == ImageNegative)
 		{
@@ -2100,8 +2661,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 #endif
 
 		//	Copy itsCubeMapFlag.
-		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsCubeMapFlag = itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsCubeMapFlag;
-		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag = itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag;	//	added November 2026 (version 4)
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsCubeMapFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsCubeMapFlag;
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsEllipticalFlag;
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsNoDepthWriteFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsNoDepthWriteFlag;	//	added November 2026 (version 5)	//	added November 2026 (version 4)
 	}
 
 	//	Clear any unneeded levels of detail.
@@ -2206,39 +2768,43 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 }
 
 //	Added November 2026:  objects at the centers of faces.
-- (void)writeFaceCenterpiecesIntoArray:(NSMutableArray<FaceCenterpiece *> *)anArray modelData:(ModelData *)md
+//	Modified November 2026 (version 5):  for any kind of object, with both its parts.
+- (void)writeFaceObjectsOfKind:(unsigned int)aKind intoArray:(NSMutableArray<FaceCenterpiece *> *)anArray modelData:(ModelData *)md
 {
-	//	Prepare one copy of the centerpiece for each face that should carry
+	//	Prepare one copy of the object for each face that should carry
 	//	an object (see the comment accompanying FaceCenterKind).
 	unsigned int	theFace,
 					theCount	= 0;
 	Matrix			theFacePlacement;
 	FaceCenterpiece	*theEntry;
 
-	if (md->itsObjectLocation == ObjectsAtFaceCenters
-	 && ! (md->itsPointSourceFlag && ! md->itsDrawBackHemisphere)
-	 && md->itsCenterpieceType != CenterpieceNone)
+	for (theFace = 0; theFace < md->itsNumFaceCenters; theFace++)
 	{
-		for (theFace = 0; theFace < md->itsNumFaceCenters; theFace++)
+		if (md->itsFaceCenterKinds[theFace] == FaceCenterSecondary)
+			continue;
+
+		if (theCount < [anArray count])
+			theEntry = [anArray objectAtIndex:theCount];
+		else
 		{
-			if (md->itsFaceCenterKinds[theFace] == FaceCenterSecondary)
-				continue;
-
-			if (theCount < [anArray count])
-				theEntry = [anArray objectAtIndex:theCount];
-			else
-			{
-				theEntry = [[FaceCenterpiece alloc] init];
-				theEntry->itsMeshSet = MakeEmptyMeshSet();
-				[anArray addObject:theEntry];
-			}
-
-			MatrixTranslationToPoint(&theFacePlacement, md->itsSpaceType, &md->itsFaceCenters[theFace]);
-			[self writeRotatedCenterpieceIntoMeshSet:theEntry->itsMeshSet modelData:md facePlacement:&theFacePlacement];
-			theEntry->itsPlainTilesOnly = (md->itsFaceCenterKinds[theFace] == FaceCenterSelfPaired);
-
-			theCount++;
+			theEntry = [[FaceCenterpiece alloc] init];
+			theEntry->itsMeshSet = MakeEmptyMeshSet();
+			[anArray addObject:theEntry];
 		}
+
+		MatrixTranslationToPoint(&theFacePlacement, md->itsSpaceType, &md->itsFaceCenters[theFace]);
+		[self writeRotatedObject:aKind part:0 intoMeshSet:theEntry->itsMeshSet modelData:md facePlacement:&theFacePlacement];
+		if (NumObjectParts(aKind) > 1)
+		{
+			if (theEntry->itsSecondMeshSet == nil)
+				theEntry->itsSecondMeshSet = MakeEmptyMeshSet();
+			[self writeRotatedObject:aKind part:1 intoMeshSet:theEntry->itsSecondMeshSet modelData:md facePlacement:&theFacePlacement];
+		}
+		else
+			theEntry->itsSecondMeshSet = nil;
+		theEntry->itsPlainTilesOnly = (md->itsFaceCenterKinds[theFace] == FaceCenterSelfPaired);
+
+		theCount++;
 	}
 
 	//	Discard unused entries.
@@ -2246,9 +2812,157 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		[anArray removeObjectsInRange:NSMakeRange(theCount, [anArray count] - theCount)];
 }
 
+//	Added November 2026 (version 5).
+- (void)writeObjectFrame:(ObjectFrameData *)aFrame modelData:(ModelData *)md
+{
+	//	For each kind of object shown:  where this frame draws it, and either the positions
+	//	of its point sources or its meshes, with the current rotation and size, along with
+	//	its copies at the face centers or the placements of its scattered copies.
+	//	The point buffer holds up to SCATTER_POOL_SIZE points (at least MAX_FACE_CENTERS),
+	//	and the placements buffer as many translations.
+	bool			thePointsFlag,
+					theDifferentFlag;
+	unsigned int	t,
+					p,
+					k,
+					theNumSources;
+	Vector			*theSources;
+	simd_float4		*thePoints;
+	simd_float4x4	*thePlacements;
+	Matrix			theTranslation;
+
+#if (SCATTER_POOL_SIZE != GPU_SCATTER_POOL_SIZE || SCATTER_POOL_SIZE < MAX_FACE_CENTERS)
+#error SCATTER_POOL_SIZE must match GPU_SCATTER_POOL_SIZE, and the point buffer must hold the face centers.
+#endif
+
+	thePointsFlag = (md->itsPointSourceFlag && ! md->itsDrawBackHemisphere);
+
+	for (t = 0; t < NUM_OBJECT_TYPES; t++)
+	{
+		aFrame->itsShown[t] = (ObjectIsShown(md, (CenterpieceType)t) && itsUnrotatedObjectMeshSets[t][0] != nil);
+		if ( ! aFrame->itsShown[t] )
+		{
+			//	Let go of what may be large.
+			aFrame->itsFaceObjects[t]	= nil;
+			aFrame->itsPlacements[t]	= nil;
+			aFrame->itsPoints[t]		= nil;
+			continue;
+		}
+
+		aFrame->itsLocation[t]			= EffectiveObjectLocation(md, t, itsDepthCuesAvailable);
+		aFrame->itsNumPerTile[t]		= 0;
+		aFrame->itsDifferentPerTile[t]	= false;
+		theDifferentFlag				= false;
+		theSources						= NULL;
+		theNumSources					= 0;
+		if (aFrame->itsLocation[t] == ObjectsScattered)
+		{
+			theDifferentFlag = md->itsObjects[t].itsDifferentPerTile;
+			if (theDifferentFlag)
+			{
+				theSources		= md->itsScatterPool[t];
+				theNumSources	= SCATTER_POOL_SIZE;
+				aFrame->itsNumPerTile[t] = md->itsObjects[t].itsCount;
+			}
+			else
+			{
+				theSources		= md->itsScatterPoints[t];
+				theNumSources	= md->itsNumScatterPoints[t];
+				aFrame->itsNumPerTile[t] = md->itsNumScatterPoints[t];
+			}
+			aFrame->itsDifferentPerTile[t] = theDifferentFlag;
+		}
+
+		if (thePointsFlag)
+		{
+			if ([aFrame->itsPoints[t] length] < SCATTER_POOL_SIZE * sizeof(simd_float4))
+				aFrame->itsPoints[t] = [itsDevice newBufferWithLength:SCATTER_POOL_SIZE * sizeof(simd_float4) options:MTLResourceStorageModeShared];
+			thePoints = (simd_float4 *) [aFrame->itsPoints[t] contents];
+			aFrame->itsNumPoints[t] = 0;
+			if (thePoints == NULL)
+				continue;
+
+			switch (aFrame->itsLocation[t])
+			{
+				case ObjectsAtFaceCenters:
+					//	The points sit at the centers of all the faces, in the tile's own coordinates.
+					for (k = 0; k < md->itsNumFaceCenters && k < MAX_FACE_CENTERS; k++)
+						thePoints[k] = (simd_float4){	(float) md->itsFaceCenters[k].v[0],
+														(float) md->itsFaceCenters[k].v[1],
+														(float) md->itsFaceCenters[k].v[2],
+														(float) md->itsFaceCenters[k].v[3]};
+					aFrame->itsNumPoints[t] = k;
+					break;
+
+				case ObjectsScattered:
+					//	The objects' points, or the whole pool, from which
+					//	each tile's seed picks itsNumPerTile points.
+					for (k = 0; k < theNumSources; k++)
+						thePoints[k] = (simd_float4){	(float) theSources[k].v[0],
+														(float) theSources[k].v[1],
+														(float) theSources[k].v[2],
+														(float) theSources[k].v[3]};
+					aFrame->itsNumPoints[t] = aFrame->itsNumPerTile[t];
+					break;
+
+				default:
+					//	The center of the Dirichlet domain.  For objects at vertices
+					//	a single point at the basepoint suffices, because each vertex
+					//	object's instance matrix already carries the translation to its vertex.
+					thePoints[0] = (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
+					aFrame->itsNumPoints[t] = 1;
+					break;
+			}
+			continue;
+		}
+
+		for (p = 0; p < 2; p++)
+		{
+			if (p < NumObjectParts(t))
+			{
+				if (aFrame->itsMeshSets[t][p] == nil)
+					aFrame->itsMeshSets[t][p] = MakeEmptyMeshSet();
+				[self writeRotatedObject:t part:p intoMeshSet:aFrame->itsMeshSets[t][p] modelData:md facePlacement:NULL];
+			}
+			else
+				aFrame->itsMeshSets[t][p] = nil;
+		}
+
+		if (aFrame->itsLocation[t] == ObjectsAtFaceCenters)
+		{
+			if (aFrame->itsFaceObjects[t] == nil)
+				aFrame->itsFaceObjects[t] = [[NSMutableArray<FaceCenterpiece *> alloc] initWithCapacity:MAX_FACE_CENTERS];
+			[self writeFaceObjectsOfKind:t intoArray:aFrame->itsFaceObjects[t] modelData:md];
+		}
+		else
+			aFrame->itsFaceObjects[t] = nil;
+
+		if (aFrame->itsLocation[t] == ObjectsScattered)
+		{
+			if ([aFrame->itsPlacements[t] length] < SCATTER_POOL_SIZE * sizeof(simd_float4x4))
+				aFrame->itsPlacements[t] = [itsDevice newBufferWithLength:SCATTER_POOL_SIZE * sizeof(simd_float4x4) options:MTLResourceStorageModeShared];
+			thePlacements = (simd_float4x4 *) [aFrame->itsPlacements[t] contents];
+			if (thePlacements == NULL)
+			{
+				aFrame->itsLocation[t] = ObjectsAtCellCenters;	//	couldn't get the memory
+				continue;
+			}
+			for (k = 0; k < theNumSources; k++)
+			{
+				MatrixTranslationToPoint(&theTranslation, md->itsSpaceType, &theSources[k]);
+				thePlacements[k] = ConvertMatrix44ToSIMD(theTranslation.m);
+			}
+		}
+		else
+			aFrame->itsPlacements[t] = nil;
+	}
+}
+
 //	Added November 2026:  objects at the vertices of the tiling.
 - (void)writeVertexObjectsIntoBufferSet:	(TilingBufferSet *)aVertexBufferSet
 							 viewMatrix:	(const Matrix *)aViewMatrix
+							objectFrame:	(ObjectFrameData *)aFrame				//	added November 2026 (version 5)
+								 tiling:	(TilingBufferSet *)aTilingBufferSet	//	for the bands of distance
 							  modelData:	(ModelData *)md
 {
 	//	Each visible tile carries one object for each vertex class it owns
@@ -2263,6 +2977,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	point sources and the transparent galaxy need the full back-to-front buffer.
 	//	The model stays locked from here through -encodeCommandsToCommandBuffer:…,
 	//	so the same test decides which buffers get filled and which get drawn.
+	//
+	//	Modified November 2026 (version 5):  the same objects serve every kind shown at
+	//	the vertices, so the buffers get filled for all of them at once, and the bands of
+	//	distance (see -writeBandsIntoBufferSet:…) carry over from tiles to objects.
 	//
 	Matrix			thePlacements[MAX_VERTEX_CLASSES],
 					theTileViewMatrix,
@@ -2281,7 +2999,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	Honeycell		*theCell;
 	bool			theViewIsPlain,
 					theFullBufferFlag,
+					thePlainBuffersFlag,	//	added November 2026 (version 5)
 					theCappedFlag;
+	unsigned int	t,
+					theBand,
+					theNumBands;
 	NSUInteger		thePlainLength,
 					theReflectedLength,
 					theFullLength;
@@ -2295,14 +3017,27 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	aVertexBufferSet->itsTotalNumTiles		= 0;
 	aVertexBufferSet->itsNumInvertedTiles	= 0;
 	aVertexBufferSet->itsInvertedTilingBuffer	= nil;
+	aVertexBufferSet->itsNumBands			= 0;	//	added November 2026 (version 5)
 	md->itsNumVertexObjectsDrawn	= 0;
 	md->itsVertexObjectsCapped		= false;
 
-	if (md->itsObjectLocation != ObjectsAtVertices
+	theFullBufferFlag	= false;
+	thePlainBuffersFlag	= false;
+	for (t = 0; t < NUM_OBJECT_TYPES; t++)
+	{
+		if (aFrame->itsShown[t] && aFrame->itsLocation[t] == ObjectsAtVertices)
+		{
+			if (md->itsPointSourceFlag || CenterpieceIsTransparent((CenterpieceType)t))
+				theFullBufferFlag	= true;
+			else
+				thePlainBuffersFlag	= true;
+		}
+	}
+
+	if ( ! (theFullBufferFlag || thePlainBuffersFlag)
 	 || md->itsHoneycomb == NULL
 	 || md->itsNumVertexClasses == 0
-	 || md->itsDrawBackHemisphere
-	 || md->itsCenterpieceType == CenterpieceNone)
+	 || md->itsDrawBackHemisphere)
 	{
 		//	Let go of the buffers, which may be large.
 		aVertexBufferSet->itsPlainFrontToBackTilingBuffer		= nil;
@@ -2316,8 +3051,6 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	for (k = 0; k < theNumClasses; k++)
 		MatrixTranslationToPoint(&thePlacements[k], md->itsSpaceType, &md->itsVertexRepresentatives[k]);
 
-	theFullBufferFlag = (md->itsPointSourceFlag || CenterpieceIsTransparent(itsCenterpieceType));
-
 	//	Count the objects, and how many come out plain or mirror-reversed,
 	//	stopping before MAX_VERTEX_OBJECTS would be exceeded.
 	theNumVisibleCells	= md->itsHoneycomb->itsNumVisibleCells;
@@ -2325,8 +3058,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theNumPlain			= 0;
 	theNumReflected		= 0;
 	theCappedFlag		= false;
+	theBand				= 0;
+	theNumBands			= aTilingBufferSet->itsNumBands;
 	for (i = 0; i < theNumVisibleCells; i++)
 	{
+		//	Added November 2026 (version 5):  the bands' edges, as object indices.
+		while (theBand <= theNumBands && aTilingBufferSet->itsBandEdges[theBand] <= i)
+			aVertexBufferSet->itsBandEdges[theBand++] = theNumPlain + theNumReflected;
+
 		theCell		= md->itsHoneycomb->itsVisibleCells[i];
 		theMask		= theAllClasses;
 		if (md->itsVertexOwnership != NULL)
@@ -2348,13 +3087,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	}
 	theNumCellsUsed	= i;
 	theTotal		= theNumPlain + theNumReflected;
+	while (theBand <= theNumBands)
+		aVertexBufferSet->itsBandEdges[theBand++] = theTotal;
+	for (theBand = 0; theBand < theNumBands; theBand++)
+		aVertexBufferSet->itsClusterLevels[theBand] = aTilingBufferSet->itsClusterLevels[theBand];
 
 	//	Make sure each needed buffer is big enough, replacing it if necessary
 	//	with one 25% larger than required (as in -writeSortedVisibleTilesIntoBufferSet:…).
 	//	Buffers that this frame won't draw get released.
-	thePlainLength		= (theFullBufferFlag ? 0 : theNumPlain    ) * sizeof(simd_float4x4);
-	theReflectedLength	= (theFullBufferFlag ? 0 : theNumReflected) * sizeof(simd_float4x4);
-	theFullLength		= (theFullBufferFlag ? theTotal : 0       ) * sizeof(simd_float4x4);
+	thePlainLength		= (thePlainBuffersFlag ? theNumPlain     : 0) * sizeof(simd_float4x4);
+	theReflectedLength	= (thePlainBuffersFlag ? theNumReflected : 0) * sizeof(simd_float4x4);
+	theFullLength		= (theFullBufferFlag   ? theTotal        : 0) * sizeof(simd_float4x4);
 
 	if (thePlainLength == 0)
 		aVertexBufferSet->itsPlainFrontToBackTilingBuffer = nil;
@@ -2418,51 +3161,22 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 			if (theFullBufferFlag)
 				*--theFullMatrix = theObjectMatrixAsSIMD;
-			else
-			if (theTileViewMatrix.itsParity == ImagePositive)
-				*thePlainMatrix++ = theObjectMatrixAsSIMD;
-			else
-				*theReflectedMatrix++ = theObjectMatrixAsSIMD;
+			if (thePlainBuffersFlag)	//	(modified November 2026, version 5:  either or both)
+			{
+				if (theTileViewMatrix.itsParity == ImagePositive)
+					*thePlainMatrix++ = theObjectMatrixAsSIMD;
+				else
+					*theReflectedMatrix++ = theObjectMatrixAsSIMD;
+			}
 		}
 	}
 
 	aVertexBufferSet->itsNumPlainTiles		= theNumPlain;
 	aVertexBufferSet->itsNumReflectedTiles	= theNumReflected;
 	aVertexBufferSet->itsTotalNumTiles		= theTotal;
+	aVertexBufferSet->itsNumBands			= theNumBands;
 	md->itsNumVertexObjectsDrawn	= theTotal;
 	md->itsVertexObjectsCapped		= theCappedFlag;
-}
-
-//	Added November 2026:  point sources.
-- (NSUInteger)writePointPositionsIntoBuffer:(id<MTLBuffer>)aPointBuffer modelData:(ModelData *)md
-{
-	//	The points sit at the center of the Dirichlet domain,
-	//	or at the centers of all its faces, in the tile's own coordinates.
-	//	For objects at vertices a single point at the basepoint suffices,
-	//	because each vertex object's instance matrix already carries
-	//	the translation to its vertex.
-	simd_float4		*thePoints;
-	NSUInteger		theCount	= 0;
-	unsigned int	i;
-
-	thePoints = (simd_float4 *) [aPointBuffer contents];
-
-	if (md->itsObjectLocation == ObjectsAtFaceCenters && md->itsNumFaceCenters > 0)
-	{
-		for (i = 0; i < md->itsNumFaceCenters && i < MAX_FACE_CENTERS; i++)
-		{
-			thePoints[theCount++] = (simd_float4){	(float) md->itsFaceCenters[i].v[0],
-													(float) md->itsFaceCenters[i].v[1],
-													(float) md->itsFaceCenters[i].v[2],
-													(float) md->itsFaceCenters[i].v[3]};
-		}
-	}
-	else
-	{
-		thePoints[theCount++] = (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
-	}
-
-	return theCount;
 }
 
 //	Added November 2026:  point sources.
@@ -2470,12 +3184,16 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					pointBuffer:	(id<MTLBuffer>)aPointBuffer
 					 pointCount:	(NSUInteger)aPointCount
 						 tiling:	(TilingBufferSet *)aTilingBufferSet
+			   differentPerTile:	(bool)aDifferentPerTileFlag		//	added November 2026 (version 5)
 					  spaceType:	(SpaceType)aSpaceType
 							fog:	(bool)aFogFlag
 {
 	id<MTLRenderPipelineState>	thePipelineState	= nil;
+	ObjectPlacementData			thePlacementData;
 
 	if (aPointBuffer == nil || aPointCount == 0 || aTilingBufferSet->itsTotalNumTiles == 0)
+		return;
+	if (aDifferentPerTileFlag && aTilingBufferSet->itsFullSeedBuffer == nil)
 		return;
 
 	if (aFogFlag)
@@ -2504,10 +3222,24 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullBackToFrontTilingBuffer
 							offset:0
 							atIndex:BufferIndexTilingGroup];
+
+	//	Added November 2026 (version 5):  with points that differ from tile to tile,
+	//	aPointBuffer holds the whole pool, and each tile's seed picks aPointCount of them.
+	thePlacementData = (ObjectPlacementData){0, aDifferentPerTileFlag ? 1 : 0};
+	[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
+	if (aDifferentPerTileFlag)
+		[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:0 atIndex:BufferIndexTileSeeds];
+
 	[aRenderEncoder drawPrimitives:	MTLPrimitiveTypePoint
 						vertexStart:	0
 						vertexCount:	aPointCount
 					  instanceCount:	aTilingBufferSet->itsTotalNumTiles];
+
+	if (aDifferentPerTileFlag)
+	{
+		thePlacementData = (ObjectPlacementData){0, 0};
+		[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
+	}
 }
 
 - (void)adjustSizeOfMesh:	(Mesh *)aMesh
@@ -2823,6 +3555,7 @@ static Mesh *MakeEmptyMesh(void)
 	theMesh->itsIndexBuffer		= nil;
 	theMesh->itsCubeMapFlag		= false;
 	theMesh->itsEllipticalFlag	= false;	//	added November 2026 (version 4)
+	theMesh->itsNoDepthWriteFlag	= false;	//	added November 2026 (version 5)
 	
 	return theMesh;
 }
@@ -2924,6 +3657,14 @@ static MeshSet *MakeCenterpieceMeshSet(
 		case CenterpieceGalaxy:		return MakeGalaxyMeshSet(aDevice);
 		case CenterpieceGyroscope:	return MakeGyroscopeMeshSet(aDevice);
 		case CenterpieceEllipticalGalaxy:	return MakeEllipticalGalaxyMeshSet(aDevice);	//	added November 2026 (version 4)
+		case CenterpieceGalaxyCluster:		//	added November 2026 (version 5):  the glows only;  see MakeGalaxyClusterMeshSets()
+		{
+			MeshSet	*theGlows,
+					*theSpirals;
+
+			MakeGalaxyClusterMeshSets(aDevice, &theGlows, &theSpirals);
+			return theGlows;
+		}
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:		return MakeCubeMeshSet(aDevice);
 #endif
@@ -3116,7 +3857,242 @@ static bool CenterpieceIsTransparent(	//	added November 2026 (version 4)
 {
 	//	The galaxies are partly transparent, so they get drawn last, back to front.
 	return (aCenterpieceType == CenterpieceGalaxy
-		 || aCenterpieceType == CenterpieceEllipticalGalaxy);
+		 || aCenterpieceType == CenterpieceEllipticalGalaxy
+		 || aCenterpieceType == CenterpieceGalaxyCluster);	//	added November 2026 (version 5)
+}
+
+//	Added November 2026 (version 5):  the galaxy cluster.
+static void MakeGalaxyClusterMeshSets(
+	id<MTLDevice>	aDevice,
+	MeshSet			**aGlowMeshSet,		//	output
+	MeshSet			**aSpiralMeshSet)	//	output
+{
+	//	The cluster of MakeGalaxyCluster() (in CurvedSpacesOptions.c), CLUSTER_RADIUS in radius.
+	//	Its glows, the intracluster light and the ellipticals, are drawn as the elliptical galaxy
+	//	is, each with its own center, radius and color, and its spirals are Weeks' galaxy image
+	//	on squares.  Three levels of detail:  every galaxy;  the brightest ones only, with the
+	//	others' light added to the intracluster light;  and a single glow with the cluster's
+	//	total light (the spirals' mesh set has no third level).  The glows add their light
+	//	(alpha 0), the spirals cover what lies behind them as Weeks' galaxy does,
+	//	and neither writes depth (see -encodeTransparentMesh:…).
+	GalaxyCluster			*theCluster;
+	CurvedSpacesVertexData	*theVertices;
+	UInt16					(*theFacets)[3];
+	unsigned int			theLevel,
+							theNumVertices,
+							theNumFacets,
+							i,
+							c;
+	ClusterMember			*m;
+	double					theCenter[3],
+							theColor[4],
+							s,
+							u;
+	Mesh					*theMesh;
+
+	*aGlowMeshSet	= MakeEmptyMeshSet();
+	*aSpiralMeshSet	= MakeEmptyMeshSet();
+
+	theCluster	= (GalaxyCluster *) malloc(sizeof(GalaxyCluster));
+	theVertices	= (CurvedSpacesVertexData *) malloc((CLUSTER_MAX_MEMBERS + 1) * (ELLIPTICAL_GALAXY_SIDES + 1) * sizeof(CurvedSpacesVertexData));
+	theFacets	= (UInt16 (*)[3]) malloc((CLUSTER_MAX_MEMBERS + 1) * ELLIPTICAL_GALAXY_SIDES * sizeof(*theFacets));
+	if (theCluster != NULL && theVertices != NULL && theFacets != NULL)
+	{
+		MakeGalaxyCluster(theCluster, CLUSTER_SEED);
+
+		for (theLevel = 0; theLevel < 3; theLevel++)
+		{
+			//	the glows
+			theNumVertices	= 0;
+			theNumFacets	= 0;
+			for (i = 0; i <= theCluster->itsNumMembers; i++)
+			{
+				m = (i < theCluster->itsNumMembers ? &theCluster->itsMembers[i] : &theCluster->itsDistantImage);
+				if (m->itsType == ClusterSpiral)
+					continue;
+				if ((theLevel == 2) != (i == theCluster->itsNumMembers))	//	the distant image alone, or no distant image
+					continue;
+				if (theLevel == 1 && ! ClusterMemberIsNear(i))
+					continue;
+
+				for (c = 0; c < 3; c++)
+				{
+					theCenter[c]	= CLUSTER_RADIUS * m->itsCenter[c];
+					theColor[c]		= (theLevel == 1 && i == 0 ? theCluster->itsNearLightColor[c] : m->itsColor[c]);
+				}
+				theColor[3] = 0.0;	//	adds its light
+				AddGlowToArrays(theVertices, theFacets, &theNumVertices, &theNumFacets,
+								theCenter, CLUSTER_RADIUS * m->itsRadius, theColor);
+			}
+			theMesh = MakeMeshFromVertexData(aDevice, theVertices, theNumVertices, theFacets, theNumFacets);
+			theMesh->itsEllipticalFlag		= true;
+			theMesh->itsNoDepthWriteFlag	= true;
+			(*aGlowMeshSet)->itsMeshes[theLevel] = theMesh;
+
+			//	the spirals, as in MakeGalaxyMeshSet():  corners (-,-), (-,+), (+,-), (+,+)
+			//	along the two axes, with Weeks' texture coordinates
+			if (theLevel < 2)
+			{
+				theNumVertices	= 0;
+				theNumFacets	= 0;
+				for (i = 0; i < theCluster->itsNumMembers; i++)
+				{
+					m = &theCluster->itsMembers[i];
+					if (m->itsType != ClusterSpiral || (theLevel == 1 && ! ClusterMemberIsNear(i)))
+						continue;
+
+					for (c = 0; c < 4; c++)
+					{
+						s = (c < 2 ? -1.0 : +1.0);
+						u = ((c & 1) == 0 ? -1.0 : +1.0);
+						theVertices[theNumVertices + c].pos = (simd_float4){
+							(float)(CLUSTER_RADIUS * (m->itsCenter[0] + m->itsRadius * (s * m->itsAxes[0][0] + u * m->itsAxes[1][0]))),
+							(float)(CLUSTER_RADIUS * (m->itsCenter[1] + m->itsRadius * (s * m->itsAxes[0][1] + u * m->itsAxes[1][1]))),
+							(float)(CLUSTER_RADIUS * (m->itsCenter[2] + m->itsRadius * (s * m->itsAxes[0][2] + u * m->itsAxes[1][2]))),
+							1.0f};
+						theVertices[theNumVertices + c].tex = (simd_float3){(float)(0.5 * (s + 1.0)), (float)(0.5 * (1.0 - u)), 0.0f};
+						theVertices[theNumVertices + c].col = (faux_simd_half4){(__fp16)m->itsColor[0], (__fp16)m->itsColor[1],
+																			(__fp16)m->itsColor[2], (__fp16)m->itsColor[0]};
+					}
+					theFacets[theNumFacets + 0][0] = (UInt16)(theNumVertices + 0);
+					theFacets[theNumFacets + 0][1] = (UInt16)(theNumVertices + 1);
+					theFacets[theNumFacets + 0][2] = (UInt16)(theNumVertices + 2);
+					theFacets[theNumFacets + 1][0] = (UInt16)(theNumVertices + 2);
+					theFacets[theNumFacets + 1][1] = (UInt16)(theNumVertices + 1);
+					theFacets[theNumFacets + 1][2] = (UInt16)(theNumVertices + 3);
+					theNumVertices	+= 4;
+					theNumFacets	+= 2;
+				}
+				if (theNumFacets > 0)
+				{
+					theMesh = MakeMeshFromVertexData(aDevice, theVertices, theNumVertices, theFacets, theNumFacets);
+					theMesh->itsNoDepthWriteFlag = true;
+					(*aSpiralMeshSet)->itsMeshes[theLevel] = theMesh;
+				}
+			}
+		}
+	}
+
+	free(theCluster);
+	free(theVertices);
+	free(theFacets);
+}
+
+static void AddGlowToArrays(
+	CurvedSpacesVertexData	*someVertices,
+	UInt16					(*someFacets)[3],
+	unsigned int			*aNumVertices,	//	input and output
+	unsigned int			*aNumFacets,	//	input and output
+	const double			aCenter[3],
+	double					aRadius,
+	const double			aColor[4])		//	premultiplied
+{
+	//	One glow, as in MakeEllipticalGalaxyMeshSet():  a 16-gon around the unit circle,
+	//	every vertex holding the glow's center in pos, its own (u,v) in tex.xy
+	//	and the radius in tex.z.
+	unsigned int	theFirst,
+					i;
+	double			theCircumradius,
+					theAngle;
+
+	theFirst		= *aNumVertices;
+	theCircumradius	= 1.0 / cos(PI / ELLIPTICAL_GALAXY_SIDES);	//	so the polygon contains the unit circle
+
+	for (i = 0; i <= ELLIPTICAL_GALAXY_SIDES; i++)
+	{
+		someVertices[theFirst + i].pos = (simd_float4){(float)aCenter[0], (float)aCenter[1], (float)aCenter[2], 1.0f};
+		if (i == 0)
+			someVertices[theFirst + i].tex = (simd_float3){0.0f, 0.0f, (float)aRadius};
+		else
+		{
+			theAngle = (2.0 * PI * (i - 1)) / ELLIPTICAL_GALAXY_SIDES;
+			someVertices[theFirst + i].tex = (simd_float3){(float)(theCircumradius * cos(theAngle)),
+														   (float)(theCircumradius * sin(theAngle)),
+														   (float)aRadius};
+		}
+		someVertices[theFirst + i].col = (faux_simd_half4){(__fp16)aColor[0], (__fp16)aColor[1], (__fp16)aColor[2], (__fp16)aColor[3]};
+	}
+
+	for (i = 0; i < ELLIPTICAL_GALAXY_SIDES; i++)
+	{
+		someFacets[*aNumFacets + i][0] = (UInt16)(theFirst);
+		someFacets[*aNumFacets + i][1] = (UInt16)(theFirst + 1 + i);
+		someFacets[*aNumFacets + i][2] = (UInt16)(theFirst + 1 + (i + 1) % ELLIPTICAL_GALAXY_SIDES);
+	}
+
+	*aNumVertices	+= ELLIPTICAL_GALAXY_SIDES + 1;
+	*aNumFacets		+= ELLIPTICAL_GALAXY_SIDES;
+}
+
+static Mesh *MakeMeshFromVertexData(
+	id<MTLDevice>			aDevice,
+	CurvedSpacesVertexData	*someVertices,
+	unsigned int			aNumVertices,
+	UInt16					(*someFacets)[3],
+	unsigned int			aNumFacets)
+{
+	Mesh	*theMesh;
+
+	theMesh = MakeEmptyMesh();
+	if (aNumVertices > 0 && aNumFacets > 0)
+	{
+		theMesh->itsNumFacets		= aNumFacets;
+		theMesh->itsVertexBuffer	= [aDevice
+			newBufferWithBytes:	someVertices
+			length:				aNumVertices * sizeof(CurvedSpacesVertexData)
+			options:			MTLResourceStorageModeShared];
+		theMesh->itsIndexBuffer		= [aDevice
+			newBufferWithBytes:	someFacets
+			length:				aNumFacets * sizeof(*someFacets)
+			options:			MTLResourceStorageModeShared];
+	}
+
+	return theMesh;
+}
+
+static ObjectLocation EffectiveObjectLocation(
+	ModelData		*md,
+	unsigned int	aKind,
+	bool			aPlacementsAvailable)	//	Do the GPU functions have the placement tables?
+{
+	//	Added November 2026 (version 5).  Where this frame draws a kind of object:
+	//	at its own placement, or at the tiles' centers when that placement isn't available
+	//	(no face centers;  objects at vertices or scattered in a space that needs its
+	//	back hemisphere drawn, which those don't support;  scattered objects with
+	//	the fallback GPU functions, or without their points).
+	ObjectSettings	*theSettings;
+
+	theSettings = &md->itsObjects[aKind];
+
+	switch (theSettings->itsLocation)
+	{
+		case ObjectsAtFaceCenters:
+			return (md->itsNumFaceCenters > 0 ? ObjectsAtFaceCenters : ObjectsAtCellCenters);
+
+		case ObjectsAtVertices:
+			return (md->itsDrawBackHemisphere ? ObjectsAtCellCenters : ObjectsAtVertices);
+
+		case ObjectsScattered:
+			if (md->itsDrawBackHemisphere || ! aPlacementsAvailable)
+				return ObjectsAtCellCenters;
+			if (theSettings->itsDifferentPerTile ?
+					(md->itsScatterPoolSize[aKind] < SCATTER_POOL_SIZE || theSettings->itsCount == 0) :
+					 md->itsNumScatterPoints[aKind] == 0)
+			{
+				return ObjectsAtCellCenters;
+			}
+			return ObjectsScattered;
+
+		default:
+			return ObjectsAtCellCenters;
+	}
+}
+
+static unsigned int NumObjectParts(
+	unsigned int	aKind)
+{
+	//	Added November 2026 (version 5):  the galaxy cluster's glows and spirals.
+	return (aKind == CenterpieceGalaxyCluster ? 2 : 1);
 }
 
 

@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 4)
+Curved Spaces -- deep hyperbolic tiling (version 5)
 ===================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -21,7 +21,14 @@ progress window for long computations, which shows the time elapsed and an
 estimate of the time left, and from which the computation can be stopped
 (Esc), leaving the space on display as it was.
 
-The file deep-tiling-v4.patch shows every change line by line, relative to
+Version 5 adds a galaxy cluster among the objects; several kinds of objects
+shown at once, each with its own placement and size; a placement with
+several objects in each tile, at random or evenly spread points, either the
+same in every tile or different in each; and a deeper tiling around the
+view, built in the background while the view is still, so that narrowing
+the field of view then draws deeper without a rebuild.
+
+The file deep-tiling-v5.patch shows every change line by line, relative to
 Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the three binary files
 that version 2.1 added (see "Changes from Weeks' code") without their
 contents.
@@ -93,8 +100,10 @@ Restore All Defaults... (see "Saved settings and views"), the checkbox Show
 all tabs at once, which shows the five tabs side by side in one larger panel
 (also View > Show All Deep Tiling Tabs at Once), and two status lines:  how
 many tiles (and, for objects at vertices, how many objects) the current view
-draws, and the volume estimate Vol = pi (sinh 2r - 2r) / (number of tiles),
-where r = b + 1 and b is the build radius.
+draws, out of the tiles of the full tiling or of the deep tiling (see "The
+deep tiling around the view"), and the volume estimate
+Vol = pi (sinh 2r - 2r) / (number of tiles), where r = b + 1 and b is the
+build radius.
 
 Each control's menu (Control-click or right-click the control, or for a
 pop-up menu its label) has the item Restore Default, which gives that one
@@ -224,18 +233,50 @@ Telescope tab
       Hyperbolic First    10.0        1.0        733,758       2.7 s
       cubic 3-torus      800.0        2.0        795,770       2.5 s
 
+  Deepen automatically when the view is still
+                    When you have neither moved nor turned for a second,
+                    builds a deeper tiling around the view in the background
+                    (see "The deep tiling around the view"), so that
+                    narrowing the field of view then draws deeper.  The line
+                    below it shows the build's progress, then the deep
+                    tiling's tiles, its depth and the narrowest field of
+                    view it serves.  It needs "Draw deeper as the view
+                    narrows" (Tiling tab), and is not used in spherical
+                    spaces, with a telescope tiling or in the flat
+                    comparison.  On by default; each space keeps its own
+                    setting.
+
 
 Objects tab
 
-  Centerpiece       Shows or hides the object in each tile, and chooses the
-                    Earth, the galaxy, the elliptical galaxy or the gyroscope
-                    (as View > Centerpiece).  See "The elliptical galaxy"
-                    below.
+  The controls from Object to Size apply to one kind of object at a time:
+  the Earth, the galaxy, the elliptical galaxy, the galaxy cluster or the
+  gyroscope.  Any number of kinds can be shown at once, each with its own
+  placement and size.  Below them, a line lists the kinds shown and where.
 
-  Objects at        Tile centers (Weeks' original placement), Face centers,
-                    or Vertices.  See "Where the objects go" below.
+  Object            The kind of object that the controls below it apply to.
+                    In its menu, checkmarks mark the kinds shown.
+                    View > Centerpiece shows the chosen kind alone, as in
+                    Weeks' program, and turns this menu to it.  See "The
+                    elliptical galaxy" and "The galaxy cluster" below.
 
-  Object size       1/8 to 8 times the normal size, in steps of a factor of
+  Show              Shows or hides this kind of object.
+
+  Placed at         Tile centers (Weeks' original placement), Face centers,
+                    Vertices, or Several per tile.  See "Where the objects
+                    go" below.
+
+  Number per tile   For Several per tile:  1 to 64 objects in each tile.
+
+  Positions         For Several per tile:  Random or Evenly spread points.
+                    New positions chooses new points.
+
+  Different in each tile
+                    For Several per tile:  each tile gets its own random
+                    points.  Otherwise every tile holds the same points, as
+                    every tile is an image of the same space.
+
+  Size              1/8 to 8 times the normal size, in steps of a factor of
                     the square root of 2.  With point sources it sets the point
                     diameter: 4 pixels at size 1, never less than 1 pixel.
 
@@ -323,9 +364,9 @@ Light tab
                     black (or in their redshift colors).
 
   Fog length, inverse-square dimming, redshift colors, brightness, the
-  light background and the elliptical galaxy need the version 3 GPU
-  functions.  If those did not compile, the tab says so, and these controls
-  and the elliptical galaxy are dimmed.
+  light background, the elliptical galaxy and the galaxy cluster need the
+  version 3 GPU functions.  If those did not compile, the tab says so, and
+  these controls, and Show for those two objects, are dimmed.
 
 
 Where the objects go
@@ -352,6 +393,22 @@ Vertices       One object at each vertex of the tiling.  The face pairings sort
                the farthest are left out, and the panel says so.  Choosing
                Vertices in the mirrored dodecahedron takes about 0.9 s per
                3.2 million tiles while the vertices are assigned to tiles.
+
+Several per tile
+               The chosen number of objects in each tile, at points of the
+               Dirichlet domain carried into every tile.  Random points are
+               uniform with respect to volume:  a random direction, and a
+               distance r with density proportional to sinh^2 r in
+               hyperbolic spaces (r^2 in flat spaces, sin^2 r in spherical
+               spaces), keeping only the points inside the domain.  Evenly
+               spread points start from random ones and are moved apart by
+               15 rounds of Lloyd's method:  each of 4,000 random sample
+               points is given to the nearest point, counting the points'
+               images in the neighboring tiles, and each point moves to the
+               center of its samples.  With Different in each tile, each
+               tile takes its points from a fixed set of 1,024 random
+               points, chosen by a number computed from the tile's position,
+               so a tile keeps its points when the tiling is rebuilt.
 
 In the 3-sphere and the odd-order lens spaces, point sources and objects at
 vertices are not available; those spaces show ordinary objects at the tile
@@ -383,19 +440,109 @@ for a point at distance r from the center).  Its color is RGB (1.00, 0.72,
     law, Astronomical Journal 67, 471.  doi:10.1086/108756
 
 
+The galaxy cluster
+------------------
+
+A synthetic rich cluster of 51 galaxies, the same arrangement in every
+image:  a brightest galaxy at the center, 40 other ellipticals and 10
+spirals, with a faint glow of intracluster light.  Lengths below are in
+units of the cluster's radius, which is 0.45 times the object size.
+
+-   Positions.  Each galaxy's distance from the center is drawn from the
+    space density of a King (1962) model, whose projection is King's surface
+    density, with tidal radius 1 and core radius 0.2 for the ellipticals and
+    0.5 for the spirals, which are less concentrated, as in rich clusters.
+    Directions are uniform.  The galaxies are placed largest first, each at
+    least 0.2 times the sum of the two radii from every other.
+-   Luminosities.  The brightest galaxy has 9 L*; the others are drawn from
+    the Schechter (1976) luminosity function, with alpha = -1.25, between
+    0.1 L* and 10 L*.
+-   Sizes and light.  An elliptical is drawn as the elliptical galaxy's glow,
+    with radius 0.09 (L/L*)^(1/2), color RGB (1.00, 0.72, 0.45) and central
+    brightness 0.8.  A spiral shows Weeks' galaxy image on a square at a
+    random inclination, with half-side 0.452 times the radius of an
+    elliptical of the same luminosity, which gives both the same half-light
+    radius, and with the brightness that gives a face-on spiral the light of
+    that elliptical.  The intracluster light is a glow of radius 0.75 and
+    color RGB (0.060, 0.047, 0.033).
+-   Levels of detail.  An image whose cluster is at least 40 pixels in
+    radius on the screen shows every galaxy; from 8 to 40 pixels, the
+    brightest galaxy, the 12 brightest other ellipticals and the 3 brightest
+    spirals, with the light of the rest added to the glow; below 8 pixels, a
+    single glow of radius 1 with the cluster's total light.  At most 4,096
+    images show every galaxy and 49,152 more the brightest ones; beyond
+    those, each image is the single glow.
+-   With point sources, each image of the cluster is one point.
+
+    Schechter, P. (1976), An analytic expression for the luminosity function
+    for galaxies, Astrophysical Journal 203, 297.  doi:10.1086/154079
+
+
+The deep tiling around the view
+-------------------------------
+
+With Deepen automatically when the view is still (Telescope tab), once you
+have neither moved nor turned for a second, the program builds a second
+tiling on a separate thread, while the full tiling goes on being drawn.  This
+deep tiling holds the tiles of every view in the current direction, from
+90 degrees down to the narrowest field of view it reaches:
+
+-   every tile within 2 Rout of you, where Rout is the outradius of the
+    Dirichlet domain;
+-   out to D, the "Draw out to" depth, every tile whose center lies within
+    the 90-degree view's cone (1.25 times the angle from the center of the
+    view to its corners, as for the telescope build); and
+-   beyond D, every tile at distance r whose center lies within the cone of
+    the field of view that "Draw deeper as the view narrows" draws out to r,
+    widened by asin(sinh m / sinh r) (asin(m / r) in flat spaces) with
+    m = 2 Rout, out to its depth plus 1 (plus 2 Rout in flat spaces).  The
+    field of view that draws out to r has a view of solid angle
+    Omega(90) V(D) / V(r), where V is the volume of the ball of that radius.
+
+When it is complete it replaces the full tiling, which is set aside.  It
+holds at most 6,000,000 tiles (about 1.7 GB while it is built); if the
+narrowest field of view, 0.1 degree, would need more, it goes only as deep
+as that many tiles reach.  A deep tiling of more than 400,000 tiles comes in
+two stages, the first for fields of view down to 10 degrees.
+
+While it is in place, each view is drawn out to the depth that "Draw deeper
+as the view narrows" gives it, but no deeper than the deep tiling holds every
+tile of the view; turning away from its axis lowers that depth.  The full
+tiling comes back at once when you move, when turning has lowered the depth
+below the full tiling's, or when the settings it was built for change, and a
+new deep tiling follows once the view is still again.  A build stops when you
+move, when the space or the drawing depth changes, when the window is hidden,
+or when a long computation starts.  The deep tiling is not saved.
+
+On one core of an Apple M1, for a 1600 x 1000 view:
+
+                       D     depth (narrowest field)     tiles    build time
+    Seifert-Weber     6.0      12.72 (0.1 degree)       160,906      0.30 s
+    mirrored dodec.   5.5      12.22 (0.1)              139,065      0.30 s
+    Hyperbolic First  5.0      11.72 (0.1)              227,558      0.95 s
+    cubic 3-torus    30.0    2647.8  (0.1)              677,889      1.53 s
+    hexagonal torus  20.0    1765.2  (0.1)              258,214      1.08 s
+    Seifert-Weber     8.0      10.12 (10), first stage 2,612,577     8.5 s
+                               14.28 (0.155), second   6,001,995    23.0 s
+
+
 Saved settings and views
 ------------------------
 
 Each space keeps its own settings -- everything on the Tiling, Telescope,
-Objects and Light tabs, including the centerpiece and the color coding, and
+Objects and Light tabs, including each kind of object's settings and the
+color coding, and
 the size of the openings in the walls (the left and right arrow keys, or a
 pinch on a trackpad) -- and its view, your position and direction.  They are
 saved in the program's preferences as you go, about twice a second, and
 restored when the space is opened again, from the Space tab or with Change
 Space..., and at the next launch, which reopens the space you had last.  A
 restored view starts with the motion stopped.  A space opened for the first
-time gets the defaults and the starting point.  Neither a telescope tiling
-nor the flat comparison is restored:  the space opens with its full tiling.
+time gets the defaults and the starting point.  A space last saved by
+version 4 opens with its centerpiece shown, every kind of object at that
+centerpiece's placement and size, and the defaults for the rest.  Neither a
+telescope tiling, nor the flat comparison, nor the deep tiling around the
+view is restored:  the space opens with its full tiling.
 While the flat comparison is shown, the hyperbolic space's settings and view
 are not saved, and going back restores the view it had.
 
@@ -518,6 +665,45 @@ The modifications were made on an Apple M1 Mac.
     interface (the Space tab, the restore commands, the layout with all
     tabs, the progress window) and the drawing of the elliptical galaxy were
     not run in the environment in which they were built.
+-   Version 5:  in five spaces (Seifert-Weber, mirrored dodecahedron,
+    Hyperbolic First, the cubic 3-torus and the Poincare dodecahedral space),
+    none of 200,000 random points per space lies outside the Dirichlet
+    domain, and the distribution of the points' distances from the center
+    agrees with the volume measure in 16 tests (|z| <= 1.9, four radii in each
+    curved space; in the 3-torus, each coordinate is uniform).  For 64 points,
+    the nearest-neighbor distances have a coefficient of variation of 0.08
+    to 0.14 when evenly spread, against 0.32 to 0.52 at random.  The GPU's
+    choice of each tile's points agrees with the C code's for about a
+    million tiles.
+-   Version 5:  in 3,000 clusters made with different seeds, the
+    luminosities agree with the Schechter function (Kolmogorov-Smirnov
+    distance 0.0016), the distances from the center with the King space
+    densities (0.016 for the ellipticals, 0.005 for the spirals) and, seen in
+    projection, with King's surface densities (0.015 and 0.007).  Averaged
+    over 12 directions of view, the two simpler levels of detail give 99% to
+    100% of the full cluster's light.
+-   Version 5:  the deep tiling was compared with full builds and with
+    telescope builds for fields of view of 90, 30, 10, 3 and 1 degrees, in
+    the six cases of the table in "The deep tiling around the view":  it
+    contains every tile of each that lies within the views it serves.  The
+    estimated tile counts agree with the actual counts to within 0.2%.  The
+    seven telescope tests of version 4 give the same tiles as before.
+-   Version 5:  two deep tilings built at once on two threads, each with
+    its own progress reports, are the same as when built one at a time.  A
+    build of 6,000,000 tiles, stopped after 1 s, stops within 0.07 s with all
+    its memory freed.  Over a million still frames (4.6 hours at 60 frames
+    per second) the deep tiling stays in place.  These tests also ran
+    without findings under clang's address and thread sanitizers.
+-   Version 5:  the settings tests cover each kind of object's settings and
+    states saved by version 4.  The Deep Tiling panel was built with the
+    program's own code and drawn offscreen, and its new controls were
+    operated from a test program.
+-   Version 5 was built with build-mac.sh (clang, macOS 27.2 SDK).  All
+    source files compile and link, the changed files also without warnings
+    under clang's -Wall -Wextra, and both sets of GPU functions compile with
+    Apple's Metal compiler without errors or warnings.  The drawing of the
+    new objects and of the deep tiling, and the panel in a running program,
+    were not run in the environment in which they were built.
 
 
 Changes from Weeks' code
@@ -659,6 +845,44 @@ Version 4:
     Space > Restore Defaults for This Space, Space > Restore All Defaults...
     and View > Show All Deep Tiling Tabs at Once.
 
+Version 5:
+
+-   CurvedSpaces-Common.h, CurvedSpacesOptions.c, CurvedSpacesInit.c:
+    settings for each kind of object (ObjectSettings, SetObjectShown() and
+    related functions), with itsCenterpieceType, itsObjectLocation and
+    itsCenterpieceScale kept for the first kind shown
+    (SyncLegacyCenterpiece()), so that Weeks' View > Centerpiece shows one
+    kind alone, as before; the scattered points (RefreshScatterPoints());
+    the galaxy cluster (MakeGalaxyCluster()); AutomaticDepth(), taken from
+    EffectiveHorizonRadius(), which now also keeps the depth within what the
+    deep tiling holds.
+-   CurvedSpacesDirichlet.c:  random and evenly spread points of the
+    Dirichlet domain (MakeScatterPoints(), DirichletDomainContainsPoint())
+    and each tile's choice of points (TileHash(), ScatterPoolIndex(),
+    TileScatterSeed()); with a telescope or deep tiling, the culling still
+    sorts the nearest 65,536 visible tiles, so that partly transparent
+    objects in nearby tiles come out in the right order.
+-   CurvedSpacesTiling.c:  the breadth-first search through a region
+    (ConstructRegionHolonomyGroup()), shared by the telescope build and the
+    deep tiling (ConstructHornHolonomyGroup()); the progress state is
+    thread-local.
+-   CurvedSpacesFileIO.c:  the deep tiling (MakeHornShape(),
+    EstimateHornTileCount(), HornDepthForBudget(), PrepareHornBuild(),
+    RunHornBuild(), InstallHornTiling(), RestoreFullTiling(), HornCoverage(),
+    HornShouldGiveWay()).
+-   CurvedSpacesSimulation.c:  the full tiling comes back when the observer
+    moves or the deep tiling no longer holds the view.
+-   GPU (CurvedSpacesGPUFunctions.metal, CurvedSpacesGPUDefinitions.h):  each
+    object's position in its tile, from a table of points and each tile's
+    choice of them (ObjectPlacementData).
+-   CurvedSpacesRenderer.m:  several kinds of objects at once, each with its
+    own meshes and placement; the galaxy cluster, with its levels of detail;
+    the partly transparent objects drawn from far to near.
+-   CurvedSpacesWindowController.m:  the Objects tab's controls for each
+    kind, the settings of each kind (with states saved by version 4
+    converted), and the automatic deep build; CurvedSpacesAppDelegate-Mac.m:
+    View > Centerpiece > Galaxy Cluster.
+
 
 Timings and memory
 ------------------
@@ -723,7 +947,8 @@ Limits
     24,403,223 tiles (a 4 GB safety check), whatever the amount of RAM.
     That is reached at b = 8.49 (Seifert-Weber), 8.01 (mirrored
     dodecahedron), and 7.25 (Hyperbolic First).  The telescope build has its
-    own limit of 12,000,000 tiles.
+    own limit of 12,000,000 tiles, and the deep tiling around the view one
+    of 6,000,000.
 -   The tiling is computed when a space is loaded; at b = 8 the
     Seifert-Weber space took 34 s on the M1.  Meanwhile the previous space
     stays on display (at launch, the window is empty until the first space
@@ -744,4 +969,7 @@ Limits
     centers lie between b + 1 and b + (Dirichlet domain outradius) are not
     generated, so a few tiles appear abruptly near the horizon, as in the
     original program.
+-   Several objects per tile multiply the number of objects drawn:  a view
+    of the Seifert-Weber space out to 6 holds about 22,000 tiles, so 64 per
+    tile is about 1.4 million objects, which slows the drawing.
 -   The new interface text is in English only.

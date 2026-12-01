@@ -343,6 +343,15 @@ static float4 EllipticalGalaxyVertex(
 	float	theRadius,
 			theTangent;
 
+	//	Added November 2026 (version 5):  a center away from the tile's center, such as a
+	//	cluster member's, may arrive as (x, y, z, 1);  put it on the sphere or hyperboloid,
+	//	which leaves the point it represents unchanged.
+	if (aCurvature > 0.5f)
+		aCenter *= rsqrt(dot(aCenter, aCenter));
+	else
+	if (aCurvature < -0.5f)
+		aCenter *= rsqrt(max(aCenter.w * aCenter.w - dot(aCenter.xyz, aCenter.xyz), 1.0e-12f));
+
 	//	The observer's position in the tile's coordinates, M⁻¹(0,0,0,1).
 	//	M is an isometry:  M⁻¹ = Mᵀ in spherical space and J Mᵀ J in hyperbolic space,
 	//	with J = diag(1,1,1,-1), while a Euclidean motion [R t; 0 1] has M⁻¹(0,0,0,1) = (-Rᵀt, 1).
@@ -430,6 +439,10 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	VertexInput							in				[[ stage_in							]],
 	const device float4x4				*tilingGroup	[[ buffer(BufferIndexTilingGroup)	]],	//	includes view matrix (and antipodal map where appropriate)
 	constant CurvedSpacesUniformData	&uniforms		[[ buffer(BufferIndexUniforms)		]],
+	//	Added November 2026 (version 5):  several objects per tile (see ObjectPlacementData).
+	const device float4x4				*placements		[[ buffer(BufferIndexPlacements)	]],
+	const device uint					*tileSeeds		[[ buffer(BufferIndexTileSeeds)		]],
+	constant ObjectPlacementData		&placement		[[ buffer(BufferIndexPlacementData)	]],
 //	Modified November 2026:  uint instead of ushort, so a single draw call
 //	can draw more than 65,535 tiles (needed for deep hyperbolic tilings).
 	uint								iid				[[ instance_id						]])
@@ -437,23 +450,48 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 {
 	VertexOutput	out;
 	float4			theModelPosition,	//	added November 2026 (version 4)
-					theTransformedPosition;
-	half			theFogValue;
+					theTransformedPosition,
+					theCenter;			//	added November 2026 (version 5)
+	float4x4		theTileToView;
+	uint			theTile,
+					theObject,
+					theSeed;
+	half			theFogValue,
+					theBrightness;	//	added November 2026 (version 5)
 	float			theDistance,	//	added November 2026 (version 3)
 					theDepthCue,
 					theRedshift;
 
 	//	position
 	
+	//	Added November 2026 (version 5):  which tile, and where in it.
+	if (placement.itsCount > 0)
+	{
+		theTile		= iid / placement.itsCount;
+		theObject	= iid - theTile * placement.itsCount;
+		if (placement.itsDifferentPerTile != 0)
+		{
+			theSeed		= tileSeeds[theTile];
+			theObject	= ((theSeed & 0xFFFFu) + theObject * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1);
+		}
+		theCenter = placements[theObject] * in.pos;
+	}
+	else
+	{
+		theTile		= iid;
+		theCenter	= in.pos;
+	}
+	theTileToView = tilingGroup[theTile];
+
 	//	Added November 2026 (version 4):  the elliptical galaxy's disk faces the observer.
 	if (gEllipticalGalaxy)
-		theModelPosition = EllipticalGalaxyVertex(in.pos, in.tex, tilingGroup[iid], uniforms.itsCurvature);
+		theModelPosition = EllipticalGalaxyVertex(theCenter, in.tex, theTileToView, uniforms.itsCurvature);
 	else
-		theModelPosition = in.pos;
+		theModelPosition = theCenter;
 
-	//	tilingGroup[iid] holds the pre-computed product of the tiling matrix and the view matrix
+	//	tilingGroup[...] holds the pre-computed product of the tiling matrix and the view matrix
 	//	(and also the antipodal map, in the case of ShaderSphericalFogBoxBack).
-	theTransformedPosition = tilingGroup[iid] * theModelPosition;
+	theTransformedPosition = theTileToView * theModelPosition;
 
 	//	Typically we render to the full clipping box.
 	//	The only exceptions are spherical spaces that lack antipodal symmetry
@@ -556,8 +594,13 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 
 		//	Added November 2026 (version 4):  on a white background the elliptical
 		//	galaxy is drawn in a darker brown, so that it stands out.
+		//	(Modified in version 5:  in proportion to the glow's brightness,
+		//	the largest of its color components, for the galaxy cluster's glows.)
 		if (gEllipticalGalaxy && uniforms.itsLightBackground != 0.0f)
-			out.color = half4(0.40h, 0.25h, 0.10h, 1.00h);
+		{
+			theBrightness	= max(in.col.r, max(in.col.g, in.col.b));
+			out.color		= half4(half3(0.40h, 0.25h, 0.10h) * theBrightness, theBrightness);
+		}
 	}
 
 	//	Added November 2026 (version 3).  The Shape of Space figures above
@@ -662,18 +705,32 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	const device float4					*pointPositions	[[ buffer(BufferIndexVertexAttributes)	]],	//	in the tile's own coordinates
 	const device float4x4				*tilingGroup	[[ buffer(BufferIndexTilingGroup)		]],	//	includes view matrix
 	constant CurvedSpacesUniformData	&uniforms		[[ buffer(BufferIndexUniforms)			]],
+	//	Added November 2026 (version 5):  each tile its own points (see ObjectPlacementData).
+	const device uint					*tileSeeds		[[ buffer(BufferIndexTileSeeds)			]],
+	constant ObjectPlacementData		&placement		[[ buffer(BufferIndexPlacementData)		]],
 	uint								vid				[[ vertex_id							]],
 	uint								iid				[[ instance_id							]])
 {
 	PointVertexOutput	out;
 	float4				theTransformedPosition;
+	uint				thePoint,		//	added November 2026 (version 5)
+						theSeed;
 	float				theDistance,
 						theDepthCue,
 						theRedshift;
 	half				theCue;
 	half3				theColor;
 
-	theTransformedPosition	= tilingGroup[iid] * pointPositions[vid];
+	//	Added November 2026 (version 5):  with itsDifferentPerTile, vertex vid is
+	//	the tile's vid-th point of the pool in pointPositions.
+	thePoint = vid;
+	if (placement.itsDifferentPerTile != 0)
+	{
+		theSeed		= tileSeeds[iid];
+		thePoint	= ((theSeed & 0xFFFFu) + vid * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1);
+	}
+
+	theTransformedPosition	= tilingGroup[iid] * pointPositions[thePoint];
 	out.position			= uniforms.itsProjectionMatrixForBoxFull * theTransformedPosition;
 	out.pointSize			= uniforms.itsPointSizePx;
 
@@ -682,7 +739,7 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	//	is the inverse-square law for its flux.
 	if (DepthCuesWanted())
 	{
-		theDistance	= ViewDistance(theTransformedPosition, pointPositions[vid]);
+		theDistance	= ViewDistance(theTransformedPosition, pointPositions[thePoint]);
 		theDepthCue	= DepthCueFactor(theDistance, uniforms);
 		theRedshift	= RedshiftParameter(theDistance, uniforms);
 	}

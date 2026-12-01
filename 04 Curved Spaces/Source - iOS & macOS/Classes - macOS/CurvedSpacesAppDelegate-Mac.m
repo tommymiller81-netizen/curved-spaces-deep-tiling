@@ -211,6 +211,11 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 						@"Elliptical Galaxy",
 						@selector(commandCenterpiece:),
 						CenterpieceEllipticalGalaxy)];
+			//	Added November 2026 (version 5, English only)
+			[theSubmenu addItem:MenuItemWithTitleActionTag(
+						@"Galaxy Cluster",
+						@selector(commandCenterpiece:),
+						CenterpieceGalaxyCluster)];
 		theSubmenu = nil;
 
 		[theMenu addItem:[NSMenuItem separatorItem]];

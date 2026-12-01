@@ -1,9 +1,9 @@
 # Curved Spaces Deep Tiling
 
-A modified version of [Curved Spaces](https://www.geometrygames.org/CurvedSpaces/) by Jeff Weeks (2022 source), a program that shows the view from inside a closed three-dimensional space. This version tiles hyperbolic spaces out to larger distances and adds a field of view down to 0.1 degree, a tiling limited to a cone around the line of sight, fog with a chosen attenuation length, inverse-square dimming, coloring by redshift, a brightness control and a light background. Version 4 adds settings and a view kept for each space, commands to restore defaults, a choice of spaces on the panel, an elliptical galaxy, and a progress window with the time left, from which long computations can be stopped.
+A modified version of [Curved Spaces](https://www.geometrygames.org/CurvedSpaces/) by Jeff Weeks (2022 source), a program that shows the view from inside a closed three-dimensional space. This version tiles hyperbolic spaces out to larger distances and adds a field of view down to 0.1 degree, a tiling limited to a cone around the line of sight, fog with a chosen attenuation length, inverse-square dimming, coloring by redshift, a brightness control and a light background. Version 4 adds settings and a view kept for each space, commands to restore defaults, a choice of spaces on the panel, an elliptical galaxy, and a progress window with the time left, from which long computations can be stopped. Version 5 adds a galaxy cluster, several kinds of objects shown at once, several objects in each tile, and a deeper tiling around the view, built in the background while the view is still.
 
 - `04 Curved Spaces/Read Me - Deep Tiling.txt` describes the controls, the tests and every change.
-- `04 Curved Spaces/deep-tiling-v4.patch` shows the changes line by line, relative to Weeks' 2022 source.
+- `04 Curved Spaces/deep-tiling-v5.patch` shows the changes line by line, relative to Weeks' 2022 source.
 - A build for macOS 11 or later on Apple silicon is attached to the release.
 
 ## Building on a Mac

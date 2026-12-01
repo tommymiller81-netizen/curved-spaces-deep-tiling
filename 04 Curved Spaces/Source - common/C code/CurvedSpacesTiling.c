@@ -103,6 +103,10 @@ static Tile					*GetTileFromQueue(TilingInProgress *aTiling);
 static double				TranslationDistance(Matrix *aMatrix);
 static bool					TreeContainsMatrix(Tile *aTree, Matrix *aMatrix, double aSortKey);
 static bool					TreeContainsMatrixWithin(Tile *aTree, Matrix *aMatrix, double aSortKey, double aSortKeyEpsilon, double aMatrixEpsilon);	//	added November 2026
+static ErrorText			ConstructRegionHolonomyGroup(MatrixList *aFacePairings, Matrix *aViewMatrix, SpaceType aSpaceType,
+								double aKeyHalfAngle, bool (*aRegionTest)(Matrix *, Matrix *, const void *), const void *aRegion,
+								unsigned int aMaxNumTiles, ErrorText aTooManyTilesMessage, MatrixList **aHolonomyGroup);	//	added November 2026 (version 5)
+static bool					HornAccepts(Matrix *aCandidate, Matrix *aViewMatrix, const HornShape *aHorn);	//	added November 2026 (version 5)
 static bool					TelescopeAccepts(Matrix *aCandidate, Matrix *aViewMatrix, SpaceType aSpaceType, double aBallRadius,
 								double aConeDepth, double aConeHalfAngle, double aMargin, double aSinhMargin);	//	added November 2026
 static void					CopyPointersToArray(Tile *aTree, Tile ***anArray);
@@ -111,21 +115,22 @@ static __cdecl signed int	CompareTranslationDistances(const void *p1, const void
 
 //	Added November 2026 (version 4):  progress reports and cancellation
 //	(see the comment accompanying ProgressPhase in CurvedSpaces-Common.h).
-//	The state lives here, in file-scope variables, because the program
-//	builds only one thing at a time, always on the main thread.
+//	Modified November 2026 (version 5):  the state is thread-local, so that the
+//	automatic deep build, on a background thread, has its own progress and
+//	its own way to stop, apart from a build on the main thread.
 
 const Char16	gBuildCancelledText[]	= u"Stopped at your request.";
 
-static ProgressCallback	gProgressCallback		= NULL;
-static void				*gProgressContext		= NULL;
-static bool				gProgressCancelled		= false;
-static unsigned int		gProgressSuppression	= 0,
-						gNumProgressStages		= 0,
-						gProgressStage			= 0;
-static ProgressStage	gProgressStages[MAX_PROGRESS_STAGES];
-static double			gProgressStageStarts[MAX_PROGRESS_STAGES],	//	fraction of the job done when each stage begins
-						gProgressStageShares[MAX_PROGRESS_STAGES],	//	fraction of the job that each stage takes
-						gProgressLastFraction	= 0.0;
+static _Thread_local ProgressCallback	gProgressCallback		= NULL;
+static _Thread_local void				*gProgressContext		= NULL;
+static _Thread_local bool				gProgressCancelled		= false;
+static _Thread_local unsigned int		gProgressSuppression	= 0,
+										gNumProgressStages		= 0,
+										gProgressStage			= 0;
+static _Thread_local ProgressStage		gProgressStages[MAX_PROGRESS_STAGES];
+static _Thread_local double				gProgressStageStarts[MAX_PROGRESS_STAGES],	//	fraction of the job done when each stage begins
+										gProgressStageShares[MAX_PROGRESS_STAGES],	//	fraction of the job that each stage takes
+										gProgressLastFraction	= 0.0;
 
 void StartProgress(
 	ProgressCallback	aCallback,
@@ -525,6 +530,33 @@ CleanUpConstructHolonomyGroup:
 //	If the tiling would hold more than aMaxNumTiles tiles, the function stops
 //	and returns an error message, before the memory runs out.
 
+//	Modified November 2026 (version 5):  the search of the telescope build, for any region
+//	that aRegionTest() describes, so that the horn (see ConstructHornHolonomyGroup()) uses it too.
+typedef bool (*RegionTest)(Matrix *aCandidate, Matrix *aViewMatrix, const void *aRegion);
+
+typedef struct
+{
+	SpaceType	itsSpaceType;
+	double		itsBallRadius,
+				itsConeDepth,
+				itsConeHalfAngle,
+				itsMargin,
+				itsSinhMargin;
+} TelescopeRegion;
+
+static bool TelescopeRegionContains(Matrix *aCandidate, Matrix *aViewMatrix, const void *aRegion)
+{
+	const TelescopeRegion	*r = (const TelescopeRegion *) aRegion;
+
+	return TelescopeAccepts(aCandidate, aViewMatrix, r->itsSpaceType, r->itsBallRadius,
+				r->itsConeDepth, r->itsConeHalfAngle, r->itsMargin, r->itsSinhMargin);
+}
+
+static bool HornRegionContains(Matrix *aCandidate, Matrix *aViewMatrix, const void *aRegion)
+{
+	return HornAccepts(aCandidate, aViewMatrix, (const HornShape *) aRegion);
+}
+
 ErrorText ConstructTelescopeHolonomyGroup(
 	MatrixList		*aFacePairings,
 	Matrix			*aViewMatrix,
@@ -536,6 +568,51 @@ ErrorText ConstructTelescopeHolonomyGroup(
 	unsigned int	aMaxNumTiles,
 	MatrixList		**aHolonomyGroup)	//	output
 {
+	TelescopeRegion	theRegion;
+
+	theRegion.itsSpaceType		= aSpaceType;
+	theRegion.itsBallRadius		= aBallRadius;
+	theRegion.itsConeDepth		= aConeDepth;
+	theRegion.itsConeHalfAngle	= aConeHalfAngle;
+	theRegion.itsMargin			= aMargin;
+	theRegion.itsSinhMargin		= (aSpaceType == SpaceHyperbolic ? sinh(aMargin) : aMargin);
+
+	return ConstructRegionHolonomyGroup(aFacePairings, aViewMatrix, aSpaceType, aConeHalfAngle,
+				TelescopeRegionContains, &theRegion, aMaxNumTiles,
+				u"The telescope build would need more tiles than the program allows.  Choose a smaller depth or a narrower field of view.",
+				aHolonomyGroup);
+}
+
+//	Added November 2026 (version 5):  the horn of the automatic deep build.
+ErrorText ConstructHornHolonomyGroup(
+	MatrixList			*aFacePairings,
+	Matrix				*aViewMatrix,
+	const HornShape		*aHorn,
+	unsigned int		aMaxNumTiles,
+	MatrixList			**aHolonomyGroup)	//	output
+{
+	//	The sort key's small part along the axis (see TelescopeSortKeyAxis()) follows the horn's
+	//	narrowest part:  with the 90° view's half-angle instead, a flat space's horn,
+	//	long and thin at its far end, took ten times as long to build (11.5 s instead of 1.2 s
+	//	for 677,889 tiles of the 3-torus), with the same tiles.
+	return ConstructRegionHolonomyGroup(aFacePairings, aViewMatrix, aHorn->itsSpaceType,
+				HornHalfAngle(aHorn, aHorn->itsMaxDepth),
+				HornRegionContains, aHorn, aMaxNumTiles,
+				u"The automatic deep build would need more tiles than the program allows.",
+				aHolonomyGroup);
+}
+
+static ErrorText ConstructRegionHolonomyGroup(
+	MatrixList		*aFacePairings,
+	Matrix			*aViewMatrix,
+	SpaceType		aSpaceType,
+	double			aKeyHalfAngle,		//	for the sort key (see TelescopeSortKeyAxis())
+	RegionTest		aRegionTest,
+	const void		*aRegion,
+	unsigned int	aMaxNumTiles,
+	ErrorText		aTooManyTilesMessage,
+	MatrixList		**aHolonomyGroup)	//	output
+{
 	ErrorText			theErrorMessage			= NULL;
 	TilingInProgress	theTilingInProgress		= {0, NULL, NULL, NULL};
 	Matrix				theIdentityMatrix;
@@ -544,7 +621,6 @@ ErrorText ConstructTelescopeHolonomyGroup(
 	double				theTranslationDistance,
 						theSortKey,
 						theScale,
-						theSinhMargin,
 						theKeyAxis[4];	//	added November 2026 (version 4)
 	Tile				**theTileArray			= NULL,
 						**theWriteLocation;
@@ -558,8 +634,7 @@ ErrorText ConstructTelescopeHolonomyGroup(
 	if (aSpaceType != SpaceFlat && aSpaceType != SpaceHyperbolic)
 		return u"The telescope build is available for flat and hyperbolic spaces only.";
 
-	theSinhMargin = (aSpaceType == SpaceHyperbolic ? sinh(aMargin) : aMargin);
-	TelescopeSortKeyAxis(aViewMatrix, aSpaceType, aConeHalfAngle, theKeyAxis);	//	added November 2026 (version 4)
+	TelescopeSortKeyAxis(aViewMatrix, aSpaceType, aKeyHalfAngle, theKeyAxis);	//	added November 2026 (version 4)
 
 	MatrixIdentity(&theIdentityMatrix);
 	theErrorMessage = AddToTiling(	&theTilingInProgress,
@@ -587,8 +662,7 @@ ErrorText ConstructTelescopeHolonomyGroup(
 
 			theTranslationDistance = TranslationDistance(&theCandidate);
 
-			if ( ! TelescopeAccepts(&theCandidate, aViewMatrix, aSpaceType, aBallRadius,
-						aConeDepth, aConeHalfAngle, aMargin, theSinhMargin) )
+			if ( ! (*aRegionTest)(&theCandidate, aViewMatrix, aRegion) )
 				continue;
 
 			theSortKey	= TelescopeSortKey(&theCandidate, theKeyAxis);	//	modified November 2026 (version 4)
@@ -604,7 +678,7 @@ ErrorText ConstructTelescopeHolonomyGroup(
 
 			if (theTilingInProgress.itsNumTiles >= aMaxNumTiles)
 			{
-				theErrorMessage = u"The telescope build would need more tiles than the program allows.  Choose a smaller depth or a narrower field of view.";
+				theErrorMessage = aTooManyTilesMessage;
 				goto CleanUpConstructTelescopeHolonomyGroup;
 			}
 
@@ -720,6 +794,50 @@ static bool TelescopeAccepts(
 	if (theRatio >= 1.0)
 		return true;
 	return (theAngle - aConeHalfAngle <= asin(theRatio));
+}
+
+//	Added November 2026 (version 5):  is the tile's center in the horn (see HornShape),
+//	or within aHorn->itsMargin of it?  As in TelescopeAccepts(), in the observer's coordinates.
+static bool HornAccepts(
+	Matrix			*aCandidate,
+	Matrix			*aViewMatrix,
+	const HornShape	*aHorn)
+{
+	Vector	theCenter,
+			theCenterInViewSpace;
+	double	theDistance,
+			theRho,
+			theAngle,
+			theHalfAngle,
+			theRatio;
+
+	theCenter.v[0] = aCandidate->m[3][0];
+	theCenter.v[1] = aCandidate->m[3][1];
+	theCenter.v[2] = aCandidate->m[3][2];
+	theCenter.v[3] = aCandidate->m[3][3];
+	VectorTimesMatrix(&theCenter, aViewMatrix, &theCenterInViewSpace);
+
+	theRho = sqrt(	theCenterInViewSpace.v[0] * theCenterInViewSpace.v[0]
+				  + theCenterInViewSpace.v[1] * theCenterInViewSpace.v[1]
+				  + theCenterInViewSpace.v[2] * theCenterInViewSpace.v[2]);	//	sinh(d) or d
+	theDistance = (aHorn->itsSpaceType == SpaceHyperbolic ? SafeAcosh(theCenterInViewSpace.v[3]) : theRho);
+
+	if (theDistance > aHorn->itsMaxDepth)
+		return false;
+	if (theDistance <= aHorn->itsMargin || theRho <= 0.0)
+		return true;
+
+	theAngle = atan2(sqrt(	theCenterInViewSpace.v[0] * theCenterInViewSpace.v[0]
+						  + theCenterInViewSpace.v[1] * theCenterInViewSpace.v[1]),
+					 theCenterInViewSpace.v[2]);
+	theHalfAngle = HornHalfAngle(aHorn, theDistance);
+	if (theAngle <= theHalfAngle)
+		return true;
+
+	theRatio = aHorn->itsSinhMargin / theRho;
+	if (theRatio >= 1.0)
+		return true;
+	return (theAngle - theHalfAngle <= asin(theRatio));
 }
 
 static bool TreeContainsMatrixWithin(

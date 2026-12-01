@@ -84,6 +84,11 @@ void SimulationUpdate(
 	if (aFramePeriod > MAX_FRAME_PERIOD)
 		aFramePeriod = MAX_FRAME_PERIOD;
 
+	//	Added November 2026 (version 5):  the full tiling comes back before the observer
+	//	moves, or as soon as the automatic deep build's horn no longer holds the view.
+	if (md->itsHornInstalled && (md->itsUserSpeed != 0.0 || HornShouldGiveWay(md)))
+		RestoreFullTiling(md);
+
 	//	Update all types of motion, and anything else that's changing.
 #if (defined(SHAPE_OF_SPACE_CH_7) || defined(SHAPE_OF_SPACE_CH_16))
 	//	Suppress centerpiece rotations

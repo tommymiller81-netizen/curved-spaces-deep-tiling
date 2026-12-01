@@ -6,6 +6,7 @@
 //	Modified November 2026:  added the Deep Tiling panel and the flat comparison
 //	(see "Read Me - Deep Tiling.txt").  Distributed under the same terms.
 
+#include <stdatomic.h>	//	added November 2026 (version 5)
 #import "CurvedSpacesWindowController.h"
 #import "CurvedSpacesGraphicsViewMac.h"
 #import "GeometryGamesModel.h"
@@ -37,7 +38,7 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 //	Added November 2026:  Deep Tiling panel layout and helpers
 //	(Modified in version 4:  a Space tab, the restore buttons, and all tabs at once.)
 #define DTP_WIDTH			448
-#define DTP_HEIGHT			590
+#define DTP_HEIGHT			620		//	version 5:  590 + 30 for the Objects tab
 #define DTP_MARGIN			 16
 #define DTP_STATUS_HEIGHT	146		//	room below the tabs for the status lines and the buttons
 #define DTP_NUM_TABS		  5
@@ -561,6 +562,124 @@ static NSString * const	kSettingDeSitterRadius			= @"DeSitterRadius";
 static NSString * const	kSettingBrightness				= @"Brightness";
 static NSString * const	kSettingLightBackground			= @"LightBackground";
 static NSString * const	kSettingAperture				= @"Aperture";
+static NSString * const	kSettingAutoDeepen				= @"AutoDeepen";		//	version 5
+
+//	Added November 2026 (version 5):  each kind of object has its own settings,
+//	under keys "Object.<kind>.<field>" (see ObjectSettingKey()).  Version 4's
+//	Centerpiece, ObjectLocation and ObjectSize remain, describing the first kind shown
+//	(see SyncLegacyCenterpiece()).  A state saved by version 4 has only those,
+//	and every kind takes them (see WriteModelSettings()).  In a control's key,
+//	the kind "*" stands for the kind the Objects tab is editing.
+#define NUM_OBJECT_KINDS	5
+static const struct
+{
+	CenterpieceType	itsType;
+	const char		*itsName,			//	in the settings keys
+					*itsTitle,			//	in the Objects tab
+					*itsSummaryName;	//	in the Objects tab's summary
+	bool			itsNeedsCues;		//	drawn with version 3's GPU functions
+} gObjectKinds[NUM_OBJECT_KINDS] =
+{
+	{CenterpieceEarth,				"Earth",			"Earth",				"Earth",				false},
+	{CenterpieceGalaxy,				"Galaxy",			"Galaxy",				"galaxy",				false},
+	{CenterpieceEllipticalGalaxy,	"EllipticalGalaxy",	"Elliptical galaxy",	"elliptical galaxy",	true},
+	{CenterpieceGalaxyCluster,		"GalaxyCluster",	"Galaxy cluster",		"galaxy cluster",		true},
+	{CenterpieceGyroscope,			"Gyroscope",		"Gyroscope",			"gyroscope",			false}
+};
+static NSString * const	kObjectShown			= @"Shown";
+static NSString * const	kObjectPlacement		= @"Placement";
+static NSString * const	kObjectCount			= @"Count";
+static NSString * const	kObjectEvenlySpread		= @"EvenlySpread";
+static NSString * const	kObjectDifferentPerTile	= @"DifferentPerTile";
+static NSString * const	kObjectSize				= @"Size";
+static NSString * const	kObjectSeed				= @"Seed";
+#define EDITED_OBJECT_KIND	NUM_OBJECT_KINDS	//	for ObjectSettingKey():  the kind "*"
+static const unsigned int	gObjectCounts[] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64};	//	the Number per tile choices
+
+static NSString *ObjectSettingKey(
+	unsigned int	aKind,		//	index into gObjectKinds, or EDITED_OBJECT_KIND
+	NSString		*aField)	//	or nil for all of the kind's settings
+{
+	NSString	*theKind;
+
+	theKind = (aKind < NUM_OBJECT_KINDS ? @(gObjectKinds[aKind].itsName) : @"*");
+
+	return (aField != nil ?
+		[NSString stringWithFormat:@"Object.%@.%@", theKind, aField] :
+		[NSString stringWithFormat:@"Object.%@", theKind]);
+}
+
+static bool ParseObjectSettingKey(
+	NSString		*aKey,
+	unsigned int	*aKind,		//	output:  index into gObjectKinds
+	NSString		**aField)	//	output
+{
+	NSArray<NSString *>	*theParts;
+	unsigned int		k;
+
+	theParts = [aKey componentsSeparatedByString:@"."];
+	if ([theParts count] != 3 || ! [[theParts objectAtIndex:0] isEqualToString:@"Object"])
+		return false;
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+		if ([[theParts objectAtIndex:1] isEqualToString:@(gObjectKinds[k].itsName)])
+		{
+			*aKind	= k;
+			*aField	= [theParts objectAtIndex:2];
+			return true;
+		}
+
+	return false;
+}
+
+static unsigned int ObjectKindOfType(
+	CenterpieceType	aType)
+{
+	unsigned int	k;
+
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+		if (gObjectKinds[k].itsType == aType)
+			return k;
+
+	return NUM_OBJECT_KINDS;
+}
+
+static NSString *DescribeShownObjects(
+	const ObjectSettings	*someObjects,	//	ModelData's itsObjects[]
+	bool					aCuesFlag)		//	version 3's GPU functions are available
+{
+	//	One line for the Objects tab:  which kinds are shown, and where.
+	NSMutableArray<NSString *>	*theParts;
+	const ObjectSettings		*theObject;
+	NSString					*thePlace;
+	unsigned int				k;
+
+	theParts = [NSMutableArray arrayWithCapacity:NUM_OBJECT_KINDS];
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+	{
+		theObject = &someObjects[gObjectKinds[k].itsType];
+		if ( ! theObject->itsShown )
+			continue;
+		switch (theObject->itsLocation)
+		{
+			case ObjectsAtCellCenters:	thePlace = @"at tile centers";	break;
+			case ObjectsAtFaceCenters:	thePlace = @"at face centers";	break;
+			case ObjectsAtVertices:		thePlace = @"at vertices";		break;
+			case ObjectsScattered:
+				thePlace = [NSString stringWithFormat:@"%u per tile, %@", theObject->itsCount,
+								(theObject->itsDifferentPerTile ? @"different in each tile" :
+								(theObject->itsEvenlySpread ? @"evenly spread" : @"random"))];
+				break;
+			default:					thePlace = @"";					break;
+		}
+		[theParts addObject:[NSString stringWithFormat:@"%s%@%@%@", gObjectKinds[k].itsSummaryName,
+								(theObject->itsLocation == ObjectsScattered ? @", " : @" "), thePlace,
+								((gObjectKinds[k].itsNeedsCues && ! aCuesFlag) ? @" (not drawn on this Mac)" : @"")]];
+	}
+
+	if ([theParts count] == 0)
+		return @"No objects are shown.";
+	return [NSString stringWithFormat:@"Shown: %@.", [theParts componentsJoinedByString:@"; "]];
+}
 
 //	The saved state of a space:  {"Settings": {...}, "View": {"Matrix": [16 numbers], "Parity": 0 or 1},
 //	"Calibration": {"FullSpeed": ..., "TelescopeSpeed": ...}}.  The calibration (how fast this Mac builds
@@ -583,10 +702,59 @@ static double ClampDouble(double x, double aMin, double aMax)
 	return (x < aMin ? aMin : (x > aMax ? aMax : x));
 }
 
+static double ClampWhole(double x, double aMin, double aMax)
+{
+	//	Added November 2026 (version 5):  a whole number from aMin to aMax, or aMin if x isn't a number.
+	return (x >= aMin ? (x <= aMax ? floor(x) : aMax) : aMin);
+}
+
+static NSDictionary *SettingsWithObjectKinds(
+	NSDictionary	*aSettings)
+{
+	//	Added November 2026 (version 5):  a state saved by version 4 has only the single
+	//	centerpiece's settings (Centerpiece, ObjectLocation, ObjectSize).  Every kind of object
+	//	takes them, with the centerpiece shown, and keeps the defaults of its other settings.
+	//	This must happen before a saved state is filled in with the defaults (which have
+	//	each kind's settings).  Settings that have each kind's own come back as they are.
+	NSMutableDictionary	*theSettings;
+	id					theCenterpiece,
+						theLocation,
+						theSize;
+	unsigned int		k;
+	int					n;
+
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+		if ([aSettings objectForKey:ObjectSettingKey(k, kObjectShown)] != nil)
+			return aSettings;
+	theCenterpiece = [aSettings objectForKey:kSettingCenterpiece];
+	if ( ! [theCenterpiece isKindOfClass:[NSNumber class]] )
+		return aSettings;
+	theLocation	= [aSettings objectForKey:kSettingObjectLocation];
+	theSize		= [aSettings objectForKey:kSettingObjectSize];
+
+	theSettings	= [aSettings mutableCopy];
+	n			= [theCenterpiece intValue];
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+	{
+		if (n >= (int) CenterpieceNone && n <= (int) CenterpieceGalaxyCluster)
+			[theSettings setObject:@((BOOL)(n == (int) gObjectKinds[k].itsType)) forKey:ObjectSettingKey(k, kObjectShown)];
+		if ([theLocation isKindOfClass:[NSNumber class]])
+			[theSettings setObject:theLocation forKey:ObjectSettingKey(k, kObjectPlacement)];
+		if ([theSize isKindOfClass:[NSNumber class]])
+			[theSettings setObject:theSize forKey:ObjectSettingKey(k, kObjectSize)];
+	}
+
+	return theSettings;
+}
+
 static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 	ModelData	*md)
 {
-	return [NSMutableDictionary dictionaryWithDictionary:@{
+	NSMutableDictionary<NSString *, NSNumber *>	*theSettings;
+	unsigned int									k;
+	CenterpieceType								t;
+
+	theSettings = [NSMutableDictionary dictionaryWithDictionary:@{
 		kSettingBuildRadius:		@(md->itsRequestedBuildRadius),
 		kSettingDrawDepth:			@(md->itsRequestedHorizonRadius),
 		kSettingFieldOfView:		@(md->itsFieldOfView),
@@ -607,8 +775,24 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		kSettingDeSitterRadius:		@(md->itsDeSitterRadius),
 		kSettingBrightness:			@(md->itsBrightness),
 		kSettingLightBackground:	@(md->itsLightBackgroundFlag),
-		kSettingAperture:			@(md->itsAperture)
+		kSettingAperture:			@(md->itsAperture),
+		kSettingAutoDeepen:			@(md->itsAutoDeepenFlag)	//	version 5
 	}];
+
+	//	Version 5:  each kind of object's settings
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+	{
+		t = gObjectKinds[k].itsType;
+		[theSettings setObject:@(md->itsObjects[t].itsShown)				forKey:ObjectSettingKey(k, kObjectShown)];
+		[theSettings setObject:@((int) md->itsObjects[t].itsLocation)	forKey:ObjectSettingKey(k, kObjectPlacement)];
+		[theSettings setObject:@(md->itsObjects[t].itsCount)				forKey:ObjectSettingKey(k, kObjectCount)];
+		[theSettings setObject:@(md->itsObjects[t].itsEvenlySpread)		forKey:ObjectSettingKey(k, kObjectEvenlySpread)];
+		[theSettings setObject:@(md->itsObjects[t].itsDifferentPerTile)	forKey:ObjectSettingKey(k, kObjectDifferentPerTile)];
+		[theSettings setObject:@(md->itsObjects[t].itsScale)				forKey:ObjectSettingKey(k, kObjectSize)];
+		[theSettings setObject:@(md->itsObjects[t].itsSeed)				forKey:ObjectSettingKey(k, kObjectSeed)];
+	}
+
+	return theSettings;
 }
 
 static void WriteModelSettings(
@@ -618,8 +802,12 @@ static void WriteModelSettings(
 	//	Set the fields directly, within their ranges.  The caller takes care of
 	//	the work some settings imply (the vertex figures' size, objects at the vertices),
 	//	or lets LoadGeneratorFile() do it.
-	NSNumber	*v;
-	int			n;
+	NSNumber		*v;
+	int				n;
+	unsigned int	k;
+	CenterpieceType	t;
+
+	aSettings = SettingsWithObjectKinds(aSettings);	//	version 5
 
 #define SETTING(key)	(((v = [aSettings objectForKey:(key)]) != nil) && [v isKindOfClass:[NSNumber class]])
 
@@ -630,13 +818,13 @@ static void WriteModelSettings(
 	if (SETTING(kSettingCenterpiece))
 	{
 		n = [v intValue];
-		if (n >= (int) CenterpieceNone && n <= (int) CenterpieceEllipticalGalaxy)
+		if (n >= (int) CenterpieceNone && n <= (int) CenterpieceGalaxyCluster)	//	version 5:  the cluster too
 			md->itsCenterpieceType = (CenterpieceType) n;
 	}
 	if (SETTING(kSettingObjectLocation))
 	{
 		n = [v intValue];
-		if (n >= (int) ObjectsAtCellCenters && n <= (int) ObjectsAtVertices)
+		if (n >= (int) ObjectsAtCellCenters && n <= (int) ObjectsScattered)	//	version 5:  several per tile too
 			md->itsObjectLocation = (ObjectLocation) n;
 	}
 	if (SETTING(kSettingObjectSize))		md->itsCenterpieceScale			= ClampDouble([v doubleValue], 0.125, 8.0);
@@ -659,6 +847,27 @@ static void WriteModelSettings(
 	if (SETTING(kSettingBrightness))		md->itsBrightness				= ClampDouble([v doubleValue], MIN_BRIGHTNESS, MAX_BRIGHTNESS);
 	if (SETTING(kSettingLightBackground))	md->itsLightBackgroundFlag		= [v boolValue];
 	if (SETTING(kSettingAperture))			md->itsAperture					= ClampDouble([v doubleValue], 0.0, 1.0);
+	if (SETTING(kSettingAutoDeepen))		md->itsAutoDeepenFlag			= [v boolValue];	//	version 5
+
+	//	Version 5:  each kind of object's settings (a version 4 state's
+	//	came from its single centerpiece's, in SettingsWithObjectKinds() above)
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+	{
+		t = gObjectKinds[k].itsType;
+		if (SETTING(ObjectSettingKey(k, kObjectShown)))				md->itsObjects[t].itsShown				= [v boolValue];
+		if (SETTING(ObjectSettingKey(k, kObjectPlacement)))
+		{
+			n = [v intValue];
+			if (n >= (int) ObjectsAtCellCenters && n <= (int) ObjectsScattered)
+				md->itsObjects[t].itsLocation = (ObjectLocation) n;
+		}
+		if (SETTING(ObjectSettingKey(k, kObjectCount)))				md->itsObjects[t].itsCount				= (unsigned int) ClampWhole([v doubleValue], 1.0, MAX_SCATTERED_OBJECTS);
+		if (SETTING(ObjectSettingKey(k, kObjectEvenlySpread)))		md->itsObjects[t].itsEvenlySpread		= [v boolValue];
+		if (SETTING(ObjectSettingKey(k, kObjectDifferentPerTile)))	md->itsObjects[t].itsDifferentPerTile	= [v boolValue];
+		if (SETTING(ObjectSettingKey(k, kObjectSize)))				md->itsObjects[t].itsScale				= ClampDouble([v doubleValue], 0.125, 8.0);
+		if (SETTING(ObjectSettingKey(k, kObjectSeed)))				md->itsObjects[t].itsSeed				= (unsigned int) ClampWhole([v doubleValue], 0.0, 4294967295.0);
+	}
+	SyncLegacyCenterpiece(md);
 
 #undef SETTING
 
@@ -733,6 +942,50 @@ static bool PlacementFromView(
 
 
 //	Privately-declared properties and methods
+//	Added November 2026 (version 5):  one stage of the automatic deep build (see HornShape),
+//	built on a background queue from its own copies of what it needs (see PrepareHornBuild()),
+//	and installed on the main thread if it still fits (see -hornJobFinished:).
+#define HORN_STILLNESS_SECONDS		1.0		//	how long the view must be still
+#define HORN_FIRST_STAGE_FIELD		10.0	//	degrees:  the first stage serves fields down to this one ...
+#define HORN_SINGLE_STAGE_TILES		400000	//	... unless the whole horn needs no more tiles than this
+
+@interface HornBuildJob : NSObject
+{
+@public
+	HornBuildInputs	*itsInputs;
+	HornShape		itsHorn;
+	Matrix			itsPlacement;
+	unsigned int	itsGeneration,
+					itsStage,			//	1 or 2
+					itsNumStages;
+	Honeycomb		*itsResult;
+	ErrorText		itsError;
+	atomic_bool		itsCancelFlag;
+	_Atomic double	itsFraction;
+}
+@end
+@implementation HornBuildJob
+- (void)dealloc
+{
+	FreeHoneycomb(&itsResult);
+	FreeHornBuild(&itsInputs);
+}
+@end
+
+static bool HornBuildProgress(
+	void					*aContext,
+	const ProgressReport	*aReport)
+{
+	//	Called on the background thread (the progress state is thread-local).
+	HornBuildJob	*theJob = (__bridge HornBuildJob *) aContext;
+
+	if (aReport != NULL && aReport->itsFraction >= 0.0)
+		atomic_store(&theJob->itsFraction, aReport->itsFraction);
+
+	return ! atomic_load(&theJob->itsCancelFlag);
+}
+
+
 @interface CurvedSpacesWindowController()
 
 - (void)showSpaceSelectionWindow;
@@ -752,6 +1005,9 @@ static bool PlacementFromView(
 - (void)reloadCurrentSpace;
 - (ErrorText)loadFlatComparison;
 - (void)deepTilingTimerFired:(NSTimer *)aTimer;
+- (bool)automaticDeepBuildAllowed:(ModelData *)md;	//	version 5
+- (void)checkAutomaticDeepBuild;
+- (void)hornJobFinished:(HornBuildJob *)aJob;
 
 //	Added November 2026 (version 4)
 - (bool)openSpace:(NSString *)aFilePath settings:(NSDictionary *)aSettings view:(NSDictionary *)aView;
@@ -770,6 +1026,10 @@ static bool PlacementFromView(
 - (void)restoreDefaultsForCurrentSpace;
 - (void)layOutDeepTilingPanel;
 - (bool)setObjectLocationWithProgress:(ObjectLocation)aLocation;
+- (bool)prepareVertexOwnershipWithProgress;	//	version 5
+- (void)applyObjectSetting:(NSString *)aField ofKind:(unsigned int)aKind value:(NSNumber *)aValue;
+- (void)chooseEditedObjectKind:(ModelData *)md;
+- (NSString *)automaticDeepBuildStatus;
 @end
 
 
@@ -795,8 +1055,10 @@ static bool PlacementFromView(
 					*itsLocationPopUp,
 					*itsFlatModePopUp,			//	version 3 from here on
 					*itsTelescopeDepthPopUp,
-					*itsCenterpiecePopUp,
-					*itsRedshiftPopUp;
+					*itsRedshiftPopUp,
+					*itsObjectKindPopUp,			//	version 5 from here on
+					*itsObjectCountPopUp,
+					*itsObjectPositionsPopUp;
 	NSSlider		*itsDepthSlider,
 					*itsSizeSlider,
 					*itsFieldOfViewSlider,
@@ -818,7 +1080,9 @@ static bool PlacementFromView(
 					*itsDeSitterRadiusValue,
 					*itsDimmingNote,
 					*itsBrightnessValue,
-					*itsDepthCueNote;
+					*itsDepthCueNote,
+					*itsObjectSummary,				//	version 5 from here on
+					*itsAutoDeepenStatus;
 	NSButton		*itsPointSourceCheckbox,
 					*itsShowWallsCheckbox,
 					*itsFogCheckbox,
@@ -826,14 +1090,17 @@ static bool PlacementFromView(
 					*itsAutoDepthCheckbox,
 					*itsTelescopeBuildButton,
 					*itsTelescopeBackButton,
-					*itsCenterpieceCheckbox,
 					*itsObserverCheckbox,
 					*itsVertexFiguresCheckbox,
 					*itsDimmingCheckbox,
 					*itsBrightnessResetButton,
-					*itsLightBackgroundCheckbox;
+					*itsLightBackgroundCheckbox,
+					*itsObjectShownCheckbox,		//	version 5 from here on
+					*itsObjectDifferentCheckbox,
+					*itsObjectNewPositionsButton,
+					*itsAutoDeepenCheckbox;
 	CurvedSpacesRedshiftColorBar	*itsRedshiftColorBar;
-	CenterpieceType	itsLastCenterpiece;			//	for the Centerpiece checkbox
+	unsigned int	itsEditedObjectKind;		//	version 5:  the Objects tab's kind (index into gObjectKinds)
 	double			itsLastFieldOfView,			//	to notice scroll-wheel zooming
 					itsDepthBeforeTelescope;	//	drawing depth to restore after a telescope build
 	NSTimer			*itsDeepTilingTimer;
@@ -871,6 +1138,15 @@ static bool PlacementFromView(
 							itsBusyFlag;		//	a long computation is running
 	double					itsTelescopeDepthChoice;	//	0 = the deepest available
 	NSDictionary			*itsLastSavedState;
+
+	//	Added November 2026 (version 5):  the automatic deep build
+	//	(see -checkAutomaticDeepBuild).
+	HornBuildJob			*itsHornJob;			//	the stage being built, or nil
+	double					itsStillSince;			//	when the view last became still, or 0
+	Matrix					itsLastPlacement;
+	bool					itsHaveLastPlacement,
+							itsHornFailed;			//	a build failed for this position and space
+	NSString				*itsHornError;
 }
 
 
@@ -891,13 +1167,18 @@ static bool PlacementFromView(
 		itsDeepTilingPanelHasBeenPlaced		= false;
 		itsFlatComparisonSameTiles			= true;		//	added November 2026 (version 3)
 		itsHyperbolicDepth					= 0.0;
-		itsLastCenterpiece					= CenterpieceEarth;
+		itsEditedObjectKind					= 0;	//	version 5:  Earth
 		itsLastFieldOfView					= -1.0;
 		itsDepthBeforeTelescope				= 0.0;
 		itsShowAllTabs						= [[NSUserDefaults standardUserDefaults] boolForKey:kPrefShowAllTabs];	//	version 4
 		itsBusyFlag							= false;
 		itsTelescopeDepthChoice				= 0.0;
 		itsLastSavedState					= nil;
+		itsHornJob							= nil;	//	version 5
+		itsStillSince						= 0.0;
+		itsHaveLastPlacement				= false;
+		itsHornFailed						= false;
+		itsHornError						= nil;
 		[self makeDeepTilingPanel];
 		itsDeepTilingTimer = [NSTimer timerWithTimeInterval:0.5
 								target:		self
@@ -989,6 +1270,12 @@ static bool PlacementFromView(
 	itsDeepTilingTimer = nil;
 	[itsDeepTilingPanel close];
 
+	//	Added November 2026 (version 5):  stop any automatic deep build.
+	//	The build frees its own memory when it stops.
+	if (itsHornJob != nil)
+		atomic_store(&itsHornJob->itsCancelFlag, true);
+	itsHornJob = nil;
+
 	//	The superclass will finish cleaning up
 	//	and then release this controller.
 	[super windowWillClose:aNotification];
@@ -1060,9 +1347,17 @@ static bool PlacementFromView(
 		bool	theEnabledFlag;
 
 		[itsModel lockModelData:&md];
-		[aMenuItem setState:((CenterpieceType)[aMenuItem tag] == md->itsCenterpieceType ? NSControlStateValueOn : NSControlStateValueOff)];
-		//	Added November 2026 (version 4):  the elliptical galaxy needs the version 3 GPU functions.
-		theEnabledFlag = ((CenterpieceType)[aMenuItem tag] != CenterpieceEllipticalGalaxy || md->itsDepthCuesAvailable);
+		//	Modified November 2026 (version 5):  a checkmark for every kind shown
+		//	(choosing one still shows it alone), or for No Centerpiece if none is.
+		if ((CenterpieceType)[aMenuItem tag] == CenterpieceNone)
+			[aMenuItem setState:( ! AnyObjectShown(md) ? NSControlStateValueOn : NSControlStateValueOff)];
+		else
+			[aMenuItem setState:(ObjectIsShown(md, (CenterpieceType)[aMenuItem tag]) ? NSControlStateValueOn : NSControlStateValueOff)];
+		//	Added November 2026 (version 4):  the elliptical galaxy needs the version 3 GPU functions,
+		//	and so does the galaxy cluster (version 5).
+		theEnabledFlag = (((CenterpieceType)[aMenuItem tag] != CenterpieceEllipticalGalaxy
+						&& (CenterpieceType)[aMenuItem tag] != CenterpieceGalaxyCluster)
+					   || md->itsDepthCuesAvailable);
 		[itsModel unlockModelData:&md];
 
 		return theEnabledFlag;
@@ -1211,7 +1506,23 @@ static bool PlacementFromView(
 
 - (void)commandCenterpiece:(id)sender
 {
-	ModelData	*md	= NULL;
+	ModelData		*md	= NULL;
+	unsigned int	theKind;
+	bool			theVerticesFlag;
+
+	//	Modified November 2026 (version 5):  objects at the vertices of an orbifold's
+	//	deep tiling first get their tiles, with a progress window,
+	//	and the Objects tab turns to the chosen kind.
+	theKind = ObjectKindOfType((CenterpieceType) [sender tag]);
+	if (theKind < NUM_OBJECT_KINDS)
+	{
+		[itsModel lockModelData:&md];
+		theVerticesFlag = (md->itsObjects[gObjectKinds[theKind].itsType].itsLocation == ObjectsAtVertices);
+		[itsModel unlockModelData:&md];
+		if (theVerticesFlag && ! [self prepareVertexOwnershipWithProgress])
+			return;
+		itsEditedObjectKind = theKind;
+	}
 
 	[itsModel lockModelData:&md];
 	SetCenterpiece(md, (CenterpieceType)[sender tag]);
@@ -1793,7 +2104,7 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	if ([[theState objectForKey:kStateSettings] isKindOfClass:[NSDictionary class]])
 	{
 		NSMutableDictionary	*theMerged = [theSettings mutableCopy];
-		[theMerged addEntriesFromDictionary:[theState objectForKey:kStateSettings]];
+		[theMerged addEntriesFromDictionary:SettingsWithObjectKinds([theState objectForKey:kStateSettings])];	//	version 5
 		theSettings = theMerged;
 	}
 	if (theSameSpaceFlag)	//	reopening the current space keeps its current settings
@@ -1908,6 +2219,7 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	InstallLoadedSpace(md, theCopy);
 	if (aSettings != nil)
 		WriteModelSettings(md, aSettings);
+	[self chooseEditedObjectKind:md];	//	version 5
 	md->itsRequestedHorizonRadius = theCopy->itsRequestedHorizonRadius;
 	if (PlacementFromView(aView, &thePlacement))
 	{
@@ -1969,6 +2281,11 @@ CleanUpOpenSpace:
 
 	theProgressWindow = [[CurvedSpacesProgressWindow alloc] initWithTitle:aTitle
 							parentWindow:itsWindow predictedSeconds:aPrediction];
+
+	//	Added November 2026 (version 5):  the computation has the processor to itself,
+	//	and no horn gets installed while it runs (see -hornJobFinished:).
+	if (itsHornJob != nil)
+		atomic_store(&itsHornJob->itsCancelFlag, true);
 
 	itsBusyFlag = true;
 	StartProgress(ProgressCallbackForWindow, (__bridge void *)theProgressWindow);
@@ -2040,7 +2357,8 @@ CleanUpOpenSpace:
 								theControlX,
 								theControlWidth,
 								theValueX;
-	unsigned int				i;
+	unsigned int				i,
+								k;
 
 	static const double	theBuildRadii[] = {0.0, 3.0, 4.0, 5.0, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5};	//	0.0 = the space's default
 
@@ -2214,45 +2532,97 @@ CleanUpOpenSpace:
 	y -= 84.0;
 	itsTelescopeStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 80.0), true);
 
+	//	Added November 2026 (version 5):  the automatic deep build (see -checkAutomaticDeepBuild)
+	y -= 30.0;
+	itsAutoDeepenCheckbox = AddCheckbox(theTab, @"Deepen automatically when the view is still",
+							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDeepenChanged:));
+	[itsAutoDeepenCheckbox setToolTip:@"When the view has been still for a second, a tiling that reaches deeper around the view is built in the background, so that narrower fields of view draw deeper. Moving brings back the full tiling."];
+	AttachRestoreDefaultMenu(itsAutoDeepenCheckbox, kSettingAutoDeepen, self);
+	y -= 50.0;
+	itsAutoDeepenStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 46.0), true);
+
 	//	==== Objects ====
 	theTab				= AddTab(itsTabView, @"Objects");
 	itsTabContents[3]	= theTab;
 	y					= H - DTP_TAB_MARGIN - 26.0;
-	itsCenterpieceCheckbox = AddCheckbox(theTab, @"Centerpiece:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
-							self, @selector(deepTilingCenterpieceChanged:));
-	AttachRestoreDefaultMenu(itsCenterpieceCheckbox, kSettingCenterpiece, self);
-	itsCenterpiecePopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
-							self, @selector(deepTilingCenterpieceChanged:));
-	[itsCenterpiecePopUp addItemWithTitle:@"Earth"];
-	[[itsCenterpiecePopUp lastItem] setTag:CenterpieceEarth];
-	[itsCenterpiecePopUp addItemWithTitle:@"Galaxy"];
-	[[itsCenterpiecePopUp lastItem] setTag:CenterpieceGalaxy];
-	[itsCenterpiecePopUp addItemWithTitle:@"Elliptical galaxy"];	//	version 4
-	[[itsCenterpiecePopUp lastItem] setTag:CenterpieceEllipticalGalaxy];
-	[itsCenterpiecePopUp addItemWithTitle:@"Gyroscope"];
-	[[itsCenterpiecePopUp lastItem] setTag:CenterpieceGyroscope];
+	//	Modified November 2026 (version 5):  the settings below the pop-up
+	//	apply to the kind of object it shows, and its checkmarks mark the kinds shown.
+	theLabel = AddLabel(theTab, @"Object:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(EDITED_OBJECT_KIND, nil), self);
+	itsObjectKindPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+							self, @selector(deepTilingObjectKindChanged:));
+	[[itsObjectKindPopUp cell] setAltersStateOfSelectedItem:NO];	//	the checkmarks mark the kinds shown
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+	{
+		[itsObjectKindPopUp addItemWithTitle:@(gObjectKinds[k].itsTitle)];
+		[[itsObjectKindPopUp lastItem] setTag:(NSInteger) k];
+	}
+	[itsObjectKindPopUp setToolTip:@"The object these settings apply to. Checkmarks mark the objects shown."];
 
-	y -= 34.0;
-	theLabel = AddLabel(theTab, @"Objects at:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingObjectLocation, self);
+	y -= 28.0;
+	itsObjectShownCheckbox = AddCheckbox(theTab, @"Show", NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 20.0),
+							self, @selector(deepTilingObjectShownChanged:));
+	AttachRestoreDefaultMenu(itsObjectShownCheckbox, ObjectSettingKey(EDITED_OBJECT_KIND, kObjectShown), self);
+
+	y -= 32.0;
+	theLabel = AddLabel(theTab, @"Placed at:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(EDITED_OBJECT_KIND, kObjectPlacement), self);
 	itsLocationPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
-							self, @selector(deepTilingLocationChanged:));
+							self, @selector(deepTilingObjectPlacementChanged:));
 	[itsLocationPopUp addItemWithTitle:@"Tile centers"];
 	[[itsLocationPopUp lastItem] setTag:ObjectsAtCellCenters];
 	[itsLocationPopUp addItemWithTitle:@"Face centers"];
 	[[itsLocationPopUp lastItem] setTag:ObjectsAtFaceCenters];
 	[itsLocationPopUp addItemWithTitle:@"Vertices"];
 	[[itsLocationPopUp lastItem] setTag:ObjectsAtVertices];
+	[itsLocationPopUp addItemWithTitle:@"Several per tile"];
+	[[itsLocationPopUp lastItem] setTag:ObjectsScattered];
+
+	y -= 32.0;
+	theLabel = AddLabel(theTab, @"Number per tile:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(EDITED_OBJECT_KIND, kObjectCount), self);
+	itsObjectCountPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, 90.0, 28.0),
+							self, @selector(deepTilingObjectCountChanged:));
+	for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
+	{
+		[itsObjectCountPopUp addItemWithTitle:[NSString stringWithFormat:@"%u", gObjectCounts[k]]];
+		[[itsObjectCountPopUp lastItem] setTag:(NSInteger) gObjectCounts[k]];
+	}
+
+	y -= 32.0;
+	theLabel = AddLabel(theTab, @"Positions:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(EDITED_OBJECT_KIND, kObjectEvenlySpread), self);
+	itsObjectPositionsPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, 140.0, 28.0),
+							self, @selector(deepTilingObjectPositionsChanged:));
+	[itsObjectPositionsPopUp addItemWithTitle:@"Random"];
+	[[itsObjectPositionsPopUp lastItem] setTag:0];
+	[itsObjectPositionsPopUp addItemWithTitle:@"Evenly spread"];
+	[[itsObjectPositionsPopUp lastItem] setTag:1];
+	itsObjectNewPositionsButton = [NSButton buttonWithTitle:@"New positions"
+							target:self action:@selector(deepTilingObjectNewPositions:)];
+	[itsObjectNewPositionsButton setFrame:NSMakeRect(theControlX + 144.0, y - 4.0, W - theControlX - DTP_TAB_MARGIN - 138.0, 32.0)];
+	[itsObjectNewPositionsButton setToolTip:@"Chooses new points."];
+	[theTab addSubview:itsObjectNewPositionsButton];
+
+	y -= 26.0;
+	itsObjectDifferentCheckbox = AddCheckbox(theTab, @"Different in each tile",
+							NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 20.0),
+							self, @selector(deepTilingObjectDifferentChanged:));
+	[itsObjectDifferentCheckbox setToolTip:@"Each tile gets its own random points. Otherwise every tile holds the same points, as every tile is an image of the same space."];
+	AttachRestoreDefaultMenu(itsObjectDifferentCheckbox, ObjectSettingKey(EDITED_OBJECT_KIND, kObjectDifferentPerTile), self);
 
 	//	Object size, on a log2 scale from 1/8 to 8
-	y -= 32.0;
-	theLabel = AddLabel(theTab, @"Object size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingObjectSize, self);
+	y -= 30.0;
+	theLabel = AddLabel(theTab, @"Size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(EDITED_OBJECT_KIND, kObjectSize), self);
 	itsSizeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), -3.0, 3.0,
-							self, @selector(deepTilingSizeChanged:), kSettingObjectSize);
+							self, @selector(deepTilingSizeChanged:), ObjectSettingKey(EDITED_OBJECT_KIND, kObjectSize));
 	[itsSizeSlider setNumberOfTickMarks:13];
 	[itsSizeSlider setAllowsTickMarkValuesOnly:YES];
 	itsSizeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+
+	y -= 38.0;
+	itsObjectSummary = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 34.0), true);
 
 	y -= 28.0;
 	itsPointSourceCheckbox = AddCheckbox(theTab, @"Point sources (fixed size on screen)",
@@ -2510,7 +2880,6 @@ CleanUpOpenSpace:
 	double				theMaxRadius,
 						theDepth,
 						theEffectiveDepth,
-						theScale,
 						theVolume,
 						theRequestedBuild,
 						theRadius,
@@ -2552,9 +2921,14 @@ CleanUpOpenSpace:
 						theVertexFiguresFlag,
 						theColorCodingFlag,
 						theScaleWanted;
-	CenterpieceType		theCenterpiece;
 	RedshiftColoring	theColoring;
-	ObjectLocation		theLocation;
+	ObjectSettings		theObjects[NUM_OBJECT_TYPES];	//	version 5
+	const ObjectSettings	*theEditedObject;
+	bool				theVerticesFlag,
+						theAutoDeepenFlag,
+						theAvailableFlag,
+						theScatteredFlag;
+	unsigned int		theCount;
 	NSArray<NSMenuItem *>	*theBuildItems;
 	NSMenuItem			*theItem;
 	NSButton			*theButton;
@@ -2577,10 +2951,11 @@ CleanUpOpenSpace:
 	theMaxRadius					= md->itsMaxHorizonRadius;
 	theDepth						= md->itsHorizonRadius;
 	theEffectiveDepth				= EffectiveHorizonRadius(md);
-	theScale						= md->itsCenterpieceScale;
 	theVolume						= md->itsVolumeEstimate;
 	theRequestedBuild				= md->itsRequestedBuildRadius;
-	theNumTiles						= (md->itsHoneycomb != NULL ? md->itsHoneycomb->itsNumCells : 0);
+	theNumTiles						= ((md->itsHornInstalled && md->itsFullHoneycomb != NULL) ?	//	version 5:  the full tiling's count
+										md->itsFullHoneycomb->itsNumCells :
+										(md->itsHoneycomb != NULL ? md->itsHoneycomb->itsNumCells : 0));
 	theNumClasses					= md->itsNumVertexClasses;
 	theMaxStabilizerOrder			= 1;
 	for (k = 0; k < md->itsNumVertexClasses; k++)
@@ -2589,7 +2964,7 @@ CleanUpOpenSpace:
 	thePointFlag					= md->itsPointSourceFlag;
 	theWallsFlag					= md->itsShowWalls;
 	theFogFlag						= md->itsFogFlag;
-	theLocation						= md->itsObjectLocation;
+	theVerticesFlag					= AnyObjectsAtVertices(md);	//	version 5
 	theBackHemisphereFlag			= md->itsDrawBackHemisphere;
 	theFieldOfView					= md->itsFieldOfView;
 	theAutoDepthFlag				= md->itsAutoDepthFlag;
@@ -2604,7 +2979,8 @@ CleanUpOpenSpace:
 	theColoring						= md->itsRedshiftColoring;
 	theBrightness					= md->itsBrightness;
 	theLightFlag					= md->itsLightBackgroundFlag;
-	theCenterpiece					= md->itsCenterpieceType;
+	memcpy(theObjects, md->itsObjects, sizeof(theObjects));	//	version 5
+	theAutoDeepenFlag				= md->itsAutoDeepenFlag;
 	theObserverFlag					= md->itsShowObserver;
 	theVertexFiguresFlag			= md->itsShowVertexFigures;
 	theColorCodingFlag				= md->itsShowColorCoding;	//	version 4
@@ -2770,23 +3146,49 @@ CleanUpOpenSpace:
 										&& [[itsTelescopeDepthPopUp selectedItem] isEnabled])];
 	[itsTelescopeBuildButton setTitle:(theTelescopeFlag ? @"Rebuild along this view" : @"Build along this view")];
 	[itsTelescopeBackButton setEnabled:theTelescopeFlag];
+	[itsAutoDeepenCheckbox setState:(theAutoDeepenFlag ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 5
+	[itsAutoDeepenCheckbox setEnabled:(theSpaceType != SpaceSpherical)];
 
 	//	---- Objects tab ----
 
-	[itsCenterpieceCheckbox setState:(theCenterpiece != CenterpieceNone ? NSControlStateValueOn : NSControlStateValueOff)];
-	if (theCenterpiece == CenterpieceEarth || theCenterpiece == CenterpieceGalaxy || theCenterpiece == CenterpieceGyroscope
-	 || theCenterpiece == CenterpieceEllipticalGalaxy)
-		itsLastCenterpiece = theCenterpiece;
-	[itsCenterpiecePopUp selectItemWithTag:itsLastCenterpiece];
-	[itsCenterpiecePopUp setEnabled:(theCenterpiece != CenterpieceNone)];
-	[[[itsCenterpiecePopUp menu] itemWithTag:CenterpieceEllipticalGalaxy] setEnabled:theCuesFlag];	//	version 4
+	//	Modified November 2026 (version 5):  the kind being edited,
+	//	with checkmarks on the kinds shown.
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+		[[itsObjectKindPopUp itemAtIndex:(NSInteger) k] setState:
+			(theObjects[gObjectKinds[k].itsType].itsShown ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsObjectKindPopUp selectItemWithTag:(NSInteger) itsEditedObjectKind];
+	theEditedObject		= &theObjects[gObjectKinds[itsEditedObjectKind].itsType];
+	theAvailableFlag	= (theCuesFlag || ! gObjectKinds[itsEditedObjectKind].itsNeedsCues);
+	theScatteredFlag	= (theEditedObject->itsLocation == ObjectsScattered);
 
-	[itsLocationPopUp selectItemWithTag:theLocation];
+	[itsObjectShownCheckbox setState:(theEditedObject->itsShown ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsObjectShownCheckbox setEnabled:theAvailableFlag];
+	[itsObjectShownCheckbox setToolTip:(theAvailableFlag ? nil :
+		@"Needs the version 3 GPU functions, which did not compile on this Mac.")];
 
-	[itsSizeSlider setDoubleValue:log2(theScale)];
+	[itsLocationPopUp selectItemWithTag:theEditedObject->itsLocation];
+
+	theCount = gObjectCounts[0];	//	the largest choice up to the number
+	for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
+		if (gObjectCounts[k] <= theEditedObject->itsCount)
+			theCount = gObjectCounts[k];
+	[itsObjectCountPopUp selectItemWithTag:(NSInteger) theCount];
+	[itsObjectCountPopUp setEnabled:theScatteredFlag];
+
+	[itsObjectPositionsPopUp selectItemWithTag:((theEditedObject->itsEvenlySpread && ! theEditedObject->itsDifferentPerTile) ? 1 : 0)];
+	[itsObjectPositionsPopUp setEnabled:(theScatteredFlag && ! theEditedObject->itsDifferentPerTile)];
+	[itsObjectPositionsPopUp setToolTip:(theEditedObject->itsDifferentPerTile ?
+		@"Different in each tile uses random points." : nil)];
+	[itsObjectNewPositionsButton setEnabled:theScatteredFlag];
+	[itsObjectDifferentCheckbox setState:(theEditedObject->itsDifferentPerTile ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsObjectDifferentCheckbox setEnabled:theScatteredFlag];
+
+	[itsSizeSlider setDoubleValue:log2(theEditedObject->itsScale)];
 	[itsSizeValue setStringValue:(thePointFlag ?
-		[NSString stringWithFormat:@"%.1f px", fmax(1.0, 4.0 * theScale)] :
-		[NSString stringWithFormat:@"× %.2f", theScale])];
+		[NSString stringWithFormat:@"%.1f px", fmax(1.0, 4.0 * theEditedObject->itsScale)] :
+		[NSString stringWithFormat:@"× %.2f", theEditedObject->itsScale])];
+
+	[itsObjectSummary setStringValue:DescribeShownObjects(theObjects, theCuesFlag)];
 
 	[itsPointSourceCheckbox		setState:(thePointFlag			? NSControlStateValueOn : NSControlStateValueOff)];
 	[itsShowWallsCheckbox		setState:(theWallsFlag			? NSControlStateValueOn : NSControlStateValueOff)];
@@ -2855,7 +3257,7 @@ CleanUpOpenSpace:
 	[itsLightBackgroundCheckbox setEnabled:theCuesFlag];
 
 	[itsDepthCueNote setStringValue:(theCuesFlag ? @"" :
-		@"Fog length, dimming, redshift colors, brightness, the light background and the elliptical galaxy need the version 3 GPU functions, which did not compile on this Mac.")];
+		@"Fog length, dimming, redshift colors, brightness, the light background, the elliptical galaxy and the galaxy cluster need the version 3 GPU functions, which did not compile on this Mac.")];
 
 	//	---- Below the tabs ----
 
@@ -2877,7 +3279,7 @@ CleanUpOpenSpace:
 	else
 		theText = @"";
 
-	if (theLocation == ObjectsAtVertices)
+	if (theVerticesFlag)	//	version 5:  any kind of object at the vertices
 	{
 		if (theBackHemisphereFlag || theNumClasses == 0)
 			theText = [theText stringByAppendingString:@" Objects at vertices aren't available in this space, so they sit at the tile centers."];
@@ -2897,6 +3299,288 @@ CleanUpOpenSpace:
 	[self deepTilingTimerFired:nil];
 }
 
+//	Added November 2026 (version 5):  the automatic deep build.
+//	When the observer has been still for HORN_STILLNESS_SECONDS, with automatic depth
+//	and "Deepen automatically when the view is still" on, a background queue builds
+//	a horn (see HornShape) that holds the view's tiles out to the depth that narrower
+//	fields of view call for, and the main thread installs it if it still fits.
+//	A large horn comes in two stages, the first for fields down to HORN_FIRST_STAGE_FIELD.
+//	The full tiling comes back as soon as the observer moves (see SimulationUpdate()).
+
+static bool PlacementRowsDiffer(
+	const Matrix	*aPlacementA,
+	const Matrix	*aPlacementB,
+	unsigned int	aFirstRow,
+	unsigned int	aLastRow)
+{
+	//	The placement goes through FastGramSchmidt() every frame, which may change
+	//	its last bit while the observer is still, so compare with the tolerance
+	//	that HornShouldGiveWay() uses.
+	unsigned int	i,
+					j;
+
+	for (i = aFirstRow; i <= aLastRow; i++)
+		for (j = 0; j < 4; j++)
+			if (fabs(aPlacementA->m[i][j] - aPlacementB->m[i][j]) > 1.0e-9 * (1.0 + fabs(aPlacementB->m[i][j])))
+				return true;
+
+	return false;
+}
+
+- (bool)automaticDeepBuildAllowed:(ModelData *)md
+{
+	return (md->itsAutoDeepenFlag
+		 && md->itsAutoDepthFlag
+		 && ! md->itsTelescopeFlag
+		 && (md->itsSpaceType == SpaceHyperbolic || md->itsSpaceType == SpaceFlat)
+		 && md->itsHoneycomb != NULL
+		 && md->itsDirichletDomain != NULL
+		 && md->itsHorizonRadius > 0.0
+		 && md->itsUserSpeed == 0.0
+		 && itsHyperbolicFilePath == nil);	//	not during the flat comparison
+}
+
+- (void)checkAutomaticDeepBuild
+{
+	ModelData		*md					= NULL;
+	double			theNow,
+					theTarget,
+					theStageDepth;
+	NSSize			theViewSize;
+	NSWindow		*theWindow;
+	bool			theMovedFlag,
+					theTurnedFlag,
+					theAllowedFlag,
+					theSameHornFlag;
+	unsigned int	theStage,
+					theNumStages;
+	HornShape		theHorn;
+	HornBuildJob	*theJob;
+	ErrorText		theError;
+	__weak CurvedSpacesWindowController	*theWeakSelf = self;
+
+	theNow		= CFAbsoluteTimeGetCurrent();
+	theViewSize	= [itsCurvedSpacesView bounds].size;
+	theWindow	= itsWindow;
+
+	[itsModel lockModelData:&md];
+
+	theMovedFlag	= ( ! itsHaveLastPlacement || PlacementRowsDiffer(&md->itsUserBodyPlacement, &itsLastPlacement, 3, 3));
+	theTurnedFlag	= ( ! itsHaveLastPlacement || PlacementRowsDiffer(&md->itsUserBodyPlacement, &itsLastPlacement, 0, 2));
+	itsLastPlacement		= md->itsUserBodyPlacement;
+	itsHaveLastPlacement	= true;
+	if (theMovedFlag)
+		itsHornFailed = false;
+
+	theAllowedFlag = ([self automaticDeepBuildAllowed:md]
+				   && theViewSize.width > 0.0 && theViewSize.height > 0.0
+				   && ([theWindow occlusionState] & NSWindowOcclusionStateVisible) != 0);
+
+	//	The view must stay still for HORN_STILLNESS_SECONDS.
+	if (theMovedFlag || theTurnedFlag || ! theAllowedFlag)
+		itsStillSince = 0.0;
+	else if (itsStillSince == 0.0)
+		itsStillSince = theNow;
+
+	//	A build for another position, space or drawing depth is of no use.
+	//	(One for another aim may still fit, so turning doesn't stop it.)
+	if (itsHornJob != nil
+	 && (theMovedFlag || ! theAllowedFlag
+	  || itsHornJob->itsGeneration != md->itsSpaceGeneration
+	  || itsHornJob->itsHorn.itsDrawDepth != md->itsHorizonRadius))
+		atomic_store(&itsHornJob->itsCancelFlag, true);
+
+	if (itsHornJob == nil
+	 && ! itsHornFailed
+	 && itsStillSince > 0.0
+	 && theNow - itsStillSince >= HORN_STILLNESS_SECONDS)
+	{
+		MakeHornShape(md, theViewSize.width, theViewSize.height, &theHorn);
+		theTarget = HornDepthForBudget(md, &theHorn, HORN_TILE_BUDGET);
+
+		//	Is a horn for this view installed already?
+		theSameHornFlag = (md->itsHornInstalled
+						&& ! PlacementRowsDiffer(&md->itsUserBodyPlacement, &md->itsHornPlacement, 0, 3)
+						&& md->itsHorn.itsDrawDepth == theHorn.itsDrawDepth
+						&& fabs(md->itsHorn.itsAspect - theHorn.itsAspect) <= 1.0e-3 * theHorn.itsAspect);
+
+		//	A horn no deeper than the full tiling would add nothing.
+		if (theTarget > md->itsMaxHorizonRadius + 0.01
+		 && ! (theSameHornFlag && md->itsHorn.itsMaxDepth >= theTarget - 1.0e-6))
+		{
+			if (theSameHornFlag)	//	the first stage is in
+			{
+				theStage		= 2;
+				theNumStages	= 2;
+				theStageDepth	= theTarget;
+			}
+			else
+			{
+				theStage		= 1;
+				theStageDepth	= fmin(theTarget, AutomaticDepth(md->itsSpaceType, theHorn.itsDrawDepth, HORN_FIRST_STAGE_FIELD));
+				if (theStageDepth <= md->itsMaxHorizonRadius + 0.01
+				 || EstimateHornTileCount(md, &theHorn, theTarget) <= HORN_SINGLE_STAGE_TILES)
+					theStageDepth = theTarget;
+				theNumStages	= (theStageDepth < theTarget ? 2 : 1);
+			}
+			theHorn.itsMaxDepth = theStageDepth;
+
+			theJob = [[HornBuildJob alloc] init];
+			theError = PrepareHornBuild(md, &theHorn, &theJob->itsInputs);
+			if (theError == NULL)
+			{
+				theJob->itsHorn			= theHorn;
+				theJob->itsPlacement	= md->itsUserBodyPlacement;
+				theJob->itsGeneration	= md->itsSpaceGeneration;
+				theJob->itsStage		= theStage;
+				theJob->itsNumStages	= theNumStages;
+				itsHornJob				= theJob;
+				itsHornError			= nil;
+
+				dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+				^{
+					ErrorText	theBuildError;
+
+					StartProgress(HornBuildProgress, (__bridge void *) theJob);	//	this thread's own progress
+					theBuildError = RunHornBuild(theJob->itsInputs, &theJob->itsResult);
+					if (theBuildError == NULL && ProgressCancelled())
+						theBuildError = BUILD_CANCELLED;
+					StopProgress();
+					theJob->itsError = theBuildError;
+
+					dispatch_async(dispatch_get_main_queue(),
+					^{
+						[theWeakSelf hornJobFinished:theJob];
+					});
+				});
+			}
+			else
+			{
+				itsHornFailed	= true;
+				itsHornError	= GetNSStringFromZeroTerminatedString(theError);
+			}
+		}
+	}
+
+	[itsModel unlockModelData:&md];
+}
+
+- (void)hornJobFinished:(HornBuildJob *)aJob
+{
+	ModelData	*md	= NULL;
+
+	//	Called on the main thread, perhaps during a progress window's modal session,
+	//	whose computation may read the honeycomb without the lock:  so nothing gets
+	//	installed while itsBusyFlag is set.  A build that was stopped,
+	//	or no longer fits, frees itself when aJob goes away.
+	if (aJob != itsHornJob)
+		return;
+	itsHornJob = nil;
+
+	[itsModel lockModelData:&md];
+	if (aJob->itsError == NULL
+	 && aJob->itsResult != NULL
+	 && ! atomic_load(&aJob->itsCancelFlag)
+	 && ! itsBusyFlag
+	 && aJob->itsGeneration == md->itsSpaceGeneration
+	 && ! PlacementRowsDiffer(&md->itsUserBodyPlacement, &aJob->itsPlacement, 3, 3)
+	 && md->itsHorizonRadius == aJob->itsHorn.itsDrawDepth
+	 && [self automaticDeepBuildAllowed:md])
+	{
+		InstallHornTiling(md, &aJob->itsResult, &aJob->itsHorn, &aJob->itsPlacement);
+	}
+	else if (aJob->itsError != NULL && aJob->itsError != BUILD_CANCELLED)
+	{
+		itsHornFailed	= true;
+		itsHornError	= GetNSStringFromZeroTerminatedString(aJob->itsError);
+	}
+	[itsModel unlockModelData:&md];
+}
+
+static double NarrowestFieldForDepth(
+	SpaceType	aSpaceType,
+	double		aDrawDepth,	//	the 90° view's depth
+	double		aDepth)		//	a horn's depth
+{
+	//	The narrowest field of view, in degrees, whose automatic depth
+	//	(see AutomaticDepth()) is at most aDepth.
+	double	theLow,
+			theHigh,
+			theMiddle;
+	int		i;
+
+	if (AutomaticDepth(aSpaceType, aDrawDepth, MIN_FIELD_OF_VIEW) <= aDepth)
+		return MIN_FIELD_OF_VIEW;
+
+	theLow	= log10(MIN_FIELD_OF_VIEW);		//	draws too deep
+	theHigh	= log10(DEFAULT_FIELD_OF_VIEW);	//	doesn't
+	for (i = 0; i < 40; i++)
+	{
+		theMiddle = 0.5 * (theLow + theHigh);
+		if (AutomaticDepth(aSpaceType, aDrawDepth, pow(10.0, theMiddle)) <= aDepth)
+			theHigh	= theMiddle;
+		else
+			theLow	= theMiddle;
+	}
+
+	return pow(10.0, theHigh);
+}
+
+- (NSString *)automaticDeepBuildStatus
+{
+	//	The Telescope tab's line about the automatic deep build.
+	ModelData	*md	= NULL;
+	NSString	*theText;
+	NSSize		theViewSize;
+	HornShape	theHorn;
+
+	theViewSize = [itsCurvedSpacesView bounds].size;
+
+	[itsModel lockModelData:&md];
+	if ( ! md->itsAutoDeepenFlag )
+		theText = @"";
+	else
+	if (md->itsSpaceType != SpaceHyperbolic && md->itsSpaceType != SpaceFlat)
+		theText = @"Not used in spherical spaces, which are drawn whole.";
+	else
+	if ( ! md->itsAutoDepthFlag )
+		theText = @"Needs \"Draw deeper as the view narrows\" on the Tiling tab.";
+	else
+	if (md->itsTelescopeFlag)
+		theText = @"Not used while the telescope tiling is in use.";
+	else
+	if (itsHyperbolicFilePath != nil)
+		theText = @"Not used in the flat comparison.";
+	else
+	if (itsHornFailed)
+		theText = [NSString stringWithFormat:@"The deep tiling could not be built: %@",
+					(itsHornError != nil ? itsHornError : @"unknown error")];
+	else
+	if (itsHornJob != nil)
+		theText = (itsHornJob->itsNumStages > 1 ?
+			[NSString stringWithFormat:@"Building a deep tiling in the background: stage %u of %u, %.0f%% done.",
+				itsHornJob->itsStage, itsHornJob->itsNumStages, 100.0 * atomic_load(&itsHornJob->itsFraction)] :
+			[NSString stringWithFormat:@"Building a deep tiling in the background: %.0f%% done.",
+				100.0 * atomic_load(&itsHornJob->itsFraction)]);
+	else
+	if (md->itsHornInstalled && md->itsHoneycomb != NULL)
+		theText = [NSString stringWithFormat:
+					@"Deep tiling in place: %@ tiles out to %.2f, deep enough for fields of view down to %.2g°. Moving brings back the full tiling.",
+					FormatCount(md->itsHoneycomb->itsNumCells), md->itsHorn.itsMaxDepth,
+					NarrowestFieldForDepth(md->itsSpaceType, md->itsHorn.itsDrawDepth, md->itsHorn.itsMaxDepth)];
+	else
+	{
+		MakeHornShape(md, theViewSize.width, theViewSize.height, &theHorn);
+		if (HornDepthForBudget(md, &theHorn, HORN_TILE_BUDGET) <= md->itsMaxHorizonRadius + 0.01)
+			theText = @"The full tiling is already as deep as a deep tiling would be.";
+		else
+			theText = @"Starts once the view has been still for a second.";
+	}
+	[itsModel unlockModelData:&md];
+
+	return theText;
+}
+
 - (void)deepTilingTimerFired:(NSTimer *)aTimer
 {
 	ModelData		*md					= NULL;
@@ -2905,7 +3589,8 @@ CleanUpOpenSpace:
 					theNumVertexObjects;
 	bool			theVertexFlag,
 					theCappedFlag,
-					theTelescopeFlag;
+					theTelescopeFlag,
+					theHornFlag;
 	double			theFieldOfView,
 					theAimAngle,
 					theTelescopeDepth,
@@ -2923,6 +3608,8 @@ CleanUpOpenSpace:
 		return;
 	if (aTimer != nil)
 		[self saveCurrentSpaceState];
+	if (aTimer != nil)
+		[self checkAutomaticDeepBuild];	//	added November 2026 (version 5)
 
 	if (itsDeepTilingPanel == nil || ! [itsDeepTilingPanel isVisible])
 		return;
@@ -2935,11 +3622,12 @@ CleanUpOpenSpace:
 		theNumTiles		= md->itsHoneycomb->itsNumCells;
 		theNumVisible	= md->itsHoneycomb->itsNumVisibleCells;
 	}
-	theVertexFlag			= (md->itsObjectLocation == ObjectsAtVertices
+	theVertexFlag			= (AnyObjectsAtVertices(md)	//	version 5:  any kind
 							&& md->itsNumVertexClasses > 0
 							&& ! md->itsDrawBackHemisphere);
 	theNumVertexObjects		= md->itsNumVertexObjectsDrawn;
 	theCappedFlag			= md->itsVertexObjectsCapped;
+	theHornFlag				= md->itsHornInstalled;	//	version 5
 	theFieldOfView			= md->itsFieldOfView;
 	theTelescopeFlag		= md->itsTelescopeFlag;
 	theTelescopeDepth		= md->itsTelescopeDepth;
@@ -2955,8 +3643,9 @@ CleanUpOpenSpace:
 		return;
 	}
 
-	theText = [NSString stringWithFormat:@"Tiles drawn in this view: %@ of %@",
-				FormatCount(theNumVisible), FormatCount(theNumTiles)];
+	theText = [NSString stringWithFormat:@"Tiles drawn in this view: %@ of %@%@",
+				FormatCount(theNumVisible), FormatCount(theNumTiles),
+				(theHornFlag ? @" in the deep tiling" : @"")];	//	version 5
 	if (theVertexFlag)
 		theText = [theText stringByAppendingFormat:@"\nObjects at vertices in this view: %@%@",
 					FormatCount(theNumVertexObjects),
@@ -2985,6 +3674,8 @@ CleanUpOpenSpace:
 					@"For this view the cone has half-angle %.3g°. Each depth shows the estimated number of tiles and time; the limit is %@ tiles.",
 					theConeHalfAngle * 180.0/PI, FormatCount(MAX_TELESCOPE_TILES)];
 	[itsTelescopeStatus setStringValue:theText];
+
+	[itsAutoDeepenStatus setStringValue:[self automaticDeepBuildStatus]];	//	version 5
 }
 
 #pragma mark -
@@ -3147,6 +3838,8 @@ CleanUpOpenSpace:
 	NSMutableDictionary	*theSettings;
 	NSDictionary		*theView;
 	ErrorText			theError;
+	unsigned int		theKind;	//	version 5
+	NSString			*theField;
 
 	if ( ! [aValue isKindOfClass:[NSNumber class]] )
 		return;
@@ -3220,6 +3913,21 @@ CleanUpOpenSpace:
 		return;
 	}
 
+	//	Added November 2026 (version 5)
+	if ([aKey isEqualToString:kSettingAutoDeepen])
+	{
+		[itsModel lockModelData:&md];
+		md->itsAutoDeepenFlag = b;	//	if off, the full tiling comes back (see HornShouldGiveWay())
+		md->itsChangeCount++;
+		[itsModel unlockModelData:&md];
+		return;
+	}
+	if (ParseObjectSettingKey(aKey, &theKind, &theField))
+	{
+		[self applyObjectSetting:theField ofKind:theKind value:aValue];
+		return;
+	}
+
 	[itsModel lockModelData:&md];
 	if ([aKey isEqualToString:kSettingCenterpiece])				SetCenterpiece(md, (CenterpieceType)[aValue intValue]);
 	else if ([aKey isEqualToString:kSettingFieldOfView])		SetFieldOfView(md, v);
@@ -3242,6 +3950,42 @@ CleanUpOpenSpace:
 	[itsModel unlockModelData:&md];
 }
 
+- (void)applyObjectSetting:(NSString *)aField ofKind:(unsigned int)aKind value:(NSNumber *)aValue
+{
+	//	Added November 2026 (version 5):  one setting of one kind of object.
+	//	Objects at the vertices of an orbifold's deep tiling first get their tiles,
+	//	with a progress window; if the user stops it, nothing changes.
+	ModelData		*md	= NULL;
+	CenterpieceType	t;
+	bool			theVerticesFlag;
+
+	if (aKind >= NUM_OBJECT_KINDS)
+		return;
+	t = gObjectKinds[aKind].itsType;
+
+	[itsModel lockModelData:&md];
+	if ([aField isEqualToString:kObjectShown])
+		theVerticesFlag = ([aValue boolValue] && md->itsObjects[t].itsLocation == ObjectsAtVertices);
+	else
+	if ([aField isEqualToString:kObjectPlacement])
+		theVerticesFlag = ([aValue intValue] == (int) ObjectsAtVertices && md->itsObjects[t].itsShown);
+	else
+		theVerticesFlag = false;
+	[itsModel unlockModelData:&md];
+	if (theVerticesFlag && ! [self prepareVertexOwnershipWithProgress])
+		return;
+
+	[itsModel lockModelData:&md];
+	if ([aField isEqualToString:kObjectShown])					SetObjectShown(md, t, [aValue boolValue]);
+	else if ([aField isEqualToString:kObjectPlacement])			SetObjectPlacement(md, t, (ObjectLocation) [aValue intValue]);
+	else if ([aField isEqualToString:kObjectCount])				SetObjectCount(md, t, (unsigned int) ClampWhole([aValue doubleValue], 1.0, MAX_SCATTERED_OBJECTS));
+	else if ([aField isEqualToString:kObjectEvenlySpread])		SetObjectEvenlySpread(md, t, [aValue boolValue]);
+	else if ([aField isEqualToString:kObjectDifferentPerTile])	SetObjectDifferentPerTile(md, t, [aValue boolValue]);
+	else if ([aField isEqualToString:kObjectSize])				SetObjectScale(md, t, [aValue doubleValue]);
+	else if ([aField isEqualToString:kObjectSeed])				SetObjectSeed(md, t, (unsigned int) ClampWhole([aValue doubleValue], 0.0, 4294967295.0));
+	[itsModel unlockModelData:&md];
+}
+
 - (void)restoreDefaultsForCurrentSpace
 {
 	//	The current space's settings and view go back to their defaults:
@@ -3251,8 +3995,8 @@ CleanUpOpenSpace:
 	ModelData		*md		= NULL;
 	NSDictionary	*theDefaults;
 	NSString		*thePath;
-	bool			theRebuildFlag;
-	ObjectLocation	theLocation;
+	bool			theRebuildFlag,
+					theVerticesFlag;
 
 	if (itsBusyFlag || itsGeneratorFilePath == nil)
 		return;
@@ -3275,8 +4019,9 @@ CleanUpOpenSpace:
 
 	[itsModel lockModelData:&md];
 	WriteModelSettings(md, theDefaults);
-	theLocation				= md->itsObjectLocation;
-	md->itsObjectLocation	= ObjectsAtCellCenters;	//	set below, with any work it needs
+	RefreshAllScatterPoints(md);					//	version 5:  the objects' work, but for the vertices' (below)
+	theVerticesFlag = AnyObjectsAtVertices(md);
+	[self chooseEditedObjectKind:md];
 	md->itsHorizonRadius	= ((md->itsRequestedHorizonRadius > 0.0 && md->itsRequestedHorizonRadius < md->itsMaxHorizonRadius) ?
 								md->itsRequestedHorizonRadius : md->itsMaxHorizonRadius);
 	SetVertexFigureScale(md, md->itsVertexFigureScale);	//	resizes the vertex figures
@@ -3290,7 +4035,8 @@ CleanUpOpenSpace:
 
 	itsFlatComparisonSameTiles	= [[theDefaults objectForKey:kSettingFlatComparisonSameTiles] boolValue];
 	itsTelescopeDepthChoice		= [[theDefaults objectForKey:kSettingTelescopeDepth] doubleValue];
-	[self setObjectLocationWithProgress:theLocation];
+	if (theVerticesFlag)
+		[self prepareVertexOwnershipWithProgress];
 
 	itsLastSavedState = nil;
 	[self saveCurrentSpaceState];
@@ -3344,8 +4090,10 @@ CleanUpOpenSpace:
 {
 	//	From a slider's double-click (the slider's identifier names the setting)
 	//	or a control's "Restore Default" menu item (the item's represented object does).
-	NSString	*theKey	= nil;
-	id			theValue;
+	NSString		*theKey	= nil,
+					*theField;
+	id				theValue;
+	NSDictionary	*theDefaults;
 
 	if (itsBusyFlag)
 		return;
@@ -3357,6 +4105,27 @@ CleanUpOpenSpace:
 		theKey = [sender identifier];
 	if ( ! [theKey isKindOfClass:[NSString class]] )
 		return;
+
+	//	Added November 2026 (version 5):  "Object.*" stands for the kind of object
+	//	the Objects tab is editing, alone for all of its settings.
+	if ([theKey hasPrefix:ObjectSettingKey(EDITED_OBJECT_KIND, nil)])
+	{
+		theKey = [theKey stringByReplacingOccurrencesOfString:ObjectSettingKey(EDITED_OBJECT_KIND, nil)
+						withString:ObjectSettingKey(itsEditedObjectKind, nil)];
+		if ([theKey isEqualToString:ObjectSettingKey(itsEditedObjectKind, nil)])
+		{
+			theDefaults = [self defaultSettings];
+			for (theField in @[kObjectPlacement, kObjectCount, kObjectEvenlySpread, kObjectDifferentPerTile,
+								kObjectSize, kObjectSeed, kObjectShown])	//	shown last, once placed
+			{
+				theValue = [theDefaults objectForKey:ObjectSettingKey(itsEditedObjectKind, theField)];
+				if (theValue != nil)
+					[self applySettingInPlace:ObjectSettingKey(itsEditedObjectKind, theField) value:theValue];
+			}
+			[self refreshDeepTilingPanel];
+			return;
+		}
+	}
 
 	theValue = [[self defaultSettings] objectForKey:theKey];
 	if (theValue != nil)
@@ -3449,14 +4218,14 @@ CleanUpOpenSpace:
 	[self refreshDeepTilingPanel];
 }
 
-- (bool)setObjectLocationWithProgress:(ObjectLocation)aLocation
+- (bool)prepareVertexOwnershipWithProgress
 {
-	//	Put the objects at the tile centers, face centers or vertices.
-	//	For the vertices of an orbifold's deep tiling, deciding which tile carries
-	//	the object at each shared vertex takes a while; ComputeVertexOwnership()
-	//	does it with a progress window, reading the installed honeycomb without the lock
-	//	(it reads only what doesn't change while the renderer draws).
-	//	If the user stops it, the objects stay where they were.  Returns true on success.
+	//	Added November 2026 (version 5), from version 4's -setObjectLocationWithProgress:.
+	//	Objects at the vertices of an orbifold need to know which tile carries
+	//	the object at each shared vertex.  For a deep tiling, ComputeVertexOwnership()
+	//	takes a while, so it runs with a progress window, reading the installed honeycomb
+	//	without the lock (it reads only what doesn't change while the renderer draws).
+	//	Returns false if the user stopped it or it failed.
 	ModelData			*md				= NULL,
 						*theModelData;
 	Honeycomb			*theHoneycomb;
@@ -3468,14 +4237,12 @@ CleanUpOpenSpace:
 		return false;
 
 	[itsModel lockModelData:&md];
-	theWorkFlag		= (aLocation == ObjectsAtVertices
-					&& md->itsVertexOwnership == NULL
+	RestoreFullTiling(md);	//	the ownership goes with the full tiling
+	theWorkFlag		= (md->itsVertexOwnership == NULL
 					&& md->itsNumVertexClasses > 0
 					&& md->itsHoneycomb != NULL);
 	theModelData	= md;
 	theHoneycomb	= md->itsHoneycomb;
-	if ( ! theWorkFlag )
-		SetObjectLocation(md, aLocation);
 	[itsModel unlockModelData:&md];
 	if ( ! theWorkFlag )
 		return true;
@@ -3487,12 +4254,11 @@ CleanUpOpenSpace:
 	if (theError == NULL)
 	{
 		[itsModel lockModelData:&md];
-		if (md->itsHoneycomb == theHoneycomb)	//	always true, as the user can't change the tiling meanwhile
+		if (md->itsHoneycomb == theHoneycomb		//	always true, as the user can't change the tiling meanwhile
+		 && md->itsVertexOwnership == NULL)
 		{
-			FREE_MEMORY_SAFELY(md->itsVertexOwnership);
 			md->itsVertexOwnership	= theOwnership;
 			theOwnership			= NULL;
-			md->itsObjectLocation	= aLocation;
 			md->itsChangeCount++;
 		}
 		[itsModel unlockModelData:&md];
@@ -3503,6 +4269,23 @@ CleanUpOpenSpace:
 		GeometryGamesErrorMessage(theError, u"Objects at vertices");
 
 	return (theError == NULL);
+}
+
+- (bool)setObjectLocationWithProgress:(ObjectLocation)aLocation
+{
+	//	Put every kind of object at the tile centers, face centers or vertices
+	//	(version 4's single setting).  Modified November 2026 (version 5):
+	//	if the user stops the vertices' work, the objects stay where they were.
+	ModelData	*md	= NULL;
+
+	if (aLocation == ObjectsAtVertices && ! [self prepareVertexOwnershipWithProgress])
+		return false;
+
+	[itsModel lockModelData:&md];
+	SetObjectLocation(md, aLocation);
+	[itsModel unlockModelData:&md];
+
+	return true;
 }
 
 - (ErrorText)loadFlatComparison
@@ -3643,24 +4426,97 @@ CleanUpOpenSpace:
 
 - (void)deepTilingSizeChanged:(id)sender
 {
-	ModelData	*md	= NULL;
+	//	Modified November 2026 (version 5):  the size of the kind of object being edited
+	[self applySettingInPlace:ObjectSettingKey(itsEditedObjectKind, kObjectSize) value:@(exp2([itsSizeSlider doubleValue]))];
+	[self refreshDeepTilingPanel];
+}
 
-	[itsModel lockModelData:&md];
-	SetCenterpieceScale(md, exp2([itsSizeSlider doubleValue]));
-	[itsModel unlockModelData:&md];
+//	Added November 2026 (version 5):  the Objects tab's controls for one kind of object.
+
+- (void)deepTilingObjectKindChanged:(id)sender
+{
+	NSInteger	theTag;
+
+	theTag = [[itsObjectKindPopUp selectedItem] tag];
+	if (theTag >= 0 && theTag < NUM_OBJECT_KINDS)
+		itsEditedObjectKind = (unsigned int) theTag;
 
 	[self refreshDeepTilingPanel];
 }
 
-- (void)deepTilingLocationChanged:(id)sender
+- (void)deepTilingObjectShownChanged:(id)sender
 {
-	//	For a deep tiling of an orbifold, switching to vertices
-	//	takes a few seconds while ComputeVertexOwnership() runs.
-	//	Modified November 2026 (version 4):  with a progress window;
-	//	if the user stops it, the objects stay where they were.
-	[self setObjectLocationWithProgress:(ObjectLocation) [[itsLocationPopUp selectedItem] tag]];
-
+	[self applySettingInPlace:ObjectSettingKey(itsEditedObjectKind, kObjectShown)
+						value:@([itsObjectShownCheckbox state] == NSControlStateValueOn)];
 	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingObjectPlacementChanged:(id)sender
+{
+	//	For the vertices of an orbifold's deep tiling, with a progress window
+	//	(see -prepareVertexOwnershipWithProgress)
+	[self applySettingInPlace:ObjectSettingKey(itsEditedObjectKind, kObjectPlacement)
+						value:@((int) [[itsLocationPopUp selectedItem] tag])];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingObjectCountChanged:(id)sender
+{
+	[self applySettingInPlace:ObjectSettingKey(itsEditedObjectKind, kObjectCount)
+						value:@([[itsObjectCountPopUp selectedItem] tag])];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingObjectPositionsChanged:(id)sender
+{
+	[self applySettingInPlace:ObjectSettingKey(itsEditedObjectKind, kObjectEvenlySpread)
+						value:@([[itsObjectPositionsPopUp selectedItem] tag] == 1)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingObjectNewPositions:(id)sender
+{
+	//	A new seed for the points.  Each kind's seeds stay in their own residue class
+	//	modulo NUM_OBJECT_TYPES (the defaults are the kinds' own numbers),
+	//	so two kinds never get the same points.
+	ModelData		*md	= NULL;
+	unsigned int	theSeed;
+
+	[itsModel lockModelData:&md];
+	theSeed = md->itsObjects[gObjectKinds[itsEditedObjectKind].itsType].itsSeed + NUM_OBJECT_TYPES;
+	[itsModel unlockModelData:&md];
+
+	[self applySettingInPlace:ObjectSettingKey(itsEditedObjectKind, kObjectSeed) value:@(theSeed)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingObjectDifferentChanged:(id)sender
+{
+	[self applySettingInPlace:ObjectSettingKey(itsEditedObjectKind, kObjectDifferentPerTile)
+						value:@([itsObjectDifferentCheckbox state] == NSControlStateValueOn)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingAutoDeepenChanged:(id)sender
+{
+	[self applySettingInPlace:kSettingAutoDeepen value:@([itsAutoDeepenCheckbox state] == NSControlStateValueOn)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)chooseEditedObjectKind:(ModelData *)md
+{
+	//	If the kind of object the Objects tab edits isn't shown,
+	//	the tab turns to the first kind that is.
+	unsigned int	k;
+
+	if (md->itsObjects[gObjectKinds[itsEditedObjectKind].itsType].itsShown)
+		return;
+	for (k = 0; k < NUM_OBJECT_KINDS; k++)
+		if (md->itsObjects[gObjectKinds[k].itsType].itsShown)
+		{
+			itsEditedObjectKind = k;
+			return;
+		}
 }
 
 - (void)deepTilingPointSourceChanged:(id)sender
@@ -3680,23 +4536,6 @@ CleanUpOpenSpace:
 
 	[itsModel lockModelData:&md];
 	SetShowWalls(md, [itsShowWallsCheckbox state] == NSControlStateValueOn);
-	[itsModel unlockModelData:&md];
-
-	[self refreshDeepTilingPanel];
-}
-
-- (void)deepTilingCenterpieceChanged:(id)sender
-{
-	ModelData		*md	= NULL;
-	CenterpieceType	theCenterpiece;
-
-	itsLastCenterpiece	= (CenterpieceType) [[itsCenterpiecePopUp selectedItem] tag];
-	if (sender == itsCenterpiecePopUp)
-		[itsCenterpieceCheckbox setState:NSControlStateValueOn];
-	theCenterpiece		= ([itsCenterpieceCheckbox state] == NSControlStateValueOn ? itsLastCenterpiece : CenterpieceNone);
-
-	[itsModel lockModelData:&md];
-	SetCenterpiece(md, theCenterpiece);
 	[itsModel unlockModelData:&md];
 
 	[self refreshDeepTilingPanel];

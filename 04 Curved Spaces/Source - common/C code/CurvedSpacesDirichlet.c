@@ -43,6 +43,9 @@
 #include <stddef.h>	//	for offsetof()
 #include <math.h>
 #include <stdlib.h>	//	for qsort()
+
+//	Added November 2026 (version 5):  see CullAndSortVisibleCells().
+#define NUM_NEAR_CELLS_SORTED	65536
 #include <string.h>	//	for memmove(), added November 2026
 #include <dispatch/dispatch.h>	//	added November 2026 (version 3)
 
@@ -1802,6 +1805,9 @@ ErrorText ConstructHoneycomb(
 		VectorTimesMatrix(	&theBasepoint,
 							&aHolonomyGroup->itsMatrices[i],
 							&(*aHoneycomb)->itsCells[i].itsCellCenterInWorldSpace);
+
+		//	Added November 2026 (version 5):  the tile's choice of scattered objects.
+		(*aHoneycomb)->itsCells[i].itsScatterSeed = TileScatterSeed(&aHolonomyGroup->itsMatrices[i]);
 	}
 
 CleanUpConstructHoneycomb:
@@ -2785,6 +2791,17 @@ void CullAndSortVisibleCells(
 					sizeof(Honeycell *),
 					CompareCellCenterDistances);
 		}
+		else
+		{
+			//	Added November 2026 (version 5):  the nearest cells still get sorted, so that
+			//	partly transparent objects in nearby tiles come out in the right order
+			//	when the observer is away from the basepoint.
+			qsort(	aHoneycomb->itsVisibleCells,
+					(aHoneycomb->itsNumVisibleCells < NUM_NEAR_CELLS_SORTED ?
+						aHoneycomb->itsNumVisibleCells : NUM_NEAR_CELLS_SORTED),
+					sizeof(Honeycell *),
+					CompareCellCenterDistances);
+		}
 	}
 }
 
@@ -3090,4 +3107,433 @@ unsigned int GetDirichletDomainVertices(
 	}
 
 	return theCount;
+}
+
+
+
+#pragma mark -
+#pragma mark Points for scattered objects (added November 2026, version 5)
+
+//	Objects scattered through each tile sit at points of the Dirichlet domain,
+//	chosen uniformly with respect to the space's volume:  in a ball of radius r
+//	about the basepoint the volume grows as pi (sinh 2r - 2r) in hyperbolic space,
+//	(4/3) pi r^3 in flat space and pi (2r - sin 2r) in spherical space, so a point
+//	at a uniformly chosen fraction of the ball's volume, in a uniformly chosen
+//	direction, is uniform in the ball, and keeping only the points inside the
+//	Dirichlet domain makes it uniform in the domain.
+//
+//	"Evenly spread" points come from Lloyd's method:  starting from random points,
+//	each point moves to the center of mass of the part of the space nearer to it
+//	than to any other point, repeatedly, which spreads the points evenly.  Distances
+//	are measured in the space itself, so a point near a face also competes with
+//	the images of the points in the neighboring tiles.
+//
+//	The random numbers come from SplitMix64, so the points depend only on the seed.
+
+#define SCATTER_MAX_TRIES_PER_POINT	10000
+#define LLOYD_SAMPLES				4000
+#define LLOYD_ITERATIONS			15
+#define LLOYD_MAX_IMAGES			(1 + MAX_FACE_CENTERS)
+
+uint64_t SplitMix64(
+	uint64_t	*aState)
+{
+	uint64_t	z;
+
+	z = (*aState += 0x9E3779B97F4A7C15ull);
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+	return z ^ (z >> 31);
+}
+
+double RandomFraction(
+	uint64_t	*aState)	//	uniform in [0, 1)
+{
+	return (double)(SplitMix64(aState) >> 11) * (1.0 / 9007199254740992.0);
+}
+
+static double BallVolumeShape(
+	SpaceType	aSpaceType,
+	double		r)
+{
+	//	The volume of a ball of radius r, up to a constant factor.
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	return sinh(2.0*r) - 2.0*r;
+		case SpaceSpherical:	return 2.0*r - sin(2.0*r);
+		default:				return r*r*r;
+	}
+}
+
+static double RadiusOfVolumeFraction(
+	SpaceType	aSpaceType,
+	double		aMaxRadius,
+	double		aFraction)
+{
+	//	The radius r at which the ball holds aFraction of the volume
+	//	of the ball of radius aMaxRadius (by bisection; the volume grows with r).
+	double			theTarget,
+					theLow,
+					theHigh,
+					theMiddle;
+	unsigned int	i;
+
+	if (aSpaceType == SpaceFlat)
+		return aMaxRadius * cbrt(aFraction);
+
+	theTarget	= aFraction * BallVolumeShape(aSpaceType, aMaxRadius);
+	theLow		= 0.0;
+	theHigh		= aMaxRadius;
+	for (i = 0; i < 60; i++)
+	{
+		theMiddle = 0.5 * (theLow + theHigh);
+		if (BallVolumeShape(aSpaceType, theMiddle) < theTarget)
+			theLow	= theMiddle;
+		else
+			theHigh	= theMiddle;
+	}
+	return 0.5 * (theLow + theHigh);
+}
+
+static void RandomPointInBall(
+	SpaceType	aSpaceType,
+	double		aMaxRadius,
+	uint64_t	*aState,
+	Vector		*aPoint)	//	output, normalized relative to aSpaceType
+{
+	double	z,
+			phi,
+			s,
+			r,
+			theSine,
+			theCosine;
+
+	//	A direction uniform on the 2-sphere, and a radius
+	//	at a uniformly chosen fraction of the ball's volume.
+	z	= 2.0 * RandomFraction(aState) - 1.0;
+	phi	= 2.0 * PI * RandomFraction(aState);
+	s	= sqrt(fmax(0.0, 1.0 - z*z));
+	r	= RadiusOfVolumeFraction(aSpaceType, aMaxRadius, RandomFraction(aState));
+
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	theSine = sinh(r);	theCosine = cosh(r);	break;
+		case SpaceSpherical:	theSine = sin(r);	theCosine = cos(r);		break;
+		default:				theSine = r;		theCosine = 1.0;		break;
+	}
+	aPoint->v[0] = theSine * s * cos(phi);
+	aPoint->v[1] = theSine * s * sin(phi);
+	aPoint->v[2] = theSine * z;
+	aPoint->v[3] = theCosine;
+}
+
+bool DirichletDomainContainsPoint(
+	DirichletDomain	*aDirichletDomain,	//	NULL for the 3-sphere and projective 3-space
+	Vector			*aPoint)
+{
+	HEFace	*theFace;
+
+	if (aDirichletDomain == NULL)
+		return true;
+
+	for (	theFace = aDirichletDomain->itsFaceList;
+			theFace != NULL;
+			theFace = theFace->itsNext)
+	{
+		if (VectorDotProduct(&theFace->itsHalfspace, aPoint) > 0.0)
+			return false;
+	}
+
+	return true;
+}
+
+static void BringIntoDirichletDomain(
+	DirichletDomain	*aDirichletDomain,
+	SpaceType		aSpaceType,
+	Vector			*aPoint)	//	input and output
+{
+	//	A point beyond a face lies in the neighboring tile, the image of the domain
+	//	under the face's matrix M, so its image under M^-1 lies nearer the domain.
+	HEFace			*theFace,
+					*theWorstFace;
+	double			theValue,
+					theWorstValue;
+	Matrix			theInverse;
+	unsigned int	i;
+
+	if (aDirichletDomain == NULL)
+		return;
+
+	for (i = 0; i < 16; i++)
+	{
+		theWorstFace	= NULL;
+		theWorstValue	= 0.0;
+		for (	theFace = aDirichletDomain->itsFaceList;
+				theFace != NULL;
+				theFace = theFace->itsNext)
+		{
+			theValue = VectorDotProduct(&theFace->itsHalfspace, aPoint);
+			if (theValue > theWorstValue)
+			{
+				theWorstValue	= theValue;
+				theWorstFace	= theFace;
+			}
+		}
+		if (theWorstFace == NULL)
+			return;
+
+		MatrixGeometricInverse(&theWorstFace->itsMatrix, &theInverse);
+		VectorTimesMatrix(aPoint, &theInverse, aPoint);
+		VectorNormalize(aPoint, aSpaceType, aPoint);
+	}
+}
+
+static double Closeness(
+	SpaceType	aSpaceType,
+	Vector		*a,
+	Vector		*b)
+{
+	//	Larger for nearer points:  cos d (spherical), -d^2 (flat), -cosh d (hyperbolic).
+	double	dx,
+			dy,
+			dz;
+
+	switch (aSpaceType)
+	{
+		case SpaceSpherical:
+			return a->v[0]*b->v[0] + a->v[1]*b->v[1] + a->v[2]*b->v[2] + a->v[3]*b->v[3];
+		case SpaceHyperbolic:
+			return a->v[0]*b->v[0] + a->v[1]*b->v[1] + a->v[2]*b->v[2] - a->v[3]*b->v[3];
+		default:
+			dx = a->v[0] - b->v[0];
+			dy = a->v[1] - b->v[1];
+			dz = a->v[2] - b->v[2];
+			return -(dx*dx + dy*dy + dz*dz);
+	}
+}
+
+static ErrorText RandomPointsInDomain(
+	DirichletDomain	*aDirichletDomain,
+	SpaceType		aSpaceType,
+	unsigned int	aNumPoints,
+	uint64_t		*aState,
+	Vector			*somePoints)	//	output
+{
+	double			theRadius;
+	unsigned int	i,
+					theTries;
+
+	theRadius = DirichletDomainOutradius(aDirichletDomain);
+	if (aSpaceType == SpaceSpherical && theRadius > PI)
+		theRadius = PI;
+	if ( ! (theRadius > 0.0) )
+		return u"The Dirichlet domain has no size.";
+
+	for (i = 0; i < aNumPoints; i++)
+	{
+		for (theTries = 0; ; theTries++)
+		{
+			if (theTries >= SCATTER_MAX_TRIES_PER_POINT)
+				return u"Couldn't find points inside the Dirichlet domain.";
+			RandomPointInBall(aSpaceType, theRadius, aState, &somePoints[i]);
+			if (DirichletDomainContainsPoint(aDirichletDomain, &somePoints[i]))
+				break;
+		}
+	}
+
+	return NULL;
+}
+
+ErrorText MakeScatterPoints(
+	DirichletDomain	*aDirichletDomain,		//	NULL for the 3-sphere and projective 3-space
+	SpaceType		aSpaceType,
+	unsigned int	aNumPoints,
+	bool			anEvenlySpreadFlag,
+	unsigned int	aSeed,
+	Vector			*somePoints)			//	output, room for aNumPoints
+{
+	ErrorText		theErrorMessage	= NULL;
+	uint64_t		theState;
+	Vector			*theSamples		= NULL,
+					*theImages		= NULL,
+					*theSums		= NULL;
+	Matrix			*theTransforms	= NULL,
+					*theInverses	= NULL;
+	unsigned int	*theCounts		= NULL,
+					theNumTransforms,
+					theIteration,
+					i,
+					j,
+					k,
+					theBestPoint,
+					theBestTransform;
+	HEFace			*theFace;
+	double			theCloseness,
+					theBestCloseness;
+	Vector			theMappedSample;
+
+	if (aNumPoints == 0)
+		return NULL;
+	if (aSpaceType != SpaceSpherical && aSpaceType != SpaceFlat && aSpaceType != SpaceHyperbolic)
+		return u"No space is loaded.";
+
+	theState = 0x5851F42D4C957F2Dull ^ (uint64_t) aSeed;
+
+	theErrorMessage = RandomPointsInDomain(aDirichletDomain, aSpaceType, aNumPoints, &theState, somePoints);
+	if (theErrorMessage != NULL || ! anEvenlySpreadFlag || aNumPoints < 2)
+		goto CleanUpMakeScatterPoints;
+
+	//	Lloyd's method.  The transforms are the identity and the face pairings,
+	//	whose images of the points are the points of the neighboring tiles.
+	theSamples		= (Vector *)		GET_MEMORY(LLOYD_SAMPLES * sizeof(Vector));
+	theTransforms	= (Matrix *)		GET_MEMORY(LLOYD_MAX_IMAGES * sizeof(Matrix));
+	theInverses		= (Matrix *)		GET_MEMORY(LLOYD_MAX_IMAGES * sizeof(Matrix));
+	theImages		= (Vector *)		GET_MEMORY(LLOYD_MAX_IMAGES * aNumPoints * sizeof(Vector));
+	theSums			= (Vector *)		GET_MEMORY(aNumPoints * sizeof(Vector));
+	theCounts		= (unsigned int *)	GET_MEMORY(aNumPoints * sizeof(unsigned int));
+	if (theSamples == NULL || theTransforms == NULL || theInverses == NULL
+	 || theImages == NULL || theSums == NULL || theCounts == NULL)
+	{
+		theErrorMessage = u"Couldn't get memory to spread the points evenly.";
+		goto CleanUpMakeScatterPoints;
+	}
+
+	theErrorMessage = RandomPointsInDomain(aDirichletDomain, aSpaceType, LLOYD_SAMPLES, &theState, theSamples);
+	if (theErrorMessage != NULL)
+		goto CleanUpMakeScatterPoints;
+
+	MatrixIdentity(&theTransforms[0]);
+	MatrixIdentity(&theInverses[0]);
+	theNumTransforms = 1;
+	if (aDirichletDomain != NULL)
+	{
+		for (	theFace = aDirichletDomain->itsFaceList;
+				theFace != NULL && theNumTransforms < LLOYD_MAX_IMAGES;
+				theFace = theFace->itsNext)
+		{
+			theTransforms[theNumTransforms] = theFace->itsMatrix;
+			MatrixGeometricInverse(&theFace->itsMatrix, &theInverses[theNumTransforms]);
+			theNumTransforms++;
+		}
+	}
+
+	for (theIteration = 0; theIteration < LLOYD_ITERATIONS; theIteration++)
+	{
+		for (j = 0; j < theNumTransforms; j++)
+			for (k = 0; k < aNumPoints; k++)
+				VectorTimesMatrix(&somePoints[k], &theTransforms[j], &theImages[j*aNumPoints + k]);
+
+		for (k = 0; k < aNumPoints; k++)
+		{
+			for (i = 0; i < 4; i++)
+				theSums[k].v[i] = 0.0;
+			theCounts[k] = 0;
+		}
+
+		//	Give each sample to the nearest point or image of a point,
+		//	carried back to that point's own tile.
+		for (i = 0; i < LLOYD_SAMPLES; i++)
+		{
+			theBestCloseness	= -INFINITY;
+			theBestPoint		= 0;
+			theBestTransform	= 0;
+			for (j = 0; j < theNumTransforms; j++)
+				for (k = 0; k < aNumPoints; k++)
+				{
+					theCloseness = Closeness(aSpaceType, &theSamples[i], &theImages[j*aNumPoints + k]);
+					if (theCloseness > theBestCloseness)
+					{
+						theBestCloseness	= theCloseness;
+						theBestPoint		= k;
+						theBestTransform	= j;
+					}
+				}
+
+			VectorTimesMatrix(&theSamples[i], &theInverses[theBestTransform], &theMappedSample);
+			for (j = 0; j < 4; j++)
+				theSums[theBestPoint].v[j] += theMappedSample.v[j];
+			theCounts[theBestPoint]++;
+		}
+
+		//	Move each point to the center of mass of its samples, back in the domain.
+		for (k = 0; k < aNumPoints; k++)
+		{
+			if (theCounts[k] == 0)
+				continue;
+			if (aSpaceType == SpaceFlat)
+			{
+				for (j = 0; j < 3; j++)
+					theSums[k].v[j] /= theCounts[k];
+				theSums[k].v[3] = 1.0;
+			}
+			if (VectorNormalize(&theSums[k], aSpaceType, &theSums[k]) != NULL)
+				continue;
+			somePoints[k] = theSums[k];
+			BringIntoDirichletDomain(aDirichletDomain, aSpaceType, &somePoints[k]);
+		}
+	}
+
+CleanUpMakeScatterPoints:
+
+	FREE_MEMORY_SAFELY(theSamples);
+	FREE_MEMORY_SAFELY(theTransforms);
+	FREE_MEMORY_SAFELY(theInverses);
+	FREE_MEMORY_SAFELY(theImages);
+	FREE_MEMORY_SAFELY(theSums);
+	FREE_MEMORY_SAFELY(theCounts);
+
+	return theErrorMessage;
+}
+
+uint64_t TileHash(
+	Matrix	*aTileMatrix)
+{
+	//	A number that identifies a tile, from the image of the basepoint
+	//	(the matrix's last row), rounded to 1e-4 of its size, so that the same tile
+	//	gets the same number in every tiling that contains it, whatever the rounding
+	//	errors of the search that found it.  Different tiles' basepoints lie at
+	//	least twice the inradius apart, far more than the rounding.
+	double			theScale;
+	uint64_t		theHash,
+					theState;
+	unsigned int	i;
+
+	theScale	= 1.0e4 / (1.0 + fabs(aTileMatrix->m[3][3]));
+	theHash		= 0xCBF29CE484222325ull;
+	for (i = 0; i < 4; i++)
+	{
+		theState	= theHash ^ (uint64_t)(int64_t) llround(aTileMatrix->m[3][i] * theScale);
+		theHash		= SplitMix64(&theState);
+	}
+
+	return theHash;
+}
+
+unsigned int ScatterPoolIndex(
+	uint64_t		aTileHash,
+	unsigned int	anObjectIndex)	//	0 to MAX_SCATTERED_OBJECTS - 1
+{
+	//	The anObjectIndex-th pool point for the tile.  Because the step is odd
+	//	and SCATTER_POOL_SIZE is a power of 2, a tile's points are all different.
+	unsigned int	theStart,
+					theStep;
+
+	theStart	= (unsigned int)( aTileHash        & (SCATTER_POOL_SIZE - 1));
+	theStep		= (unsigned int)((aTileHash >> 32) & (SCATTER_POOL_SIZE - 1)) | 1u;
+
+	return (theStart + anObjectIndex * theStep) & (SCATTER_POOL_SIZE - 1);
+}
+
+uint32_t TileScatterSeed(
+	Matrix	*aTileMatrix)
+{
+	//	The start and step that ScatterPoolIndex() uses for the tile, packed for the GPU
+	//	(see ObjectPlacementData in CurvedSpacesGPUDefinitions.h):  the start
+	//	in the low 16 bits, the step in the high 16 bits.
+	uint64_t	theHash;
+
+	theHash = TileHash(aTileMatrix);
+
+	return (uint32_t)( theHash        & (SCATTER_POOL_SIZE - 1))
+		 | (uint32_t)(((theHash >> 32) & (SCATTER_POOL_SIZE - 1)) | 1u) << 16;
 }
