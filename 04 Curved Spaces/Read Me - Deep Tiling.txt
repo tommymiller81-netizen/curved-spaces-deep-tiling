@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 5)
+Curved Spaces -- deep hyperbolic tiling (version 6)
 ===================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -28,7 +28,22 @@ same in every tile or different in each; and a deeper tiling around the
 view, built in the background while the view is still, so that narrowing
 the field of view then draws deeper without a rebuild.
 
-The file deep-tiling-v5.patch shows every change line by line, relative to
+Version 6 adds a deep tiling for narrow fields of view that lies beyond the
+full tiling and narrows with distance, built in the background once the view is
+still (the deepest views are drawn only while you are stationary); a starting
+view for each space of the Space tab, from which the central object is seen
+from as far away as no wall hides it, and new defaults for those spaces; a row
+of the Objects tab for each placement (tile centers, face centers, vertices,
+several per tile), each with its own kind of object and size, with the objects
+at face centers and vertices turned along the line from the tile's center, so
+that a spiral galaxy at a face center lies in the face; a wall thickness
+slider; the light-travel distance h equal to d, with sliders for the distance
+out to which images keep their full brightness and for the redshift that takes
+the last color; a Window menu; panels placed beside the main window where the
+screen has room for them; the How to Fly window at every launch; an About panel
+for this version; and video recording (Export > Record Video...).
+
+The file deep-tiling-v6.patch shows every change line by line, relative to
 Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the three binary files
 that version 2.1 added (see "Changes from Weeks' code") without their
 contents.
@@ -93,28 +108,27 @@ spaces; the hyperbolic ones are in the Hyperbolic folder and in
 The Deep Tiling panel
 ---------------------
 
-The panel opens next to the main window at launch.  View > Deep Tiling
-Controls... (Command-D) brings it back after it has been closed.  It has
+The panel opens beside the main window at launch (see "Windows").  View > Deep
+Tiling Controls... (Command-D) brings it back after it has been closed.  It has
 five tabs.  Below them are the buttons Restore Defaults for This Space and
-Restore All Defaults... (see "Saved settings and views"), the checkbox Show
-all tabs at once, which shows the five tabs side by side in one larger panel
-(also View > Show All Deep Tiling Tabs at Once), and two status lines:  how
-many tiles (and, for objects at vertices, how many objects) the current view
-draws, out of the tiles of the full tiling or of the deep tiling (see "The
-deep tiling around the view"), and the volume estimate
-Vol = pi (sinh 2r - 2r) / (number of tiles), where r = b + 1 and b is the
-build radius.
+Restore All Defaults... (see "Saved settings and views"), the checkbox Show all
+tabs at once, which shows the five tabs side by side in one larger panel (also
+View > Show All Deep Tiling Tabs at Once), and two status lines:  how many
+tiles (and, for objects at vertices, how many objects) the current view draws,
+out of the tiles of the full tiling or of the deep tiling (see "The deep tiling
+around the view"), and the volume estimate
+Vol = pi (sinh 2r - 2r) / (number of tiles), where r = b + 1 and b is the build
+radius.
 
 Each control's menu (Control-click or right-click the control, or for a
 pop-up menu its label) has the item Restore Default, which gives that one
 setting its default value.  Double-clicking a slider does the same.
 
 Distances.  d is the distance along the line of sight in the program's own
-units, in which spherical and hyperbolic spaces have curvature radius 1.
-It is a quantity of this program, not of the paper.  Where the paper's
-de Sitter quantities enter (Light tab), the light-travel distance h is taken
-to be proportional to d, with a constant of proportionality that the
-program does not fix (see "h = R at d" below).
+units, in which spherical and hyperbolic spaces have curvature radius 1.  It is
+a quantity of this program, not of the paper.  Where the paper's de Sitter
+quantities enter (Light tab), the light-travel distance h is taken to be d, and
+the de Sitter radius R to be 1.
 
 
 Space tab
@@ -124,20 +138,21 @@ Space tab
 
   The buttons       Seifert Weber R, Mirrored Dodecahedron, Hyperbolic First,
                     Hyperbolic Second and Hyperbolic Third (hyperbolic),
-                    3-Torus (flat) and Poincare Dodecahedral Space
-                    (spherical) open that space with the settings and view it
-                    had when it was last shown (see "Saved settings and
-                    views").  When the space on display is not one of these,
-                    no button is selected.
+                    3-Torus (flat) and Poincare Dodecahedral Space (spherical)
+                    open that space with the settings and view it had when it
+                    was last shown (see "Saved settings and views"), or the
+                    first time with the defaults for these spaces, at its
+                    starting view (see "The starting view").  When the space on
+                    display is not one of these, no button is selected.
 
   Change Space...   The same as Space > Change Space... (Command-O), which
                     lists every space.
 
-  Back to the center
-                    Takes you back to the starting point, facing the starting
-                    direction, and stops the motion.  It is not available
-                    with a telescope tiling, which holds only the view from
-                    where you are.
+  Back to the starting point
+                    Takes you back to the starting view (in other spaces, to
+                    Weeks' starting point and direction) and stops the motion.
+                    It is not available with a telescope tiling, which holds
+                    only the view from where you are.
 
 
 Tiling tab
@@ -165,15 +180,32 @@ Tiling tab
                     keep their higher levels of detail out to more tiles, as
                     in Weeks' Figure 16.3.
 
-  Draw deeper as the view narrows
+  Draw deeper as the view narrows (same number of tiles)
                     With a narrower field of view, draws deeper, so that the
                     view holds about as many tiles as the 90-degree view holds
-                    at the "Draw out to" depth, but never deeper than the
-                    tiling was built.  The tile count in view is taken to be
-                    proportional to (solid angle of the view) x (volume of the
-                    ball of radius d), with ball volume (4/3) pi d^3 in flat
-                    space and pi (sinh 2d - 2d) in hyperbolic space.  The line
+                    at the "Draw out to" depth.  The tile count in view is
+                    taken to be proportional to (solid angle of the view) x
+                    (volume of the ball of radius d), with ball volume
+                    (4/3) pi d^3 in flat space and pi (sinh 2d - 2d) in
+                    hyperbolic space.  It draws no deeper than the full tiling
+                    reaches, or beyond it the deep tiling (below).  The line
                     below the checkbox shows the depth in use.
+
+  Deepen automatically when the view is still
+                    When the view has been still for a second, with the motion
+                    stopped, and "Draw deeper as the view narrows" would draw
+                    it deeper than the full tiling reaches, builds more tiles
+                    in the background, inside a cone around the view that
+                    narrows with distance (see "The deep tiling around the
+                    view").  Nothing is built at 90 degrees, which the full
+                    tiling serves.  The deepest views are drawn only while you
+                    are stationary:  moving brings back the full tiling, and so
+                    does turning off either checkbox.  The line below shows the
+                    build's progress, then the deep tiling's tiles, its depth
+                    and the fields of view it serves.  It is not used in
+                    spherical spaces, with a telescope tiling or in the flat
+                    comparison.  On by default; each space keeps its own
+                    setting.
 
   Flat comparison   The same as Space > Flat Comparison (Command-F).  Replaces
                     the hyperbolic space with a cubic 3-torus of the same
@@ -233,57 +265,41 @@ Telescope tab
       Hyperbolic First    10.0        1.0        733,758       2.7 s
       cubic 3-torus      800.0        2.0        795,770       2.5 s
 
-  Deepen automatically when the view is still
-                    When you have neither moved nor turned for a second,
-                    builds a deeper tiling around the view in the background
-                    (see "The deep tiling around the view"), so that
-                    narrowing the field of view then draws deeper.  The line
-                    below it shows the build's progress, then the deep
-                    tiling's tiles, its depth and the narrowest field of
-                    view it serves.  It needs "Draw deeper as the view
-                    narrows" (Tiling tab), and is not used in spherical
-                    spaces, with a telescope tiling or in the flat
-                    comparison.  On by default; each space keeps its own
-                    setting.
-
 
 Objects tab
 
-  The controls from Object to Size apply to one kind of object at a time:
-  the Earth, the galaxy, the elliptical galaxy, the galaxy cluster or the
-  gyroscope.  Any number of kinds can be shown at once, each with its own
-  placement and size.  Below them, a line lists the kinds shown and where.
+  One row for each placement:  Tile centers (Weeks' original placement), Face
+  centers, Vertices and Several per tile (see "Where the objects go" below).
+  Each row has a checkbox that shows or hides its objects, a menu for their
+  kind (Earth, Spiral galaxy, Elliptical galaxy, Galaxy cluster or Gyroscope;
+  see "The elliptical galaxy" and "The galaxy cluster" below) and a slider for
+  their size, 1/8 to 8 times the normal size in steps of a factor of the square
+  root of 2.  With point sources the size sets the point diameter:  4 pixels at
+  size 1, never less than 1 pixel.  Any number of rows can be shown at once; a
+  line below them lists what is shown and where.  View > Centerpiece shows the
+  chosen kind alone at the tile centers, as in Weeks' program.
 
-  Object            The kind of object that the controls below it apply to.
-                    In its menu, checkmarks mark the kinds shown.
-                    View > Centerpiece shows the chosen kind alone, as in
-                    Weeks' program, and turns this menu to it.  See "The
-                    elliptical galaxy" and "The galaxy cluster" below.
+  Number            For Several per tile:  1 to 64 objects in each tile.
 
-  Show              Shows or hides this kind of object.
+  Same in every tile, Different in each tile
+                    For Several per tile:  every tile holds the same points, as
+                    every tile is an image of the same space, or each tile gets
+                    its own random points.
 
-  Placed at         Tile centers (Weeks' original placement), Face centers,
-                    Vertices, or Several per tile.  See "Where the objects
-                    go" below.
+  Positions         For Several per tile, the same in every tile:  Random or
+                    Evenly spread points.  New positions chooses new points.
 
-  Number per tile   For Several per tile:  1 to 64 objects in each tile.
-
-  Positions         For Several per tile:  Random or Evenly spread points.
-                    New positions chooses new points.
-
-  Different in each tile
-                    For Several per tile:  each tile gets its own random
-                    points.  Otherwise every tile holds the same points, as
-                    every tile is an image of the same space.
-
-  Size              1/8 to 8 times the normal size, in steps of a factor of
-                    the square root of 2.  With point sources it sets the point
-                    diameter: 4 pixels at size 1, never less than 1 pixel.
-
-  Point sources     Draws each object as a round point of fixed size on the
+  Point sources (fixed size on screen)
+                    Draws each object as a round point of fixed size on the
                     screen, so distant objects remain visible.
 
   Show walls        Shows or hides the walls of the tiles.
+
+  Wall thickness    How far each wall reaches in from the edges of its face, as
+                    a fraction of the way to the face's center:  100% closes
+                    the walls, and Weeks' default is 75%.  The spaces of the
+                    Space tab start at 6.25%.  The left and right arrow keys,
+                    or a pinch on a trackpad, change it too.
 
   Color coding      As View > Color Coding.
 
@@ -306,9 +322,9 @@ Light tab
 
       brightness  x  exp(-d/lambda)  x  min(1, (D0/D_L)^2),
 
-  where the second factor applies when Fog is on, the third when
-  Inverse-square dimming is on, and D0 = 1.  In astronomical magnitudes the
-  image is fainter by
+  where the second factor applies when Fog is on and the third when
+  Inverse-square dimming is on, with D0 set by Full brightness to.  In
+  astronomical magnitudes the image is fainter by
 
       Delta m = 5 log10(D_L/D0) + 1.0857 d/lambda - 2.5 log10(brightness)
 
@@ -326,36 +342,39 @@ Light tab
                     The luminosity distance D_L depends on the geometry:
 
                       flat spaces         Hubble law with q0 = 1,
-                                          D_L = cz/H0, proportional to d:
-                                          the program uses D_L = d
-                      hyperbolic spaces   de Sitter, D_L = R tanh(h/R) with
-                                          h proportional to d: the program uses
-                                          D_L = R_dS tanh(d/R_dS)
+                                          D_L = cz/H0 = d
+                      hyperbolic spaces   de Sitter with R = 1 and h = d,
+                                          D_L = R tanh(h/R) = tanh d
                       spherical spaces    none
 
-                    (as View > Inverse-Square Dimming).
+                    (as View > Inverse-Square Dimming).  In hyperbolic spaces
+                    D_L is less than 1 at every distance, so with D0 < 1 the
+                    dimming never goes below a factor of D0^2 (0.0625 for
+                    D0 = 0.25), and with D0 >= 1 there is none.
+
+  Full brightness to
+                    D0, from 0.001 to 100 (0.25 by default):  images keep their
+                    full brightness out to the luminosity distance D_L = D0,
+                    and beyond it dim as (D0/D_L)^2.
 
   Redshift colors   None, Red/blue or Pseudo-color.  Each image takes its hue
                     from its redshift z and keeps its shading (the largest of
-                    its color components).  The colors depend on
-                    t = z/(1+z), the fractional drop in frequency, so each
-                    color always stands for the same z:  z = 0 at t = 0,
-                    z = 1/3 at t = 1/4, z = 1 at t = 1/2, z = 3 at t = 3/4.
-                    Red/blue runs from blue to red; Pseudo-color runs through
-                    blue, cyan, green, yellow and red.  The color bar shows
-                    the scale.  The redshift is
+                    its color components).  The colors are spread evenly in
+                    ln(1+z) from z = 0 to z_max (Redshift color range):  an
+                    image takes the color at t = ln(1+z) / ln(1+z_max), and
+                    images at z >= z_max take the last color.  Red/blue runs
+                    from blue to red; Pseudo-color runs through blue, cyan,
+                    green, yellow and red.  The color bar shows the scale.  The
+                    redshift is
 
-                      hyperbolic spaces   z + 1 = cosh(h/R) = cosh(d/R_dS)
-                      flat spaces         z = d/R_dS (Hubble law)
+                      hyperbolic spaces   z + 1 = cosh(h/R) = cosh d
+                      flat spaces         z = d (Hubble law)
                       spherical spaces    none
 
-  h = R at d        (in flat spaces:  z = 1 at d)  The constant of
-                    proportionality between h and d is not known.  This
-                    slider sets it, as R_dS:  the distance d at which h = R
-                    (hyperbolic spaces), or at which z = 1 (flat spaces),
-                    from 1/4 to 10,000.  In flat spaces it affects only the
-                    colors.  The line below the slider shows h/R and z at the
-                    drawing depth.
+  Redshift color range
+                    z_max, from 0.1 to 1,000,000 (200 by default).  The line
+                    below the slider gives the formulas in use and the redshift
+                    at the drawing depth.
 
   Brightness        1/16 to 256, like an exposure setting.  "1x" resets it.
 
@@ -363,36 +382,43 @@ Light tab
                     fade towards white instead of black; point sources are
                     black (or in their redshift colors).
 
-  Fog length, inverse-square dimming, redshift colors, brightness, the
-  light background, the elliptical galaxy and the galaxy cluster need the
-  version 3 GPU functions.  If those did not compile, the tab says so, and
-  these controls, and Show for those two objects, are dimmed.
+  Fog length, inverse-square dimming, redshift colors, brightness, the light
+  background, the elliptical galaxy and the galaxy cluster need the version 3
+  GPU functions.  If those did not compile, the tab says so, these controls are
+  dimmed, and so are those two objects in the Objects tab's menus.
 
 
 Where the objects go
 --------------------
 
-Tile centers   One object at the center of each tile.
+Tile centers   One object at the center of each tile, turned as in Weeks'
+               program.
 
 Face centers   One object at the center of each face of the tiling.  Each face
                is shared by two tiles.  Of each pair of glued faces only the
                first carries an object, and a face glued to itself by a
                reflection (as in the mirrored dodecahedron) carries its object
-               in only one of its two tiles.  Point sources are drawn on every
-               face of every tile; coincident points look the same as one.
+               in only one of its two tiles, so that each face of the tiling
+               carries exactly one.  The object's axis lies along the line from
+               the tile's center through the face center, which is
+               perpendicular to the face:  a spiral galaxy lies in the face,
+               and the Earth's axis is perpendicular to it.  A spiral galaxy is
+               drawn in front of the wall of its face, and overlapping galaxies
+               do not cut into one another.
 
-Vertices       One object at each vertex of the tiling.  The face pairings sort
-               the vertices of a tile into classes: the Seifert-Weber space has
-               1 class (all 20 vertices), Hyperbolic First has 6, and the
-               mirrored dodecahedron has 20, with 8 tiles meeting at each
+Vertices       One object at each vertex of the tiling, its axis along the line
+               from the tile's center through the vertex.  The face pairings
+               sort the vertices of a tile into classes: the Seifert-Weber
+               space has 1 class (all 20 vertices), Hyperbolic First has 6, and
+               the mirrored dodecahedron has 20, with 8 tiles meeting at each
                vertex.  In a manifold each tile carries one object per class.
                Where several tiles meet at a vertex through the same class (an
                orbifold such as the mirrored dodecahedron), the tile whose
-               center is nearest the starting point carries the object.
-               One frame draws at most 4,194,304 vertex objects; beyond that
-               the farthest are left out, and the panel says so.  Choosing
-               Vertices in the mirrored dodecahedron takes about 0.9 s per
-               3.2 million tiles while the vertices are assigned to tiles.
+               center is nearest the starting point carries the object.  One
+               frame draws at most 4,194,304 vertex objects; beyond that the
+               farthest are left out, and the panel says so.  Choosing Vertices
+               in the mirrored dodecahedron takes about 0.9 s per 3.2 million
+               tiles while the vertices are assigned to tiles.
 
 Several per tile
                The chosen number of objects in each tile, at points of the
@@ -410,9 +436,9 @@ Several per tile
                points, chosen by a number computed from the tile's position,
                so a tile keeps its points when the tiling is rebuilt.
 
-In the 3-sphere and the odd-order lens spaces, point sources and objects at
-vertices are not available; those spaces show ordinary objects at the tile
-centers instead.
+In the 3-sphere and the odd-order lens spaces, point sources and the placements
+other than tile centers are not available; those spaces show their objects at
+the tile centers only.
 
 
 The elliptical galaxy
@@ -481,70 +507,118 @@ units of the cluster's radius, which is 0.45 times the object size.
 The deep tiling around the view
 -------------------------------
 
-With Deepen automatically when the view is still (Telescope tab), once you
-have neither moved nor turned for a second, the program builds a second
-tiling on a separate thread, while the full tiling goes on being drawn.  This
-deep tiling holds the tiles of every view in the current direction, from
-90 degrees down to the narrowest field of view it reaches:
+With Deepen automatically when the view is still (Tiling tab), once you have
+neither moved, turned nor zoomed for a second, with the motion stopped, and
+"Draw deeper as the view narrows" would draw the view deeper than the full
+tiling reaches, the program builds more tiles on a separate thread, while the
+full tiling goes on being drawn.  These tiles fill a horn around the direction
+of view that begins where the full tiling ends and narrows with distance:
+every tile beyond the full tiling, at distance r, whose center lies within the
+horn's half-angle at r, widened by asin(sinh m / sinh r) (asin(m / r) in flat
+spaces) with m = 2 Rout, where Rout is the outradius of the Dirichlet domain,
+out to the horn's depth plus 1 (plus 2 Rout in flat spaces).
 
--   every tile within 2 Rout of you, where Rout is the outradius of the
-    Dirichlet domain;
--   out to D, the "Draw out to" depth, every tile whose center lies within
-    the 90-degree view's cone (1.25 times the angle from the center of the
-    view to its corners, as for the telescope build); and
--   beyond D, every tile at distance r whose center lies within the cone of
-    the field of view that "Draw deeper as the view narrows" draws out to r,
-    widened by asin(sinh m / sinh r) (asin(m / r) in flat spaces) with
-    m = 2 Rout, out to its depth plus 1 (plus 2 Rout in flat spaces).  The
-    field of view that draws out to r has a view of solid angle
-    Omega(90) V(D) / V(r), where V is the volume of the ball of that radius.
+The horn's half-angle is that of the current view's cone (1.25 times the angle
+from the center of the view to its corners, as for the telescope build) out to
+the depth that "Draw deeper as the view narrows" gives the current view, and
+beyond it that of the cone of the field of view that it draws out to r.  That
+field of view has a view of solid angle Omega(90) V(D) / V(r), where V is the
+volume of the ball of that radius and D the "Draw out to" depth.  So the horn
+is as wide as the view where it meets the full tiling, and narrower farther
+out.
 
-When it is complete it replaces the full tiling, which is set aside.  It
-holds at most 6,000,000 tiles (about 1.7 GB while it is built); if the
-narrowest field of view, 0.1 degree, would need more, it goes only as deep
-as that many tiles reach.  A deep tiling of more than 400,000 tiles comes in
-two stages, the first for fields of view down to 10 degrees.
+When the build is complete, the deep tiling -- the full tiling followed by the
+horn's tiles -- takes the full tiling's place, and the full tiling is also kept
+aside.  The horn reaches the depth that the narrowest field of view,
+0.1 degree, needs, if that takes at most 6,000,000 tiles (about 1.7 GB while
+they are built), and otherwise as deep as that many tiles reach.  A horn of
+more than 400,000 tiles comes in two stages, the first as deep as the current
+view needs.
 
-While it is in place, each view is drawn out to the depth that "Draw deeper
-as the view narrows" gives it, but no deeper than the deep tiling holds every
-tile of the view; turning away from its axis lowers that depth.  The full
-tiling comes back at once when you move, when turning has lowered the depth
-below the full tiling's, or when the settings it was built for change, and a
-new deep tiling follows once the view is still again.  A build stops when you
-move, when the space or the drawing depth changes, when the window is hidden,
-or when a long computation starts.  The deep tiling is not saved.
+While it is in place, each view is drawn out to the depth that "Draw deeper as
+the view narrows" gives it, as long as the view lies within the horn's base, so
+narrowing the field of view then draws deeper without a new build.  A view
+turned out of the horn is drawn to the full tiling's depth, and once it is
+still again, a new horn replaces the old one.  The full tiling comes back at
+once when you move, when you widen the field of view so far that the full
+tiling serves it (at 90 degrees, for instance), when the drawing depth changes,
+or when "Draw deeper as the view narrows" or "Deepen automatically when the
+view is still" is turned off.  A build stops when you move, when the space or
+the drawing depth changes, when the window is hidden, or when a long
+computation starts.  The deep tiling is not saved.
 
-On one core of an Apple M1, for a 1600 x 1000 view:
+On one core of an Apple M1, for a 1600 x 1000 view, with the full tiling
+built to b and drawn out to D:
 
-                       D     depth (narrowest field)     tiles    build time
-    Seifert-Weber     6.0      12.72 (0.1 degree)       160,906      0.30 s
-    mirrored dodec.   5.5      12.22 (0.1)              139,065      0.30 s
-    Hyperbolic First  5.0      11.72 (0.1)              227,558      0.95 s
-    cubic 3-torus    30.0    2647.8  (0.1)              677,889      1.53 s
-    hexagonal torus  20.0    1765.2  (0.1)              258,214      1.08 s
-    Seifert-Weber     8.0      10.12 (10), first stage 2,612,577     8.5 s
-                               14.28 (0.155), second   6,001,995    23.0 s
+                         b      D    field  horn depth   horn tiles      time
+    Seifert-Weber      6.0    6.0   30 deg       12.72      137,942    0.24 s
+    Seifert-Weber      6.0    6.0    1 deg       12.72       92,564    0.15 s
+    Seifert-Weber      7.0    7.0   80 deg       13.72      920,291    2.72 s
+    mirrored dodec.    5.0    5.0   30 deg       11.72       46,088    0.08 s
+    Hyperbolic First   4.0    4.0   30 deg       10.72       28,417    0.07 s
+    cubic 3-torus        -   11.0   30 deg      529.57       14,494    0.01 s
+
+
+The starting view
+-----------------
+
+The spaces of the Space tab, and the flat comparison, start at a view computed
+when the space is built:  you look at the center of your tile, where the Earth
+is by default, from as far away as the tile allows with no wall in between.
+Along each of a set of directions from the center -- toward each face center,
+vertex and edge midpoint, and 160 more spread evenly -- the program finds the
+largest distance r at which, looking back at the center, you are at least 5% of
+the tile's inradius from every face, and no point of an edge of your tile that
+lies within 54.7 degrees of the line of sight is nearer than the center.
+54.7 degrees, atan(sqrt 2), is the angle from the center of a square 90-degree
+view to its corners, so this cone holds the 90-degree view whatever the
+window's shape.  The walls lie along the edges, so with thin walls none comes
+between you and the center.  The view starts from the largest r found, with the
+motion stopped.
+
+                          distance    from the center         limited by
+    Seifert-Weber            1.509    toward a vertex         an edge in view
+    Mirrored Dodecahedron    1.030    toward a vertex         an edge in view
+    Hyperbolic First         0.631    toward a face center    an edge in view
+    Hyperbolic Second        0.637    in between              an edge in view
+    Hyperbolic Third         0.688    in between              the 5% margin
+    3-Torus                  0.823    toward a vertex         the 5% margin
+    Poincare Dodecahedral    0.369    toward a vertex         the 5% margin
+    flat comparison          1.835    toward a vertex         the 5% margin
+
+"In between" means one of the 160 evenly spread directions.  Other spaces start
+at Weeks' starting point.  Back to the starting point (Space tab) and Restore
+Defaults for This Space return to the starting view.
 
 
 Saved settings and views
 ------------------------
 
 Each space keeps its own settings -- everything on the Tiling, Telescope,
-Objects and Light tabs, including each kind of object's settings and the
-color coding, and
-the size of the openings in the walls (the left and right arrow keys, or a
-pinch on a trackpad) -- and its view, your position and direction.  They are
+Objects and Light tabs, including each placement's settings, the color coding
+and the wall thickness -- and its view, your position and direction.  They are
 saved in the program's preferences as you go, about twice a second, and
 restored when the space is opened again, from the Space tab or with Change
 Space..., and at the next launch, which reopens the space you had last.  A
 restored view starts with the motion stopped.  A space opened for the first
-time gets the defaults and the starting point.  A space last saved by
-version 4 opens with its centerpiece shown, every kind of object at that
-centerpiece's placement and size, and the defaults for the rest.  Neither a
-telescope tiling, nor the flat comparison, nor the deep tiling around the
-view is restored:  the space opens with its full tiling.
-While the flat comparison is shown, the hyperbolic space's settings and view
-are not saved, and going back restores the view it had.
+time gets the defaults and the starting view (see "The starting view").
+Neither a telescope tiling, nor the flat comparison, nor the deep tiling around
+the view is restored:  the space opens with its full tiling.  While the flat
+comparison is shown, the hyperbolic space's settings and view are not saved,
+and going back restores the view it had.
+
+The spaces of the Space tab have defaults that differ from Weeks' in five
+settings:  Show self is off, Fog is off, Inverse-square dimming is on, the wall
+thickness is 6.25% (Weeks' default is 75%), and "Draw deeper as the view
+narrows" is on.  Other spaces start with Weeks' defaults.  At the first launch
+of version 6, the settings and views that versions 4 and 5 saved for the Space
+tab's spaces are set aside, once, so that these spaces open with the new
+defaults and starting views; their measured build speeds (see "Long
+computations") are kept, and so are the states of other spaces.  A state of
+another space saved by version 4 or 5 opens with each placement showing the
+kind of object it showed (the first in the order of the Objects tab's menus, if
+it showed several), with that kind's settings; placements that showed nothing
+are hidden.
 
 Basic/Mirrored Dodecahedron and Hyperbolic/Mirrored Dodecahedron are the
 same file, and so are Basic/3-Torus and Flat/Torus Cubic; each pair shares
@@ -560,7 +634,43 @@ Space menu) asks first, then does the same for every space.  Neither changes
 the panel's layout or the measured build speeds (see "Long computations").
 
 The states are kept under the keys DeepTilingSpaceStates and
-DeepTilingLastSpace in the preferences of org.example.CurvedSpaces-DeepTiling.
+DeepTilingLastSpace in the preferences of org.example.CurvedSpaces-DeepTiling,
+with DeepTilingStatesVersion (the one-time reset of version 6),
+DeepTilingMovieSize (see "Recording video") and "NSWindow Frame
+DeepTilingMainWindow" (the main window's size and place).
+
+
+Windows
+-------
+
+The Window menu has Minimize (Command-M), Zoom and Bring All to Front, and in
+macOS 15 and later the items that macOS adds for arranging windows (Fill,
+Center, Move & Resize).  At the first launch the main window takes Weeks' size
+and place, a square at the left of the screen; after that it keeps the size and
+place you give it.
+
+The Deep Tiling panel, and the How to Fly window, which opens at every launch,
+go beside the main window where the screen has room for them:  to its right or
+left, or above or below it, How to Fly next to the panel.  When the main
+window, moved or resized, covers one of them, that one moves beside it again
+once the window has been still for 0.3 s.  Where no free place is large enough,
+a panel covers as little of the main window as it can; the Deep Tiling panel,
+644 points tall, does not fit above or below a window that fills the top or
+bottom half of a 24-inch iMac's screen.
+
+
+Recording video
+---------------
+
+Export > Record Video... (Command-R) asks where to save the movie and how large
+to make it:  1920 or 3840 pixels along the longer side, with the view's shape
+(at most 9,216,000 pixels, as many as 3840 x 2400).  The movie, an H.264
+QuickTime movie in Display P3 colors, records what the window shows, at most 30
+frames a second, each frame at the time it was drawn; a frame that comes while
+the encoder is busy is left out.  The window's title shows the time recorded.
+Export > Stop Recording (Command-R again) ends the movie; closing the window or
+quitting the program ends it too.  Since the full tiling comes back when you
+move, a movie of a moving view shows the full tiling's depth.
 
 
 Long computations
@@ -704,6 +814,63 @@ The modifications were made on an Apple M1 Mac.
     Apple's Metal compiler without errors or warnings.  The drawing of the
     new objects and of the deep tiling, and the panel in a running program,
     were not run in the environment in which they were built.
+-   Version 6:  the deep tiling was compared with telescope builds of the same
+    cone, for fields of view from 80 to 0.3 degrees, in 13 tests (the
+    Seifert-Weber space with full tilings to 6 and 7, the mirrored
+    dodecahedron, Hyperbolic First and the cubic 3-torus):  in 37 checks it
+    contains every tile of the telescope build that lies within the views it
+    serves, and the merged tiling holds no tile twice.  The estimated tile
+    counts agree with the actual counts to within 2%.
+-   Version 6:  a scripted sequence of still views, zooms, turns and moves, in
+    the Seifert-Weber space (full tilings to 6 and 7) and the cubic 3-torus,
+    checks when a deep tiling is planned, built, installed and given up:
+    nothing is built at 90 degrees; a horn built at 30 degrees serves 10 and
+    1 degrees without a new build; turning keeps it until a new one is in
+    place; and the full tiling comes back when the view moves or widens to
+    90 degrees, when the drawing depth changes, and when either checkbox is
+    turned off.  Over a million still frames the deep tiling stays in place.
+    Two deep tilings built at once on two threads are the same as when built
+    one at a time, and a build of 6,000,000 tiles, stopped after 1 s, stops
+    within 0.09 s with all its memory freed.
+-   Version 6:  objects at face centers were checked in five spaces
+    (Seifert-Weber, mirrored dodecahedron, Hyperbolic First, the cubic 3-torus
+    and the Poincare dodecahedral space), seen from views of both parities:
+    each face of the tiling carries exactly one object, each spiral galaxy's
+    disk lies in its face (the largest |cos| between a disk's axis and its
+    face's normal is 2.2e-16), and each object at a vertex has its axis along
+    the line from its tile's center.
+-   Version 6:  the starting view was checked in the seven spaces of the Space
+    tab and the flat comparison:  the observer keeps the 5% margin from every
+    face, no point of an edge within the cone is nearer than the center (tested
+    exactly against every edge, and compared with a sampled test), and 1%
+    farther back an edge or the margin fails.  Each takes 5 to 40 ms.
+-   Version 6:  the GPU's light formulas, copied from
+    CurvedSpacesGPUFunctions.metal and computed in 32-bit and 16-bit floating
+    point as on the GPU, agree with the C code:  the place along the color
+    scale to within 6.2e-7, the dimming to within a relative 3.5e-7, and the
+    colors to within 1.2e-3, less than 1/255.
+-   Version 6:  the settings tests (41 checks) cover the placements' settings,
+    states saved by versions 4 and 5, View > Centerpiece, the defaults of the
+    Space tab's spaces and the one-time reset of their saved states.  The Deep
+    Tiling panel was built with the program's own code, drawn offscreen and
+    operated from a test program (31 checks).  The placement of the panels was
+    checked for 13 main-window frames on the screens of a 24-inch iMac and a
+    16-inch MacBook Pro, against a search of every free place (52 placements).
+    The movie writer's tests ran as far as the environment allowed, which had
+    no video encoder (6 passed, 4 skipped).
+-   Version 6:  these tests also ran without findings under clang's address and
+    undefined-behavior sanitizers, and the tests with threads under its thread
+    sanitizer.
+-   Version 6 was built with build-mac.sh (clang, macOS 27.2 SDK).  All source
+    files compile and link, the changed files also without warnings under
+    clang's -Wall -Wextra (but for two unused parameters in Weeks' code), and
+    both sets of GPU functions compile with Apple's Metal compiler, for version
+    2.3 of the Metal Shading Language, without errors or warnings.  The Xcode
+    project, which now lists the new files, was checked by reading it:  its Mac
+    target compiles the same source files as build-mac.sh.  It was not built
+    with Xcode.  The drawing, the deep tiling, the panels and windows in a
+    running program, and video recording were not run in the environment in
+    which they were built.
 
 
 Changes from Weeks' code
@@ -883,6 +1050,62 @@ Version 5:
     converted), and the automatic deep build; CurvedSpacesAppDelegate-Mac.m:
     View > Centerpiece > Galaxy Cluster.
 
+Version 6:
+
+-   CurvedSpaces-Common.h, CurvedSpacesFileIO.c:  the deep tiling as the full
+    tiling plus a horn beyond it that narrows with distance (HornShape,
+    MakeHornShape(), FullTilingRadius(), HornNeeded(), HornBudget(),
+    PlanHornBuild(), HornBuildServesView(), HornShouldGiveWay(),
+    InstallHornTiling()); the starting view (SetStartingPlacement(),
+    GoToStartingPlacement()); every field of the progress stages given
+    explicitly.
+-   CurvedSpacesDirichlet.c:  MergeHoneycombs(), the full tiling followed by
+    the horn's tiles; ComputeStartingPlacement(), GetDirichletDomainEdges() and
+    NearestEdgeInView(), for the starting view; a check that the honeycomb's
+    memory was allocated; a corrected comment in TileHash().
+-   CurvedSpacesTiling.c:  the horn's search (ConstructHornHolonomyGroup())
+    passes through the full tiling and leaves out its tiles.
+-   CurvedSpacesOptions.c, CurvedSpacesInit.c:  objects by placement
+    (ObjectSlot, SlotLocation(), KindIsShown()), with the objects at face
+    centers and vertices turned along the line from the tile's center
+    (ObjectAnchorPlacement()); Weeks' centerpiece at the tile centers
+    (SetCenterpiece()); h = d and R = 1 (RedshiftOfDistance(),
+    LuminosityDistance()), the colors even in ln(1+z)
+    (RedshiftColorParameter()), and the settings D0 and z_max
+    (SetDimmingReference(), SetRedshiftRange()); EffectiveHorizonRadius() with
+    the deep tiling.  CurvedSpacesSimulation.c:  a comment.
+-   GPU (CurvedSpacesGPUFunctions.metal, CurvedSpacesGPUDefinitions.h):  h = d
+    and R = 1, and the colors even in ln(1+z), with 1/ln(1+z_max) in the
+    uniforms in place of R_dS; D0 from the settings.
+-   CurvedSpacesRenderer.m:  the objects of every placement shown, each with
+    its own kind and size; the objects at face centers drawn as instances, like
+    those at vertices, turned into their faces and drawn with a depth bias;
+    partly transparent objects write no depth.
+-   CurvedSpacesWindowController.m and .h:  the Objects tab's rows; the wall
+    thickness slider; the Light tab's Full brightness to and Redshift color
+    range; Deepen automatically when the view is still, on the Tiling tab, with
+    the planning of the deep build in C (PlanHornBuild()); the defaults of the
+    Space tab's spaces (CustomSpaceSettings()) and the one-time reset of their
+    saved states (StatesResetForVersion6()); Back to the starting point; the
+    placement of the panels (PlacePanelBesideWindow()) and the saved
+    main-window frame; video recording (-commandRecordVideo:).
+-   CurvedSpacesGraphicsViewMac.m and .h:  while a movie records, each frame
+    drawn goes into it; the arrow keys bring a speed near zero to exactly zero.
+    CurvedSpacesAppDelegate-Mac.m:  the Window menu, Export > Record Video...,
+    the About panel and How to Fly at every launch.  CurvedSpaces-en.txt:  View
+    > Centerpiece > Spiral Galaxy.
+-   New files:  CurvedSpacesMovieRecorder.h and .m, which write the movie with
+    AVFoundation.
+-   Shared:  GeometryGamesRenderer.m and .h,
+    renderOffscreenIntoPixelBuffer:modelData:, which draws a frame into a
+    movie's pixel buffer; GeometryGamesGraphicsViewMac.m and .h, a call after
+    each frame is drawn; GeometryGamesWindowController.m and .h, the saved
+    frame, tried before Weeks' zoom (-restoreSavedFrame);
+    GeometryGamesAppDelegateMac.m and .h, -helpWindow.
+-   build-mac.sh:  version 6.0.0 (build 17), the new file, and the frameworks
+    CoreMedia, CoreVideo and UniformTypeIdentifiers.  The Xcode project lists
+    the new files, and its Mac target has version 6.0.0 (17).
+
 
 Timings and memory
 ------------------
@@ -972,4 +1195,12 @@ Limits
 -   Several objects per tile multiply the number of objects drawn:  a view
     of the Seifert-Weber space out to 6 holds about 22,000 tiles, so 64 per
     tile is about 1.4 million objects, which slows the drawing.
+-   The deep tiling is built only while the view is still, with the motion
+    stopped, and the full tiling comes back when you move, so the deepest views
+    are drawn only while you are stationary.
+-   Where the screen has no free place large enough, the Deep Tiling panel and
+    the How to Fly window cover part of the main window (see "Windows").
+-   A movie records at most 30 frames a second and leaves out the frames that
+    come while the encoder is busy, so a view that is slow to draw makes a
+    jerky movie.
 -   The new interface text is in English only.

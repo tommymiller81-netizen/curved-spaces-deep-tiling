@@ -39,6 +39,7 @@ typedef struct
 - (void)commandHelp:(id)sender;
 - (void)showHelpPageWithIndex:(unsigned int)aHelpPageIndex;
 - (void)refreshHelpText;
+- (NSPanel *)helpWindow;	//	added November 2026 (Curved Spaces Deep Tiling, version 6):  nil until first shown
 
 - (void)lastModelDidDeallocate;
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)anApplication;

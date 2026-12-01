@@ -85,7 +85,8 @@ void SimulationUpdate(
 		aFramePeriod = MAX_FRAME_PERIOD;
 
 	//	Added November 2026 (version 5):  the full tiling comes back before the observer
-	//	moves, or as soon as the automatic deep build's horn no longer holds the view.
+	//	moves, or as soon as the automatic deep build's horn is of no more use
+	//	(version 6:  see HornShouldGiveWay(), which the window controller also checks).
 	if (md->itsHornInstalled && (md->itsUserSpeed != 0.0 || HornShouldGiveWay(md)))
 		RestoreFullTiling(md);
 

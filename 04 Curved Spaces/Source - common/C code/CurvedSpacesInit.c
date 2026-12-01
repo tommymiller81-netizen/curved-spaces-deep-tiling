@@ -31,6 +31,8 @@ void SetUpModelData(ModelData *md)
 	MatrixIdentity(&md->itsUserBodyPlacement);
 	md->itsUserSpeed			= 0.0;	//	LoadGenerators() will set the speed.
 	md->itsPrePauseUserSpeed	= 0.0;
+	md->itsStartingPlacementFlag	= false;	//	version 6
+	MatrixIdentity(&md->itsStartingPlacement);
 
 #ifdef CENTERPIECE_DISPLACEMENT
 	MatrixIdentity(&md->itsCenterpiecePlacement);
@@ -58,7 +60,8 @@ void SetUpModelData(ModelData *md)
 	//	Added November 2026 (version 3).
 	md->itsFogLength				= DEFAULT_FOG_LENGTH;
 	md->itsDimmingFlag				= false;
-	md->itsDeSitterRadius			= DEFAULT_DE_SITTER_RADIUS;
+	md->itsDimmingReference			= DEFAULT_DIMMING_REFERENCE;	//	version 6
+	md->itsRedshiftRange			= DEFAULT_REDSHIFT_RANGE;
 	md->itsBrightness				= 1.0;
 	md->itsLightBackgroundFlag		= false;
 	md->itsRedshiftColoring			= RedshiftColoringNone;

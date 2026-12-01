@@ -504,6 +504,7 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 	{
 		[itsRenderer drawViewWithModelData:md];
 		itsPreviousDisplayChangeCount = theDisplayChangeCount;
+		[self didDrawFrameWithModelData:md];	//	added November 2026 (Curved Spaces Deep Tiling, version 6)
 	}
 
 	//	Unlock the ModelData.
@@ -512,6 +513,15 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 
 	//	Play any pending sound.
 	PlayPendingSound();
+}
+
+
+- (void)didDrawFrameWithModelData:(ModelData *)md
+{
+	//	Added November 2026 (Curved Spaces Deep Tiling, version 6).
+	//	Called on the display link's thread, with the ModelData locked, after each frame
+	//	that got drawn.  A subclass may override it, for example to record a video.
+	UNUSED_PARAMETER(md);
 }
 
 

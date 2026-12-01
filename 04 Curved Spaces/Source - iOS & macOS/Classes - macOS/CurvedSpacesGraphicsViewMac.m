@@ -90,12 +90,16 @@
 		case DOWN_ARROW_KEY:
 			[itsModel lockModelData:&md];
 			md->itsUserSpeed -= USER_SPEED_INCREMENT;
+			if (fabs(md->itsUserSpeed) < 0.5 * USER_SPEED_INCREMENT)	//	added November 2026 (version 6):  sums of 0.02
+				md->itsUserSpeed = 0.0;									//	stop near, not at, zero (8 × 0.02 - 8 × 0.02 = -6.9e-18)
 			[itsModel unlockModelData:&md];
 			break;
 
 		case UP_ARROW_KEY:
 			[itsModel lockModelData:&md];
 			md->itsUserSpeed += USER_SPEED_INCREMENT;
+			if (fabs(md->itsUserSpeed) < 0.5 * USER_SPEED_INCREMENT)	//	added November 2026 (version 6)
+				md->itsUserSpeed = 0.0;
 			[itsModel unlockModelData:&md];
 			break;
 
@@ -262,6 +266,27 @@
 
 #pragma mark -
 #pragma mark NSGestureRecognizerDelegate
+
+- (void)didDrawFrameWithModelData:(ModelData *)md
+{
+	//	Added November 2026 (version 6):  while a video is recording, render the frame
+	//	again, offscreen at the movie's size, straight into a pixel buffer for the movie.
+	//	The frame's time is the monotonic media clock.  When the encoder can't keep up,
+	//	the movie recorder skips the frame, so the movie keeps real time.
+	CurvedSpacesMovieRecorder	*theRecorder	= [self movieRecorder];
+	double						theTime			= CACurrentMediaTime();
+	CVPixelBufferRef			thePixelBuffer;
+
+	if (theRecorder == nil || ! [theRecorder wantsFrameAtTime:theTime])
+		return;
+
+	thePixelBuffer = [theRecorder newPixelBuffer];
+	if (thePixelBuffer == NULL)
+		return;
+	if ([itsRenderer renderOffscreenIntoPixelBuffer:thePixelBuffer modelData:md])
+		[theRecorder appendPixelBuffer:thePixelBuffer atTime:theTime];
+	CVPixelBufferRelease(thePixelBuffer);
+}
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gestureRecognizer
 	shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)otherGestureRecognizer

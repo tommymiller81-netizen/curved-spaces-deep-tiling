@@ -162,7 +162,6 @@ static float DepthCueFactor(
 	constant CurvedSpacesUniformData	&uniforms)
 {
 	float	theFactor,
-			theRadius,
 			theLuminosityDistance;
 
 	//	brightness
@@ -173,17 +172,17 @@ static float DepthCueFactor(
 
 	//	inverse-square dimming:  the Hubble law in flat spaces,
 	//	de Sitter in hyperbolic spaces, none in spherical spaces
+	//	(version 6:  h = d and R = 1)
 	if (uniforms.itsDimmingFlag != 0.0f)
 	{
 		switch (gFogAndClipBoxType)
 		{
-			case ShaderEuclideanFogBoxFull:		//	Hubble law
+			case ShaderEuclideanFogBoxFull:		//	Hubble law:  D_L = d
 				theLuminosityDistance = aDistance;
 				break;
 
-			case ShaderHyperbolicFogBoxFull:	//	de Sitter
-				theRadius = uniforms.itsDeSitterRadius;
-				theLuminosityDistance = theRadius * tanh(aDistance / theRadius);
+			case ShaderHyperbolicFogBoxFull:	//	de Sitter:  D_L = tanh d
+				theLuminosityDistance = tanh(aDistance);
 				break;
 
 			default:							//	spherical:  none
@@ -203,41 +202,44 @@ static float DepthCueFactor(
 
 
 //	Added November 2026 (version 3):  coloring by redshift.
+//	Modified November 2026 (version 6):  h = d and R = 1, and colors evenly spread in ln(1+z).
 //
 //	The redshift z of an image at distance d is
 //
-//		hyperbolic	de Sitter		z + 1 = cosh(d/R_dS)
-//		flat		Hubble law		z = d/R_dS
+//		hyperbolic	de Sitter		z + 1 = cosh d
+//		flat		Hubble law		z = d
 //		spherical	none
 //
-//	(itsDeSitterRadius holds R_dS).  The colors depend on t = z/(1+z),
-//	the fractional drop in frequency, so each color stands for the same z.
-//	RedshiftColorRGB() in CurvedSpacesOptions.c draws the panel's color bar
-//	with the same ramps.
+//	The colors depend on t = ln(1+z) / ln(1+z_max), clamped to [0,1] by RedshiftColor();
+//	itsRedshiftLogScale holds 1/ln(1+z_max).  RedshiftColorParameter() and RedshiftColorRGB()
+//	in CurvedSpacesOptions.c draw the panel's color bar with the same rule and ramps.
 
 static float RedshiftParameter(
 	float								aDistance,
 	constant CurvedSpacesUniformData	&uniforms)
 {
-	float	x,
-			e;
+	float	theLogOnePlusZ;
 
 	if (uniforms.itsRedshiftColoring == 0.0f)
 		return -1.0f;
 
-	x = aDistance / uniforms.itsDeSitterRadius;
 	switch (gFogAndClipBoxType)
 	{
-		case ShaderEuclideanFogBoxFull:		//	t = z/(1+z) with z = x
-			return x / (1.0f + x);
+		case ShaderEuclideanFogBoxFull:		//	ln(1+z) with z = d
+			theLogOnePlusZ = log(1.0f + aDistance);
+			break;
 
-		case ShaderHyperbolicFogBoxFull:	//	t = 1 - sech(x), written to avoid overflow
-			e = exp(-x);
-			return 1.0f - 2.0f * e / (1.0f + e * e);
+		case ShaderHyperbolicFogBoxFull:	//	ln(1+z) = ln(cosh d), written to avoid overflow
+			theLogOnePlusZ = (aDistance < 1.0f ?
+								log(cosh(aDistance)) :
+								aDistance - M_LN2_F + log(1.0f + exp(-2.0f * aDistance)));
+			break;
 
 		default:							//	spherical:  none
 			return -1.0f;
 	}
+
+	return min(theLogOnePlusZ * uniforms.itsRedshiftLogScale, 1.0f);
 }
 
 static half3 RedshiftColor(

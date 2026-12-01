@@ -71,7 +71,7 @@
 "Centerpiece"			= "Centerpiece"
 "No Centerpiece"		= "None"
 "Earth"					= "Earth"
-"Galaxy"				= "Galaxy"
+"Galaxy"				= "Spiral Galaxy"
 "Gyroscope"				= "Gyroscope"
 "Self"					= "Self"
 "Color Coding"			= "Color Coding"

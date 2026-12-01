@@ -252,6 +252,13 @@
 	//	and bring it to the front.
 	[itsHelpWindow orderFront:nil];
 }
+- (NSPanel *)helpWindow
+{
+	//	Added November 2026 (Curved Spaces Deep Tiling, version 6),
+	//	so the window controller can place the Help window beside the main window.
+	return itsHelpWindow;
+}
+
 - (void)refreshHelpText
 {
 	const Char16	*theDirectoryName;

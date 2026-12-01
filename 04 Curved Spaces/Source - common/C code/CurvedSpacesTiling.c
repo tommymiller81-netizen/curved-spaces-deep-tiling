@@ -105,7 +105,8 @@ static bool					TreeContainsMatrix(Tile *aTree, Matrix *aMatrix, double aSortKey
 static bool					TreeContainsMatrixWithin(Tile *aTree, Matrix *aMatrix, double aSortKey, double aSortKeyEpsilon, double aMatrixEpsilon);	//	added November 2026
 static ErrorText			ConstructRegionHolonomyGroup(MatrixList *aFacePairings, Matrix *aViewMatrix, SpaceType aSpaceType,
 								double aKeyHalfAngle, bool (*aRegionTest)(Matrix *, Matrix *, const void *), const void *aRegion,
-								unsigned int aMaxNumTiles, ErrorText aTooManyTilesMessage, MatrixList **aHolonomyGroup);	//	added November 2026 (version 5)
+								unsigned int aMaxNumTiles, ErrorText aTooManyTilesMessage, double aMinTranslationDistance,
+								MatrixList **aHolonomyGroup);	//	added November 2026 (version 5), modified (version 6)
 static bool					HornAccepts(Matrix *aCandidate, Matrix *aViewMatrix, const HornShape *aHorn);	//	added November 2026 (version 5)
 static bool					TelescopeAccepts(Matrix *aCandidate, Matrix *aViewMatrix, SpaceType aSpaceType, double aBallRadius,
 								double aConeDepth, double aConeHalfAngle, double aMargin, double aSinhMargin);	//	added November 2026
@@ -580,7 +581,7 @@ ErrorText ConstructTelescopeHolonomyGroup(
 	return ConstructRegionHolonomyGroup(aFacePairings, aViewMatrix, aSpaceType, aConeHalfAngle,
 				TelescopeRegionContains, &theRegion, aMaxNumTiles,
 				u"The telescope build would need more tiles than the program allows.  Choose a smaller depth or a narrower field of view.",
-				aHolonomyGroup);
+				-1.0, aHolonomyGroup);
 }
 
 //	Added November 2026 (version 5):  the horn of the automatic deep build.
@@ -595,10 +596,13 @@ ErrorText ConstructHornHolonomyGroup(
 	//	narrowest part:  with the 90° view's half-angle instead, a flat space's horn,
 	//	long and thin at its far end, took ten times as long to build (11.5 s instead of 1.2 s
 	//	for 677,889 tiles of the 3-torus), with the same tiles.
+	//	Modified November 2026 (version 6):  the search passes through the full tiling,
+	//	but only the tiles beyond it are kept (see MergeHoneycombs() for those at its edge).
 	return ConstructRegionHolonomyGroup(aFacePairings, aViewMatrix, aHorn->itsSpaceType,
 				HornHalfAngle(aHorn, aHorn->itsMaxDepth),
 				HornRegionContains, aHorn, aMaxNumTiles,
 				u"The automatic deep build would need more tiles than the program allows.",
+				aHorn->itsFullTilingRadius - HORN_DUPLICATE_BAND,
 				aHolonomyGroup);
 }
 
@@ -611,6 +615,7 @@ static ErrorText ConstructRegionHolonomyGroup(
 	const void		*aRegion,
 	unsigned int	aMaxNumTiles,
 	ErrorText		aTooManyTilesMessage,
+	double			aMinTranslationDistance,	//	version 6:  leave out the tiles that translate no farther (if not negative)
 	MatrixList		**aHolonomyGroup)	//	output
 {
 	ErrorText			theErrorMessage			= NULL;
@@ -625,7 +630,8 @@ static ErrorText ConstructRegionHolonomyGroup(
 	Tile				**theTileArray			= NULL,
 						**theWriteLocation;
 	unsigned int		i,
-						theNumProcessed			= 0;	//	added November 2026 (version 4)
+						theNumProcessed			= 0,	//	added November 2026 (version 4)
+						theNumSkipped;					//	added November 2026 (version 6)
 
 	if (*aHolonomyGroup != NULL)
 		return u"ConstructTelescopeHolonomyGroup() received a non-NULL output location.";
@@ -715,14 +721,21 @@ static ErrorText ConstructRegionHolonomyGroup(
 			sizeof(Tile *),
 			CompareTranslationDistances);
 
-	*aHolonomyGroup = AllocateMatrixList(theTilingInProgress.itsNumTiles);
+	//	Added November 2026 (version 6):  leave out the nearest tiles, if asked to.
+	theNumSkipped = 0;
+	if (aMinTranslationDistance >= 0.0)
+		while (theNumSkipped < theTilingInProgress.itsNumTiles
+			&& theTileArray[theNumSkipped]->itsTranslationDistance <= aMinTranslationDistance)
+			theNumSkipped++;
+
+	*aHolonomyGroup = AllocateMatrixList(theTilingInProgress.itsNumTiles - theNumSkipped);
 	if (*aHolonomyGroup == NULL)
 	{
 		theErrorMessage = u"Couldn't get memory for aHolonomyGroup in ConstructTelescopeHolonomyGroup().";
 		goto CleanUpConstructTelescopeHolonomyGroup;
 	}
-	for (i = 0; i < theTilingInProgress.itsNumTiles; i++)
-		(*aHolonomyGroup)->itsMatrices[i] = theTileArray[i]->itsMatrix;
+	for (i = theNumSkipped; i < theTilingInProgress.itsNumTiles; i++)
+		(*aHolonomyGroup)->itsMatrices[i - theNumSkipped] = theTileArray[i]->itsMatrix;
 	if ( ! ReportProgress(ProgressPhaseSorting, theTilingInProgress.itsNumTiles, theTilingInProgress.itsNumTiles) )
 	{
 		theErrorMessage = BUILD_CANCELLED;
@@ -830,7 +843,11 @@ static bool HornAccepts(
 	theAngle = atan2(sqrt(	theCenterInViewSpace.v[0] * theCenterInViewSpace.v[0]
 						  + theCenterInViewSpace.v[1] * theCenterInViewSpace.v[1]),
 					 theCenterInViewSpace.v[2]);
-	theHalfAngle = HornHalfAngle(aHorn, theDistance);
+	//	Version 6:  the horn's tiles lie beyond the full tiling, at least itsNarrowFrom
+	//	from the observer, and the horn narrows with distance, so nearer than that
+	//	the search needs only the horn's width there to reach them all:  the region
+	//	stays star-shaped from the observer.
+	theHalfAngle = HornHalfAngle(aHorn, fmax(theDistance, aHorn->itsNarrowFrom));
 	if (theAngle <= theHalfAngle)
 		return true;
 

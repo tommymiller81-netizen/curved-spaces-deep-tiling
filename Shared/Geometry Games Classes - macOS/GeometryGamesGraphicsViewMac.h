@@ -50,6 +50,7 @@
 - (void)keyDown:(NSEvent *)anEvent;
 
 - (void)setFrameSize:(NSSize)newSize;
+- (void)didDrawFrameWithModelData:(ModelData *)md;	//	added November 2026 (Curved Spaces Deep Tiling, version 6)
 - (void)setBoundsSize:(NSSize)newSize;
 - (void)viewDidChangeBackingProperties;
 

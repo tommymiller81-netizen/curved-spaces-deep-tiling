@@ -20,6 +20,8 @@
 
 - (BOOL)validateMenuItem:(NSMenuItem *)aMenuItem;
 - (void)commandChooseSpace:(id)sender;
+- (void)placePanel:(NSWindow *)aPanel;	//	added November 2026 (version 6)
+- (void)commandRecordVideo:(id)sender;	//	added November 2026 (version 6)
 #ifdef NON_EUCLIDEAN_BILLIARDS
 - (void)commandMysterySpaceA:(id)sender;
 - (void)commandMysterySpaceB:(id)sender;

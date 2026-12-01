@@ -27,8 +27,8 @@ set -eo pipefail
 APP_NAME="Curved Spaces Deep Tiling"
 EXECUTABLE_NAME="CurvedSpaces-DeepTiling"
 BUNDLE_ID="org.example.CurvedSpaces-DeepTiling"
-MARKETING_VERSION="4.2.2"
-BUILD_NUMBER="16"
+MARKETING_VERSION="6.0.0"
+BUILD_NUMBER="17"
 MIN_MACOS="11.0"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"			#	.../04 Curved Spaces
@@ -74,6 +74,7 @@ SOURCES=(
 	"$APPLE/Classes - macOS/CurvedSpacesAppDelegate-Mac.m"
 	"$APPLE/Classes - macOS/CurvedSpacesGraphicsViewMac.m"
 	"$APPLE/Classes - macOS/CurvedSpacesMain-Mac.m"
+	"$APPLE/Classes - macOS/CurvedSpacesMovieRecorder.m"
 	"$APPLE/Classes - macOS/CurvedSpacesWindowController.m"
 	"$SHARED/Geometry Games Classes - iOS-macOS/GeometryGamesModel.m"
 	"$SHARED/Geometry Games Classes - iOS-macOS/GeometryGamesRenderer.m"
@@ -115,6 +116,7 @@ FRAMEWORKS=(
 	-framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore
 	-framework CoreGraphics -framework CoreImage -framework CoreText -framework ImageIO
 	-framework WebKit -framework AVFoundation
+	-framework CoreMedia -framework CoreVideo -framework UniformTypeIdentifiers
 )
 
 rm -rf "$APP" "$OBJ"

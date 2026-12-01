@@ -1844,6 +1844,8 @@ static Honeycomb *AllocateHoneycomb(
 
 	theHoneycomb->itsNumCells	= aNumCells;
 	theHoneycomb->itsCells		= (Honeycell *) GET_MEMORY(aNumCells * sizeof(Honeycell));
+	if (theHoneycomb->itsCells == NULL)	//	added November 2026 (version 6)
+		goto CleanUpAllocateHoneycomb;
 
 	//	Allocate itsVisibleCells and initialize to an empty array.
 	//	For simplicity allocate the maximal buffer size, even though
@@ -1884,6 +1886,127 @@ void FreeHoneycomb(Honeycomb **aHoneycomb)
 		FREE_MEMORY_SAFELY((*aHoneycomb)->itsVisibleCells);
 		FREE_MEMORY_SAFELY(*aHoneycomb);
 	}
+}
+
+
+//	Added November 2026 (version 6):  the deep tiling, the full tiling followed by a horn's tiles.
+
+static double CellTranslationDistance(
+	const Honeycell	*aCell)
+{
+	//	As TranslationDistance() in CurvedSpacesTiling.c.
+	const Matrix	*m = &aCell->itsMatrix;
+
+	if (m->m[3][3] <  1.0)
+		return SafeAcos(m->m[3][3]);
+	if (m->m[3][3] == 1.0)
+		return sqrt(m->m[3][0]*m->m[3][0] + m->m[3][1]*m->m[3][1] + m->m[3][2]*m->m[3][2]);
+	return SafeAcosh(m->m[3][3]);
+}
+
+ErrorText MergeHoneycombs(
+	Honeycomb		*aFirst,			//	input:  the full tiling, sorted by translation distance
+	const uint64_t	*aFirstOwnership,	//	input:  its vertex ownership, or NULL
+	Honeycomb		*aSecond,			//	input:  tiles beyond it (translation distance more than
+										//		the full tiling's radius less HORN_DUPLICATE_BAND), sorted
+	const uint64_t	*aSecondOwnership,	//	input:  their vertex ownership, or NULL
+	Honeycomb		**aMerged,			//	output:  aFirst's cells, then aSecond's that aFirst lacks
+	uint64_t		**aMergedOwnership)	//	output:  NULL if both ownerships are NULL
+{
+	//	The two honeycombs come from two searches, which may compute a tile at the
+	//	full tiling's edge with slightly different translation distances, so a tile
+	//	within HORN_DUPLICATE_BAND of the edge may be in both;  it is kept once.
+	//	The result stays sorted by translation distance, as CullAndSortVisibleCells() needs.
+	//	A NULL ownership means that each tile draws the objects at all its vertices.
+	ErrorText		theErrorMessage	= NULL;
+	bool			*theDuplicates	= NULL;
+	double			theFirstEdge,
+					theDistance,
+					theScale;
+	unsigned int	theNumKept,
+					i,
+					j,
+					k;
+
+	*aMerged			= NULL;
+	*aMergedOwnership	= NULL;
+
+	if (aFirst == NULL || aSecond == NULL)
+		return u"MergeHoneycombs() received a NULL honeycomb.";
+
+	theDuplicates = (bool *) GET_MEMORY((aSecond->itsNumCells > 0 ? aSecond->itsNumCells : 1) * sizeof(bool));
+	if (theDuplicates == NULL)
+		return u"Couldn't get memory to merge the tilings.";
+
+	theFirstEdge	= (aFirst->itsNumCells > 0 ? CellTranslationDistance(&aFirst->itsCells[aFirst->itsNumCells - 1]) : 0.0);
+	theNumKept		= 0;
+	for (i = 0; i < aSecond->itsNumCells; i++)
+	{
+		theDuplicates[i] = false;
+		theDistance = CellTranslationDistance(&aSecond->itsCells[i]);
+		if (theDistance <= theFirstEdge + HORN_DUPLICATE_BAND)
+		{
+			theScale = fmax(1.0, fabs(aSecond->itsCells[i].itsMatrix.m[3][3]));
+			if (aSecond->itsCells[i].itsMatrix.m[3][3] == 1.0)
+				theScale = 1.0 + theDistance;
+			for (j = aFirst->itsNumCells; j-- > 0; )
+			{
+				if (CellTranslationDistance(&aFirst->itsCells[j]) < theDistance - HORN_DUPLICATE_BAND)
+					break;
+				if (MatrixEquality(&aFirst->itsCells[j].itsMatrix, &aSecond->itsCells[i].itsMatrix, 1.0e-5 * theScale))
+				{
+					theDuplicates[i] = true;
+					break;
+				}
+			}
+		}
+		if ( ! theDuplicates[i] )
+			theNumKept++;
+	}
+
+	if (aFirst->itsNumCells > MAX_HONEYCOMB_CELLS - theNumKept)
+	{
+		theErrorMessage = u"The deep tiling would need more tiles than the program allows.";
+		goto CleanUpMergeHoneycombs;
+	}
+
+	*aMerged = AllocateHoneycomb(aFirst->itsNumCells + theNumKept, 0);
+	if (*aMerged == NULL)
+	{
+		theErrorMessage = u"Couldn't get memory to merge the tilings.";
+		goto CleanUpMergeHoneycombs;
+	}
+	if (aFirst->itsNumCells > 0)
+		memcpy((*aMerged)->itsCells, aFirst->itsCells, aFirst->itsNumCells * sizeof(Honeycell));
+	for (i = 0, k = aFirst->itsNumCells; i < aSecond->itsNumCells; i++)
+		if ( ! theDuplicates[i] )
+			(*aMerged)->itsCells[k++] = aSecond->itsCells[i];
+
+	if (aFirstOwnership != NULL || aSecondOwnership != NULL)
+	{
+		*aMergedOwnership = (uint64_t *) GET_MEMORY((*aMerged)->itsNumCells * sizeof(uint64_t));
+		if (*aMergedOwnership == NULL)
+		{
+			theErrorMessage = u"Couldn't get memory to merge the tilings.";
+			goto CleanUpMergeHoneycombs;
+		}
+		for (i = 0; i < aFirst->itsNumCells; i++)
+			(*aMergedOwnership)[i] = (aFirstOwnership != NULL ? aFirstOwnership[i] : ~(uint64_t)0);
+		for (i = 0, k = aFirst->itsNumCells; i < aSecond->itsNumCells; i++)
+			if ( ! theDuplicates[i] )
+				(*aMergedOwnership)[k++] = (aSecondOwnership != NULL ? aSecondOwnership[i] : ~(uint64_t)0);
+	}
+
+CleanUpMergeHoneycombs:
+
+	FREE_MEMORY_SAFELY(theDuplicates);
+	if (theErrorMessage != NULL)
+	{
+		FreeHoneycomb(aMerged);
+		FREE_MEMORY_SAFELY(*aMergedOwnership);
+	}
+
+	return theErrorMessage;
 }
 
 
@@ -3111,6 +3234,34 @@ unsigned int GetDirichletDomainVertices(
 
 
 
+unsigned int GetDirichletDomainEdges(
+	DirichletDomain	*aDirichletDomain,
+	unsigned int	aMaxNumEdges,
+	Vector			someEnds[][2])	//	output, normalized relative to the SpaceType
+{
+	//	Added November 2026 (version 6):  the tile's edges, each once, by their ends.
+	unsigned int	theCount	= 0;
+	HEHalfEdge		*theHalfEdge;
+
+	if (aDirichletDomain == NULL)
+		return 0;
+
+	for (	theHalfEdge = aDirichletDomain->itsHalfEdgeList;
+			theHalfEdge != NULL && theCount < aMaxNumEdges;
+			theHalfEdge = theHalfEdge->itsNext)
+	{
+		if (theHalfEdge->itsMate == NULL || (void *) theHalfEdge > (void *) theHalfEdge->itsMate)
+			continue;
+		someEnds[theCount][0] = theHalfEdge->itsMate->itsTip->itsNormalizedPosition;
+		someEnds[theCount][1] = theHalfEdge->itsTip->itsNormalizedPosition;
+		theCount++;
+	}
+
+	return theCount;
+}
+
+
+
 #pragma mark -
 #pragma mark Points for scattered objects (added November 2026, version 5)
 
@@ -3488,11 +3639,13 @@ CleanUpMakeScatterPoints:
 uint64_t TileHash(
 	Matrix	*aTileMatrix)
 {
-	//	A number that identifies a tile, from the image of the basepoint
+	//	A number for a tile's choice of scattered objects, from the image of the basepoint
 	//	(the matrix's last row), rounded to 1e-4 of its size, so that the same tile
 	//	gets the same number in every tiling that contains it, whatever the rounding
-	//	errors of the search that found it.  Different tiles' basepoints lie at
-	//	least twice the inradius apart, far more than the rounding.
+	//	errors of the search that found it.  (Corrected November 2026, version 6:
+	//	far tiles in nearly the same direction from the basepoint may share a number,
+	//	since the rounding is relative to the size;  they then share a pattern, which
+	//	does no harm, but the number doesn't identify a tile.)
 	double			theScale;
 	uint64_t		theHash,
 					theState;
@@ -3536,4 +3689,931 @@ uint32_t TileScatterSeed(
 
 	return (uint32_t)( theHash        & (SCATTER_POOL_SIZE - 1))
 		 | (uint32_t)(((theHash >> 32) & (SCATTER_POOL_SIZE - 1)) | 1u) << 16;
+}
+
+
+#pragma mark -
+#pragma mark Starting view (added November 2026, version 6)
+
+//	The Space tab's spaces start with the observer inside the central tile,
+//	looking at its center, where the centerpiece sits, as far from the center
+//	as possible while no edge of any wall lies nearer than the centerpiece
+//	within the view.  (With the thinnest walls, the walls show only near their
+//	edges, so this keeps the walls from crossing in front of the centerpiece.)
+//	The view counts as the cone of half-angle aViewHalfAngle around the line
+//	of sight:  START_VIEW_HALF_ANGLE = atan(√2) reaches the corners of a 90° view
+//	of any shape, since the 90° spans the larger of the view's width and height.
+//
+//	The search tries the directions from the center toward the tile's face
+//	centers, vertices and edge midpoints, and START_FIBONACCI_DIRECTIONS
+//	directions spread evenly over the sphere.  Along each, it backs the observer
+//	away from the center until the condition fails, or until the observer comes
+//	within START_WALL_MARGIN × the inradius of a wall behind, and keeps the
+//	direction that goes farthest.
+//
+//	The condition is tested exactly, edge by edge:  in the projective (Klein or
+//	gnomonic) model centered at the observer, the edges are straight segments,
+//	the view cone keeps its angle, and the points nearer than the centerpiece
+//	form a round ball, so the nearest point of an edge within the cone
+//	follows from a quadratic equation.
+
+#define START_FIBONACCI_DIRECTIONS	160
+#define START_COARSE_STEPS			32
+#define START_REFINE_STEPS			30
+#define START_WALL_MARGIN			0.05	//	times the inradius:  room behind the observer
+#define START_DUPLICATE_EDGE		1.0e-7	//	relative tolerance for an edge seen from two tiles
+
+typedef struct
+{
+	Vector	itsEnd[2],
+			itsMidpoint;
+	double	itsHalfLength;
+} StartEdge;
+
+static const Vector	gBasepoint = {{0.0, 0.0, 0.0, 1.0}};
+
+static double PairValue(
+	SpaceType		aSpaceType,
+	const Vector	*a,
+	const Vector	*b)
+{
+	//	cosh d, cos d or d² for the distance d between the points a and b
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:
+			return a->v[3]*b->v[3] - a->v[0]*b->v[0] - a->v[1]*b->v[1] - a->v[2]*b->v[2];
+
+		case SpaceSpherical:
+			return a->v[0]*b->v[0] + a->v[1]*b->v[1] + a->v[2]*b->v[2] + a->v[3]*b->v[3];
+
+		case SpaceFlat:
+			return (a->v[0] - b->v[0])*(a->v[0] - b->v[0])
+				 + (a->v[1] - b->v[1])*(a->v[1] - b->v[1])
+				 + (a->v[2] - b->v[2])*(a->v[2] - b->v[2]);
+
+		default:
+			return 0.0;
+	}
+}
+
+static double DistanceFromPairValue(
+	SpaceType	aSpaceType,
+	double		aValue)
+{
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	return SafeAcosh(aValue);
+		case SpaceSpherical:	return SafeAcos(aValue);
+		case SpaceFlat:			return sqrt(aValue > 0.0 ? aValue : 0.0);
+		default:				return 0.0;
+	}
+}
+
+static double PairValueFromDistance(
+	SpaceType	aSpaceType,
+	double		aDistance)
+{
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	return cosh(aDistance);
+		case SpaceSpherical:	return cos(aDistance < PI ? aDistance : PI);
+		case SpaceFlat:			return aDistance * aDistance;
+		default:				return 0.0;
+	}
+}
+
+static bool PairValueIsNearer(
+	SpaceType	aSpaceType,
+	double		aValue,
+	double		aReference)
+{
+	//	Is the distance whose PairValue() is aValue less than the one whose PairValue() is aReference?
+	return (aSpaceType == SpaceSpherical ? aValue > aReference : aValue < aReference);
+}
+
+static double ProjectiveRadius(
+	SpaceType	aSpaceType,
+	double		aDistance)
+{
+	//	The radius, in the projective model centered at the observer, of the ball of radius aDistance.
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	return tanh(aDistance);
+		case SpaceSpherical:	return (aDistance < 0.5*PI ? tan(aDistance) : INFINITY);
+		default:				return aDistance;
+	}
+}
+
+static double DistanceFromProjectiveRadius(
+	SpaceType	aSpaceType,
+	double		aRadius)
+{
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	return (aRadius < 1.0 ? atanh(aRadius) : INFINITY);
+		case SpaceSpherical:	return atan(aRadius);
+		default:				return aRadius;
+	}
+}
+
+static void PointOnRay(
+	SpaceType		aSpaceType,
+	const double	u[3],		//	unit vector
+	double			r,			//	distance from the basepoint
+	Vector			*aPoint)	//	output
+{
+	double	s,
+			c;
+
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	s = sinh(r);	c = cosh(r);	break;
+		case SpaceSpherical:	s = sin(r);		c = cos(r);		break;
+		default:				s = r;			c = 1.0;		break;
+	}
+	aPoint->v[0] = s * u[0];
+	aPoint->v[1] = s * u[1];
+	aPoint->v[2] = s * u[2];
+	aPoint->v[3] = c;
+}
+
+static double DistanceToFacePlane(
+	SpaceType		aSpaceType,
+	const Vector	*aHalfspace,	//	ax + by + cz + dw ≤ 0 inside
+	const Vector	*aPoint)		//	a point inside, normalized relative to aSpaceType
+{
+	double	s,
+			n;
+
+	s = -(aHalfspace->v[0]*aPoint->v[0] + aHalfspace->v[1]*aPoint->v[1]
+		+ aHalfspace->v[2]*aPoint->v[2] + aHalfspace->v[3]*aPoint->v[3]);
+
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	//	the plane's Minkowski normal is (a, b, c, -d)
+			n = sqrt(aHalfspace->v[0]*aHalfspace->v[0] + aHalfspace->v[1]*aHalfspace->v[1]
+				   + aHalfspace->v[2]*aHalfspace->v[2] - aHalfspace->v[3]*aHalfspace->v[3]);
+			return (n > 0.0 ? asinh(s / n) : 0.0);
+
+		case SpaceSpherical:
+			n = sqrt(aHalfspace->v[0]*aHalfspace->v[0] + aHalfspace->v[1]*aHalfspace->v[1]
+				   + aHalfspace->v[2]*aHalfspace->v[2] + aHalfspace->v[3]*aHalfspace->v[3]);
+			s = (n > 0.0 ? s / n : 0.0);
+			return asin(s < -1.0 ? -1.0 : (s > 1.0 ? 1.0 : s));
+
+		case SpaceFlat:
+			n = sqrt(aHalfspace->v[0]*aHalfspace->v[0] + aHalfspace->v[1]*aHalfspace->v[1]
+				   + aHalfspace->v[2]*aHalfspace->v[2]);
+			return (n > 0.0 ? s / n : 0.0);
+
+		default:
+			return 0.0;
+	}
+}
+
+static double RayExitDistance(
+	SpaceType		aSpaceType,
+	const Vector	*aHalfspace,	//	contains the basepoint:  aHalfspace->v[3] < 0
+	const double	u[3])			//	unit vector
+{
+	//	How far the ray from the basepoint in the direction u goes before it crosses the face plane.
+	double	k,
+			d;
+
+	k = aHalfspace->v[0]*u[0] + aHalfspace->v[1]*u[1] + aHalfspace->v[2]*u[2];
+	d = - aHalfspace->v[3];
+
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	return (k > d ? atanh(d / k) : INFINITY);
+		case SpaceSpherical:	return atan2(d, k);
+		case SpaceFlat:			return (k > 0.0 ? d / k : INFINITY);
+		default:				return INFINITY;
+	}
+}
+
+static bool CellNearBasepoint(
+	SpaceType		aSpaceType,
+	const Matrix	*aCellMatrix,
+	double			aLimitValue)	//	PairValueFromDistance() of the largest distance that counts
+{
+	//	Does the cell's center, the image of the basepoint, lie within the limit?
+	//	(In a spherical space every cell counts:  there are few, and distances wrap around.)
+	Vector			theCenter;
+	unsigned int	i;
+
+	if (aSpaceType == SpaceSpherical)
+		return true;
+
+	for (i = 0; i < 4; i++)
+		theCenter.v[i] = aCellMatrix->m[3][i];
+
+	return PairValueIsNearer(aSpaceType, PairValue(aSpaceType, &theCenter, &gBasepoint), aLimitValue);
+}
+
+static int CompareStartEdges(
+	const void	*a,
+	const void	*b)
+{
+	double	x = ((const StartEdge *) a)->itsMidpoint.v[0],
+			y = ((const StartEdge *) b)->itsMidpoint.v[0];
+
+	return (x < y ? -1 : (x > y ? 1 : 0));
+}
+
+static bool SameStartEdge(
+	const StartEdge	*a,
+	const StartEdge	*b)
+{
+	unsigned int	i;
+
+	for (i = 0; i < 4; i++)
+		if (fabs(a->itsMidpoint.v[i] - b->itsMidpoint.v[i]) > START_DUPLICATE_EDGE * (1.0 + fabs(a->itsMidpoint.v[i])))
+			return false;
+
+	return true;
+}
+
+static ErrorText CollectEdges(
+	DirichletDomain	*aDirichletDomain,
+	Honeycomb		*aHoneycomb,
+	double			aRadius,		//	keep the edges that come within this distance of the basepoint
+	StartEdge		**someEdges,	//	output, to be freed by the caller
+	unsigned int	*aNumEdges,		//	output
+	double			*aMaxHalfLength)//	output
+{
+	//	The edges of the tiling's walls near the basepoint, each once
+	//	(an edge of the tiling belongs to several tiles).
+	ErrorText		theErrorMessage	= NULL;
+	SpaceType		theSpaceType;
+	HEHalfEdge		*theHalfEdge;
+	StartEdge		*theTileEdges	= NULL,
+					*theEdges		= NULL,
+					*theKept		= NULL,
+					theEdge;
+	unsigned int	theNumTileEdges	= 0,
+					theNumEdges		= 0,
+					theMaxEdges,
+					theNumKept		= 0,
+					i,
+					j,
+					n;
+	double			theCellLimit;
+	Matrix			*theMatrix;
+	Vector			theRaw;
+	bool			*theDuplicate	= NULL;
+
+	*someEdges		= NULL;
+	*aNumEdges		= 0;
+	*aMaxHalfLength	= 0.0;
+	if (aDirichletDomain == NULL || aHoneycomb == NULL)
+		return u"No tiling for the starting view.";
+	theSpaceType = aDirichletDomain->itsSpaceType;
+
+	//	The central tile's edges, each once.
+	for (theHalfEdge = aDirichletDomain->itsHalfEdgeList; theHalfEdge != NULL; theHalfEdge = theHalfEdge->itsNext)
+		theNumTileEdges++;
+	theTileEdges = (StartEdge *) GET_MEMORY((theNumTileEdges > 0 ? theNumTileEdges : 1) * sizeof(StartEdge));
+	if (theTileEdges == NULL)
+		return u"Couldn't get memory for the starting view.";
+	theNumTileEdges = 0;
+	for (theHalfEdge = aDirichletDomain->itsHalfEdgeList; theHalfEdge != NULL; theHalfEdge = theHalfEdge->itsNext)
+	{
+		if (theHalfEdge->itsMate == NULL || (void *) theHalfEdge > (void *) theHalfEdge->itsMate)
+			continue;
+		theTileEdges[theNumTileEdges].itsEnd[0] = theHalfEdge->itsMate->itsTip->itsNormalizedPosition;
+		theTileEdges[theNumTileEdges].itsEnd[1] = theHalfEdge->itsTip->itsNormalizedPosition;
+		theNumTileEdges++;
+	}
+
+	//	Their images in the tiles near the basepoint.  An edge can come within aRadius
+	//	only if its tile's center lies within aRadius + the outradius.
+	theCellLimit = PairValueFromDistance(theSpaceType, aRadius + aDirichletDomain->itsOutradius + 1.0e-9);
+	for (n = 0; n < aHoneycomb->itsNumCells; n++)
+		if (CellNearBasepoint(theSpaceType, &aHoneycomb->itsCells[n].itsMatrix, theCellLimit))
+			theNumEdges++;
+	theMaxEdges = theNumEdges * theNumTileEdges;
+	theEdges = (StartEdge *) GET_MEMORY((theMaxEdges > 0 ? theMaxEdges : 1) * sizeof(StartEdge));
+	if (theEdges == NULL)
+	{
+		theErrorMessage = u"Couldn't get memory for the starting view.";
+		goto CleanUpCollectEdges;
+	}
+	theNumEdges = 0;
+	for (n = 0; n < aHoneycomb->itsNumCells; n++)
+	{
+		theMatrix = &aHoneycomb->itsCells[n].itsMatrix;
+		if ( ! CellNearBasepoint(theSpaceType, theMatrix, theCellLimit) )
+			continue;
+		for (i = 0; i < theNumTileEdges && theNumEdges < theMaxEdges; i++)
+		{
+			VectorTimesMatrix(&theTileEdges[i].itsEnd[0], theMatrix, &theEdge.itsEnd[0]);
+			VectorTimesMatrix(&theTileEdges[i].itsEnd[1], theMatrix, &theEdge.itsEnd[1]);
+			VectorSum(&theEdge.itsEnd[0], &theEdge.itsEnd[1], &theRaw);
+			if (VectorNormalize(&theRaw, theSpaceType, &theEdge.itsMidpoint) != NULL)
+				continue;
+			theEdge.itsHalfLength = 0.5 * DistanceFromPairValue(theSpaceType, PairValue(theSpaceType, &theEdge.itsEnd[0], &theEdge.itsEnd[1]));
+			if (DistanceFromPairValue(theSpaceType, PairValue(theSpaceType, &theEdge.itsMidpoint, &gBasepoint)) - theEdge.itsHalfLength > aRadius)
+				continue;
+			theEdges[theNumEdges++] = theEdge;
+		}
+	}
+
+	//	Each edge once.
+	qsort(theEdges, theNumEdges, sizeof(StartEdge), CompareStartEdges);
+	theDuplicate	= (bool *) GET_MEMORY((theNumEdges > 0 ? theNumEdges : 1) * sizeof(bool));
+	theKept			= (StartEdge *) GET_MEMORY((theNumEdges > 0 ? theNumEdges : 1) * sizeof(StartEdge));
+	if (theDuplicate == NULL || theKept == NULL)
+	{
+		theErrorMessage = u"Couldn't get memory for the starting view.";
+		goto CleanUpCollectEdges;
+	}
+	for (i = 0; i < theNumEdges; i++)
+	{
+		theDuplicate[i] = false;
+		for (j = i; j-- > 0; )
+		{
+			if (theEdges[i].itsMidpoint.v[0] - theEdges[j].itsMidpoint.v[0]
+					> START_DUPLICATE_EDGE * (1.0 + fabs(theEdges[i].itsMidpoint.v[0])))
+				break;
+			if ( ! theDuplicate[j] && SameStartEdge(&theEdges[i], &theEdges[j]) )
+			{
+				theDuplicate[i] = true;
+				break;
+			}
+		}
+		if ( ! theDuplicate[i] )
+		{
+			theKept[theNumKept++] = theEdges[i];
+			if (theEdges[i].itsHalfLength > *aMaxHalfLength)
+				*aMaxHalfLength = theEdges[i].itsHalfLength;
+		}
+	}
+
+	*someEdges	= theKept;
+	theKept		= NULL;
+	*aNumEdges	= theNumKept;
+
+CleanUpCollectEdges:
+
+	FREE_MEMORY_SAFELY(theTileEdges);
+	FREE_MEMORY_SAFELY(theEdges);
+	FREE_MEMORY_SAFELY(theDuplicate);
+	FREE_MEMORY_SAFELY(theKept);
+
+	return theErrorMessage;
+}
+
+static bool InCone(
+	const double	x[3],
+	const double	anAxis[3],
+	double			aCosHalfAngle)
+{
+	double	theDot	= x[0]*anAxis[0] + x[1]*anAxis[1] + x[2]*anAxis[2];
+
+	return theDot >= 0.0
+		&& theDot*theDot >= aCosHalfAngle*aCosHalfAngle * (x[0]*x[0] + x[1]*x[1] + x[2]*x[2]);
+}
+
+static double NearestInConeOnSegment(
+	const double	A[3],			//	the segment's ends, in the projective model centered at the observer
+	const double	B[3],
+	const double	anAxis[3],		//	unit vector:  the line of sight
+	double			aCosHalfAngle)
+{
+	//	The smallest projective radius |x| of the points x of the segment AB within the cone
+	//	{x : x·axis ≥ cos(half angle)·|x|}, or INFINITY if the segment misses the cone.
+	//	The cone is convex, so the segment meets it in one interval, which lies between
+	//	consecutive "breakpoints":  the ends, the roots of (x·axis)² = cos²·|x|², and x·axis = 0.
+	double			D[3],
+					alpha,
+					beta,
+					AA,
+					AD,
+					DD,
+					c2,
+					a2,
+					a1,
+					a0,
+					theDisc,
+					q,
+					t[6],
+					tLow	= INFINITY,
+					tHigh	= -INFINITY,
+					tm,
+					x[3],
+					tStar,
+					r2;
+	unsigned int	n = 0,
+					i,
+					j,
+					k;
+
+	for (k = 0; k < 3; k++)
+		D[k] = B[k] - A[k];
+	alpha	= A[0]*anAxis[0] + A[1]*anAxis[1] + A[2]*anAxis[2];
+	beta	= D[0]*anAxis[0] + D[1]*anAxis[1] + D[2]*anAxis[2];
+	AA		= A[0]*A[0] + A[1]*A[1] + A[2]*A[2];
+	AD		= A[0]*D[0] + A[1]*D[1] + A[2]*D[2];
+	DD		= D[0]*D[0] + D[1]*D[1] + D[2]*D[2];
+	c2		= aCosHalfAngle * aCosHalfAngle;
+
+	t[n++] = 0.0;
+	t[n++] = 1.0;
+	a2 = beta*beta - c2*DD;
+	a1 = 2.0*(alpha*beta - c2*AD);
+	a0 = alpha*alpha - c2*AA;
+	if (fabs(a2) > 1.0e-15 * (1.0 + DD))
+	{
+		theDisc = a1*a1 - 4.0*a2*a0;
+		if (theDisc >= 0.0)
+		{
+			q = -0.5 * (a1 + (a1 >= 0.0 ? sqrt(theDisc) : -sqrt(theDisc)));
+			if (q != 0.0)
+			{
+				t[n++] = q / a2;
+				t[n++] = a0 / q;
+			}
+			else
+				t[n++] = 0.0;
+		}
+	}
+	else
+	if (a1 != 0.0)
+		t[n++] = -a0 / a1;
+	if (beta != 0.0)
+		t[n++] = -alpha / beta;
+
+	//	sort the breakpoints (at most 6)
+	for (i = 1; i < n; i++)
+		for (j = i; j > 0 && t[j-1] > t[j]; j--)
+		{
+			tm = t[j];	t[j] = t[j-1];	t[j-1] = tm;
+		}
+
+	//	the pieces within [0,1] that lie in the cone
+	for (i = 0; i < n; i++)
+	{
+		if (t[i] < 0.0 || t[i] > 1.0)
+			continue;
+		for (k = 0; k < 3; k++)
+			x[k] = A[k] + t[i]*D[k];
+		if (InCone(x, anAxis, aCosHalfAngle))
+		{
+			if (t[i] < tLow)	tLow	= t[i];
+			if (t[i] > tHigh)	tHigh	= t[i];
+		}
+		if (i + 1 < n && t[i+1] > t[i])
+		{
+			tm = 0.5*(t[i] + t[i+1]);
+			if (tm < 0.0 || tm > 1.0)
+				continue;
+			for (k = 0; k < 3; k++)
+				x[k] = A[k] + tm*D[k];
+			if (InCone(x, anAxis, aCosHalfAngle))
+			{
+				if (t[i]   < tLow)	tLow	= (t[i] > 0.0 ? t[i] : 0.0);
+				if (t[i+1] > tHigh)	tHigh	= (t[i+1] < 1.0 ? t[i+1] : 1.0);
+			}
+		}
+	}
+	if (tLow > tHigh)
+		return INFINITY;
+
+	//	the point of the interval nearest the observer
+	tStar = (DD > 0.0 ? -AD / DD : 0.0);
+	if (tStar < tLow)	tStar = tLow;
+	if (tStar > tHigh)	tStar = tHigh;
+	r2 = AA + 2.0*tStar*AD + tStar*tStar*DD;
+
+	return sqrt(r2 > 0.0 ? r2 : 0.0);
+}
+
+static double NearestEdgeAlongView(
+	SpaceType		aSpaceType,
+	const Matrix	*aToObserver,		//	takes the observer to the basepoint
+	const double	anAxis[3],			//	the line of sight there, unit length
+	const Vector	*anObserver,		//	where the observer is, for skipping far edges
+	StartEdge		*someEdges,
+	unsigned int	aNumEdges,
+	double			aMaxHalfLength,
+	double			aCosHalfAngle,
+	double			aStopBelow)			//	> 0:  look only for edges nearer than this, and stop at the first
+{
+	//	The distance from the observer to the nearest point of an edge within the view cone,
+	//	or INFINITY if there is none.
+	double			theNearest	= INFINITY,
+					theStopRadius,
+					theSkipValue,
+					A[3],
+					B[3],
+					r;
+	Vector			a,
+					b;
+	unsigned int	i,
+					k;
+
+	theStopRadius	= (aStopBelow > 0.0 ? ProjectiveRadius(aSpaceType, aStopBelow) : 0.0);	//	0:  never stop early
+	theSkipValue	= (aStopBelow > 0.0 ? PairValueFromDistance(aSpaceType, aStopBelow + aMaxHalfLength + 1.0e-9) : 0.0);
+
+	for (i = 0; i < aNumEdges; i++)
+	{
+		//	An edge whose midpoint lies farther than aStopBelow + its half length can't come nearer.
+		if (aStopBelow > 0.0
+		 && ! PairValueIsNearer(aSpaceType, PairValue(aSpaceType, anObserver, &someEdges[i].itsMidpoint), theSkipValue))
+			continue;
+
+		VectorTimesMatrix(&someEdges[i].itsEnd[0], (Matrix *) aToObserver, &a);
+		VectorTimesMatrix(&someEdges[i].itsEnd[1], (Matrix *) aToObserver, &b);
+		if (a.v[3] <= 0.0 || b.v[3] <= 0.0)	//	behind a spherical observer's horizon:  far away
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			A[k] = a.v[k] / a.v[3];
+			B[k] = b.v[k] / b.v[3];
+		}
+		r = NearestInConeOnSegment(A, B, anAxis, aCosHalfAngle);
+		if (r < theNearest)
+		{
+			theNearest = r;
+			if (theNearest < theStopRadius)
+				break;
+		}
+	}
+
+	return DistanceFromProjectiveRadius(aSpaceType, theNearest);
+}
+
+static double WallMargin(
+	DirichletDomain	*aDirichletDomain,
+	const Vector	*aPoint)
+{
+	HEFace	*theFace;
+	double	theMargin	= INFINITY,
+			d;
+
+	for (theFace = aDirichletDomain->itsFaceList; theFace != NULL; theFace = theFace->itsNext)
+	{
+		d = DistanceToFacePlane(aDirichletDomain->itsSpaceType, &theFace->itsHalfspace, aPoint);
+		if (d < theMargin)
+			theMargin = d;
+	}
+
+	return theMargin;
+}
+
+static double NearestEdgeFromRay(
+	DirichletDomain	*aDirichletDomain,
+	const double	u[3],
+	double			r,
+	StartEdge		*someEdges,
+	unsigned int	aNumEdges,
+	double			aMaxHalfLength,
+	double			aCosHalfAngle,
+	double			aStopBelow,
+	Vector			*aPoint)		//	output:  the observer
+{
+	//	For the observer at distance r from the center in the direction u, looking at the center.
+	SpaceType	theSpaceType	= aDirichletDomain->itsSpaceType;
+	Vector		theMirror;
+	Matrix		theToObserver;
+	double		theAxis[3];
+
+	PointOnRay(theSpaceType, u, r, aPoint);
+
+	//	The translation that takes the observer to the basepoint is the one along the same line
+	//	that takes the basepoint to the mirror image of the observer.  It takes the center
+	//	to that mirror image too, in the direction -u.
+	theMirror.v[0] = - aPoint->v[0];
+	theMirror.v[1] = - aPoint->v[1];
+	theMirror.v[2] = - aPoint->v[2];
+	theMirror.v[3] =   aPoint->v[3];
+	MatrixTranslationToPoint(&theToObserver, theSpaceType, &theMirror);
+	theAxis[0] = - u[0];
+	theAxis[1] = - u[1];
+	theAxis[2] = - u[2];
+
+	return NearestEdgeAlongView(theSpaceType, &theToObserver, theAxis, aPoint,
+				someEdges, aNumEdges, aMaxHalfLength, aCosHalfAngle, aStopBelow);
+}
+
+static bool StartingPointWorks(
+	DirichletDomain	*aDirichletDomain,
+	const double	u[3],
+	double			r,
+	double			aWallMargin,
+	StartEdge		*someEdges,
+	unsigned int	aNumEdges,
+	double			aMaxHalfLength,
+	double			aCosHalfAngle)
+{
+	Vector	p;
+
+	if (r <= 0.0)
+		return true;
+
+	PointOnRay(aDirichletDomain->itsSpaceType, u, r, &p);
+	if (WallMargin(aDirichletDomain, &p) < aWallMargin)
+		return false;
+
+	return NearestEdgeFromRay(aDirichletDomain, u, r, someEdges, aNumEdges, aMaxHalfLength, aCosHalfAngle, r, &p) >= r;
+}
+
+ErrorText ComputeStartingPlacement(
+	DirichletDomain		*aDirichletDomain,
+	Honeycomb			*aHoneycomb,
+	double				aViewHalfAngle,		//	radians, typically START_VIEW_HALF_ANGLE
+	Matrix				*aPlacement,		//	output:  the observer's placement (see itsUserBodyPlacement)
+	StartingPointReport	*aReport)			//	output, may be NULL
+{
+	ErrorText		theErrorMessage		= NULL;
+	SpaceType		theSpaceType;
+	StartEdge		*theEdges			= NULL;
+	unsigned int	theNumEdges			= 0,
+					theNumDirections	= 0,
+					theMaxDirections,
+					theBestIndex		= 0,
+					i,
+					k;
+	double			(*theDirections)[3]	= NULL,
+					theMaxHalfLength	= 0.0,
+					theInradius,
+					theOutradius,
+					theReach,
+					theCosHalfAngle,
+					theWallMargin,
+					theExit,
+					theLow,
+					theHigh,
+					theMiddle,
+					theBest				= -1.0,
+					theBestExit			= 0.0,
+					theLength,
+					z,
+					phi,
+					up[3],
+					fwd[3],
+					theDot;
+	HEFace			*theFace;
+	HEVertex		*theVertex;
+	HEHalfEdge		*theHalfEdge;
+	Vector			theRaw,
+					p;
+	Matrix			theRotation,
+					theTranslation;
+
+	if (aDirichletDomain == NULL || aHoneycomb == NULL)
+		return u"No tiling for the starting view.";
+	theSpaceType = aDirichletDomain->itsSpaceType;
+	if (theSpaceType != SpaceHyperbolic && theSpaceType != SpaceFlat && theSpaceType != SpaceSpherical)
+		return u"No tiling for the starting view.";
+	if ( ! (aViewHalfAngle > 0.0 && aViewHalfAngle < 0.5*PI) )
+		return u"Bad view angle for the starting view.";
+	theCosHalfAngle = cos(aViewHalfAngle);
+
+	//	The tile's inradius and outradius.
+	theInradius		= WallMargin(aDirichletDomain, &gBasepoint);
+	theOutradius	= aDirichletDomain->itsOutradius;
+	theWallMargin	= START_WALL_MARGIN * theInradius;
+
+	//	An edge point that lies in the view and nearer than the center, seen by an observer
+	//	at a distance a ≤ the outradius from the center, lies within theReach of the center:
+	//	by the law of cosines, at most as far as a point at the edge of the cone as far away as the center.
+	switch (theSpaceType)
+	{
+		case SpaceHyperbolic:
+			theReach = SafeAcosh(1.0 + sinh(theOutradius)*sinh(theOutradius)*(1.0 - theCosHalfAngle));
+			break;
+		case SpaceSpherical:
+			theReach = SafeAcos(1.0 - sin(theOutradius)*sin(theOutradius)*(1.0 - theCosHalfAngle));
+			break;
+		default:
+			theReach = theOutradius * sqrt(2.0*(1.0 - theCosHalfAngle));
+			break;
+	}
+	if (theReach < theOutradius)
+		theReach = theOutradius;
+	theReach = 1.01 * theReach + 1.0e-9;
+
+	theErrorMessage = CollectEdges(aDirichletDomain, aHoneycomb, theReach, &theEdges, &theNumEdges, &theMaxHalfLength);
+	if (theErrorMessage != NULL)
+		goto CleanUpComputeStartingPlacement;
+
+	//	The directions to try:  toward the face centers, the vertices and the edge midpoints,
+	//	then evenly spread.
+	theMaxDirections = START_FIBONACCI_DIRECTIONS;
+	for (theFace = aDirichletDomain->itsFaceList; theFace != NULL; theFace = theFace->itsNext)
+		theMaxDirections++;
+	for (theVertex = aDirichletDomain->itsVertexList; theVertex != NULL; theVertex = theVertex->itsNext)
+		theMaxDirections++;
+	for (theHalfEdge = aDirichletDomain->itsHalfEdgeList; theHalfEdge != NULL; theHalfEdge = theHalfEdge->itsNext)
+		theMaxDirections++;
+	theDirections = (double (*)[3]) GET_MEMORY(theMaxDirections * sizeof(double[3]));
+	if (theDirections == NULL)
+	{
+		theErrorMessage = u"Couldn't get memory for the starting view.";
+		goto CleanUpComputeStartingPlacement;
+	}
+#define ADD_DIRECTION(x, y, zz)																\
+	do {																					\
+		theLength = sqrt((x)*(x) + (y)*(y) + (zz)*(zz));									\
+		if (theLength > 1.0e-9 && theNumDirections < theMaxDirections)						\
+		{																					\
+			theDirections[theNumDirections][0] = (x) / theLength;							\
+			theDirections[theNumDirections][1] = (y) / theLength;							\
+			theDirections[theNumDirections][2] = (zz) / theLength;							\
+			theNumDirections++;																\
+		}																					\
+	} while (0)
+	for (theFace = aDirichletDomain->itsFaceList; theFace != NULL; theFace = theFace->itsNext)
+		ADD_DIRECTION(theFace->itsNormalizedCenter.v[0], theFace->itsNormalizedCenter.v[1], theFace->itsNormalizedCenter.v[2]);
+	for (theVertex = aDirichletDomain->itsVertexList; theVertex != NULL; theVertex = theVertex->itsNext)
+		ADD_DIRECTION(theVertex->itsNormalizedPosition.v[0], theVertex->itsNormalizedPosition.v[1], theVertex->itsNormalizedPosition.v[2]);
+	for (theHalfEdge = aDirichletDomain->itsHalfEdgeList; theHalfEdge != NULL; theHalfEdge = theHalfEdge->itsNext)
+	{
+		if (theHalfEdge->itsMate == NULL || (void *) theHalfEdge > (void *) theHalfEdge->itsMate)
+			continue;
+		VectorSum(&theHalfEdge->itsTip->itsNormalizedPosition, &theHalfEdge->itsMate->itsTip->itsNormalizedPosition, &theRaw);
+		ADD_DIRECTION(theRaw.v[0], theRaw.v[1], theRaw.v[2]);
+	}
+	for (i = 0; i < START_FIBONACCI_DIRECTIONS; i++)
+	{
+		z	= 1.0 - (2.0*i + 1.0) / START_FIBONACCI_DIRECTIONS;
+		phi	= i * PI * (3.0 - sqrt(5.0));	//	the golden angle
+		ADD_DIRECTION(sqrt(1.0 - z*z) * cos(phi), sqrt(1.0 - z*z) * sin(phi), z);
+	}
+#undef ADD_DIRECTION
+
+	//	Along each direction, how far back can the observer go?
+	for (i = 0; i < theNumDirections; i++)
+	{
+		theExit = INFINITY;
+		for (theFace = aDirichletDomain->itsFaceList; theFace != NULL; theFace = theFace->itsNext)
+		{
+			theMiddle = RayExitDistance(theSpaceType, &theFace->itsHalfspace, theDirections[i]);
+			if (theMiddle < theExit)
+				theExit = theMiddle;
+		}
+		if ( ! (theExit > 0.0 && theExit < INFINITY) )
+			continue;
+
+		theLow	= 0.0;
+		theHigh	= theExit;
+		for (k = 1; k <= START_COARSE_STEPS; k++)
+		{
+			theMiddle = theExit * k / START_COARSE_STEPS;
+			if ( ! StartingPointWorks(aDirichletDomain, theDirections[i], theMiddle, theWallMargin,
+										theEdges, theNumEdges, theMaxHalfLength, theCosHalfAngle) )
+			{
+				theHigh = theMiddle;
+				break;
+			}
+			theLow = theMiddle;
+		}
+		for (k = 0; k < START_REFINE_STEPS && theHigh > theLow; k++)
+		{
+			theMiddle = 0.5 * (theLow + theHigh);
+			if (StartingPointWorks(aDirichletDomain, theDirections[i], theMiddle, theWallMargin,
+									theEdges, theNumEdges, theMaxHalfLength, theCosHalfAngle))
+				theLow = theMiddle;
+			else
+				theHigh = theMiddle;
+		}
+
+		//	Keep the first direction that goes farthest (the symmetric ones come first).
+		if (theLow > theBest * (1.0 + 1.0e-9) + 1.0e-12)
+		{
+			theBest			= theLow;
+			theBestExit		= theExit;
+			theBestIndex	= i;
+		}
+	}
+	if (theBest <= 0.0)
+	{
+		theErrorMessage = u"Found no starting view.";
+		goto CleanUpComputeStartingPlacement;
+	}
+
+	//	The placement:  at the basepoint, turn to look along -u with "up" as close to +y as possible,
+	//	then move the observer back a distance theBest along u.  (Row vectors:  rotation first.)
+	for (k = 0; k < 3; k++)
+		fwd[k] = - theDirections[theBestIndex][k];
+	up[0] = 0.0;	up[1] = 1.0;	up[2] = 0.0;
+	if (fabs(fwd[1]) > 0.99)
+	{
+		up[1] = 0.0;
+		up[2] = 1.0;
+	}
+	theDot = up[0]*fwd[0] + up[1]*fwd[1] + up[2]*fwd[2];
+	for (k = 0; k < 3; k++)
+		up[k] -= theDot * fwd[k];
+	theLength = sqrt(up[0]*up[0] + up[1]*up[1] + up[2]*up[2]);
+	for (k = 0; k < 3; k++)
+		up[k] /= theLength;
+	MatrixIdentity(&theRotation);
+	theRotation.m[0][0] = up[1]*fwd[2] - up[2]*fwd[1];	//	right = up × forward
+	theRotation.m[0][1] = up[2]*fwd[0] - up[0]*fwd[2];
+	theRotation.m[0][2] = up[0]*fwd[1] - up[1]*fwd[0];
+	for (k = 0; k < 3; k++)
+	{
+		theRotation.m[1][k] = up[k];
+		theRotation.m[2][k] = fwd[k];
+	}
+	theRotation.itsParity = ImagePositive;
+	PointOnRay(theSpaceType, theDirections[theBestIndex], theBest, &p);
+	MatrixTranslationToPoint(&theTranslation, theSpaceType, &p);
+	MatrixProduct(&theRotation, &theTranslation, aPlacement);
+
+	if (aReport != NULL)
+	{
+		for (k = 0; k < 3; k++)
+			aReport->itsDirection.v[k]	= theDirections[theBestIndex][k];
+		aReport->itsDirection.v[3]		= 0.0;
+		aReport->itsDistance			= theBest;
+		aReport->itsExitDistance		= theBestExit;
+		aReport->itsWallMargin			= WallMargin(aDirichletDomain, &p);
+		aReport->itsInradius			= theInradius;
+		aReport->itsOutradius			= theOutradius;
+		aReport->itsNearestEdgeInView	= NearestEdgeFromRay(aDirichletDomain, theDirections[theBestIndex], theBest,
+											theEdges, theNumEdges, theMaxHalfLength, theCosHalfAngle, 0.0, &p);
+		aReport->itsNumEdges			= theNumEdges;
+		aReport->itsNumEdgePoints		= 0;
+		aReport->itsNumDirections		= theNumDirections;
+		aReport->itsDirectionIndex		= theBestIndex;
+	}
+
+CleanUpComputeStartingPlacement:
+
+	FREE_MEMORY_SAFELY(theEdges);
+	FREE_MEMORY_SAFELY(theDirections);
+
+	return theErrorMessage;
+}
+
+double NearestEdgeInView(
+	DirichletDomain	*aDirichletDomain,
+	Honeycomb		*aHoneycomb,
+	const Matrix	*aPlacement,				//	the observer's placement
+	double			aViewHalfAngle,
+	unsigned int	aSamplesPerEdge,			//	0 = exactly (as the search does), n ≥ 2 = at n points per edge
+	double			aMaxDistanceFromBasepoint)	//	edges this near the basepoint count
+{
+	//	For the tests:  the distance from the observer to the nearest wall edge within the view cone,
+	//	in the observer's own frame (the inverse of the placement), where the line of sight is +z.
+	//	With aSamplesPerEdge ≥ 2 it uses points along the edges instead, a check independent
+	//	of NearestInConeOnSegment().  INFINITY if there is no edge in view, -1 on failure.
+	SpaceType		theSpaceType;
+	StartEdge		*theEdges		= NULL;
+	unsigned int	theNumEdges		= 0,
+					i,
+					j,
+					k;
+	Matrix			thePlacement,
+					theInverse;
+	Vector			theRaw,
+					x,
+					q,
+					theObserver;
+	double			theCosHalfAngle,
+					theMaxHalfLength,
+					theAxis[3]		= {0.0, 0.0, 1.0},
+					theLength,
+					s,
+					d,
+					theNearest		= INFINITY;
+
+	if (CollectEdges(aDirichletDomain, aHoneycomb, aMaxDistanceFromBasepoint, &theEdges, &theNumEdges, &theMaxHalfLength) != NULL)
+		return -1.0;
+	theSpaceType	= aDirichletDomain->itsSpaceType;
+	thePlacement	= *aPlacement;
+	MatrixGeometricInverse(&thePlacement, &theInverse);
+	theCosHalfAngle	= cos(aViewHalfAngle);
+	for (k = 0; k < 4; k++)
+		theObserver.v[k] = thePlacement.m[3][k];
+
+	if (aSamplesPerEdge < 2)
+		theNearest = NearestEdgeAlongView(theSpaceType, &theInverse, theAxis, &theObserver,
+						theEdges, theNumEdges, theMaxHalfLength, theCosHalfAngle, 0.0);
+	else
+	{
+		for (i = 0; i < theNumEdges; i++)
+			for (j = 0; j < aSamplesPerEdge; j++)
+			{
+				s = (double) j / (double) (aSamplesPerEdge - 1);
+				for (k = 0; k < 4; k++)
+					theRaw.v[k] = (1.0 - s) * theEdges[i].itsEnd[0].v[k] + s * theEdges[i].itsEnd[1].v[k];
+				if (VectorNormalize(&theRaw, theSpaceType, &x) != NULL)
+					continue;
+				VectorTimesMatrix(&x, &theInverse, &q);
+				theLength = sqrt(q.v[0]*q.v[0] + q.v[1]*q.v[1] + q.v[2]*q.v[2]);
+				if (theLength > 1.0e-12 && q.v[2] < theCosHalfAngle * theLength)
+					continue;
+				d = DistanceFromPairValue(theSpaceType, PairValue(theSpaceType, &q, &gBasepoint));
+				if (d < theNearest)
+					theNearest = d;
+			}
+	}
+	FREE_MEMORY_SAFELY(theEdges);
+
+	return theNearest;
 }

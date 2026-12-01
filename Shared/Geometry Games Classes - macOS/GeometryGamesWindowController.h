@@ -30,6 +30,7 @@
 - (id)initWithDelegate:(id<GeometryGamesWindowControllerDelegate>)aDelegate;
 - (void)createToolbar;
 - (void)createSubviews;
+- (BOOL)restoreSavedFrame;	//	added November 2026 (Curved Spaces Deep Tiling, version 6)
 - (void)handlePossibleGPUChangeNotification:(NSNotification *)aNotification;
 - (void)windowWillClose:(NSNotification *)aNotification;
 

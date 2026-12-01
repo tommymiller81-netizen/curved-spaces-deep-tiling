@@ -349,17 +349,30 @@ typedef enum
 } ObjectLocation;
 
 //	Added November 2026 (version 5):  several kinds of objects at once.
+//	Modified November 2026 (version 6):  four placements, each with its own kind of object.
 //
-//	Each kind of centerpiece (Earth, galaxy, elliptical galaxy, galaxy cluster,
-//	gyroscope) has its own settings, in ModelData's itsObjects[], indexed by
-//	CenterpieceType.  ObjectsScattered puts itsCount objects in each tile,
-//	at random or evenly spread points of the Dirichlet domain:  either the same
-//	points in every tile, so that every tile holds images of the same objects,
-//	as in a multiply connected space, or, with itsDifferentPerTile, points
-//	chosen for each tile from a pool of SCATTER_POOL_SIZE random points
-//	(see TileHash() and ScatterPoolIndex()).  itsCenterpieceType remains,
-//	as the first kind shown (or CenterpieceNone), for the code that expects
-//	a single centerpiece.
+//	ModelData's itsObjects[] holds the settings of each placement (ObjectSlot):
+//	the tile centers, the face centers, the vertices, and several per tile.
+//	Each placement may show any kind of object (itsKind:  Earth, spiral galaxy,
+//	elliptical galaxy, galaxy cluster, gyroscope) at its own size.  Several per tile
+//	puts itsCount objects in each tile, at random or evenly spread points of the
+//	Dirichlet domain:  either the same points in every tile, so that every tile holds
+//	images of the same objects, as in a multiply connected space, or, with
+//	itsDifferentPerTile, points chosen for each tile from a pool of SCATTER_POOL_SIZE
+//	random points (see TileHash() and ScatterPoolIndex()).  Objects at face centers
+//	and vertices turn their axis (a galaxy's disk normal, Earth's or the gyroscope's
+//	spin axis) along the line from the tile's center through their point, so a spiral
+//	galaxy at a face center lies in the face;  the others keep Weeks' tilt.
+//	itsCenterpieceType remains, as the first kind shown (or CenterpieceNone),
+//	for the code that expects a single centerpiece.
+typedef enum
+{
+	ObjectSlotCenter,	//	at the center of each tile
+	ObjectSlotFace,		//	at the center of each face of the tiling
+	ObjectSlotVertex,	//	at each vertex of the tiling
+	ObjectSlotSeveral,	//	several at chosen points in each tile
+	NUM_OBJECT_SLOTS
+} ObjectSlot;
 #define NUM_OBJECT_TYPES		8		//	room for every CenterpieceType
 #define MAX_SCATTERED_OBJECTS	64
 #define SCATTER_POOL_SIZE		1024	//	a power of 2 (see ScatterPoolIndex())
@@ -367,7 +380,8 @@ typedef enum
 typedef struct
 {
 	bool			itsShown;
-	ObjectLocation	itsLocation;
+	CenterpieceType	itsKind;				//	version 6:  the kind of object, never CenterpieceNone
+	ObjectLocation	itsLocation;			//	version 6:  fixed by the placement (see SlotLocation())
 	unsigned int	itsCount;				//	for ObjectsScattered:  1 to MAX_SCATTERED_OBJECTS
 	bool			itsEvenlySpread,		//	for ObjectsScattered:  evenly spread points rather than random ones
 					itsDifferentPerTile;	//	for ObjectsScattered:  each tile its own random points
@@ -433,13 +447,19 @@ typedef struct
 //	Added November 2026 (version 3):  depth cues and field of view.
 //	All lengths are in the program's own units, in which spherical and
 //	hyperbolic spaces have curvature radius 1.
-//	DIMMING_REFERENCE_DISTANCE is the luminosity distance D₀ out to which
-//	images keep their full brightness when inverse-square dimming is on.
-//	The Brightness slider rescales the result.
-#define DIMMING_REFERENCE_DISTANCE		1.0
-#define DEFAULT_DE_SITTER_RADIUS		4.0
-#define MIN_DE_SITTER_RADIUS			0.25
-#define MAX_DE_SITTER_RADIUS			10000.0
+//	The dimming reference D₀ is the luminosity distance out to which images
+//	keep their full brightness when inverse-square dimming is on (version 6:
+//	a setting, "Full brightness to").  The Brightness slider rescales the result.
+//	The redshift range z_max is the redshift that takes the last color of the
+//	redshift colors (version 6;  see RedshiftColorParameter()).
+#define DEFAULT_DIMMING_REFERENCE		0.25
+#define MIN_DIMMING_REFERENCE			0.001
+#define MAX_DIMMING_REFERENCE			100.0
+#define DEFAULT_REDSHIFT_RANGE			200.0
+#define MIN_REDSHIFT_RANGE				0.1
+#define MAX_REDSHIFT_RANGE				1.0e6
+#define START_VIEW_HALF_ANGLE			0.95531661812450927816	//	atan(√2):  a 90° view of any shape (version 6, see ComputeStartingPlacement())
+#define CUSTOM_SPACE_APERTURE			0.9375	//	the thinnest walls that still show (version 6)
 #define DEFAULT_FOG_LENGTH				8.0		//	λ
 #define MIN_FOG_LENGTH					0.25
 #define MAX_FOG_LENGTH					256.0
@@ -450,19 +470,28 @@ typedef struct
 #define MIN_BRIGHTNESS					(1.0/16.0)
 #define MAX_BRIGHTNESS					256.0
 #define MAX_TELESCOPE_TILES				12000000	//	about 6 GB while the telescope tiling is built
+#define MAX_HONEYCOMB_CELLS				(0xFFFFFFFFu / (unsigned int) sizeof(Honeycell))	//	version 6:  the limit in AllocateHoneycomb()
 #define TELESCOPE_CONE_MARGIN			1.25		//	the cone's half-angle, relative to the view's half-diagonal
 
 //	Added November 2026 (version 5):  the horn, the region of the automatic deep build.
-//	Seen from the observer, looking along the direction of view, it holds the tiles that
-//	"Draw deeper as the view narrows" draws for every field of view from 90° down to the
-//	narrowest one its depth allows:  at a distance d beyond the drawing depth D, the cone
-//	(TELESCOPE_CONE_MARGIN times the half-diagonal) of the field whose automatic depth is d,
-//	and nearer than D the cone of the 90° view (see HornHalfAngle() in CurvedSpacesFileIO.c).
+//	Modified November 2026 (version 6):  the deep tiling is the full tiling plus a horn beyond it.
+//	Seen from the observer, looking along the direction of view, the horn holds the tiles that
+//	"Draw deeper as the view narrows" draws for the field of view it was built for and every
+//	narrower one its depth allows:  at a distance d, the smaller of the cone of that field
+//	(itsBaseHalfAngle, TELESCOPE_CONE_MARGIN times the view's half-diagonal) and the cone of
+//	the field whose automatic depth is d (see HornHalfAngle() in CurvedSpacesFileIO.c), so it
+//	narrows with distance.  Only the tiles beyond the full tiling (translation distance more
+//	than itsFullTilingRadius) are kept;  the full tiling supplies the rest, in every direction.
 //	Tiles whose centers lie within itsMargin of the horn are kept too.  The half-angles
-//	are tabulated at HORN_TABLE_SIZE + 1 evenly spaced distances from D to itsTableEnd.
+//	of the automatic depth are tabulated at HORN_TABLE_SIZE + 1 evenly spaced distances
+//	from D to itsTableEnd.
 #define HORN_TABLE_SIZE					1024
 typedef struct HornBuildInputs	HornBuildInputs;	//	see PrepareHornBuild()
 #define HORN_TILE_BUDGET				6000000		//	about 1.7 GB while the horn is built (measured, Seifert-Weber space)
+#define HORN_MIN_GAIN					0.05		//	version 6:  a horn is built only if it draws at least this much deeper than the full tiling
+#define HORN_SINGLE_STAGE_TILES			400000		//	version 6:  a larger horn comes in two stages, the first for the current view
+#define HORN_DUPLICATE_BAND				1.0e-6		//	version 6:  tiles this near the full tiling's edge may be in both (see MergeHoneycombs())
+#define HORN_ANGLE_TOLERANCE			1.0e-6		//	version 6:  radians;  a still view's aim angle comes out near 1e-8, not 0
 typedef struct
 {
 	SpaceType	itsSpaceType;
@@ -471,6 +500,11 @@ typedef struct
 				itsTableEnd,		//	the automatic depth of the narrowest field of view
 				itsAspect,			//	the view's half-diagonal over its half-width along the larger side
 				itsWideHalfAngle,	//	the cone half-angle of the 90° view
+				itsBaseHalfAngle,	//	version 6:  the cone half-angle of the field the horn was built for
+				itsBaseField,		//	version 6:  that field of view, in degrees
+				itsFullRadius,		//	version 6:  the depth the full tiling can be drawn to (its itsMaxHorizonRadius)
+				itsFullTilingRadius,//	version 6:  the full tiling holds every tile within this translation distance
+				itsNarrowFrom,		//	version 6:  nearer than this the search follows the horn's width there (see HornAccepts())
 				itsMargin,
 				itsSinhMargin,		//	sinh(itsMargin), or itsMargin in flat space
 				itsPadding,			//	the search goes this much deeper, as the telescope build's does
@@ -524,6 +558,12 @@ struct ModelData
 	
 	//	When the user pauses the motion, remember the previous speed.
 	double			itsPrePauseUserSpeed;
+
+	//	Added November 2026 (version 6):  the starting view of the Space tab's spaces,
+	//	computed by ComputeStartingPlacement() when such a space is loaded
+	//	(see SetStartingPlacement()).  Other spaces start where Weeks' program does.
+	bool			itsStartingPlacementFlag;
+	Matrix			itsStartingPlacement;
 
 #ifdef CENTERPIECE_DISPLACEMENT
 	//	Keep track of the centerpiece's placement in the world.  The transformation moves
@@ -638,11 +678,11 @@ struct ModelData
 	//	and the points of the Dirichlet domain where scattered objects go
 	//	(normalized relative to the SpaceType).  itsScatterChangeCount
 	//	tells the renderer when the points have changed.
-	ObjectSettings	itsObjects[NUM_OBJECT_TYPES];
-	unsigned int	itsNumScatterPoints[NUM_OBJECT_TYPES];
-	Vector			itsScatterPoints[NUM_OBJECT_TYPES][MAX_SCATTERED_OBJECTS];
-	unsigned int	itsScatterPoolSize[NUM_OBJECT_TYPES];
-	Vector			itsScatterPool[NUM_OBJECT_TYPES][SCATTER_POOL_SIZE];
+	ObjectSettings	itsObjects[NUM_OBJECT_SLOTS];			//	version 6:  by placement (ObjectSlot)
+	unsigned int	itsNumScatterPoints[NUM_OBJECT_SLOTS];
+	Vector			itsScatterPoints[NUM_OBJECT_SLOTS][MAX_SCATTERED_OBJECTS];
+	unsigned int	itsScatterPoolSize[NUM_OBJECT_SLOTS];
+	Vector			itsScatterPool[NUM_OBJECT_SLOTS][SCATTER_POOL_SIZE];
 	unsigned int	itsScatterChangeCount;
 
 	//	Draw the walls of the Dirichlet domain?
@@ -682,7 +722,7 @@ struct ModelData
 	unsigned int	itsNumVertexObjectsDrawn;
 	bool			itsVertexObjectsCapped;
 
-	//	Added November 2026 (version 3).
+	//	Added November 2026 (version 3);  modified (version 6).
 	//
 	//	Brightness, fog and inverse-square dimming, applied on the GPU
 	//	(see DepthCueFactor() in CurvedSpacesGPUFunctions.metal).
@@ -692,29 +732,29 @@ struct ModelData
 	//
 	//	where the exponential factor applies when itsFogFlag is set
 	//	and the last factor when itsDimmingFlag is set.  d is measured along
-	//	the line of sight in the program's own units.  The luminosity distance is
+	//	the line of sight in the program's own units, in which spherical and
+	//	hyperbolic spaces have curvature radius R = 1, and (version 6) the
+	//	light-travel distance h equals d.  The luminosity distance is
 	//
-	//		flat spaces			Hubble law (q₀ = 1, D_L = cz/H₀ ∝ d)	D_L = d
-	//		hyperbolic spaces	de Sitter, D_L = R tanh(h/R), h ∝ d		D_L = R_dS tanh(d/R_dS)
+	//		flat spaces			Hubble law (q₀ = 1)		D_L = d
+	//		hyperbolic spaces	de Sitter, R = 1, h = d	D_L = tanh d
 	//		spherical spaces	no inverse-square dimming
 	//
-	//	d is the distance in this program, in arbitrary units.  The light-travel
-	//	distance h is proportional to d, with an unknown constant of proportionality,
-	//	which the program sets through R_dS (itsDeSitterRadius), the distance d
-	//	at which h = R.  The program's D_L is the de Sitter D_L in the units of d.
-	//	D₀ = DIMMING_REFERENCE_DISTANCE.
+	//	and D₀ is itsDimmingReference ("Full brightness to").
 	//
 	//	itsRedshiftColoring colors each image by its redshift z,
 	//
-	//		hyperbolic spaces	de Sitter		z + 1 = cosh(h/R) = cosh(d/R_dS)
-	//		flat spaces			Hubble law		z = d/R_dS  (z = 1 at d = R_dS)
+	//		hyperbolic spaces	de Sitter		z + 1 = cosh d
+	//		flat spaces			Hubble law		z = d
 	//		spherical spaces	none
 	//
-	//	through the parameter t = z/(1+z), the fractional drop in frequency,
-	//	so each color stands for the same z whatever R_dS is (see RedshiftColorRGB()).
+	//	through the parameter t = ln(1+z) / ln(1+z_max), clamped to [0,1], with
+	//	z_max = itsRedshiftRange (version 6:  colors evenly spread in ln(1+z);
+	//	see RedshiftColorParameter() and RedshiftColorRGB()).
 	double			itsFogLength;			//	λ
 	bool			itsDimmingFlag;
-	double			itsDeSitterRadius;		//	R_dS, in the program's units
+	double			itsDimmingReference,	//	version 6:  D₀
+					itsRedshiftRange;		//	version 6:  z_max
 	RedshiftColoring	itsRedshiftColoring;
 	double			itsBrightness;			//	1.0 = the images' own colors
 
@@ -755,9 +795,10 @@ struct ModelData
 	unsigned int	itsTelescopeNumTiles;	//	tiles in the telescope build
 
 	//	Added November 2026 (version 5):  the automatic deep build (see HornShape).
-	//	While itsHornInstalled is set, itsHoneycomb holds the horn's tiles and
-	//	itsFullHoneycomb the full tiling, which comes back as soon as the observer
-	//	moves, or turns farther than the horn covers (see RestoreFullTiling()).
+	//	While itsHornInstalled is set, itsHoneycomb holds the full tiling's tiles followed
+	//	by the horn's (version 6), and itsFullHoneycomb the full tiling alone, which comes back
+	//	as soon as the observer moves, or when the view no longer needs the horn
+	//	(see RestoreFullTiling() and HornShouldGiveWay()).
 	bool			itsAutoDeepenFlag,		//	"Deepen automatically when the view is still"
 					itsHornInstalled;
 	Honeycomb		*itsFullHoneycomb;
@@ -809,18 +850,22 @@ extern void			SetCenterpiece(ModelData *md, CenterpieceType aCenterpieceChoice);
 //	Added November 2026 (version 5):  several kinds of objects
 extern void			SetUpObjectSettings(ModelData *md);
 extern bool			IsObjectType(CenterpieceType aType);
-extern void			SetObjectShown(ModelData *md, CenterpieceType aType, bool aShownFlag);
-extern void			SetObjectPlacement(ModelData *md, CenterpieceType aType, ObjectLocation aLocation);
-extern void			SetObjectCount(ModelData *md, CenterpieceType aType, unsigned int aCount);
-extern void			SetObjectEvenlySpread(ModelData *md, CenterpieceType aType, bool anEvenlySpreadFlag);
-extern void			SetObjectDifferentPerTile(ModelData *md, CenterpieceType aType, bool aDifferentFlag);
-extern void			SetObjectScale(ModelData *md, CenterpieceType aType, double aScale);
-extern void			SetObjectSeed(ModelData *md, CenterpieceType aType, unsigned int aSeed);
-extern bool			ObjectIsShown(ModelData *md, CenterpieceType aType);
+extern ObjectLocation	SlotLocation(ObjectSlot aSlot);	//	version 6:  the slots replace the kinds below
+extern void			SetObjectShown(ModelData *md, ObjectSlot aSlot, bool aShownFlag);
+extern void			SetObjectKind(ModelData *md, ObjectSlot aSlot, CenterpieceType aKind);
+extern void			SetObjectCount(ModelData *md, ObjectSlot aSlot, unsigned int aCount);
+extern void			SetObjectEvenlySpread(ModelData *md, ObjectSlot aSlot, bool anEvenlySpreadFlag);
+extern void			SetObjectDifferentPerTile(ModelData *md, ObjectSlot aSlot, bool aDifferentFlag);
+extern void			SetObjectScale(ModelData *md, ObjectSlot aSlot, double aScale);
+extern void			SetObjectSeed(ModelData *md, ObjectSlot aSlot, unsigned int aSeed);
+extern bool			ObjectIsShown(ModelData *md, ObjectSlot aSlot);
+extern bool			KindIsShown(ModelData *md, CenterpieceType aKind);
+extern bool			ObjectSlotIsOriented(ObjectSlot aSlot);
+extern void			ObjectAnchorPlacement(SpaceType aSpaceType, const Vector *aPoint, Matrix *aPlacement);
 extern bool			AnyObjectShown(ModelData *md);
 extern bool			AnyObjectsAtVertices(ModelData *md);
 extern void			SyncLegacyCenterpiece(ModelData *md);
-extern ErrorText	RefreshScatterPoints(ModelData *md, CenterpieceType aType);
+extern ErrorText	RefreshScatterPoints(ModelData *md, ObjectSlot aSlot);
 extern ErrorText	RefreshAllScatterPoints(ModelData *md);
 extern void			MakeGalaxyCluster(GalaxyCluster *aCluster, uint64_t aSeed);	//	added November 2026 (version 5)
 extern bool			ClusterMemberIsNear(unsigned int anIndex);
@@ -837,11 +882,14 @@ extern void			SetShowWalls(ModelData *md, bool aShowWallsFlag);
 //	Added November 2026 (version 3)
 extern void			SetFogLength(ModelData *md, double aFogLength);
 extern void			SetDimmingFlag(ModelData *md, bool aDimmingFlag);
-extern void			SetDeSitterRadius(ModelData *md, double aDeSitterRadius);
+extern void			SetDimmingReference(ModelData *md, double aDimmingReference);	//	version 6
+extern void			SetRedshiftRange(ModelData *md, double aRedshiftRange);			//	version 6
 extern void			SetBrightness(ModelData *md, double aBrightness);
 extern void			SetLightBackgroundFlag(ModelData *md, bool aLightBackgroundFlag);
 extern void			SetRedshiftColoring(ModelData *md, RedshiftColoring aRedshiftColoring);
-extern double		RedshiftOfDistance(SpaceType aSpaceType, double aDeSitterRadius, double aDistance);
+extern double		RedshiftOfDistance(SpaceType aSpaceType, double aDistance);	//	version 6:  h = d, R = 1
+extern double		LuminosityDistance(SpaceType aSpaceType, double aDistance);	//	version 6
+extern double		RedshiftColorParameter(double aRedshift, double aRedshiftRange);	//	version 6
 extern void			RedshiftColorRGB(RedshiftColoring aRedshiftColoring, double t, double anRGB[3]);
 extern void			SetVertexFigureScale(ModelData *md, double aScale);
 extern double		EffectiveVertexFigureScale(ModelData *md);
@@ -879,10 +927,21 @@ extern ErrorText	PrepareHornBuild(ModelData *md, const HornShape *aHorn, HornBui
 extern ErrorText	RunHornBuild(HornBuildInputs *anInputs, Honeycomb **aHoneycomb);
 extern void			FreeHornBuild(HornBuildInputs **anInputs);
 extern double		EstimateHornTiles(SpaceType aSpaceType, double aTilesPerUnitVolume, const HornShape *aHorn, double aMaxDepth);
+extern double		EstimateHornNewTiles(SpaceType aSpaceType, double aTilesPerUnitVolume, const HornShape *aHorn, double aMaxDepth);	//	added November 2026 (version 6)
 extern void			InstallHornTiling(ModelData *md, Honeycomb **aHoneycomb, const HornShape *aHorn, const Matrix *aPlacement);
 extern void			RestoreFullTiling(ModelData *md);
 extern double		HornCoverage(ModelData *md);
 extern bool			HornShouldGiveWay(ModelData *md);
+//	Added November 2026 (version 6)
+extern double		FullTilingRadius(ModelData *md);
+extern bool			HornNeeded(ModelData *md);
+extern double		HornViewAngle(ModelData *md, const Matrix *aHornPlacement, double aViewWidth, double aViewHeight);
+extern bool			HornPositionMatches(ModelData *md, const Matrix *aHornPlacement);
+extern void			PlanHornBuild(ModelData *md, double aViewWidth, double aViewHeight, double aBudget,
+						HornShape *aHorn, unsigned int *aStage, unsigned int *aNumStages);
+extern bool			HornBuildServesView(ModelData *md, const HornShape *aHorn, const Matrix *aPlacement,
+						double aViewWidth, double aViewHeight);
+extern double		HornBudget(ModelData *md);
 extern double		TelescopeAimAngle(ModelData *md);
 extern double		ViewHalfDiagonalAngle(double aViewWidth, double aViewHeight, double aFieldOfView);
 extern void			ClearVertexClasses(ModelData *md);
@@ -901,6 +960,8 @@ extern void			InstallTelescopeTiling(ModelData *md, Honeycomb **aHoneycomb, uint
 extern double		EstimateFullBuildTileCount(ModelData *md, double aBuildRadius);
 extern double		EstimateBuildSeconds(ModelData *md, double aNumTiles, bool aTelescopeFlag);
 extern double		InitialUserSpeed(void);
+extern void			SetStartingPlacement(ModelData *md);	//	version 6
+extern void			GoToStartingPlacement(ModelData *md);	//	version 6
 
 //	in CurvedSpacesTiling.c
 //	Added November 2026 (version 4):  progress reports and cancellation (see ProgressPhase above).
@@ -936,6 +997,8 @@ extern double		DirichletDomainOutradius(DirichletDomain *aDirichletDomain);
 extern void			StayInDirichletDomain(DirichletDomain *aDirichletDomain, Matrix *aPlacement);
 extern ErrorText	ConstructHoneycomb(MatrixList *aHolonomyGroup, DirichletDomain *aDirichletDomain, Honeycomb **aHoneycomb);
 extern void			FreeHoneycomb(Honeycomb **aHoneycomb);
+extern ErrorText	MergeHoneycombs(Honeycomb *aFirst, const uint64_t *aFirstOwnership, Honeycomb *aSecond, const uint64_t *aSecondOwnership,
+						Honeycomb **aMerged, uint64_t **aMergedOwnership);	//	added November 2026 (version 6)
 extern void			MakeDirichletMesh(DirichletDomain *aDirichletDomain, double aCurrentAperture, bool aShowColorCoding,
 						unsigned int *aNumMeshVertices, double (**someMeshVertexPositions)[4], double (**someMeshVertexTexCoords)[3], double (**someMeshVertexColors)[4],
 						unsigned int *aNumMeshFacets, unsigned int (**someMeshFacets)[3]);
@@ -958,6 +1021,26 @@ extern void			SelectFirstCellOnly(Honeycomb *aHoneycomb);
 #endif
 extern unsigned int	GetDirichletDomainFaceCenters(DirichletDomain *aDirichletDomain, unsigned int aMaxNumFaces, Vector someFaceCenters[], FaceCenterKind someKinds[]);
 extern unsigned int	GetDirichletDomainVertices(DirichletDomain *aDirichletDomain, unsigned int aMaxNumVertices, Vector someVertices[]);
+extern unsigned int	GetDirichletDomainEdges(DirichletDomain *aDirichletDomain, unsigned int aMaxNumEdges, Vector someEnds[][2]);	//	version 6
+//	Added November 2026 (version 6):  the starting view (see ComputeStartingPlacement()).
+typedef struct
+{
+	Vector			itsDirection;			//	(x,y,z,0), unit length:  from the basepoint toward the observer
+	double			itsDistance,			//	from the observer to the basepoint, where the centerpiece sits
+					itsExitDistance,		//	how far the central tile reaches in that direction
+					itsWallMargin,			//	from the observer to the nearest face plane
+					itsInradius,
+					itsOutradius,
+					itsNearestEdgeInView;	//	from the observer to the nearest wall edge within the view cone
+	unsigned int	itsNumEdges,			//	edges of the tiling near the basepoint, each once
+					itsNumEdgePoints,
+					itsNumDirections,
+					itsDirectionIndex;		//	which direction won (see ComputeStartingPlacement())
+} StartingPointReport;
+extern ErrorText	ComputeStartingPlacement(DirichletDomain *aDirichletDomain, Honeycomb *aHoneycomb, double aViewHalfAngle,
+						Matrix *aPlacement, StartingPointReport *aReport);
+extern double		NearestEdgeInView(DirichletDomain *aDirichletDomain, Honeycomb *aHoneycomb, const Matrix *aPlacement,
+						double aViewHalfAngle, unsigned int aSamplesPerEdge, double aMaxDistanceFromBasepoint);
 
 //	in CurvedSpacesSphere.c
 extern void			MakeSphereMesh(double aRadius, unsigned int aNumSubdivisions, const double aColor[4],

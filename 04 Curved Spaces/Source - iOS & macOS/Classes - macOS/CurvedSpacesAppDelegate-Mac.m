@@ -81,8 +81,66 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	the user may choose File : New Window to create additional windows.
 	[itsWindowControllers addObject:[[CurvedSpacesWindowController alloc] initWithDelegate:self]];
 	
-	if (GetUserPrefBool(u"is first launch"))
-		[self showHelpPageWithIndex:HelpHowToFly];
+	//	Modified November 2026 (version 6):  How to Fly opens at every launch,
+	//	just after the Deep Tiling panel, beside it.
+	[self performSelector:@selector(showHowToFlyAtLaunch) withObject:nil afterDelay:0.75];
+}
+
+- (void)showHowToFlyAtLaunch
+{
+	//	Added November 2026 (version 6).
+	[self showHelpPageWithIndex:HelpHowToFly];
+}
+
+- (void)showHelpPageWithIndex:(unsigned int)aHelpPageIndex
+{
+	//	Added November 2026 (version 6):  the Help window, when it first opens,
+	//	goes in the free part of the screen beside the main window.
+	bool						theNewFlag	= ([self helpWindow] == nil);
+	GeometryGamesWindowController	*theController;
+
+	[super showHelpPageWithIndex:aHelpPageIndex];
+
+	theController = [[self geometryGamesWindowControllers] firstObject];
+	if (theNewFlag && [theController isKindOfClass:[CurvedSpacesWindowController class]])
+		[(CurvedSpacesWindowController *)theController placePanel:[self helpWindow]];
+}
+
+- (void)commandAboutDeepTiling:(id)sender
+{
+	//	Added November 2026 (version 6):  this program's name and version, and its origin.
+	NSString			*theVersion;
+	NSMutableAttributedString	*theCredits;
+	NSMutableParagraphStyle		*theStyle;
+	NSDictionary		*theText,
+						*theLink;
+
+	UNUSED_PARAMETER(sender);
+
+	theVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+	theStyle = [[NSMutableParagraphStyle alloc] init];
+	[theStyle setAlignment:NSTextAlignmentCenter];
+	theText = @{NSFontAttributeName: [NSFont systemFontOfSize:[NSFont smallSystemFontSize]],
+				NSForegroundColorAttributeName: [NSColor labelColor],
+				NSParagraphStyleAttributeName: theStyle};
+	theCredits = [[NSMutableAttributedString alloc] initWithString:
+		@"Based on Curved Spaces 4.2.2 by Jeff Weeks\n" attributes:theText];
+	theLink = [theText mutableCopy];
+	[(NSMutableDictionary *)theLink setObject:[NSURL URLWithString:@"https://www.geometrygames.org/CurvedSpaces/"] forKey:NSLinkAttributeName];
+	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:@"www.geometrygames.org/CurvedSpaces" attributes:theLink]];
+	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:
+		@"\n\nDeep tiling version by Thomas Miller, 2026\n" attributes:theText]];
+	theLink = [theText mutableCopy];
+	[(NSMutableDictionary *)theLink setObject:[NSURL URLWithString:@"https://doi.org/10.5281/zenodo.24637027"] forKey:NSLinkAttributeName];
+	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:@"doi:10.5281/zenodo.24637027" attributes:theLink]];
+	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:
+		@"\n\nGNU General Public License, version 2 or later" attributes:theText]];
+
+	[NSApp orderFrontStandardAboutPanelWithOptions:@{
+		NSAboutPanelOptionApplicationName:		@"Curved Spaces Deep Tiling",
+		NSAboutPanelOptionApplicationVersion:	(theVersion != nil ? theVersion : @""),
+		NSAboutPanelOptionVersion:				@"",	//	no build number in parentheses
+		NSAboutPanelOptionCredits:				theCredits}];
 }
 
 
@@ -91,7 +149,8 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	NSMenu			*theMenuBar,
 					*theMenu,
 					*theSubmenu;
-	NSMenuItem		*theItemWithKeyModifier;
+	NSMenuItem		*theItemWithKeyModifier,
+					*theWindowItem;	//	version 6
 	unsigned int	i;
 	
 	static const struct
@@ -139,8 +198,8 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	Application menu
 	//	(Cocoa replaces the title with the localized CFBundleName.)
 	theMenu = AddSubmenuWithTitle(theMenuBar, u"Curved Spaces");
-		[theMenu addItemWithTitle:GetLocalizedTextAsNSString(u"About Curved Spaces")
-			action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+		[theMenu addItemWithTitle:@"About Curved Spaces Deep Tiling"	//	modified November 2026 (version 6)
+			action:@selector(commandAboutDeepTiling:) keyEquivalent:@""];
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:GetLocalizedTextAsNSString(u"Hide Curved Spaces")
 			action:@selector(hide:) keyEquivalent:@"h"];
@@ -280,6 +339,25 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 			action:@selector(commandCopyImageRGB:) keyEquivalent:@"c"];	//	use commandCopyImageRGBA: to save with transparency
 		[theMenu addItemWithTitle:GetLocalizedTextAsNSString(u"Save Image…")
 			action:@selector(commandSaveImageRGB:) keyEquivalent:@"s"];	//	use commandCopyImageRGBA: to save with transparency
+		[theMenu addItem:[NSMenuItem separatorItem]];
+		[theMenu addItemWithTitle:@"Record Video…"	//	added November 2026 (version 6, English only); "Stop Recording" while recording
+			action:@selector(commandRecordVideo:) keyEquivalent:@"r"];
+	theMenu = nil;
+
+	//	Window menu (added November 2026, version 6, English only).  Registered with AppKit,
+	//	which adds the list of windows and, in macOS 15 and later, Fill, Center and Move & Resize.
+	theMenu = [[NSMenu alloc] initWithTitle:@"Window"];
+	theWindowItem = [[NSMenuItem alloc] initWithTitle:@"Window" action:NULL keyEquivalent:@""];
+	[theWindowItem setSubmenu:theMenu];
+	[theMenuBar addItem:theWindowItem];
+		[theMenu addItemWithTitle:@"Minimize"
+			action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+		[theMenu addItemWithTitle:@"Zoom"
+			action:@selector(performZoom:) keyEquivalent:@""];
+		[theMenu addItem:[NSMenuItem separatorItem]];
+		[theMenu addItemWithTitle:@"Bring All to Front"
+			action:@selector(arrangeInFront:) keyEquivalent:@""];
+	[NSApp setWindowsMenu:theMenu];
 	theMenu = nil;
 
 	//	Help menu

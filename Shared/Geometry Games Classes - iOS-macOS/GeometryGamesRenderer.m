@@ -1036,6 +1036,83 @@ CleanUpNewOffscreenImageWithSize:
 	return theCGImage;
 }
 
+#if (TARGET_OS_OSX)
+- (bool)renderOffscreenIntoPixelBuffer:(CVPixelBufferRef)aPixelBuffer modelData:(ModelData *)md
+{
+	//	Added November 2026 (Curved Spaces Deep Tiling, version 6):  a frame of a video.
+	//	The same drawing as -newOffscreenImageWithSize:modelData:, but Core Image writes
+	//	the result straight into aPixelBuffer (BGRA), in Display P3, on the GPU.
+	static CIContext				*theMovieCIContext	= nil;	//	kept, because a CIContext is costly to make
+	static __weak id<MTLDevice>		theMovieDevice		= nil;
+	unsigned int					theWidthPx,
+									theHeightPx,
+									theMaxSizePx;
+	NSDictionary<NSString *, id>	*theInflightDataBuffers;
+	MTLRenderPassDescriptor			*theRenderPassDescriptor;
+	id<MTLCommandBuffer>			theCommandBuffer;
+	id<MTLTexture>					theColorBuffer;
+	CGColorSpaceRef					theWorkingColorSpace,
+									theOutputColorSpace;
+	CIImage							*theCIImage;
+
+	if (aPixelBuffer == NULL)
+		return false;
+	theWidthPx		= (unsigned int) CVPixelBufferGetWidth(aPixelBuffer);
+	theHeightPx		= (unsigned int) CVPixelBufferGetHeight(aPixelBuffer);
+	theMaxSizePx	= [self maxFramebufferSize];
+	if (theWidthPx == 0 || theHeightPx == 0 || theWidthPx > theMaxSizePx || theHeightPx > theMaxSizePx)
+		return false;
+
+	if (theMovieCIContext == nil || theMovieDevice != itsDevice)
+	{
+		//	As in -newOffscreenImageWithSize:modelData:, the color buffer holds linear Display P3.
+		theWorkingColorSpace	= CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearDisplayP3);
+		theMovieCIContext		= [CIContext contextWithMTLDevice:itsDevice options:@{
+									kCIContextWorkingColorSpace:	(__bridge id)theWorkingColorSpace,
+									kCIContextWorkingFormat:		@(kCIFormatRGBAh)}];
+		theMovieDevice			= itsDevice;
+		CGColorSpaceRelease(theWorkingColorSpace);
+		if (theMovieCIContext == nil)
+			return false;
+	}
+
+	theInflightDataBuffers = [self prepareInflightDataBuffersForOffscreenRenderingAtSize:(CGSize){theWidthPx, theHeightPx} modelData:md];
+	theRenderPassDescriptor = CreateRenderTarget(
+								itsDevice,
+								itsColorPixelFormat,
+								itsDepthBufferFlag   ? MTLPixelFormatDepth32Float : MTLPixelFormatInvalid,
+								itsStencilBufferFlag ? MTLPixelFormatStencil8     : MTLPixelFormatInvalid,
+								theWidthPx,
+								theHeightPx,
+								itsMultisamplingFlag,
+								[self adjustedClearColorWithModelData:md]);
+	theCommandBuffer = [itsCommandQueue commandBuffer];
+	[self encodeCommandsToCommandBuffer: theCommandBuffer
+			   withRenderPassDescriptor: theRenderPassDescriptor
+					inflightDataBuffers: theInflightDataBuffers
+							  modelData: md];
+	[theCommandBuffer commit];
+	[theCommandBuffer waitUntilCompleted];
+
+	theColorBuffer = (itsMultisamplingFlag ?
+						theRenderPassDescriptor.colorAttachments[0].resolveTexture :
+						theRenderPassDescriptor.colorAttachments[0].texture);
+
+	//	Core Image takes a Metal texture's first row as the bottom, so turn it over, as for an image,
+	//	and it writes the image's top into the pixel buffer's first row.
+	theCIImage = [[CIImage imageWithMTLTexture:theColorBuffer options:nil]
+					imageByApplyingOrientation:kCGImagePropertyOrientationDownMirrored];
+	if (theCIImage == nil)
+		return false;
+	theOutputColorSpace = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
+	[theMovieCIContext render:theCIImage toCVPixelBuffer:aPixelBuffer
+						bounds:CGRectMake(0.0, 0.0, theWidthPx, theHeightPx) colorSpace:theOutputColorSpace];
+	CGColorSpaceRelease(theOutputColorSpace);
+
+	return true;
+}
+#endif
+
 - (CGSize)clampToMaxFramebufferSize:(CGSize)aPreferredImageSizePx
 {
 	unsigned int	theMaxFramebufferSizePx;

@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1F0057261DEC6563000D8964 /* CurvedSpacesAppDelegate-Mac.m in Sources */ = {isa = PBXBuildFile; fileRef = 1F0057211DEC6563000D8964 /* CurvedSpacesAppDelegate-Mac.m */; };
 		1F0057271DEC6563000D8964 /* CurvedSpacesGraphicsViewMac.m in Sources */ = {isa = PBXBuildFile; fileRef = 1F0057231DEC6563000D8964 /* CurvedSpacesGraphicsViewMac.m */; };
+		65F0CA00C0251EB4303CA6F8 /* CurvedSpacesMovieRecorder.m in Sources */ = {isa = PBXBuildFile; fileRef = 77430BFF842D0A04B9B8A064 /* CurvedSpacesMovieRecorder.m */; };
 		1F0057281DEC6563000D8964 /* CurvedSpacesWindowController.m in Sources */ = {isa = PBXBuildFile; fileRef = 1F0057251DEC6563000D8964 /* CurvedSpacesWindowController.m */; };
 		1F01887E1DE9CA5F00694FD6 /* GeometryGamesGraphicsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 1F0188751DE9CA5F00694FD6 /* GeometryGamesGraphicsViewController.m */; };
 		1F0188811DE9CA5F00694FD6 /* GeometryGamesWebViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 1F01887C1DE9CA5F00694FD6 /* GeometryGamesWebViewController.m */; };
@@ -107,6 +108,8 @@
 		1F0057211DEC6563000D8964 /* CurvedSpacesAppDelegate-Mac.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "CurvedSpacesAppDelegate-Mac.m"; sourceTree = "<group>"; };
 		1F0057221DEC6563000D8964 /* CurvedSpacesGraphicsViewMac.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesGraphicsViewMac.h; sourceTree = "<group>"; };
 		1F0057231DEC6563000D8964 /* CurvedSpacesGraphicsViewMac.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesGraphicsViewMac.m; sourceTree = "<group>"; };
+		19F9738B3F03B92D34F9909A /* CurvedSpacesMovieRecorder.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesMovieRecorder.h; sourceTree = "<group>"; };
+		77430BFF842D0A04B9B8A064 /* CurvedSpacesMovieRecorder.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesMovieRecorder.m; sourceTree = "<group>"; };
 		1F0057241DEC6563000D8964 /* CurvedSpacesWindowController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesWindowController.h; sourceTree = "<group>"; };
 		1F0057251DEC6563000D8964 /* CurvedSpacesWindowController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesWindowController.m; sourceTree = "<group>"; };
 		1F0188711DE9CA2900694FD6 /* GeometryGames-Common.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "GeometryGames-Common.h"; sourceTree = "<group>"; };
@@ -271,6 +274,8 @@
 				1F0057251DEC6563000D8964 /* CurvedSpacesWindowController.m */,
 				1F0057221DEC6563000D8964 /* CurvedSpacesGraphicsViewMac.h */,
 				1F0057231DEC6563000D8964 /* CurvedSpacesGraphicsViewMac.m */,
+				19F9738B3F03B92D34F9909A /* CurvedSpacesMovieRecorder.h */,
+				77430BFF842D0A04B9B8A064 /* CurvedSpacesMovieRecorder.m */,
 			);
 			name = "Curved Spaces - macOS";
 			path = "Classes - macOS";
@@ -673,6 +678,7 @@
 				1F0188A91DE9CB5500694FD6 /* GeometryGamesUtilities-Mac.m in Sources */,
 				1F418FE11DEB2BF700CDEE06 /* CurvedSpacesMatrices.c in Sources */,
 				1F0057271DEC6563000D8964 /* CurvedSpacesGraphicsViewMac.m in Sources */,
+				65F0CA00C0251EB4303CA6F8 /* CurvedSpacesMovieRecorder.m in Sources */,
 				1FF333F923D22B8600D00965 /* GeometryGamesSound-none.m in Sources */,
 				1F418FDB1DEB2BF700CDEE06 /* CurvedSpacesGyroscope.c in Sources */,
 				1F01888A1DE9CABA00694FD6 /* GeometryGamesAppDelegateMac.m in Sources */,
@@ -863,7 +869,7 @@
 				CODE_SIGN_IDENTITY = "Mac Developer";
 				COMBINE_HIDPI_IMAGES = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 6DF5NJ2T2U;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -885,7 +891,7 @@
 				INFOPLIST_FILE = "Supporting files - macOS/CurvedSpaces-forMac-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 11.0;
-				MARKETING_VERSION = 4.2.2;
+				MARKETING_VERSION = 6.0.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "org.geometrygames.CurvedSpaces-forMac";
@@ -918,7 +924,7 @@
 				CODE_SIGN_IDENTITY = "Mac Developer";
 				COMBINE_HIDPI_IMAGES = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 6DF5NJ2T2U;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -934,7 +940,7 @@
 				INFOPLIST_FILE = "Supporting files - macOS/CurvedSpaces-forMac-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 11.0;
-				MARKETING_VERSION = 4.2.2;
+				MARKETING_VERSION = 6.0.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = "org.geometrygames.CurvedSpaces-forMac";
 				PRODUCT_NAME = "$(TARGET_NAME)";

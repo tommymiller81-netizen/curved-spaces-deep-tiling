@@ -15,23 +15,24 @@ void SetCenterpiece(
 {
 	//	Modified November 2026 (version 5):  show only the chosen kind of object
 	//	(or none), as Weeks' View > Centerpiece menu always did.
-	unsigned int	t;
+	//	Version 6:  at the tile centers.
+	unsigned int	s;
 
-	for (t = 0; t < NUM_OBJECT_TYPES; t++)
-		md->itsObjects[t].itsShown = false;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		md->itsObjects[s].itsShown = false;
 	if (IsObjectType(aCenterpieceChoice))
 	{
-		md->itsObjects[aCenterpieceChoice].itsShown = true;
-		SetObjectPlacement(md, aCenterpieceChoice, md->itsObjects[aCenterpieceChoice].itsLocation);	//	does any work the placement needs
+		md->itsObjects[ObjectSlotCenter].itsKind	= aCenterpieceChoice;
+		md->itsObjects[ObjectSlotCenter].itsShown	= true;
 	}
 
-	md->itsCenterpieceType = aCenterpieceChoice;
+	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 }
 
 
-//	Added November 2026 (version 5):  several kinds of objects at once
-//	(see ObjectSettings in CurvedSpaces-Common.h).
+//	Added November 2026 (version 5):  several kinds of objects at once;
+//	version 6:  by placement (see ObjectSettings in CurvedSpaces-Common.h).
 
 //	The kinds of object, in the order the program lists them.
 static const CenterpieceType	gObjectTypes[]	=
@@ -55,44 +56,152 @@ bool IsObjectType(
 	return false;
 }
 
+ObjectLocation SlotLocation(
+	ObjectSlot	aSlot)
+{
+	switch (aSlot)
+	{
+		case ObjectSlotFace:	return ObjectsAtFaceCenters;
+		case ObjectSlotVertex:	return ObjectsAtVertices;
+		case ObjectSlotSeveral:	return ObjectsScattered;
+		default:				return ObjectsAtCellCenters;
+	}
+}
+
+bool ObjectSlotIsOriented(
+	ObjectSlot	aSlot)
+{
+	//	Objects at face centers and vertices turn their axis along the line
+	//	from the tile's center through their point (see ObjectSettings).
+	return (aSlot == ObjectSlotFace || aSlot == ObjectSlotVertex);
+}
+
+//	Added November 2026 (version 6):  the placement of an object at a face center or a vertex
+//	(see ObjectSettings in CurvedSpaces-Common.h).
+void ObjectAnchorPlacement(
+	SpaceType		aSpaceType,
+	const Vector	*aPoint,		//	in the tile's own coordinates, normalized relative to aSpaceType
+	Matrix			*aPlacement)	//	output
+{
+	//	A rotation about the basepoint that takes the object's axis, the z-axis,
+	//	to the direction of aPoint, followed by the translation from the basepoint
+	//	to aPoint.  The translation moves along the line from the tile's center through
+	//	aPoint, so the object's axis lies along that line.  (In the program's convention,
+	//	a row vector times the rotation, then times the translation.)  For a face center,
+	//	the line is perpendicular to the face, so a galaxy's disk lies in the face.
+	double			d[3],
+					e1[3],
+					e2[3],
+					theLength;
+	Matrix			theRotation,
+					theTranslation;
+	unsigned int	i;
+
+	theLength = sqrt(aPoint->v[0]*aPoint->v[0] + aPoint->v[1]*aPoint->v[1] + aPoint->v[2]*aPoint->v[2]);
+	MatrixIdentity(&theRotation);
+	if (theLength > 1.0e-12)
+	{
+		for (i = 0; i < 3; i++)
+			d[i] = aPoint->v[i] / theLength;
+
+		//	e1 = (y-axis × d) normalized, or the x-axis if d lies along the y-axis;  e2 = d × e1.
+		e1[0] =  d[2];
+		e1[1] =  0.0;
+		e1[2] = -d[0];
+		theLength = sqrt(e1[0]*e1[0] + e1[2]*e1[2]);
+		if (theLength > 1.0e-9)
+		{
+			e1[0] /= theLength;
+			e1[2] /= theLength;
+		}
+		else
+		{
+			e1[0] = 1.0;
+			e1[1] = 0.0;
+			e1[2] = 0.0;
+		}
+		e2[0] = d[1]*e1[2] - d[2]*e1[1];
+		e2[1] = d[2]*e1[0] - d[0]*e1[2];
+		e2[2] = d[0]*e1[1] - d[1]*e1[0];
+
+		for (i = 0; i < 3; i++)
+		{
+			theRotation.m[0][i] = e1[i];
+			theRotation.m[1][i] = e2[i];
+			theRotation.m[2][i] = d[i];
+		}
+	}
+	theRotation.itsParity = ImagePositive;
+
+	MatrixTranslationToPoint(&theTranslation, aSpaceType, aPoint);
+	MatrixProduct(&theRotation, &theTranslation, aPlacement);
+}
+
 void SetUpObjectSettings(
 	ModelData	*md)
 {
-	//	Every kind of object gets the program's single-centerpiece settings,
-	//	and the kind in itsCenterpieceType (if any) is shown.
-	unsigned int	t;
+	//	The tile centers show the kind in itsCenterpieceType (if any), as Weeks' program does;
+	//	the other placements are off, each with its own kind ready.
+	static const CenterpieceType	theKinds[NUM_OBJECT_SLOTS] =
+									{
+										CenterpieceEarth,				//	tile centers
+										CenterpieceGalaxy,				//	face centers
+										CenterpieceEllipticalGalaxy,	//	vertices
+										CenterpieceGalaxy				//	several per tile
+									};
+	unsigned int	s;
 
-	for (t = 0; t < NUM_OBJECT_TYPES; t++)
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
-		md->itsObjects[t].itsShown				= false;
-		md->itsObjects[t].itsLocation			= md->itsObjectLocation;
-		md->itsObjects[t].itsCount				= 10;
-		md->itsObjects[t].itsEvenlySpread		= false;
-		md->itsObjects[t].itsDifferentPerTile	= false;
-		md->itsObjects[t].itsScale				= md->itsCenterpieceScale;
-		md->itsObjects[t].itsSeed				= t;
-		md->itsNumScatterPoints[t]				= 0;
-		md->itsScatterPoolSize[t]				= 0;
+		md->itsObjects[s].itsShown				= false;
+		md->itsObjects[s].itsKind				= theKinds[s];
+		md->itsObjects[s].itsLocation			= SlotLocation((ObjectSlot) s);
+		md->itsObjects[s].itsCount				= 10;
+		md->itsObjects[s].itsEvenlySpread		= false;
+		md->itsObjects[s].itsDifferentPerTile	= false;
+		md->itsObjects[s].itsScale				= md->itsCenterpieceScale;
+		md->itsObjects[s].itsSeed				= s;
+		md->itsNumScatterPoints[s]				= 0;
+		md->itsScatterPoolSize[s]				= 0;
 	}
 	if (IsObjectType(md->itsCenterpieceType))
-		md->itsObjects[md->itsCenterpieceType].itsShown = true;
+	{
+		md->itsObjects[ObjectSlotCenter].itsKind	= md->itsCenterpieceType;
+		md->itsObjects[ObjectSlotCenter].itsShown	= true;
+	}
 	md->itsScatterChangeCount = 0;
 }
 
 bool ObjectIsShown(
-	ModelData		*md,
-	CenterpieceType	aType)
+	ModelData	*md,
+	ObjectSlot	aSlot)
 {
-	return (IsObjectType(aType) && md->itsObjects[aType].itsShown);
+	return ((unsigned int) aSlot < NUM_OBJECT_SLOTS
+		 && md->itsObjects[aSlot].itsShown
+		 && IsObjectType(md->itsObjects[aSlot].itsKind));
+}
+
+bool KindIsShown(
+	ModelData		*md,
+	CenterpieceType	aKind)
+{
+	//	Is aKind shown in any placement?  (Added November 2026, version 6.)
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		if (ObjectIsShown(md, (ObjectSlot) s) && md->itsObjects[s].itsKind == aKind)
+			return true;
+
+	return false;
 }
 
 bool AnyObjectShown(
 	ModelData	*md)
 {
-	unsigned int	i;
+	unsigned int	s;
 
-	for (i = 0; i < BUFFER_LENGTH(gObjectTypes); i++)
-		if (md->itsObjects[gObjectTypes[i]].itsShown)
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		if (ObjectIsShown(md, (ObjectSlot) s))
 			return true;
 
 	return false;
@@ -101,43 +210,36 @@ bool AnyObjectShown(
 bool AnyObjectsAtVertices(
 	ModelData	*md)
 {
-	unsigned int	i;
-
-	for (i = 0; i < BUFFER_LENGTH(gObjectTypes); i++)
-		if (md->itsObjects[gObjectTypes[i]].itsShown
-		 && md->itsObjects[gObjectTypes[i]].itsLocation == ObjectsAtVertices)
-			return true;
-
-	return false;
+	return ObjectIsShown(md, ObjectSlotVertex);
 }
 
 void SyncLegacyCenterpiece(
 	ModelData	*md)
 {
 	//	itsCenterpieceType, itsObjectLocation and itsCenterpieceScale describe
-	//	the first kind shown, for the code that expects a single centerpiece.
-	unsigned int	i;
+	//	the first placement shown, for the code that expects a single centerpiece.
+	unsigned int	s;
 
 	md->itsCenterpieceType = CenterpieceNone;
-	for (i = 0; i < BUFFER_LENGTH(gObjectTypes); i++)
-		if (md->itsObjects[gObjectTypes[i]].itsShown)
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		if (ObjectIsShown(md, (ObjectSlot) s))
 		{
-			md->itsCenterpieceType	= gObjectTypes[i];
-			md->itsObjectLocation	= md->itsObjects[gObjectTypes[i]].itsLocation;
-			md->itsCenterpieceScale	= md->itsObjects[gObjectTypes[i]].itsScale;
+			md->itsCenterpieceType	= md->itsObjects[s].itsKind;
+			md->itsObjectLocation	= md->itsObjects[s].itsLocation;
+			md->itsCenterpieceScale	= md->itsObjects[s].itsScale;
 			break;
 		}
 }
 
 static void DoObjectPlacementWork(
-	ModelData		*md,
-	CenterpieceType	aType)
+	ModelData	*md,
+	ObjectSlot	aSlot)
 {
 	//	Objects at the vertices of an orbifold need to know which tile carries
 	//	the object at each shared vertex (for a manifold RefreshVertexOwnership()
 	//	returns at once), and scattered objects need their points.
-	if (md->itsObjects[aType].itsShown
-	 && md->itsObjects[aType].itsLocation == ObjectsAtVertices
+	if (aSlot == ObjectSlotVertex
+	 && ObjectIsShown(md, aSlot)
 	 && md->itsVertexOwnership == NULL)
 	{
 		//	Added November 2026 (version 5):  the ownership goes with the full tiling,
@@ -146,124 +248,121 @@ static void DoObjectPlacementWork(
 		if (md->itsVertexOwnership == NULL)
 			RefreshVertexOwnership(md);
 	}
-	if (md->itsObjects[aType].itsLocation == ObjectsScattered
-	 && md->itsNumScatterPoints[aType] != md->itsObjects[aType].itsCount)
+	if (aSlot == ObjectSlotSeveral
+	 && md->itsNumScatterPoints[aSlot] != md->itsObjects[aSlot].itsCount)
 	{
-		RefreshScatterPoints(md, aType);
+		RefreshScatterPoints(md, aSlot);
 	}
 }
 
 void SetObjectShown(
-	ModelData		*md,
-	CenterpieceType	aType,
-	bool			aShownFlag)
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	bool		aShownFlag)
 {
-	if ( ! IsObjectType(aType) )
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
-	md->itsObjects[aType].itsShown = aShownFlag;
-	DoObjectPlacementWork(md, aType);
+	md->itsObjects[aSlot].itsShown = aShownFlag;
+	DoObjectPlacementWork(md, aSlot);
 	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 }
 
-void SetObjectPlacement(
+void SetObjectKind(
 	ModelData		*md,
-	CenterpieceType	aType,
-	ObjectLocation	aLocation)
+	ObjectSlot		aSlot,
+	CenterpieceType	aKind)
 {
-	if ( ! IsObjectType(aType) )
+	//	Added November 2026 (version 6).
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS || ! IsObjectType(aKind))
 		return;
-	if (aLocation != ObjectsAtCellCenters && aLocation != ObjectsAtFaceCenters
-	 && aLocation != ObjectsAtVertices && aLocation != ObjectsScattered)
-		aLocation = ObjectsAtCellCenters;
-	md->itsObjects[aType].itsLocation = aLocation;
-	DoObjectPlacementWork(md, aType);
+	md->itsObjects[aSlot].itsKind = aKind;
 	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 }
 
 void SetObjectCount(
 	ModelData		*md,
-	CenterpieceType	aType,
+	ObjectSlot		aSlot,
 	unsigned int	aCount)
 {
-	if ( ! IsObjectType(aType) )
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
 	if (aCount < 1)
 		aCount = 1;
 	if (aCount > MAX_SCATTERED_OBJECTS)
 		aCount = MAX_SCATTERED_OBJECTS;
-	md->itsObjects[aType].itsCount = aCount;
-	RefreshScatterPoints(md, aType);
+	md->itsObjects[aSlot].itsCount = aCount;
+	RefreshScatterPoints(md, aSlot);
 	md->itsChangeCount++;
 }
 
 void SetObjectEvenlySpread(
-	ModelData		*md,
-	CenterpieceType	aType,
-	bool			anEvenlySpreadFlag)
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	bool		anEvenlySpreadFlag)
 {
-	if ( ! IsObjectType(aType) )
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
-	md->itsObjects[aType].itsEvenlySpread = anEvenlySpreadFlag;
-	RefreshScatterPoints(md, aType);
+	md->itsObjects[aSlot].itsEvenlySpread = anEvenlySpreadFlag;
+	RefreshScatterPoints(md, aSlot);
 	md->itsChangeCount++;
 }
 
 void SetObjectDifferentPerTile(
-	ModelData		*md,
-	CenterpieceType	aType,
-	bool			aDifferentFlag)
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	bool		aDifferentFlag)
 {
-	if ( ! IsObjectType(aType) )
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
-	md->itsObjects[aType].itsDifferentPerTile = aDifferentFlag;
+	md->itsObjects[aSlot].itsDifferentPerTile = aDifferentFlag;
 	md->itsScatterChangeCount++;
 	md->itsChangeCount++;
 }
 
 void SetObjectScale(
-	ModelData		*md,
-	CenterpieceType	aType,
-	double			aScale)
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	double		aScale)
 {
-	if ( ! IsObjectType(aType) )
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
 	if ( ! (aScale >= 0.125) )
 		aScale = 0.125;
 	if (aScale > 8.0)
 		aScale = 8.0;
-	md->itsObjects[aType].itsScale = aScale;
+	md->itsObjects[aSlot].itsScale = aScale;
 	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 }
 
 void SetObjectSeed(
 	ModelData		*md,
-	CenterpieceType	aType,
+	ObjectSlot		aSlot,
 	unsigned int	aSeed)
 {
-	if ( ! IsObjectType(aType) )
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
-	md->itsObjects[aType].itsSeed = aSeed;
-	RefreshScatterPoints(md, aType);
+	md->itsObjects[aSlot].itsSeed = aSeed;
+	RefreshScatterPoints(md, aSlot);
 	md->itsChangeCount++;
 }
 
 ErrorText RefreshScatterPoints(
-	ModelData		*md,
-	CenterpieceType	aType)
+	ModelData	*md,
+	ObjectSlot	aSlot)
 {
-	//	The points of the Dirichlet domain for aType's scattered objects:
+	//	The points of the Dirichlet domain for a placement's scattered objects:
 	//	itsCount points, random or evenly spread, and the pool of random points
 	//	from which each tile draws its own when itsDifferentPerTile is set.
 	ErrorText	theErrorMessage;
 
-	if ( ! IsObjectType(aType) )
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return NULL;
 
-	md->itsNumScatterPoints[aType]	= 0;
-	md->itsScatterPoolSize[aType]	= 0;
+	md->itsNumScatterPoints[aSlot]	= 0;
+	md->itsScatterPoolSize[aSlot]	= 0;
 	md->itsScatterChangeCount++;
 	md->itsChangeCount++;
 
@@ -275,18 +374,18 @@ ErrorText RefreshScatterPoints(
 	}
 
 	theErrorMessage = MakeScatterPoints(md->itsDirichletDomain, md->itsSpaceType,
-						md->itsObjects[aType].itsCount, md->itsObjects[aType].itsEvenlySpread,
-						md->itsObjects[aType].itsSeed, md->itsScatterPoints[aType]);
+						md->itsObjects[aSlot].itsCount, md->itsObjects[aSlot].itsEvenlySpread,
+						md->itsObjects[aSlot].itsSeed, md->itsScatterPoints[aSlot]);
 	if (theErrorMessage != NULL)
 		return theErrorMessage;
-	md->itsNumScatterPoints[aType] = md->itsObjects[aType].itsCount;
+	md->itsNumScatterPoints[aSlot] = md->itsObjects[aSlot].itsCount;
 
 	theErrorMessage = MakeScatterPoints(md->itsDirichletDomain, md->itsSpaceType,
 						SCATTER_POOL_SIZE, false,
-						md->itsObjects[aType].itsSeed ^ 0x2545F491u, md->itsScatterPool[aType]);
+						md->itsObjects[aSlot].itsSeed ^ 0x2545F491u, md->itsScatterPool[aSlot]);
 	if (theErrorMessage != NULL)
 		return theErrorMessage;
-	md->itsScatterPoolSize[aType] = SCATTER_POOL_SIZE;
+	md->itsScatterPoolSize[aSlot] = SCATTER_POOL_SIZE;
 
 	return NULL;
 }
@@ -295,26 +394,16 @@ ErrorText RefreshAllScatterPoints(
 	ModelData	*md)
 {
 	//	After a new space is loaded:  forget the old points,
-	//	and make the new ones that the scattered kinds need.
-	ErrorText		theErrorMessage	= NULL,
-					theError;
-	unsigned int	t;
+	//	and make the new ones that several per tile needs.
+	ErrorText		theErrorMessage	= NULL;
+	unsigned int	s;
 
-	for (t = 0; t < NUM_OBJECT_TYPES; t++)
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
-		md->itsNumScatterPoints[t]	= 0;
-		md->itsScatterPoolSize[t]	= 0;
+		md->itsNumScatterPoints[s]	= 0;
+		md->itsScatterPoolSize[s]	= 0;
 	}
-	for (t = 0; t < NUM_OBJECT_TYPES; t++)
-	{
-		if (IsObjectType((CenterpieceType) t)
-		 && md->itsObjects[t].itsLocation == ObjectsScattered)
-		{
-			theError = RefreshScatterPoints(md, (CenterpieceType) t);
-			if (theErrorMessage == NULL)
-				theErrorMessage = theError;
-		}
-	}
+	theErrorMessage = RefreshScatterPoints(md, ObjectSlotSeveral);
 	md->itsScatterChangeCount++;
 
 	return theErrorMessage;
@@ -384,11 +473,12 @@ void SetCenterpieceScale(
 	ModelData	*md,
 	double		aScale)
 {
-	//	Modified November 2026 (version 5):  every kind of object gets the size.
-	unsigned int	t;
+	//	Modified November 2026 (version 5):  every kind of object gets the size;
+	//	version 6:  every placement.
+	unsigned int	s;
 
-	for (t = 0; t < NUM_OBJECT_TYPES; t++)
-		md->itsObjects[t].itsScale = aScale;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		md->itsObjects[s].itsScale = aScale;
 	md->itsCenterpieceScale = aScale;
 	md->itsChangeCount++;
 }
@@ -405,22 +495,31 @@ void SetObjectLocation(
 	ModelData		*md,
 	ObjectLocation	anObjectLocation)
 {
-	//	Modified November 2026 (version 5):  every kind of object gets the placement.
-	unsigned int	t;
+	//	Modified November 2026 (version 6):  Weeks' single centerpiece (the first kind shown)
+	//	moves to the given placement, alone, as version 4's "Place objects at" did.
+	CenterpieceType	theKind;
+	ObjectSlot		theSlot;
+	unsigned int	s;
 
-	md->itsObjectLocation = anObjectLocation;
-	for (t = 0; t < NUM_OBJECT_TYPES; t++)
-		md->itsObjects[t].itsLocation = anObjectLocation;
-
-	//	In an orbifold, decide which tile carries the object at each shared vertex.
-	//	(For a manifold RefreshVertexOwnership() returns at once.)
-	if (AnyObjectsAtVertices(md)
-	 && md->itsVertexOwnership == NULL)
+	switch (anObjectLocation)
 	{
-		RefreshVertexOwnership(md);
+		case ObjectsAtFaceCenters:	theSlot = ObjectSlotFace;		break;
+		case ObjectsAtVertices:		theSlot = ObjectSlotVertex;		break;
+		case ObjectsScattered:		theSlot = ObjectSlotSeveral;	break;
+		default:					theSlot = ObjectSlotCenter;		break;
 	}
-	if (anObjectLocation == ObjectsScattered)
-		RefreshAllScatterPoints(md);
+
+	theKind = md->itsCenterpieceType;
+	md->itsObjectLocation = SlotLocation(theSlot);
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		md->itsObjects[s].itsShown = false;
+	if (IsObjectType(theKind))
+	{
+		md->itsObjects[theSlot].itsKind		= theKind;
+		md->itsObjects[theSlot].itsShown	= true;
+		DoObjectPlacementWork(md, theSlot);
+	}
+	SyncLegacyCenterpiece(md);
 
 	md->itsChangeCount++;
 }
@@ -485,31 +584,65 @@ void SetRedshiftColoring(
 
 double RedshiftOfDistance(
 	SpaceType	aSpaceType,
-	double		aDeSitterRadius,	//	R_dS, the distance d at which h = R (hyperbolic) or z = 1 (flat)
-	double		aDistance)			//	d
+	double		aDistance)	//	d
 {
 	//	The redshift used for coloring (see itsRedshiftColoring), or -1.0 if none.
+	//	Version 6:  h = d and R = 1.
 	switch (aSpaceType)
 	{
-		case SpaceHyperbolic:	return cosh(aDistance / aDeSitterRadius) - 1.0;	//	de Sitter
-		case SpaceFlat:			return aDistance / aDeSitterRadius;				//	Hubble law
+		case SpaceHyperbolic:	return cosh(aDistance) - 1.0;	//	de Sitter:  z + 1 = cosh d
+		case SpaceFlat:			return aDistance;				//	Hubble law:  z = d
 		default:				return -1.0;
 	}
 }
 
+double LuminosityDistance(
+	SpaceType	aSpaceType,
+	double		aDistance)	//	d
+{
+	//	Added November 2026 (version 6):  the luminosity distance used for
+	//	inverse-square dimming (see DepthCueFactor() in CurvedSpacesGPUFunctions.metal),
+	//	or 0.0 if there is none.
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:	return tanh(aDistance);	//	de Sitter, R = 1, h = d
+		case SpaceFlat:			return aDistance;		//	Hubble law, q₀ = 1
+		default:				return 0.0;
+	}
+}
+
+double RedshiftColorParameter(
+	double	aRedshift,		//	z ≥ 0
+	double	aRedshiftRange)	//	z_max
+{
+	//	Added November 2026 (version 6):  the place t in [0,1] of the redshift z
+	//	along the color ramp, with the colors evenly spread in ln(1+z) from z = 0
+	//	to z = z_max:  t = ln(1+z) / ln(1+z_max), clamped.  RedshiftParameter() in
+	//	CurvedSpacesGPUFunctions.metal computes the same from the distance.
+	double	t;
+
+	if ( ! (aRedshift > 0.0) )
+		return 0.0;
+	if ( ! (aRedshiftRange > 0.0) )
+		return 1.0;
+	t = log1p(aRedshift) / log1p(aRedshiftRange);
+
+	return (t < 1.0 ? t : 1.0);
+}
+
 void RedshiftColorRGB(
 	RedshiftColoring	aRedshiftColoring,
-	double				t,				//	z/(1+z), in [0,1)
+	double				t,				//	in [0,1] (version 6:  see RedshiftColorParameter())
 	double				anRGB[3])		//	output, linear sRGB
 {
 	//	The same color ramps as RedshiftColor() in CurvedSpacesGPUFunctions.metal.
 	static const double	theRedBlue[2][3]	=	{ {0.10, 0.25, 1.00}, {1.00, 0.10, 0.05} },
 						theSpectrum[5][3]	=	{
 													{0.15, 0.20, 1.00},	//	blue		t = 0
-													{0.00, 0.80, 1.00},	//	cyan		t = 1/4  (z = 1/3)
-													{0.10, 1.00, 0.15},	//	green		t = 1/2  (z = 1)
-													{1.00, 0.85, 0.00},	//	yellow		t = 3/4  (z = 3)
-													{1.00, 0.10, 0.00}	//	red			t = 1    (z → ∞)
+													{0.00, 0.80, 1.00},	//	cyan		t = 1/4
+													{0.10, 1.00, 0.15},	//	green		t = 1/2
+													{1.00, 0.85, 0.00},	//	yellow		t = 3/4
+													{1.00, 0.10, 0.00}	//	red			t = 1    (z ≥ z_max)
 												};
 	double			s;
 	unsigned int	i,
@@ -539,15 +672,29 @@ void RedshiftColorRGB(
 	}
 }
 
-void SetDeSitterRadius(
+void SetDimmingReference(
 	ModelData	*md,
-	double		aDeSitterRadius)
+	double		aDimmingReference)
 {
-	if (aDeSitterRadius < MIN_DE_SITTER_RADIUS)
-		aDeSitterRadius = MIN_DE_SITTER_RADIUS;
-	if (aDeSitterRadius > MAX_DE_SITTER_RADIUS)
-		aDeSitterRadius = MAX_DE_SITTER_RADIUS;
-	md->itsDeSitterRadius = aDeSitterRadius;
+	//	Added November 2026 (version 6):  "Full brightness to:  D_L = D₀".
+	if ( ! (aDimmingReference >= MIN_DIMMING_REFERENCE) )
+		aDimmingReference = MIN_DIMMING_REFERENCE;
+	if (aDimmingReference > MAX_DIMMING_REFERENCE)
+		aDimmingReference = MAX_DIMMING_REFERENCE;
+	md->itsDimmingReference = aDimmingReference;
+	md->itsChangeCount++;
+}
+
+void SetRedshiftRange(
+	ModelData	*md,
+	double		aRedshiftRange)
+{
+	//	Added November 2026 (version 6):  "Redshift color range", z_max.
+	if ( ! (aRedshiftRange >= MIN_REDSHIFT_RANGE) )
+		aRedshiftRange = MIN_REDSHIFT_RANGE;
+	if (aRedshiftRange > MAX_REDSHIFT_RANGE)
+		aRedshiftRange = MAX_REDSHIFT_RANGE;
+	md->itsRedshiftRange = aRedshiftRange;
 	md->itsChangeCount++;
 }
 
@@ -610,13 +757,14 @@ double EffectiveHorizonRadius(
 	double	theDepth;
 
 	//	Added November 2026 (version 5):  with the automatic deep build's horn installed,
-	//	draw as deep as the automatic depth asks, as far as the horn holds the view.
+	//	draw as deep as the automatic depth asks, as far as the deep tiling holds the view:
+	//	at least as deep as the full tiling, which is part of it (version 6).
 	if (md->itsHornInstalled)
 	{
 		theDepth = md->itsHorizonRadius;
 		if (md->itsAutoDepthFlag && md->itsFieldOfView < DEFAULT_FIELD_OF_VIEW && theDepth > 0.0)
 			theDepth = AutomaticDepth(md->itsSpaceType, theDepth, md->itsFieldOfView);
-		return fmin(theDepth, fmin(md->itsHorn.itsMaxDepth, fmax(HornCoverage(md), md->itsHorn.itsMargin)));
+		return fmin(theDepth, fmax(md->itsHorn.itsFullRadius, fmin(md->itsHorn.itsMaxDepth, HornCoverage(md))));
 	}
 
 	//	itsHorizonRadius is the drawing depth the user chose (the "Draw out to" slider).

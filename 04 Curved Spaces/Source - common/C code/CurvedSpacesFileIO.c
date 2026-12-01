@@ -707,6 +707,33 @@ double InitialUserSpeed(void)
 #endif
 }
 
+void SetStartingPlacement(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6):  compute the starting view of a space
+	//	the Space tab offers (see ComputeStartingPlacement()), and put the observer there,
+	//	with the motion stopped.  The caller calls this right after loading the space.
+	//	If no starting view can be found, the observer stays at Weeks' starting point.
+	md->itsStartingPlacementFlag = (ComputeStartingPlacement(md->itsDirichletDomain, md->itsHoneycomb,
+										START_VIEW_HALF_ANGLE, &md->itsStartingPlacement, NULL) == NULL);
+	if ( ! md->itsStartingPlacementFlag )
+		MatrixIdentity(&md->itsStartingPlacement);
+	GoToStartingPlacement(md);
+}
+
+void GoToStartingPlacement(
+	ModelData	*md)
+{
+	//	Added November 2026 (version 6):  back to the space's starting view, with the motion stopped.
+	if (md->itsStartingPlacementFlag)
+		md->itsUserBodyPlacement = md->itsStartingPlacement;
+	else
+		MatrixIdentity(&md->itsUserBodyPlacement);
+	md->itsUserSpeed			= 0.0;
+	md->itsPrePauseUserSpeed	= 0.0;
+	md->itsChangeCount++;
+}
+
 static ErrorText LoadGenerators(
 	ModelData			*md,
 	MatrixList			*aGeneratorList,
@@ -734,6 +761,8 @@ static ErrorText LoadGenerators(
 	ClearVertexClasses(md);	//	added November 2026
 	MatrixIdentity(&md->itsUserBodyPlacement);
 	md->itsUserSpeed = InitialUserSpeed();	//	modified November 2026 (version 4):  Weeks' choices, moved into InitialUserSpeed()
+	md->itsStartingPlacementFlag = false;	//	version 6:  see SetStartingPlacement()
+	MatrixIdentity(&md->itsStartingPlacement);
 #ifdef CENTERPIECE_DISPLACEMENT
 	MatrixIdentity(&md->itsCenterpiecePlacement);
 #endif
@@ -1295,11 +1324,11 @@ static void PlanLoadProgress(
 			if (theNumTiles <= 0.0)
 				return;
 			theStages[n++] = (ProgressStage){ProgressPhaseTiles,		theNumTiles, theNumTiles * COST_TILE_HYPERBOLIC, SHAPE_TILES_HYPERBOLIC};
-			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumTiles, theNumTiles * COST_TILE_SORTING};
-			theStages[n++] = (ProgressStage){ProgressPhaseDomain,		theNumTiles, theNumTiles * COST_TILE_DOMAIN};
-			theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theNumTiles, theNumTiles * COST_TILE_HONEYCOMB};
+			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumTiles, theNumTiles * COST_TILE_SORTING, 0.0};
+			theStages[n++] = (ProgressStage){ProgressPhaseDomain,		theNumTiles, theNumTiles * COST_TILE_DOMAIN, 0.0};
+			theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theNumTiles, theNumTiles * COST_TILE_HONEYCOMB, 0.0};
 			if (theVerticesFlag)
-				theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theNumTiles, theNumTiles * COST_TILE_VERTICES};
+				theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theNumTiles, theNumTiles * COST_TILE_VERTICES, 0.0};
 			break;
 
 		case SpaceFlat:
@@ -1312,13 +1341,13 @@ static void PlanLoadProgress(
 			theOutradius	= 0.9 * cbrt(theVolume);
 			theNumTiles		= theNumProvisional * pow((md->itsHorizonRadius + 2.0 * theOutradius) / md->itsHorizonRadius, 3.0);
 			theStages[n++] = (ProgressStage){ProgressPhaseTiles,		theNumProvisional,	theNumProvisional * COST_TILE_FLAT,	SHAPE_TILES_FLAT};
-			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumProvisional,	theNumProvisional * COST_TILE_SORTING};
-			theStages[n++] = (ProgressStage){ProgressPhaseDomain,		theNumProvisional,	theNumProvisional * COST_TILE_DOMAIN};
+			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumProvisional,	theNumProvisional * COST_TILE_SORTING, 0.0};
+			theStages[n++] = (ProgressStage){ProgressPhaseDomain,		theNumProvisional,	theNumProvisional * COST_TILE_DOMAIN, 0.0};
 			theStages[n++] = (ProgressStage){ProgressPhaseTiles,		theNumTiles,		theNumTiles * COST_TILE_FLAT,		SHAPE_TILES_FLAT};
-			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumTiles,		theNumTiles * COST_TILE_SORTING};
-			theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theNumTiles,		theNumTiles * COST_TILE_HONEYCOMB};
+			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumTiles,		theNumTiles * COST_TILE_SORTING, 0.0};
+			theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theNumTiles,		theNumTiles * COST_TILE_HONEYCOMB, 0.0};
 			if (theVerticesFlag)
-				theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theNumTiles,		theNumTiles * COST_TILE_VERTICES};
+				theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theNumTiles,		theNumTiles * COST_TILE_VERTICES, 0.0};
 			break;
 
 		default:
@@ -1534,10 +1563,10 @@ ErrorText ComputeTelescopeTiling(
 		theStages[n++] = (ProgressStage){ProgressPhaseTiles,		theExpected,
 								theExpected * (md->itsSpaceType == SpaceFlat ? COST_TILE_TELESCOPE_FLAT : COST_TILE_TELESCOPE),
 								(md->itsSpaceType == SpaceFlat ? SHAPE_TELESCOPE_FLAT : SHAPE_TELESCOPE_HYPERBOLIC)};
-		theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theExpected, theExpected * COST_TILE_SORTING};
-		theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theExpected, theExpected * COST_TILE_HONEYCOMB};
+		theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theExpected, theExpected * COST_TILE_SORTING, 0.0};
+		theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theExpected, theExpected * COST_TILE_HONEYCOMB, 0.0};
 		if (AnyObjectsAtVertices(md))
-			theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theExpected, theExpected * COST_TILE_VERTICES};
+			theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theExpected, theExpected * COST_TILE_VERTICES, 0.0};
 		PlanProgress(n, theStages);
 	}
 
@@ -1688,6 +1717,8 @@ double EstimateTelescopeTileCount(
 }
 
 //	Added November 2026 (version 5):  the horn of the automatic deep build (see HornShape).
+//	Modified November 2026 (version 6):  the horn narrows with distance and lies beyond
+//	the full tiling, which stays in place;  the deep tiling is the full tiling plus the horn.
 
 static double BallVolume(
 	SpaceType	aSpaceType,
@@ -1696,10 +1727,11 @@ static double BallVolume(
 	return (aSpaceType == SpaceHyperbolic ? PI * (sinh(2.0*r) - 2.0*r) : (4.0/3.0) * PI * r * r * r);
 }
 
-static double ExactHornHalfAngle(
+static double AutomaticHalfAngle(
 	const HornShape	*aHorn,
 	double			aDistance)
 {
+	//	The cone half-angle of the field of view whose automatic depth is aDistance.
 	//	Beyond the drawing depth D, the field whose automatic depth is d has a view
 	//	whose square solid angle is the 90° view's times V(D)/V(d) (see AutomaticDepth());
 	//	a square view whose half-width has tangent t has solid angle Ω = 4 arcsin(t²/(1 + t²)),
@@ -1720,11 +1752,33 @@ static double ExactHornHalfAngle(
 	return fmin(TELESCOPE_CONE_MARGIN * atan(t * aHorn->itsAspect), aHorn->itsWideHalfAngle);
 }
 
+static double ExactHornHalfAngle(
+	const HornShape	*aHorn,
+	double			aDistance)
+{
+	//	The horn's half-angle at distance d:  the cone of the field of view it was built for,
+	//	narrowed where d is deeper than that field's automatic depth, to the cone of the
+	//	field whose automatic depth is d.  So the horn narrows with distance.
+	return fmin(aHorn->itsBaseHalfAngle, AutomaticHalfAngle(aHorn, aDistance));
+}
+
+double FullTilingRadius(
+	ModelData	*md)
+{
+	//	The full tiling holds every tile whose translation distance is at most this
+	//	(see LoadGenerators() and LoadFlatComparisonSpace()).
+	if (md->itsSpaceType == SpaceHyperbolic)
+		return md->itsMaxHorizonRadius + HYPERBOLIC_TILING_RADIUS_PADDING;
+	if (md->itsDirichletDomain == NULL)
+		return md->itsMaxHorizonRadius;
+	return md->itsMaxHorizonRadius + 2.0 * DirichletDomainOutradius(md->itsDirichletDomain);
+}
+
 void MakeHornShape(
 	ModelData	*md,
 	double		aViewWidth,
 	double		aViewHeight,
-	HornShape	*aHorn)		//	output, with itsMaxDepth at the deepest field
+	HornShape	*aHorn)		//	output, for the current field of view, with itsMaxDepth at the deepest field
 {
 	double			thePadding,
 					theBallRadius,
@@ -1738,18 +1792,24 @@ void MakeHornShape(
 	theLarger	= fmax(aViewWidth, aViewHeight);
 	theSmaller	= fmin(aViewWidth, aViewHeight);
 
-	aHorn->itsSpaceType		= md->itsSpaceType;
-	aHorn->itsDrawDepth		= md->itsHorizonRadius;
-	aHorn->itsAspect		= (theLarger > 0.0 ? sqrt(theLarger*theLarger + theSmaller*theSmaller) / theLarger : sqrt(2.0));
-	aHorn->itsWideHalfAngle	= fmin(TELESCOPE_CONE_MARGIN * atan(aHorn->itsAspect), 0.5*PI - 0.01);	//	the 90° view's half-width has tangent 1
-	aHorn->itsMargin		= theMargin;
-	aHorn->itsSinhMargin	= (md->itsSpaceType == SpaceHyperbolic ? sinh(theMargin) : theMargin);
-	aHorn->itsPadding		= thePadding;
-	aHorn->itsTableEnd		= AutomaticDepth(md->itsSpaceType, md->itsHorizonRadius, MIN_FIELD_OF_VIEW);
-	aHorn->itsMaxDepth		= aHorn->itsTableEnd;
+	aHorn->itsSpaceType			= md->itsSpaceType;
+	aHorn->itsDrawDepth			= md->itsHorizonRadius;
+	aHorn->itsAspect			= (theLarger > 0.0 ? sqrt(theLarger*theLarger + theSmaller*theSmaller) / theLarger : sqrt(2.0));
+	aHorn->itsWideHalfAngle		= fmin(TELESCOPE_CONE_MARGIN * atan(aHorn->itsAspect), 0.5*PI - 0.01);	//	the 90° view's half-width has tangent 1
+	aHorn->itsBaseField			= md->itsFieldOfView;
+	aHorn->itsBaseHalfAngle		= fmin(TELESCOPE_CONE_MARGIN * atan(aHorn->itsAspect / FieldOfViewZoomFactor(md->itsFieldOfView)),
+									aHorn->itsWideHalfAngle);
+	aHorn->itsFullRadius		= md->itsMaxHorizonRadius;
+	aHorn->itsFullTilingRadius	= FullTilingRadius(md);
+	aHorn->itsMargin			= theMargin;
+	aHorn->itsNarrowFrom		= fmax(0.0, aHorn->itsFullTilingRadius - theMargin);	//	the horn's tiles lie at least this far from the observer
+	aHorn->itsSinhMargin		= (md->itsSpaceType == SpaceHyperbolic ? sinh(theMargin) : theMargin);
+	aHorn->itsPadding			= thePadding;
+	aHorn->itsTableEnd			= AutomaticDepth(md->itsSpaceType, md->itsHorizonRadius, MIN_FIELD_OF_VIEW);
+	aHorn->itsMaxDepth			= aHorn->itsTableEnd;
 
 	for (i = 0; i <= HORN_TABLE_SIZE; i++)
-		aHorn->itsHalfAngles[i] = ExactHornHalfAngle(aHorn,
+		aHorn->itsHalfAngles[i] = AutomaticHalfAngle(aHorn,
 			aHorn->itsDrawDepth + (aHorn->itsTableEnd - aHorn->itsDrawDepth) * i / HORN_TABLE_SIZE);
 }
 
@@ -1763,12 +1823,12 @@ double HornHalfAngle(
 	unsigned int	i;
 
 	if (aDistance <= aHorn->itsDrawDepth || aHorn->itsTableEnd <= aHorn->itsDrawDepth)
-		return aHorn->itsWideHalfAngle;
+		return aHorn->itsBaseHalfAngle;
 
 	x = HORN_TABLE_SIZE * (aDistance - aHorn->itsDrawDepth) / (aHorn->itsTableEnd - aHorn->itsDrawDepth);
 	i = (x >= HORN_TABLE_SIZE ? HORN_TABLE_SIZE : (unsigned int) floor(x));
 
-	return aHorn->itsHalfAngles[i];
+	return fmin(aHorn->itsBaseHalfAngle, aHorn->itsHalfAngles[i]);
 }
 
 double HornCoverageDepth(
@@ -1776,14 +1836,16 @@ double HornCoverageDepth(
 	double			anAngle)	//	the largest angle between the horn's axis and the directions to be seen
 {
 	//	How deep is the horn complete for every direction within anAngle of its axis?
-	//	Beyond the 90° view's cone, only within the margin.
+	//	Not at all if anAngle is wider than the horn's base (the full tiling then serves alone);
+	//	else out to where the horn narrows to anAngle.
 	double			theLow,
 					theHigh,
 					theMiddle;
 	unsigned int	i;
 
-	if (anAngle > aHorn->itsWideHalfAngle)
-		return aHorn->itsMargin;
+	anAngle -= HORN_ANGLE_TOLERANCE;
+	if (anAngle > aHorn->itsBaseHalfAngle)
+		return 0.0;
 	if (ExactHornHalfAngle(aHorn, aHorn->itsMaxDepth) >= anAngle)
 		return aHorn->itsMaxDepth;
 
@@ -1801,6 +1863,83 @@ double HornCoverageDepth(
 	return theLow;
 }
 
+static void EstimateHornCounts(
+	SpaceType		aSpaceType,
+	double			aTilesPerUnitVolume,
+	const HornShape	*aHorn,
+	double			aMaxDepth,
+	double			*aSearched,		//	output:  the tiles the search finds
+	double			*aNew)			//	output:  those beyond the full tiling
+{
+	//	The horn's volume, shell by shell, widened by the margin as in EstimateTelescopeTileCount(),
+	//	out to aMaxDepth plus the padding (see RunHornBuild()), times the number of tiles per unit volume.
+	double			theOuterRadius,
+					theStep,
+					r,
+					theSize,
+					theAngle,
+					theVolume;
+	unsigned int	i;
+
+	*aSearched	= 0.0;
+	*aNew		= 0.0;
+
+	if (aTilesPerUnitVolume <= 0.0
+	 || (aSpaceType != SpaceFlat && aSpaceType != SpaceHyperbolic))
+		return;
+
+	theOuterRadius	= aMaxDepth + aHorn->itsPadding;
+	theStep			= theOuterRadius / 800.0;
+	for (i = 0; i < 800; i++)
+	{
+		r		= (i + 0.5) * theStep;
+		theSize	= (aSpaceType == SpaceHyperbolic ? sinh(r) : r);
+		if (r <= aHorn->itsMargin || aHorn->itsSinhMargin >= theSize)
+			theAngle = PI;
+		else
+			theAngle = HornHalfAngle(aHorn, fmax(r, aHorn->itsNarrowFrom)) + asin(aHorn->itsSinhMargin / theSize);	//	as HornAccepts() has it
+		if (theAngle > PI)
+			theAngle = PI;
+		theVolume = 0.5 * (1.0 - cos(theAngle)) * 4.0 * PI * theSize * theSize * theStep;
+		*aSearched += theVolume;
+		if (r > aHorn->itsFullTilingRadius)
+			*aNew += theVolume;
+	}
+
+	*aSearched	*= aTilesPerUnitVolume;
+	*aNew		*= aTilesPerUnitVolume;
+}
+
+double EstimateHornTiles(
+	SpaceType		aSpaceType,
+	double			aTilesPerUnitVolume,
+	const HornShape	*aHorn,
+	double			aMaxDepth)
+{
+	//	The tiles the horn's search finds, which it holds in memory until it is done.
+	double	theSearched,
+			theNew;
+
+	EstimateHornCounts(aSpaceType, aTilesPerUnitVolume, aHorn, aMaxDepth, &theSearched, &theNew);
+
+	return theSearched;
+}
+
+double EstimateHornNewTiles(
+	SpaceType		aSpaceType,
+	double			aTilesPerUnitVolume,
+	const HornShape	*aHorn,
+	double			aMaxDepth)
+{
+	//	The tiles the horn adds to the full tiling (added November 2026, version 6).
+	double	theSearched,
+			theNew;
+
+	EstimateHornCounts(aSpaceType, aTilesPerUnitVolume, aHorn, aMaxDepth, &theSearched, &theNew);
+
+	return theNew;
+}
+
 double EstimateHornTileCount(
 	ModelData		*md,
 	const HornShape	*aHorn,
@@ -1812,51 +1951,12 @@ double EstimateHornTileCount(
 	return EstimateHornTiles(md->itsSpaceType, md->itsTilesPerUnitVolume, aHorn, aMaxDepth);
 }
 
-double EstimateHornTiles(
-	SpaceType		aSpaceType,
-	double			aTilesPerUnitVolume,
-	const HornShape	*aHorn,
-	double			aMaxDepth)
-{
-	//	The horn's volume, shell by shell, widened by the margin as in EstimateTelescopeTileCount(),
-	//	out to aMaxDepth plus the padding (see ComputeHornTiling()), times the number of tiles per unit volume.
-	double			theOuterRadius,
-					theStep,
-					r,
-					theSize,
-					theAngle,
-					theCount;
-	unsigned int	i;
-
-	if (aTilesPerUnitVolume <= 0.0
-	 || (aSpaceType != SpaceFlat && aSpaceType != SpaceHyperbolic))
-		return 0.0;
-
-	theOuterRadius	= aMaxDepth + aHorn->itsPadding;
-	theStep			= theOuterRadius / 800.0;
-	theCount		= 0.0;
-	for (i = 0; i < 800; i++)
-	{
-		r		= (i + 0.5) * theStep;
-		theSize	= (aSpaceType == SpaceHyperbolic ? sinh(r) : r);
-		if (r <= aHorn->itsMargin || aHorn->itsSinhMargin >= theSize)
-			theAngle = PI;
-		else
-			theAngle = HornHalfAngle(aHorn, r) + asin(aHorn->itsSinhMargin / theSize);	//	as HornAccepts() has it
-		if (theAngle > PI)
-			theAngle = PI;
-		theCount += 0.5 * (1.0 - cos(theAngle)) * 4.0 * PI * theSize * theSize * theStep;
-	}
-
-	return theCount * aTilesPerUnitVolume;
-}
-
 double HornDepthForBudget(
 	ModelData		*md,
 	const HornShape	*aHorn,
 	double			aBudget)	//	tiles
 {
-	//	The deepest horn, down to the narrowest field of view, that fits in aBudget tiles.
+	//	The deepest horn, down to the narrowest field of view, whose search fits in aBudget tiles.
 	double			theLow,
 					theHigh,
 					theMiddle;
@@ -1933,13 +2033,14 @@ void FreeHornBuild(
 
 ErrorText RunHornBuild(
 	HornBuildInputs	*anInputs,
-	Honeycomb		**aHoneycomb)	//	output
+	Honeycomb		**aHoneycomb)	//	output:  the horn's tiles beyond the full tiling, or NULL if there are none
 {
 	ErrorText		theErrorMessage	= NULL;
 	MatrixList		*theGroup		= NULL;
 	Matrix			theViewMatrix;
 	HornShape		theHorn;
-	double			theExpected;
+	double			theSearched,
+					theNew;
 	ProgressStage	theStages[3];
 
 	*aHoneycomb = NULL;
@@ -1952,21 +2053,21 @@ ErrorText RunHornBuild(
 
 	MatrixGeometricInverse(&anInputs->itsPlacement, &theViewMatrix);
 
-	theExpected = EstimateHornTiles(theHorn.itsSpaceType, anInputs->itsTilesPerUnitVolume,
-					&anInputs->itsHorn, anInputs->itsHorn.itsMaxDepth);
-	if (theExpected > 0.0)
+	EstimateHornCounts(theHorn.itsSpaceType, anInputs->itsTilesPerUnitVolume,
+					&anInputs->itsHorn, anInputs->itsHorn.itsMaxDepth, &theSearched, &theNew);
+	if (theSearched > 0.0)
 	{
-		theStages[0] = (ProgressStage){ProgressPhaseTiles,		theExpected,
-							theExpected * (theHorn.itsSpaceType == SpaceFlat ? COST_TILE_TELESCOPE_FLAT : COST_TILE_TELESCOPE),
+		theStages[0] = (ProgressStage){ProgressPhaseTiles,		theSearched,
+							theSearched * (theHorn.itsSpaceType == SpaceFlat ? COST_TILE_TELESCOPE_FLAT : COST_TILE_TELESCOPE),
 							(theHorn.itsSpaceType == SpaceFlat ? SHAPE_TELESCOPE_FLAT : SHAPE_TELESCOPE_HYPERBOLIC)};
-		theStages[1] = (ProgressStage){ProgressPhaseSorting,	theExpected, theExpected * COST_TILE_SORTING};
-		theStages[2] = (ProgressStage){ProgressPhaseHoneycomb,	theExpected, theExpected * COST_TILE_HONEYCOMB};
+		theStages[1] = (ProgressStage){ProgressPhaseSorting,	theSearched, theSearched * COST_TILE_SORTING, 0.0};
+		theStages[2] = (ProgressStage){ProgressPhaseHoneycomb,	theNew, theNew * COST_TILE_HONEYCOMB, 0.0};
 		PlanProgress(3, theStages);
 	}
 
 	theErrorMessage = ConstructHornHolonomyGroup(anInputs->itsFacePairings, &theViewMatrix, &theHorn,
 						MAX_TELESCOPE_TILES, &theGroup);
-	if (theErrorMessage == NULL)
+	if (theErrorMessage == NULL && theGroup->itsNumMatrices > 0)
 		theErrorMessage = ConstructHoneycomb(theGroup, NULL, aHoneycomb);
 
 	FreeMatrixList(&theGroup);
@@ -1980,7 +2081,7 @@ ErrorText ComputeHornTiling(
 	ModelData		*md,					//	input only:  the space, its Dirichlet domain and the settings
 	Matrix			*aUserBodyPlacement,	//	input:  the observer's placement, which sets the horn's axis
 	const HornShape	*aHorn,					//	its itsMaxDepth is the depth to build to
-	Honeycomb		**aHoneycomb,			//	output
+	Honeycomb		**aHoneycomb,			//	output:  the horn's tiles beyond the full tiling, or NULL if none
 	uint64_t		**aVertexOwnership)		//	output:  for objects at the vertices of an orbifold, else NULL
 {
 	//	As ComputeTelescopeTiling(), for the horn, all on one thread.
@@ -1996,7 +2097,7 @@ ErrorText ComputeHornTiling(
 		theInputs->itsPlacement = *aUserBodyPlacement;
 		theErrorMessage = RunHornBuild(theInputs, aHoneycomb);
 	}
-	if (theErrorMessage == NULL && AnyObjectsAtVertices(md))
+	if (theErrorMessage == NULL && *aHoneycomb != NULL && AnyObjectsAtVertices(md))
 		theErrorMessage = ComputeVertexOwnership(md, *aHoneycomb, aVertexOwnership);
 
 	FreeHornBuild(&theInputs);
@@ -2011,26 +2112,50 @@ ErrorText ComputeHornTiling(
 
 void InstallHornTiling(
 	ModelData		*md,
-	Honeycomb		**aHoneycomb,	//	input, taken over (set to NULL)
+	Honeycomb		**aHoneycomb,	//	input, the horn's tiles beyond the full tiling, taken over (set to NULL)
 	const HornShape	*aHorn,
 	const Matrix	*aPlacement)	//	the placement it was built for
 {
 	//	The caller holds the lock on md and has checked that the horn still fits:
 	//	the same space (itsSpaceGeneration) and the observer where the horn was built for.
-	//	The full tiling goes aside (or an earlier horn goes away), and the objects at
-	//	shared vertices get their tiles in the horn, which takes the main thread
-	//	only moments.
-	uint64_t	*theOwnership	= NULL;
+	//	The deep tiling is the full tiling followed by the horn's tiles (version 6);
+	//	the full tiling also stays aside, for RestoreFullTiling(), and an earlier horn goes away.
+	//	The objects at shared vertices get their tiles in the horn.  If memory runs out,
+	//	what's there stays.
+	Honeycomb	*theFull,
+				*theMerged				= NULL;
+	uint64_t	*theFullOwnership,
+				*theHornOwnership		= NULL,
+				*theMergedOwnership		= NULL;
 
 	if (*aHoneycomb == NULL)
 		return;
 
-	if (AnyObjectsAtVertices(md)
-	 && ComputeVertexOwnership(md, *aHoneycomb, &theOwnership) != NULL)
+	theFull				= (md->itsHornInstalled ? md->itsFullHoneycomb		 : md->itsHoneycomb);
+	theFullOwnership	= (md->itsHornInstalled ? md->itsFullVertexOwnership : md->itsVertexOwnership);
+	if (theFull == NULL)
 	{
-		FreeHoneycomb(aHoneycomb);	//	keep what's there
+		FreeHoneycomb(aHoneycomb);
 		return;
 	}
+
+	if (AnyObjectsAtVertices(md)
+	 && ComputeVertexOwnership(md, *aHoneycomb, &theHornOwnership) != NULL)
+	{
+		FreeHoneycomb(aHoneycomb);
+		return;
+	}
+
+	if (MergeHoneycombs(theFull, theFullOwnership, *aHoneycomb, theHornOwnership,
+				&theMerged, &theMergedOwnership) != NULL)
+	{
+		FreeHoneycomb(aHoneycomb);
+		FREE_MEMORY_SAFELY(theHornOwnership);
+		return;
+	}
+
+	FreeHoneycomb(aHoneycomb);
+	FREE_MEMORY_SAFELY(theHornOwnership);
 
 	if ( ! md->itsHornInstalled )
 	{
@@ -2042,9 +2167,8 @@ void InstallHornTiling(
 		FreeHoneycomb(&md->itsHoneycomb);
 		FREE_MEMORY_SAFELY(md->itsVertexOwnership);
 	}
-	md->itsHoneycomb		= *aHoneycomb;
-	*aHoneycomb				= NULL;
-	md->itsVertexOwnership	= theOwnership;
+	md->itsHoneycomb		= theMerged;
+	md->itsVertexOwnership	= theMergedOwnership;
 	md->itsHorn				= *aHorn;
 	md->itsHornPlacement	= *aPlacement;
 	md->itsHornInstalled	= true;
@@ -2071,7 +2195,8 @@ void RestoreFullTiling(
 }
 
 static double HornAimAngle(
-	ModelData	*md)
+	ModelData		*md,
+	const Matrix	*aHornPlacement)
 {
 	//	The angle between the observer's direction of view and the one the horn
 	//	was built for, the images of (0,0,1,0) under the two placements:  unit tangent
@@ -2081,61 +2206,218 @@ static double HornAimAngle(
 
 	theDot = 0.0;
 	for (i = 0; i < 3; i++)
-		theDot += md->itsUserBodyPlacement.m[2][i] * md->itsHornPlacement.m[2][i];
+		theDot += md->itsUserBodyPlacement.m[2][i] * aHornPlacement->m[2][i];
 	if (md->itsSpaceType == SpaceHyperbolic)
-		theDot -= md->itsUserBodyPlacement.m[2][3] * md->itsHornPlacement.m[2][3];
+		theDot -= md->itsUserBodyPlacement.m[2][3] * aHornPlacement->m[2][3];
 	else
-		theDot += md->itsUserBodyPlacement.m[2][3] * md->itsHornPlacement.m[2][3];
+		theDot += md->itsUserBodyPlacement.m[2][3] * aHornPlacement->m[2][3];
 
 	return SafeAcos(theDot);
+}
+
+bool HornPositionMatches(
+	ModelData		*md,
+	const Matrix	*aHornPlacement)
+{
+	//	Is the observer where the horn was built for?  (Added November 2026, version 6.)
+	unsigned int	i;
+
+	for (i = 0; i < 4; i++)
+		if (fabs(md->itsUserBodyPlacement.m[3][i] - aHornPlacement->m[3][i]) > 1.0e-9 * (1.0 + fabs(aHornPlacement->m[3][i])))
+			return false;
+
+	return true;
+}
+
+double HornViewAngle(
+	ModelData		*md,
+	const Matrix	*aHornPlacement,
+	double			aViewWidth,
+	double			aViewHeight)
+{
+	//	The largest angle between the axis of a horn built at aHornPlacement and the
+	//	directions the current view must show:  the view's cone (TELESCOPE_CONE_MARGIN
+	//	times its half-diagonal), turned by the aim angle.  (Added November 2026, version 6.)
+	double	theAspect,
+			theLarger,
+			theSmaller;
+
+	theLarger	= fmax(aViewWidth, aViewHeight);
+	theSmaller	= fmin(aViewWidth, aViewHeight);
+	theAspect	= (theLarger > 0.0 ? sqrt(theLarger*theLarger + theSmaller*theSmaller) / theLarger : sqrt(2.0));
+
+	return HornAimAngle(md, aHornPlacement)
+		 + TELESCOPE_CONE_MARGIN * atan(theAspect / FieldOfViewZoomFactor(md->itsFieldOfView));
 }
 
 double HornCoverage(
 	ModelData	*md)
 {
-	//	How deep does the installed horn hold every tile of the current view?
-	//	The view's cone (TELESCOPE_CONE_MARGIN times its half-diagonal), turned
-	//	by the aim angle, must fit in the horn.
-	double	theAspect,
-			theLarger,
-			theSmaller,
-			theConeHalfAngle;
-
+	//	How deep does the deep tiling hold every tile of the current view?
+	//	The full tiling holds them out to its own depth in every direction;
+	//	beyond it, the horn holds them if the view lies within the horn's base
+	//	and the observer hasn't moved.
 	if ( ! md->itsHornInstalled )
 		return 0.0;
 
-	theLarger	= fmax(md->itsViewWidthPx, md->itsViewHeightPx);
-	theSmaller	= fmin(md->itsViewWidthPx, md->itsViewHeightPx);
-	theAspect	= (theLarger > 0.0 ? sqrt(theLarger*theLarger + theSmaller*theSmaller) / theLarger : md->itsHorn.itsAspect);
-	theConeHalfAngle = TELESCOPE_CONE_MARGIN * atan(theAspect / FieldOfViewZoomFactor(md->itsFieldOfView));
+	if ( ! HornPositionMatches(md, &md->itsHornPlacement) )
+		return md->itsHorn.itsFullRadius;
 
-	return HornCoverageDepth(&md->itsHorn, HornAimAngle(md) + theConeHalfAngle);
+	return fmax(md->itsHorn.itsFullRadius,
+				HornCoverageDepth(&md->itsHorn,
+					HornViewAngle(md, &md->itsHornPlacement, md->itsViewWidthPx, md->itsViewHeightPx)));
+}
+
+bool HornNeeded(
+	ModelData	*md)
+{
+	//	Would "Draw deeper as the view narrows" draw the current view deeper than
+	//	the full tiling reaches?  If not, no horn is needed:  at 90°, for instance.
+	//	(Added November 2026, version 6.)
+	double	theFullRadius;
+
+	if ( ! md->itsAutoDepthFlag || md->itsTelescopeFlag
+	 || (md->itsSpaceType != SpaceFlat && md->itsSpaceType != SpaceHyperbolic)
+	 || ! (md->itsFieldOfView < 90.0) )
+		return false;
+
+	theFullRadius = (md->itsHornInstalled ? md->itsHorn.itsFullRadius : md->itsMaxHorizonRadius);
+
+	return AutomaticDepth(md->itsSpaceType, md->itsHorizonRadius, md->itsFieldOfView) > theFullRadius + HORN_MIN_GAIN;
+}
+
+static bool PlacementsMatch(
+	const Matrix	*aPlacementA,
+	const Matrix	*aPlacementB,
+	unsigned int	aFirstRow,
+	unsigned int	aLastRow)
+{
+	//	The placement goes through FastGramSchmidt() every frame, which may change
+	//	its last bit while the observer is still, so compare with a tolerance.
+	unsigned int	i,
+					j;
+
+	for (i = aFirstRow; i <= aLastRow; i++)
+		for (j = 0; j < 4; j++)
+			if (fabs(aPlacementA->m[i][j] - aPlacementB->m[i][j]) > 1.0e-9 * (1.0 + fabs(aPlacementB->m[i][j])))
+				return false;
+
+	return true;
+}
+
+double HornBudget(
+	ModelData	*md)
+{
+	//	How many tiles may the horn's search hold?  HORN_TILE_BUDGET, and no more
+	//	than leaves room for the full tiling in the deep tiling (see MergeHoneycombs()).
+	//	(Added November 2026, version 6.)
+	Honeycomb	*theFull;
+	double		theRoom;
+
+	theFull = (md->itsHornInstalled ? md->itsFullHoneycomb : md->itsHoneycomb);
+	theRoom = (double) MAX_HONEYCOMB_CELLS - (theFull != NULL ? (double) theFull->itsNumCells : 0.0) - 1.0;
+
+	return fmax(0.0, fmin((double) HORN_TILE_BUDGET, theRoom));
+}
+
+void PlanHornBuild(
+	ModelData		*md,
+	double			aViewWidth,
+	double			aViewHeight,
+	double			aBudget,		//	tiles the search may hold (see HornBudget())
+	HornShape		*aHorn,			//	output:  the horn to build, with itsMaxDepth the stage's depth
+	unsigned int	*aStage,		//	output:  0 if there's nothing to build, else 1 or 2
+	unsigned int	*aNumStages)	//	output
+{
+	//	What should the automatic deep build build for the current view, which has
+	//	been still long enough?  (Added November 2026, version 6;  the window controller
+	//	calls it.)  A horn for the current field of view, as deep as aBudget allows,
+	//	if the view would be drawn deeper than the deep tiling holds it now.
+	//	A large horn comes in two stages, the first deep enough for the current view;
+	//	the second follows when the first is in place.
+	double	theTarget,
+			theNeed,
+			theCoverage;
+	bool	theSameHornFlag;
+
+	*aStage		= 0;
+	*aNumStages	= 0;
+
+	if ( ! HornNeeded(md) )
+		return;
+
+	MakeHornShape(md, aViewWidth, aViewHeight, aHorn);
+	theTarget = HornDepthForBudget(md, aHorn, aBudget);
+	if (theTarget <= md->itsMaxHorizonRadius + HORN_MIN_GAIN)	//	a horn would add nothing
+		return;
+	theNeed		= fmin(AutomaticDepth(md->itsSpaceType, md->itsHorizonRadius, md->itsFieldOfView), theTarget);
+	theCoverage	= (md->itsHornInstalled ? HornCoverage(md) : md->itsMaxHorizonRadius);
+
+	//	Is the first stage of a horn for this very view in place?
+	theSameHornFlag = (md->itsHornInstalled
+					&& PlacementsMatch(&md->itsUserBodyPlacement, &md->itsHornPlacement, 0, 3)
+					&& md->itsHorn.itsDrawDepth == aHorn->itsDrawDepth
+					&& md->itsHorn.itsBaseField == aHorn->itsBaseField
+					&& fabs(md->itsHorn.itsAspect - aHorn->itsAspect) <= 1.0e-3 * aHorn->itsAspect);
+	if (theSameHornFlag)
+	{
+		if (md->itsHorn.itsMaxDepth < theTarget - 1.0e-6)
+		{
+			aHorn->itsMaxDepth	= theTarget;
+			*aStage				= 2;
+			*aNumStages			= 2;
+		}
+		return;
+	}
+
+	if (theCoverage >= theNeed - 1.0e-6)	//	the deep tiling already holds the view as deep as it is drawn
+		return;
+
+	aHorn->itsMaxDepth	= theTarget;
+	*aStage				= 1;
+	*aNumStages			= 1;
+	if (theNeed < theTarget - 1.0e-6
+	 && EstimateHornTileCount(md, aHorn, theTarget) > HORN_SINGLE_STAGE_TILES)
+	{
+		aHorn->itsMaxDepth	= fmax(theNeed, fmin(theTarget, md->itsMaxHorizonRadius + 2.0 * HORN_MIN_GAIN));
+		*aNumStages			= 2;
+	}
+}
+
+bool HornBuildServesView(
+	ModelData		*md,
+	const HornShape	*aHorn,
+	const Matrix	*aPlacement,	//	the placement it was built for
+	double			aViewWidth,
+	double			aViewHeight)
+{
+	//	Would a horn built (or being built) for aPlacement serve the current view?
+	//	Only if the view needs a horn, the observer is still there, the drawing depth
+	//	is the same, and the view lies within the horn's base.  (Added November 2026, version 6.)
+	return HornNeeded(md)
+		&& HornPositionMatches(md, aPlacement)
+		&& md->itsHorizonRadius == aHorn->itsDrawDepth
+		&& HornViewAngle(md, aPlacement, aViewWidth, aViewHeight) <= aHorn->itsBaseHalfAngle + HORN_ANGLE_TOLERANCE;
 }
 
 bool HornShouldGiveWay(
 	ModelData	*md)
 {
 	//	Should the full tiling come back?  Yes if the observer has moved, if the
-	//	settings that called for the horn have changed, or if the horn no longer
-	//	holds the current view as deep as the full tiling would draw it.
-	double			theFullDepth;
-	unsigned int	i;
-
+	//	settings that called for the horn have changed, or if the view no longer
+	//	needs a horn (zoomed out to 90°, say).  Turning doesn't call for it (version 6):
+	//	the full tiling, which is part of the deep tiling, then serves the view,
+	//	and once the view is still, a new horn replaces the old one.
 	if ( ! md->itsHornInstalled )
 		return false;
 
 	if ( ! md->itsAutoDeepenFlag || ! md->itsAutoDepthFlag || md->itsTelescopeFlag )
 		return true;
 
-	for (i = 0; i < 4; i++)
-		if (fabs(md->itsUserBodyPlacement.m[3][i] - md->itsHornPlacement.m[3][i]) > 1.0e-9 * (1.0 + fabs(md->itsHornPlacement.m[3][i])))
-			return true;
+	if ( ! HornPositionMatches(md, &md->itsHornPlacement) )
+		return true;
 
-	theFullDepth = fmin(AutomaticDepth(md->itsSpaceType, md->itsHorizonRadius, md->itsFieldOfView), md->itsMaxHorizonRadius);
-	if (md->itsHorizonRadius >= md->itsMaxHorizonRadius)
-		theFullDepth = md->itsMaxHorizonRadius;
-
-	return (HornCoverage(md) < theFullDepth - 1.0e-6);
+	return ! HornNeeded(md);
 }
 
 double TelescopeAimAngle(
@@ -2245,6 +2527,8 @@ void InstallLoadedSpace(
 	md->itsMaxHorizonRadius		= aLoadedSpace->itsMaxHorizonRadius;
 	md->itsUserBodyPlacement	= aLoadedSpace->itsUserBodyPlacement;
 	md->itsUserSpeed			= aLoadedSpace->itsUserSpeed;
+	md->itsStartingPlacementFlag	= aLoadedSpace->itsStartingPlacementFlag;	//	version 6
+	md->itsStartingPlacement		= aLoadedSpace->itsStartingPlacement;
 #ifdef CENTERPIECE_DISPLACEMENT
 	md->itsCenterpiecePlacement	= aLoadedSpace->itsCenterpiecePlacement;
 #endif

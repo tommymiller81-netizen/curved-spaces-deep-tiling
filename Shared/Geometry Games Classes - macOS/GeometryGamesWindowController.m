@@ -76,7 +76,10 @@
 		//	Zoom the window.  As a happy side-effect,
 		//	this triggers a call to -windowDidResize:,
 		//	which gives the subclass a chance to arrange its subviews.
-		[itsWindow zoom:self];
+		//	Modified November 2026 (Curved Spaces Deep Tiling, version 6):
+		//	a subclass may restore the frame the window had last time instead.
+		if ( ! [self restoreSavedFrame] )
+			[itsWindow zoom:self];
 		
 		//	Refresh all text in the current language.
 		[self languageDidChange];
@@ -98,6 +101,14 @@
 			object:			nil];
 	}
 	return self;
+}
+
+- (BOOL)restoreSavedFrame
+{
+	//	Added November 2026 (Curved Spaces Deep Tiling, version 6).
+	//	A subclass may override this method to give the window a frame it saved before,
+	//	returning YES if it did.  Otherwise the window gets zoomed.
+	return NO;
 }
 
 - (void)createToolbar

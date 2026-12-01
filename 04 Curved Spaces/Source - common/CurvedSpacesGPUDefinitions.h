@@ -76,7 +76,7 @@ typedef struct
 			itsBrightness,				//	overall brightness factor
 			itsDimmingFlag,				//	1 = inverse-square dimming, 0 = none
 			itsDimmingReference,		//	luminosity distance D₀ of full brightness
-			itsDeSitterRadius,			//	R_dS, used in hyperbolic spaces
+			itsRedshiftLogScale,		//	version 6:  1/ln(1 + z_max), for the redshift colors (was R_dS)
 			itsLightBackground,			//	1 = white background, 0 = black
 			itsRedshiftColoring;		//	0 = none, 1 = red/blue, 2 = spectrum
 

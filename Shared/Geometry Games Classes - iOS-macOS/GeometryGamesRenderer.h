@@ -4,6 +4,7 @@
 //	See TermsOfUse.txt
 //	Modified November 2026: can compile its GPU functions at run time (see "Read Me - Deep Tiling.txt").
 
+#import <CoreVideo/CoreVideo.h>	//	version 6:  CVPixelBufferRef
 #import "GeometryGames-Common.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreImage/CoreImage.h>
@@ -82,6 +83,9 @@
 
 - (CGImageRef)newOffscreenImageWithSize:(CGSize)aPreferredImageSizePx
 				modelData:(ModelData *)md;
+#if (TARGET_OS_OSX)
+- (bool)renderOffscreenIntoPixelBuffer:(CVPixelBufferRef)aPixelBuffer modelData:(ModelData *)md;	//	added November 2026 (Curved Spaces Deep Tiling, version 6)
+#endif
 - (CGSize)clampToMaxFramebufferSize:(CGSize)aPreferredImageSizePx;
 - (unsigned int)maxFramebufferSize;
 
