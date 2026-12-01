@@ -1004,12 +1004,9 @@ The modifications were made on an Apple M1 Mac.
     at most 522 bytes per tile (six builds of 0.17 to 3.4 million tiles), and
     while a telescope tiling is built the peak grows by about 390 to 510 bytes
     per telescope tile (see "Computer requirements").
--   Version 6.0.1:  the full set of tests last ran, also under clang's
-    address, undefined-behavior and thread sanitizers and without findings,
-    with the right-angle marks in place, before the legend and the panel's new
-    forms were added.  Since then the legend's and the settings' tests ran
-    under the address and undefined-behavior sanitizers, and the panel's tests
-    without sanitizers.
+-   Version 6.0.1:  the full set of tests also ran under clang's address and
+    undefined-behavior sanitizers, and the tests with threads under its thread
+    sanitizer, without findings.
 -   Version 6.0.1 was built with build-mac.sh (clang, macOS 27.2 SDK), from a
     clean copy of the repository.  All source files compile and link, the
     changed files also without warnings under clang's -Wall -Wextra (but for
