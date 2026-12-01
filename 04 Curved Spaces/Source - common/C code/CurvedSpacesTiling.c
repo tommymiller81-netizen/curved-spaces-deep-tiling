@@ -10,6 +10,10 @@
 #include "GeometryGamesUtilities-Common.h"
 #include <math.h>
 #include <stdlib.h>	//	for qsort()
+#include <string.h>	//	for memset() (version 6.1)
+#if defined(__APPLE__) && ! defined(TILING_BIG_MEMORY_FROM_MALLOC)
+#include <sys/mman.h>	//	for mmap() (version 6.1)
+#endif
 
 
 //	If a generator equals its inverse,
@@ -52,6 +56,14 @@
 #endif
 
 
+//	Modified December 2026 (version 6.1):  a search in progress keeps its tiles in blocks,
+//	in the order in which it finds them, which is also the order in which it processes them
+//	(Weeks' queue).  A hash table on the sort key recognizes a tile found before.  Weeks'
+//	binary tree gave the same answers, but most of the search's time went to waiting on
+//	memory while walking it.  The tree's order is still needed at the end:  the tiles are
+//	sorted by distance with qsort(), which isn't stable, so PreorderOfSearchTree() lists them
+//	in the order in which Weeks' CopyPointersToArray() listed them, and the tiling comes out
+//	exactly as before, tile for tile.
 typedef struct Tile
 {
 	//	The matrix itself
@@ -60,16 +72,23 @@ typedef struct Tile
 	//	How far does it translate the origin (0,0,0,1) ?
 	double		itsTranslationDistance;
 
-	//	Support for the binary tree used during construction
+	//	The sort key (see MakeSortKey() and TelescopeSortKey())
 	double		itsSortKey;
-	struct Tile	*itsLeftChild,
-				*itsRightChild;
-
-	//	Support for the queue used during construction
-	struct Tile	*itsQueueNext;
 
 } Tile;
 
+#define TILE_BLOCK_BITS		16						//	65,536 tiles, about 10 MB, in each block
+#define TILE_BLOCK_SIZE		(1u << TILE_BLOCK_BITS)
+#define TILE_BUCKET_WIDTH	1e-6					//	of the sort key, at scale 1 (see TileBucketLevel())
+#define TILE_SCALE_SLACK	1e-4					//	more than the relative change of the scale between equal matrices
+#define TILE_MAX_NUM_TILES	0xFFFFFFF0u
+
+typedef struct
+{
+	double		itsSortKey;
+	uint32_t	itsTilePlusOne;	//	the tile's index + 1, or 0 for an empty slot
+	int32_t		itsLevel;		//	the tile's scale level (see TileBucketLevel())
+} TileSlot;
 
 //	The TilingInProgress serves to group some variable together,
 //	more for conceptual clarity than any profound algorithm reason.
@@ -78,31 +97,33 @@ typedef struct
 	//	How many tiles do we have?
 	unsigned int	itsNumTiles;
 
-	//	Keep the Tiles on a binary tree during construction.
-	//	To keep the tree balanced, the sort key should not correlate
-	//	with the structure of the group.  When the construction
-	//	is complete, destroy the tree and set itsTree to NULL.
-	Tile			*itsTree;
+	//	The tiles, in the order found, TILE_BLOCK_SIZE to a block.
+	Tile			**itsBlocks;
+	unsigned int	itsNumBlocks,
+					itsMaxNumBlocks;
 
-	//	Keep Tiles waiting to be processed on a singly-linked list,
-	//	as well as on the binary tree.  When the construction
-	//	is complete, destroy the list and set itsQueueFirst and
-	//	itsQueueLast to NULL.
-	Tile			*itsQueueFirst,
-					*itsQueueLast;
+	//	The hash table, with open addressing.  Its size is a power of two,
+	//	at least twice the number of tiles.  PreorderOfSearchTree() reuses its memory.
+	TileSlot		*itsSlots;
+	uint64_t		itsNumSlots;
+
+	//	In the telescope's and the horn's searches the tolerances grow with the size
+	//	of the matrix entries, so the buckets do too (see TileBucketLevel()).
+	bool			itsScaledFlag;
 
 } TilingInProgress;
 
 
-static void					FreeTree(Tile **aTree);
+static void					FreeTilingInProgress(TilingInProgress *aTiling);	//	version 6.1
+static void					FreeTileTable(TilingInProgress *aTiling);			//	version 6.1
+static inline Tile			*TileAt(const TilingInProgress *aTiling, unsigned int anIndex);	//	version 6.1
 static double				MakeSortKey(Matrix *aMatrix);
 static void					TelescopeSortKeyAxis(Matrix *aViewMatrix, SpaceType aSpaceType, double aConeHalfAngle, double anAxis[4]);	//	added November 2026 (version 4)
 static double				TelescopeSortKey(Matrix *aMatrix, const double anAxis[4]);												//	added November 2026 (version 4)
-static ErrorText			AddToTiling(TilingInProgress *aTiling, Matrix *aMatrix, double aSortKey, double aTranslationDistance);
-static Tile					*GetTileFromQueue(TilingInProgress *aTiling);
+static ErrorText			AddToTiling(TilingInProgress *aTiling, Matrix *aMatrix, double aSortKey, double aTranslationDistance, double aScale);
 static double				TranslationDistance(Matrix *aMatrix);
-static bool					TreeContainsMatrix(Tile *aTree, Matrix *aMatrix, double aSortKey);
-static bool					TreeContainsMatrixWithin(Tile *aTree, Matrix *aMatrix, double aSortKey, double aSortKeyEpsilon, double aMatrixEpsilon);	//	added November 2026
+static bool					TilingContainsMatrix(const TilingInProgress *aTiling, Matrix *aMatrix, double aSortKey,
+								double aSortKeyEpsilon, double aMatrixEpsilon, double aScale);	//	version 6.1
 static ErrorText			ConstructRegionHolonomyGroup(MatrixList *aFacePairings, Matrix *aViewMatrix, SpaceType aSpaceType,
 								double aKeyHalfAngle, bool (*aRegionTest)(Matrix *, Matrix *, const void *), const void *aRegion,
 								unsigned int aMaxNumTiles, ErrorText aTooManyTilesMessage, double aMinTranslationDistance,
@@ -110,7 +131,9 @@ static ErrorText			ConstructRegionHolonomyGroup(MatrixList *aFacePairings, Matri
 static bool					HornAccepts(Matrix *aCandidate, Matrix *aViewMatrix, const HornShape *aHorn);	//	added November 2026 (version 5)
 static bool					TelescopeAccepts(Matrix *aCandidate, Matrix *aViewMatrix, SpaceType aSpaceType, double aBallRadius,
 								double aConeDepth, double aConeHalfAngle, double aMargin, double aSinhMargin);	//	added November 2026
-static void					CopyPointersToArray(Tile *aTree, Tile ***anArray);
+static ErrorText			PreorderOfSearchTree(TilingInProgress *aTiling, Tile **anArray);	//	version 6.1
+static void					*GetBigMemory(size_t aNumBytes);								//	version 6.1
+static void					FreeBigMemory(void *aMemory, size_t aNumBytes);				//	version 6.1
 static __cdecl signed int	CompareTranslationDistances(const void *p1, const void *p2);
 
 
@@ -318,16 +341,17 @@ ErrorText ConstructHolonomyGroup(
 {
 	ErrorText			theErrorMessage				= NULL;
 	MatrixList			*theExtendedGeneratorList	= NULL;
-	TilingInProgress	theTilingInProgress			= {0, NULL, NULL, NULL};
+	TilingInProgress	theTilingInProgress			= {0, NULL, 0, 0, NULL, 0, false};	//	modified December 2026 (version 6.1)
 	Matrix				theIdentityMatrix,
 						theInverse;
 	Tile				*theTile;
 	Matrix				theCandidate;
 	double				theTranslationDistance,
 						theSortKey;
-	Tile				**theTileArray				= NULL,
-						**theWriteLocation;
+	Tile				**theTileArray				= NULL;
+	size_t				theTileArraySize			= 0;	//	added December 2026 (version 6.1)
 	unsigned int		i,
+						theTileIndex,						//	added December 2026 (version 6.1)
 						theNumProcessed				= 0;	//	added November 2026 (version 4)
 
 	if (*aHolonomyGroup != NULL)
@@ -366,22 +390,25 @@ ErrorText ConstructHolonomyGroup(
 	//	Initialize theTilingInProgress to an empty tiling.
 	//	(Redundant but makes our meaning clear.)
 	theTilingInProgress.itsNumTiles		= 0;
-	theTilingInProgress.itsTree			= NULL;
-	theTilingInProgress.itsQueueFirst	= NULL;
-	theTilingInProgress.itsQueueLast	= NULL;
+	theTilingInProgress.itsBlocks		= NULL;
+	theTilingInProgress.itsSlots		= NULL;
+	theTilingInProgress.itsScaledFlag	= false;	//	the full search's tolerances are absolute
 
 	//	Add the identity matrix to the tiling.
 	MatrixIdentity(&theIdentityMatrix);
 	theErrorMessage = AddToTiling(	&theTilingInProgress,
 									&theIdentityMatrix,
 									MakeSortKey(&theIdentityMatrix),
-									0.0);
+									0.0,
+									1.0);
 	if (theErrorMessage != NULL)
 		goto CleanUpConstructHolonomyGroup;
 
-	//	Process the queue.
-	while ((theTile = GetTileFromQueue(&theTilingInProgress)) != NULL)
+	//	Process the queue, which is the tiles in the order found (version 6.1).
+	for (theTileIndex = 0; theTileIndex < theTilingInProgress.itsNumTiles; theTileIndex++)
 	{
+		theTile = TileAt(&theTilingInProgress, theTileIndex);
+
 		//	Added November 2026 (version 4):  report progress, and stop if asked to.
 		if ((++theNumProcessed & 0x3FF) == 0
 		 && ! ReportProgress(ProgressPhaseTiles, theNumProcessed, 0.0))
@@ -410,14 +437,16 @@ ErrorText ConstructHolonomyGroup(
 			theSortKey = MakeSortKey(&theCandidate);
 
 			//	Reject candidates already found earlier.
-			if (TreeContainsMatrix(theTilingInProgress.itsTree, &theCandidate, theSortKey))
+			if (TilingContainsMatrix(&theTilingInProgress, &theCandidate, theSortKey,
+						SORT_KEY_EPSILON, TILING_EPSILON, 1.0))
 				continue;
 
 			//	Add the candidate to the tiling.
 			theErrorMessage = AddToTiling(	&theTilingInProgress,
 											&theCandidate,
 											theSortKey,
-											theTranslationDistance);
+											theTranslationDistance,
+											1.0);
 			if (theErrorMessage != NULL)
 				goto CleanUpConstructHolonomyGroup;
 		}
@@ -433,23 +462,19 @@ ErrorText ConstructHolonomyGroup(
 	//	sorts relative to the distance to the observer.
 
 	//		Allocate an array to hold pointers to the Tiles.
-	theTileArray = (Tile **) GET_MEMORY(theTilingInProgress.itsNumTiles * sizeof(Tile *));
+	theTileArraySize = theTilingInProgress.itsNumTiles * sizeof(Tile *);	//	version 6.1
+	theTileArray = (Tile **) GetBigMemory(theTileArraySize);
 	if (theTileArray == NULL)
 	{
 		theErrorMessage = u"Can't get memory to sort Tiles in ConstructHolonomyGroup().";
 		goto CleanUpConstructHolonomyGroup;
 	}
 
-	//		Copy the pointers from the tree structure recursively,
-	//		advancing the destination pointer theTile as we go.
-	//		Afterwards, make sure we wrote exactly the right number of tiles.
-	theWriteLocation = theTileArray;
-	CopyPointersToArray(theTilingInProgress.itsTree, &theWriteLocation);
-	if (theWriteLocation != theTileArray + theTilingInProgress.itsNumTiles)
-	{
-		theErrorMessage = u"Grave error while copying Tile addresses in ConstructHolonomyGroup().";
+	//		List the Tiles in the order in which Weeks' tree listed them (version 6.1).
+	//		This frees the hash table, whose work is done.
+	theErrorMessage = PreorderOfSearchTree(&theTilingInProgress, theTileArray);
+	if (theErrorMessage != NULL)
 		goto CleanUpConstructHolonomyGroup;
-	}
 
 	//		Call the standard library's QuickSort implementation
 	//		to sort the pointers.
@@ -487,16 +512,10 @@ CleanUpConstructHolonomyGroup:
 	if (theErrorMessage != NULL)
 		FreeMatrixList(aHolonomyGroup);
 
-	//	The Tiles get stored on three independent data structures:
-	//	the tree, the queue and the array.  Let's free the Tiles
-	//	as part of the tree, because each Tile goes onto the tree
-	//	immediately upon its creation and remains there thereafter.
-	//	(By contrast, Tiles get taken off the queue, and the array
-	//	doesn't even exist until late in the algorithm.)
-	FreeTree(&theTilingInProgress.itsTree);
-	theTilingInProgress.itsQueueFirst	= NULL;
-	theTilingInProgress.itsQueueLast	= NULL;
-	FREE_MEMORY_SAFELY(theTileArray);
+	//	The Tiles live in theTilingInProgress's blocks (version 6.1);
+	//	theTileArray holds only pointers to them.
+	FreeTilingInProgress(&theTilingInProgress);
+	FreeBigMemory(theTileArray, theTileArraySize);
 
 	//	Free the extended generator list.
 	FreeMatrixList(&theExtendedGeneratorList);
@@ -525,7 +544,7 @@ CleanUpConstructHolonomyGroup:
 //	At depths of 10 or more, the matrix entries reach cosh(10) ≈ 11,000 and beyond,
 //	and their rounding errors grow in proportion.  So the tolerances for recognizing
 //	a tile found before grow with the size of the entries, instead of staying fixed
-//	as in TreeContainsMatrix().  Distinct tiles still differ by amounts of order
+//	as in the full search.  Distinct tiles still differ by amounts of order
 //	the entries themselves, far above the tolerances.
 //
 //	If the tiling would hold more than aMaxNumTiles tiles, the function stops
@@ -619,7 +638,7 @@ static ErrorText ConstructRegionHolonomyGroup(
 	MatrixList		**aHolonomyGroup)	//	output
 {
 	ErrorText			theErrorMessage			= NULL;
-	TilingInProgress	theTilingInProgress		= {0, NULL, NULL, NULL};
+	TilingInProgress	theTilingInProgress		= {0, NULL, 0, 0, NULL, 0, true};	//	modified December 2026 (version 6.1)
 	Matrix				theIdentityMatrix;
 	Tile				*theTile;
 	Matrix				theCandidate;
@@ -627,9 +646,10 @@ static ErrorText ConstructRegionHolonomyGroup(
 						theSortKey,
 						theScale,
 						theKeyAxis[4];	//	added November 2026 (version 4)
-	Tile				**theTileArray			= NULL,
-						**theWriteLocation;
+	Tile				**theTileArray			= NULL;
+	size_t				theTileArraySize		= 0;	//	added December 2026 (version 6.1)
 	unsigned int		i,
+						theTileIndex,					//	added December 2026 (version 6.1)
 						theNumProcessed			= 0,	//	added November 2026 (version 4)
 						theNumSkipped;					//	added November 2026 (version 6)
 
@@ -646,12 +666,15 @@ static ErrorText ConstructRegionHolonomyGroup(
 	theErrorMessage = AddToTiling(	&theTilingInProgress,
 									&theIdentityMatrix,
 									TelescopeSortKey(&theIdentityMatrix, theKeyAxis),
-									0.0);
+									0.0,
+									1.0);
 	if (theErrorMessage != NULL)
 		goto CleanUpConstructTelescopeHolonomyGroup;
 
-	while ((theTile = GetTileFromQueue(&theTilingInProgress)) != NULL)
+	for (theTileIndex = 0; theTileIndex < theTilingInProgress.itsNumTiles; theTileIndex++)
 	{
+		theTile = TileAt(&theTilingInProgress, theTileIndex);
+
 		//	Added November 2026 (version 4):  report progress, and stop if asked to.
 		if ((++theNumProcessed & 0x3FF) == 0
 		 && ! ReportProgress(ProgressPhaseTiles, theNumProcessed, 0.0))
@@ -678,8 +701,8 @@ static ErrorText ConstructRegionHolonomyGroup(
 			if (theScale < 1.0)
 				theScale = 1.0;
 
-			if (TreeContainsMatrixWithin(theTilingInProgress.itsTree, &theCandidate, theSortKey,
-						SORT_KEY_EPSILON * theScale, TILING_EPSILON * theScale))
+			if (TilingContainsMatrix(&theTilingInProgress, &theCandidate, theSortKey,
+						SORT_KEY_EPSILON * theScale, TILING_EPSILON * theScale, theScale))
 				continue;
 
 			if (theTilingInProgress.itsNumTiles >= aMaxNumTiles)
@@ -691,26 +714,24 @@ static ErrorText ConstructRegionHolonomyGroup(
 			theErrorMessage = AddToTiling(	&theTilingInProgress,
 											&theCandidate,
 											theSortKey,
-											theTranslationDistance);
+											theTranslationDistance,
+											theScale);
 			if (theErrorMessage != NULL)
 				goto CleanUpConstructTelescopeHolonomyGroup;
 		}
 	}
 
 	//	Sort the tiles by their distance from the basepoint, as ConstructHolonomyGroup() does.
-	theTileArray = (Tile **) GET_MEMORY(theTilingInProgress.itsNumTiles * sizeof(Tile *));
+	theTileArraySize = theTilingInProgress.itsNumTiles * sizeof(Tile *);	//	version 6.1
+	theTileArray = (Tile **) GetBigMemory(theTileArraySize);
 	if (theTileArray == NULL)
 	{
 		theErrorMessage = u"Can't get memory to sort Tiles in ConstructTelescopeHolonomyGroup().";
 		goto CleanUpConstructTelescopeHolonomyGroup;
 	}
-	theWriteLocation = theTileArray;
-	CopyPointersToArray(theTilingInProgress.itsTree, &theWriteLocation);
-	if (theWriteLocation != theTileArray + theTilingInProgress.itsNumTiles)
-	{
-		theErrorMessage = u"Grave error while copying Tile addresses in ConstructTelescopeHolonomyGroup().";
+	theErrorMessage = PreorderOfSearchTree(&theTilingInProgress, theTileArray);	//	version 6.1 (frees the hash table)
+	if (theErrorMessage != NULL)
 		goto CleanUpConstructTelescopeHolonomyGroup;
-	}
 	if ( ! ReportProgress(ProgressPhaseSorting, 0.0, theTilingInProgress.itsNumTiles) )	//	added November 2026 (version 4)
 	{
 		theErrorMessage = BUILD_CANCELLED;
@@ -747,10 +768,8 @@ CleanUpConstructTelescopeHolonomyGroup:
 	if (theErrorMessage != NULL)
 		FreeMatrixList(aHolonomyGroup);
 
-	FreeTree(&theTilingInProgress.itsTree);
-	theTilingInProgress.itsQueueFirst	= NULL;
-	theTilingInProgress.itsQueueLast	= NULL;
-	FREE_MEMORY_SAFELY(theTileArray);
+	FreeTilingInProgress(&theTilingInProgress);	//	version 6.1
+	FreeBigMemory(theTileArray, theTileArraySize);
 
 	return theErrorMessage;
 }
@@ -857,48 +876,227 @@ static bool HornAccepts(
 	return (theAngle - theHalfAngle <= asin(theRatio));
 }
 
-static bool TreeContainsMatrixWithin(
-	Tile	*aTree,
-	Matrix	*aMatrix,
-	double	aSortKey,
-	double	aSortKeyEpsilon,
-	double	aMatrixEpsilon)
-{
-	Tile	*theTile;
+//	Version 6.1:  the tiles of a search in progress, and the hash table that recognizes them.
+//
+//	The hash table's buckets are intervals of the sort key, TILE_BUCKET_WIDTH wide
+//	for the full search.  A tile found before has a sort key within aSortKeyEpsilon
+//	of the candidate's, so TilingContainsMatrix() looks in the candidate's bucket and,
+//	when the key is near the bucket's edge, in the next one too, and then asks exactly
+//	what Weeks' TreeContainsMatrix() asked of each tile it met:  is the sort key within
+//	aSortKeyEpsilon, and does MatrixEquality() call the matrices equal?  The tree's
+//	search met every tile whose key was that close (it went down both branches when
+//	the keys were close), so the two searches give the same answer, every time.
+//
+//	In the telescope's and the horn's searches both tolerances are proportional to the
+//	scale of the matrix (its m[3][3], or 1 + its translation distance in flat space),
+//	which ranges from 1 to a million and more, so a tile's bucket depends on its scale
+//	level too, which is floor(log2(scale)):  at level L the buckets are 2^L times as
+//	wide.  Two matrices that MatrixEquality() calls equal have scales within a part in
+//	10^4 of each other, so TilingContainsMatrix() also looks at the neighboring level
+//	when the candidate's scale is that close to a power of two.
 
-	theTile = aTree;
-	while (theTile != NULL)
+//	The search's large arrays (the blocks of tiles, the hash table, and the arrays for
+//	sorting) come straight from the operating system, so that their memory goes back to it
+//	as soon as the search is done.  The macOS allocator keeps freed blocks this large for
+//	reuse, and they went on counting toward the program's memory use, as Activity Monitor
+//	shows it, long after the search.  GetBigMemory()'s memory starts out zeroed.
+static void *GetBigMemory(size_t aNumBytes)
+{
+#if defined(__APPLE__) && ! defined(TILING_BIG_MEMORY_FROM_MALLOC)	//	the tests build with malloc too, for the address sanitizer
+	void	*theMemory;
+
+	theMemory = mmap(NULL, aNumBytes > 0 ? aNumBytes : 1, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	return (theMemory != MAP_FAILED ? theMemory : NULL);
+#else
+	void	*theMemory;
+
+	theMemory = GET_MEMORY(aNumBytes > 0 ? aNumBytes : 1);
+	if (theMemory != NULL)
+		memset(theMemory, 0, aNumBytes);
+	return theMemory;
+#endif
+}
+
+static void FreeBigMemory(
+	void	*aMemory,
+	size_t	aNumBytes)
+{
+	if (aMemory == NULL)
+		return;
+#if defined(__APPLE__) && ! defined(TILING_BIG_MEMORY_FROM_MALLOC)
+	munmap(aMemory, aNumBytes > 0 ? aNumBytes : 1);
+#else
+	(void) aNumBytes;
+	FREE_MEMORY(aMemory);
+#endif
+}
+
+static inline Tile *TileAt(
+	const TilingInProgress	*aTiling,
+	unsigned int			anIndex)
+{
+	return aTiling->itsBlocks[anIndex >> TILE_BLOCK_BITS] + (anIndex & (TILE_BLOCK_SIZE - 1));
+}
+
+static inline int32_t TileBucketLevel(
+	const TilingInProgress	*aTiling,
+	double					aScale)
+{
+	int	theExponent;
+
+	if ( ! aTiling->itsScaledFlag || ! (aScale >= 1.0) )
+		return 0;
+
+	(void) frexp(aScale, &theExponent);	//	aScale = f · 2^theExponent with 1/2 ≤ f < 1
+	return theExponent - 1;
+}
+
+static inline int64_t TileBucket(
+	double	aSortKey,
+	int32_t	aLevel)
+{
+	return (int64_t) floor(aSortKey / ldexp(TILE_BUCKET_WIDTH, aLevel));
+}
+
+static inline uint64_t TileBucketHash(
+	int64_t	aBucket,
+	int32_t	aLevel)
+{
+	uint64_t	x;
+
+	//	the "splitmix64" finalizer
+	x = (uint64_t) aBucket ^ ((uint64_t) (uint32_t) aLevel << 52);
+	x += 0x9E3779B97F4A7C15ull;
+	x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+	x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+	return x ^ (x >> 31);
+}
+
+static void InsertIntoTileTable(
+	TileSlot	*someSlots,
+	uint64_t	aNumSlots,	//	a power of two
+	TileSlot	aSlot)
+{
+	uint64_t	theMask	= aNumSlots - 1,
+				j;
+
+	for (j = TileBucketHash(TileBucket(aSlot.itsSortKey, aSlot.itsLevel), aSlot.itsLevel) & theMask;
+		 someSlots[j].itsTilePlusOne != 0;
+		 j = (j + 1) & theMask)
+		;
+	someSlots[j] = aSlot;
+}
+
+static ErrorText GrowTileTable(TilingInProgress *aTiling)
+{
+	uint64_t	theNumSlots,
+				i;
+	TileSlot	*theSlots;
+
+	//	GetBigMemory() gives zeroed memory, which is all empty slots.
+	theNumSlots = (aTiling->itsNumSlots > 0 ? 2 * aTiling->itsNumSlots : 4096);
+	theSlots = (TileSlot *) GetBigMemory(theNumSlots * sizeof(TileSlot));
+	if (theSlots == NULL)
+		return u"Out of memory for the tiles' hash table in AddToTiling().";
+
+	for (i = 0; i < aTiling->itsNumSlots; i++)
+		if (aTiling->itsSlots[i].itsTilePlusOne != 0)
+			InsertIntoTileTable(theSlots, theNumSlots, aTiling->itsSlots[i]);
+
+	FreeTileTable(aTiling);
+	aTiling->itsSlots		= theSlots;
+	aTiling->itsNumSlots	= theNumSlots;
+
+	return NULL;
+}
+
+static bool TilingContainsMatrix(
+	const TilingInProgress	*aTiling,
+	Matrix					*aMatrix,
+	double					aSortKey,
+	double					aSortKeyEpsilon,
+	double					aMatrixEpsilon,
+	double					aScale)		//	1 for the full search
+{
+	int32_t			theLevel,
+					theLowLevel,
+					theHighLevel,
+					theLevelToSearch;
+	double			theWidth;
+	int64_t			theLowBucket,
+					theHighBucket,
+					theBucket;
+	uint64_t		theMask,
+					j;
+	const TileSlot	*theSlot;
+
+	if (aTiling->itsNumSlots == 0)
+		return false;
+	theMask = aTiling->itsNumSlots - 1;
+
+	theLevel		= TileBucketLevel(aTiling, aScale);
+	theLowLevel		= theLevel;
+	theHighLevel	= theLevel;
+	if (aTiling->itsScaledFlag)
 	{
-		if (aSortKey < theTile->itsSortKey - aSortKeyEpsilon)
+		if (TileBucketLevel(aTiling, aScale * (1.0 - TILE_SCALE_SLACK)) < theLevel)
+			theLowLevel = theLevel - 1;
+		if (TileBucketLevel(aTiling, aScale * (1.0 + TILE_SCALE_SLACK)) > theLevel)
+			theHighLevel = theLevel + 1;
+	}
+
+	for (theLevelToSearch = theLowLevel; theLevelToSearch <= theHighLevel; theLevelToSearch++)
+	{
+		//	The buckets are at least 50 times as wide as 2·aSortKeyEpsilon,
+		//	so this is usually one bucket.
+		theWidth		= ldexp(TILE_BUCKET_WIDTH, theLevelToSearch);
+		theLowBucket	= (int64_t) floor((aSortKey - 2.0 * aSortKeyEpsilon) / theWidth);
+		theHighBucket	= (int64_t) floor((aSortKey + 2.0 * aSortKeyEpsilon) / theWidth);
+
+		for (theBucket = theLowBucket; theBucket <= theHighBucket; theBucket++)
 		{
-			theTile = theTile->itsLeftChild;
-		}
-		else
-		if (aSortKey > theTile->itsSortKey + aSortKeyEpsilon)
-		{
-			theTile = theTile->itsRightChild;
-		}
-		else
-		{
-			if (MatrixEquality(&theTile->itsMatrix, aMatrix, aMatrixEpsilon))
-				return true;
-			return TreeContainsMatrixWithin(theTile->itsLeftChild,  aMatrix, aSortKey, aSortKeyEpsilon, aMatrixEpsilon)
-				|| TreeContainsMatrixWithin(theTile->itsRightChild, aMatrix, aSortKey, aSortKeyEpsilon, aMatrixEpsilon);
+			for (j = TileBucketHash(theBucket, theLevelToSearch) & theMask; ; j = (j + 1) & theMask)
+			{
+				theSlot = &aTiling->itsSlots[j];
+				if (theSlot->itsTilePlusOne == 0)
+					break;
+
+				//	The same test as in Weeks' TreeContainsMatrix().
+				if (theSlot->itsLevel == theLevelToSearch
+				 && ! (aSortKey < theSlot->itsSortKey - aSortKeyEpsilon)
+				 && ! (aSortKey > theSlot->itsSortKey + aSortKeyEpsilon)
+				 && MatrixEquality(&TileAt(aTiling, theSlot->itsTilePlusOne - 1)->itsMatrix, aMatrix, aMatrixEpsilon))
+				{
+					return true;
+				}
+			}
 		}
 	}
 
 	return false;
 }
 
-
-static void FreeTree(Tile **aTree)
+static void FreeTileTable(TilingInProgress *aTiling)
 {
-	if (*aTree != NULL)
+	FreeBigMemory(aTiling->itsSlots, aTiling->itsNumSlots * sizeof(TileSlot));
+	aTiling->itsSlots		= NULL;
+	aTiling->itsNumSlots	= 0;
+}
+
+static void FreeTilingInProgress(TilingInProgress *aTiling)
+{
+	unsigned int	i;
+
+	if (aTiling->itsBlocks != NULL)
 	{
-		FreeTree(&(*aTree)->itsLeftChild );
-		FreeTree(&(*aTree)->itsRightChild);
-		FREE_MEMORY_SAFELY(*aTree);
+		for (i = 0; i < aTiling->itsNumBlocks; i++)
+			FreeBigMemory(aTiling->itsBlocks[i], TILE_BLOCK_SIZE * sizeof(Tile));
+		FREE_MEMORY_SAFELY(aTiling->itsBlocks);
 	}
+	aTiling->itsNumBlocks		= 0;
+	aTiling->itsMaxNumBlocks	= 0;
+	aTiling->itsNumTiles		= 0;
+	FreeTileTable(aTiling);
 }
 
 
@@ -921,6 +1119,9 @@ static void TelescopeSortKeyAxis(
 	//	another.  Hyperbolic spaces keep MakeSortKey()'s axis, which serves them well.
 	//	Only the speed depends on the choice:  the duplicate test compares the
 	//	matrices themselves, so the tiles found are the same.
+	//	(Version 6.1:  the search now recognizes tiles with a hash table, but the
+	//	tree's order is still reconstructed at the end, by PreorderOfSearchTree(),
+	//	at a cost that grows with the tree's depth, so the choice still matters.)
 	static const double	theArbitraryAxis[3]	= {0.16790445172382044311, 0.31996944449851782048, 0.93243104285444785608},
 						theSecondAxis[3]	= {0.85065080835203993218, -0.52573111211913360603, 0.0};
 	Matrix			thePlacement;
@@ -1033,73 +1234,68 @@ static ErrorText AddToTiling(
 	TilingInProgress	*aTiling,
 	Matrix				*aMatrix,
 	double				aSortKey,
-	double				aTranslationDistance)
+	double				aTranslationDistance,
+	double				aScale)		//	version 6.1:  1 for the full search (see TileBucketLevel())
 {
-	Tile	*theNewTile,
-			**theNewLocation;
+	unsigned int	theIndex,
+					theMaxNumBlocks,
+					i;
+	Tile			**theBlocks,
+					*theNewTile;
+	ErrorText		theErrorMessage;
+	TileSlot		theSlot;
 
-	//	Allocate a Tile.
-	theNewTile = (Tile *) GET_MEMORY(sizeof(Tile));
-	if (theNewTile == NULL)
-		return u"Out of memory in AddToTiling().";
+	//	Modified December 2026 (version 6.1):  the new tile goes at the end of the
+	//	blocks, which is also the end of the queue, and into the hash table.
+
+	theIndex = aTiling->itsNumTiles;
+	if (theIndex >= TILE_MAX_NUM_TILES)
+		return u"Too many tiles in AddToTiling().";
+
+	//	Start a new block when the last one is full.
+	if ((theIndex & (TILE_BLOCK_SIZE - 1)) == 0)
+	{
+		if (aTiling->itsNumBlocks == aTiling->itsMaxNumBlocks)
+		{
+			theMaxNumBlocks = (aTiling->itsMaxNumBlocks > 0 ? 2 * aTiling->itsMaxNumBlocks : 16);
+			theBlocks = (Tile **) GET_MEMORY(theMaxNumBlocks * sizeof(Tile *));
+			if (theBlocks == NULL)
+				return u"Out of memory in AddToTiling().";
+			for (i = 0; i < aTiling->itsNumBlocks; i++)
+				theBlocks[i] = aTiling->itsBlocks[i];
+			FREE_MEMORY_SAFELY(aTiling->itsBlocks);
+			aTiling->itsBlocks			= theBlocks;
+			aTiling->itsMaxNumBlocks	= theMaxNumBlocks;
+		}
+		aTiling->itsBlocks[aTiling->itsNumBlocks] = (Tile *) GetBigMemory(TILE_BLOCK_SIZE * sizeof(Tile));
+		if (aTiling->itsBlocks[aTiling->itsNumBlocks] == NULL)
+			return u"Out of memory in AddToTiling().";
+		aTiling->itsNumBlocks++;
+	}
+
+	//	Keep the hash table at most half full.
+	if (2 * ((uint64_t) theIndex + 1) > aTiling->itsNumSlots)
+	{
+		theErrorMessage = GrowTileTable(aTiling);
+		if (theErrorMessage != NULL)
+			return theErrorMessage;
+	}
 
 	//	Copy the basic data.
+	theNewTile = TileAt(aTiling, theIndex);
 	theNewTile->itsMatrix				= *aMatrix;
 	theNewTile->itsSortKey				= aSortKey;
 	theNewTile->itsTranslationDistance	= aTranslationDistance;
 
-	//	Add theNewTile to the tree.
-
-	theNewTile->itsLeftChild	= NULL;
-	theNewTile->itsRightChild	= NULL;
-
-	theNewLocation = &aTiling->itsTree;
-	while (*theNewLocation != NULL)
-	{
-		if (aSortKey < (*theNewLocation)->itsSortKey)
-			theNewLocation = &(*theNewLocation)->itsLeftChild;
-		else
-			theNewLocation = &(*theNewLocation)->itsRightChild;
-	}
-	*theNewLocation = theNewTile;
-
-	//	Put theNewTile onto the end of the to-be-processed queue.
-	if (aTiling->itsQueueLast != NULL)
-	{
-		aTiling->itsQueueLast->itsQueueNext = theNewTile;
-	}
-	else
-	{
-		aTiling->itsQueueFirst = theNewTile;
-	}
-	theNewTile->itsQueueNext	= NULL;
-	aTiling->itsQueueLast		= theNewTile;
+	theSlot.itsSortKey		= aSortKey;
+	theSlot.itsTilePlusOne	= theIndex + 1;
+	theSlot.itsLevel		= TileBucketLevel(aTiling, aScale);
+	InsertIntoTileTable(aTiling->itsSlots, aTiling->itsNumSlots, theSlot);
 
 	//	Update the tile count.
 	aTiling->itsNumTiles++;
 
 	return NULL;
-}
-
-
-static Tile *GetTileFromQueue(TilingInProgress *aTiling)
-{
-	//	Remove the first Tile from the to-be-processed queue,
-	//	but do *not* remove it from the permanent data structure.
-
-	Tile	*theTile;
-
-	theTile = aTiling->itsQueueFirst;
-
-	if (theTile != NULL)
-	{
-		aTiling->itsQueueFirst = theTile->itsQueueNext;
-		if (aTiling->itsQueueFirst == NULL)
-			aTiling->itsQueueLast = NULL;
-		theTile->itsQueueNext = NULL;
-	}
-
-	return theTile;
 }
 
 
@@ -1125,69 +1321,121 @@ static double TranslationDistance(Matrix *aMatrix)
 }
 
 
-static bool TreeContainsMatrix(
-	Tile	*aTree,
-	Matrix	*aMatrix,
-	double	aSortKey)
+static ErrorText PreorderOfSearchTree(
+	TilingInProgress	*aTiling,
+	Tile				**anArray)	//	output, aTiling->itsNumTiles pointers
 {
-	Tile	*theTile;
+	//	Added December 2026 (version 6.1).  Weeks' search kept the tiles on a binary tree,
+	//	putting each new tile below the others, to the left of a tile whose sort key
+	//	exceeds its own and otherwise to the right, and CopyPointersToArray() then listed
+	//	them in pre-order:  each tile, then the tiles to its left, then those to its right.
+	//	The first tile found is the root, the tiles to its left are those whose keys are
+	//	less than the root's, in the order found, and the tiles to its right are the rest,
+	//	in the order found.  So separating the tiles that way, keeping their order, and
+	//	doing the same within each part, lists them exactly as CopyPointersToArray() did.
+	//	qsort() isn't stable, and tiles at equal distances are common (in flat spaces
+	//	especially), so the tiling comes out in Weeks' order only if qsort() gets
+	//	the tiles in Weeks' order.
+	//
+	//	The search is done with the hash table, so its memory (16 bytes for each of at least
+	//	twice as many slots as there are tiles) holds the two arrays of keyed tiles here,
+	//	and the function frees it at the end.
 
-	//	Does the given matrix already appear on the tree?
-	//	This seemingly simple tree search is complicated by the fact
-	//	that we know the sort key values only up to some numerical error,
-	//	which may be substantial in the hyperbolic case.
-
-	theTile = aTree;
-	while (theTile != NULL)
+	typedef struct
 	{
-		if (aSortKey < theTile->itsSortKey - SORT_KEY_EPSILON)
-		{
-			theTile = theTile->itsLeftChild;
-		}
-		else
-		if (aSortKey > theTile->itsSortKey + SORT_KEY_EPSILON)
-		{
-			theTile = theTile->itsRightChild;
-		}
-		else
-		{
-			//	The sort keys match to within SORT_KEY_EPSILON.
+		double			itsSortKey;
+		unsigned int	itsTile;
+	} KeyedTile;
+	typedef struct
+	{
+		unsigned int	itsStart,
+						itsEnd;
+	} TileRange;
 
-			//	If we've found the desired matrix, we're done.
-			if (MatrixEquality(	&theTile->itsMatrix,
-								aMatrix,
-								TILING_EPSILON))
-				return true;
+	ErrorText		theErrorMessage	= NULL;
+	unsigned int	theNumTiles		= aTiling->itsNumTiles,
+					theNumListed	= 0,
+					theNumRanges	= 0,
+					theStart,
+					theEnd,
+					theNumLeft,
+					theNumRight,
+					i;
+	KeyedTile		*theTiles		= NULL,
+					*theRightTiles	= NULL,
+					thePivot;
+	TileRange		*theRanges		= NULL;
 
-			//	Otherwise the desired matrix could be on the left subtree,
-			//	on the right subtree, or not on the tree at all.
-			//	In practice the algorithm never reaches this point
-			//	(at least not for the Poincaré dodecahedral space,
-			//	the cubic 3-torus or a radius=6 hyperbolic tiling
-			//	by mirrored dodecahedra), but it's good to have
-			//	this code in place in case it's ever needed.
-			//	One wouldn't want to call it often, though, because
-			//	the forking could easily slow an otherwise fast search
-			//	to a near halt.
-			return TreeContainsMatrix(theTile->itsLeftChild,  aMatrix, aSortKey)
-				|| TreeContainsMatrix(theTile->itsRightChild, aMatrix, aSortKey);
+	if (theNumTiles == 0)
+		goto CleanUpPreorderOfSearchTree;
+
+	if (aTiling->itsSlots == NULL
+	 || aTiling->itsNumSlots * sizeof(TileSlot) < 2 * (uint64_t) theNumTiles * sizeof(KeyedTile))
+	{
+		theErrorMessage = u"Grave error:  no room to list the Tiles in PreorderOfSearchTree().";
+		goto CleanUpPreorderOfSearchTree;
+	}
+	theTiles		= (KeyedTile *) aTiling->itsSlots;
+	theRightTiles	= theTiles + theNumTiles;
+
+	//	At most one range waits for each tile, but in practice only a few hundred do,
+	//	and GetBigMemory()'s pages take up memory only when used.
+	theRanges = (TileRange *) GetBigMemory(theNumTiles * sizeof(TileRange));
+	if (theRanges == NULL)
+	{
+		theErrorMessage = u"Can't get memory to sort Tiles.";
+		goto CleanUpPreorderOfSearchTree;
+	}
+
+	for (i = 0; i < theNumTiles; i++)
+	{
+		theTiles[i].itsSortKey	= TileAt(aTiling, i)->itsSortKey;
+		theTiles[i].itsTile		= i;
+	}
+
+	theRanges[theNumRanges++] = (TileRange) {0, theNumTiles};
+	while (theNumRanges > 0)
+	{
+		theNumRanges--;
+		theStart	= theRanges[theNumRanges].itsStart;
+		theEnd		= theRanges[theNumRanges].itsEnd;
+
+		while (theStart < theEnd)
+		{
+			//	The range's first tile is the root of its subtree.
+			thePivot = theTiles[theStart];
+			anArray[theNumListed++] = TileAt(aTiling, thePivot.itsTile);
+
+			//	Separate the rest, keeping their order.
+			theNumLeft	= 0;
+			theNumRight	= 0;
+			for (i = theStart + 1; i < theEnd; i++)
+			{
+				if (theTiles[i].itsSortKey < thePivot.itsSortKey)
+					theTiles[theStart + 1 + theNumLeft++] = theTiles[i];
+				else
+					theRightTiles[theNumRight++] = theTiles[i];
+			}
+			for (i = 0; i < theNumRight; i++)
+				theTiles[theStart + 1 + theNumLeft + i] = theRightTiles[i];
+
+			//	List the left part next, and the right part after it.
+			if (theNumRight > 0)
+				theRanges[theNumRanges++] = (TileRange) {theStart + 1 + theNumLeft, theEnd};
+			theStart	= theStart + 1;
+			theEnd		= theStart + theNumLeft;
 		}
 	}
 
-	return false;
-}
+	if (theNumListed != theNumTiles)
+		theErrorMessage = u"Grave error while listing the Tiles in PreorderOfSearchTree().";
 
+CleanUpPreorderOfSearchTree:
 
-static void CopyPointersToArray(
-	Tile	*aTree,		//	read from here
-	Tile	***anArray)	//	write to here
-{
-	if (aTree != NULL)
-	{
-		*(*anArray)++ = aTree;
-		CopyPointersToArray(aTree->itsLeftChild,  anArray);
-		CopyPointersToArray(aTree->itsRightChild, anArray);
-	}
+	FreeBigMemory(theRanges, theNumTiles * sizeof(TileRange));
+	FreeTileTable(aTiling);
+
+	return theErrorMessage;
 }
 
 
