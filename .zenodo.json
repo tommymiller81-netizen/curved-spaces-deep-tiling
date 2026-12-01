@@ -1,14 +1,14 @@
 {
   "title": "Curved Spaces Deep Tiling",
   "upload_type": "software",
-  "version": "v3.0.0",
+  "version": "v4.0.0",
   "license": "GPL-2.0-or-later",
   "creators": [
     {
       "name": "Miller, Thomas"
     }
   ],
-  "description": "A modified version of Curved Spaces by Jeff Weeks (2022 source, https://www.geometrygames.org/CurvedSpaces/), a program that shows the view from inside a closed three-dimensional space. This version tiles hyperbolic spaces out to larger distances and adds a field of view down to 0.1 degree, a tiling limited to a cone around the line of sight, fog with a chosen attenuation length, inverse-square dimming, coloring by redshift, a brightness control and a light background. Like the original, it is distributed under the GNU General Public License, version 2 or later.",
+  "description": "A modified version of Curved Spaces by Jeff Weeks (2022 source, https://www.geometrygames.org/CurvedSpaces/), a program that shows the view from inside a closed three-dimensional space. This version tiles hyperbolic spaces out to larger distances and adds a field of view down to 0.1 degree, a tiling limited to a cone around the line of sight, fog with a chosen attenuation length, inverse-square dimming, coloring by redshift, a brightness control and a light background. Version 4 adds settings and a view kept for each space, commands to restore defaults, a choice of spaces on the panel, an elliptical galaxy, and a progress window with the time left, from which long computations can be stopped. Like the original, it is distributed under the GNU General Public License, version 2 or later.",
   "related_identifiers": [
     {
       "identifier": "https://www.geometrygames.org/CurvedSpaces/",

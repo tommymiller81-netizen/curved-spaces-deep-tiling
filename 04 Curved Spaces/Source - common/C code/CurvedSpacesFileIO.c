@@ -16,6 +16,7 @@
 #endif
 #include <math.h>	//	added November 2026, for sinh() and cbrt()
 #include <stdio.h>	//	added November 2026, for snprintf()
+#include <string.h>	//	added November 2026 (version 4), for memcpy()
 #include "GeometryGamesUtilities-Common.h"	//	added November 2026, for GET_MEMORY()
 
 
@@ -53,6 +54,36 @@ static ErrorText	ReadMatrices(Byte *anInputText, MatrixList **aMatrixList);
 static bool			ReadOneNumber(Byte *aString, double *aValue, Byte **aStoppingPoint, ErrorText *anError);
 static ErrorText	LoadGenerators(ModelData *md, MatrixList *aGeneratorList, HyperbolicSpaceType aHyperbolicSpaceType);
 static ErrorText	DetectSpaceType(MatrixList *aGeneratorList, SpaceType *aSpaceType);
+static double		EstimateNumTiles(MatrixList *aGeneratorList, SpaceType aSpaceType, double aTilingRadius, double *aVolume);	//	added November 2026 (version 4)
+static void			PlanLoadProgress(ModelData *md, MatrixList *aGeneratorList);											//	added November 2026 (version 4)
+
+
+//	Added November 2026 (version 4):  the expected cost of each step of a build,
+//	in microseconds per tile on one core of an Apple M1, measured with this code
+//	for builds of about a million tiles (see "Read Me - Deep Tiling.txt").
+//	They set each stage's share of the progress bar.  The whole build takes
+//	longer per tile as the tiling grows, about in proportion to N^0.18
+//	(BUILD_TIME_EXPONENT), which EstimateBuildSeconds() includes.
+#define COST_TILE_HYPERBOLIC		2.5		//	finding the tiles of a hyperbolic space (1.9 to 3.1 in the sample spaces)
+#define COST_TILE_FLAT				2.7		//	finding the tiles of a flat space, per pass (2.7 to 2.9)
+#define COST_TILE_TELESCOPE			3.1		//	the telescope's search in a hyperbolic space (2.8 to 3.5)
+#define COST_TILE_TELESCOPE_FLAT	2.0		//	the same in a flat space (1.8 to 2.3)
+#define COST_TILE_SORTING			0.26	//	sorting the tiles, copying them out and freeing the search's memory
+#define COST_TILE_DOMAIN			0.035	//	the Dirichlet domain
+#define COST_TILE_HONEYCOMB			0.03	//	the honeycomb
+#define COST_TILE_VERTICES			0.27	//	objects at the shared vertices of the mirrored dodecahedron
+#define COST_TILE_VERTICES_SHARING	0.002	//	the same, per tile and per stabilizer element
+#define BUILD_TIME_EXPONENT			0.18
+
+//	The searches' steps don't take equal times.  With a fraction x of the tiles done,
+//	about x^p of the search's time has passed, with these values of p
+//	(see ProgressStage's itsShape), measured on one core of an M1 for builds of
+//	0.7 to 3.4 million tiles of the Seifert-Weber space, the mirrored dodecahedron
+//	and Hyperbolic First, and of 0.27 to 1.1 million tiles of the cubic and hexagonal 3-tori.
+#define SHAPE_TILES_HYPERBOLIC		0.82	//	0.76 to 0.86
+#define SHAPE_TILES_FLAT			1.35	//	1.32 to 1.36
+#define SHAPE_TELESCOPE_HYPERBOLIC	0.95	//	0.89 to 1.05
+#define SHAPE_TELESCOPE_FLAT		1.40	//	1.35 to 1.47
 
 
 ErrorText LoadGeneratorFile(
@@ -564,10 +595,31 @@ void ClearVertexClasses(
 void RefreshVertexOwnership(
 	ModelData	*md)
 {
+	//	Modified November 2026 (version 4):  ComputeVertexOwnership() does the work.
+	//	If it is stopped, md->itsVertexOwnership stays NULL.
+	uint64_t	*theOwnership	= NULL;
+
+	FREE_MEMORY_SAFELY(md->itsVertexOwnership);
+
+	if (ComputeVertexOwnership(md, md->itsHoneycomb, &theOwnership) == NULL)
+		md->itsVertexOwnership = theOwnership;
+	else
+		FREE_MEMORY_SAFELY(theOwnership);
+}
+
+ErrorText ComputeVertexOwnership(
+	ModelData	*md,				//	input only:  the vertex classes
+	Honeycomb	*aHoneycomb,		//	input only
+	uint64_t	**aVertexOwnership)	//	output:  NULL when every cell carries every class
+{
 	//	For each honeycomb cell and each vertex class, decide whether the cell
 	//	carries the object at its copy of the class representative.
 	//	The tiles sharing that copy are (h)(M) for h in the representative's
 	//	stabilizer, and the one whose center lies nearest the basepoint carries it.
+	//
+	//	Added November 2026 (version 4):  this function only reads md, so it can
+	//	compute the ownership for a honeycomb that isn't installed yet.
+	//	It reports its progress and returns BUILD_CANCELLED if stopped.
 	unsigned int	theOffsets[MAX_VERTEX_CLASSES],
 					theOffset,
 					k,
@@ -575,15 +627,16 @@ void RefreshVertexOwnership(
 					c;
 	bool			theSharingFlag	= false,
 					theOwnerFlag;
-	uint64_t		theMask;
+	uint64_t		theMask,
+					*theOwnership;
 	Honeycell		*theCell;
 
-	FREE_MEMORY_SAFELY(md->itsVertexOwnership);
+	*aVertexOwnership = NULL;
 
-	if (md->itsHoneycomb == NULL
+	if (aHoneycomb == NULL
 	 || md->itsNumVertexClasses == 0
 	 || md->itsVertexStabilizerCenters == NULL)
-		return;
+		return NULL;
 
 	theOffset = 0;
 	for (k = 0; k < md->itsNumVertexClasses; k++)
@@ -596,15 +649,22 @@ void RefreshVertexOwnership(
 
 	//	In a manifold every tile carries one object for each class.
 	if ( ! theSharingFlag )
-		return;
+		return NULL;
 
-	md->itsVertexOwnership = (uint64_t *) GET_MEMORY(md->itsHoneycomb->itsNumCells * sizeof(uint64_t));
-	if (md->itsVertexOwnership == NULL)
-		return;	//	every tile sharing a vertex will then draw its own copy
+	theOwnership = (uint64_t *) GET_MEMORY(aHoneycomb->itsNumCells * sizeof(uint64_t));
+	if (theOwnership == NULL)
+		return NULL;	//	every tile sharing a vertex will then draw its own copy
 
-	for (c = 0; c < md->itsHoneycomb->itsNumCells; c++)
+	for (c = 0; c < aHoneycomb->itsNumCells; c++)
 	{
-		theCell	= &md->itsHoneycomb->itsCells[c];
+		if ((c & 0x3FFF) == 0
+		 && ! ReportProgress(ProgressPhaseVertices, c, aHoneycomb->itsNumCells))
+		{
+			FREE_MEMORY_SAFELY(theOwnership);
+			return BUILD_CANCELLED;
+		}
+
+		theCell	= &aHoneycomb->itsCells[c];
 		theMask	= 0;
 
 		for (k = 0; k < md->itsNumVertexClasses; k++)
@@ -625,10 +685,27 @@ void RefreshVertexOwnership(
 				theMask |= ((uint64_t) 1) << k;
 		}
 
-		md->itsVertexOwnership[c] = theMask;
+		theOwnership[c] = theMask;
 	}
+
+	*aVertexOwnership = theOwnership;
+	return NULL;
 }
 
+
+double InitialUserSpeed(void)
+{
+	//	Added November 2026 (version 4), from LoadGenerators(), so that
+	//	"Restore Defaults for This Space" can start the observer moving
+	//	the same way loading a space does.
+#ifdef START_OUTSIDE
+	return 2.0 * USER_SPEED_INCREMENT;
+#elif defined(PREPARE_FOR_SCREENSHOT)
+	return 0.0;
+#else
+	return 8.0 * USER_SPEED_INCREMENT;	//	slow forward motion (but not too slow!)
+#endif
+}
 
 static ErrorText LoadGenerators(
 	ModelData			*md,
@@ -639,6 +716,7 @@ static ErrorText LoadGenerators(
 	double		theDirichletDomainOutradius;
 	MatrixList	*theProvisionalHolonomyGroup	= NULL,
 				*theFullHolonomyGroup			= NULL;
+	double		theProvisionalNumTiles			= 0.0;	//	added November 2026 (version 4)
 #if (defined(HIGH_RESOLUTION_SCREENSHOT) || defined(SHAPE_OF_SPACE_CH_15) || defined(SHAPE_OF_SPACE_CH_16))
 	Matrix		theRotation,
 				theTranslation;
@@ -653,13 +731,7 @@ static ErrorText LoadGenerators(
 	FreeHoneycomb(&md->itsHoneycomb);
 	ClearVertexClasses(md);	//	added November 2026
 	MatrixIdentity(&md->itsUserBodyPlacement);
-#ifdef START_OUTSIDE
-	md->itsUserSpeed = 2.0 * USER_SPEED_INCREMENT;
-#elif defined(PREPARE_FOR_SCREENSHOT)
-	md->itsUserSpeed = 0.0;
-#else
-	md->itsUserSpeed = 8.0 * USER_SPEED_INCREMENT;	//	slow forward motion (but not too slow!)
-#endif
+	md->itsUserSpeed = InitialUserSpeed();	//	modified November 2026 (version 4):  Weeks' choices, moved into InitialUserSpeed()
 #ifdef CENTERPIECE_DISPLACEMENT
 	MatrixIdentity(&md->itsCenterpiecePlacement);
 #endif
@@ -816,6 +888,9 @@ static ErrorText LoadGenerators(
 	}
 	md->itsMaxHorizonRadius = md->itsHorizonRadius;
 
+	//	Added November 2026 (version 4):  plan the progress reports.
+	PlanLoadProgress(md, aGeneratorList);
+
 	if (md->itsSpaceType != SpaceHyperbolic)
 	{
 		//	We face a chicken-and-egg problem:
@@ -838,6 +913,7 @@ static ErrorText LoadGenerators(
 							&theProvisionalHolonomyGroup);
 		if (theErrorMessage != NULL)
 			goto CleanUpLoadGenerators;
+		theProvisionalNumTiles = theProvisionalHolonomyGroup->itsNumMatrices;	//	added November 2026 (version 4)
 
 		//	Use the provisional holonomy group to construct a Dirichlet domain.
 		theErrorMessage = ConstructDirichletDomain(
@@ -868,6 +944,13 @@ static ErrorText LoadGenerators(
 		//	Assume the group is discrete and no element fixes the origin.
 		//
 		theDirichletDomainOutradius = DirichletDomainOutradius(md->itsDirichletDomain);
+		if (md->itsSpaceType == SpaceFlat && md->itsHorizonRadius > 0.0)
+		{
+			//	Added November 2026 (version 4):  now that the outradius is known,
+			//	a better estimate of the full tiling's size (stage 3 in PlanLoadProgress()).
+			SetProgressStageSteps(3, theProvisionalNumTiles
+				* pow((md->itsHorizonRadius + 2.0 * theDirichletDomainOutradius) / md->itsHorizonRadius, 3.0));
+		}
 		theErrorMessage = ConstructHolonomyGroup(
 							aGeneratorList,
 							md->itsHorizonRadius  +  2.0 * theDirichletDomainOutradius,
@@ -976,7 +1059,14 @@ static ErrorText LoadGenerators(
 	//	and if those objects are showing, decide which tiles carry them.
 	ComputeVertexClasses(md);
 	if (md->itsObjectLocation == ObjectsAtVertices)
+	{
 		RefreshVertexOwnership(md);
+		if (ProgressCancelled())	//	added November 2026 (version 4)
+		{
+			theErrorMessage = BUILD_CANCELLED;
+			goto CleanUpLoadGenerators;
+		}
+	}
 	
 	//	Free theFullHolonomyGroup.
 	FreeMatrixList(&theFullHolonomyGroup);
@@ -1087,6 +1177,147 @@ CleanUpLoadGenerators:
 	FreeMatrixList(&theFullHolonomyGroup);
 
 	return theErrorMessage;
+}
+
+
+//	Added November 2026 (version 4):  the expected size of a build, for the progress reports.
+
+static double EstimateNumTiles(
+	MatrixList	*aGeneratorList,
+	SpaceType	aSpaceType,
+	double		aTilingRadius,	//	the radius that ConstructHolonomyGroup() will be given
+	double		*aVolume)		//	output:  the volume of the space, roughly (0 if not estimated)
+{
+	//	Tile a small ball, quickly, and scale its tile count by the ratio
+	//	of the ball volumes, pi (sinh 2r - 2r) in hyperbolic space and (4/3) pi r^3
+	//	in flat space.  The small ball grows until it holds a few thousand tiles,
+	//	which takes a few hundredths of a second.  Small tilings and spherical
+	//	spaces get no estimate (0), because they take only a moment.
+	MatrixList	*thePilot		= NULL;
+	double		theRadius,
+				theStep,
+				theLimit,
+				theCount		= 0.0,
+				theBallVolume;
+
+	*aVolume = 0.0;
+
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:
+			if (aTilingRadius < 5.5)
+				return 0.0;
+			theRadius	= 3.0;
+			theStep		= 0.5;
+			theLimit	= aTilingRadius - 2.0;
+			break;
+
+		case SpaceFlat:
+			if (aTilingRadius < 15.0)
+				return 0.0;
+			theRadius	= 4.0;
+			theStep		= 2.0;
+			theLimit	= 0.4 * aTilingRadius;
+			break;
+
+		default:
+			return 0.0;
+	}
+
+	SuppressProgress(true);
+	for ( ; ; )
+	{
+		if (ConstructHolonomyGroup(aGeneratorList, theRadius, &thePilot) != NULL)
+		{
+			theCount = 0.0;
+			break;
+		}
+		theCount = thePilot->itsNumMatrices;
+		FreeMatrixList(&thePilot);
+
+		if (theCount >= 3000.0 || theRadius + theStep > theLimit)
+			break;
+		theRadius += theStep;
+	}
+	SuppressProgress(false);
+
+	if ( ! (theCount > 0.0) )
+		return 0.0;
+
+	if (aSpaceType == SpaceHyperbolic)
+	{
+		theBallVolume	= PI * (sinh(2.0 * theRadius) - 2.0 * theRadius);
+		*aVolume		= theBallVolume / theCount;
+		return theCount * (sinh(2.0 * aTilingRadius) - 2.0 * aTilingRadius)
+						/ (sinh(2.0 * theRadius   ) - 2.0 * theRadius   );
+	}
+	else
+	{
+		theBallVolume	= (4.0/3.0) * PI * theRadius * theRadius * theRadius;
+		*aVolume		= theBallVolume / theCount;
+		return theCount * pow(aTilingRadius / theRadius, 3.0);
+	}
+}
+
+static void PlanLoadProgress(
+	ModelData	*md,
+	MatrixList	*aGeneratorList)
+{
+	//	The stages of LoadGenerators(), with the expected number of tiles
+	//	and each stage's expected share of the time (see the COST_ constants).
+	ProgressStage	theStages[MAX_PROGRESS_STAGES];
+	unsigned int	n				= 0;
+	double			theVolume,
+					theNumTiles,
+					theNumProvisional,
+					theOutradius;
+	bool			theVerticesFlag;
+
+	//	With nobody listening, skip the small trial tiling.
+	if ( ! ProgressIsActive() )
+		return;
+
+	theVerticesFlag	= (md->itsObjectLocation == ObjectsAtVertices);
+
+	switch (md->itsSpaceType)
+	{
+		case SpaceHyperbolic:
+			theNumTiles = EstimateNumTiles(aGeneratorList, SpaceHyperbolic,
+							md->itsHorizonRadius + HYPERBOLIC_TILING_RADIUS_PADDING, &theVolume);
+			if (theNumTiles <= 0.0)
+				return;
+			theStages[n++] = (ProgressStage){ProgressPhaseTiles,		theNumTiles, theNumTiles * COST_TILE_HYPERBOLIC, SHAPE_TILES_HYPERBOLIC};
+			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumTiles, theNumTiles * COST_TILE_SORTING};
+			theStages[n++] = (ProgressStage){ProgressPhaseDomain,		theNumTiles, theNumTiles * COST_TILE_DOMAIN};
+			theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theNumTiles, theNumTiles * COST_TILE_HONEYCOMB};
+			if (theVerticesFlag)
+				theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theNumTiles, theNumTiles * COST_TILE_VERTICES};
+			break;
+
+		case SpaceFlat:
+			//	A provisional tiling (to find the Dirichlet domain), then the full one,
+			//	which reaches two outradii further (see below).  Stage 3's size gets
+			//	corrected once the outradius is known.
+			theNumProvisional = EstimateNumTiles(aGeneratorList, SpaceFlat, md->itsHorizonRadius, &theVolume);
+			if (theNumProvisional <= 0.0)
+				return;
+			theOutradius	= 0.9 * cbrt(theVolume);
+			theNumTiles		= theNumProvisional * pow((md->itsHorizonRadius + 2.0 * theOutradius) / md->itsHorizonRadius, 3.0);
+			theStages[n++] = (ProgressStage){ProgressPhaseTiles,		theNumProvisional,	theNumProvisional * COST_TILE_FLAT,	SHAPE_TILES_FLAT};
+			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumProvisional,	theNumProvisional * COST_TILE_SORTING};
+			theStages[n++] = (ProgressStage){ProgressPhaseDomain,		theNumProvisional,	theNumProvisional * COST_TILE_DOMAIN};
+			theStages[n++] = (ProgressStage){ProgressPhaseTiles,		theNumTiles,		theNumTiles * COST_TILE_FLAT,		SHAPE_TILES_FLAT};
+			theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theNumTiles,		theNumTiles * COST_TILE_SORTING};
+			theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theNumTiles,		theNumTiles * COST_TILE_HONEYCOMB};
+			if (theVerticesFlag)
+				theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theNumTiles,		theNumTiles * COST_TILE_VERTICES};
+			break;
+
+		default:
+			return;
+	}
+
+	PlanProgress(n, theStages);
 }
 
 
@@ -1220,14 +1451,53 @@ ErrorText BuildTelescopeTiling(
 	double		aConeDepth,
 	double		aConeHalfAngle)	//	in radians
 {
+	//	Modified November 2026 (version 4):  ComputeTelescopeTiling() builds the tiling
+	//	without changing md, and InstallTelescopeTiling() puts it in place.
+	//	The program itself calls those two directly, so that it can show the old tiling,
+	//	and keep it if the user stops the build.
 	ErrorText	theErrorMessage	= NULL;
-	MatrixList	*theFacePairings	= NULL,
-				*theGroup			= NULL;
-	Honeycomb	*theHoneycomb		= NULL;
-	Matrix		theViewMatrix;
-	double		thePadding,
-				theBallRadius,
-				theMargin;
+	Honeycomb	*theHoneycomb	= NULL;
+	uint64_t	*theOwnership	= NULL;
+	Matrix		thePlacement;
+
+	thePlacement	= md->itsUserBodyPlacement;
+	theErrorMessage	= ComputeTelescopeTiling(md, &thePlacement, aConeDepth, aConeHalfAngle, &theHoneycomb, &theOwnership);
+	if (theErrorMessage == NULL)
+		InstallTelescopeTiling(md, &theHoneycomb, &theOwnership, &thePlacement, aConeDepth, aConeHalfAngle);
+
+	FreeHoneycomb(&theHoneycomb);
+	FREE_MEMORY_SAFELY(theOwnership);
+
+	md->itsChangeCount++;
+
+	return theErrorMessage;
+}
+
+ErrorText ComputeTelescopeTiling(
+	ModelData	*md,					//	input only:  the space, its Dirichlet domain and the settings
+	Matrix		*aUserBodyPlacement,	//	input:  the observer's placement, which sets the cone's axis
+	double		aConeDepth,
+	double		aConeHalfAngle,			//	in radians
+	Honeycomb	**aHoneycomb,			//	output
+	uint64_t	**aVertexOwnership)		//	output:  for objects at the vertices of an orbifold, else NULL
+{
+	//	Added November 2026 (version 4), from the first half of version 3's BuildTelescopeTiling().
+	//	md is only read:  its Dirichlet domain, its vertex classes and the settings.
+	//	The main thread is the only one that changes those, so this may run without
+	//	the lock while the renderer goes on drawing the current tiling.
+	ErrorText		theErrorMessage	= NULL;
+	MatrixList		*theFacePairings	= NULL,
+					*theGroup			= NULL;
+	Matrix			theViewMatrix;
+	double			thePadding,
+					theBallRadius,
+					theMargin,
+					theExpected;
+	ProgressStage	theStages[4];
+	unsigned int	n				= 0;
+
+	*aHoneycomb			= NULL;
+	*aVertexOwnership	= NULL;
 
 	if (md->itsDirichletDomain == NULL || md->itsHoneycomb == NULL)
 		return u"No space is loaded.";
@@ -1244,10 +1514,24 @@ ErrorText BuildTelescopeTiling(
 	if (theFacePairings == NULL)
 	{
 		theErrorMessage = u"Couldn't get the face pairings of the Dirichlet domain.";
-		goto CleanUpBuildTelescopeTiling;
+		goto CleanUpComputeTelescopeTiling;
 	}
 
-	MatrixGeometricInverse(&md->itsUserBodyPlacement, &theViewMatrix);
+	MatrixGeometricInverse(aUserBodyPlacement, &theViewMatrix);
+
+	//	Plan the progress reports.
+	theExpected = EstimateTelescopeTileCount(md, aConeDepth, aConeHalfAngle);
+	if (theExpected > 0.0)
+	{
+		theStages[n++] = (ProgressStage){ProgressPhaseTiles,		theExpected,
+								theExpected * (md->itsSpaceType == SpaceFlat ? COST_TILE_TELESCOPE_FLAT : COST_TILE_TELESCOPE),
+								(md->itsSpaceType == SpaceFlat ? SHAPE_TELESCOPE_FLAT : SHAPE_TELESCOPE_HYPERBOLIC)};
+		theStages[n++] = (ProgressStage){ProgressPhaseSorting,		theExpected, theExpected * COST_TILE_SORTING};
+		theStages[n++] = (ProgressStage){ProgressPhaseHoneycomb,	theExpected, theExpected * COST_TILE_HONEYCOMB};
+		if (md->itsObjectLocation == ObjectsAtVertices)
+			theStages[n++] = (ProgressStage){ProgressPhaseVertices,	theExpected, theExpected * COST_TILE_VERTICES};
+		PlanProgress(n, theStages);
+	}
 
 	theErrorMessage = ConstructTelescopeHolonomyGroup(
 						theFacePairings,
@@ -1260,26 +1544,62 @@ ErrorText BuildTelescopeTiling(
 						MAX_TELESCOPE_TILES,
 						&theGroup);
 	if (theErrorMessage != NULL)
-		goto CleanUpBuildTelescopeTiling;
+		goto CleanUpComputeTelescopeTiling;
 
-	theErrorMessage = ConstructHoneycomb(theGroup, md->itsDirichletDomain, &theHoneycomb);
+	theErrorMessage = ConstructHoneycomb(theGroup, md->itsDirichletDomain, aHoneycomb);
 	if (theErrorMessage != NULL)
-		goto CleanUpBuildTelescopeTiling;
+		goto CleanUpComputeTelescopeTiling;
 
-	//	Install the new honeycomb.
-	FreeHoneycomb(&md->itsHoneycomb);
-	md->itsHoneycomb	= theHoneycomb;
-	theHoneycomb		= NULL;
-
-	//	For objects at the vertices of an orbifold, decide again which tiles carry them.
-	FREE_MEMORY_SAFELY(md->itsVertexOwnership);
+	//	For objects at the vertices of an orbifold, decide which tiles carry them.
 	if (md->itsObjectLocation == ObjectsAtVertices)
-		RefreshVertexOwnership(md);
+	{
+		theErrorMessage = ComputeVertexOwnership(md, *aHoneycomb, aVertexOwnership);
+		if (theErrorMessage != NULL)
+			goto CleanUpComputeTelescopeTiling;
+	}
+
+CleanUpComputeTelescopeTiling:
+
+	FreeMatrixList(&theFacePairings);
+	FreeMatrixList(&theGroup);
+
+	if (theErrorMessage != NULL)
+	{
+		FreeHoneycomb(aHoneycomb);
+		FREE_MEMORY_SAFELY(*aVertexOwnership);
+	}
+
+	return theErrorMessage;
+}
+
+void InstallTelescopeTiling(
+	ModelData	*md,
+	Honeycomb	**aHoneycomb,			//	input, taken over (set to NULL)
+	uint64_t	**aVertexOwnership,		//	input, taken over (set to NULL)
+	Matrix		*aUserBodyPlacement,	//	the placement the tiling was built for
+	double		aConeDepth,
+	double		aConeHalfAngle)
+{
+	//	Added November 2026 (version 4), from the second half of version 3's BuildTelescopeTiling().
+	//	The caller must hold the lock on md.
+
+	//	Install the new honeycomb, and the objects at shared vertices that go with it.
+	//	(If the objects aren't at the vertices, SetObjectLocation() computes them when needed.)
+	FreeHoneycomb(&md->itsHoneycomb);
+	md->itsHoneycomb	= *aHoneycomb;
+	*aHoneycomb			= NULL;
+	FREE_MEMORY_SAFELY(md->itsVertexOwnership);
+	md->itsVertexOwnership	= *aVertexOwnership;
+	*aVertexOwnership		= NULL;
 
 	md->itsTelescopeFlag		= true;
 	md->itsTelescopeDepth		= aConeDepth;
 	md->itsTelescopeHalfAngle	= aConeHalfAngle;
-	md->itsTelescopeNumTiles	= md->itsHoneycomb->itsNumCells;
+	md->itsTelescopeNumTiles	= (md->itsHoneycomb != NULL ? md->itsHoneycomb->itsNumCells : 0);
+
+	//	The observer goes back to the placement the cone was built for,
+	//	in case the observer drifted while the tiling was being built.
+	md->itsUserBodyPlacement = *aUserBodyPlacement;
 
 	//	The cone's axis is the observer's forward direction,
 	//	the image of (0,0,1,0) under itsUserBodyPlacement.
@@ -1296,15 +1616,7 @@ ErrorText BuildTelescopeTiling(
 	md->itsUserSpeed			= 0.0;
 	md->itsPrePauseUserSpeed	= 0.0;
 
-CleanUpBuildTelescopeTiling:
-
-	FreeMatrixList(&theFacePairings);
-	FreeMatrixList(&theGroup);
-	FreeHoneycomb(&theHoneycomb);
-
 	md->itsChangeCount++;
-
-	return theErrorMessage;
 }
 
 double EstimateTelescopeTileCount(
@@ -1399,4 +1711,170 @@ double TelescopeAimAngle(
 		return 0.0;
 
 	return SafeAcos(theDot / sqrt(theNormA * theNormB));
+}
+
+
+
+//	Added November 2026 (version 4):  loading a space into a copy of the ModelData.
+//
+//	The program loads a new space (or rebuilds the current one more deeply)
+//	into a copy made by CopyModelDataSettings(), without holding the lock on md.
+//	The renderer goes on drawing the old space meanwhile.  If the build finishes,
+//	InstallLoadedSpace() moves the new space into md (with md locked);
+//	if the user stops it, or it fails, FreeModelDataCopy() discards it
+//	and the old space stays as it was.
+
+ModelData *CopyModelDataSettings(
+	ModelData	*md)
+{
+	//	A ModelData with md's settings and no space of its own.
+	ModelData	*theCopy;
+
+	theCopy = (ModelData *) GET_MEMORY(SizeOfModelData());
+	if (theCopy == NULL)
+		return NULL;
+
+	*theCopy = *md;
+
+	//	The copy must not share md's memory.
+	theCopy->itsDirichletDomain			= NULL;
+	theCopy->itsHoneycomb				= NULL;
+	theCopy->itsNumVertexClasses		= 0;
+	theCopy->itsVertexStabilizerCenters	= NULL;
+	theCopy->itsVertexOwnership			= NULL;
+	theCopy->itsTelescopeFlag			= false;
+	theCopy->itsTelescopeNumTiles		= 0;
+
+	return theCopy;
+}
+
+void FreeModelDataCopy(
+	ModelData	**aModelDataCopy)
+{
+	if (aModelDataCopy != NULL
+	 && *aModelDataCopy != NULL)
+	{
+		ShutDownModelData(*aModelDataCopy);	//	frees whatever space it still holds
+		FREE_MEMORY_SAFELY(*aModelDataCopy);
+	}
+}
+
+void InstallLoadedSpace(
+	ModelData	*md,			//	the ModelData on display, which the caller has locked
+	ModelData	*aLoadedSpace)	//	a copy into which LoadGeneratorFile() has loaded a space
+{
+	//	Replace md's space with aLoadedSpace's, leaving md's settings
+	//	(objects, walls, light, field of view, ...) as they are.
+	//	The fields moved here are the ones LoadGenerators() sets.
+	//	aLoadedSpace keeps its settings but loses its space.
+
+	FreeDirichletDomain(&md->itsDirichletDomain);
+	FreeHoneycomb(&md->itsHoneycomb);
+	ClearVertexClasses(md);
+
+	md->itsSpaceType			= aLoadedSpace->itsSpaceType;
+	md->itsDrawBackHemisphere	= aLoadedSpace->itsDrawBackHemisphere;
+	md->itsThreeSphereFlag		= aLoadedSpace->itsThreeSphereFlag;
+	md->itsHorizonRadius		= aLoadedSpace->itsHorizonRadius;
+	md->itsMaxHorizonRadius		= aLoadedSpace->itsMaxHorizonRadius;
+	md->itsUserBodyPlacement	= aLoadedSpace->itsUserBodyPlacement;
+	md->itsUserSpeed			= aLoadedSpace->itsUserSpeed;
+#ifdef CENTERPIECE_DISPLACEMENT
+	md->itsCenterpiecePlacement	= aLoadedSpace->itsCenterpiecePlacement;
+#endif
+
+	md->itsDirichletDomain				= aLoadedSpace->itsDirichletDomain;
+	aLoadedSpace->itsDirichletDomain	= NULL;
+	md->itsHoneycomb					= aLoadedSpace->itsHoneycomb;
+	aLoadedSpace->itsHoneycomb			= NULL;
+
+	md->itsVolumeEstimate		= aLoadedSpace->itsVolumeEstimate;
+	md->itsFullBuildRadius		= aLoadedSpace->itsFullBuildRadius;
+	md->itsTilesPerUnitVolume	= aLoadedSpace->itsTilesPerUnitVolume;
+
+	md->itsNumFaceCenters = aLoadedSpace->itsNumFaceCenters;
+	memcpy(md->itsFaceCenters,		aLoadedSpace->itsFaceCenters,		sizeof(md->itsFaceCenters));
+	memcpy(md->itsFaceCenterKinds,	aLoadedSpace->itsFaceCenterKinds,	sizeof(md->itsFaceCenterKinds));
+
+	md->itsNumVertexClasses = aLoadedSpace->itsNumVertexClasses;
+	memcpy(md->itsVertexRepresentatives,	aLoadedSpace->itsVertexRepresentatives,		sizeof(md->itsVertexRepresentatives));
+	memcpy(md->itsVertexClassSizes,			aLoadedSpace->itsVertexClassSizes,			sizeof(md->itsVertexClassSizes));
+	memcpy(md->itsVertexStabilizerOrders,	aLoadedSpace->itsVertexStabilizerOrders,	sizeof(md->itsVertexStabilizerOrders));
+	md->itsVertexStabilizerCenters				= aLoadedSpace->itsVertexStabilizerCenters;
+	aLoadedSpace->itsVertexStabilizerCenters	= NULL;
+	aLoadedSpace->itsNumVertexClasses			= 0;
+	md->itsVertexOwnership						= aLoadedSpace->itsVertexOwnership;
+	aLoadedSpace->itsVertexOwnership			= NULL;
+	md->itsNumVertexObjectsDrawn				= 0;
+	md->itsVertexObjectsCapped					= false;
+
+	md->itsVertexFigureScaleLimit	= aLoadedSpace->itsVertexFigureScaleLimit;
+
+	md->itsTelescopeFlag		= false;
+	md->itsTelescopeNumTiles	= 0;
+
+	//	The renderer must make new meshes for the walls and the vertex figures.
+	md->itsDirichletWallsMeshNeedsRefresh	= true;
+	md->itsVertexFigureMeshNeedsReplacement	= true;
+
+	md->itsChangeCount++;
+}
+
+double EstimateFullBuildTileCount(
+	ModelData	*md,
+	double		aBuildRadius)	//	the "Build tiling to" radius
+{
+	//	The number of tiles a full build of the current space out to aBuildRadius
+	//	would hold, estimated from the current build's density of tiles,
+	//	or 0 if that isn't known.
+	double	r;
+
+	if (md->itsTilesPerUnitVolume <= 0.0 || aBuildRadius <= 0.0)
+		return 0.0;
+
+	switch (md->itsSpaceType)
+	{
+		case SpaceHyperbolic:
+			r = aBuildRadius + HYPERBOLIC_TILING_RADIUS_PADDING;
+			return PI * (sinh(2.0 * r) - 2.0 * r) * md->itsTilesPerUnitVolume;
+
+		case SpaceFlat:
+			r = aBuildRadius + 2.0 * DirichletDomainOutradius(md->itsDirichletDomain);
+			return (4.0/3.0) * PI * r * r * r * md->itsTilesPerUnitVolume;
+
+		default:
+			return 0.0;
+	}
+}
+
+double EstimateBuildSeconds(
+	ModelData	*md,
+	double		aNumTiles,
+	bool		aTelescopeFlag)
+{
+	//	How long a full build (or a telescope build) of aNumTiles tiles should take
+	//	on one core of an Apple M1 (see the COST_ constants).  The program rescales
+	//	this by the speed it measured in its own earlier builds of the same space.
+	double			theCostPerTile,
+					theSharing		= 0.0;
+	unsigned int	k;
+
+	if (aNumTiles <= 0.0)
+		return 0.0;
+
+	if (md->itsObjectLocation == ObjectsAtVertices)
+		for (k = 0; k < md->itsNumVertexClasses; k++)
+			theSharing += md->itsVertexStabilizerOrders[k] - 1;
+
+	if (aTelescopeFlag)
+		theCostPerTile	= (md->itsSpaceType == SpaceFlat ? COST_TILE_TELESCOPE_FLAT : COST_TILE_TELESCOPE)
+						+ COST_TILE_SORTING + COST_TILE_HONEYCOMB;
+	else
+	if (md->itsSpaceType == SpaceFlat)	//	two passes, provisional and full
+		theCostPerTile	= 2.0 * (COST_TILE_FLAT + COST_TILE_SORTING) + COST_TILE_DOMAIN + COST_TILE_HONEYCOMB;
+	else
+		theCostPerTile	= COST_TILE_HYPERBOLIC + COST_TILE_SORTING + COST_TILE_DOMAIN + COST_TILE_HONEYCOMB;
+	theCostPerTile += theSharing * COST_TILE_VERTICES_SHARING;
+
+	return 1.0e-6 * aNumTiles * theCostPerTile * pow(aNumTiles / 1.0e6, BUILD_TIME_EXPONENT);
 }

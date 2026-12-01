@@ -33,6 +33,14 @@
 #define GALAXY_RADIUS		0.25
 #endif
 
+//	Added November 2026 (version 4):  the elliptical galaxy, a glowing ball
+//	drawn as a 16-gon that faces the observer (see EllipticalGalaxyVertex()
+//	in CurvedSpacesGPUFunctions.metal).  The color is a warm white, as for
+//	an old stellar population; premultiplied alpha, linear sRGB.
+#define ELLIPTICAL_GALAXY_RADIUS	0.30
+#define ELLIPTICAL_GALAXY_SIDES		16
+#define ELLIPTICAL_GALAXY_COLOR		{1.00, 0.72, 0.45, 1.00}
+
 //	How fast should the galaxy, Earth and gyroscope spin?
 //	Express their speeds as integer multiples of the default rotation speed.
 //	The reason they're integer multiples is that itsRotationAngle
@@ -180,6 +188,7 @@ typedef struct
 	id<MTLBuffer>	itsVertexBuffer,
 					itsIndexBuffer;
 	bool			itsCubeMapFlag;	//	true = cube map;  false = traditional texture
+	bool			itsEllipticalFlag;	//	added November 2026 (version 4):  the elliptical galaxy's disk
 }
 @end
 @implementation Mesh
@@ -216,7 +225,8 @@ typedef struct
 
 
 static id<MTLRenderPipelineState>	MakePipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
-										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType, bool aCubeMapFlag, bool anAlphaBlendingFlag);
+										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType, bool aCubeMapFlag, bool anAlphaBlendingFlag,
+										bool anEllipticalGalaxyFlag);
 static TilingBufferSet				*MakeEmptyTilingBufferSet(void);
 static MeshSet						*MakeEmptyMeshSet(void);
 static Mesh							*MakeEmptyMesh(void);
@@ -224,6 +234,8 @@ static void							RefreshDirichletWalls(MeshSet *aMeshSet, id<MTLDevice> aDevice
 static MeshSet						*MakeCenterpieceMeshSet(CenterpieceType aCenterpieceType, id<MTLDevice> aDevice);
 static MeshSet						*MakeEarthMeshSet(id<MTLDevice> aDevice);
 static MeshSet						*MakeGalaxyMeshSet(id<MTLDevice> aDevice);
+static MeshSet						*MakeEllipticalGalaxyMeshSet(id<MTLDevice> aDevice);	//	added November 2026 (version 4)
+static bool							CenterpieceIsTransparent(CenterpieceType aCenterpieceType);
 static MeshSet						*MakeGyroscopeMeshSet(id<MTLDevice> aDevice);
 #ifdef SHAPE_OF_SPACE_CH_7
 static MeshSet						*MakeCubeMeshSet(id<MTLDevice> aDevice);
@@ -255,6 +267,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 - (void)shutDownPipelineStates;
 - (void)makePipelineStatesWithLibrary:(id<MTLLibrary>)theGPUFunctionLibrary;	//	added November 2026 (version 3)
 - (bool)allPipelineStatesExist;												//	added November 2026 (version 3)
+- (void)makeEllipticalPipelineStatesWithLibrary:(id<MTLLibrary>)theGPUFunctionLibrary;	//	added November 2026 (version 4)
 
 - (void)   setUpDepthStencilState;
 - (void)shutDownDepthStencilState;
@@ -316,6 +329,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								itsPointPipelineStateEuclideanFog,
 								itsPointPipelineStateHyperbolicFog,
 								itsPointPipelineStateNoFog;
+
+	//	Added November 2026 (version 4):  the elliptical galaxy, which needs
+	//	the version 3 GPU functions (or later), and is otherwise left out.
+	id<MTLRenderPipelineState>	itsEllipticalPipelineStateSphericalFog,
+								itsEllipticalPipelineStateEuclideanFog,
+								itsEllipticalPipelineStateHyperbolicFog,
+								itsEllipticalPipelineStateNoFog;
 	id<MTLBuffer>				itsPointPositionBuffer[NUM_INFLIGHT_BUFFERS];
 	NSMutableArray<FaceCenterpiece *>	*itsFaceCenterpieces[NUM_INFLIGHT_BUFFERS];
 	TilingBufferSet				*itsVertexTilingBufferSet[NUM_INFLIGHT_BUFFERS];	//	one instance matrix per vertex object
@@ -446,7 +466,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	{
 		[self makePipelineStatesWithLibrary:theGPUFunctionLibrary];
 		if ([self allPipelineStatesExist])
+		{
 			itsDepthCuesAvailable = true;
+			[self makeEllipticalPipelineStatesWithLibrary:theGPUFunctionLibrary];	//	added November 2026 (version 4)
+		}
 		else
 			itsGPUFallbackMessages = @"The version 3 GPU functions compiled, but Metal could not build their pipeline states.";
 	}
@@ -469,39 +492,49 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 - (void)makePipelineStatesWithLibrary:(id<MTLLibrary>)theGPUFunctionLibrary
 {
 
-	itsRenderPipelineStateSphericalFogBoxFull			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,		false,	false);
-	itsRenderPipelineStateSphericalFogBoxFullCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,		true,	false);
-	itsRenderPipelineStateSphericalFogBoxFullBlended	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,		false,	true );
+	itsRenderPipelineStateSphericalFogBoxFull			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,		false,	false,	false);
+	itsRenderPipelineStateSphericalFogBoxFullCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,		true,	false,	false);
+	itsRenderPipelineStateSphericalFogBoxFullBlended	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,		false,	true,	false);
 
-	itsRenderPipelineStateSphericalFogBoxFront			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFront,	false,	false);
-	itsRenderPipelineStateSphericalFogBoxFrontCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFront,	true,	false);
+	itsRenderPipelineStateSphericalFogBoxFront			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFront,	false,	false,	false);
+	itsRenderPipelineStateSphericalFogBoxFrontCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFront,	true,	false,	false);
 
-	itsRenderPipelineStateSphericalFogBoxBack			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxBack,		false,	false);
-	itsRenderPipelineStateSphericalFogBoxBackCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxBack,		true,	false);
+	itsRenderPipelineStateSphericalFogBoxBack			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxBack,		false,	false,	false);
+	itsRenderPipelineStateSphericalFogBoxBackCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxBack,		true,	false,	false);
 
-	itsRenderPipelineStateEuclideanFogBoxFull			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,		false,	false);
-	itsRenderPipelineStateEuclideanFogBoxFullCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,		true,	false);
-	itsRenderPipelineStateEuclideanFogBoxFullBlended	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,		false,	true );
+	itsRenderPipelineStateEuclideanFogBoxFull			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,		false,	false,	false);
+	itsRenderPipelineStateEuclideanFogBoxFullCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,		true,	false,	false);
+	itsRenderPipelineStateEuclideanFogBoxFullBlended	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,		false,	true,	false);
 
-	itsRenderPipelineStateHyperbolicFogBoxFull			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	false,	false);
-	itsRenderPipelineStateHyperbolicFogBoxFullCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	true,	false);
-	itsRenderPipelineStateHyperbolicFogBoxFullBlended	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	false,	true );
+	itsRenderPipelineStateHyperbolicFogBoxFull			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	false,	false,	false);
+	itsRenderPipelineStateHyperbolicFogBoxFullCubeMap	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	true,	false,	false);
+	itsRenderPipelineStateHyperbolicFogBoxFullBlended	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	false,	true,	false);
 
-	itsRenderPipelineStateNoFogBoxFull					= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			false,	false);
-	itsRenderPipelineStateNoFogBoxFullCubeMap			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			true,	false);
-	itsRenderPipelineStateNoFogBoxFullBlended			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			false,	true );
+	itsRenderPipelineStateNoFogBoxFull					= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			false,	false,	false);
+	itsRenderPipelineStateNoFogBoxFullCubeMap			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			true,	false,	false);
+	itsRenderPipelineStateNoFogBoxFullBlended			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			false,	true,	false);
 
-	itsRenderPipelineStateNoFogBoxFront					= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFront,			false,	false);
-	itsRenderPipelineStateNoFogBoxFrontCubeMap			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFront,			true,	false);
+	itsRenderPipelineStateNoFogBoxFront					= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFront,			false,	false,	false);
+	itsRenderPipelineStateNoFogBoxFrontCubeMap			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFront,			true,	false,	false);
 
-	itsRenderPipelineStateNoFogBoxBack					= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxBack,			false,	false);
-	itsRenderPipelineStateNoFogBoxBackCubeMap			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxBack,			true,	false);
+	itsRenderPipelineStateNoFogBoxBack					= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxBack,			false,	false,	false);
+	itsRenderPipelineStateNoFogBoxBackCubeMap			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxBack,			true,	false,	false);
 
 	//	Added November 2026:  point sources.
 	itsPointPipelineStateSphericalFog	= MakePointPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull);
 	itsPointPipelineStateEuclideanFog	= MakePointPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull);
 	itsPointPipelineStateHyperbolicFog	= MakePointPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull);
 	itsPointPipelineStateNoFog			= MakePointPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull);
+}
+
+- (void)makeEllipticalPipelineStatesWithLibrary:(id<MTLLibrary>)theGPUFunctionLibrary	//	added November 2026 (version 4)
+{
+	//	Blended pipelines with the elliptical galaxy's function constant set.
+	//	If one fails, the elliptical galaxy is left out; nothing else changes.
+	itsEllipticalPipelineStateSphericalFog	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,	false,	true,	true);
+	itsEllipticalPipelineStateEuclideanFog	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,	false,	true,	true);
+	itsEllipticalPipelineStateHyperbolicFog	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	false,	true,	true);
+	itsEllipticalPipelineStateNoFog			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			false,	true,	true);
 }
 
 - (bool)allPipelineStatesExist	//	added November 2026 (version 3)
@@ -547,6 +580,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsRenderPipelineStateSphericalFogBoxFull			= nil;
 	itsRenderPipelineStateSphericalFogBoxFullCubeMap	= nil;
 	itsRenderPipelineStateSphericalFogBoxFullBlended	= nil;
+
+	itsEllipticalPipelineStateSphericalFog	= nil;	//	added November 2026 (version 4)
+	itsEllipticalPipelineStateEuclideanFog	= nil;
+	itsEllipticalPipelineStateHyperbolicFog	= nil;
+	itsEllipticalPipelineStateNoFog			= nil;
 
 	itsRenderPipelineStateSphericalFogBoxFront			= nil;
 	itsRenderPipelineStateSphericalFogBoxFrontCubeMap	= nil;
@@ -913,6 +951,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theUniformData->itsDeSitterRadius	= (float) md->itsDeSitterRadius;
 	theUniformData->itsLightBackground	= ((md->itsLightBackgroundFlag && itsDepthCuesAvailable) ? 1.0f : 0.0f);
 	theUniformData->itsRedshiftColoring	= (float) md->itsRedshiftColoring;
+	theUniformData->itsCurvature		= (md->itsSpaceType == SpaceSpherical  ?  1.0f :	//	added November 2026 (version 4)
+										  (md->itsSpaceType == SpaceHyperbolic ? -1.0f : 0.0f));
 
 	//	Weeks' fog, below, is used only by the version 2.1 fallback GPU functions.
 	//	(Modified November 2026, version 3:  it scales to the effective drawing depth.)
@@ -1268,6 +1308,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 		case CenterpieceGyroscope:	return LoadTexture(aTextureLoader, @"gyroscope", someTextureLoaderOptions, anError);
 
+		//	Added November 2026 (version 4):  the GPU functions shade the elliptical galaxy
+		//	themselves, so its texture is plain white (and goes unused).
+		case CenterpieceEllipticalGalaxy:
+			return [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1];
+
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:		return [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1 roughingFactor:0.0];
 #endif
@@ -1454,11 +1499,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				{
 					[self encodeMeshWithEncoder:	theRenderEncoder
 										meshSet:	theFaceCenterpiece->itsMeshSet
-										 tiling:	((theFaceCenterpiece->itsPlainTilesOnly && itsCenterpieceType != CenterpieceGalaxy) ?
+										 tiling:	((theFaceCenterpiece->itsPlainTilesOnly && ! CenterpieceIsTransparent(itsCenterpieceType)) ?
 														thePlainOnlyTilingBufferSet : theTilingBufferSet)
 									  spaceType:	md->itsSpaceType
 							 drawBackHemisphere:	md->itsDrawBackHemisphere
-								  alphaBlending:	(itsCenterpieceType == CenterpieceGalaxy)
+								  alphaBlending:	CenterpieceIsTransparent(itsCenterpieceType)
 											fog:	theDepthCueFlag];
 				}
 			}
@@ -1472,7 +1517,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 										 tiling:	theVertexTilingBufferSet
 									  spaceType:	md->itsSpaceType
 							 drawBackHemisphere:	false
-								  alphaBlending:	(itsCenterpieceType == CenterpieceGalaxy)
+								  alphaBlending:	CenterpieceIsTransparent(itsCenterpieceType)
 											fog:	theDepthCueFlag];
 				}
 			}
@@ -1483,7 +1528,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 									 tiling:	theTilingBufferSet
 								  spaceType:	md->itsSpaceType
 						 drawBackHemisphere:	md->itsDrawBackHemisphere
-							  alphaBlending:	(itsCenterpieceType == CenterpieceGalaxy)
+							  alphaBlending:	CenterpieceIsTransparent(itsCenterpieceType)
 										fog:	theDepthCueFlag];
 			}
 		}
@@ -1774,6 +1819,22 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		else
 			thePipelineState = itsRenderPipelineStateNoFogBoxFull;
 	}
+	//	Added November 2026 (version 4):  the elliptical galaxy has its own pipelines,
+	//	which exist only with the version 3 GPU functions or later.
+	if (anAlphaBlendingFlag && aMeshSet->itsMeshes[0]->itsEllipticalFlag)
+	{
+		if ( ! aFogFlag )
+			thePipelineState = itsEllipticalPipelineStateNoFog;
+		else
+		switch (aSpaceType)
+		{
+			case SpaceSpherical:	thePipelineState = itsEllipticalPipelineStateSphericalFog;	break;
+			case SpaceHyperbolic:	thePipelineState = itsEllipticalPipelineStateHyperbolicFog;	break;
+			default:				thePipelineState = itsEllipticalPipelineStateEuclideanFog;	break;
+		}
+		if (thePipelineState == nil)
+			return;
+	}
 	[aRenderEncoder setRenderPipelineState:thePipelineState];
 
 
@@ -1936,6 +1997,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			MatrixRotation(&theTilt, -PI/2, 0.0, 0.0);	//	takes gyroscope's spin axis from z-axis to y-axis
 			break;
 
+		case CenterpieceEllipticalGalaxy:	//	added November 2026 (version 4):  spherical, so no spin
+			MatrixIdentity(&theSpin);
+			MatrixIdentity(&theTilt);
+			break;
+
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:
 			MatrixRotation(&theSpin, 0.0, 0.0, 0.0);
@@ -1999,6 +2065,16 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			//
 			theDstVertexData[i].pos = simd_mul(thePlacementAsSIMD,
 				ScaleCenterpieceVertex(theSrcVertexData[i].pos, md->itsCenterpieceScale, md->itsSpaceType));	//	scaling added November 2026
+
+			//	Added November 2026 (version 4):  the elliptical galaxy's disk carries its center
+			//	in pos (placed above, at the tile's or the face's center) and its radius in tex.z,
+			//	kept small enough that the 16-gon's corners stay inside a hyperbolic space
+			//	and within a quarter-turn in a spherical one.
+			if (itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag)
+			{
+				theDstVertexData[i].tex.z = (float) fmin(ELLIPTICAL_GALAXY_RADIUS * md->itsCenterpieceScale,
+					md->itsSpaceType == SpaceHyperbolic ? 2.2 : (md->itsSpaceType == SpaceSpherical ? 0.45 * PI : 1.0e6));
+			}
 		}
 
 		//	Copy the index data.
@@ -2025,6 +2101,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 		//	Copy itsCubeMapFlag.
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsCubeMapFlag = itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsCubeMapFlag;
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag = itsUnrotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag;	//	added November 2026 (version 4)
 	}
 
 	//	Clear any unneeded levels of detail.
@@ -2239,7 +2316,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	for (k = 0; k < theNumClasses; k++)
 		MatrixTranslationToPoint(&thePlacements[k], md->itsSpaceType, &md->itsVertexRepresentatives[k]);
 
-	theFullBufferFlag = (md->itsPointSourceFlag || itsCenterpieceType == CenterpieceGalaxy);
+	theFullBufferFlag = (md->itsPointSourceFlag || CenterpieceIsTransparent(itsCenterpieceType));
 
 	//	Count the objects, and how many come out plain or mirror-reversed,
 	//	stopping before MAX_VERTEX_OBJECTS would be exceeded.
@@ -2483,7 +2560,8 @@ static id<MTLRenderPipelineState> MakePipelineState(
 	bool					aMultisamplingFlag,
 	ShaderFogAndClipBoxType	aShaderFogAndClipBoxType,
 	bool					aCubeMapFlag,
-	bool					anAlphaBlendingFlag)
+	bool					anAlphaBlendingFlag,
+	bool					anEllipticalGalaxyFlag)	//	added November 2026 (version 4)
 {
 	MTLFunctionConstantValues	*theCompileTimeConstants;
 	uint32_t					theFogAndClipBoxType;
@@ -2515,6 +2593,11 @@ static id<MTLRenderPipelineState> MakePipelineState(
 	[theCompileTimeConstants setConstantValue:&theFogAndClipBoxType		type:MTLDataTypeUInt withName:@"gFogAndClipBoxType"	];
 	[theCompileTimeConstants setConstantValue:&theCubeMapFlag			type:MTLDataTypeBool withName:@"gUseCubeMap"		];
 	[theCompileTimeConstants setConstantValue:&theShapeOfSpaceFigure	type:MTLDataTypeUInt withName:@"gShapeOfSpaceFigure"];
+	if (anEllipticalGalaxyFlag)	//	added November 2026 (version 4); the constant is optional, see the .metal file
+	{
+		uint8_t	theEllipticalFlag = 1;
+		[theCompileTimeConstants setConstantValue:&theEllipticalFlag type:MTLDataTypeBool withName:@"gEllipticalGalaxyValue"];
+	}
 	theGPUVertexFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesVertexFunction"
 								constantValues:theCompileTimeConstants error:&theError];
 	theGPUFragmentFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesFragmentFunction"
@@ -2739,6 +2822,7 @@ static Mesh *MakeEmptyMesh(void)
 	theMesh->itsVertexBuffer	= nil;
 	theMesh->itsIndexBuffer		= nil;
 	theMesh->itsCubeMapFlag		= false;
+	theMesh->itsEllipticalFlag	= false;	//	added November 2026 (version 4)
 	
 	return theMesh;
 }
@@ -2839,6 +2923,7 @@ static MeshSet *MakeCenterpieceMeshSet(
 		case CenterpieceEarth:		return MakeEarthMeshSet(aDevice);
 		case CenterpieceGalaxy:		return MakeGalaxyMeshSet(aDevice);
 		case CenterpieceGyroscope:	return MakeGyroscopeMeshSet(aDevice);
+		case CenterpieceEllipticalGalaxy:	return MakeEllipticalGalaxyMeshSet(aDevice);	//	added November 2026 (version 4)
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:		return MakeCubeMeshSet(aDevice);
 #endif
@@ -2959,6 +3044,79 @@ static MeshSet *MakeGalaxyMeshSet(
 	theMesh->itsCubeMapFlag = false;
 	
 	return theMeshSet;
+}
+
+
+//	Added November 2026 (version 4):  the elliptical galaxy.
+static MeshSet *MakeEllipticalGalaxyMeshSet(
+	id<MTLDevice>	aDevice)
+{
+	//	A 16-gon around the unit circle, as a fan of triangles about its center.
+	//	Every vertex holds the galaxy's center (0,0,0,1) in pos, its own (u,v)
+	//	in tex.xy and the radius in tex.z.  The GPU vertex function turns the disk
+	//	to face the observer, and the fragment function shades it.
+	MeshSet					*theMeshSet;
+	Mesh					*theMesh;
+	CurvedSpacesVertexData	theVertices[ELLIPTICAL_GALAXY_SIDES + 1];
+	UInt16					theFacets[ELLIPTICAL_GALAXY_SIDES][3];
+	double					theCircumradius,
+							theAngle;
+	unsigned int			i;
+
+	static const double		theColor[4]	= ELLIPTICAL_GALAXY_COLOR;
+
+	theCircumradius = 1.0 / cos(PI / ELLIPTICAL_GALAXY_SIDES);	//	so the polygon contains the unit circle
+
+	for (i = 0; i <= ELLIPTICAL_GALAXY_SIDES; i++)
+	{
+		theVertices[i].pos		= (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
+		if (i == 0)
+			theVertices[i].tex	= (simd_float3){0.0f, 0.0f, (float)ELLIPTICAL_GALAXY_RADIUS};
+		else
+		{
+			theAngle			= (2.0 * PI * (i - 1)) / ELLIPTICAL_GALAXY_SIDES;
+			theVertices[i].tex	= (simd_float3){(float)(theCircumradius * cos(theAngle)),
+												(float)(theCircumradius * sin(theAngle)),
+												(float)ELLIPTICAL_GALAXY_RADIUS};
+		}
+		theVertices[i].col.x	= theColor[0];
+		theVertices[i].col.y	= theColor[1];
+		theVertices[i].col.z	= theColor[2];
+		theVertices[i].col.w	= theColor[3];
+	}
+
+	for (i = 0; i < ELLIPTICAL_GALAXY_SIDES; i++)
+	{
+		theFacets[i][0] = 0;
+		theFacets[i][1] = (UInt16)(1 + i);
+		theFacets[i][2] = (UInt16)(1 + (i + 1) % ELLIPTICAL_GALAXY_SIDES);
+	}
+
+	theMeshSet					= MakeEmptyMeshSet();
+	theMeshSet->itsMeshes[0]	= MakeEmptyMesh();
+	theMesh						= theMeshSet->itsMeshes[0];
+
+	theMesh->itsNumFacets		= ELLIPTICAL_GALAXY_SIDES;
+	theMesh->itsVertexBuffer	= [aDevice
+		newBufferWithBytes:	theVertices
+		length:				sizeof(theVertices)
+		options:			MTLResourceStorageModeShared];
+	theMesh->itsIndexBuffer		= [aDevice
+		newBufferWithBytes:	theFacets
+		length:				sizeof(theFacets)
+		options:			MTLResourceStorageModeShared];
+	theMesh->itsCubeMapFlag		= false;
+	theMesh->itsEllipticalFlag	= true;
+
+	return theMeshSet;
+}
+
+static bool CenterpieceIsTransparent(	//	added November 2026 (version 4)
+	CenterpieceType	aCenterpieceType)
+{
+	//	The galaxies are partly transparent, so they get drawn last, back to front.
+	return (aCenterpieceType == CenterpieceGalaxy
+		 || aCenterpieceType == CenterpieceEllipticalGalaxy);
 }
 
 
@@ -3263,7 +3421,8 @@ static Mesh *MakeMeshFromArrays(
 			theIndexBufferData[i][j] = someMeshFacets[i][j];
 
 	//	Does the mesh expect a cube map texture?
-	theMesh->itsCubeMapFlag = aCubeMapFlag;
+	theMesh->itsCubeMapFlag		= aCubeMapFlag;
+	theMesh->itsEllipticalFlag	= false;	//	added November 2026 (version 4)
 	
 	return theMesh;
 }

@@ -423,6 +423,14 @@ ErrorText ConstructDirichletDomain(
 	//	lie further away than the most distance vertices.
 	for (i = 0; i < aHolonomyGroup->itsNumMatrices; i++)
 	{
+		//	Added November 2026 (version 4):  report progress, and stop if asked to.
+		if ((i & 0xFFF) == 0
+		 && ! ReportProgress(ProgressPhaseDomain, i, aHolonomyGroup->itsNumMatrices))
+		{
+			theErrorMessage = BUILD_CANCELLED;
+			goto CleanUpConstructDirichletDomain;
+		}
+
 		theErrorMessage = IntersectWithHalfspace(*aDirichletDomain, &aHolonomyGroup->itsMatrices[i]);
 		if (theErrorMessage != NULL)
 			goto CleanUpConstructDirichletDomain;
@@ -1779,6 +1787,14 @@ ErrorText ConstructHoneycomb(
 	//	For each cell...
 	for (i = 0; i < aHolonomyGroup->itsNumMatrices; i++)
 	{
+		//	Added November 2026 (version 4):  report progress, and stop if asked to.
+		if ((i & 0x3FFF) == 0
+		 && ! ReportProgress(ProgressPhaseHoneycomb, i, aHolonomyGroup->itsNumMatrices))
+		{
+			theErrorMessage = BUILD_CANCELLED;
+			goto CleanUpConstructHoneycomb;
+		}
+
 		//	Set the matrix.
 		(*aHoneycomb)->itsCells[i].itsMatrix = aHolonomyGroup->itsMatrices[i];
 

@@ -179,6 +179,12 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Flat Comparison"
 			action:@selector(commandFlatComparison:) keyEquivalent:@"f"];
+		//	Added November 2026 (version 4, English only)
+		[theMenu addItem:[NSMenuItem separatorItem]];
+		[theMenu addItemWithTitle:@"Restore Defaults for This Space"
+			action:@selector(commandRestoreSpaceDefaults:) keyEquivalent:@""];
+		[theMenu addItemWithTitle:@"Restore All Defaults…"
+			action:@selector(commandRestoreAllDefaults:) keyEquivalent:@""];
 #ifdef NON_EUCLIDEAN_BILLIARDS
 		[theMenu addItemWithTitle:@"Mystery Space A"
 			action:@selector(commandMysterySpaceA:) keyEquivalent:@"1"];
@@ -200,6 +206,11 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 							@selector(commandCenterpiece:),
 							theCenterpieceList[i].itsCenterpieceType)];
 			}
+			//	Added November 2026 (version 4, English only)
+			[theSubmenu addItem:MenuItemWithTitleActionTag(
+						@"Elliptical Galaxy",
+						@selector(commandCenterpiece:),
+						CenterpieceEllipticalGalaxy)];
 		theSubmenu = nil;
 
 		[theMenu addItem:[NSMenuItem separatorItem]];
@@ -226,6 +237,8 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Deep Tiling Controls…"
 			action:@selector(commandDeepTilingPanel:) keyEquivalent:@"d"];
+		[theMenu addItemWithTitle:@"Show All Deep Tiling Tabs at Once"	//	added November 2026 (version 4)
+			action:@selector(commandDeepTilingAllTabs:) keyEquivalent:@""];
 
 #ifdef HANTZSCHE_WENDT_AXES
 //		[theMenu addItemWithTitle:GetLocalizedTextAsNSString(u"Hantzsche-Wendt Axes")

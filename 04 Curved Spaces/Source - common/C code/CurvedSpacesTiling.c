@@ -96,6 +96,8 @@ typedef struct
 
 static void					FreeTree(Tile **aTree);
 static double				MakeSortKey(Matrix *aMatrix);
+static void					TelescopeSortKeyAxis(Matrix *aViewMatrix, SpaceType aSpaceType, double aConeHalfAngle, double anAxis[4]);	//	added November 2026 (version 4)
+static double				TelescopeSortKey(Matrix *aMatrix, const double anAxis[4]);												//	added November 2026 (version 4)
 static ErrorText			AddToTiling(TilingInProgress *aTiling, Matrix *aMatrix, double aSortKey, double aTranslationDistance);
 static Tile					*GetTileFromQueue(TilingInProgress *aTiling);
 static double				TranslationDistance(Matrix *aMatrix);
@@ -105,6 +107,202 @@ static bool					TelescopeAccepts(Matrix *aCandidate, Matrix *aViewMatrix, SpaceT
 								double aConeDepth, double aConeHalfAngle, double aMargin, double aSinhMargin);	//	added November 2026
 static void					CopyPointersToArray(Tile *aTree, Tile ***anArray);
 static __cdecl signed int	CompareTranslationDistances(const void *p1, const void *p2);
+
+
+//	Added November 2026 (version 4):  progress reports and cancellation
+//	(see the comment accompanying ProgressPhase in CurvedSpaces-Common.h).
+//	The state lives here, in file-scope variables, because the program
+//	builds only one thing at a time, always on the main thread.
+
+const Char16	gBuildCancelledText[]	= u"Stopped at your request.";
+
+static ProgressCallback	gProgressCallback		= NULL;
+static void				*gProgressContext		= NULL;
+static bool				gProgressCancelled		= false;
+static unsigned int		gProgressSuppression	= 0,
+						gNumProgressStages		= 0,
+						gProgressStage			= 0;
+static ProgressStage	gProgressStages[MAX_PROGRESS_STAGES];
+static double			gProgressStageStarts[MAX_PROGRESS_STAGES],	//	fraction of the job done when each stage begins
+						gProgressStageShares[MAX_PROGRESS_STAGES],	//	fraction of the job that each stage takes
+						gProgressLastFraction	= 0.0;
+
+void StartProgress(
+	ProgressCallback	aCallback,
+	void				*aContext)
+{
+	gProgressCallback		= aCallback;
+	gProgressContext		= aContext;
+	gProgressCancelled		= false;
+	gProgressSuppression	= 0;
+	gNumProgressStages		= 0;
+	gProgressStage			= 0;
+	gProgressLastFraction	= 0.0;
+}
+
+void StopProgress(void)
+{
+	gProgressCallback		= NULL;
+	gProgressContext		= NULL;
+	gProgressSuppression	= 0;
+	gNumProgressStages		= 0;
+	gProgressStage			= 0;
+}
+
+bool ProgressCancelled(void)
+{
+	return gProgressCancelled;
+}
+
+bool ProgressIsActive(void)
+{
+	//	Is anyone listening?
+	return (gProgressCallback != NULL && gProgressSuppression == 0);
+}
+
+void PlanProgress(
+	unsigned int		aNumStages,
+	const ProgressStage	someStages[])
+{
+	double			theTotalWeight	= 0.0,
+					theStart		= 0.0;
+	unsigned int	i;
+
+	if (aNumStages > MAX_PROGRESS_STAGES)
+		aNumStages = MAX_PROGRESS_STAGES;
+
+	for (i = 0; i < aNumStages; i++)
+	{
+		gProgressStages[i] = someStages[i];
+		if (gProgressStages[i].itsWeight < 0.0)
+			gProgressStages[i].itsWeight = 0.0;
+		theTotalWeight += gProgressStages[i].itsWeight;
+	}
+
+	for (i = 0; i < aNumStages; i++)
+	{
+		gProgressStageShares[i]	= (theTotalWeight > 0.0 ? gProgressStages[i].itsWeight / theTotalWeight : 0.0);
+		gProgressStageStarts[i]	= theStart;
+		theStart				+= gProgressStageShares[i];
+	}
+
+	gNumProgressStages		= (theTotalWeight > 0.0 ? aNumStages : 0);
+	gProgressStage			= 0;
+	gProgressLastFraction	= 0.0;
+}
+
+void SetProgressStageSteps(
+	unsigned int	aStage,
+	double			aNumSteps)
+{
+	//	A better estimate of a later stage's size, once an earlier stage has finished.
+	//	The stages' shares of the job stay as they were planned.
+	if (aStage < gNumProgressStages && aNumSteps >= 0.0)
+		gProgressStages[aStage].itsSteps = aNumSteps;
+}
+
+void SuppressProgress(
+	bool	aSuppressFlag)
+{
+	//	Quick preliminary computations (for example the small tiling that
+	//	estimates the size of a big one) run with their reports suppressed.
+	if (aSuppressFlag)
+		gProgressSuppression++;
+	else
+	if (gProgressSuppression > 0)
+		gProgressSuppression--;
+}
+
+bool ReportProgress(
+	ProgressPhase	aPhase,
+	double			aDone,
+	double			aTotal)	//	0 = use the planned number of steps
+{
+	ProgressReport	theReport;
+	unsigned int	i;
+	double			theTotal,
+					theStageFraction;
+
+	if (gProgressCancelled)
+		return false;
+	if (gProgressCallback == NULL || gProgressSuppression > 0)
+		return true;
+
+	//	Move on to the next planned stage of this phase, if this phase
+	//	isn't the current stage's.  (A phase may come up more than once:
+	//	a flat space is tiled twice, first provisionally.)
+	if (gNumProgressStages > 0
+	 && gProgressStages[gProgressStage].itsPhase != aPhase)
+	{
+		for (i = gProgressStage + 1; i < gNumProgressStages; i++)
+		{
+			if (gProgressStages[i].itsPhase == aPhase)
+			{
+				gProgressStage = i;
+				break;
+			}
+		}
+	}
+
+	theReport.itsPhase				= aPhase;
+	theReport.itsDone				= aDone;
+	theReport.itsTotalIsEstimate	= false;
+	if (aTotal > 0.0)
+		theTotal = aTotal;
+	else
+	if (gNumProgressStages > 0 && gProgressStages[gProgressStage].itsPhase == aPhase)
+	{
+		//	An estimated count.  If the estimate proves too small,
+		//	stretch it a little ahead of the count, so the fraction
+		//	never claims the stage is finished before it is.
+		if (aDone > 0.98 * gProgressStages[gProgressStage].itsSteps
+		 && gProgressStages[gProgressStage].itsSteps > 0.0)
+		{
+			gProgressStages[gProgressStage].itsSteps = 1.03 * aDone;
+		}
+		theTotal						= gProgressStages[gProgressStage].itsSteps;
+		theReport.itsTotalIsEstimate	= true;
+	}
+	else
+		theTotal = 0.0;
+	theReport.itsTotal = theTotal;
+
+	theStageFraction = (theTotal > 0.0 ? aDone / theTotal : 0.0);
+	if (theStageFraction > 1.0)
+		theStageFraction = 1.0;
+	if (theStageFraction < 0.0)
+		theStageFraction = 0.0;
+
+	//	Make the stage's fraction follow its time rather than its steps
+	//	(see ProgressStage's itsShape).
+	if (gNumProgressStages > 0
+	 && gProgressStages[gProgressStage].itsPhase == aPhase
+	 && gProgressStages[gProgressStage].itsShape > 0.0)
+	{
+		theStageFraction = pow(theStageFraction, gProgressStages[gProgressStage].itsShape);
+	}
+
+	if (gNumProgressStages > 0)
+	{
+		//	A phase that the plan doesn't list holds the fraction where it is,
+		//	and the fraction never goes backwards.
+		if (gProgressStages[gProgressStage].itsPhase == aPhase)
+			theReport.itsFraction = gProgressStageStarts[gProgressStage]
+								  + gProgressStageShares[gProgressStage] * theStageFraction;
+		else
+			theReport.itsFraction = gProgressLastFraction;
+		if (theReport.itsFraction < gProgressLastFraction)
+			theReport.itsFraction = gProgressLastFraction;
+		gProgressLastFraction = theReport.itsFraction;
+	}
+	else
+		theReport.itsFraction = (theTotal > 0.0 ? theStageFraction : -1.0);
+
+	if ( ! (*gProgressCallback)(gProgressContext, &theReport) )
+		gProgressCancelled = true;
+
+	return ! gProgressCancelled;
+}
 
 
 ErrorText ConstructHolonomyGroup(
@@ -123,7 +321,8 @@ ErrorText ConstructHolonomyGroup(
 						theSortKey;
 	Tile				**theTileArray				= NULL,
 						**theWriteLocation;
-	unsigned int		i;
+	unsigned int		i,
+						theNumProcessed				= 0;	//	added November 2026 (version 4)
 
 	if (*aHolonomyGroup != NULL)
 		return u"ConstructHolonomyGroup() received a non-NULL output location.";
@@ -177,6 +376,14 @@ ErrorText ConstructHolonomyGroup(
 	//	Process the queue.
 	while ((theTile = GetTileFromQueue(&theTilingInProgress)) != NULL)
 	{
+		//	Added November 2026 (version 4):  report progress, and stop if asked to.
+		if ((++theNumProcessed & 0x3FF) == 0
+		 && ! ReportProgress(ProgressPhaseTiles, theNumProcessed, 0.0))
+		{
+			theErrorMessage = BUILD_CANCELLED;
+			goto CleanUpConstructHolonomyGroup;
+		}
+
 		//	For each generator...
 		for (i = 0; i < theExtendedGeneratorList->itsNumMatrices; i++)
 		{
@@ -240,6 +447,12 @@ ErrorText ConstructHolonomyGroup(
 
 	//		Call the standard library's QuickSort implementation
 	//		to sort the pointers.
+	//		(Added November 2026, version 4:  progress reports before and after.)
+	if ( ! ReportProgress(ProgressPhaseSorting, 0.0, theTilingInProgress.itsNumTiles) )
+	{
+		theErrorMessage = BUILD_CANCELLED;
+		goto CleanUpConstructHolonomyGroup;
+	}
 	qsort(	theTileArray,
 			theTilingInProgress.itsNumTiles,
 			sizeof(Tile *),
@@ -254,6 +467,11 @@ ErrorText ConstructHolonomyGroup(
 	}
 	for (i = 0; i < theTilingInProgress.itsNumTiles; i++)
 		(*aHolonomyGroup)->itsMatrices[i] = theTileArray[i]->itsMatrix;
+	if ( ! ReportProgress(ProgressPhaseSorting, theTilingInProgress.itsNumTiles, theTilingInProgress.itsNumTiles) )
+	{
+		theErrorMessage = BUILD_CANCELLED;
+		goto CleanUpConstructHolonomyGroup;
+	}
 
 CleanUpConstructHolonomyGroup:
 
@@ -326,10 +544,12 @@ ErrorText ConstructTelescopeHolonomyGroup(
 	double				theTranslationDistance,
 						theSortKey,
 						theScale,
-						theSinhMargin;
+						theSinhMargin,
+						theKeyAxis[4];	//	added November 2026 (version 4)
 	Tile				**theTileArray			= NULL,
 						**theWriteLocation;
-	unsigned int		i;
+	unsigned int		i,
+						theNumProcessed			= 0;	//	added November 2026 (version 4)
 
 	if (*aHolonomyGroup != NULL)
 		return u"ConstructTelescopeHolonomyGroup() received a non-NULL output location.";
@@ -339,17 +559,26 @@ ErrorText ConstructTelescopeHolonomyGroup(
 		return u"The telescope build is available for flat and hyperbolic spaces only.";
 
 	theSinhMargin = (aSpaceType == SpaceHyperbolic ? sinh(aMargin) : aMargin);
+	TelescopeSortKeyAxis(aViewMatrix, aSpaceType, aConeHalfAngle, theKeyAxis);	//	added November 2026 (version 4)
 
 	MatrixIdentity(&theIdentityMatrix);
 	theErrorMessage = AddToTiling(	&theTilingInProgress,
 									&theIdentityMatrix,
-									MakeSortKey(&theIdentityMatrix),
+									TelescopeSortKey(&theIdentityMatrix, theKeyAxis),
 									0.0);
 	if (theErrorMessage != NULL)
 		goto CleanUpConstructTelescopeHolonomyGroup;
 
 	while ((theTile = GetTileFromQueue(&theTilingInProgress)) != NULL)
 	{
+		//	Added November 2026 (version 4):  report progress, and stop if asked to.
+		if ((++theNumProcessed & 0x3FF) == 0
+		 && ! ReportProgress(ProgressPhaseTiles, theNumProcessed, 0.0))
+		{
+			theErrorMessage = BUILD_CANCELLED;
+			goto CleanUpConstructTelescopeHolonomyGroup;
+		}
+
 		for (i = 0; i < aFacePairings->itsNumMatrices; i++)
 		{
 			MatrixProduct(	&aFacePairings->itsMatrices[i],
@@ -362,7 +591,7 @@ ErrorText ConstructTelescopeHolonomyGroup(
 						aConeDepth, aConeHalfAngle, aMargin, theSinhMargin) )
 				continue;
 
-			theSortKey	= MakeSortKey(&theCandidate);
+			theSortKey	= TelescopeSortKey(&theCandidate, theKeyAxis);	//	modified November 2026 (version 4)
 			theScale	= fabs(theCandidate.m[3][3]);
 			if (aSpaceType == SpaceFlat)
 				theScale = 1.0 + theTranslationDistance;
@@ -402,6 +631,11 @@ ErrorText ConstructTelescopeHolonomyGroup(
 		theErrorMessage = u"Grave error while copying Tile addresses in ConstructTelescopeHolonomyGroup().";
 		goto CleanUpConstructTelescopeHolonomyGroup;
 	}
+	if ( ! ReportProgress(ProgressPhaseSorting, 0.0, theTilingInProgress.itsNumTiles) )	//	added November 2026 (version 4)
+	{
+		theErrorMessage = BUILD_CANCELLED;
+		goto CleanUpConstructTelescopeHolonomyGroup;
+	}
 	qsort(	theTileArray,
 			theTilingInProgress.itsNumTiles,
 			sizeof(Tile *),
@@ -415,6 +649,11 @@ ErrorText ConstructTelescopeHolonomyGroup(
 	}
 	for (i = 0; i < theTilingInProgress.itsNumTiles; i++)
 		(*aHolonomyGroup)->itsMatrices[i] = theTileArray[i]->itsMatrix;
+	if ( ! ReportProgress(ProgressPhaseSorting, theTilingInProgress.itsNumTiles, theTilingInProgress.itsNumTiles) )
+	{
+		theErrorMessage = BUILD_CANCELLED;
+		goto CleanUpConstructTelescopeHolonomyGroup;
+	}
 
 CleanUpConstructTelescopeHolonomyGroup:
 
@@ -527,6 +766,90 @@ static void FreeTree(Tile **aTree)
 	}
 }
 
+
+static void TelescopeSortKeyAxis(
+	Matrix		*aViewMatrix,
+	SpaceType	aSpaceType,
+	double		aConeHalfAngle,
+	double		anAxis[4])	//	output
+{
+	//	Added November 2026 (version 4).  The telescope build keeps its tiles
+	//	on the same kind of binary tree as ConstructHolonomyGroup(), sorted by
+	//	a sort key, which stays shallow only if the tiles do not arrive in the order
+	//	of their keys.  In a flat space the search reaches the tiles of a narrow cone
+	//	roughly in order of their distance along the cone's axis, so a key that
+	//	grows along that axis, as MakeSortKey()'s does for most directions of view,
+	//	makes the tree nearly as deep as a list, and the search slows down with the depth.
+	//	So in flat spaces the key uses the part of MakeSortKey()'s arbitrary axis
+	//	perpendicular to the cone's axis, plus a small part along the cone's axis
+	//	(a tenth of the cone's spread), which tells apart tiles that lie one behind
+	//	another.  Hyperbolic spaces keep MakeSortKey()'s axis, which serves them well.
+	//	Only the speed depends on the choice:  the duplicate test compares the
+	//	matrices themselves, so the tiles found are the same.
+	static const double	theArbitraryAxis[3]	= {0.16790445172382044311, 0.31996944449851782048, 0.93243104285444785608},
+						theSecondAxis[3]	= {0.85065080835203993218, -0.52573111211913360603, 0.0};
+	Matrix			thePlacement;
+	double			theForward[3],
+					thePerpendicular[3],
+					theDot,
+					theNorm,
+					theAlong;
+	unsigned int	i;
+
+	for (i = 0; i < 3; i++)
+		anAxis[i] = theArbitraryAxis[i];
+	anAxis[3] = SORT_KEY_W_DEPENDENCE;
+
+	if (aSpaceType != SpaceFlat)
+		return;
+
+	//	The cone's axis, in the space's coordinates, is the observer's
+	//	forward direction, the image of (0,0,1,0) under the observer's placement.
+	MatrixGeometricInverse(aViewMatrix, &thePlacement);
+	theNorm = 0.0;
+	for (i = 0; i < 3; i++)
+	{
+		theForward[i]	= thePlacement.m[2][i];
+		theNorm			+= theForward[i] * theForward[i];
+	}
+	if ( ! (theNorm > 1.0e-12) )
+		return;
+	theNorm = sqrt(theNorm);
+	for (i = 0; i < 3; i++)
+		theForward[i] /= theNorm;
+
+	//	The part of the arbitrary axis perpendicular to the cone's axis
+	//	(or of a second axis, if the first is too close to the cone's).
+	theDot = theArbitraryAxis[0]*theForward[0] + theArbitraryAxis[1]*theForward[1] + theArbitraryAxis[2]*theForward[2];
+	for (i = 0; i < 3; i++)
+		thePerpendicular[i] = theArbitraryAxis[i] - theDot * theForward[i];
+	theNorm = sqrt(thePerpendicular[0]*thePerpendicular[0] + thePerpendicular[1]*thePerpendicular[1] + thePerpendicular[2]*thePerpendicular[2]);
+	if (theNorm < 0.25)
+	{
+		theDot = theSecondAxis[0]*theForward[0] + theSecondAxis[1]*theForward[1] + theSecondAxis[2]*theForward[2];
+		for (i = 0; i < 3; i++)
+			thePerpendicular[i] = theSecondAxis[i] - theDot * theForward[i];
+		theNorm = sqrt(thePerpendicular[0]*thePerpendicular[0] + thePerpendicular[1]*thePerpendicular[1] + thePerpendicular[2]*thePerpendicular[2]);
+	}
+	if ( ! (theNorm > 1.0e-6) )
+		return;
+
+	theAlong = 0.1 * sin(aConeHalfAngle);
+	for (i = 0; i < 3; i++)
+		anAxis[i] = thePerpendicular[i] / theNorm + theAlong * theForward[i];
+}
+
+static double TelescopeSortKey(
+	Matrix			*aMatrix,
+	const double	anAxis[4])
+{
+	//	Added November 2026 (version 4):  like MakeSortKey(), with the axis
+	//	from TelescopeSortKeyAxis().
+	return anAxis[0] * aMatrix->m[3][0]
+		 + anAxis[1] * aMatrix->m[3][1]
+		 + anAxis[2] * aMatrix->m[3][2]
+		 + anAxis[3] * aMatrix->m[3][3];
+}
 
 static double MakeSortKey(Matrix *aMatrix)
 {

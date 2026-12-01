@@ -35,10 +35,14 @@ static NSArray<NSObject *>	*CreateFileTree(NSString *aDirectoryPath);
 static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineView, NSArray<NSObject *> *aDirectoryItem, NSString *aGeneratorFilePath);
 
 //	Added November 2026:  Deep Tiling panel layout and helpers
+//	(Modified in version 4:  a Space tab, the restore buttons, and all tabs at once.)
 #define DTP_WIDTH			448
-#define DTP_HEIGHT			520
+#define DTP_HEIGHT			590
 #define DTP_MARGIN			 16
-#define DTP_STATUS_HEIGHT	104		//	room below the tabs for the status lines
+#define DTP_STATUS_HEIGHT	146		//	room below the tabs for the status lines and the buttons
+#define DTP_NUM_TABS		  5
+#define DTP_GRID_COLUMNS	  3
+#define DTP_GRID_GAP		 10
 #define DTP_TAB_MARGIN		 12
 #define DTP_LABEL_WIDTH		124
 #define DTP_VALUE_WIDTH		 72
@@ -48,14 +52,21 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 static NSTextField			*AddLabel(NSView *aParentView, NSString *aString, NSRect aFrame, bool aSmallFontFlag);
 static NSString				*DescribeTileCount(double aNumTiles);
 static NSString				*FormatCount(unsigned long aCount);
+static NSString				*FormatLargeCount(double aCount);	//	added November 2026 (version 4)
 //	Added November 2026 (version 3)
 static NSView				*AddTab(NSTabView *aTabView, NSString *aLabel);
 static NSPopUpButton		*AddPopUp(NSView *aParentView, NSRect aFrame, id aTarget, SEL anAction);
-static NSSlider				*AddSlider(NSView *aParentView, NSRect aFrame, double aMinValue, double aMaxValue, id aTarget, SEL anAction);
+static NSSlider				*AddSlider(NSView *aParentView, NSRect aFrame, double aMinValue, double aMaxValue, id aTarget, SEL anAction, NSString *aSettingKey);
 static NSButton				*AddCheckbox(NSView *aParentView, NSString *aTitle, NSRect aFrame, id aTarget, SEL anAction);
 static void					TelescopeDepthList(SpaceType aSpaceType, const double **someDepths, unsigned int *aNumDepths);
 static double				FlatDepthWithSameTiles(double aHyperbolicDepth);
 static CGFloat				LinearToSRGB(double c);
+//	Added November 2026 (version 4)
+static NSArray<NSDictionary *>	*ListedSpaces(void);
+static NSString				*SpaceKeyForPath(NSString *aPath);
+static void					AttachRestoreDefaultMenu(NSView *aControl, NSString *aKey, id aTarget);
+static NSString				*DescribeBuildTime(double aSeconds);
+#define MAX_BUILD_ITEMS		16
 
 //	Added November 2026 (version 3):  the color bar for coloring by redshift,
 //	drawn with RedshiftColorRGB(), the same ramps the GPU functions use.
@@ -123,6 +134,604 @@ static CGFloat				LinearToSRGB(double c);
 
 
 
+//	Added November 2026 (version 4):  a slider that restores its parameter's default
+//	when double-clicked.  The window controller's -deepTilingRestoreDefault:
+//	reads the parameter's name from the slider's identifier.
+@protocol CurvedSpacesRestoreDefault	//	implemented by the window controller
+- (void)deepTilingRestoreDefault:(id)sender;
+@end
+
+@interface CurvedSpacesSlider : NSSlider
+@end
+
+@implementation CurvedSpacesSlider
+
+- (void)mouseDown:(NSEvent *)anEvent
+{
+	if ([anEvent clickCount] == 2 && [self isEnabled] && [self identifier] != nil)
+	{
+		[NSApp sendAction:@selector(deepTilingRestoreDefault:) to:[self target] from:self];
+		return;
+	}
+
+	[super mouseDown:anEvent];
+}
+
+@end
+
+
+//	Added November 2026 (version 4):  the progress window for long computations
+//	(building a tiling, a telescope tiling, or the objects at shared vertices).
+//
+//	The computation runs on the main thread, in the C code, which calls
+//	-report: through ProgressCallbackForWindow() every few thousand steps.
+//	If the work lasts longer than PROGRESS_SHOW_DELAY, the window appears
+//	in an app-modal session, and -report: lets that session handle events
+//	every PROGRESS_PUMP_INTERVAL, so the Cancel button and the Esc key work
+//	and the times keep counting.  The computation works on a copy of the
+//	ModelData without holding its lock, so the renderer goes on drawing
+//	the current space meanwhile.
+
+#define PROGRESS_SHOW_DELAY			0.4		//	seconds
+#define PROGRESS_PUMP_INTERVAL		0.05
+#define PROGRESS_LABEL_INTERVAL		0.25
+#define PROGRESS_RATE_WINDOW		4.0		//	the rate of progress is measured over the last few seconds
+#define PROGRESS_NUM_SAMPLES		64
+#define PROGRESS_WIDTH				440.0
+#define PROGRESS_HEIGHT				156.0
+
+static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
+
+@interface CurvedSpacesProgressWindow : NSObject
+- (id)initWithTitle:(NSString *)aTitle parentWindow:(NSWindow *)aParentWindow predictedSeconds:(double)aPrediction;
+- (bool)report:(const ProgressReport *)aReport;
+- (void)finish;
+- (double)elapsedSeconds;
+- (bool)wasCancelled;
+- (void)cancel:(id)sender;
+@end
+
+@implementation CurvedSpacesProgressWindow
+{
+	NSString			*itsTitle;
+	NSWindow			*itsParentWindow;
+	double				itsPrediction,			//	seconds, or 0 if not known
+						itsStartTime,
+						itsLastPumpTime,
+						itsLastLabelTime,
+						itsDisplayedRemaining;	//	smoothed, or -1 if none yet
+	bool				itsCancelled;
+	NSPanel				*itsPanel;
+	NSTextField			*itsTitleLabel,
+						*itsDetailLabel,
+						*itsTimeLabel;
+	NSProgressIndicator	*itsBar;
+	NSButton			*itsCancelButton;
+	NSModalSession		itsSession;
+
+	ProgressReport		itsReport;			//	the latest report
+	double				itsSampleTimes[PROGRESS_NUM_SAMPLES],
+						itsSampleFractions[PROGRESS_NUM_SAMPLES];
+	unsigned int		itsNumSamples,
+						itsNextSample;
+}
+
+- (id)initWithTitle:(NSString *)aTitle parentWindow:(NSWindow *)aParentWindow predictedSeconds:(double)aPrediction
+{
+	self = [super init];
+	if (self != nil)
+	{
+		itsTitle				= [aTitle copy];
+		itsParentWindow			= aParentWindow;
+		itsPrediction			= (aPrediction > 0.0 ? aPrediction : 0.0);
+		itsStartTime			= CFAbsoluteTimeGetCurrent();
+		itsLastPumpTime			= itsStartTime;
+		itsLastLabelTime		= 0.0;
+		itsDisplayedRemaining	= -1.0;
+		itsCancelled			= false;
+		itsPanel				= nil;
+		itsSession				= NULL;
+		itsReport				= (ProgressReport){ProgressPhaseNone, 0.0, 0.0, -1.0, false};
+		itsNumSamples			= 0;
+		itsNextSample			= 0;
+	}
+	return self;
+}
+
+- (double)elapsedSeconds
+{
+	return CFAbsoluteTimeGetCurrent() - itsStartTime;
+}
+
+- (bool)wasCancelled
+{
+	return itsCancelled;
+}
+
+- (bool)report:(const ProgressReport *)aReport
+{
+	double	theTime;
+
+	theTime = CFAbsoluteTimeGetCurrent();
+
+	if (aReport != NULL)
+	{
+		itsReport = *aReport;
+
+		//	Without a plan (only for tilings too small to need one), each phase counts
+		//	from 0 to 1, so if the fraction goes back, start measuring the rate anew.
+		if (itsNumSamples > 0 && itsReport.itsFraction >= 0.0
+		 && itsReport.itsFraction + 1.0e-9 < itsSampleFractions[(itsNextSample + PROGRESS_NUM_SAMPLES - 1) % PROGRESS_NUM_SAMPLES])
+		{
+			itsNumSamples			= 0;
+			itsNextSample			= 0;
+			itsDisplayedRemaining	= -1.0;
+		}
+
+		//	Keep a few recent (time, fraction) samples, to measure the rate of progress.
+		if (itsReport.itsFraction >= 0.0
+		 && (itsNumSamples == 0
+		  || theTime - itsSampleTimes[(itsNextSample + PROGRESS_NUM_SAMPLES - 1) % PROGRESS_NUM_SAMPLES] >= 0.1))
+		{
+			itsSampleTimes[itsNextSample]		= theTime;
+			itsSampleFractions[itsNextSample]	= itsReport.itsFraction;
+			itsNextSample = (itsNextSample + 1) % PROGRESS_NUM_SAMPLES;
+			if (itsNumSamples < PROGRESS_NUM_SAMPLES)
+				itsNumSamples++;
+		}
+	}
+
+	if (itsPanel == nil && theTime - itsStartTime >= PROGRESS_SHOW_DELAY)
+		[self showPanel];
+
+	if (itsSession != NULL && theTime - itsLastPumpTime >= PROGRESS_PUMP_INTERVAL)
+	{
+		if (theTime - itsLastLabelTime >= PROGRESS_LABEL_INTERVAL)
+		{
+			[self updateLabelsAtTime:theTime];
+			itsLastLabelTime = theTime;
+		}
+		[NSApp runModalSession:itsSession];	//	handles the Cancel button and the Esc key
+		itsLastPumpTime = CFAbsoluteTimeGetCurrent();
+	}
+
+	return ! itsCancelled;
+}
+
+- (void)showPanel
+{
+	NSView	*theContent;
+	NSRect	theParentFrame;
+
+	itsPanel = [[NSPanel alloc]
+		initWithContentRect:	NSMakeRect(0.0, 0.0, PROGRESS_WIDTH, PROGRESS_HEIGHT)
+		styleMask:				NSWindowStyleMaskTitled
+		backing:				NSBackingStoreBuffered
+		defer:					NO];
+	[itsPanel setTitle:@"Curved Spaces Deep Tiling"];
+	[itsPanel setReleasedWhenClosed:NO];
+	[itsPanel setHidesOnDeactivate:NO];
+	[itsPanel setCollectionBehavior:(NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorMoveToActiveSpace)];
+	theContent = [itsPanel contentView];
+
+	itsTitleLabel = [NSTextField labelWithString:itsTitle];
+	[itsTitleLabel setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
+	[itsTitleLabel setFrame:NSMakeRect(20.0, PROGRESS_HEIGHT - 40.0, PROGRESS_WIDTH - 40.0, 20.0)];
+	[itsTitleLabel setLineBreakMode:NSLineBreakByTruncatingTail];
+	[theContent addSubview:itsTitleLabel];
+
+	itsBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20.0, PROGRESS_HEIGHT - 66.0, PROGRESS_WIDTH - 40.0, 20.0)];
+	[itsBar setStyle:NSProgressIndicatorStyleBar];
+	[itsBar setMinValue:0.0];
+	[itsBar setMaxValue:1.0];
+	[itsBar setIndeterminate:YES];
+	[itsBar startAnimation:nil];
+	[theContent addSubview:itsBar];
+
+	itsDetailLabel = [NSTextField labelWithString:@""];
+	[itsDetailLabel setFrame:NSMakeRect(20.0, PROGRESS_HEIGHT - 90.0, PROGRESS_WIDTH - 40.0, 18.0)];
+	[itsDetailLabel setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+	[theContent addSubview:itsDetailLabel];
+
+	itsTimeLabel = [NSTextField labelWithString:@""];
+	[itsTimeLabel setFrame:NSMakeRect(20.0, PROGRESS_HEIGHT - 110.0, PROGRESS_WIDTH - 40.0, 18.0)];
+	[itsTimeLabel setFont:[NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize] weight:NSFontWeightRegular]];
+	[theContent addSubview:itsTimeLabel];
+
+	itsCancelButton = [NSButton buttonWithTitle:@"Cancel (Esc)" target:self action:@selector(cancel:)];
+	[itsCancelButton setKeyEquivalent:@"\033"];	//	the Esc key
+	[itsCancelButton setFrame:NSMakeRect(PROGRESS_WIDTH - 20.0 - 130.0, 12.0, 130.0, 32.0)];
+	[theContent addSubview:itsCancelButton];
+
+	//	Center the window over the main window (or the screen).
+	if (itsParentWindow != nil && [itsParentWindow isVisible])
+	{
+		theParentFrame = [itsParentWindow frame];
+		[itsPanel setFrameOrigin:NSMakePoint(
+			NSMidX(theParentFrame) - 0.5 * [itsPanel frame].size.width,
+			NSMidY(theParentFrame) - 0.5 * [itsPanel frame].size.height)];
+	}
+	else
+		[itsPanel center];
+
+	[self updateLabelsAtTime:CFAbsoluteTimeGetCurrent()];
+	itsSession = [NSApp beginModalSessionForWindow:itsPanel];	//	shows the panel
+}
+
+- (void)updateLabelsAtTime:(double)aTime
+{
+	double			theElapsed,
+					theRemaining	= -1.0,
+					theRate;
+	unsigned int	theOldest,
+					i,
+					j;
+	NSString		*theDetail,
+					*theTimes;
+
+	theElapsed = aTime - itsStartTime;
+
+	//	The bar
+	if (itsReport.itsFraction >= 0.0)
+	{
+		if ([itsBar isIndeterminate])
+		{
+			[itsBar stopAnimation:nil];
+			[itsBar setIndeterminate:NO];
+		}
+		[itsBar setDoubleValue:itsReport.itsFraction];
+	}
+
+	//	What is being done
+	if (itsCancelled)
+		theDetail = @"Stopping…";
+	else
+	switch (itsReport.itsPhase)
+	{
+		case ProgressPhaseTiles:
+			theDetail = (itsReport.itsTotal > 0.0 ?
+				[NSString stringWithFormat:@"Finding the tiles:  %@ of %@%@",
+					FormatLargeCount(itsReport.itsDone),
+					(itsReport.itsTotalIsEstimate ? @"about " : @""),
+					FormatLargeCount(itsReport.itsTotal)] :
+				[NSString stringWithFormat:@"Finding the tiles:  %@", FormatLargeCount(itsReport.itsDone)]);
+			break;
+		case ProgressPhaseSorting:		theDetail = [NSString stringWithFormat:@"Sorting %@ tiles by distance…", FormatLargeCount(itsReport.itsTotal)];	break;
+		case ProgressPhaseDomain:		theDetail = @"Building the Dirichlet domain…";													break;
+		case ProgressPhaseHoneycomb:	theDetail = @"Storing the tiles…";																break;
+		case ProgressPhaseVertices:		theDetail = [NSString stringWithFormat:@"Placing the objects at the vertices:  %.0f%%",
+												(itsReport.itsTotal > 0.0 ? 100.0 * itsReport.itsDone / itsReport.itsTotal : 0.0)];		break;
+		default:						theDetail = @"Starting…";																		break;
+	}
+	[itsDetailLabel setStringValue:theDetail];
+
+	//	How long it has taken, and how much longer it should take.  The rate is
+	//	measured over the last few seconds, because the later tiles of a big tiling
+	//	take a little longer than the early ones.  Before there is enough to go on,
+	//	the prediction from earlier builds stands in.
+	if (itsNumSamples >= 2 && itsReport.itsFraction > 0.01 && theElapsed > 1.0)
+	{
+		j = (itsNextSample + PROGRESS_NUM_SAMPLES - 1) % PROGRESS_NUM_SAMPLES;	//	newest
+		theOldest = j;
+		for (i = 1; i < itsNumSamples; i++)
+		{
+			theOldest = (j + PROGRESS_NUM_SAMPLES - i) % PROGRESS_NUM_SAMPLES;
+			if (itsSampleTimes[j] - itsSampleTimes[theOldest] >= PROGRESS_RATE_WINDOW)
+				break;
+		}
+		if (itsSampleTimes[j] > itsSampleTimes[theOldest]
+		 && itsSampleFractions[j] > itsSampleFractions[theOldest])
+		{
+			theRate			= (itsSampleFractions[j] - itsSampleFractions[theOldest])
+							/ (itsSampleTimes[j] - itsSampleTimes[theOldest]);
+			theRemaining	= (1.0 - itsReport.itsFraction) / theRate
+							- (aTime - itsSampleTimes[j]);
+		}
+		else
+		if (itsReport.itsFraction > 0.0)
+			theRemaining = theElapsed * (1.0 - itsReport.itsFraction) / itsReport.itsFraction;
+	}
+	else
+	if (itsPrediction > 0.0)
+		theRemaining = itsPrediction - theElapsed;
+
+	if (theRemaining >= 0.0)
+	{
+		//	Smooth the estimate a little, so the count doesn't jitter.
+		if (itsDisplayedRemaining < 0.0)
+			itsDisplayedRemaining = theRemaining;
+		else
+			itsDisplayedRemaining = 0.6 * (itsDisplayedRemaining - PROGRESS_LABEL_INTERVAL) + 0.4 * theRemaining;
+		if (itsDisplayedRemaining < 0.0)
+			itsDisplayedRemaining = 0.0;
+	}
+
+	if (itsCancelled)
+		theTimes = [NSString stringWithFormat:@"%@ elapsed", FormatDuration(theElapsed, false)];
+	else
+	if (itsDisplayedRemaining >= 0.0)
+		theTimes = [NSString stringWithFormat:@"%@ elapsed  ·  about %@ left  ·  Esc stops and keeps the current tiling",
+						FormatDuration(theElapsed, false), FormatDuration(itsDisplayedRemaining, true)];
+	else
+		theTimes = [NSString stringWithFormat:@"%@ elapsed  ·  estimating the time left  ·  Esc stops",
+						FormatDuration(theElapsed, false)];
+	[itsTimeLabel setStringValue:theTimes];
+}
+
+- (void)cancel:(id)sender
+{
+	UNUSED_PARAMETER(sender);
+
+	itsCancelled = true;
+	[itsCancelButton setEnabled:NO];
+	[self updateLabelsAtTime:CFAbsoluteTimeGetCurrent()];
+}
+
+- (void)finish
+{
+	if (itsSession != NULL)
+	{
+		[NSApp endModalSession:itsSession];
+		itsSession = NULL;
+	}
+	[itsPanel orderOut:nil];
+	itsPanel = nil;
+}
+
+@end
+
+static bool ProgressCallbackForWindow(
+	void					*aContext,
+	const ProgressReport	*aReport)
+{
+	CurvedSpacesProgressWindow	*theWindow;
+
+	theWindow = (__bridge CurvedSpacesProgressWindow *) aContext;
+
+	return [theWindow report:aReport];
+}
+
+static NSString *FormatDuration(
+	double	aSeconds,
+	bool	aRoundFlag)	//	round, for an estimate
+{
+	long	s;
+
+	if (aSeconds < 0.0)
+		aSeconds = 0.0;
+
+	if (aRoundFlag)
+	{
+		if (aSeconds < 10.0)
+			s = (long) ceil(aSeconds);
+		else
+		if (aSeconds < 60.0)
+			s = 5 * (long) floor(aSeconds / 5.0 + 0.5);
+		else
+		if (aSeconds < 600.0)
+			s = 10 * (long) floor(aSeconds / 10.0 + 0.5);
+		else
+			s = 60 * (long) floor(aSeconds / 60.0 + 0.5);
+	}
+	else
+		s = (long) floor(aSeconds);
+
+	if (s < 60)
+		return [NSString stringWithFormat:@"%ld s", s];
+	if (s < 3600)
+		return (s % 60 == 0 && aRoundFlag ?
+				[NSString stringWithFormat:@"%ld min", s / 60] :
+				[NSString stringWithFormat:@"%ld min %02ld s", s / 60, s % 60]);
+	return [NSString stringWithFormat:@"%ld h %02ld min", s / 3600, (s % 3600) / 60];
+}
+
+
+
+//	Added November 2026 (version 4):  the settings each space keeps.
+//
+//	Each space keeps its own settings and view (the observer's position and
+//	direction), saved in the program's preferences as the user goes along,
+//	and restored when the space is opened again.  The keys below name the settings;
+//	ReadModelSettings() and WriteModelSettings() move them between a ModelData
+//	and a dictionary of NSNumbers, and DefaultModelSettings() gives the values
+//	of a freshly initialized ModelData (Weeks' defaults, plus version 3's).
+//	Two settings belong to the window controller rather than the ModelData:
+//	the flat comparison's mode and the telescope's depth.
+
+static NSString * const	kSettingBuildRadius				= @"BuildRadius";		//	0 = the space's default
+static NSString * const	kSettingDrawDepth				= @"DrawDepth";			//	0 = as deep as built
+static NSString * const	kSettingFieldOfView				= @"FieldOfView";
+static NSString * const	kSettingAutoDepth				= @"AutoDepth";
+static NSString * const	kSettingFlatComparisonSameTiles	= @"FlatComparisonSameTiles";
+static NSString * const	kSettingTelescopeDepth			= @"TelescopeDepth";	//	0 = the deepest available
+static NSString * const	kSettingCenterpiece				= @"Centerpiece";
+static NSString * const	kSettingObjectLocation			= @"ObjectLocation";
+static NSString * const	kSettingObjectSize				= @"ObjectSize";
+static NSString * const	kSettingPointSources			= @"PointSources";
+static NSString * const	kSettingShowWalls				= @"ShowWalls";
+static NSString * const	kSettingColorCoding				= @"ColorCoding";
+static NSString * const	kSettingShowSelf				= @"ShowSelf";
+static NSString * const	kSettingVertexFigures			= @"VertexFigures";
+static NSString * const	kSettingVertexFigureSize		= @"VertexFigureSize";
+static NSString * const	kSettingFog						= @"Fog";
+static NSString * const	kSettingFogLength				= @"FogLength";
+static NSString * const	kSettingDimming					= @"Dimming";
+static NSString * const	kSettingRedshiftColors			= @"RedshiftColors";
+static NSString * const	kSettingDeSitterRadius			= @"DeSitterRadius";
+static NSString * const	kSettingBrightness				= @"Brightness";
+static NSString * const	kSettingLightBackground			= @"LightBackground";
+static NSString * const	kSettingAperture				= @"Aperture";
+
+//	The saved state of a space:  {"Settings": {...}, "View": {"Matrix": [16 numbers], "Parity": 0 or 1},
+//	"Calibration": {"FullSpeed": ..., "TelescopeSpeed": ...}}.  The calibration (how fast this Mac builds
+//	this space's tilings, relative to EstimateBuildSeconds()) survives "Restore Defaults".
+static NSString * const	kStateSettings			= @"Settings";
+static NSString * const	kStateView				= @"View";
+static NSString * const	kStateViewMatrix		= @"Matrix";
+static NSString * const	kStateViewParity		= @"Parity";
+static NSString * const	kStateCalibration		= @"Calibration";
+static NSString * const	kCalibrationFull		= @"FullSpeed";
+static NSString * const	kCalibrationTelescope	= @"TelescopeSpeed";
+
+//	Keys in the program's preferences (NSUserDefaults)
+static NSString * const	kPrefSpaceStates		= @"DeepTilingSpaceStates";
+static NSString * const	kPrefLastSpace			= @"DeepTilingLastSpace";
+static NSString * const	kPrefShowAllTabs		= @"DeepTilingShowAllTabs";
+
+static double ClampDouble(double x, double aMin, double aMax)
+{
+	return (x < aMin ? aMin : (x > aMax ? aMax : x));
+}
+
+static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
+	ModelData	*md)
+{
+	return [NSMutableDictionary dictionaryWithDictionary:@{
+		kSettingBuildRadius:		@(md->itsRequestedBuildRadius),
+		kSettingDrawDepth:			@(md->itsRequestedHorizonRadius),
+		kSettingFieldOfView:		@(md->itsFieldOfView),
+		kSettingAutoDepth:			@(md->itsAutoDepthFlag),
+		kSettingCenterpiece:		@((int) md->itsCenterpieceType),
+		kSettingObjectLocation:		@((int) md->itsObjectLocation),
+		kSettingObjectSize:			@(md->itsCenterpieceScale),
+		kSettingPointSources:		@(md->itsPointSourceFlag),
+		kSettingShowWalls:			@(md->itsShowWalls),
+		kSettingColorCoding:		@(md->itsShowColorCoding),
+		kSettingShowSelf:			@(md->itsShowObserver),
+		kSettingVertexFigures:		@(md->itsShowVertexFigures),
+		kSettingVertexFigureSize:	@(md->itsVertexFigureScale),
+		kSettingFog:				@(md->itsFogFlag),
+		kSettingFogLength:			@(md->itsFogLength),
+		kSettingDimming:			@(md->itsDimmingFlag),
+		kSettingRedshiftColors:		@((int) md->itsRedshiftColoring),
+		kSettingDeSitterRadius:		@(md->itsDeSitterRadius),
+		kSettingBrightness:			@(md->itsBrightness),
+		kSettingLightBackground:	@(md->itsLightBackgroundFlag),
+		kSettingAperture:			@(md->itsAperture)
+	}];
+}
+
+static void WriteModelSettings(
+	ModelData		*md,
+	NSDictionary	*aSettings)
+{
+	//	Set the fields directly, within their ranges.  The caller takes care of
+	//	the work some settings imply (the vertex figures' size, objects at the vertices),
+	//	or lets LoadGeneratorFile() do it.
+	NSNumber	*v;
+	int			n;
+
+#define SETTING(key)	(((v = [aSettings objectForKey:(key)]) != nil) && [v isKindOfClass:[NSNumber class]])
+
+	if (SETTING(kSettingBuildRadius))		md->itsRequestedBuildRadius		= ClampDouble([v doubleValue], 0.0, 20.0);
+	if (SETTING(kSettingDrawDepth))			md->itsRequestedHorizonRadius	= ClampDouble([v doubleValue], 0.0, 1.0e6);
+	if (SETTING(kSettingFieldOfView))		md->itsFieldOfView				= ClampDouble([v doubleValue], MIN_FIELD_OF_VIEW, DEFAULT_FIELD_OF_VIEW);
+	if (SETTING(kSettingAutoDepth))			md->itsAutoDepthFlag			= [v boolValue];
+	if (SETTING(kSettingCenterpiece))
+	{
+		n = [v intValue];
+		if (n >= (int) CenterpieceNone && n <= (int) CenterpieceEllipticalGalaxy)
+			md->itsCenterpieceType = (CenterpieceType) n;
+	}
+	if (SETTING(kSettingObjectLocation))
+	{
+		n = [v intValue];
+		if (n >= (int) ObjectsAtCellCenters && n <= (int) ObjectsAtVertices)
+			md->itsObjectLocation = (ObjectLocation) n;
+	}
+	if (SETTING(kSettingObjectSize))		md->itsCenterpieceScale			= ClampDouble([v doubleValue], 0.125, 8.0);
+	if (SETTING(kSettingPointSources))		md->itsPointSourceFlag			= [v boolValue];
+	if (SETTING(kSettingShowWalls))			md->itsShowWalls				= [v boolValue];
+	if (SETTING(kSettingColorCoding))		md->itsShowColorCoding			= [v boolValue];
+	if (SETTING(kSettingShowSelf))			md->itsShowObserver				= [v boolValue];
+	if (SETTING(kSettingVertexFigures))		md->itsShowVertexFigures		= [v boolValue];
+	if (SETTING(kSettingVertexFigureSize))	md->itsVertexFigureScale		= ClampDouble([v doubleValue], MIN_VERTEX_FIGURE_SCALE, MAX_VERTEX_FIGURE_SCALE);
+	if (SETTING(kSettingFog))				md->itsFogFlag					= [v boolValue];
+	if (SETTING(kSettingFogLength))			md->itsFogLength				= ClampDouble([v doubleValue], MIN_FOG_LENGTH, MAX_FOG_LENGTH);
+	if (SETTING(kSettingDimming))			md->itsDimmingFlag				= [v boolValue];
+	if (SETTING(kSettingRedshiftColors))
+	{
+		n = [v intValue];
+		if (n >= (int) RedshiftColoringNone && n <= (int) RedshiftColoringSpectrum)
+			md->itsRedshiftColoring = (RedshiftColoring) n;
+	}
+	if (SETTING(kSettingDeSitterRadius))	md->itsDeSitterRadius			= ClampDouble([v doubleValue], MIN_DE_SITTER_RADIUS, MAX_DE_SITTER_RADIUS);
+	if (SETTING(kSettingBrightness))		md->itsBrightness				= ClampDouble([v doubleValue], MIN_BRIGHTNESS, MAX_BRIGHTNESS);
+	if (SETTING(kSettingLightBackground))	md->itsLightBackgroundFlag		= [v boolValue];
+	if (SETTING(kSettingAperture))			md->itsAperture					= ClampDouble([v doubleValue], 0.0, 1.0);
+
+#undef SETTING
+
+	//	The walls' mesh carries the color coding and the aperture.
+	md->itsDirichletWallsMeshNeedsRefresh = true;
+	md->itsChangeCount++;
+}
+
+static NSDictionary<NSString *, NSNumber *> *DefaultModelSettings(void)
+{
+	//	The settings of a freshly initialized ModelData, plus the window controller's own.
+	ModelData			*theDefaults;
+	NSMutableDictionary	*theSettings;
+
+	theDefaults = (ModelData *) GET_MEMORY(SizeOfModelData());
+	if (theDefaults == NULL)
+		return @{};
+	SetUpModelData(theDefaults);
+	theSettings = ReadModelSettings(theDefaults);
+	ShutDownModelData(theDefaults);
+	FREE_MEMORY_SAFELY(theDefaults);
+
+	[theSettings setObject:@YES		forKey:kSettingFlatComparisonSameTiles];
+	[theSettings setObject:@(0.0)	forKey:kSettingTelescopeDepth];
+
+	return theSettings;
+}
+
+static NSDictionary *ViewOfModelData(
+	ModelData	*md)
+{
+	NSMutableArray<NSNumber *>	*theEntries;
+	unsigned int				i,
+								j;
+
+	theEntries = [NSMutableArray arrayWithCapacity:16];
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+			[theEntries addObject:@(md->itsUserBodyPlacement.m[i][j])];
+
+	return @{	kStateViewMatrix:	theEntries,
+				kStateViewParity:	@(md->itsUserBodyPlacement.itsParity == ImageNegative ? 1 : 0)	};
+}
+
+static bool PlacementFromView(
+	NSDictionary	*aView,
+	Matrix			*aPlacement)
+{
+	NSArray		*theEntries;
+	unsigned int	i,
+					j;
+
+	if ( ! [aView isKindOfClass:[NSDictionary class]] )
+		return false;
+	theEntries = [aView objectForKey:kStateViewMatrix];
+	if ( ! [theEntries isKindOfClass:[NSArray class]] || [theEntries count] != 16 )
+		return false;
+
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+		{
+			if ( ! [[theEntries objectAtIndex:4*i + j] isKindOfClass:[NSNumber class]] )
+				return false;
+			aPlacement->m[i][j] = [[theEntries objectAtIndex:4*i + j] doubleValue];
+			if ( ! isfinite(aPlacement->m[i][j]) )
+				return false;
+		}
+	aPlacement->itsParity = ([[aView objectForKey:kStateViewParity] intValue] == 1 ? ImageNegative : ImagePositive);
+
+	return true;
+}
+
+
 //	Privately-declared properties and methods
 @interface CurvedSpacesWindowController()
 
@@ -143,6 +752,24 @@ static CGFloat				LinearToSRGB(double c);
 - (void)reloadCurrentSpace;
 - (ErrorText)loadFlatComparison;
 - (void)deepTilingTimerFired:(NSTimer *)aTimer;
+
+//	Added November 2026 (version 4)
+- (bool)openSpace:(NSString *)aFilePath settings:(NSDictionary *)aSettings view:(NSDictionary *)aView;
+- (void)openSpaceWithSavedState:(NSString *)aFilePath;
+- (void)openLastSpace;
+- (ErrorText)runWithProgressTitle:(NSString *)aTitle prediction:(double)aPrediction
+				work:(ErrorText (^)(void))aWork elapsed:(double *)anElapsedTime;
+- (NSMutableDictionary *)currentSettings;
+- (NSDictionary *)defaultSettings;
+- (NSMutableDictionary *)savedStateForSpaceKey:(NSString *)aKey;
+- (void)storeState:(NSDictionary *)aState forSpaceKey:(NSString *)aKey;
+- (void)saveCurrentSpaceState;
+- (double)calibrationForKey:(NSString *)aCalibrationKey;
+- (void)recordBuildTime:(double)aSeconds prediction:(double)aPrediction calibrationKey:(NSString *)aCalibrationKey;
+- (void)applySettingInPlace:(NSString *)aKey value:(id)aValue;
+- (void)restoreDefaultsForCurrentSpace;
+- (void)layOutDeepTilingPanel;
+- (bool)setObjectLocationWithProgress:(ObjectLocation)aLocation;
 @end
 
 
@@ -223,6 +850,27 @@ static CGFloat				LinearToSRGB(double c);
 	//	or out to itsHyperbolicDepth itself.
 	bool			itsFlatComparisonSameTiles;
 	double			itsHyperbolicDepth;
+
+	//	Added November 2026 (version 4):  the Space tab, the restore buttons,
+	//	all tabs at once, and the progress window's guard.
+	NSTabView				*itsTabView;
+	NSView					*itsTabContents[DTP_NUM_TABS],
+							*itsBottomView,
+							*itsAllTabsView;
+	NSBox					*itsTabBoxes[DTP_NUM_TABS];
+	NSArray<NSButton *>		*itsSpaceButtons;
+	NSTextField				*itsCurrentSpaceLabel,
+							*itsSpaceNote;
+	NSButton				*itsChangeSpaceButton,
+							*itsBackToCenterButton,
+							*itsColorCodingCheckbox,
+							*itsRestoreSpaceDefaultsButton,
+							*itsRestoreAllDefaultsButton,
+							*itsAllTabsCheckbox;
+	bool					itsShowAllTabs,
+							itsBusyFlag;		//	a long computation is running
+	double					itsTelescopeDepthChoice;	//	0 = the deepest available
+	NSDictionary			*itsLastSavedState;
 }
 
 
@@ -246,6 +894,10 @@ static CGFloat				LinearToSRGB(double c);
 		itsLastCenterpiece					= CenterpieceEarth;
 		itsLastFieldOfView					= -1.0;
 		itsDepthBeforeTelescope				= 0.0;
+		itsShowAllTabs						= [[NSUserDefaults standardUserDefaults] boolForKey:kPrefShowAllTabs];	//	version 4
+		itsBusyFlag							= false;
+		itsTelescopeDepthChoice				= 0.0;
+		itsLastSavedState					= nil;
 		[self makeDeepTilingPanel];
 		itsDeepTilingTimer = [NSTimer timerWithTimeInterval:0.5
 								target:		self
@@ -254,6 +906,9 @@ static CGFloat				LinearToSRGB(double c);
 								repeats:	YES];
 		[[NSRunLoop currentRunLoop] addTimer:itsDeepTilingTimer forMode:NSRunLoopCommonModes];
 		[self performSelector:@selector(showDeepTilingPanel) withObject:nil afterDelay:0.5];
+		[[NSNotificationCenter defaultCenter] addObserver:self	//	version 4:  save the space's state at quit
+										selector:@selector(deepTilingApplicationWillTerminate:)
+										name:NSApplicationWillTerminateNotification object:nil];
 
 #if (defined(CENTERPIECE_DISPLACEMENT)	\
   || defined(START_OUTSIDE))
@@ -284,11 +939,14 @@ static CGFloat				LinearToSRGB(double c);
 #ifdef NON_EUCLIDEAN_BILLIARDS
 			[self commandMysterySpaceA: nil];
 #else
-			//	At each launch after the first one,
-			//	let the user choose a space.
-			//	Delay the call to -commandChooseSpace,
-			//	so the user sees the sheet animate gracefully into place.
-			[self performSelector:@selector(commandChooseSpace:) withObject:self afterDelay:0.125];
+			//	Modified November 2026 (version 4):  at each launch after the first one,
+			//	reopen the space the user last had, with its saved settings and view,
+			//	or if there is none, let the user choose a space.
+			//	Delay the call, so the window is in place first.
+			if ([[NSUserDefaults standardUserDefaults] stringForKey:kPrefLastSpace] != nil)
+				[self performSelector:@selector(openLastSpace) withObject:nil afterDelay:0.125];
+			else
+				[self performSelector:@selector(commandChooseSpace:) withObject:self afterDelay:0.125];
 #endif
 		}
 	}
@@ -319,6 +977,11 @@ static CGFloat				LinearToSRGB(double c);
 	[itsCurvedSpacesView pauseAnimation];	//	ModelData must not be locked, to avoid deadlock
 											//	when waiting for a possible CVDisplayLink callback to complete.
 	
+	//	Added November 2026 (version 4):  remember this space's settings and view.
+	[self saveCurrentSpaceState];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(openLastSpace) object:nil];
+	[[NSNotificationCenter defaultCenter] removeObserver:self name:NSApplicationWillTerminateNotification object:nil];
+
 	//	Added November 2026:  stop the timer (which retains this controller)
 	//	and close the Deep Tiling panel.
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showDeepTilingPanel) object:nil];
@@ -367,6 +1030,22 @@ static CGFloat				LinearToSRGB(double c);
 
 	theAction = [aMenuItem action];
 
+	//	Added November 2026 (version 4):  while a long computation runs,
+	//	only its progress window's Cancel button (or the Esc key) does anything.
+	if (itsBusyFlag)
+		return NO;
+	if (theAction == @selector(commandRestoreSpaceDefaults:))
+		return (itsGeneratorFilePath != nil);
+	if (theAction == @selector(commandRestoreAllDefaults:))
+		return YES;
+	if (theAction == @selector(deepTilingRestoreDefault:))
+		return YES;
+	if (theAction == @selector(commandDeepTilingAllTabs:))
+	{
+		[aMenuItem setState:(itsShowAllTabs ? NSControlStateValueOn : NSControlStateValueOff)];
+		return YES;
+	}
+
 	if (theAction == @selector(commandChooseSpace:))
 		return (itsFileTree == nil && itsOutlineView == nil && itsSpaceSelectionWindow == nil);
 #ifdef NON_EUCLIDEAN_BILLIARDS
@@ -378,11 +1057,15 @@ static CGFloat				LinearToSRGB(double c);
 
 	if (theAction == @selector(commandCenterpiece:))
 	{
+		bool	theEnabledFlag;
+
 		[itsModel lockModelData:&md];
 		[aMenuItem setState:((CenterpieceType)[aMenuItem tag] == md->itsCenterpieceType ? NSControlStateValueOn : NSControlStateValueOff)];
+		//	Added November 2026 (version 4):  the elliptical galaxy needs the version 3 GPU functions.
+		theEnabledFlag = ((CenterpieceType)[aMenuItem tag] != CenterpieceEllipticalGalaxy || md->itsDepthCuesAvailable);
 		[itsModel unlockModelData:&md];
 
-		return YES;
+		return theEnabledFlag;
 	}
 
 	if (theAction == @selector(commandObserver:))
@@ -555,6 +1238,8 @@ static CGFloat				LinearToSRGB(double c);
 	[itsModel lockModelData:&md];
 	SetShowColorCoding(md, ! md->itsShowColorCoding );
 	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];	//	added November 2026 (version 4)
 }
 
 #ifdef HANTZSCHE_WENDT_AXES
@@ -1011,8 +1696,7 @@ static bool OpenContainingDirectoriesAndSelectItem(
 		
 		if ([theOKButton window] == itsSpaceSelectionWindow)
 		{
-			[self readGeneratorFile];
-			[self dismissSpaceSelectionWindow];
+			[self readGeneratorFile];	//	modified November 2026 (version 4):  dismisses the sheet, then opens the space
 		}
 	}
 }
@@ -1039,8 +1723,7 @@ static bool OpenContainingDirectoriesAndSelectItem(
 
 	if (sender == itsOutlineView)
 	{
-		[self readGeneratorFile];
-		[self dismissSpaceSelectionWindow];
+		[self readGeneratorFile];	//	modified November 2026 (version 4):  dismisses the sheet, then opens the space
 	}
 }
 
@@ -1052,10 +1735,16 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	theSelectedItem = [itsOutlineView itemAtRow:[itsOutlineView selectedRow]];
 	
 	//	Accept file names, but ignore directory names.
+	//	Modified November 2026 (version 4):  dismiss the sheet first,
+	//	so a long build's progress window has the screen to itself,
+	//	and open the space with its saved settings and view.
 	if ([theSelectedItem isKindOfClass:[NSString class]])
 	{
-		[self openGeneratorFile:(NSString *)theSelectedItem];
+		[self dismissSpaceSelectionWindow];
+		[self openSpaceWithSavedState:(NSString *)theSelectedItem];
 	}
+	else
+		[self dismissSpaceSelectionWindow];
 }
 
 - (void)dismissSpaceSelectionWindow
@@ -1076,43 +1765,176 @@ static bool OpenContainingDirectoriesAndSelectItem(
 
 - (void)openGeneratorFile:(NSString *)aFilePath	//	full pathname
 {
+	//	Modified November 2026 (version 4):  open the space with its saved settings and view
+	//	(see -openSpace:settings:view:).
+	[self openSpaceWithSavedState:aFilePath];
+}
+
+//	Added November 2026 (version 4)
+- (void)openSpaceWithSavedState:(NSString *)aFilePath
+{
+	NSDictionary	*theState,
+					*theSettings;
+	bool			theSameSpaceFlag;
+
+	if (itsBusyFlag || aFilePath == nil)
+		return;
+
+	theSameSpaceFlag = (itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil
+					 && [SpaceKeyForPath(aFilePath) isEqualToString:SpaceKeyForPath(itsGeneratorFilePath)]);
+
+	//	Remember where the user was in the current space.
+	[self saveCurrentSpaceState];
+
+	//	The new space's saved settings, filled in with the defaults,
+	//	and its saved view, if any.
+	theState	= [self savedStateForSpaceKey:SpaceKeyForPath(aFilePath)];
+	theSettings	= [self defaultSettings];
+	if ([[theState objectForKey:kStateSettings] isKindOfClass:[NSDictionary class]])
+	{
+		NSMutableDictionary	*theMerged = [theSettings mutableCopy];
+		[theMerged addEntriesFromDictionary:[theState objectForKey:kStateSettings]];
+		theSettings = theMerged;
+	}
+	if (theSameSpaceFlag)	//	reopening the current space keeps its current settings
+		theSettings = [self currentSettings];
+
+	[self openSpace:aFilePath settings:theSettings view:[theState objectForKey:kStateView]];
+}
+
+- (void)openLastSpace
+{
+	NSString	*theKey,
+				*thePath;
+
+	theKey	= [[NSUserDefaults standardUserDefaults] stringForKey:kPrefLastSpace];
+	thePath	= (theKey != nil ? [[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"]
+									stringByAppendingPathComponent:theKey] : nil);
+
+	if (thePath != nil && [[NSFileManager defaultManager] fileExistsAtPath:thePath])
+		[self openSpaceWithSavedState:thePath];
+
+	//	If that space didn't open (missing, or stopped by the user), let the user choose one.
+	if (itsGeneratorFilePath == nil)
+		[self commandChooseSpace:self];
+}
+
+- (bool)openSpace:(NSString *)aFilePath		//	full pathname
+		 settings:(NSDictionary *)aSettings	//	the settings to open it with, or nil for the current ones
+			 view:(NSDictionary *)aView		//	the placement to restore, or nil for the space's starting point
+{
+	//	Added November 2026 (version 4), from version 3's -openGeneratorFile:.
+	//	The space gets built in a copy of the ModelData, with a progress window
+	//	if the build takes more than a moment.  Only when the build is complete
+	//	does the new space replace the current one; if the user stops it,
+	//	or it fails, the current space stays as it is.  Returns true on success.
 	ErrorText		theError		= NULL;
 	NSData			*theRawData		= nil;
 	unsigned int	theFileSize		= 0;
 	Byte			*theRawBytes	= NULL;
-	ModelData		*md				= NULL;
+	ModelData		*md				= NULL,
+					*theCopy		= NULL;
+	Matrix			thePlacement;
+	double			thePrediction	= 0.0,
+					theElapsed		= 0.0,
+					theNumTiles,
+					theRadius;
+	NSString		*theTitle;
+	bool			theSuccess		= false;
+
+	if (itsBusyFlag)
+		return false;
 
 	//	Read the file's raw bytes.
 	theRawData = [NSData dataWithContentsOfFile:aFilePath];
-	if (theRawData == NULL)
+	if (theRawData == nil)
 	{
 		theError = u"Matrix file is missing or empty.";
-		goto CleanUpOpenGeneratorFile;
+		goto CleanUpOpenSpace;
 	}
-	
+
 	//	Append a terminating zero to the raw data.
 	theFileSize = (unsigned int)[theRawData length];
 	theRawBytes = (Byte *) GET_MEMORY(theFileSize + 1);	//	allow room for a terminating zero
 	if (theRawBytes == NULL)
 	{
 		theError = u"Could get memory to copy matrices.";
-		goto CleanUpOpenGeneratorFile;
+		goto CleanUpOpenSpace;
 	}
 	[theRawData getBytes:theRawBytes length:theFileSize];
 	theRawBytes[theFileSize] = 0;	//	terminating zero
 
-	//	Try to parse the file.
+	//	A copy of the ModelData with the requested settings.
 	[itsModel lockModelData:&md];
-	theError = LoadGeneratorFile(md, theRawBytes);
+	theCopy = CopyModelDataSettings(md);
 	[itsModel unlockModelData:&md];
-	itsHyperbolicFilePath = nil;	//	added November 2026:  any flat comparison has been replaced
-	if (theError != NULL)
-		goto CleanUpOpenGeneratorFile;
+	if (theCopy == NULL)
+	{
+		theError = u"Couldn't get memory to load the space.";
+		goto CleanUpOpenSpace;
+	}
+	if (aSettings != nil)
+		WriteModelSettings(theCopy, aSettings);
 
-	//	Set the window title.
-//	[itsWindow setTitleWithRepresentedFilename:aFilePath];	//	window name includes .gen suffix
-	itsGeneratorFilePath = [aFilePath copy];
+	//	When this space has been built before, predict how long the build will take.
+	//	(The tiling's density is known from the current space only when it is the same space.)
+	if (itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil
+	 && [SpaceKeyForPath(aFilePath) isEqualToString:SpaceKeyForPath(itsGeneratorFilePath)])
+	{
+		[itsModel lockModelData:&md];
+		//	(The default radius is known only when the current build uses it.)
+		theRadius	= (theCopy->itsRequestedBuildRadius > 0.0 ? theCopy->itsRequestedBuildRadius :
+					  (md->itsRequestedBuildRadius > 0.0 ? 0.0 : md->itsFullBuildRadius));
+		theNumTiles	= EstimateFullBuildTileCount(md, theRadius);
+		thePrediction = EstimateBuildSeconds(theCopy, theNumTiles, false);
+		[itsModel unlockModelData:&md];
+		thePrediction *= [self calibrationForKey:kCalibrationFull];
+	}
+
+	theTitle = [NSString stringWithFormat:@"Building the tiling of %@%@",
+					[[aFilePath lastPathComponent] stringByDeletingPathExtension],
+					(theCopy->itsRequestedBuildRadius > 0.0 ?
+						[NSString stringWithFormat:@" out to %.1f", theCopy->itsRequestedBuildRadius] : @"")];
+
+	//	Build the space.
+	theError = [self runWithProgressTitle:theTitle prediction:thePrediction
+					work:^ErrorText{ return LoadGeneratorFile(theCopy, theRawBytes); }
+					elapsed:&theElapsed];
+	if (theError != NULL)
+		goto CleanUpOpenSpace;
+
+	//	Install it, with the requested settings and view.
+	[itsModel lockModelData:&md];
+	InstallLoadedSpace(md, theCopy);
+	if (aSettings != nil)
+		WriteModelSettings(md, aSettings);
+	md->itsRequestedHorizonRadius = theCopy->itsRequestedHorizonRadius;
+	if (PlacementFromView(aView, &thePlacement))
+	{
+		//	A restored view starts with the motion stopped.
+		md->itsUserBodyPlacement	= thePlacement;
+		md->itsUserSpeed			= 0.0;
+		md->itsPrePauseUserSpeed	= 0.0;
+	}
+	md->itsChangeCount++;
+	theNumTiles = (md->itsHoneycomb != NULL ? md->itsHoneycomb->itsNumCells : 0);
+	thePrediction = EstimateBuildSeconds(md, theNumTiles, false);
+	[itsModel unlockModelData:&md];
+
+	itsHyperbolicFilePath	= nil;	//	any flat comparison has been replaced
+	itsGeneratorFilePath	= [aFilePath copy];
 	[itsWindow setTitle:[[itsGeneratorFilePath lastPathComponent] stringByDeletingPathExtension]];
+	if (aSettings != nil)
+	{
+		if ([aSettings objectForKey:kSettingFlatComparisonSameTiles] != nil)
+			itsFlatComparisonSameTiles = [[aSettings objectForKey:kSettingFlatComparisonSameTiles] boolValue];
+		if ([aSettings objectForKey:kSettingTelescopeDepth] != nil)
+			itsTelescopeDepthChoice = [[aSettings objectForKey:kSettingTelescopeDepth] doubleValue];
+	}
+	[[NSUserDefaults standardUserDefaults] setObject:SpaceKeyForPath(aFilePath) forKey:kPrefLastSpace];
+	itsLastSavedState = nil;
+	[self recordBuildTime:theElapsed prediction:thePrediction calibrationKey:kCalibrationFull];
+	[self saveCurrentSpaceState];
 
 #ifdef HANTZSCHE_WENDT_AXES
 	[itsModel lockModelData:&md];
@@ -1120,18 +1942,50 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	[itsModel unlockModelData:&md];
 #endif
 
-CleanUpOpenGeneratorFile:
+	theSuccess = true;
 
+CleanUpOpenSpace:
+
+	FreeModelDataCopy(&theCopy);
 	FREE_MEMORY_SAFELY(theRawBytes);
-	
-	if (theError != NULL)
+
+	if (theError != NULL && theError != BUILD_CANCELLED)
 		GeometryGamesErrorMessage(theError, u"Error reading matrix file");
 
-	[self refreshDeepTilingPanel];	//	added November 2026
+	[self refreshDeepTilingPanel];
+
+	return theSuccess;
+}
+
+- (ErrorText)runWithProgressTitle:(NSString *)aTitle		//	added November 2026 (version 4)
+		prediction:(double)aPrediction						//	seconds, or 0 if not known
+			  work:(ErrorText (^)(void))aWork
+		   elapsed:(double *)anElapsedTime
+{
+	//	Run aWork on the main thread with progress reports (see CurvedSpacesProgressWindow).
+	//	Returns aWork's error, or BUILD_CANCELLED if the user stopped it.
+	CurvedSpacesProgressWindow	*theProgressWindow;
+	ErrorText					theError;
+
+	theProgressWindow = [[CurvedSpacesProgressWindow alloc] initWithTitle:aTitle
+							parentWindow:itsWindow predictedSeconds:aPrediction];
+
+	itsBusyFlag = true;
+	StartProgress(ProgressCallbackForWindow, (__bridge void *)theProgressWindow);
+	theError = aWork();
+	if (theError == NULL && ProgressCancelled())
+		theError = BUILD_CANCELLED;
+	StopProgress();
+	if (anElapsedTime != NULL)
+		*anElapsedTime = [theProgressWindow elapsedSeconds];
+	[theProgressWindow finish];
+	itsBusyFlag = false;
+
+	return theError;
 }
 
 #pragma mark -
-#pragma mark Deep Tiling panel (added November 2026; tabs, telescope, light and colors added in version 3)
+#pragma mark Deep Tiling panel (added November 2026; tabs, telescope, light and colors added in version 3; the Space tab, saved settings and all tabs at once added in version 4)
 
 - (void)commandDeepTilingPanel:(id)sender
 {
@@ -1160,6 +2014,8 @@ CleanUpOpenGeneratorFile:
 		theTopLeft		= NSMakePoint(NSMaxX(theWindowFrame) + 8.0, NSMaxY(theWindowFrame));
 		if (theTopLeft.x + thePanelFrame.size.width > NSMaxX(theScreenFrame))
 			theTopLeft.x = NSMaxX(theScreenFrame) - thePanelFrame.size.width;
+		if (theTopLeft.x < NSMinX(theScreenFrame))
+			theTopLeft.x = NSMinX(theScreenFrame);
 		if (theTopLeft.y > NSMaxY(theScreenFrame))
 			theTopLeft.y = NSMaxY(theScreenFrame);
 		[itsDeepTilingPanel setFrameTopLeftPoint:theTopLeft];
@@ -1172,15 +2028,19 @@ CleanUpOpenGeneratorFile:
 
 - (void)makeDeepTilingPanel
 {
-	NSView			*theContent,
-					*theTab;
-	NSTabView		*theTabView;
-	CGFloat			y,
-					W,		//	width of a tab's content
-					theControlX,
-					theControlWidth,
-					theValueX;
-	unsigned int	i;
+	NSView						*theTab;
+	NSTextField					*theLabel;
+	NSButton					*theButton;
+	NSMutableArray<NSButton *>	*theSpaceButtons;
+	NSDictionary				*theSpace;
+	NSString					*theGroup	= nil;
+	CGFloat						y,
+								W,		//	width of a tab's content
+								H,		//	height of a tab's content
+								theControlX,
+								theControlWidth,
+								theValueX;
+	unsigned int				i;
 
 	static const double	theBuildRadii[] = {0.0, 3.0, 4.0, 5.0, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5};	//	0.0 = the space's default
 
@@ -1193,29 +2053,91 @@ CleanUpOpenGeneratorFile:
 	[itsDeepTilingPanel setReleasedWhenClosed:NO];
 	[itsDeepTilingPanel setHidesOnDeactivate:YES];
 	[itsDeepTilingPanel setBecomesKeyOnlyIfNeeded:YES];	//	leave keyboard input with the main window
-	theContent = [itsDeepTilingPanel contentView];
 
-	//	Status lines, below the tabs
-	itsCountLabel = AddLabel(theContent, @"", NSMakeRect(DTP_MARGIN, DTP_MARGIN + 48.0, DTP_WIDTH - 2.0*DTP_MARGIN, 34.0), true);
-	itsSpaceLabel = AddLabel(theContent, @"", NSMakeRect(DTP_MARGIN, DTP_MARGIN,        DTP_WIDTH - 2.0*DTP_MARGIN, 46.0), true);
+	//	Modified November 2026 (version 4):  the tabs and the status area below them
+	//	are separate views, which -layOutDeepTilingPanel shows either as tabs
+	//	or, with "Show all tabs at once", side by side.
 
-	//	Tabs
-	theTabView = [[NSTabView alloc] initWithFrame:NSMakeRect(
+	//	==== Below the tabs:  the restore buttons, the layout choice and the status lines ====
+	itsBottomView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_STATUS_HEIGHT)];
+
+	itsRestoreSpaceDefaultsButton = [NSButton buttonWithTitle:@"Restore Defaults for This Space"
+								target:self action:@selector(commandRestoreSpaceDefaults:)];
+	[itsRestoreSpaceDefaultsButton setFrame:NSMakeRect(DTP_MARGIN - 6.0, DTP_STATUS_HEIGHT - 36.0, 242.0, 32.0)];
+	[itsRestoreSpaceDefaultsButton setToolTip:@"This space's settings and view go back to their defaults."];
+	[itsBottomView addSubview:itsRestoreSpaceDefaultsButton];
+
+	itsRestoreAllDefaultsButton = [NSButton buttonWithTitle:@"Restore All Defaults…"
+								target:self action:@selector(commandRestoreAllDefaults:)];
+	[itsRestoreAllDefaultsButton setFrame:NSMakeRect(DTP_MARGIN + 242.0, DTP_STATUS_HEIGHT - 36.0,
+								DTP_WIDTH - 2.0*DTP_MARGIN - 236.0, 32.0)];
+	[itsRestoreAllDefaultsButton setToolTip:@"Every space's settings and view go back to their defaults."];
+	[itsBottomView addSubview:itsRestoreAllDefaultsButton];
+
+	itsAllTabsCheckbox = AddCheckbox(itsBottomView, @"Show all tabs at once",
+							NSMakeRect(DTP_MARGIN, DTP_STATUS_HEIGHT - 58.0, DTP_WIDTH - 2.0*DTP_MARGIN, 20.0),
+							self, @selector(commandDeepTilingAllTabs:));
+
+	itsCountLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN, 54.0, DTP_WIDTH - 2.0*DTP_MARGIN, 34.0), true);
+	itsSpaceLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN,  6.0, DTP_WIDTH - 2.0*DTP_MARGIN, 46.0), true);
+
+	//	==== Tabs ====
+	itsTabView = [[NSTabView alloc] initWithFrame:NSMakeRect(
 					DTP_MARGIN - 8.0, DTP_STATUS_HEIGHT,
 					DTP_WIDTH - 2.0*DTP_MARGIN + 16.0, DTP_HEIGHT - DTP_STATUS_HEIGHT - 6.0)];
-	[theContent addSubview:theTabView];
 
-	W				= [theTabView contentRect].size.width;
+	W				= [itsTabView contentRect].size.width;
+	H				= [itsTabView contentRect].size.height;
 	theControlX		= DTP_TAB_MARGIN + DTP_LABEL_WIDTH + 6.0;
 	theValueX		= W - DTP_TAB_MARGIN - DTP_VALUE_WIDTH;
 	theControlWidth	= theValueX - 6.0 - theControlX;
 
+	//	==== Space (version 4) ====
+	theTab				= AddTab(itsTabView, @"Space");
+	itsTabContents[0]	= theTab;
+	y					= H - DTP_TAB_MARGIN - 22.0;
+	itsCurrentSpaceLabel = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), false);
+	y -= 6.0;
+	theSpaceButtons = [NSMutableArray arrayWithCapacity:8];
+	for (theSpace in ListedSpaces())
+	{
+		if ( ! [[theSpace objectForKey:@"Group"] isEqualToString:theGroup] )
+		{
+			theGroup = [theSpace objectForKey:@"Group"];
+			y -= 22.0;
+			AddLabel(theTab, theGroup, NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 18.0), true);
+		}
+		y -= 22.0;
+		theButton = [NSButton radioButtonWithTitle:[theSpace objectForKey:@"Title"]
+						target:self action:@selector(deepTilingSpaceChosen:)];
+		[theButton setFrame:NSMakeRect(DTP_TAB_MARGIN + 8.0, y, W - 2.0*DTP_TAB_MARGIN - 8.0, 20.0)];
+		[theButton setIdentifier:[theSpace objectForKey:@"Path"]];
+		[theTab addSubview:theButton];
+		[theSpaceButtons addObject:theButton];
+	}
+	itsSpaceButtons = theSpaceButtons;
+	y -= 50.0;
+	itsSpaceNote = AddLabel(theTab, @"Each space keeps its own settings and view, and opens with them again. Change Space… lists every space.",
+						NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 44.0), true);
+	y -= 42.0;
+	itsChangeSpaceButton = [NSButton buttonWithTitle:@"Change Space…"
+								target:self action:@selector(commandChooseSpace:)];
+	[itsChangeSpaceButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[theTab addSubview:itsChangeSpaceButton];
+	itsBackToCenterButton = [NSButton buttonWithTitle:@"Back to the center"
+								target:self action:@selector(deepTilingBackToCenter:)];
+	[itsBackToCenterButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsBackToCenterButton setToolTip:@"Go back to the starting point and stop."];
+	[theTab addSubview:itsBackToCenterButton];
+
 	//	==== Tiling ====
-	theTab	= AddTab(theTabView, @"Tiling");
-	y		= [theTabView contentRect].size.height - DTP_TAB_MARGIN - 26.0;
+	theTab				= AddTab(itsTabView, @"Tiling");
+	itsTabContents[1]	= theTab;
+	y					= H - DTP_TAB_MARGIN - 26.0;
 
 	//	Build radius (rebuilds the honeycomb)
-	AddLabel(theTab, @"Build tiling to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Build tiling to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingBuildRadius, self);
 	itsBuildRadiusPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 							self, @selector(deepTilingBuildRadiusChanged:));
 	for (i = 0; i < sizeof(theBuildRadii)/sizeof(theBuildRadii[0]); i++)
@@ -1229,27 +2151,33 @@ CleanUpOpenGeneratorFile:
 
 	//	Drawing depth (no rebuild)
 	y -= 34.0;
-	AddLabel(theTab, @"Draw out to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	itsDepthSlider	= AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), 0.25, 1.0, self, @selector(deepTilingDepthChanged:));
+	theLabel = AddLabel(theTab, @"Draw out to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingDrawDepth, self);
+	itsDepthSlider	= AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), 0.25, 1.0,
+							self, @selector(deepTilingDepthChanged:), kSettingDrawDepth);
 	itsDepthValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	//	Field of view, on a log scale from 0.1° to 90°
 	y -= 32.0;
-	AddLabel(theTab, @"Field of view:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Field of view:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingFieldOfView, self);
 	itsFieldOfViewSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
-							log10(MIN_FIELD_OF_VIEW), log10(DEFAULT_FIELD_OF_VIEW), self, @selector(deepTilingFieldOfViewChanged:));
-	[itsFieldOfViewSlider setToolTip:@"The angle across the larger side of the view.  Weeks' program always uses 90°."];
+							log10(MIN_FIELD_OF_VIEW), log10(DEFAULT_FIELD_OF_VIEW),
+							self, @selector(deepTilingFieldOfViewChanged:), kSettingFieldOfView);
+	[itsFieldOfViewSlider setToolTip:@"The angle across the larger side of the view.  Weeks' program always uses 90°.  Double-click to restore the default."];
 	itsFieldOfViewValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	y -= 26.0;
 	itsAutoDepthCheckbox = AddCheckbox(theTab, @"Draw deeper as the view narrows (same number of tiles)",
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDepthChanged:));
+	AttachRestoreDefaultMenu(itsAutoDepthCheckbox, kSettingAutoDepth, self);
 	y -= 32.0;
 	itsDepthNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
 
 	//	Flat comparison
 	y -= 34.0;
-	AddLabel(theTab, @"Flat comparison:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Flat comparison:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingFlatComparisonSameTiles, self);
 	itsFlatModePopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 							self, @selector(deepTilingFlatModeChanged:));
 	[itsFlatModePopUp addItemWithTitle:@"Same number of tiles"];
@@ -1264,14 +2192,16 @@ CleanUpOpenGeneratorFile:
 	[theTab addSubview:itsFlatComparisonButton];
 
 	//	==== Telescope ====
-	theTab	= AddTab(theTabView, @"Telescope");
-	y		= [theTabView contentRect].size.height - DTP_TAB_MARGIN - 62.0;
+	theTab				= AddTab(itsTabView, @"Telescope");
+	itsTabContents[2]	= theTab;
+	y					= H - DTP_TAB_MARGIN - 62.0;
 	AddLabel(theTab, @"Builds the tiling only inside a cone around the current view, 25% wider than the view, so a narrow field of view reaches much deeper. You can turn but not move. Point sources and hidden walls suit deep builds.",
 				NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 62.0), true);
 	y -= 36.0;
-	AddLabel(theTab, @"Depth:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Depth:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingTelescopeDepth, self);
 	itsTelescopeDepthPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
-							nil, NULL);
+							self, @selector(deepTilingTelescopeDepthChanged:));
 	y -= 40.0;
 	itsTelescopeBuildButton = [NSButton buttonWithTitle:@"Build along this view"
 								target:self action:@selector(telescopeBuild:)];
@@ -1285,21 +2215,26 @@ CleanUpOpenGeneratorFile:
 	itsTelescopeStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 80.0), true);
 
 	//	==== Objects ====
-	theTab	= AddTab(theTabView, @"Objects");
-	y		= [theTabView contentRect].size.height - DTP_TAB_MARGIN - 26.0;
+	theTab				= AddTab(itsTabView, @"Objects");
+	itsTabContents[3]	= theTab;
+	y					= H - DTP_TAB_MARGIN - 26.0;
 	itsCenterpieceCheckbox = AddCheckbox(theTab, @"Centerpiece:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
 							self, @selector(deepTilingCenterpieceChanged:));
+	AttachRestoreDefaultMenu(itsCenterpieceCheckbox, kSettingCenterpiece, self);
 	itsCenterpiecePopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 							self, @selector(deepTilingCenterpieceChanged:));
 	[itsCenterpiecePopUp addItemWithTitle:@"Earth"];
 	[[itsCenterpiecePopUp lastItem] setTag:CenterpieceEarth];
 	[itsCenterpiecePopUp addItemWithTitle:@"Galaxy"];
 	[[itsCenterpiecePopUp lastItem] setTag:CenterpieceGalaxy];
+	[itsCenterpiecePopUp addItemWithTitle:@"Elliptical galaxy"];	//	version 4
+	[[itsCenterpiecePopUp lastItem] setTag:CenterpieceEllipticalGalaxy];
 	[itsCenterpiecePopUp addItemWithTitle:@"Gyroscope"];
 	[[itsCenterpiecePopUp lastItem] setTag:CenterpieceGyroscope];
 
 	y -= 34.0;
-	AddLabel(theTab, @"Objects at:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Objects at:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingObjectLocation, self);
 	itsLocationPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 							self, @selector(deepTilingLocationChanged:));
 	[itsLocationPopUp addItemWithTitle:@"Tile centers"];
@@ -1311,8 +2246,10 @@ CleanUpOpenGeneratorFile:
 
 	//	Object size, on a log2 scale from 1/8 to 8
 	y -= 32.0;
-	AddLabel(theTab, @"Object size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	itsSizeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), -3.0, 3.0, self, @selector(deepTilingSizeChanged:));
+	theLabel = AddLabel(theTab, @"Object size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingObjectSize, self);
+	itsSizeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), -3.0, 3.0,
+							self, @selector(deepTilingSizeChanged:), kSettingObjectSize);
 	[itsSizeSlider setNumberOfTickMarks:13];
 	[itsSizeSlider setAllowsTickMarkValuesOnly:YES];
 	itsSizeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
@@ -1320,40 +2257,56 @@ CleanUpOpenGeneratorFile:
 	y -= 28.0;
 	itsPointSourceCheckbox = AddCheckbox(theTab, @"Point sources (fixed size on screen)",
 								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingPointSourceChanged:));
+	AttachRestoreDefaultMenu(itsPointSourceCheckbox, kSettingPointSources, self);
 	y -= 24.0;
 	itsShowWallsCheckbox = AddCheckbox(theTab, @"Show walls",
 								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingShowWallsChanged:));
+	AttachRestoreDefaultMenu(itsShowWallsCheckbox, kSettingShowWalls, self);
+	y -= 24.0;
+	itsColorCodingCheckbox = AddCheckbox(theTab, @"Color coding",	//	version 4
+								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingColorCodingChanged:));
+	[itsColorCodingCheckbox setToolTip:@"The same as View > Color Coding."];
+	AttachRestoreDefaultMenu(itsColorCodingCheckbox, kSettingColorCoding, self);
 	y -= 24.0;
 	itsObserverCheckbox = AddCheckbox(theTab, @"Show self",
 								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingObserverChanged:));
+	AttachRestoreDefaultMenu(itsObserverCheckbox, kSettingShowSelf, self);
 	y -= 24.0;
 	itsVertexFiguresCheckbox = AddCheckbox(theTab, @"Show vertex figures",
 								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingVertexFiguresChanged:));
+	AttachRestoreDefaultMenu(itsVertexFiguresCheckbox, kSettingVertexFigures, self);
 
 	//	Vertex figure size, on a log2 scale from 1/4 to 4
 	y -= 30.0;
-	AddLabel(theTab, @"Vertex figure size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Vertex figure size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingVertexFigureSize, self);
 	itsVertexFigureSizeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
-							log2(MIN_VERTEX_FIGURE_SCALE), log2(MAX_VERTEX_FIGURE_SCALE), self, @selector(deepTilingVertexFigureSizeChanged:));
-	[itsVertexFigureSizeSlider setToolTip:@"Relative to Weeks' size.  Figures may not grow so large that they would overlap."];
+							log2(MIN_VERTEX_FIGURE_SCALE), log2(MAX_VERTEX_FIGURE_SCALE),
+							self, @selector(deepTilingVertexFigureSizeChanged:), kSettingVertexFigureSize);
+	[itsVertexFigureSizeSlider setToolTip:@"Relative to Weeks' size.  Figures may not grow so large that they would overlap.  Double-click to restore the default."];
 	itsVertexFigureSizeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	//	==== Light ====
-	theTab	= AddTab(theTabView, @"Light");
-	y		= [theTabView contentRect].size.height - DTP_TAB_MARGIN - 24.0;
+	theTab				= AddTab(itsTabView, @"Light");
+	itsTabContents[4]	= theTab;
+	y					= H - DTP_TAB_MARGIN - 24.0;
 	itsFogCheckbox = AddCheckbox(theTab, @"Fog", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
 							self, @selector(deepTilingFogChanged:));
+	AttachRestoreDefaultMenu(itsFogCheckbox, kSettingFog, self);
 	itsFogLengthSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
-							log2(MIN_FOG_LENGTH), log2(MAX_FOG_LENGTH), self, @selector(deepTilingFogLengthChanged:));
-	[itsFogLengthSlider setToolTip:@"Attenuation length λ:  an image at distance d keeps the fraction exp(-d/λ) of its light."];
+							log2(MIN_FOG_LENGTH), log2(MAX_FOG_LENGTH),
+							self, @selector(deepTilingFogLengthChanged:), kSettingFogLength);
+	[itsFogLengthSlider setToolTip:@"Attenuation length λ:  an image at distance d keeps the fraction exp(-d/λ) of its light.  Double-click to restore the default."];
 	itsFogLengthValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	y -= 28.0;
 	itsDimmingCheckbox = AddCheckbox(theTab, @"Inverse-square dimming",
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandDimming:));
+	AttachRestoreDefaultMenu(itsDimmingCheckbox, kSettingDimming, self);
 
 	y -= 32.0;
-	AddLabel(theTab, @"Redshift colors:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Redshift colors:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingRedshiftColors, self);
 	itsRedshiftPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 							self, @selector(deepTilingRedshiftColoringChanged:));
 	[itsRedshiftPopUp addItemWithTitle:@"None"];
@@ -1370,9 +2323,11 @@ CleanUpOpenGeneratorFile:
 
 	y -= 32.0;
 	itsDeSitterRadiusLabel = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(itsDeSitterRadiusLabel, kSettingDeSitterRadius, self);
 	itsDeSitterRadiusSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
-							log10(MIN_DE_SITTER_RADIUS), log10(MAX_DE_SITTER_RADIUS), self, @selector(deepTilingDeSitterRadiusChanged:));
-	[itsDeSitterRadiusSlider setToolTip:@"The light-travel distance h is proportional to the program's distance d, with an unknown constant.  This sets it:  the distance d at which h = R (hyperbolic spaces), or at which z = 1 (flat spaces)."];
+							log10(MIN_DE_SITTER_RADIUS), log10(MAX_DE_SITTER_RADIUS),
+							self, @selector(deepTilingDeSitterRadiusChanged:), kSettingDeSitterRadius);
+	[itsDeSitterRadiusSlider setToolTip:@"The light-travel distance h is proportional to the program's distance d, with an unknown constant.  This sets it:  the distance d at which h = R (hyperbolic spaces), or at which z = 1 (flat spaces).  Double-click to restore the default."];
 	itsDeSitterRadiusValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	y -= 46.0;
@@ -1380,10 +2335,12 @@ CleanUpOpenGeneratorFile:
 
 	//	Brightness, on a log2 scale from 1/16 to 256
 	y -= 32.0;
-	AddLabel(theTab, @"Brightness:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Brightness:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingBrightness, self);
 	itsBrightnessSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth - 52.0, 24.0),
-							log2(MIN_BRIGHTNESS), log2(MAX_BRIGHTNESS), self, @selector(deepTilingBrightnessChanged:));
-	[itsBrightnessSlider setToolTip:@"Multiplies every image's light, like an exposure setting."];
+							log2(MIN_BRIGHTNESS), log2(MAX_BRIGHTNESS),
+							self, @selector(deepTilingBrightnessChanged:), kSettingBrightness);
+	[itsBrightnessSlider setToolTip:@"Multiplies every image's light, like an exposure setting.  Double-click to restore the default."];
 	itsBrightnessResetButton = [NSButton buttonWithTitle:@"1×" target:self action:@selector(deepTilingBrightnessReset:)];
 	[itsBrightnessResetButton setFrame:NSMakeRect(theControlX + theControlWidth - 48.0, y - 4.0, 52.0, 30.0)];
 	[itsBrightnessResetButton setToolTip:@"Back to the images' own colors"];
@@ -1393,8 +2350,157 @@ CleanUpOpenGeneratorFile:
 	y -= 28.0;
 	itsLightBackgroundCheckbox = AddCheckbox(theTab, @"Light background",
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandLightBackground:));
+	AttachRestoreDefaultMenu(itsLightBackgroundCheckbox, kSettingLightBackground, self);
 	y -= 34.0;
 	itsDepthCueNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
+
+	[self layOutDeepTilingPanel];
+}
+
+- (void)layOutDeepTilingPanel
+{
+	//	Added November 2026 (version 4):  show the five tabs one at a time,
+	//	with the status area below them, or all at once in a 3 × 2 grid
+	//	whose sixth cell holds the status area.  The panel keeps its top left corner
+	//	and stays on the screen; if the grid is larger than the screen, it scrolls.
+	NSRect			theOldFrame,
+					theScreenFrame,
+					theFrame;
+	NSPoint			theTopLeft;
+	NSScreen		*theScreen;
+	NSView			*theRoot;
+	NSScrollView	*theScrollView;
+	NSBox			*theBox;
+	NSSize			theTabSize,
+					theBoxSize,
+					theGridSize,
+					theContentSize;
+	NSInteger		theSelectedIndex;
+	unsigned int	i,
+					theRow,
+					theColumn;
+	CGFloat			x,
+					y;
+
+	static NSString * const	theTitles[DTP_NUM_TABS] = {@"Space", @"Tiling", @"Telescope", @"Objects", @"Light"};
+
+	if (itsDeepTilingPanel == nil || itsTabView == nil)
+		return;
+
+	theOldFrame	= [itsDeepTilingPanel frame];
+	theTopLeft	= NSMakePoint(NSMinX(theOldFrame), NSMaxY(theOldFrame));
+	theScreen	= ([itsDeepTilingPanel screen] != nil ? [itsDeepTilingPanel screen] :
+				  ([itsWindow screen] != nil ? [itsWindow screen] : [NSScreen mainScreen]));
+	theScreenFrame = [theScreen visibleFrame];
+	theTabSize	= [itsTabView contentRect].size;
+
+	[itsBottomView removeFromSuperview];
+	[itsTabView removeFromSuperview];
+
+	if ( ! itsShowAllTabs )
+	{
+		//	One tab at a time
+		for (i = 0; i < DTP_NUM_TABS; i++)
+		{
+			[itsTabContents[i] removeFromSuperview];
+			[itsTabContents[i] setFrameOrigin:NSZeroPoint];
+			[[itsTabView tabViewItemAtIndex:i] setView:itsTabContents[i]];
+			itsTabBoxes[i] = nil;
+		}
+		itsAllTabsView = nil;
+
+		theRoot = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_HEIGHT)];
+		[theRoot addSubview:itsTabView];
+		[itsBottomView setFrameOrigin:NSZeroPoint];
+		[theRoot addSubview:itsBottomView];
+		[itsDeepTilingPanel setContentView:theRoot];
+		[itsDeepTilingPanel setContentSize:NSMakeSize(DTP_WIDTH, DTP_HEIGHT)];
+
+		//	Let the tab view show its selected tab's (restored) view.
+		theSelectedIndex = [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]];
+		if (theSelectedIndex == NSNotFound)
+			theSelectedIndex = 0;
+		[itsTabView selectTabViewItemAtIndex:(theSelectedIndex == 0 ? 1 : 0)];
+		[itsTabView selectTabViewItemAtIndex:theSelectedIndex];
+	}
+	else
+	{
+		//	All tabs at once.  Each tab's view moves into a box of its own,
+		//	and the tab view keeps empty placeholders.
+		theBox = [[NSBox alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 100.0)];
+		[theBox setTitle:@"Telescope"];
+		[theBox setContentViewMargins:NSZeroSize];
+		[theBox setFrameFromContentFrame:NSMakeRect(0.0, 0.0, theTabSize.width, theTabSize.height)];
+		theBoxSize = [theBox frame].size;
+
+		theGridSize = NSMakeSize(
+			DTP_GRID_COLUMNS * theBoxSize.width + (DTP_GRID_COLUMNS - 1) * DTP_GRID_GAP + 2.0 * DTP_MARGIN,
+			2.0 * theBoxSize.height + DTP_GRID_GAP + 2.0 * DTP_MARGIN);
+		itsAllTabsView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theGridSize.width, theGridSize.height)];
+
+		for (i = 0; i <= DTP_NUM_TABS; i++)
+		{
+			theRow		= i / DTP_GRID_COLUMNS;
+			theColumn	= i % DTP_GRID_COLUMNS;
+			x = DTP_MARGIN + theColumn * (theBoxSize.width + DTP_GRID_GAP);
+			y = theGridSize.height - DTP_MARGIN - (theRow + 1) * theBoxSize.height - theRow * DTP_GRID_GAP;
+
+			if (i < DTP_NUM_TABS)
+			{
+				[[itsTabView tabViewItemAtIndex:i] setView:
+					[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theTabSize.width, theTabSize.height)]];
+				[itsTabContents[i] removeFromSuperview];
+				[itsTabContents[i] setFrameOrigin:NSZeroPoint];
+
+				theBox = [[NSBox alloc] initWithFrame:NSMakeRect(x, y, theBoxSize.width, theBoxSize.height)];
+				[theBox setTitle:theTitles[i]];
+				[theBox setContentViewMargins:NSZeroSize];
+				[theBox setFrame:NSMakeRect(x, y, theBoxSize.width, theBoxSize.height)];
+				[[theBox contentView] addSubview:itsTabContents[i]];
+				[itsAllTabsView addSubview:theBox];
+				itsTabBoxes[i] = theBox;
+			}
+			else
+			{
+				//	The status area goes at the top of the last cell,
+				//	with its text lined up with the boxes'.
+				[itsBottomView setFrameOrigin:NSMakePoint(x - DTP_MARGIN, y + theBoxSize.height - DTP_STATUS_HEIGHT)];
+				[itsAllTabsView addSubview:itsBottomView];
+			}
+		}
+
+		theContentSize = NSMakeSize(
+			fmin(theGridSize.width,  theScreenFrame.size.width  - 16.0),
+			fmin(theGridSize.height, theScreenFrame.size.height - 40.0));
+		theScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theContentSize.width, theContentSize.height)];
+		[theScrollView setHasVerticalScroller:YES];
+		[theScrollView setHasHorizontalScroller:YES];
+		[theScrollView setAutohidesScrollers:YES];
+		[theScrollView setBorderType:NSNoBorder];
+		[theScrollView setDrawsBackground:NO];
+		[theScrollView setDocumentView:itsAllTabsView];
+		[itsDeepTilingPanel setContentView:theScrollView];
+		[itsDeepTilingPanel setContentSize:theContentSize];
+
+		//	Show the top of the grid.
+		[[theScrollView contentView] scrollToPoint:NSMakePoint(0.0, fmax(0.0, theGridSize.height - [[theScrollView contentView] bounds].size.height))];
+		[theScrollView reflectScrolledClipView:[theScrollView contentView]];
+	}
+
+	//	Keep the panel's top left corner where it was, but on the screen.
+	theFrame		= [itsDeepTilingPanel frame];
+	theFrame.origin	= NSMakePoint(theTopLeft.x, theTopLeft.y - theFrame.size.height);
+	if (NSMaxX(theFrame) > NSMaxX(theScreenFrame))
+		theFrame.origin.x = NSMaxX(theScreenFrame) - theFrame.size.width;
+	if (theFrame.origin.x < NSMinX(theScreenFrame))
+		theFrame.origin.x = NSMinX(theScreenFrame);
+	if (NSMaxY(theFrame) > NSMaxY(theScreenFrame))
+		theFrame.origin.y = NSMaxY(theScreenFrame) - theFrame.size.height;
+	if (theFrame.origin.y < NSMinY(theScreenFrame))
+		theFrame.origin.y = NSMinY(theScreenFrame);
+	[itsDeepTilingPanel setFrame:theFrame display:YES];
+
+	[itsAllTabsCheckbox setState:(itsShowAllTabs ? NSControlStateValueOn : NSControlStateValueOff)];
 }
 
 - (void)refreshDeepTilingPanel
@@ -1419,6 +2525,11 @@ CleanUpOpenGeneratorFile:
 						theTelescopeHalfAngle,
 						theConeHalfAngle,
 						theTelescopeEstimates[MAX_TELESCOPE_DEPTHS],
+						theTelescopeSeconds[MAX_TELESCOPE_DEPTHS],
+						theBuildTiles[MAX_BUILD_ITEMS],
+						theBuildSeconds[MAX_BUILD_ITEMS],
+						theFullCalibration,
+						theTelescopeCalibration,
 						theZ;
 	const double		*theTelescopeDepths;
 	unsigned int		theNumTiles,
@@ -1426,6 +2537,7 @@ CleanUpOpenGeneratorFile:
 						theMaxStabilizerOrder,
 						theTelescopeNumTiles,
 						theNumTelescopeDepths,
+						theNumBuildItems,
 						k;
 	bool				thePointFlag,
 						theWallsFlag,
@@ -1438,20 +2550,27 @@ CleanUpOpenGeneratorFile:
 						theLightFlag,
 						theObserverFlag,
 						theVertexFiguresFlag,
+						theColorCodingFlag,
 						theScaleWanted;
 	CenterpieceType		theCenterpiece;
 	RedshiftColoring	theColoring;
 	ObjectLocation		theLocation;
+	NSArray<NSMenuItem *>	*theBuildItems;
 	NSMenuItem			*theItem;
+	NSButton			*theButton;
 	NSInteger			theTag,
 						theSelectedTag;
-	NSString			*theText;
+	NSString			*theText,
+						*theCurrentKey,
+						*theSpaceName;
 	NSSize				theViewSize;
 
 	if (itsDeepTilingPanel == nil)
 		return;
 
-	theViewSize = [itsCurvedSpacesView bounds].size;
+	theViewSize		= [itsCurvedSpacesView bounds].size;
+	theBuildItems	= [itsBuildRadiusPopUp itemArray];
+	theNumBuildItems = (unsigned int) MIN([theBuildItems count], (NSUInteger) MAX_BUILD_ITEMS);
 
 	[itsModel lockModelData:&md];
 	theSpaceType					= md->itsSpaceType;
@@ -1488,26 +2607,64 @@ CleanUpOpenGeneratorFile:
 	theCenterpiece					= md->itsCenterpieceType;
 	theObserverFlag					= md->itsShowObserver;
 	theVertexFiguresFlag			= md->itsShowVertexFigures;
+	theColorCodingFlag				= md->itsShowColorCoding;	//	version 4
 	theVertexFigureScale			= md->itsVertexFigureScale;
 	theEffectiveVertexFigureScale	= EffectiveVertexFigureScale(md);
 	theConeHalfAngle				= TELESCOPE_CONE_MARGIN
 									* ViewHalfDiagonalAngle(theViewSize.width, theViewSize.height, theFieldOfView);
 	TelescopeDepthList(theSpaceType, &theTelescopeDepths, &theNumTelescopeDepths);
 	for (k = 0; k < theNumTelescopeDepths; k++)
+	{
 		theTelescopeEstimates[k] = (theConeHalfAngle < 0.5*PI ?
 			EstimateTelescopeTileCount(md, theTelescopeDepths[k], theConeHalfAngle) : 0.0);
+		theTelescopeSeconds[k] = EstimateBuildSeconds(md, theTelescopeEstimates[k], true);	//	version 4
+	}
+	//	Version 4:  each "Build tiling to" item's expected number of tiles
+	//	N = pi (sinh 2r - 2r) / volume, with r = radius + padding, and time.
+	for (k = 0; k < theNumBuildItems; k++)
+	{
+		theRadius = 0.1 * [[theBuildItems objectAtIndex:k] tag];
+		theBuildTiles[k] = ((theRadius > 0.0 && theSpaceType == SpaceHyperbolic && theVolume > 0.0) ?
+			PI * (sinh(2.0*(theRadius + TILING_PADDING)) - 2.0*(theRadius + TILING_PADDING)) / theVolume : 0.0);
+		theBuildSeconds[k] = EstimateBuildSeconds(md, theBuildTiles[k], false);
+	}
 	[itsModel unlockModelData:&md];
 
 	itsLastFieldOfView = theFieldOfView;
 
+	//	How fast this Mac has built this space's tilings, relative to EstimateBuildSeconds()
+	theFullCalibration		= [self calibrationForKey:kCalibrationFull];
+	theTelescopeCalibration	= [self calibrationForKey:kCalibrationTelescope];
+
+	//	---- Space tab (version 4) ----
+
+	theCurrentKey	= SpaceKeyForPath(itsHyperbolicFilePath != nil ? itsHyperbolicFilePath : itsGeneratorFilePath);
+	theSpaceName	= [[itsGeneratorFilePath lastPathComponent] stringByDeletingPathExtension];
+	for (theButton in itsSpaceButtons)
+		[theButton setState:((theCurrentKey != nil && [theCurrentKey isEqualToString:[theButton identifier]]) ?
+								NSControlStateValueOn : NSControlStateValueOff)];
+	if (itsGeneratorFilePath == nil)
+		theText = @"No space is open.";
+	else
+	if (itsHyperbolicFilePath != nil)
+		theText = [NSString stringWithFormat:@"Now showing:  the flat comparison for %@",
+					[[itsHyperbolicFilePath lastPathComponent] stringByDeletingPathExtension]];
+	else
+	if (theTelescopeFlag)
+		theText = [NSString stringWithFormat:@"Now showing:  %@ (telescope tiling)", theSpaceName];
+	else
+		theText = [NSString stringWithFormat:@"Now showing:  %@", theSpaceName];
+	[itsCurrentSpaceLabel setStringValue:theText];
+	[itsBackToCenterButton setEnabled:(itsGeneratorFilePath != nil && ! theTelescopeFlag)];
+
 	//	---- Tiling tab ----
 
-	//	Build radius, for hyperbolic spaces.  Each item shows the expected
-	//	number of tiles N = pi (sinh 2r - 2r) / volume, with r = radius + padding,
-	//	and items beyond the honeycomb's size limit are disabled.
-	for (theItem in [itsBuildRadiusPopUp itemArray])
+	//	Build radius, for hyperbolic spaces.  Each item shows the expected number of tiles
+	//	and (version 4) the expected time, and items beyond the honeycomb's size limit are disabled.
+	for (k = 0; k < theNumBuildItems; k++)
 	{
-		theTag = [theItem tag];
+		theItem	= [theBuildItems objectAtIndex:k];
+		theTag	= [theItem tag];
 		if (theTag == 0)
 		{
 			[theItem setEnabled:YES];
@@ -1517,8 +2674,9 @@ CleanUpOpenGeneratorFile:
 		theRadius = 0.1 * theTag;
 		if (theSpaceType == SpaceHyperbolic && theVolume > 0.0)
 		{
-			theEstimate = PI * (sinh(2.0*(theRadius + TILING_PADDING)) - 2.0*(theRadius + TILING_PADDING)) / theVolume;
-			[theItem setTitle:[NSString stringWithFormat:@"%.1f  (%@ tiles)", theRadius, DescribeTileCount(theEstimate)]];
+			theEstimate = theBuildTiles[k];
+			[theItem setTitle:[NSString stringWithFormat:@"%.1f  (%@ tiles%@)", theRadius, DescribeTileCount(theEstimate),
+								DescribeBuildTime(theFullCalibration * theBuildSeconds[k])]];
 			[theItem setEnabled:(theEstimate < MAX_HONEYCOMB_CELLS)];
 		}
 		else
@@ -1538,7 +2696,7 @@ CleanUpOpenGeneratorFile:
 	else
 	if (theSpaceType == SpaceHyperbolic)
 		theText = [NSString stringWithFormat:
-					@"Built to %.2f: %@ tiles. Each +1 multiplies the count by about 7.4; rebuilding returns you to the center.",
+					@"Built to %.2f: %@ tiles. Each +1 multiplies the count by about 7.4.",
 					theMaxRadius, FormatCount(theNumTiles)];
 	else
 		theText = [NSString stringWithFormat:
@@ -1579,13 +2737,16 @@ CleanUpOpenGeneratorFile:
 
 	//	---- Telescope tab ----
 
-	theSelectedTag = ([itsTelescopeDepthPopUp selectedItem] != nil ? [[itsTelescopeDepthPopUp selectedItem] tag] : -1);
+	//	Modified in version 4:  the depth is the user's choice (itsTelescopeDepthChoice),
+	//	kept with the space's settings, or if that's not available, the deepest available.
+	theSelectedTag = (itsTelescopeDepthChoice > 0.0 ? (NSInteger) lround(10.0 * itsTelescopeDepthChoice) : -1);
 	[itsTelescopeDepthPopUp removeAllItems];
 	for (k = 0; k < theNumTelescopeDepths; k++)
 	{
 		if (theTelescopeEstimates[k] > 0.0)
-			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g  (%@ tiles)",
-				theTelescopeDepths[k], DescribeTileCount(theTelescopeEstimates[k])]];
+			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g  (%@ tiles%@)",
+				theTelescopeDepths[k], DescribeTileCount(theTelescopeEstimates[k]),
+				DescribeBuildTime(theTelescopeCalibration * theTelescopeSeconds[k])]];
 		else
 			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g", theTelescopeDepths[k]]];
 		[[itsTelescopeDepthPopUp lastItem] setTag:(NSInteger) lround(10.0 * theTelescopeDepths[k])];
@@ -1613,10 +2774,12 @@ CleanUpOpenGeneratorFile:
 	//	---- Objects tab ----
 
 	[itsCenterpieceCheckbox setState:(theCenterpiece != CenterpieceNone ? NSControlStateValueOn : NSControlStateValueOff)];
-	if (theCenterpiece == CenterpieceEarth || theCenterpiece == CenterpieceGalaxy || theCenterpiece == CenterpieceGyroscope)
+	if (theCenterpiece == CenterpieceEarth || theCenterpiece == CenterpieceGalaxy || theCenterpiece == CenterpieceGyroscope
+	 || theCenterpiece == CenterpieceEllipticalGalaxy)
 		itsLastCenterpiece = theCenterpiece;
 	[itsCenterpiecePopUp selectItemWithTag:itsLastCenterpiece];
 	[itsCenterpiecePopUp setEnabled:(theCenterpiece != CenterpieceNone)];
+	[[[itsCenterpiecePopUp menu] itemWithTag:CenterpieceEllipticalGalaxy] setEnabled:theCuesFlag];	//	version 4
 
 	[itsLocationPopUp selectItemWithTag:theLocation];
 
@@ -1627,6 +2790,7 @@ CleanUpOpenGeneratorFile:
 
 	[itsPointSourceCheckbox		setState:(thePointFlag			? NSControlStateValueOn : NSControlStateValueOff)];
 	[itsShowWallsCheckbox		setState:(theWallsFlag			? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsColorCodingCheckbox		setState:(theColorCodingFlag	? NSControlStateValueOn : NSControlStateValueOff)];
 	[itsObserverCheckbox		setState:(theObserverFlag		? NSControlStateValueOn : NSControlStateValueOff)];
 	[itsVertexFiguresCheckbox	setState:(theVertexFiguresFlag	? NSControlStateValueOn : NSControlStateValueOff)];
 
@@ -1691,9 +2855,12 @@ CleanUpOpenGeneratorFile:
 	[itsLightBackgroundCheckbox setEnabled:theCuesFlag];
 
 	[itsDepthCueNote setStringValue:(theCuesFlag ? @"" :
-		@"Fog length, dimming, redshift colors, brightness and the light background need the version 3 GPU functions, which did not compile on this Mac.")];
+		@"Fog length, dimming, redshift colors, brightness, the light background and the elliptical galaxy need the version 3 GPU functions, which did not compile on this Mac.")];
 
-	//	---- About the space ----
+	//	---- Below the tabs ----
+
+	[itsRestoreSpaceDefaultsButton setEnabled:(itsGeneratorFilePath != nil)];
+	[itsAllTabsCheckbox setState:(itsShowAllTabs ? NSControlStateValueOn : NSControlStateValueOff)];
 
 	if (itsHyperbolicFilePath != nil)
 	{
@@ -1748,6 +2915,14 @@ CleanUpOpenGeneratorFile:
 	SpaceType		theSpaceType;
 	NSSize			theViewSize;
 	NSString		*theText;
+
+	//	Added November 2026 (version 4):  this timer also runs during a long computation
+	//	(in the progress window's modal session), when it has nothing to do.
+	//	Otherwise it remembers the space's settings and view as the user goes along.
+	if (itsBusyFlag)
+		return;
+	if (aTimer != nil)
+		[self saveCurrentSpaceState];
 
 	if (itsDeepTilingPanel == nil || ! [itsDeepTilingPanel isVisible])
 		return;
@@ -1807,9 +2982,527 @@ CleanUpOpenGeneratorFile:
 		theText = @"Narrow the field of view (Tiling tab) to use the telescope build.";
 	else
 		theText = [NSString stringWithFormat:
-					@"For this view the cone has half-angle %.3g°. Each depth shows the estimated number of tiles; the limit is %@.",
+					@"For this view the cone has half-angle %.3g°. Each depth shows the estimated number of tiles and time; the limit is %@ tiles.",
 					theConeHalfAngle * 180.0/PI, FormatCount(MAX_TELESCOPE_TILES)];
 	[itsTelescopeStatus setStringValue:theText];
+}
+
+#pragma mark -
+#pragma mark Saved settings and views (added November 2026, version 4)
+
+- (NSMutableDictionary *)currentSettings
+{
+	ModelData			*md		= NULL;
+	NSMutableDictionary	*theSettings;
+
+	[itsModel lockModelData:&md];
+	theSettings = ReadModelSettings(md);
+	[itsModel unlockModelData:&md];
+
+	[theSettings setObject:@(itsFlatComparisonSameTiles)	forKey:kSettingFlatComparisonSameTiles];
+	[theSettings setObject:@(itsTelescopeDepthChoice)		forKey:kSettingTelescopeDepth];
+
+	return theSettings;
+}
+
+- (NSDictionary *)defaultSettings
+{
+	static NSDictionary	*theDefaults	= nil;
+
+	if (theDefaults == nil)
+		theDefaults = DefaultModelSettings();
+
+	return theDefaults;
+}
+
+- (NSMutableDictionary *)savedStateForSpaceKey:(NSString *)aKey
+{
+	NSDictionary	*theStates,
+					*theState;
+
+	if (aKey == nil)
+		return [NSMutableDictionary dictionary];
+
+	theStates	= [[NSUserDefaults standardUserDefaults] dictionaryForKey:kPrefSpaceStates];
+	theState	= [theStates objectForKey:aKey];
+
+	return ([theState isKindOfClass:[NSDictionary class]] ? [theState mutableCopy] : [NSMutableDictionary dictionary]);
+}
+
+- (void)storeState:(NSDictionary *)aState forSpaceKey:(NSString *)aKey
+{
+	NSMutableDictionary	*theStates;
+
+	if (aKey == nil || aState == nil)
+		return;
+
+	theStates = [[[NSUserDefaults standardUserDefaults] dictionaryForKey:kPrefSpaceStates] mutableCopy];
+	if (theStates == nil)
+		theStates = [NSMutableDictionary dictionary];
+	[theStates setObject:aState forKey:aKey];
+	[[NSUserDefaults standardUserDefaults] setObject:theStates forKey:kPrefSpaceStates];
+}
+
+- (void)saveCurrentSpaceState
+{
+	//	Remember the current space's settings and view.  The timer calls this
+	//	every half second, but it writes only what has changed.
+	//	Nothing is saved during a long computation or during the flat comparison
+	//	(whose settings and view belong to the hyperbolic space it stands in for).
+	ModelData			*md		= NULL;
+	NSString			*theKey;
+	NSMutableDictionary	*theState,
+						*theSettings;
+	NSDictionary		*theView;
+	bool				theSpaceFlag;
+
+	if (itsBusyFlag || itsGeneratorFilePath == nil || itsHyperbolicFilePath != nil)
+		return;
+
+	theKey		= SpaceKeyForPath(itsGeneratorFilePath);
+	theSettings	= [self currentSettings];
+
+	[itsModel lockModelData:&md];
+	theSpaceFlag	= (md->itsSpaceType != SpaceNone && md->itsHoneycomb != NULL);
+	theView			= ViewOfModelData(md);
+	[itsModel unlockModelData:&md];
+	if ( ! theSpaceFlag )
+		return;
+
+	theState = [self savedStateForSpaceKey:theKey];
+	[theState setObject:theSettings	forKey:kStateSettings];
+	[theState setObject:theView		forKey:kStateView];
+	if (itsLastSavedState != nil && [theState isEqualToDictionary:itsLastSavedState])
+		return;
+
+	[self storeState:theState forSpaceKey:theKey];
+	itsLastSavedState = [theState copy];
+	[[NSUserDefaults standardUserDefaults] setObject:theKey forKey:kPrefLastSpace];
+}
+
+- (void)deepTilingApplicationWillTerminate:(NSNotification *)aNotification
+{
+	UNUSED_PARAMETER(aNotification);
+
+	[self saveCurrentSpaceState];
+}
+
+- (double)calibrationForKey:(NSString *)aCalibrationKey
+{
+	//	How long this Mac's builds of the current space have taken,
+	//	relative to EstimateBuildSeconds(), or 1 if not known.
+	NSDictionary	*theCalibration;
+	double			c;
+
+	if (itsGeneratorFilePath == nil || itsHyperbolicFilePath != nil)
+		return 1.0;
+
+	theCalibration	= [[self savedStateForSpaceKey:SpaceKeyForPath(itsGeneratorFilePath)] objectForKey:kStateCalibration];
+	c				= ([theCalibration isKindOfClass:[NSDictionary class]] ?
+						[[theCalibration objectForKey:aCalibrationKey] doubleValue] : 0.0);
+
+	return ((c > 0.0 && isfinite(c)) ? ClampDouble(c, 0.2, 5.0) : 1.0);
+}
+
+- (void)recordBuildTime:(double)aSeconds prediction:(double)aPrediction calibrationKey:(NSString *)aCalibrationKey
+{
+	//	After a build of the current space that took aSeconds,
+	//	where EstimateBuildSeconds() predicted aPrediction, update the calibration
+	//	(a running geometric mean, so one unusual build doesn't dominate).
+	//	Short builds say more about the overhead than about the speed, so they don't count.
+	NSString			*theKey;
+	NSMutableDictionary	*theState,
+						*theCalibration;
+	double				theRatio,
+						theOld;
+
+	if (aSeconds < 0.5 || aPrediction < 0.05 || itsGeneratorFilePath == nil || itsHyperbolicFilePath != nil)
+		return;
+
+	theKey		= SpaceKeyForPath(itsGeneratorFilePath);
+	theState	= [self savedStateForSpaceKey:theKey];
+	theCalibration = ([[theState objectForKey:kStateCalibration] isKindOfClass:[NSDictionary class]] ?
+						[[theState objectForKey:kStateCalibration] mutableCopy] : [NSMutableDictionary dictionary]);
+
+	theRatio	= ClampDouble(aSeconds / aPrediction, 0.2, 5.0);
+	theOld		= [[theCalibration objectForKey:aCalibrationKey] doubleValue];
+	if (theOld > 0.0 && isfinite(theOld))
+		theRatio = sqrt(ClampDouble(theOld, 0.2, 5.0) * theRatio);
+
+	[theCalibration setObject:@(theRatio) forKey:aCalibrationKey];
+	[theState setObject:theCalibration forKey:kStateCalibration];
+	[self storeState:theState forSpaceKey:theKey];
+	itsLastSavedState = nil;
+}
+
+- (void)applySettingInPlace:(NSString *)aKey value:(id)aValue
+{
+	//	Give one setting of the current space the value aValue, doing whatever work it needs.
+	ModelData			*md		= NULL;
+	double				v;
+	bool				b,
+						theChangedFlag,
+						theRebuildFlag,
+						theOldSameTiles;
+	NSMutableDictionary	*theSettings;
+	NSDictionary		*theView;
+	ErrorText			theError;
+
+	if ( ! [aValue isKindOfClass:[NSNumber class]] )
+		return;
+	v = [aValue doubleValue];
+	b = [aValue boolValue];
+
+	if ([aKey isEqualToString:kSettingBuildRadius])
+	{
+		[itsModel lockModelData:&md];
+		theChangedFlag	= (fabs(md->itsRequestedBuildRadius - v) > 1.0e-9);
+		theRebuildFlag	= (theChangedFlag && md->itsSpaceType == SpaceHyperbolic && itsHyperbolicFilePath == nil);
+		if (theChangedFlag && ! theRebuildFlag)
+			md->itsRequestedBuildRadius = v;	//	takes effect at the next build
+		theView = ViewOfModelData(md);
+		[itsModel unlockModelData:&md];
+
+		if (theRebuildFlag && itsGeneratorFilePath != nil)
+		{
+			theSettings = [self currentSettings];
+			[theSettings setObject:@(v)		forKey:kSettingBuildRadius];
+			[theSettings setObject:@(0.0)	forKey:kSettingDrawDepth];	//	as deep as built
+			[self openSpace:itsGeneratorFilePath settings:theSettings view:theView];
+		}
+		return;
+	}
+
+	if ([aKey isEqualToString:kSettingDrawDepth])
+	{
+		[itsModel lockModelData:&md];
+		if (v > 0.0)
+			SetHorizonRadius(md, v);
+		else	//	as deep as built
+		{
+			md->itsRequestedHorizonRadius	= 0.0;
+			md->itsHorizonRadius			= md->itsMaxHorizonRadius;
+			md->itsChangeCount++;
+		}
+		[itsModel unlockModelData:&md];
+		return;
+	}
+
+	if ([aKey isEqualToString:kSettingFlatComparisonSameTiles])
+	{
+		if (b != itsFlatComparisonSameTiles)
+		{
+			theOldSameTiles				= itsFlatComparisonSameTiles;
+			itsFlatComparisonSameTiles	= b;
+			if (itsHyperbolicFilePath != nil)	//	showing the flat comparison
+			{
+				theError = [self loadFlatComparison];
+				if (theError != NULL)
+				{
+					itsFlatComparisonSameTiles = theOldSameTiles;
+					if (theError != BUILD_CANCELLED)
+						GeometryGamesErrorMessage(theError, u"Flat comparison");
+				}
+			}
+		}
+		return;
+	}
+
+	if ([aKey isEqualToString:kSettingTelescopeDepth])
+	{
+		itsTelescopeDepthChoice = v;
+		return;
+	}
+
+	if ([aKey isEqualToString:kSettingObjectLocation])
+	{
+		[self setObjectLocationWithProgress:(ObjectLocation)[aValue intValue]];
+		return;
+	}
+
+	[itsModel lockModelData:&md];
+	if ([aKey isEqualToString:kSettingCenterpiece])				SetCenterpiece(md, (CenterpieceType)[aValue intValue]);
+	else if ([aKey isEqualToString:kSettingFieldOfView])		SetFieldOfView(md, v);
+	else if ([aKey isEqualToString:kSettingAutoDepth])			SetAutoDepthFlag(md, b);
+	else if ([aKey isEqualToString:kSettingObjectSize])			SetCenterpieceScale(md, v);
+	else if ([aKey isEqualToString:kSettingPointSources])		SetPointSourceFlag(md, b);
+	else if ([aKey isEqualToString:kSettingShowWalls])			SetShowWalls(md, b);
+	else if ([aKey isEqualToString:kSettingColorCoding])		SetShowColorCoding(md, b);
+	else if ([aKey isEqualToString:kSettingShowSelf])			SetShowObserver(md, b);
+	else if ([aKey isEqualToString:kSettingVertexFigures])		SetShowVertexFigures(md, b);
+	else if ([aKey isEqualToString:kSettingVertexFigureSize])	SetVertexFigureScale(md, v);
+	else if ([aKey isEqualToString:kSettingFog])				SetFogFlag(md, b);
+	else if ([aKey isEqualToString:kSettingFogLength])			SetFogLength(md, v);
+	else if ([aKey isEqualToString:kSettingDimming])			SetDimmingFlag(md, b);
+	else if ([aKey isEqualToString:kSettingRedshiftColors])		SetRedshiftColoring(md, (RedshiftColoring)[aValue intValue]);
+	else if ([aKey isEqualToString:kSettingDeSitterRadius])		SetDeSitterRadius(md, v);
+	else if ([aKey isEqualToString:kSettingBrightness])			SetBrightness(md, v);
+	else if ([aKey isEqualToString:kSettingLightBackground])	SetLightBackgroundFlag(md, b);
+	else if ([aKey isEqualToString:kSettingAperture])			WriteModelSettings(md, @{kSettingAperture: aValue});
+	[itsModel unlockModelData:&md];
+}
+
+- (void)restoreDefaultsForCurrentSpace
+{
+	//	The current space's settings and view go back to their defaults:
+	//	the state of a space opened for the first time.  If the space must be
+	//	rebuilt for that (a different build radius, a telescope tiling,
+	//	or the flat comparison), it is; otherwise the settings change in place.
+	ModelData		*md		= NULL;
+	NSDictionary	*theDefaults;
+	NSString		*thePath;
+	bool			theRebuildFlag;
+	ObjectLocation	theLocation;
+
+	if (itsBusyFlag || itsGeneratorFilePath == nil)
+		return;
+
+	theDefaults	= [self defaultSettings];
+	thePath		= (itsHyperbolicFilePath != nil ? itsHyperbolicFilePath : itsGeneratorFilePath);
+
+	[itsModel lockModelData:&md];
+	theRebuildFlag = (itsHyperbolicFilePath != nil
+				   || md->itsTelescopeFlag
+				   || md->itsHoneycomb == NULL
+				   || fabs(md->itsRequestedBuildRadius - [[theDefaults objectForKey:kSettingBuildRadius] doubleValue]) > 1.0e-9);
+	[itsModel unlockModelData:&md];
+
+	if (theRebuildFlag)
+	{
+		[self openSpace:thePath settings:theDefaults view:nil];	//	saves the new state and refreshes the panel
+		return;
+	}
+
+	[itsModel lockModelData:&md];
+	WriteModelSettings(md, theDefaults);
+	theLocation				= md->itsObjectLocation;
+	md->itsObjectLocation	= ObjectsAtCellCenters;	//	set below, with any work it needs
+	md->itsHorizonRadius	= ((md->itsRequestedHorizonRadius > 0.0 && md->itsRequestedHorizonRadius < md->itsMaxHorizonRadius) ?
+								md->itsRequestedHorizonRadius : md->itsMaxHorizonRadius);
+	SetVertexFigureScale(md, md->itsVertexFigureScale);	//	resizes the vertex figures
+	MatrixIdentity(&md->itsUserBodyPlacement);
+	md->itsUserSpeed = InitialUserSpeed();
+#ifdef CENTERPIECE_DISPLACEMENT
+	MatrixIdentity(&md->itsCenterpiecePlacement);
+#endif
+	md->itsChangeCount++;
+	[itsModel unlockModelData:&md];
+
+	itsFlatComparisonSameTiles	= [[theDefaults objectForKey:kSettingFlatComparisonSameTiles] boolValue];
+	itsTelescopeDepthChoice		= [[theDefaults objectForKey:kSettingTelescopeDepth] doubleValue];
+	[self setObjectLocationWithProgress:theLocation];
+
+	itsLastSavedState = nil;
+	[self saveCurrentSpaceState];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)commandRestoreSpaceDefaults:(id)sender
+{
+	[self restoreDefaultsForCurrentSpace];
+}
+
+- (void)commandRestoreAllDefaults:(id)sender
+{
+	NSAlert				*theAlert;
+	NSDictionary		*theStates;
+	NSMutableDictionary	*theKept;
+	NSString			*theKey;
+	id					theState,
+						theCalibration;
+
+	if (itsBusyFlag)
+		return;
+
+	theAlert = [[NSAlert alloc] init];
+	[theAlert setMessageText:@"Restore all defaults?"];
+	[theAlert setInformativeText:@"Every space's settings and view go back to their defaults, and the current space is shown with them now."];
+	[theAlert addButtonWithTitle:@"Restore All Defaults"];
+	[theAlert addButtonWithTitle:@"Cancel"];
+	if ([theAlert runModal] != NSAlertFirstButtonReturn)
+		return;
+
+	//	Forget every space's settings and view, but keep the measured build speeds,
+	//	which aren't settings.
+	theStates	= [[NSUserDefaults standardUserDefaults] dictionaryForKey:kPrefSpaceStates];
+	theKept		= [NSMutableDictionary dictionary];
+	for (theKey in theStates)
+	{
+		theState		= [theStates objectForKey:theKey];
+		theCalibration	= ([theState isKindOfClass:[NSDictionary class]] ? [theState objectForKey:kStateCalibration] : nil);
+		if ([theCalibration isKindOfClass:[NSDictionary class]])
+			[theKept setObject:@{kStateCalibration: theCalibration} forKey:theKey];
+	}
+	[[NSUserDefaults standardUserDefaults] setObject:theKept forKey:kPrefSpaceStates];
+	itsLastSavedState = nil;
+
+	[self restoreDefaultsForCurrentSpace];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingRestoreDefault:(id)sender
+{
+	//	From a slider's double-click (the slider's identifier names the setting)
+	//	or a control's "Restore Default" menu item (the item's represented object does).
+	NSString	*theKey	= nil;
+	id			theValue;
+
+	if (itsBusyFlag)
+		return;
+
+	if ([sender isKindOfClass:[NSMenuItem class]])
+		theKey = [sender representedObject];
+	else
+	if ([sender isKindOfClass:[NSView class]])
+		theKey = [sender identifier];
+	if ( ! [theKey isKindOfClass:[NSString class]] )
+		return;
+
+	theValue = [[self defaultSettings] objectForKey:theKey];
+	if (theValue != nil)
+		[self applySettingInPlace:theKey value:theValue];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)commandDeepTilingAllTabs:(id)sender
+{
+	if (sender == itsAllTabsCheckbox)
+		itsShowAllTabs = ([itsAllTabsCheckbox state] == NSControlStateValueOn);
+	else
+		itsShowAllTabs = ! itsShowAllTabs;
+	[[NSUserDefaults standardUserDefaults] setBool:itsShowAllTabs forKey:kPrefShowAllTabs];
+
+	[self layOutDeepTilingPanel];
+	[self showDeepTilingPanel];	//	refreshes it too
+}
+
+- (void)deepTilingSpaceChosen:(id)sender
+{
+	ModelData	*md		= NULL;
+	NSString	*thePath;
+	bool		theTelescopeFlag;
+
+	if (itsBusyFlag || ! [sender isKindOfClass:[NSButton class]] || [sender identifier] == nil)
+		return;
+
+	thePath = [[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"]
+				stringByAppendingPathComponent:[sender identifier]];
+
+	//	The space already on display needs no rebuild.
+	[itsModel lockModelData:&md];
+	theTelescopeFlag = md->itsTelescopeFlag;
+	[itsModel unlockModelData:&md];
+	if (itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil && ! theTelescopeFlag
+	 && [SpaceKeyForPath(thePath) isEqualToString:SpaceKeyForPath(itsGeneratorFilePath)])
+	{
+		[self refreshDeepTilingPanel];
+		return;
+	}
+
+	if (itsSpaceSelectionWindow != nil)
+		[self dismissSpaceSelectionWindow];
+
+	[self openSpaceWithSavedState:thePath];
+	[self refreshDeepTilingPanel];	//	re-selects the current space's button if the user stopped the build
+}
+
+- (void)deepTilingBackToCenter:(id)sender
+{
+	ModelData	*md	= NULL;
+
+	if (itsBusyFlag)
+		return;
+
+	[itsModel lockModelData:&md];
+	if ( ! md->itsTelescopeFlag )	//	the telescope tiling holds only the view from where the observer is
+	{
+		MatrixIdentity(&md->itsUserBodyPlacement);
+		md->itsUserSpeed			= 0.0;
+		md->itsPrePauseUserSpeed	= 0.0;
+#ifdef CENTERPIECE_DISPLACEMENT
+		MatrixIdentity(&md->itsCenterpiecePlacement);
+#endif
+		md->itsChangeCount++;
+	}
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingColorCodingChanged:(id)sender
+{
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetShowColorCoding(md, [itsColorCodingCheckbox state] == NSControlStateValueOn);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingTelescopeDepthChanged:(id)sender
+{
+	if ([itsTelescopeDepthPopUp selectedItem] != nil)
+		itsTelescopeDepthChoice = 0.1 * [[itsTelescopeDepthPopUp selectedItem] tag];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (bool)setObjectLocationWithProgress:(ObjectLocation)aLocation
+{
+	//	Put the objects at the tile centers, face centers or vertices.
+	//	For the vertices of an orbifold's deep tiling, deciding which tile carries
+	//	the object at each shared vertex takes a while; ComputeVertexOwnership()
+	//	does it with a progress window, reading the installed honeycomb without the lock
+	//	(it reads only what doesn't change while the renderer draws).
+	//	If the user stops it, the objects stay where they were.  Returns true on success.
+	ModelData			*md				= NULL,
+						*theModelData;
+	Honeycomb			*theHoneycomb;
+	__block uint64_t	*theOwnership	= NULL;
+	bool				theWorkFlag;
+	ErrorText			theError;
+
+	if (itsBusyFlag)
+		return false;
+
+	[itsModel lockModelData:&md];
+	theWorkFlag		= (aLocation == ObjectsAtVertices
+					&& md->itsVertexOwnership == NULL
+					&& md->itsNumVertexClasses > 0
+					&& md->itsHoneycomb != NULL);
+	theModelData	= md;
+	theHoneycomb	= md->itsHoneycomb;
+	if ( ! theWorkFlag )
+		SetObjectLocation(md, aLocation);
+	[itsModel unlockModelData:&md];
+	if ( ! theWorkFlag )
+		return true;
+
+	theError = [self runWithProgressTitle:@"Placing the objects at the vertices" prediction:0.0
+					work:^ErrorText{ return ComputeVertexOwnership(theModelData, theHoneycomb, &theOwnership); }
+					elapsed:NULL];
+
+	if (theError == NULL)
+	{
+		[itsModel lockModelData:&md];
+		if (md->itsHoneycomb == theHoneycomb)	//	always true, as the user can't change the tiling meanwhile
+		{
+			FREE_MEMORY_SAFELY(md->itsVertexOwnership);
+			md->itsVertexOwnership	= theOwnership;
+			theOwnership			= NULL;
+			md->itsObjectLocation	= aLocation;
+			md->itsChangeCount++;
+		}
+		[itsModel unlockModelData:&md];
+	}
+	FREE_MEMORY_SAFELY(theOwnership);
+
+	if (theError != NULL && theError != BUILD_CANCELLED)
+		GeometryGamesErrorMessage(theError, u"Objects at vertices");
+
+	return (theError == NULL);
 }
 
 - (ErrorText)loadFlatComparison
@@ -1817,50 +3510,93 @@ CleanUpOpenGeneratorFile:
 	//	Load a cubic 3-torus with the volume of the hyperbolic space, drawn either
 	//	out to the depth that holds as many tiles as the hyperbolic space holds
 	//	out to itsHyperbolicDepth, or out to itsHyperbolicDepth itself.
-	ModelData	*md		= NULL;
-	double		theDepth;
+	//	Modified November 2026 (version 4):  the 3-torus is built in a copy of the ModelData,
+	//	with a progress window, and replaces the current space only when it's complete.
+	ModelData	*md			= NULL,
+				*theCopy	= NULL;
+	double		theDepth,
+				theVolume;
 	ErrorText	theError;
 
-	theDepth = (itsFlatComparisonSameTiles ? FlatDepthWithSameTiles(itsHyperbolicDepth) : itsHyperbolicDepth);
-	if ((4.0/3.0) * PI * theDepth * theDepth * theDepth / itsFlatComparisonVolume > 0.9 * MAX_HONEYCOMB_CELLS)
+	theDepth	= (itsFlatComparisonSameTiles ? FlatDepthWithSameTiles(itsHyperbolicDepth) : itsHyperbolicDepth);
+	theVolume	= itsFlatComparisonVolume;
+	if ((4.0/3.0) * PI * theDepth * theDepth * theDepth / theVolume > 0.9 * MAX_HONEYCOMB_CELLS)
 		return u"The flat comparison would need more tiles than the program can hold.  Draw the hyperbolic space less deep, or compare at the same depth.";
 
 	[itsModel lockModelData:&md];
-	md->itsRequestedHorizonRadius	= theDepth;
-	theError						= LoadFlatComparisonSpace(md, itsFlatComparisonVolume, theDepth);
+	theCopy = CopyModelDataSettings(md);
 	[itsModel unlockModelData:&md];
+	if (theCopy == NULL)
+		return u"Couldn't get memory for the flat comparison.";
+	theCopy->itsRequestedHorizonRadius = theDepth;
+
+	theError = [self runWithProgressTitle:[NSString stringWithFormat:@"Building the flat comparison out to %.1f", theDepth]
+					prediction:0.0
+					work:^ErrorText{ return LoadFlatComparisonSpace(theCopy, theVolume, theDepth); }
+					elapsed:NULL];
+
+	if (theError == NULL)
+	{
+		[itsModel lockModelData:&md];
+		InstallLoadedSpace(md, theCopy);
+		md->itsRequestedHorizonRadius = theDepth;
+		[itsModel unlockModelData:&md];
+	}
+	FreeModelDataCopy(&theCopy);
 
 	return theError;
 }
 
 - (void)reloadCurrentSpace
 {
-	ErrorText	theError	= NULL;
+	//	Modified November 2026 (version 4):  rebuild the current space
+	//	with its current settings, keeping the view.
+	ModelData		*md			= NULL;
+	ErrorText		theError	= NULL;
+	NSDictionary	*theView;
 
 	if (itsHyperbolicFilePath != nil)	//	showing the flat comparison
 	{
 		theError = [self loadFlatComparison];
-		if (theError != NULL)
+		if (theError != NULL && theError != BUILD_CANCELLED)
 			GeometryGamesErrorMessage(theError, u"Couldn't rebuild the flat comparison space");
 		[self refreshDeepTilingPanel];
 	}
 	else
 	if (itsGeneratorFilePath != nil)
-		[self openGeneratorFile:itsGeneratorFilePath];	//	refreshes the panel
+	{
+		[itsModel lockModelData:&md];
+		theView = ViewOfModelData(md);
+		[itsModel unlockModelData:&md];
+		[self openSpace:itsGeneratorFilePath settings:[self currentSettings] view:theView];	//	refreshes the panel
+	}
 	else
 		[self refreshDeepTilingPanel];
 }
 
 - (void)deepTilingBuildRadiusChanged:(id)sender
 {
-	ModelData	*md	= NULL;
+	//	Modified November 2026 (version 4):  rebuild with the new radius,
+	//	keeping the view; if the user stops the build, nothing changes.
+	ModelData			*md		= NULL;
+	NSMutableDictionary	*theSettings;
+	NSDictionary		*theView;
+
+	if (itsBusyFlag || itsGeneratorFilePath == nil || itsHyperbolicFilePath != nil)
+	{
+		[self refreshDeepTilingPanel];
+		return;
+	}
 
 	[itsModel lockModelData:&md];
-	md->itsRequestedBuildRadius		= 0.1 * [[itsBuildRadiusPopUp selectedItem] tag];	//	0.0 = the default
-	md->itsRequestedHorizonRadius	= 0.0;	//	draw as deep as the new honeycomb goes
+	theView = ViewOfModelData(md);
 	[itsModel unlockModelData:&md];
 
-	[self reloadCurrentSpace];
+	theSettings = [self currentSettings];
+	[theSettings setObject:@(0.1 * [[itsBuildRadiusPopUp selectedItem] tag])	forKey:kSettingBuildRadius];	//	0.0 = the default
+	[theSettings setObject:@(0.0)												forKey:kSettingDrawDepth];		//	draw as deep as the new honeycomb goes
+
+	[self openSpace:itsGeneratorFilePath settings:theSettings view:theView];	//	refreshes the panel
 }
 
 - (void)deepTilingDepthChanged:(id)sender
@@ -1898,16 +3634,9 @@ CleanUpOpenGeneratorFile:
 
 - (void)deepTilingFlatModeChanged:(id)sender
 {
-	ErrorText	theError;
-
-	itsFlatComparisonSameTiles = ([[itsFlatModePopUp selectedItem] tag] == 1);
-
-	if (itsHyperbolicFilePath != nil)	//	showing the flat comparison
-	{
-		theError = [self loadFlatComparison];
-		if (theError != NULL)
-			GeometryGamesErrorMessage(theError, u"Flat comparison");
-	}
+	//	Modified November 2026 (version 4):  if the user stops the rebuild
+	//	of the flat comparison, the mode stays as it was.
+	[self applySettingInPlace:kSettingFlatComparisonSameTiles value:@([[itsFlatModePopUp selectedItem] tag] == 1)];
 
 	[self refreshDeepTilingPanel];
 }
@@ -1925,13 +3654,11 @@ CleanUpOpenGeneratorFile:
 
 - (void)deepTilingLocationChanged:(id)sender
 {
-	ModelData	*md	= NULL;
-
 	//	For a deep tiling of an orbifold, switching to vertices
-	//	takes a few seconds while RefreshVertexOwnership() runs.
-	[itsModel lockModelData:&md];
-	SetObjectLocation(md, (ObjectLocation) [[itsLocationPopUp selectedItem] tag]);
-	[itsModel unlockModelData:&md];
+	//	takes a few seconds while ComputeVertexOwnership() runs.
+	//	Modified November 2026 (version 4):  with a progress window;
+	//	if the user stops it, the objects stay where they were.
+	[self setObjectLocationWithProgress:(ObjectLocation) [[itsLocationPopUp selectedItem] tag]];
 
 	[self refreshDeepTilingPanel];
 }
@@ -2098,29 +3825,71 @@ CleanUpOpenGeneratorFile:
 
 - (void)telescopeBuild:(id)sender
 {
-	ModelData	*md			= NULL;
-	ErrorText	theError	= NULL;
-	double		theDepth,
-				theHalfAngle;
-	NSSize		theViewSize;
+	//	Modified November 2026 (version 4):  the telescope tiling is built without
+	//	the lock, with a progress window, while the renderer goes on drawing
+	//	the current tiling, which stays if the user stops the build.
+	ModelData			*md				= NULL,
+						*theModelData;
+	ErrorText			theError		= NULL;
+	double				theDepth,
+						theHalfAngle,
+						thePrediction,
+						theElapsed		= 0.0,
+						theOldSpeed,
+						theOldPrePauseSpeed;
+	bool				theTelescopeFlag;
+	NSSize				theViewSize;
+	__block Matrix		thePlacement;
+	__block Honeycomb	*theHoneycomb	= NULL;
+	__block uint64_t	*theOwnership	= NULL;
 
-	if ([itsTelescopeDepthPopUp selectedItem] == nil)
+	if (itsBusyFlag || [itsTelescopeDepthPopUp selectedItem] == nil)
 		return;
 	theDepth	= 0.1 * [[itsTelescopeDepthPopUp selectedItem] tag];
 	theViewSize	= [itsCurvedSpacesView bounds].size;
 
-	[itsTelescopeStatus setStringValue:@"Building the telescope tiling…"];
-	[itsTelescopeStatus display];
+	[itsModel lockModelData:&md];
+	theTelescopeFlag	= md->itsTelescopeFlag;
+	theHalfAngle		= TELESCOPE_CONE_MARGIN
+						* ViewHalfDiagonalAngle(theViewSize.width, theViewSize.height, md->itsFieldOfView);
+	//	The observer stops, so the view stays put while the tiling is built.
+	theOldSpeed					= md->itsUserSpeed;
+	theOldPrePauseSpeed			= md->itsPrePauseUserSpeed;
+	md->itsUserSpeed			= 0.0;
+	md->itsPrePauseUserSpeed	= 0.0;
+	thePlacement				= md->itsUserBodyPlacement;
+	theModelData				= md;
+	thePrediction				= EstimateBuildSeconds(md, EstimateTelescopeTileCount(md, theDepth, theHalfAngle), true);
+	[itsModel unlockModelData:&md];
+	thePrediction *= [self calibrationForKey:kCalibrationTelescope];
+
+	theError = [self runWithProgressTitle:[NSString stringWithFormat:@"Building the telescope tiling out to %g", theDepth]
+					prediction:thePrediction
+					work:^ErrorText{ return ComputeTelescopeTiling(theModelData, &thePlacement, theDepth, theHalfAngle,
+																	&theHoneycomb, &theOwnership); }
+					elapsed:&theElapsed];
 
 	[itsModel lockModelData:&md];
-	if ( ! md->itsTelescopeFlag )
-		itsDepthBeforeTelescope = md->itsHorizonRadius;
-	theHalfAngle	= TELESCOPE_CONE_MARGIN
-					* ViewHalfDiagonalAngle(theViewSize.width, theViewSize.height, md->itsFieldOfView);
-	theError		= BuildTelescopeTiling(md, theDepth, theHalfAngle);
+	if (theError == NULL)
+	{
+		if ( ! theTelescopeFlag )
+			itsDepthBeforeTelescope = md->itsRequestedHorizonRadius;	//	0 = as deep as built
+		InstallTelescopeTiling(md, &theHoneycomb, &theOwnership, &thePlacement, theDepth, theHalfAngle);
+		thePrediction = EstimateBuildSeconds(md, md->itsTelescopeNumTiles, true);
+	}
+	else	//	stopped or failed:  the observer goes on as before
+	{
+		md->itsUserSpeed			= theOldSpeed;
+		md->itsPrePauseUserSpeed	= theOldPrePauseSpeed;
+	}
 	[itsModel unlockModelData:&md];
+	FreeHoneycomb(&theHoneycomb);
+	FREE_MEMORY_SAFELY(theOwnership);
 
-	if (theError != NULL)
+	if (theError == NULL)
+		[self recordBuildTime:theElapsed prediction:thePrediction calibrationKey:kCalibrationTelescope];
+	else
+	if (theError != BUILD_CANCELLED)
 		GeometryGamesErrorMessage(theError, u"Telescope build");
 
 	[self refreshDeepTilingPanel];
@@ -2128,46 +3897,61 @@ CleanUpOpenGeneratorFile:
 
 - (void)telescopeBack:(id)sender
 {
-	ModelData	*md	= NULL;
-	Matrix		thePlacement;
-	bool		theTelescopeFlag;
+	//	Rebuild the full tiling.  The observer hasn't moved, so the same placement
+	//	lies in the same Dirichlet domain of the rebuilt tiling.
+	//	Modified November 2026 (version 4):  with a progress window; if the user
+	//	stops the rebuild, the telescope tiling stays.
+	ModelData			*md		= NULL;
+	Matrix				thePlacement;
+	NSDictionary		*theView;
+	NSMutableDictionary	*theSettings;
+	bool				theTelescopeFlag;
+
+	if (itsBusyFlag)
+		return;
 
 	[itsModel lockModelData:&md];
-	thePlacement		= md->itsUserBodyPlacement;
 	theTelescopeFlag	= md->itsTelescopeFlag;
+	thePlacement		= md->itsUserBodyPlacement;
+	theView				= ViewOfModelData(md);
 	[itsModel unlockModelData:&md];
 	if ( ! theTelescopeFlag )
 		return;
 
-	[itsTelescopeStatus setStringValue:@"Rebuilding the full tiling…"];
-	[itsTelescopeStatus display];
-
-	[self reloadCurrentSpace];
-
-	//	The observer hasn't moved, so the same placement
-	//	lies in the same Dirichlet domain of the rebuilt tiling.
-	[itsModel lockModelData:&md];
-	if ( ! md->itsTelescopeFlag )
+	if (itsHyperbolicFilePath != nil)	//	a telescope tiling of the flat comparison
 	{
-		md->itsUserBodyPlacement	= thePlacement;
-		md->itsUserSpeed			= 0.0;
-		if (itsDepthBeforeTelescope > 0.0)
-			SetHorizonRadius(md, itsDepthBeforeTelescope);
-		md->itsChangeCount++;
+		if ([self loadFlatComparison] == NULL)
+		{
+			[itsModel lockModelData:&md];
+			md->itsUserBodyPlacement	= thePlacement;
+			md->itsUserSpeed			= 0.0;
+			md->itsPrePauseUserSpeed	= 0.0;
+			md->itsChangeCount++;
+			[itsModel unlockModelData:&md];
+		}
+		[self refreshDeepTilingPanel];
+		return;
 	}
-	[itsModel unlockModelData:&md];
 
-	[self refreshDeepTilingPanel];
+	theSettings = [self currentSettings];
+	[theSettings setObject:@(itsDepthBeforeTelescope) forKey:kSettingDrawDepth];
+	[self openSpace:itsGeneratorFilePath settings:theSettings view:theView];	//	refreshes the panel
 }
 
 - (void)commandFlatComparison:(id)sender
 {
-	ModelData	*md			= NULL;
-	ErrorText	theError	= NULL;
-	double		theVolume	= 0.0,
-				theDepth	= 0.0;
-	bool		theTelescopeFlag;
-	NSString	*theHyperbolicFilePath;
+	//	Modified November 2026 (version 4):  each build has a progress window,
+	//	and if the user stops it, the space on display stays.
+	ModelData			*md			= NULL;
+	ErrorText			theError	= NULL;
+	double				theVolume	= 0.0,
+						theDepth	= 0.0;
+	bool				theTelescopeFlag;
+	NSMutableDictionary	*theSettings;
+	NSDictionary		*theView;
+
+	if (itsBusyFlag)
+		return;
 
 	if (itsHyperbolicFilePath == nil)
 	{
@@ -2189,6 +3973,7 @@ CleanUpOpenGeneratorFile:
 		else
 		if (theVolume > 0.0)
 		{
+			[self saveCurrentSpaceState];	//	the hyperbolic space's view, for the way back
 			itsFlatComparisonVolume	= theVolume;
 			itsHyperbolicDepth		= theDepth;
 			theError				= [self loadFlatComparison];
@@ -2201,29 +3986,28 @@ CleanUpOpenGeneratorFile:
 			itsHyperbolicFilePath	= itsGeneratorFilePath;
 			[itsWindow setTitle:[NSString stringWithFormat:@"%@ — flat comparison",
 				[[itsHyperbolicFilePath lastPathComponent] stringByDeletingPathExtension]]];
-			[self refreshDeepTilingPanel];
 		}
 		else
-		{
+		if (theError != BUILD_CANCELLED)
 			GeometryGamesErrorMessage(theError, u"Flat comparison");
-			if (theVolume > 0.0 && ! theTelescopeFlag)
-				[self openGeneratorFile:itsGeneratorFilePath];	//	restore the hyperbolic space
-		}
+
+		[self refreshDeepTilingPanel];
 	}
 	else
 	{
 		//	Go back to the hyperbolic space, at the depth it had
-		//	(or, when comparing at the same depth, at the current depth).
-		theHyperbolicFilePath = itsHyperbolicFilePath;
-
+		//	(or, when comparing at the same depth, at the current depth),
+		//	and with the view it had.
+		theSettings = [self currentSettings];
 		[itsModel lockModelData:&md];
-		md->itsRequestedHorizonRadius = (itsFlatComparisonSameTiles ? itsHyperbolicDepth : md->itsHorizonRadius);
+		[theSettings setObject:@(itsFlatComparisonSameTiles ? itsHyperbolicDepth : md->itsHorizonRadius)
+						forKey:kSettingDrawDepth];
 		[itsModel unlockModelData:&md];
+		theView = [[self savedStateForSpaceKey:SpaceKeyForPath(itsHyperbolicFilePath)] objectForKey:kStateView];
 
-		[self openGeneratorFile:theHyperbolicFilePath];	//	clears itsHyperbolicFilePath
+		[self openSpace:itsHyperbolicFilePath settings:theSettings view:theView];	//	clears itsHyperbolicFilePath
 	}
 }
-
 
 static NSTextField *AddLabel(
 	NSView		*aParentView,
@@ -2303,18 +4087,27 @@ static NSPopUpButton *AddPopUp(
 }
 
 static NSSlider *AddSlider(
-	NSView	*aParentView,
-	NSRect	aFrame,
-	double	aMinValue,
-	double	aMaxValue,
-	id		aTarget,
-	SEL		anAction)
+	NSView		*aParentView,
+	NSRect		aFrame,
+	double		aMinValue,
+	double		aMaxValue,
+	id			aTarget,
+	SEL			anAction,
+	NSString	*aSettingKey)	//	added November 2026 (version 4):  the setting a double-click restores
 {
 	NSSlider	*theSlider;
 
-	theSlider = [NSSlider sliderWithValue:aMinValue minValue:aMinValue maxValue:aMaxValue target:aTarget action:anAction];
+	//	Modified November 2026 (version 4):  a CurvedSpacesSlider, which restores
+	//	its setting's default when double-clicked, and has a "Restore Default" menu.
+	theSlider = [CurvedSpacesSlider sliderWithValue:aMinValue minValue:aMinValue maxValue:aMaxValue target:aTarget action:anAction];
 	[theSlider setFrame:aFrame];
 	[theSlider setContinuous:YES];
+	if (aSettingKey != nil)
+	{
+		[theSlider setIdentifier:aSettingKey];
+		[theSlider setToolTip:@"Double-click to restore the default."];
+		AttachRestoreDefaultMenu(theSlider, aSettingKey, aTarget);
+	}
 	[aParentView addSubview:theSlider];
 
 	return theSlider;
@@ -2378,6 +4171,81 @@ static CGFloat LinearToSRGB(
 	if (c <= 0.0031308)
 		return (CGFloat)(12.92 * c);
 	return (CGFloat)(1.055 * pow(c, 1.0/2.4) - 0.055);
+}
+
+//	Added November 2026 (version 4):  helpers for the Space tab, the saved states,
+//	the "Restore Default" menus and the progress reports.
+
+static NSArray<NSDictionary *> *ListedSpaces(void)
+{
+	//	The spaces the Space tab offers.  "Change Space…" lists them all.
+	return @[
+		@{@"Group": @"Hyperbolic",	@"Title": @"Seifert Weber R",				@"Path": @"Hyperbolic/Seifert Weber R.gen"},
+		@{@"Group": @"Hyperbolic",	@"Title": @"Mirrored Dodecahedron",			@"Path": @"Hyperbolic/Mirrored Dodecahedron.gen"},
+		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic First",				@"Path": @"Hyperbolic/Hyperbolic First.gen"},
+		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic Second",				@"Path": @"Hyperbolic/Hyperbolic Second.gen"},
+		@{@"Group": @"Hyperbolic",	@"Title": @"Hyperbolic Third",				@"Path": @"Hyperbolic/Hyperbolic Third.gen"},
+		@{@"Group": @"Flat",		@"Title": @"3-Torus",						@"Path": @"Basic/3-Torus.gen"},
+		@{@"Group": @"Spherical",	@"Title": @"Poincaré Dodecahedral Space",	@"Path": @"Basic/Poincaré Dodecahedral Space.gen"}
+	];
+}
+
+static NSString *SpaceKeyForPath(
+	NSString	*aPath)
+{
+	//	The name under which a space's settings and view are saved:
+	//	its path within the Sample Spaces folder (or, for a file elsewhere, its full path),
+	//	in Unicode's composed form, so that "Poincaré" is always spelled the same way.
+	//	Two files hold the same space as two others, so they share their states.
+	NSString	*theKey;
+	NSRange		theRange;
+
+	if (aPath == nil)
+		return nil;
+
+	theKey		= [aPath precomposedStringWithCanonicalMapping];
+	theRange	= [theKey rangeOfString:@"Sample Spaces/" options:NSBackwardsSearch];
+	if (theRange.location != NSNotFound)
+		theKey = [theKey substringFromIndex:NSMaxRange(theRange)];
+
+	if ([theKey isEqualToString:@"Basic/Mirrored Dodecahedron.gen"])
+		theKey = @"Hyperbolic/Mirrored Dodecahedron.gen";
+	if ([theKey isEqualToString:@"Flat/Torus Cubic.gen"])
+		theKey = @"Basic/3-Torus.gen";
+
+	return theKey;
+}
+
+static void AttachRestoreDefaultMenu(
+	NSView		*aControl,	//	a slider, a checkbox or a label (a pop-up button's own menu holds its items)
+	NSString	*aKey,
+	id			aTarget)
+{
+	NSMenu		*theMenu;
+	NSMenuItem	*theItem;
+
+	theMenu	= [[NSMenu alloc] initWithTitle:@""];
+	theItem	= [theMenu addItemWithTitle:@"Restore Default" action:@selector(deepTilingRestoreDefault:) keyEquivalent:@""];
+	[theItem setTarget:aTarget];
+	[theItem setRepresentedObject:aKey];
+	[aControl setMenu:theMenu];
+}
+
+static NSString *FormatLargeCount(
+	double	aCount)
+{
+	return [NSNumberFormatter localizedStringFromNumber:@((long long) llround(aCount > 0.0 ? aCount : 0.0))
+					numberStyle:NSNumberFormatterDecimalStyle];
+}
+
+static NSString *DescribeBuildTime(
+	double	aSeconds)	//	the expected time of a build
+{
+	//	Mention the time only when it's long enough to notice.
+	if ( ! (aSeconds >= 2.0) )
+		return @"";
+
+	return [NSString stringWithFormat:@", about %@", FormatDuration(aSeconds, true)];
 }
 
 @end

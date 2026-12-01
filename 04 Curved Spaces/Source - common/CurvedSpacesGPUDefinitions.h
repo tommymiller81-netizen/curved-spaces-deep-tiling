@@ -62,6 +62,10 @@ typedef struct
 			itsLightBackground,			//	1 = white background, 0 = black
 			itsRedshiftColoring;		//	0 = none, 1 = red/blue, 2 = spectrum
 
+	//	Added November 2026 (version 4), also at the end:  the curvature of space,
+	//	+1 (spherical), 0 (flat) or -1 (hyperbolic), for the elliptical galaxy.
+	float	itsCurvature;
+
 } CurvedSpacesUniformData;
 
 //	For the most part the same GPU vertex function works for all three geometries

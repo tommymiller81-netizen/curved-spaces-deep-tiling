@@ -254,11 +254,57 @@ typedef enum
 	CenterpieceNone,
 	CenterpieceEarth,
 	CenterpieceGalaxy,
-	CenterpieceGyroscope
+	CenterpieceGyroscope,
+	CenterpieceEllipticalGalaxy	//	added November 2026 (version 4):  a spherical galaxy, drawn as a glowing ball
 #ifdef SHAPE_OF_SPACE_CH_7
 	, CenterpieceCube	//	For figures in Chapter 7 of The Shape of Space
 #endif
 } CenterpieceType;
+
+//	Added November 2026 (version 4):  progress reports and cancellation.
+//
+//	The long computations -- finding the tiles, building the Dirichlet domain
+//	and the honeycomb, assigning the objects at shared vertices -- call
+//	ReportProgress() every few thousand steps.  When the platform-dependent code
+//	has installed a callback with StartProgress(), ReportProgress() passes it
+//	the fraction of the whole job done so far, and returns false once the
+//	callback has returned false (the user asked to stop).  The computation then
+//	stops and returns BUILD_CANCELLED.  PlanProgress() divides a job into stages,
+//	each with its expected number of steps and its share of the expected time.
+//	All of this runs on the main thread.
+typedef enum
+{
+	ProgressPhaseNone,
+	ProgressPhaseTiles,			//	finding the tiles (breadth-first search through the group)
+	ProgressPhaseSorting,		//	sorting them by distance
+	ProgressPhaseDomain,		//	building the Dirichlet domain
+	ProgressPhaseHoneycomb,		//	storing the tiles in the honeycomb
+	ProgressPhaseVertices		//	deciding which tile carries the object at each shared vertex
+} ProgressPhase;
+
+typedef struct
+{
+	ProgressPhase	itsPhase;
+	double			itsSteps,	//	expected number of steps (0 if not known)
+					itsWeight,	//	expected share of the job's time (any positive scale)
+					itsShape;	//	p such that, with a fraction x of the steps done, about x^p of the stage's time
+								//	has passed (0 for p = 1:  the steps take equal times)
+} ProgressStage;
+
+typedef struct
+{
+	ProgressPhase	itsPhase;
+	double			itsDone,		//	steps done in the current stage
+					itsTotal,		//	steps expected in the current stage (0 if not known)
+					itsFraction;	//	fraction of the whole job done, 0 to 1, or -1 if not known
+	bool			itsTotalIsEstimate;
+} ProgressReport;
+
+typedef bool	(*ProgressCallback)(void *aContext, const ProgressReport *aReport);	//	returns false to stop
+
+extern const Char16	gBuildCancelledText[];
+#define BUILD_CANCELLED		((ErrorText) gBuildCancelledText)
+#define MAX_PROGRESS_STAGES	12
 
 #ifdef START_OUTSIDE
 typedef enum
@@ -688,8 +734,31 @@ extern double		TelescopeAimAngle(ModelData *md);
 extern double		ViewHalfDiagonalAngle(double aViewWidth, double aViewHeight, double aFieldOfView);
 extern void			ClearVertexClasses(ModelData *md);
 extern void			RefreshVertexOwnership(ModelData *md);
+//	Added November 2026 (version 4):  building a space or a tiling without touching
+//	the ModelData that is on display, so that the old space stays in place
+//	(and in view) until the new one is complete, and stays if the user stops the build.
+extern ErrorText	ComputeVertexOwnership(ModelData *md, Honeycomb *aHoneycomb, uint64_t **aVertexOwnership);
+extern ModelData	*CopyModelDataSettings(ModelData *md);
+extern void			FreeModelDataCopy(ModelData **aModelDataCopy);
+extern void			InstallLoadedSpace(ModelData *md, ModelData *aLoadedSpace);
+extern ErrorText	ComputeTelescopeTiling(ModelData *md, Matrix *aUserBodyPlacement, double aConeDepth, double aConeHalfAngle,
+						Honeycomb **aHoneycomb, uint64_t **aVertexOwnership);
+extern void			InstallTelescopeTiling(ModelData *md, Honeycomb **aHoneycomb, uint64_t **aVertexOwnership,
+						Matrix *aUserBodyPlacement, double aConeDepth, double aConeHalfAngle);
+extern double		EstimateFullBuildTileCount(ModelData *md, double aBuildRadius);
+extern double		EstimateBuildSeconds(ModelData *md, double aNumTiles, bool aTelescopeFlag);
+extern double		InitialUserSpeed(void);
 
 //	in CurvedSpacesTiling.c
+//	Added November 2026 (version 4):  progress reports and cancellation (see ProgressPhase above).
+extern void			StartProgress(ProgressCallback aCallback, void *aContext);
+extern void			StopProgress(void);
+extern bool			ProgressCancelled(void);
+extern bool			ProgressIsActive(void);
+extern void			PlanProgress(unsigned int aNumStages, const ProgressStage someStages[]);
+extern void			SetProgressStageSteps(unsigned int aStage, double aNumSteps);
+extern void			SuppressProgress(bool aSuppressFlag);
+extern bool			ReportProgress(ProgressPhase aPhase, double aDone, double aTotal);
 extern ErrorText	ConstructHolonomyGroup(MatrixList *aGeneratorList, double aTilingRadius, MatrixList **aHolonomyGroup);
 extern ErrorText	NeedsBackHemisphere(MatrixList *aHolonomyGroup, SpaceType aSpaceType, bool *aDrawBackHemisphereFlag);
 extern ErrorText	ConstructTelescopeHolonomyGroup(MatrixList *aFacePairings, Matrix *aViewMatrix, SpaceType aSpaceType,

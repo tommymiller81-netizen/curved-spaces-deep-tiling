@@ -59,6 +59,12 @@ constant bool	gUseCubeMap			[[ function_constant(1) ]];	//	 8-bit boolean
 constant bool	gUsePlainTexture = ! gUseCubeMap;
 constant uint	gShapeOfSpaceFigure	[[ function_constant(2) ]];	//	32-bit unsigned integer
 
+//	Added November 2026 (version 4):  the elliptical galaxy (see EllipticalGalaxyVertex() below).
+//	The constant is optional, so a pipeline made without it draws as before.
+constant bool	gEllipticalGalaxyValue	[[ function_constant(3) ]];
+constant bool	gEllipticalGalaxy		= is_function_constant_defined(gEllipticalGalaxyValue) ? gEllipticalGalaxyValue : false;
+constant bool	gUsePlainTextureSample	= gUsePlainTexture && ! gEllipticalGalaxy;
+
 
 struct VertexInput
 {
@@ -281,6 +287,145 @@ static half3 RedshiftColor(
 	return theColorA + s * (theColorB - theColorA);
 }
 
+//	Added November 2026 (version 4):  the elliptical galaxy.
+//
+//	The galaxy is a ball of light with the same look from every direction.
+//	It is drawn as a disk through the galaxy's center, perpendicular to the line
+//	of sight, so it always faces the observer, and the fragment function shades it
+//	with the surface brightness of a King (1962) profile.  Each vertex of the disk
+//	(a 16-gon around the unit circle) arrives with
+//
+//		pos		the galaxy's center, in the tile's own coordinates
+//		tex.xy	the vertex's position (u,v) on the 16-gon
+//		tex.z	the galaxy's radius ρ, in the program's units
+//
+//	The disk is the totally geodesic disk of radius ρ about the center c,
+//	{c + tan_κ(ρ)(u e1 + v e2)} in projective coordinates, where tan_κ is tan, the identity
+//	or tanh in spherical, flat and hyperbolic space, and e1, e2 are unit tangent vectors
+//	at c orthogonal to each other and to the direction towards the observer.
+//	The work is done in the tile's coordinates, where c is close to (0,0,0,1),
+//	so the vectors keep their precision however far the tile is from the observer.
+
+static float GalaxyDot(float4 a, float4 b, float aCurvature)
+{
+	//	The inner product for tangent vectors:  Euclidean in R⁴ (spherical, κ = +1),
+	//	Euclidean in R³ (flat, κ = 0, tangent vectors have w = 0)
+	//	or Minkowski (hyperbolic, κ = -1).
+	return dot(a.xyz, b.xyz) + aCurvature * a.w * b.w;
+}
+
+static float4 GalaxyTangent(float4 aVector, float4 aCenter, float aCurvature)
+{
+	//	The part of aVector tangent to space at aCenter.  For κ = ±1,
+	//	<aCenter, aCenter> = κ, so this subtracts κ <v, c> c.
+	return aVector - aCurvature * GalaxyDot(aVector, aCenter, aCurvature) * aCenter;
+}
+
+static float4 GalaxyNormalize(float4 aVector, float4 aFallback, float aCurvature)
+{
+	float	theNormSquared = GalaxyDot(aVector, aVector, aCurvature);
+
+	return (theNormSquared > 1.0e-20f ? aVector * rsqrt(theNormSquared) : aFallback);
+}
+
+static float4 EllipticalGalaxyVertex(
+	float4		aCenter,		//	the galaxy's center, in the tile's coordinates
+	float3		aCorner,		//	(u, v, radius)
+	float4x4	aTileToView,	//	takes the tile's coordinates to the observer's
+	float		aCurvature)		//	+1, 0 or -1
+{
+	float4	theObserver,
+			theToObserver,
+			theAxes[3],
+			e1,
+			e2;
+	float3	theWeights;
+	float	theRadius,
+			theTangent;
+
+	//	The observer's position in the tile's coordinates, M⁻¹(0,0,0,1).
+	//	M is an isometry:  M⁻¹ = Mᵀ in spherical space and J Mᵀ J in hyperbolic space,
+	//	with J = diag(1,1,1,-1), while a Euclidean motion [R t; 0 1] has M⁻¹(0,0,0,1) = (-Rᵀt, 1).
+	//	(aTileToView[i] is the matrix's i-th column.)
+	if (aCurvature > 0.5f)
+		theObserver = float4( aTileToView[0].w,  aTileToView[1].w,  aTileToView[2].w, aTileToView[3].w);
+	else
+	if (aCurvature < -0.5f)
+		theObserver = float4(-aTileToView[0].w, -aTileToView[1].w, -aTileToView[2].w, aTileToView[3].w);
+	else
+		theObserver = float4(	-dot(aTileToView[0].xyz, aTileToView[3].xyz),
+								-dot(aTileToView[1].xyz, aTileToView[3].xyz),
+								-dot(aTileToView[2].xyz, aTileToView[3].xyz),
+								1.0f);
+
+	//	The unit tangent vector at the center pointing towards the observer.
+	if (aCurvature > 0.5f || aCurvature < -0.5f)
+		theToObserver = GalaxyTangent(theObserver, aCenter, aCurvature);
+	else
+		theToObserver = float4(theObserver.xyz - aCenter.xyz, 0.0f);
+	theToObserver = GalaxyNormalize(theToObserver, GalaxyTangent(float4(0.0f, 0.0f, 1.0f, 0.0f), aCenter, aCurvature), aCurvature);
+
+	//	Two more unit tangent vectors, from the coordinate axes least aligned
+	//	with the line of sight, by the Gram-Schmidt process.
+	theAxes[0]	= float4(1.0f, 0.0f, 0.0f, 0.0f);
+	theAxes[1]	= float4(0.0f, 1.0f, 0.0f, 0.0f);
+	theAxes[2]	= float4(0.0f, 0.0f, 1.0f, 0.0f);
+	theWeights	= abs(theToObserver.xyz);
+	if (theWeights.x >= theWeights.y && theWeights.x >= theWeights.z)
+	{
+		e1 = theAxes[1];
+		e2 = theAxes[2];
+	}
+	else
+	if (theWeights.y >= theWeights.z)
+	{
+		e1 = theAxes[2];
+		e2 = theAxes[0];
+	}
+	else
+	{
+		e1 = theAxes[0];
+		e2 = theAxes[1];
+	}
+	e1 = GalaxyTangent(e1, aCenter, aCurvature);
+	e1 = e1 - GalaxyDot(e1, theToObserver, aCurvature) * theToObserver;
+	e1 = GalaxyNormalize(e1, theAxes[0], aCurvature);
+	e2 = GalaxyTangent(e2, aCenter, aCurvature);
+	e2 = e2 - GalaxyDot(e2, theToObserver, aCurvature) * theToObserver
+			- GalaxyDot(e2, e1, aCurvature) * e1;
+	e2 = GalaxyNormalize(e2, theAxes[1], aCurvature);
+
+	//	The vertex of the disk, in projective coordinates.
+	theRadius = aCorner.z;
+	if (aCurvature > 0.5f)
+		theTangent = tan(theRadius);
+	else
+	if (aCurvature < -0.5f)
+		theTangent = tanh(theRadius);
+	else
+		theTangent = theRadius;
+
+	return aCenter + theTangent * (aCorner.x * e1 + aCorner.y * e2);
+}
+
+static half EllipticalGalaxyGlow(
+	float	aRadiusSquared)	//	r², with r = 1 at the edge of the disk
+{
+	//	The surface brightness of a King (1962) model, normalized to 1 at the center
+	//	and 0 at the tidal radius r = 1, with core radius r_c = 0.2:
+	//
+	//		I(r)  =  [ (1 + r²/r_c²)^(-1/2) - (1 + 1/r_c²)^(-1/2) ]²  /  [ 1 - (1 + 1/r_c²)^(-1/2) ]²
+	//
+	const float	theInverseCoreSquared	= 25.0f,					//	1/r_c²
+				theEdge					= 0.19611614f,				//	(1 + 1/r_c²)^(-1/2) = 1/√26
+				theScale				= 1.0f / (1.0f - 0.19611614f);
+	float		a;
+
+	a = (rsqrt(1.0f + aRadiusSquared * theInverseCoreSquared) - theEdge) * theScale;
+
+	return half(a > 0.0f ? a * a : 0.0f);
+}
+
 vertex VertexOutput CurvedSpacesVertexFunction(
 	VertexInput							in				[[ stage_in							]],
 	const device float4x4				*tilingGroup	[[ buffer(BufferIndexTilingGroup)	]],	//	includes view matrix (and antipodal map where appropriate)
@@ -291,7 +436,8 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 //	ushort								iid				[[ instance_id						]])
 {
 	VertexOutput	out;
-	float4			theTransformedPosition;
+	float4			theModelPosition,	//	added November 2026 (version 4)
+					theTransformedPosition;
 	half			theFogValue;
 	float			theDistance,	//	added November 2026 (version 3)
 					theDepthCue,
@@ -299,9 +445,15 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 
 	//	position
 	
+	//	Added November 2026 (version 4):  the elliptical galaxy's disk faces the observer.
+	if (gEllipticalGalaxy)
+		theModelPosition = EllipticalGalaxyVertex(in.pos, in.tex, tilingGroup[iid], uniforms.itsCurvature);
+	else
+		theModelPosition = in.pos;
+
 	//	tilingGroup[iid] holds the pre-computed product of the tiling matrix and the view matrix
 	//	(and also the antipodal map, in the case of ShaderSphericalFogBoxBack).
-	theTransformedPosition = tilingGroup[iid] * in.pos;
+	theTransformedPosition = tilingGroup[iid] * theModelPosition;
 
 	//	Typically we render to the full clipping box.
 	//	The only exceptions are spherical spaces that lack antipodal symmetry
@@ -339,7 +491,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	//	which use the fog alone.
 	if (DepthCuesWanted())
 	{
-		theDistance	= ViewDistance(theTransformedPosition, in.pos);
+		theDistance	= ViewDistance(theTransformedPosition, theModelPosition);
 		theDepthCue	= DepthCueFactor(theDistance, uniforms);
 		theFogValue	= half(1.0f - exp( - theDistance * uniforms.itsFogInverseLength ));
 		theRedshift	= RedshiftParameter(theDistance, uniforms);	//	added November 2026 (version 3)
@@ -401,6 +553,11 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 		//	Modified November 2026 (version 3):  the fragment function applies
 		//	the depth cue after texturing, fading towards the background color.
 		out.color = in.col;
+
+		//	Added November 2026 (version 4):  on a white background the elliptical
+		//	galaxy is drawn in a darker brown, so that it stands out.
+		if (gEllipticalGalaxy && uniforms.itsLightBackground != 0.0f)
+			out.color = half4(0.40h, 0.25h, 0.10h, 1.00h);
 	}
 
 	//	Added November 2026 (version 3).  The Shape of Space figures above
@@ -423,13 +580,21 @@ fragment half4 CurvedSpacesFragmentFunction(
 	half	theCue,		//	added November 2026 (version 3)
 			theValue;
 
-	if (gUsePlainTexture)
+	if (gUsePlainTextureSample)	//	modified November 2026 (version 4), was gUsePlainTexture
 	{
 		tmpTexelColor = plainTexture.sample(textureSampler, in.texCoords.xy);
 	}
 	if (gUseCubeMap)
 	{
 		tmpTexelColor = cubeMapTexture.sample(textureSampler, in.texCoords.xyz);
+	}
+	if (gEllipticalGalaxy)	//	added November 2026 (version 4)
+	{
+		//	A glowing ball:  premultiplied white, times the King profile.
+		theValue = EllipticalGalaxyGlow(dot(in.texCoords.xy, in.texCoords.xy));
+		if (theValue <= 0.0h)
+			discard_fragment();
+		tmpTexelColor = half4(theValue);
 	}
 
 	if (gShapeOfSpaceFigure == 166)	//	figure 16.6

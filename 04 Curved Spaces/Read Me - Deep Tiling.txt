@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 3)
+Curved Spaces -- deep hyperbolic tiling (version 4)
 ===================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -12,7 +12,16 @@ spaces, de Sitter in hyperbolic spaces), coloring by redshift, a brightness
 control, a light background, and controls for the vertex figures, the
 observer and the centerpiece.
 
-The file deep-tiling-v3.patch shows every change line by line, relative to
+Version 4 adds a Space tab for choosing among seven spaces; settings and a
+view (position and direction) kept for each space, saved as you go and
+restored when the space is opened again; ways to restore the default of one
+setting, of the current space or of every space; an option to show all the
+panel's tabs at once; an elliptical galaxy among the centerpieces; and a
+progress window for long computations, which shows the time elapsed and an
+estimate of the time left, and from which the computation can be stopped
+(Esc), leaving the space on display as it was.
+
+The file deep-tiling-v4.patch shows every change line by line, relative to
 Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the three binary files
 that version 2.1 added (see "Changes from Weeks' code") without their
 contents.
@@ -79,10 +88,17 @@ The Deep Tiling panel
 
 The panel opens next to the main window at launch.  View > Deep Tiling
 Controls... (Command-D) brings it back after it has been closed.  It has
-four tabs.  Below them it shows how many tiles (and, for objects at
-vertices, how many objects) the current view draws, and the volume estimate
-Vol = pi (sinh 2r - 2r) / (number of tiles), where r = b + 1 and b is the
-build radius.
+five tabs.  Below them are the buttons Restore Defaults for This Space and
+Restore All Defaults... (see "Saved settings and views"), the checkbox Show
+all tabs at once, which shows the five tabs side by side in one larger panel
+(also View > Show All Deep Tiling Tabs at Once), and two status lines:  how
+many tiles (and, for objects at vertices, how many objects) the current view
+draws, and the volume estimate Vol = pi (sinh 2r - 2r) / (number of tiles),
+where r = b + 1 and b is the build radius.
+
+Each control's menu (Control-click or right-click the control, or for a
+pop-up menu its label) has the item Restore Default, which gives that one
+setting its default value.  Double-clicking a slider does the same.
 
 Distances.  d is the distance along the line of sight in the program's own
 units, in which spherical and hyperbolic spaces have curvature radius 1.
@@ -92,16 +108,41 @@ to be proportional to d, with a constant of proportionality that the
 program does not fix (see "h = R at d" below).
 
 
+Space tab
+
+  Now showing       The name of the space on display, and whether it is the
+                    flat comparison or a telescope tiling.
+
+  The buttons       Seifert Weber R, Mirrored Dodecahedron, Hyperbolic First,
+                    Hyperbolic Second and Hyperbolic Third (hyperbolic),
+                    3-Torus (flat) and Poincare Dodecahedral Space
+                    (spherical) open that space with the settings and view it
+                    had when it was last shown (see "Saved settings and
+                    views").  When the space on display is not one of these,
+                    no button is selected.
+
+  Change Space...   The same as Space > Change Space... (Command-O), which
+                    lists every space.
+
+  Back to the center
+                    Takes you back to the starting point, facing the starting
+                    direction, and stops the motion.  It is not available
+                    with a telescope tiling, which holds only the view from
+                    where you are.
+
+
 Tiling tab
 
   Build tiling to   How far out the tiling is computed when a space is loaded.
                     "Default" is 6.0 for the Seifert-Weber space and the
                     mirrored dodecahedron and 5.0 for other hyperbolic spaces.
-                    Each item shows the expected number of tiles; items beyond
-                    the honeycomb limit (see Limits) are dimmed.  Changing it
-                    rebuilds the tiling and returns you to the center.  The
-                    setting carries over to the next space you open.  It
-                    applies to hyperbolic spaces only.
+                    Each item shows the expected number of tiles and, when it
+                    is 2 s or more, the expected time (see "Long
+                    computations"); items beyond the honeycomb limit (see
+                    Limits) are dimmed.  Changing it rebuilds the tiling; you
+                    keep your position and direction, and the motion stops.
+                    Each space keeps its own setting.  It applies to
+                    hyperbolic spaces only.
 
   Draw out to       How far out tiles are drawn, from 0.25 up to the build
                     radius, without rebuilding.
@@ -135,7 +176,7 @@ Tiling tab
                     r = 20.2 for D = 5, 39.4 for D = 6, 76.7 for D = 7 and
                     149 for D = 8.  "Same depth" draws it out to D, as in
                     version 2.  Choose the button again to go back to the
-                    hyperbolic space, at the depth it had.
+                    hyperbolic space, at the depth and with the view it had.
 
 
 Telescope tab
@@ -156,10 +197,12 @@ Telescope tab
   It is found by a breadth-first search through the face pairings of the
   Dirichlet domain, keeping only the tiles that pass this test.
 
-  Depth             The depth menu shows the estimated number of tiles for
-                    the current window and field of view.  Depths that would
-                    need more than 12,000,000 tiles (about 6 GB while the
-                    tiling is built) are dimmed.
+  Depth             The depth menu shows the estimated number of tiles and,
+                    when it is 2 s or more, the expected time, for the current
+                    window and field of view.  Depths that would need more
+                    than 12,000,000 tiles (about 6 GB while the tiling is
+                    built) are dimmed.  Each space keeps the depth chosen;
+                    until one is chosen, the menu takes the deepest available.
 
   Build along this view
                     Builds the telescope tiling.  While it is in use you can
@@ -177,14 +220,17 @@ Telescope tab
 
                          depth   half-angle      tiles    build time
       Seifert-Weber       11.0        2.0      1,192,248       3.4 s
-      Seifert-Weber       13.0        0.5      3,951,748      14.7 s
+      Seifert-Weber       13.0        0.5      3,951,748      15.1 s
       Hyperbolic First    10.0        1.0        733,758       2.7 s
+      cubic 3-torus      800.0        2.0        795,770       2.5 s
 
 
 Objects tab
 
   Centerpiece       Shows or hides the object in each tile, and chooses the
-                    Earth, the galaxy or the gyroscope (as View > Centerpiece).
+                    Earth, the galaxy, the elliptical galaxy or the gyroscope
+                    (as View > Centerpiece).  See "The elliptical galaxy"
+                    below.
 
   Objects at        Tile centers (Weeks' original placement), Face centers,
                     or Vertices.  See "Where the objects go" below.
@@ -197,6 +243,8 @@ Objects tab
                     screen, so distant objects remain visible.
 
   Show walls        Shows or hides the walls of the tiles.
+
+  Color coding      As View > Color Coding.
 
   Show self         Shows or hides the observer's own images (as View > Self).
 
@@ -274,9 +322,10 @@ Light tab
                     fade towards white instead of black; point sources are
                     black (or in their redshift colors).
 
-  Fog length, inverse-square dimming, redshift colors, brightness and the
-  light background need the version 3 GPU functions.  If those did not
-  compile, the tab says so and these controls are dimmed.
+  Fog length, inverse-square dimming, redshift colors, brightness, the
+  light background and the elliptical galaxy need the version 3 GPU
+  functions.  If those did not compile, the tab says so, and these controls
+  and the elliptical galaxy are dimmed.
 
 
 Where the objects go
@@ -307,6 +356,100 @@ Vertices       One object at each vertex of the tiling.  The face pairings sort
 In the 3-sphere and the odd-order lens spaces, point sources and objects at
 vertices are not available; those spaces show ordinary objects at the tile
 centers instead.
+
+
+The elliptical galaxy
+---------------------
+
+A ball of light that looks the same from every direction.  It is drawn as
+the disk of radius rho about the object's position that is perpendicular to
+the line of sight, so it always faces the observer; seen from distance D it
+subtends the angle alpha with tan alpha = tanh rho / sinh D in hyperbolic
+spaces (rho / D in flat spaces, tan rho / sin D in spherical spaces).  rho is
+0.3 times the object size, at most 2.2 in hyperbolic spaces and 0.45 pi in
+spherical spaces.  Its brightness falls from the center as the surface
+brightness of a King (1962) model with core radius rho/5 and tidal radius
+rho, normalized to 1 at the center and 0 at the edge:
+
+    I(s)  =  [ (1 + s^2/s_c^2)^(-1/2) - (1 + 1/s_c^2)^(-1/2) ]^2
+             / [ 1 - (1 + 1/s_c^2)^(-1/2) ]^2 ,        s_c = 0.2,
+
+where s runs from 0 at the center of the disk to 1 at its edge, in the
+disk's projective coordinates (s = tanh r / tanh rho in hyperbolic space,
+for a point at distance r from the center).  Its color is RGB (1.00, 0.72,
+0.45), before the depth cues of the Light tab.
+
+    King, I. (1962), The structure of star clusters. I. An empirical density
+    law, Astronomical Journal 67, 471.  doi:10.1086/108756
+
+
+Saved settings and views
+------------------------
+
+Each space keeps its own settings -- everything on the Tiling, Telescope,
+Objects and Light tabs, including the centerpiece and the color coding, and
+the size of the openings in the walls (the left and right arrow keys, or a
+pinch on a trackpad) -- and its view, your position and direction.  They are
+saved in the program's preferences as you go, about twice a second, and
+restored when the space is opened again, from the Space tab or with Change
+Space..., and at the next launch, which reopens the space you had last.  A
+restored view starts with the motion stopped.  A space opened for the first
+time gets the defaults and the starting point.  Neither a telescope tiling
+nor the flat comparison is restored:  the space opens with its full tiling.
+While the flat comparison is shown, the hyperbolic space's settings and view
+are not saved, and going back restores the view it had.
+
+Basic/Mirrored Dodecahedron and Hyperbolic/Mirrored Dodecahedron are the
+same file, and so are Basic/3-Torus and Flat/Torus Cubic; each pair shares
+one saved state.
+
+Restore Default, in a control's menu or by double-clicking a slider, gives
+one setting of the current space its default.  Restore Defaults for This
+Space (the button, or the Space menu) gives the current space its default
+settings and starting view, as when it is opened for the first time; it
+rebuilds the tiling if the build radius changes or if a telescope tiling or
+the flat comparison is shown.  Restore All Defaults... (the button, or the
+Space menu) asks first, then does the same for every space.  Neither changes
+the panel's layout or the measured build speeds (see "Long computations").
+
+The states are kept under the keys DeepTilingSpaceStates and
+DeepTilingLastSpace in the preferences of org.example.CurvedSpaces-DeepTiling.
+
+
+Long computations
+-----------------
+
+Building a tiling (opening a space, a new build radius, the flat comparison,
+Back to full tiling), building a telescope tiling and placing the objects at
+the vertices of an orbifold show a progress window when they take more than
+0.4 s.  It shows what is being computed, a progress bar, the time elapsed
+and the estimated time left.  Cancel, or the Esc key, stops the computation.
+The new tiling is built separately from the one on display, which goes on
+being drawn and is replaced only when the new one is complete, so stopping
+leaves everything as it was.  While the window is up, the rest of the
+program does not respond.
+
+The time left is estimated from the rate of progress over the last 4
+seconds.  The progress bar follows the expected time rather than the count
+of tiles:  the search for the tiles of a hyperbolic space finds its later
+tiles faster than its first ones (with a fraction x of the tiles found,
+about x^0.82 of the search's time has passed; x^0.95 for the telescope
+build), and in a flat space the reverse (x^1.35, and x^1.40 for the
+telescope build).  In tests of nine builds of 2.7 to 10.3 s, the estimate
+stayed within 25% of the actual time left while more than a second remained.
+
+Before the first second, and in the Build tiling to and Depth menus, the
+time is predicted from the number of tiles N.  On one core of an Apple M1 a
+build takes, per million tiles, 2.83 s for a hyperbolic space, 5.99 s for a
+flat space (which is tiled twice), and 3.39 s and 2.29 s for telescope
+builds of hyperbolic and flat spaces, with the time per tile growing as
+N^0.18.  For objects at the vertices of an orbifold, add 0.002 s per million
+tiles times the sum, over the vertex classes, of the number of tiles that
+share a vertex of the class, minus one (0.28 s per million tiles for the
+mirrored dodecahedron, with 20 classes of 8 tiles).  The prediction is
+rescaled by how long this Mac's
+earlier builds of the same space took (a running geometric mean of the
+measured over the predicted time, for builds of 0.5 s or more).
 
 
 What was tested before release
@@ -340,11 +483,41 @@ The modifications were made on an Apple M1 Mac.
 -   Version 3 was built with build-mac.sh (clang, macOS 27.2 SDK).  All source
     files compile and link, and the program's signature verifies.  The one
     compiler warning is Weeks' own #warning in GeometryGamesWindowController.m.
--   The program has not been run in the environment in which it was built,
-    which had no access to the GPU.  The panel's layout, the colors on the
-    screen, the scroll wheel and the creation of the GPU pipeline states are
-    therefore untested until the program runs on a Mac.  The iOS version was
-    not checked.
+-   Version 3 was not run in the environment in which it was built, which
+    had no access to the GPU; it was then run on an iMac (Apple M1, macOS
+    27.2).  The iOS version was not checked.
+-   Version 4:  the C code was compiled with clang and run with a test
+    program on the program's own space files.  A build of the Seifert-Weber
+    space to 7.5, stopped after 1.5 s, returns after 1.6 s with all the
+    memory it used freed.  A space built separately and then installed
+    replaces the one on display and keeps the settings; a build stopped
+    partway leaves the space on display unchanged.  The progress fraction
+    never decreases.  The estimated numbers of tiles behind the progress
+    reports are within 6% of the actual numbers.
+-   Version 4:  the telescope build in flat spaces finds the same tiles as
+    in version 3 in five tests (the cubic 3-torus to 400 with a 2-degree cone
+    and to 300 and 200 in other directions, the hexagonal 3-torus and the
+    Klein cubic space), 1.9 to 26 times faster (4.6 s to 0.18 s for the cubic
+    3-torus to 400); in two hyperbolic tests the tiles and times are the same
+    as before.
+-   Version 4:  the elliptical galaxy's disk was computed in 32-bit floating
+    point, as the GPU computes it, for galaxies at distances from 0.5 to 500
+    (flat), 0.5 to 13 (hyperbolic) and 0.3 to 2.8 (spherical).  Its edge lies
+    at the expected angle from its center in every direction, to within a
+    relative 1.2e-5 in the flat and spherical tests, and 3e-6 out to
+    hyperbolic distance 5, 4e-5 at 8 and 0.6% at 13.
+-   Version 4:  saving and restoring the settings was tested with the
+    program's own functions:  the defaults are those of a newly started
+    program, the settings and views survive the round trip through the
+    preferences, values out of range are brought within range, and
+    malformed entries are ignored.
+-   Version 4 was built with build-mac.sh (clang, macOS 27.2 SDK).  All
+    source files compile and link, the changed files also without warnings
+    under clang's -Wall -Wextra, and the GPU functions compile with Apple's
+    Metal compiler without errors or warnings.  The new parts of the
+    interface (the Space tab, the restore commands, the layout with all
+    tabs, the progress window) and the drawing of the elliptical galaxy were
+    not run in the environment in which they were built.
 
 
 Changes from Weeks' code
@@ -453,6 +626,39 @@ Version 3:
     Dimming and View > Light Background; CurvedSpacesGraphicsViewMac.m:  the
     scroll wheel.
 
+Version 4:
+
+-   CurvedSpaces-Common.h, CurvedSpacesTiling.c:  progress reports, with
+    stopping (StartProgress(), PlanProgress(), ReportProgress() and related
+    functions), called from the searches for tiles (CurvedSpacesTiling.c),
+    the Dirichlet domain and the honeycomb (CurvedSpacesDirichlet.c), and the
+    objects at vertices (CurvedSpacesFileIO.c); the elliptical galaxy's
+    CenterpieceType.
+-   CurvedSpacesFileIO.c:  a quick estimate of the number of tiles from a
+    small trial tiling, which plans the progress reports; loading into a copy
+    of the ModelData (CopyModelDataSettings(), InstallLoadedSpace(),
+    FreeModelDataCopy()); ComputeVertexOwnership(), which
+    RefreshVertexOwnership() now calls; BuildTelescopeTiling() in two parts,
+    ComputeTelescopeTiling() and InstallTelescopeTiling(); the time estimates
+    (EstimateFullBuildTileCount(), EstimateBuildSeconds()); and
+    InitialUserSpeed(), Weeks' starting speed, moved out of LoadGenerators().
+-   CurvedSpacesTiling.c:  in flat spaces the telescope build sorts its tiles
+    by a key perpendicular to the cone's axis (TelescopeSortKeyAxis()), which
+    keeps its search tree shallow.
+-   GPU (CurvedSpacesGPUFunctions.metal, CurvedSpacesGPUDefinitions.h):  the
+    elliptical galaxy, selected by a function constant; the curvature
+    (+1, 0 or -1), appended to the uniforms, so the version 2.1 functions
+    still read the uniforms correctly.
+-   CurvedSpacesRenderer.m:  the elliptical galaxy's mesh and pipeline states
+    (made only if the version 3 GPU functions compile), drawn with a plain
+    white texture and without spinning.
+-   CurvedSpacesWindowController.m and .h:  the Space tab, the saved settings
+    and views, the restore commands, the layout with all tabs, the progress
+    window, the time estimates and the color coding checkbox;
+    CurvedSpacesAppDelegate-Mac.m:  View > Centerpiece > Elliptical Galaxy,
+    Space > Restore Defaults for This Space, Space > Restore All Defaults...
+    and View > Show All Deep Tiling Tabs at Once.
+
 
 Timings and memory
 ------------------
@@ -518,8 +724,13 @@ Limits
     That is reached at b = 8.49 (Seifert-Weber), 8.01 (mirrored
     dodecahedron), and 7.25 (Hyperbolic First).  The telescope build has its
     own limit of 12,000,000 tiles.
--   The tiling is computed when a space is loaded, before the first frame
-    is drawn; at b = 8 the Seifert-Weber space took 34 s on the M1.
+-   The tiling is computed when a space is loaded; at b = 8 the
+    Seifert-Weber space took 34 s on the M1.  Meanwhile the previous space
+    stays on display (at launch, the window is empty until the first space
+    is built).
+-   The progress window responds only between the computation's progress
+    reports.  Sorting the tiles (about 0.3 s per million tiles) has none, so
+    Esc then takes effect when the sort is done.
 -   Distant images become smaller than a pixel.  An object of radius 0.1
     (the Earth) at distance d subtends about 0.2/sinh(d) radians, which is
     one pixel at d = 6.8 on a 3456-pixel-wide full-screen view with a
@@ -533,6 +744,4 @@ Limits
     centers lie between b + 1 and b + (Dirichlet domain outradius) are not
     generated, so a few tiles appear abruptly near the horizon, as in the
     original program.
--   Rebuilding the tiling (Build tiling to) returns you to the center of the
-    space.
 -   The new interface text is in English only.

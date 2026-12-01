@@ -42,6 +42,9 @@
 - (void)commandFlatComparison:(id)sender;	//	added November 2026
 - (void)commandDimming:(id)sender;			//	added November 2026 (version 3)
 - (void)commandLightBackground:(id)sender;	//	added November 2026 (version 3)
+- (void)commandRestoreSpaceDefaults:(id)sender;	//	added November 2026 (version 4)
+- (void)commandRestoreAllDefaults:(id)sender;	//	added November 2026 (version 4)
+- (void)commandDeepTilingAllTabs:(id)sender;	//	added November 2026 (version 4)
 
 - (void)languageDidChange;
 
