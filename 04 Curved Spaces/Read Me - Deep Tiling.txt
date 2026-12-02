@@ -1089,17 +1089,42 @@ columns.
 
 Prepared images.  The first time a field is shown, its image is prepared for
 display:  cut into tiles of 1024 x 1024 pixels at full size and at each half
-size down to one tile, each level the average of the 2 x 2 pixels of the one
-before, and kept as PNG files in
-~/Library/Caches/org.example.CurvedSpaces-DeepTiling/Deep Fields.  Meanwhile
-the window shows the percentage done.  On an Apple M1 this took less than a
-second for the Hubble Deep Field, 6 to 9 s for COSMOS and GOODS-North, and 26
-to 29 s for the CEERS full mosaic and Pandora's Cluster, which needed 4.2 and
-2.9 GB of memory while they were prepared.  Later the window reads the tiles of
-the level whose pixels are just finer than the screen's.  Deep Field Downloads
-shows the disk space that the prepared images take, and Clear Prepared Images
-removes them; they are prepared again when needed.  A field whose image would
-need more than 60% of the Mac's memory is not prepared.
+size (rounded up) down to one tile, and kept as PNG files in
+~/Library/Caches/org.example.CurvedSpaces-DeepTiling/Deep Fields.  Each pixel
+of a level is the average, to within 1 of 255, of the area it covers in the
+level before:  2 x 2 pixels when the width and height are even; when one is
+odd, the next level spans the same extent, and its pixels cover a little less
+than 2 pixels across.  Meanwhile the window shows the percentage done.  Later
+the window reads the tiles of the level whose pixels are just finer than the
+screen's.  Deep Field Downloads shows the disk space that the prepared images
+take, and Clear Prepared Images removes them; they are prepared again when
+needed.  A field whose image would need more than 60% of the Mac's memory is
+not prepared.
+
+On an Apple M1 iMac (16 GB), with each field prepared alone by the program's
+own code in the deep field test, the preparation took the times and the peak
+memory below, and the prepared images take the disk space shown (in MB):
+
+    field                                       levels    time    memory  disk
+  In the program:
+    Hubble Deep Field (1995)                         2   0.3 s     89 MB    10
+    Hubble Ultra Deep Field (2004)                   4   2.1 s  1,064 MB   118
+    Hubble eXtreme Deep Field (2012)                 3   0.7 s    124 MB    14
+    Hubble Ultra Deep Field, ultraviolet to
+      infrared (2014)                                3   0.6 s    122 MB    14
+    Webb's First Deep Field, SMACS 0723 (2022)       4   0.9 s    789 MB    44
+    Pandora's Cluster, Abell 2744 (2023)             6  28.8 s  2,850 MB   322
+    JADES, GOODS-South (2023)                        5   6.7 s  1,696 MB   216
+    CEERS, Extended Groth Strip (2023)               4   3.3 s  1,279 MB   133
+    JADES, GOODS-North (2026)                        5   8.1 s  1,929 MB   202
+    COSMOS, around MoM-z14 (2026)                    6   6.8 s  2,007 MB   484
+    Abell S1063, GLIMPSE (2026)                      4   0.9 s    665 MB    30
+  Downloaded on request:
+    CEERS, the full mosaic (2023)                    7  27.7 s  3,752 MB   819
+
+The 11 fields in the program take 1,586 MB when all are prepared, and 2,404 MB
+with the CEERS full mosaic.  Times and memory vary from run to run:  in another
+run the CEERS full mosaic took 167 s and 5.5 GB.
 
 Deep Field Downloads (Window > Deep Field Downloads..., or Downloads... in the
 Deep Field window) lists the fields that are not in the program, and any field
@@ -1431,15 +1456,16 @@ The modifications were made on an Apple M1 Mac.
     each time); rows with the same tile numbers nest, and rows with different
     numbers are independent; and the GPU's reading of the fill words, copied
     into C, agrees with the C code for 200,000 tiles.
--   Version 6.1:  the variety (variety_test, 24 checks, in a plain build only).
-    Each law's 1,024 draws were compared with the law (Kolmogorov-Smirnov
-    tests:  log-normal magnitudes, random turns, axis ratios from E7 to E0,
-    Schechter's law for three slopes and faint limits); size tied to brightness
-    gives a fitted slope of 0.303 for 0.3 and a scatter of 0.0996 dex for 0.1;
-    at the defaults every draw is the identity; and the same settings give the
-    same draws in another copy of the settings and in telescope and deep
-    tilings.  A Python copy of the random number generator gives the same
-    statistics, with p-values uniform over 200 seeds.
+-   Version 6.1:  the variety (variety_test, 25 checks).  Each law's 1,024
+    draws were compared with the law (Kolmogorov-Smirnov tests:  log-normal
+    magnitudes, random turns, axis ratios from E7 to E0, Schechter's law for
+    three slopes and faint limits); over 64 seeds the log-normal test's
+    p-values are uniform (D = 0.112, p = 0.379); size tied to brightness gives
+    a fitted slope of 0.303 for 0.3 and a scatter of 0.0996 dex for 0.1; at the
+    defaults every draw is the identity; and the same settings give the same
+    draws in another copy of the settings and in telescope and deep tilings.
+    A Python copy of the random number generator gives the same statistics,
+    with p-values uniform over 200 seeds.
 -   Version 6.1:  the new kinds (kinds_test, 18 checks).  The 24 images' table
     and choice; each image's light times its factor within 0.01% of the common
     value; Hubble's 4 and Webb's 8 spikes at their angles; a star's light 5.03
@@ -1457,13 +1483,17 @@ The modifications were made on an Apple M1 Mac.
     of fields against deep_fields_v61.csv; Match Field of View spans the view
     with the field's width to within 3.3e-16; the prepared images of COSMOS,
     Pandora's Cluster, GOODS-North (cut from NASA's file) and a field cut from
-    the HDF, level 0 the image's own pixels and level 1 the 2 x 2 averages
-    within 1 of 255; downloads from local files, with a wrong checksum and a
-    wrong size refused, a cancelled download leaving nothing behind, and
-    removal; and the window, drawn offscreen:  the menu, Match, the scale bar,
-    the levels drawn, the credit, and a field not downloaded.  The download
-    addresses were fetched from NASA:  each included field arrives byte for
-    byte as the file in the program.
+    the HDF, level 0 the image's own pixels and level 1 within 1 of 255 of the
+    average over each of its pixels' areas (2 x 2 pixels at even sizes),
+    compared in the file's own color space; downloads from local files, with a
+    wrong checksum and a wrong size refused, a cancelled download leaving
+    nothing behind, and removal; and the window, drawn offscreen:  the menu,
+    Match, the scale bar, the levels drawn, the credit, and a field not
+    downloaded.  With DEEPFIELD_ALL set and the CEERS full mosaic in the fields
+    folder, the prepared images of all 12 fields from NASA pass the same checks
+    (45 checks); each field was also prepared alone for the table in "The Deep
+    Field window".  The download addresses were fetched from NASA:  each
+    included field arrives byte for byte as the file in the program.
 -   Version 6.1:  the settings tests (202 checks) cover each row's fill,
     numbers, points and variety, the new kinds and each row's images.  The
     panel, drawn offscreen and operated from a test program (115 checks),
@@ -1473,8 +1503,7 @@ The modifications were made on an Apple M1 Mac.
     items, none disabled).
 -   Version 6.1:  the full set of tests (tests6/run_all6.sh) also ran under
     clang's address and undefined-behavior sanitizers, and the tests with
-    threads under its thread sanitizer, without findings; the variety test ran
-    in a plain build only.
+    threads under its thread sanitizer, without findings.
 -   Version 6.1 was built with build-mac.sh (clang, macOS 27.2 SDK), from a
     clean copy of the repository and the 11 deep fields' images.  All source
     files compile and link, the changed files also without warnings under
@@ -1940,9 +1969,11 @@ Limits).
 Deep fields.  The program built for this release takes 863 MB of disk (in units
 of 10^6 bytes), 851 MB of it the 11 fields' images (see "Building without
 Xcode").  Preparing a field for display the first time it is shown needs memory
-for its whole image:  2.0 GB for COSMOS, 2.9 GB for Pandora's Cluster and 4.2
-GB for the CEERS full mosaic, measured on an Apple M1; the prepared images then
-take disk space in the Caches folder (see "The Deep Field window").
+for its whole image:  2.0 GB for COSMOS, 2.9 GB for Pandora's Cluster and 3.8
+to 5.5 GB for the CEERS full mosaic (in three runs), measured on an Apple M1;
+the prepared images then take 1.6 GB of disk in the Caches folder for the 11
+fields, and 0.8 GB more for the CEERS full mosaic (see "The Deep Field
+window").
 
 Screen.  The Deep Tiling panel is 572 points tall in its Simple form, 854 with
 tabs (eight rows of objects fit; 724 before version 6.1) and 1070 with all tabs
@@ -1999,13 +2030,17 @@ Limits
     come while the encoder is busy, so a view that is slow to draw makes a
     jerky movie.
 -   The version 2.1 GPU functions, used only when version 3's do not compile,
-    were not changed in version 6.1:  they do not apply the fill (every tile
-    shows every row) or the variety's brightness, flattening, color and images,
-    and they do not draw the irregular galaxies and the stars as described
-    here.
+    were not changed in version 6.1.  With them the rows of irregular galaxies
+    and of stars show nothing, and no object takes any of its variety (turn,
+    brightness, size, flattening, color or image).  The fill still leaves the
+    objects at the face centers and vertices out of the tiles that lack their
+    row, since the program lists those objects tile by tile; the objects at
+    the tile centers show in every tile, and so do the rows of several per
+    tile, which these functions draw at the tile centers.
 -   The deep fields' images are not in the source repository.  A program built
     without them (with Xcode, for example) downloads them from NASA, and the
     two from ESA are downloaded in a web browser (see "The Deep Field window").
--   The first time a large field is shown, preparing it takes up to half a
-    minute and up to 4.2 GB of memory (the CEERS full mosaic, on an Apple M1).
+-   The first time a large field is shown, preparing it takes about half a
+    minute and 3.8 to 5.5 GB of memory (the CEERS full mosaic, on an Apple M1;
+    one run of three took 167 s).
 -   The new interface text is in English only.
