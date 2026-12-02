@@ -13,6 +13,7 @@
 #import "GeometryGamesWindowMac.h"
 #import "GeometryGamesAppDelegateMac.h"	//	version 6:  -helpWindow
 #import "CurvedSpacesMovieRecorder.h"		//	version 6:  Export > Record Video
+#import "CurvedSpacesDeepField.h"			//	version 6.1:  the Deep Field window
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -1822,7 +1823,7 @@ static bool HornBuildProgress(
 }
 
 
-@interface CurvedSpacesWindowController()
+@interface CurvedSpacesWindowController() <DeepFieldHost>	//	version 6.1:  the Deep Field window's host
 
 - (void)showSpaceSelectionWindow;
 - (NSFont *)spaceSelectionTitleFont;
@@ -1891,6 +1892,7 @@ static bool HornBuildProgress(
 {
 	CurvedSpacesGraphicsViewMac	*itsCurvedSpacesView;
 	CurvedSpacesMovieRecorder	*itsMovieRecorder;	//	version 6:  while a video is recording
+	DeepFieldWindowController	*itsDeepField;		//	version 6.1:  the Deep Field window, once opened
 
 	//	-showSpaceSelectionWindow creates a temporary tree
 	//	that represents the structure of the Sample Spaces directory,
@@ -2205,6 +2207,7 @@ static bool HornBuildProgress(
 	[itsDeepTilingTimer invalidate];
 	itsDeepTilingTimer = nil;
 	[itsDeepTilingPanel close];
+	[itsDeepField closeWindow];	//	version 6.1
 
 	//	Added November 2026 (version 5):  stop any automatic deep build.
 	//	The build frees its own memory when it stops.
@@ -2392,6 +2395,13 @@ static bool HornBuildProgress(
 
 	//	Added November 2026
 	if (theAction == @selector(commandDeepTilingPanel:))
+		return YES;
+	if (theAction == @selector(commandDeepField:))	//	version 6.1:  the Deep Field window
+	{
+		[aMenuItem setState:([itsDeepField isVisible] ? NSControlStateValueOn : NSControlStateValueOff)];
+		return YES;
+	}
+	if (theAction == @selector(commandDeepFieldDownloads:))
 		return YES;
 	if (theAction == @selector(commandDimming:))	//	version 3
 	{
@@ -3251,6 +3261,65 @@ CleanUpOpenSpace:
 	[self showDeepTilingPanel];
 }
 
+- (void)commandDeepField:(id)sender
+{
+	//	Added December 2026 (version 6.1, step 9):  shows or closes the Deep Field window,
+	//	which shows a real deep field at the main view's angular scale (see CurvedSpacesDeepField.m).
+	if (itsDeepField == nil)
+		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
+	if ([itsDeepField isVisible])
+		[itsDeepField closeWindow];
+	else
+		[itsDeepField showWindow];
+}
+
+- (void)commandDeepFieldDownloads:(id)sender
+{
+	//	Added December 2026 (version 6.1, step 9)
+	[[DeepFieldDownloadsController sharedController] showWindow];
+}
+
+//	Added December 2026 (version 6.1, step 9):  what the Deep Field window asks of the main window.
+
+- (double)deepFieldMainFieldOfView
+{
+	ModelData	*md	= NULL;
+	double		theFieldOfView;
+
+	[itsModel lockModelData:&md];
+	theFieldOfView = md->itsFieldOfView;
+	[itsModel unlockModelData:&md];
+
+	return theFieldOfView;
+}
+
+- (NSSize)deepFieldMainViewSize
+{
+	return [itsCurvedSpacesView bounds].size;	//	points
+}
+
+- (void)deepFieldSetMainFieldOfView:(double)aFieldOfView
+{
+	ModelData	*md	= NULL;
+
+	//	as the Tiling tab's field-of-view slider does (see -deepTilingFieldOfViewChanged:)
+	[itsModel lockModelData:&md];
+	SetFieldOfView(md, aFieldOfView);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepFieldPlaceWindow:(NSWindow *)aWindow
+{
+	[self placePanel:aWindow];
+}
+
+- (void)deepFieldScrollWheel:(NSEvent *)anEvent
+{
+	[itsCurvedSpacesView scrollWheel:anEvent];	//	zooms the main view, which the Deep Field window follows
+}
+
 - (BOOL)restoreSavedFrame
 {
 	//	Added November 2026 (version 6):  the main window keeps its place and size
@@ -3267,11 +3336,13 @@ CleanUpOpenSpace:
 {
 	//	Added November 2026 (version 6):  the panels that go beside the main window,
 	//	the Deep Tiling panel first.
-	NSMutableArray<NSWindow *>	*thePanels	= [NSMutableArray arrayWithCapacity:2];
+	NSMutableArray<NSWindow *>	*thePanels	= [NSMutableArray arrayWithCapacity:3];
 	NSWindow					*theHelp	= nil;
 
 	if (itsDeepTilingPanel != nil)
 		[thePanels addObject:itsDeepTilingPanel];
+	if (itsDeepField != nil)	//	version 6.1:  the Deep Field window
+		[thePanels addObject:[itsDeepField window]];
 	if ([(id)itsDelegate respondsToSelector:@selector(helpWindow)])
 		theHelp = [(id)itsDelegate helpWindow];
 	if (theHelp != nil)

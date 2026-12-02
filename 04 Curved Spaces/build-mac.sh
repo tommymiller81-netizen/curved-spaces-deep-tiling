@@ -52,7 +52,7 @@ echo "Building \"$APP_NAME\" for $ARCH"
 echo "  compiler: $CLANG"
 echo "  SDK:      $MACOS_SDK"
 
-#	The same 34 source files as the CurvedSpaces-forMac target in the Xcode project.
+#	The same 36 source files as the CurvedSpaces-forMac target in the Xcode project.
 #	(The two .metal files go into Resources/Shaders instead, see below.)
 SOURCES=(
 	"$COMMON/C code/CurvedSpacesColors.c"
@@ -72,6 +72,7 @@ SOURCES=(
 	"$COMMON/C code/CurvedSpacesTiling.c"
 	"$APPLE/Classes - iOS-macOS/CurvedSpacesRenderer.m"
 	"$APPLE/Classes - macOS/CurvedSpacesAppDelegate-Mac.m"
+	"$APPLE/Classes - macOS/CurvedSpacesDeepField.m"
 	"$APPLE/Classes - macOS/CurvedSpacesGraphicsViewMac.m"
 	"$APPLE/Classes - macOS/CurvedSpacesMain-Mac.m"
 	"$APPLE/Classes - macOS/CurvedSpacesMovieRecorder.m"
@@ -193,6 +194,24 @@ for theTextureSet in "$COMMON/CurvedSpacesTextures.xcassets/"*.textureset; do
 	done
 done
 cp "$PREBUILT/blue marble.jpg" "$RES/Textures/Cube maps/"
+
+#	Added December 2026 (version 6.1):  the deep fields' images for the Deep Field window, which are
+#	too large for the source repository (four are over 100 MB).  DEEP_FIELDS_DIR names the folder
+#	that holds them, by default "Deep Fields" beside this script's folder;  without it the program
+#	still runs, and its Deep Field Downloads window gets the fields from their sources.
+DEEP_FIELDS_DIR="${DEEP_FIELDS_DIR:-$HERE/../Deep Fields}"
+if [ -d "$DEEP_FIELDS_DIR" ]; then
+	mkdir -p "$RES/Deep Fields"
+	theCount=0
+	for theImage in "$DEEP_FIELDS_DIR"/*.tif "$DEEP_FIELDS_DIR"/*.png "$DEEP_FIELDS_DIR"/*.jpg; do
+		[ -f "$theImage" ] || continue
+		cp "$theImage" "$RES/Deep Fields/"		#	(cp follows symbolic links)
+		theCount=$((theCount + 1))
+	done
+	echo "  deep fields:  $theCount images from $DEEP_FIELDS_DIR"
+else
+	echo "  deep fields:  none (no folder $DEEP_FIELDS_DIR);  the program can download them"
+fi
 
 #	Program icon.  The prebuilt AppIcon.icns holds the PNG images
 #	of CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset (16 to 256 pixels).

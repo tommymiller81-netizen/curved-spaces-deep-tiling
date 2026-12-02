@@ -374,6 +374,12 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		[theMenu addItemWithTitle:@"Zoom"
 			action:@selector(performZoom:) keyEquivalent:@""];
 		[theMenu addItem:[NSMenuItem separatorItem]];
+		//	Added December 2026 (version 6.1):  a real deep field beside the main view, at its scale.
+		[theMenu addItemWithTitle:@"Deep Field"
+			action:@selector(commandDeepField:) keyEquivalent:@""];
+		[theMenu addItemWithTitle:@"Deep Field Downloads\u2026"
+			action:@selector(commandDeepFieldDownloads:) keyEquivalent:@""];
+		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Bring All to Front"
 			action:@selector(arrangeInFront:) keyEquivalent:@""];
 	[NSApp setWindowsMenu:theMenu];

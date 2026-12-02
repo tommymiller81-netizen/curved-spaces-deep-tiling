@@ -660,7 +660,8 @@ typedef struct
 #define MIN_FOG_LENGTH					0.25
 #define MAX_FOG_LENGTH					256.0
 #define DEFAULT_FIELD_OF_VIEW			90.0	//	degrees, Weeks' fixed value
-#define MIN_FIELD_OF_VIEW				0.1		//	degrees
+#define MIN_FIELD_OF_VIEW				0.01	//	degrees (version 6.1:  was 0.1;  the Hubble Deep Field is 0.020 wide,
+											//		and the GPU's positions stay within a pixel there, see narrow_test.c)
 #define MIN_VERTEX_FIGURE_SCALE			0.25
 #define MAX_VERTEX_FIGURE_SCALE			4.0
 #define MIN_BRIGHTNESS					(1.0/16.0)

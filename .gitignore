@@ -1,2 +1,4 @@
 .DS_Store
 Build (without Xcode)/
+#	version 6.1:  the deep fields' images, too large for the repository (see build-mac.sh)
+Deep Fields/
