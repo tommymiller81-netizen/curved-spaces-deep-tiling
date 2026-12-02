@@ -1,5 +1,5 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.0.1)
-=======================================================
+Curved Spaces -- deep hyperbolic tiling (version 6.1)
+=====================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
 GNU General Public License, version 2 or later), modified to tile hyperbolic
@@ -57,10 +57,26 @@ slides as Shift-drag does), keeps a slide's length when the field of view is
 narrow, and gives the keyboard back to the main window after How to Fly opens
 at launch and after a long computation.
 
-The file deep-tiling-v6.0.1.patch shows every change line by line, relative
-to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the three binary
-files that version 2.1 added (see "Changes from Weeks' code") without their
-contents.
+Version 6.1 builds tilings on all of the processor's cores, with the same tiles
+in the same order as before (3.6 to 9.6 times as fast on the eight cores of an
+Apple M1), and adds:  for each row of objects, a fill (the share of tiles that
+show the row, chosen at random or evenly, and if wished changing with the
+distance from the start) and, for objects several per tile, a number per tile
+that can change with the distance and from tile to tile; up to eight rows of
+objects several per tile, each with points of its own if wished; variety among
+each row's objects (orientation, and the flattening of elliptical galaxies;
+brightness from a log-normal law or Schechter's; size, at random or tied to
+brightness; color); the irregular galaxy, from 24 Hubble and Webb images of
+eight types; stars with Hubble's and Webb's diffraction spikes; a field of view
+down to 0.01 degree; and a Deep Field window, which shows one of 14 Hubble and
+Webb deep fields at the main view's scale, so that a simulated view and a real
+one can be compared side by side.
+
+The file deep-tiling-v6.1.patch shows every change line by line, relative to
+Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the binary files that
+versions 2.1 and 6.1 added without their contents:  three in version 2.1, and
+the image of the irregular galaxies in version 6.1 (see "Changes from Weeks'
+code").
 
 
 Building without Xcode (build-mac.sh)
@@ -72,13 +88,26 @@ In Terminal:
     cd "<this folder>/04 Curved Spaces"
     bash build-mac.sh
 
-The script takes a few seconds and makes
+The script takes a few seconds (8 s on an Apple M1, with the deep fields'
+images) and makes
 
     04 Curved Spaces/Build (without Xcode)/Curved Spaces Deep Tiling.app
 
 which can be moved anywhere, for example to the Applications folder.  Its
 bundle identifier is org.example.CurvedSpaces-DeepTiling, so it keeps its own
 settings, separate from any other copy of Curved Spaces.
+
+The images of the Deep Field window (see "The Deep Field window"), 851 MB in
+all, are not in the repository, since four of them are larger than it allows.
+build-mac.sh copies into the program the images (.tif, .png and .jpg files)
+that it finds in the folder "Deep Fields" beside "04 Curved Spaces", or in the
+folder named by DEEP_FIELDS_DIR:
+
+    DEEP_FIELDS_DIR="<folder>" bash build-mac.sh
+
+The program built for this release includes them.  Without them the program is
+built as usual, and Window > Deep Field Downloads... downloads each field from
+NASA.
 
 A program built this way compiles its GPU functions when it starts, from the
 .metal files in its Resources/Shaders folder, and reads its textures from the
@@ -113,6 +142,10 @@ Building with Xcode (free from the Mac App Store)
     bundle identifier is not available, change it, for example to
     org.example.CurvedSpaces-DeepTiling.
 5.  Product > Run (Command-R).
+
+The Xcode project does not include the deep fields' images, so a program built
+with Xcode starts without them; Window > Deep Field Downloads... downloads each
+one from NASA (see "The Deep Field window").
 
 In either version, Space > Change Space... (Command-O) opens the list of
 spaces; the hyperbolic ones are in the Hyperbolic folder and in
@@ -204,7 +237,7 @@ Tiling tab
                     "Default" is 6.0 for the Seifert-Weber space and the
                     mirrored dodecahedron and 5.0 for other hyperbolic spaces.
                     Each item shows the expected number of tiles, the memory
-                    the build needs (about 520 bytes per tile; see "Computer
+                    the build needs (about 340 bytes per tile; see "Computer
                     requirements") and, when it is 2 s or more, the expected
                     time (see "Long computations"); items beyond the
                     honeycomb limit (see Limits), or that would need more than
@@ -223,13 +256,15 @@ Tiling tab
                     depth to which the tiling in place holds the view.  At the
                     right end the slider follows that limit as you zoom; for
                     the Seifert-Weber space built to 6 it is 6.00 at 90
-                    degrees, 10.42 at 1 degree and 12.72 at 0.1 degree.
+                    degrees, 10.42 at 1 degree, 12.72 at 0.1 degree and
+                    15.02 at 0.01 degree.
                     Double-clicking the slider trims the depth to the space's
                     90-degree depth, and dragging it back to the right end
                     follows the limit again.  The line below says which.
 
-  Field of view     The angle across the larger side of the view, from 0.1
-                    to 90 degrees (Weeks' program always uses 90).  The
+  Field of view     The angle across the larger side of the view, from 0.01
+                    to 90 degrees (Weeks' program always uses 90; before
+                    version 6.1 the narrowest was 0.1).  The
                     scroll wheel, or a two-finger swipe on a trackpad, changes
                     it too, by about 10% per line.  Steering with the mouse
                     slows in proportion, so the view turns at the same speed
@@ -298,9 +333,9 @@ Telescope (on the Tiling tab)
 
   Telescope depth   The menu shows, for the current window and field of
                     view, the estimated number of tiles, the memory they add
-                    to the tiling already built (about 520 bytes per tile)
+                    to the tiling already built (about 340 bytes per tile)
                     and, when it is 2 s or more, the expected time.  Depths
-                    that would need more than 12,000,000 tiles (about 6.2 GB
+                    that would need more than 12,000,000 tiles (about 4.1 GB
                     while the tiling is built), or for which the tiling already
                     built and the telescope together would need more than half
                     of this Mac's memory, are dimmed.  Each space keeps the
@@ -319,13 +354,16 @@ Telescope (on the Tiling tab)
                     direction, and restores the drawing depth.
 
   Point sources (Objects tab) keep distant objects visible, and hiding the
-  walls keeps them from covering the objects.  On one core of an Apple M1:
+  walls keeps them from covering the objects.  On the eight cores of an Apple
+  M1:
 
                          depth   half-angle      tiles    build time
-      Seifert-Weber       11.0        2.0      1,192,248       3.4 s
-      Seifert-Weber       13.0        0.5      3,951,748      15.1 s
-      Hyperbolic First    10.0        1.0        733,758       2.7 s
-      cubic 3-torus      800.0        2.0        795,770       2.5 s
+      Seifert-Weber       12.0        1.0      2,163,094       0.90 s
+      Seifert-Weber       13.0        0.5      3,951,748       1.62 s
+      mirrored dodec.     11.0        1.0        808,168       0.35 s
+      Hyperbolic First    10.0        2.0      2,106,042       1.22 s
+      cubic 3-torus     1500.0        1.0      1,316,938       0.83 s
+      cubic 3-torus      600.0        3.0        742,774       0.38 s
 
 
 Objects tab
@@ -333,25 +371,33 @@ Objects tab
   One row for each placement:  Tile centers (Weeks' original placement), Face
   centers, Vertices and Several per tile (see "Where the objects go" below).
   Each row has a checkbox that shows or hides its objects, a menu for their
-  kind (Earth, Spiral galaxy, Elliptical galaxy, Galaxy cluster, Quasar, Point
-  source or Gyroscope; see "The elliptical galaxy", "The galaxy cluster" and
-  "The quasar and the point source" below), a slider for their size, 1/8 to 8
-  times the normal size in steps of a factor of the square root of 2, and a
-  slider for their luminosity, 1/16 to 256 times the usual (see the Light
-  tab).  A point source's size sets its diameter:  4 pixels at size 1, never
-  less than 1 pixel.  Any number of rows can be shown at once; a line below
-  them lists what is shown and where.  View > Centerpiece shows the chosen kind
-  alone at the tile centers, as in Weeks' program.
+  kind (Earth, Spiral galaxy, Elliptical galaxy, Irregular galaxy, Galaxy
+  cluster, Quasar, Point source, Star (Hubble), Star (Webb) or Gyroscope; see
+  "The elliptical galaxy", "The galaxy cluster", "The quasar and the point
+  source", "The irregular galaxy" and "The stars with diffraction spikes"
+  below), a slider for their size, 1/8 to 8 times the normal size in steps of a
+  factor of the square root of 2, a slider for their luminosity, 1/16 to 256
+  times the usual (see the Light tab), and a button in the Fill column that
+  opens the row's settings ("A row's settings" below), which shows a check mark
+  when they differ from the defaults.  A point source's size sets its diameter:
+  4 pixels at size 1, never less than 1 pixel.  Any number of rows can be shown
+  at once; a line below them lists what is shown and where.  View > Centerpiece
+  shows the chosen kind alone at the tile centers, as in Weeks' program.
 
-  Several per tile  Up to four rows, each with its own kind, number, size and
-                    luminosity.  Add a kind adds a row, with a kind that no
-                    other row has; a row's - button removes it, but for the
-                    last one.  The rows share the same points (see "Where the
-                    objects go"); the line below them gives the total.
+  Several per tile  Up to eight rows (four before version 6.1), each with its
+                    own kind, number, size and luminosity.  Add a kind adds a
+                    row, with a kind that no other row has while there is one;
+                    a row's - button removes it, but for the last one.  The
+                    rows share the same points (see "Where the objects go")
+                    unless a row has points of its own (see "A row's
+                    settings"); the line below them gives the total.
 
-  Number            For each row of Several per tile:  how many of its kind
-                    in each tile, from 1, at most 64 for all the rows
-                    together.
+  Number            For each row of Several per tile:  how many of its kind in
+                    each tile, from 1, at most 64 in all for the rows that
+                    share the points, and at most 64 for each row with points
+                    of its own.  A row's settings can make the number change
+                    with the distance and from tile to tile (see "Filling some
+                    of the tiles").
 
   Same in every tile, Different in each tile
                     For Several per tile, all its rows:  every tile holds the
@@ -361,6 +407,31 @@ Objects tab
   Positions         For Several per tile, the same in every tile, all its
                     rows:  Random or Evenly spread points.  New positions
                     chooses new points.
+
+  Tiles filled      The share of tiles that show the objects, from 0 to 100%,
+                    for every row at once ("mixed" when the rows differ), with
+                    Random or Evenly beside it (see "Filling some of the
+                    tiles").  Fill... opens these settings, with the numbers
+                    several per tile, for every row at once; it shows a check
+                    mark when they differ from the defaults, and Every Row's
+                    Fill to Its Default restores them.
+
+  A row's settings  The row's button in the Fill column opens a popover in four
+                    parts.  Tiles filled, with the distance d from the start:
+                    Filled, Chosen (Random or Evenly), Tile numbers (shared
+                    with the other rows, the row's own, or the same as another
+                    row's), Trend (none, or linear or exponential in d up to
+                    D), Filled at D and D.  Number per tile, for rows several
+                    per tile:  Trend, Factor at D, D and Scatter (none,
+                    uniform, or exponential with mean 1).  Points in the tile,
+                    for rows several per tile:  Points (for rows 2 to 8, shared
+                    or its own), Spread (Random or Evenly spread), Each tile
+                    (Same in every tile or Different in each tile) and New
+                    positions.  Variety of the row's objects:  Orientation,
+                    Brightness, Size and Color, each with its sliders, Each
+                    tile, Images (for irregular galaxies) and New draws (see
+                    "Variety among the objects").  Restore This Row's Defaults
+                    gives all of them their defaults.
 
   Show walls        Shows or hides the walls of the tiles.
 
@@ -502,25 +573,106 @@ Several per tile
                The chosen number of objects in each tile, at points of the
                Dirichlet domain carried into every tile.  Random points are
                uniform with respect to volume:  a random direction, and a
-               distance r with density proportional to sinh^2 r in
-               hyperbolic spaces (r^2 in flat spaces, sin^2 r in spherical
-               spaces), keeping only the points inside the domain.  Evenly
-               spread points start from random ones and are moved apart by
-               15 rounds of Lloyd's method:  each of 4,000 random sample
-               points is given to the nearest point, counting the points'
-               images in the neighboring tiles, and each point moves to the
-               center of its samples.  With Different in each tile, each
-               tile takes its points from a fixed set of 1,024 random
-               points, chosen by a number computed from the tile's position,
-               so a tile keeps its points when the tiling is rebuilt.  The
-               rows of Several per tile share these points, each taking its
-               own run of them:  with 10 galaxy clusters and 4 quasars in each
-               tile, the clusters take the first 10 points and the quasars the
-               next 4, so no two objects sit at the same point.
+               distance r with density proportional to sinh^2 r in hyperbolic
+               spaces (r^2 in flat spaces, sin^2 r in spherical spaces),
+               keeping only the points inside the domain.  Evenly spread points
+               start from random ones and are moved apart by 15 rounds of
+               Lloyd's method:  each of 4,000 random sample points is given to
+               the nearest point, counting the points' images in the
+               neighboring tiles, and each point moves to the center of its
+               samples.  With Different in each tile, each tile takes its
+               points from a fixed set of 1,024 random points, chosen by a
+               number computed from the tile's position, so a tile keeps its
+               points when the tiling is rebuilt.  The rows of Several per tile
+               share these points, each taking its own run of them:  with 10
+               galaxy clusters and 4 quasars in each tile, the clusters take
+               the first 10 points and the quasars the next 4, so no two
+               objects sit at the same point.  Rows 2 to 8 can have points of
+               their own instead, chosen as the shared ones are, with the row's
+               own Spread, Each tile and New positions, up to 64 objects each;
+               when the 64 shared points are taken, Add a kind gives the new
+               row points of its own.
 
 In the 3-sphere and the odd-order lens spaces, the placements other than tile
 centers are not available, and neither point sources nor the quasar's nucleus
 are drawn; those spaces show their objects at the tile centers only.
+
+
+Filling some of the tiles
+-------------------------
+
+Each row of objects can be shown in only some of the tiles.  A tile shows all
+of a row's objects or none of them; the walls are unaffected, and the tile at
+the start shows every row.  The settings are the row's ("A row's settings",
+Objects tab), or every row's at once (Tiles filled and Fill...).
+
+Each tile has numbers of its own between 0 and 1, computed from the tile alone:
+a hash of its center's position, rounded to a grid fixed in space (0.02 times
+the smallest distance between neighboring tiles' centers), so that a tile is
+filled or empty alike in the full tiling, a telescope tiling and the deep
+tiling.  With Random, a row filled to the fraction f shows in the tiles whose
+first number is below f.  With Evenly, the tile's number is
+v = (r + u) / (k + 1), where r is the rank of the tile's hash among those of
+its k face neighbors and u is uniform from 0 to 1; filled to less than
+1/(k + 1), no two filled tiles are neighbors, and above that the filled tiles
+are spread more evenly than at random.  In the Seifert-Weber space (12 faces)
+filled to 30%, 22% of a filled tile's neighbors are filled with Evenly and 30%
+with Random.
+
+The fraction can change with the distance d of the tile's center from the
+start:  Trend linear or exponential in d, from Filled at the start to Filled at
+D, and the value at D beyond D.  An exponential trend reaches no lower than
+0.01%.
+
+Tile numbers:  rows whose tile numbers are shared (the default) use the same
+numbers, so they nest:  a row filled to 25% shows in some of the tiles of a row
+filled to 40%.  A row with numbers of its own, or with another row's, chooses
+its tiles independently of the rows whose numbers differ.
+
+Number per tile, for rows several per tile:  a tile shows the row's Number
+times the trend's factor at d (linear or exponential in d, from 1 at the start
+to Factor at D, which is between 1/64 and 8, and that factor beyond D) times
+the tile's scatter factor (none; uniform from 0 to 2; or exponential with mean
+1, cut at 4.83), rounded at random to a whole number with the same mean.  Rows
+with the same tile numbers share each tile's scatter factor, so a rich tile is
+rich in all of them.  The rows that share the points show at most 64 objects
+per tile in all; when the numbers ask for more, they are cut back to fit.
+
+With the defaults (every tile filled, no trends, no scatter) the program draws
+what version 6.0.1 draws.  On the GPU each tile carries a 64-bit word with
+flags for the tile centers, face centers and vertices and a 7-bit count for
+each of the eight rows several per tile.
+
+
+Variety among the objects
+-------------------------
+
+Each row draws 1,024 sets of variety from a seed of its own (New draws chooses
+a new seed):  a turn, a brightness factor, a size factor, a flattening, a tint
+and, for irregular galaxies, an image.  Each object takes one of them:  an
+object several per tile the draw of its point; the others, with Each tile set
+to the same objects, the draw of their number in the tile, and otherwise a draw
+that a number computed from the tile's position chooses.  So a tile shows the
+same objects in every tiling.  With no variety set (the default), every draw
+leaves the object as version 6.0.1 draws it.
+
+-   Orientation:  fixed, each object as its placement turns it, or Random, each
+    object turned at random, uniformly over all directions (the cosine of the
+    inclination is uniform from -1 to 1).  Random also flattens elliptical
+    galaxies, their axis ratio uniform from 0.3 (E7) to 1 (E0); otherwise they
+    are round.
+-   Brightness:  none; a log-normal law, the magnitudes normal with the chosen
+    spread (in magnitudes); or Schechter's law (Schechter 1976, see "The galaxy
+    cluster"), L / L* drawn from the Schechter function with slope alpha, down
+    to the faint limit, in magnitudes below L* (5 mag is 0.01 L*).
+-   Size:  none; random, the logarithm of the size normal with the chosen
+    spread (in dex); or Tied to brightness, the size proportional to L^beta,
+    with a spread in dex.
+-   Color:  none; a tint, which changes each object's color by amounts drawn
+    with the chosen spread while keeping its luminance; or Two populations, red
+    and blue, with the share of red objects and a spread.
+-   Images, for irregular galaxies:  all 24, the three of one type, or one
+    galaxy (see "The irregular galaxy").
 
 
 The elliptical galaxy
@@ -602,6 +754,121 @@ of radius 0.12, RGB (0.22, 0.34, 0.75); and a faint host galaxy of radius
 nucleus keeps its size on the screen.
 
 
+The irregular galaxy
+--------------------
+
+An image of a real galaxy, one of 24 taken with Hubble or Webb, three of each
+of eight types:
+
+    Dwarf irregulars          NGC 1427A, NGC 4485, NGC 4214
+    Blue compact dwarfs       I Zwicky 18, Henize 2-10, Markarian 209
+    Colliding pairs           Antennae (NGC 4038/4039), Mice (NGC 4676),
+                              Arp 273
+    Ring galaxies             Cartwheel (Webb), Hoag's Object, Arp 147
+    Polar rings               NGC 4650A, Arp 230, NGC 660
+    Mergers                   Arp 220, NGC 6240, NGC 3256
+    Jellyfish galaxies        ESO 137-001, D100, Comet Galaxy
+    Distorted by encounters   Tadpole (UGC 10214), ESO 510-G13, Arp 148
+
+Each was cut from its released image around the galaxy, with the sky around it
+made transparent, at 512 x 512 pixels; the 24 share one image of 3072 x 2048
+pixels among the program's textures.  Their light is scaled so that all 24 give
+the same total light (to within 0.01%).  The row's Images menu (Variety)
+chooses among all 24, the three of one type, or one galaxy; with all 24, each
+object shows one of them, each about equally often, as its variety draw
+chooses, so that an object keeps its galaxy in every tiling.
+
+Credits and terms.  The images released by NASA and STScI are in the public
+domain unless stated otherwise (https://www.stsci.edu/copyright); their credits
+are to be shown as given.  Markarian 209, Arp 230 and NGC 660 are ESA/Hubble
+images, under the Creative Commons Attribution 4.0 license (CC BY 4.0,
+https://esahubble.org/copyright/), which requires the credit.  Each image's
+credit:
+
+    NGC 1427A:  NASA, ESA, and The Hubble Heritage Team (STScI / AURA);
+        Acknowledgment: M. Gregg (Univ. Calif.-Davis and Inst. for Geophysics
+        and Planetary Physics, Lawrence Livermore Natl. Lab.)
+    NGC 4485:  NASA and ESA; Acknowledgment: T. Roberts (Durham University,
+        UK), D. Calzetti (University of Massachusetts) and the LEGUS Team, R.
+        Tully (University of Hawaii), and R. Chandar (University of Toledo)
+    NGC 4214:  NASA, ESA, and the Hubble Heritage (STScI / AURA)- ESA /Hubble
+        Collaboration; Acknowledgment: R. O'Connell (University of Virginia)
+        and the WFC3 Scientific Oversight Committee
+    I Zwicky 18:  NASA, ESA, and A. Aloisi (Space Telescope Science Institute,
+        Baltimore, Md., and European Space Agency)
+    Henize 2-10:  NASA, ESA, Zachary Schutte (XGI), Amy Reines (XGI); Image
+        Processing: Alyssa Pagan (STScI)
+    Markarian 209:  ESA/Hubble & NASA Acknowledgement: Nick Rose
+    Antennae (NGC 4038/4039):  NASA, ESA, and the Hubble Heritage Team
+        (STScI/AURA)-ESA/Hubble Collaboration; Acknowledgment: B. Whitmore
+        (Space Telescope Science Institute)
+    Mice (NGC 4676):  NASA, H. Ford (JHU), G. Illingworth (UCSC/LO), M.Clampin
+        (STScI), G. Hartig (STScI), the ACS Science Team, and ESA; The ACS
+        Science Team: H. Ford, G. Illingworth, M. Clampin, G. Hartig, T. Allen,
+        K. Anderson, F. Bartko, N. Benitez, J. Blakeslee, R. Bouwens, T.
+        Broadhurst, R. Brown, C. Burrows, D. Campbell, E. Cheng, N. Cross, P.
+        Feldman, M. Franx, D. Golimowski, C. Gronwall, R. Kimble, J. Krist, M.
+        Lesser, D. Magee, A. Martel, W. J. McCann, G. Meurer, G. Miley, M.
+        Postman, P. Rosati, M. Sirianni, W. Sparks, P. Sullivan, H. Tran, Z.
+        Tsvetanov, R. White, and R. Woodruff.
+    Arp 273:  NASA, ESA, and the Hubble Heritage Team (STScI / AURA)
+    Cartwheel:  NASA, ESA, CSA, STScI, Webb ERO Production Team
+    Hoag's Object:  NASA and The Hubble Heritage Team (STScI / AURA);
+        Acknowledgment: Ray A. Lucas (STScI / AURA)
+    Arp 147:  NASA, ESA, and M. Livio (STScI)
+    NGC 4650A:  NASA, Hubble Heritage Project
+    Arp 230:  ESA/Hubble & NASA, Acknowledgement: Flickr user Det58
+    NGC 660:  Hubble/NASA/European Space Agency
+    Arp 220:  NASA, ESA, the Hubble Heritage (STScI / AURA)- ESA /Hubble
+        Collaboration, and A. Evans (University of Virginia,
+        Charlottesville/NRAO/Stony Brook University)
+    NGC 6240:  NASA, ESA, the Hubble Heritage (STScI / AURA)- ESA /Hubble
+        Collaboration, and A. Evans (University of Virginia,
+        Charlottesville/NRAO/Stony Brook University)
+    NGC 3256:  NASA, ESA, Hubble Heritage-ESA/Hubble Collaboration, Aaron Evans
+        (UVA, NRAO, State University of New York at Stony Brook)
+    ESO 137-001:  NASA, ESA, and the Hubble Heritage Team (STScI / AURA);
+        Acknowledgment: M. Sun (University of Alabama, Huntsville)
+    D100:  NASA, ESA, M. Sun (University of Alabama), and W. Cramer and J.
+        Kenney (Yale University)
+    Comet Galaxy:  NASA, ESA, and J. -P. Kneib (Laboratorie d'Astrophysique de
+        Marseille)
+    Tadpole (UGC 10214):  NASA, H. Ford (JHU), G. Illingworth (UCSC/LO),
+        M.Clampin (STScI), G. Hartig (STScI), the ACS Science Team, and ESA;
+        The ACS Science Team: H. Ford, G. Illingworth, M. Clampin, G. Hartig,
+        T. Allen, K. Anderson, F. Bartko, N. Benitez, J. Blakeslee, R. Bouwens,
+        T. Broadhurst, R. Brown, C. Burrows, D. Campbell, E. Cheng, N. Cross,
+        P. Feldman, M. Franx, D. Golimowski, C. Gronwall, R. Kimble, J. Krist,
+        M. Lesser, D. Magee, A. Martel, W. J. McCann, G. Meurer, G. Miley, M.
+        Postman, P. Rosati, M. Sirianni, W. Sparks, P. Sullivan, H. Tran, Z.
+        Tsvetanov, R. White, and R. Woodruff.
+    ESO 510-G13:  NASA and The Hubble Heritage Team (STScI / AURA);
+        Acknowledgment: C. Conselice (U. Wisconsin/ STScI)
+    Arp 148:  NASA, ESA, the Hubble Heritage (STScI / AURA)- ESA /Hubble
+        Collaboration, and A. Evans (University of Virginia,
+        Charlottesville/NRAO/Stony Brook University)
+
+
+The stars with diffraction spikes
+---------------------------------
+
+A star is a point of light with the diffraction spikes that the supports of a
+telescope's secondary mirror make:  four for Star (Hubble), and six with two
+fainter, shorter ones for Star (Webb).  Like a point source, a star is drawn in
+the screen's pixels:  the length of its spikes depends on its brightness, not
+on its distance.  It is 12 pixels times the square root of the brightness, from
+2 to 125 pixels, so that the part of the spikes that can be seen about doubles
+in length with each factor of 4 in brightness.  Across a spike the light falls
+off as t0^2 / (t0^2 + t^2), where t is the distance from its center line and t0
+= 2 pixels.  A star's light, summed over its pixels, is 5.03 times its
+brightness, whatever the length of its spikes; drawn with one sample per pixel,
+as the GPU draws it, that sum changes by less than 1% wherever the star falls
+within a pixel, so that a star moving across the screen does not twinkle.
+
+In the legend and the line below the Objects tab's rows, the stars are "star
+with Hubble spikes" and "star with Webb spikes".
+
+
 The deep tiling around the view
 -------------------------------
 
@@ -627,11 +894,11 @@ out.
 
 When the build is complete, the deep tiling -- the full tiling followed by the
 horn's tiles -- takes the full tiling's place, and the full tiling is also kept
-aside.  The horn reaches the depth that the narrowest field of view,
-0.1 degree, needs, if that takes at most 6,000,000 tiles (about 1.7 GB while
-they are built), and otherwise as deep as that many tiles reach.  A horn of
-more than 400,000 tiles comes in two stages, the first as deep as the current
-view needs.
+aside.  The horn reaches the depth that the narrowest field of view, 0.01
+degree (0.1 before version 6.1), needs, if that takes at most 6,000,000 tiles
+(about 1.7 GB while they are built), and otherwise as deep as that many tiles
+reach.  A horn of more than 400,000 tiles comes in two stages, the first as
+deep as the current view needs.
 
 While it is in place, each view is drawn out to the depth that "Draw deeper as
 the view narrows" gives it, as long as the view lies within the horn's base, so
@@ -645,16 +912,16 @@ view is still" is turned off.  A build stops when you move, when the space or
 the drawing depth changes, when the window is hidden, or when a long
 computation starts.  The deep tiling is not saved.
 
-On one core of an Apple M1, for a 1600 x 1000 view, with the full tiling
-built to b and drawn out to D:
+On the eight cores of an Apple M1, for a 1600 x 1000 view, with the full
+tiling built to b and drawn out to D (horns as deep as 0.01 degree needs):
 
                          b      D    field  horn depth   horn tiles      time
-    Seifert-Weber      6.0    6.0   30 deg       12.72      137,942    0.24 s
-    Seifert-Weber      6.0    6.0    1 deg       12.72       92,564    0.15 s
-    Seifert-Weber      7.0    7.0   80 deg       13.72      920,291    2.72 s
-    mirrored dodec.    5.0    5.0   30 deg       11.72       46,088    0.08 s
-    Hyperbolic First   4.0    4.0   30 deg       10.72       28,417    0.07 s
-    cubic 3-torus        -   11.0   30 deg      529.57       14,494    0.01 s
+    Seifert-Weber      6.0    6.0   30 deg       15.02      175,250    0.06 s
+    Seifert-Weber      6.0    6.0    1 deg       15.02      129,777    0.05 s
+    Seifert-Weber      7.0    7.0   80 deg       16.02    1,162,312    0.50 s
+    mirrored dodec.    5.0    5.0   30 deg       14.02       58,348    0.03 s
+    Hyperbolic First   4.0    4.0   30 deg       13.02       35,957    0.02 s
+    cubic 3-torus        -   11.0   30 deg     2458.02       43,171    0.03 s
 
 
 The starting view
@@ -693,17 +960,18 @@ Saved settings and views
 ------------------------
 
 Each space keeps its own settings -- everything on the Tiling, Objects and
-Light tabs, including each placement's settings, the color coding and the
-wall thickness, and the legend -- and its view, your position and direction.
-They are saved in the program's preferences as you go, about twice a second,
-and restored when the space is opened again, from the Space tab or with Change
-Space..., and at the next launch, which reopens the space you had last.  A
-restored view starts with the motion stopped.  A space opened for the first
-time gets the defaults and the starting view (see "The starting view").
-Neither a telescope tiling, nor the flat comparison, nor the deep tiling around
-the view is restored:  the space opens with its full tiling.  While the flat
-comparison is shown, the hyperbolic space's settings and view are not saved,
-and going back restores the view it had.
+Light tabs, including each placement's settings (with each row's fill and
+variety), the color coding and the wall thickness, and the legend -- and its
+view, your position and direction.  They are saved in the program's preferences
+as you go, about twice a second, and restored when the space is opened again,
+from the Space tab or with Change Space..., and at the next launch, which
+reopens the space you had last.  A restored view starts with the motion
+stopped.  A space opened for the first time gets the defaults and the starting
+view (see "The starting view").  Neither a telescope tiling, nor the flat
+comparison, nor the deep tiling around the view is restored:  the space opens
+with its full tiling.  While the flat comparison is shown, the hyperbolic
+space's settings and view are not saved, and going back restores the view it
+had.
 
 The spaces of the Space tab have defaults that differ from Weeks' in seven
 settings:  Show self is off, Fog is off, Inverse-square dimming is on, the wall
@@ -742,27 +1010,151 @@ The states are kept under the keys DeepTilingSpaceStates and
 DeepTilingLastSpace in the preferences of org.example.CurvedSpaces-DeepTiling,
 with DeepTilingStatesVersion (the one-time reset of version 6),
 DeepTilingPanelMode (the panel's form), DeepTilingMovieSize (see "Recording
-video") and "NSWindow Frame DeepTilingMainWindow" (the main window's size and
-place).
+video"), "NSWindow Frame DeepTilingMainWindow" (the main window's size and
+place), and DeepField.Field (the Deep Field window's field).
 
 
 Windows
 -------
 
-The Window menu has Minimize (Command-M), Zoom and Bring All to Front, and in
-macOS 15 and later the items that macOS adds for arranging windows (Fill,
-Center, Move & Resize).  At the first launch the main window takes Weeks' size
-and place, a square at the left of the screen; after that it keeps the size and
-place you give it.
+The Window menu has Minimize (Command-M), Zoom, Deep Field, Deep Field
+Downloads... and Bring All to Front, and in macOS 15 and later the items that
+macOS adds for arranging windows (Fill, Center, Move & Resize).  At the first
+launch the main window takes Weeks' size and place, a square at the left of the
+screen; after that it keeps the size and place you give it.
 
-The Deep Tiling panel, and the How to Fly window, which opens at every launch,
-go beside the main window where the screen has room for them:  to its right or
-left, or above or below it, How to Fly next to the panel.  When the main
-window, moved or resized, covers one of them, that one moves beside it again
-once the window has been still for 0.3 s.  Where no free place is large enough,
-a panel covers as little of the main window as it can; the Deep Tiling panel
-with tabs, 724 points tall, does not fit above or below a window that fills
-the top or bottom half of a 24-inch iMac's screen.
+The Deep Tiling panel, the How to Fly window, which opens at every launch, and
+the Deep Field window (see "The Deep Field window") go beside the main window
+where the screen has room for them:  to its right or left, or above or below
+it, How to Fly next to the panel.  When the main window, moved or resized,
+covers one of them, that one moves beside it again once the window has been
+still for 0.3 s.  Where no free place is large enough, a panel covers as little
+of the main window as it can; the Deep Tiling panel with tabs, 854 points tall,
+does not fit above or below a window that fills the top or bottom half of a
+24-inch iMac's screen.
+
+
+The Deep Field window
+---------------------
+
+Window > Deep Field opens a window, beside the main window, that shows one of
+14 Hubble and Webb deep fields at the main view's scale:  the same number of
+points per degree as at the center of the main view, which the window follows
+as you zoom.  The view and the fields' images are both gnomonic (perspective)
+projections, so their scales agree all across them, to a part in a million at
+0.1 degree.  The main view's field of view goes down to 0.01 degree (36
+arcseconds), narrower than every field:  the Hubble Deep Field is 0.0196 degree
+wide.
+
+-   The menu of fields, under Hubble and Webb.  A field that this copy of the
+    program does not have is marked "(not downloaded)", and the window says how
+    to get it.
+-   Match Field of View sets the main view's field of view to the field's width
+    (to its height when the view is taller than wide), so that the field spans
+    the main view:  0.0517 degree for the Hubble Ultra Deep Field.
+-   Downloads... opens the Deep Field Downloads window (below).
+-   Drag to move the field in the window, double-click to bring its center back
+    to the middle, and scroll to zoom the main view, and the field with it.
+-   A scale bar, at most 160 points long, and below the field a line with its
+    name, telescope and instrument, release date, scale and size, and its
+    credit and terms.
+
+The fields are shown as their release images are, not turned to put north up.
+The window keeps the field chosen.  Sizes below are in arcminutes, scales in
+arcseconds per pixel, and files in MB (10^6 bytes):
+
+    field                                          arcmin         "/px    MB
+  In the program:
+    Hubble Deep Field (1995)                       1.18 x 1.21   0.040     9
+    Hubble Ultra Deep Field (2004)                 3.10 x 3.10   0.030   115
+    Hubble eXtreme Deep Field (2012)               2.38 x 2.08   0.060    13
+    Hubble Ultra Deep Field, ultraviolet to
+      infrared (2014)                              2.30 x 2.10   0.060    13
+    Webb's First Deep Field, SMACS 0723 (2022)     2.27 x 2.31   0.030    30
+    Pandora's Cluster, Abell 2744 (2023)           5.88 x 4.47   0.020   195
+    JADES, GOODS-South (2023)                      6.05 x 4.24   0.030   139
+    CEERS, Extended Groth Strip (2023)             3.93 x 3.86   0.030    88
+    JADES, GOODS-North (2026)                      6.30 x 3.92   0.030   164
+    COSMOS, around MoM-z14 (2026)                  16.38 x 6.83  0.040    63
+    Abell S1063, GLIMPSE (2026)                    2.18 x 2.18   0.031    22
+  Downloaded on request (Window > Deep Field Downloads...):
+    CEERS, the full mosaic (2023)                  23.10 x 7.70  0.030   535
+  Added by hand, from ESA's pages:
+    COSMOS-Web, a massive galaxy group (2025)      6.44 x 6.44   0.030    67
+    MIDIS, in the Hubble Ultra Deep Field (2025)   2.11 x 1.78   0.060    22
+
+JADES, GOODS-North (2026) is NASA's image without its annotation:  the program
+keeps NASA's whole file (16,191 x 7,844 pixels) and shows its first 12,600
+columns.
+
+Prepared images.  The first time a field is shown, its image is prepared for
+display:  cut into tiles of 1024 x 1024 pixels at full size and at each half
+size down to one tile, each level the average of the 2 x 2 pixels of the one
+before, and kept as PNG files in
+~/Library/Caches/org.example.CurvedSpaces-DeepTiling/Deep Fields.  Meanwhile
+the window shows the percentage done.  On an Apple M1 this took less than a
+second for the Hubble Deep Field, 6 to 9 s for COSMOS and GOODS-North, and 26
+to 29 s for the CEERS full mosaic and Pandora's Cluster, which needed 4.2 and
+2.9 GB of memory while they were prepared.  Later the window reads the tiles of
+the level whose pixels are just finer than the screen's.  Deep Field Downloads
+shows the disk space that the prepared images take, and Clear Prepared Images
+removes them; they are prepared again when needed.  A field whose image would
+need more than 60% of the Mac's memory is not prepared.
+
+Deep Field Downloads (Window > Deep Field Downloads..., or Downloads... in the
+Deep Field window) lists the fields that are not in the program, and any field
+of the program whose file is missing.  For each:  Download, from NASA, with a
+progress bar, and Cancel; Remove, for a downloaded file; Add File..., for a
+file downloaded in a web browser; and Open Page, the field's page.  A file is
+kept only if it is the field's image:  its size in pixels is checked, and its
+checksum (SHA-256) for every field but the two from ESA.  ESA's site does not
+let programs download its files, so those two are downloaded in a web browser
+(Open Page) and then added with Add File... in this window.  Downloaded files
+are kept in ~/Library/Application Support/Curved Spaces Deep Tiling/Deep
+Fields.
+
+Credits and terms.  The fields released by NASA and STScI are in the public
+domain unless stated otherwise (https://www.stsci.edu/copyright), and their
+credits are to be shown as given; the two ESA/Webb Pictures of the Month are
+under the Creative Commons Attribution 4.0 license
+(https://esawebb.org/copyright/), which requires the credit.  The window shows
+each field's credit below it.  The credits:
+
+    Hubble Deep Field (1995):  Robert Williams and the Hubble Deep Field Team
+        (STScI) and NASA
+    Hubble Ultra Deep Field (2004):  NASA, ESA, S. Beckwith (STScI) and the
+        HUDF Team
+    Hubble eXtreme Deep Field (2012):  NASA, ESA, G. Illingworth, D. Magee, and
+        P. Oesch (University of California, Santa Cruz), R. Bouwens (Leiden
+        University), and the HUDF09 Team
+    Hubble Ultra Deep Field, ultraviolet to infrared (2014):  NASA, ESA, H.
+        Teplitz and M. Rafelski (IPAC/Caltech), A. Koekemoer (STScI), R.
+        Windhorst (Arizona State University), and Z. Levay (STScI)
+    Webb's First Deep Field, SMACS 0723 (2022):  NASA, ESA, CSA, STScI
+    Pandora's Cluster, Abell 2744 (2023):  NASA, ESA, CSA, Ivo Labbe
+        (Swinburne), Rachel Bezanson (University of Pittsburgh); Image
+        Processing: Alyssa Pagan (STScI)
+    JADES, GOODS-South (2023):  NASA, ESA, CSA, Brant Robertson (UC Santa
+        Cruz), Ben Johnson (CfA), Sandro Tacchella (Cambridge), Marcia Rieke
+        (University of Arizona), Daniel Eisenstein (CfA); Image Processing:
+        Alyssa Pagan (STScI)
+    CEERS, Extended Groth Strip (2023):  NASA, ESA, CSA, Steve Finkelstein (UT
+        Austin), Micaela Bagley (UT Austin), Rebecca Larson (UT Austin); Image
+        Processing: Alyssa Pagan (STScI)
+    CEERS, the full mosaic (2023):  NASA, ESA, CSA, Steve Finkelstein (UT
+        Austin), Micaela Bagley (UT Austin), Rebecca Larson (UT Austin); Image
+        Processing: Alyssa Pagan (STScI)
+    JADES, GOODS-North (2026):  NASA, ESA, CSA, STScI, Pierluigi Rinaldi
+        (Steward Observatory); Image Processing: Alyssa Pagan (STScI)
+    COSMOS, around MoM-z14 (2026):  NASA, ESA, CSA, STScI, Rohan Naidu (MIT);
+        Image Processing: Joseph DePasquale (STScI)
+    Abell S1063, GLIMPSE (2026):  NASA, ESA, CSA, Vasily Kokorev (UT Austin);
+        Image Processing: Alyssa Pagan (STScI)
+    COSMOS-Web, a massive galaxy group (2025):  ESA/Webb, NASA & CSA, G.
+        Gozaliasl, A. Koekemoer, M. Franco, and the COSMOS-Web team
+    MIDIS, in the Hubble Ultra Deep Field (2025):  ESA/Webb, NASA & CSA, G.
+        Ostlin, P. G. Perez-Gonzalez, J. Melinder, the JADES Collaboration, the
+        MIDIS collaboration, M. Zamani (ESA/Webb)
 
 
 Recording video
@@ -795,28 +1187,28 @@ being drawn and is replaced only when the new one is complete, so stopping
 leaves everything as it was.  While the window is up, the rest of the
 program does not respond.
 
-The time left is estimated from the rate of progress over the last 4
-seconds.  The progress bar follows the expected time rather than the count
-of tiles:  the search for the tiles of a hyperbolic space finds its later
-tiles faster than its first ones (with a fraction x of the tiles found,
-about x^0.82 of the search's time has passed; x^0.95 for the telescope
-build), and in a flat space the reverse (x^1.35, and x^1.40 for the
-telescope build).  In tests of nine builds of 2.7 to 10.3 s, the estimate
-stayed within 25% of the actual time left while more than a second remained.
+The time left is estimated from the rate of progress over the last 4 seconds.
+The progress bar follows the expected time rather than the count of tiles:  on
+the eight cores of an Apple M1, the search for the tiles of a hyperbolic space
+finds its later tiles faster than its first ones (with a fraction x of the
+tiles found, about x^0.74 of the search's time has passed), while the telescope
+build and the builds of flat spaces go at about the same rate throughout
+(x^1.02, x^0.97 and x^0.98 for the flat telescope build).  In version 6.0.1's
+tests, on one core, of nine builds of 2.7 to 10.3 s, the estimate stayed within
+25% of the actual time left while more than a second remained.
 
-Before the first second, and in the Build tiling to and Telescope depth
-menus, the time is predicted from the number of tiles N.  On one core of an
-Apple M1 a
-build takes, per million tiles, 2.83 s for a hyperbolic space, 5.99 s for a
-flat space (which is tiled twice), and 3.39 s and 2.29 s for telescope
-builds of hyperbolic and flat spaces, with the time per tile growing as
-N^0.18.  For objects at the vertices of an orbifold, add 0.002 s per million
-tiles times the sum, over the vertex classes, of the number of tiles that
-share a vertex of the class, minus one (0.28 s per million tiles for the
-mirrored dodecahedron, with 20 classes of 8 tiles).  The prediction is
-rescaled by how long this Mac's
-earlier builds of the same space took (a running geometric mean of the
-measured over the predicted time, for builds of 0.5 s or more).
+Before the first second, and in the Build tiling to and Telescope depth menus,
+the time is predicted from the number of tiles N.  On the eight cores of an
+Apple M1 a build takes, per million tiles, 0.36 s for a hyperbolic space,
+0.59 s for a flat space (which is tiled twice), and 0.46 s and 0.58 s for
+telescope builds of hyperbolic and flat spaces, with the time per tile growing
+as N^0.10 (version 6.0.1, on one core:  2.83, 5.99, 3.39 and 2.29 s, and
+N^0.18).  For objects at the vertices of an orbifold, add 0.002 s per million
+tiles times the sum, over the vertex classes, of the number of tiles that share
+a vertex of the class, minus one (0.28 s per million tiles for the mirrored
+dodecahedron, with 20 classes of 8 tiles).  The prediction is rescaled by how
+long this Mac's earlier builds of the same space took (a running geometric mean
+of the measured over the predicted time, for builds of 0.5 s or more).
 
 
 What was tested before release
@@ -1019,6 +1411,81 @@ The modifications were made on an Apple M1 Mac.
     panels and windows in a running program, and video recording were not run
     in the environment in which they were built; tests6/render/render_test.m
     draws such scenes with the program's renderer on a Mac with a GPU.
+-   Version 6.1:  the tiles, in Weeks' order.  A hash table replaces the binary
+    tree that recognizes tiles found before, and the search, the sort and the
+    honeycomb run on all the cores.  All 83 sample spaces built to 4.5, and 19
+    builds (full, telescope and deep; hyperbolic, flat and spherical) on 1, 2,
+    3 and 8 cores, give the same tiles in the same order as version 6.0.1 (a
+    hash of every tile's matrix, parity and scatter seed).  The sort makes the
+    same moves as the system's qsort() on 6,490 arrays of up to 3 million
+    entries.  A build stopped part way stops with its memory freed (11 of 11
+    tests on eight cores, 15 of 15 on one, 13 of 13 under the thread
+    sanitizer).
+-   Version 6.1:  the fill (fill_test, 55 checks; rows_test, 48 checks).  In
+    the Seifert-Weber space built to 6, the share of filled tiles is within
+    0.002 of the setting, at random and evenly, from 10% to 90%; filled evenly
+    to less than 1/(k + 1), no two filled tiles are neighbors, in four spaces;
+    the trends and the numbers per tile agree with their settings in each shell
+    of distance (within 2.5 standard deviations); a tile is filled or empty
+    alike in full, telescope and deep tilings (3,501 to 10,165 tiles compared
+    each time); rows with the same tile numbers nest, and rows with different
+    numbers are independent; and the GPU's reading of the fill words, copied
+    into C, agrees with the C code for 200,000 tiles.
+-   Version 6.1:  the variety (variety_test, 24 checks, in a plain build only).
+    Each law's 1,024 draws were compared with the law (Kolmogorov-Smirnov
+    tests:  log-normal magnitudes, random turns, axis ratios from E7 to E0,
+    Schechter's law for three slopes and faint limits); size tied to brightness
+    gives a fitted slope of 0.303 for 0.3 and a scatter of 0.0996 dex for 0.1;
+    at the defaults every draw is the identity; and the same settings give the
+    same draws in another copy of the settings and in telescope and deep
+    tilings.  A Python copy of the random number generator gives the same
+    statistics, with p-values uniform over 200 seeds.
+-   Version 6.1:  the new kinds (kinds_test, 18 checks).  The 24 images' table
+    and choice; each image's light times its factor within 0.01% of the common
+    value; Hubble's 4 and Webb's 8 spikes at their angles; a star's light 5.03
+    times its brightness, within 0.01%, and with one sample per pixel within
+    -0.63% to +0.26% wherever the star falls within a pixel; the spikes' length
+    12 pixels times the square root of the brightness.
+-   Version 6.1:  the narrowest field of view (narrow_test, 11 checks).  In the
+    Seifert-Weber space built to 6, the depth drawn at 0.01 degree is 15.02
+    (12.72 at 0.1); deep tilings for 0.1 to 0.01 degree reach 16.16; a
+    telescope tiling and the deep tiling give the same tiles where they overlap
+    (38,017 at 0.01 degree, 64,196 at 0.02); and the GPU's single precision
+    puts the images within 2.3e-4 of a pixel of where double precision puts
+    them.
+-   Version 6.1:  the Deep Field window (deepfield_test, 27 checks).  The table
+    of fields against deep_fields_v61.csv; Match Field of View spans the view
+    with the field's width to within 3.3e-16; the prepared images of COSMOS,
+    Pandora's Cluster, GOODS-North (cut from NASA's file) and a field cut from
+    the HDF, level 0 the image's own pixels and level 1 the 2 x 2 averages
+    within 1 of 255; downloads from local files, with a wrong checksum and a
+    wrong size refused, a cancelled download leaving nothing behind, and
+    removal; and the window, drawn offscreen:  the menu, Match, the scale bar,
+    the levels drawn, the credit, and a field not downloaded.  The download
+    addresses were fetched from NASA:  each included field arrives byte for
+    byte as the file in the program.
+-   Version 6.1:  the settings tests (202 checks) cover each row's fill,
+    numbers, points and variety, the new kinds and each row's images.  The
+    panel, drawn offscreen and operated from a test program (115 checks),
+    covers the Fill column and the popovers, the variety's controls, the kinds
+    and Images menus, the field of view down to 0.01 degree, and the Deep Field
+    window.  Every menu item is enabled by the object that answers it (45
+    items, none disabled).
+-   Version 6.1:  the full set of tests (tests6/run_all6.sh) also ran under
+    clang's address and undefined-behavior sanitizers, and the tests with
+    threads under its thread sanitizer, without findings; the variety test ran
+    in a plain build only.
+-   Version 6.1 was built with build-mac.sh (clang, macOS 27.2 SDK), from a
+    clean copy of the repository and the 11 deep fields' images.  All source
+    files compile and link, the changed files also without warnings under
+    clang's -Wall -Wextra (but for an unused parameter in Weeks' code), and
+    both sets of GPU functions compile with Apple's Metal compiler, for version
+    2.3 of the Metal Shading Language, without errors or warnings.  The Xcode
+    project's Mac target compiles the same source files as build-mac.sh; it was
+    not built with Xcode.  The drawing of the fill, the variety, the irregular
+    galaxies and the stars, the panels and the Deep Field window in a running
+    program, and downloads from within the program over the Internet were not
+    run in the environment in which they were built.
 
 
 Changes from Weeks' code
@@ -1302,6 +1769,53 @@ Version 6.0.1:
 -   build-mac.sh:  version 6.0.1 (build 18).  The Xcode project's Mac target
     has version 6.0.1 (18).
 
+Version 6.1:
+
+-   CurvedSpacesTiling.c:  a hash table on the sort key recognizes tiles found
+    before, in place of Weeks' binary tree, with the tiles kept in blocks of
+    65,536; the tree's pre-order is rebuilt at the end, so the tiles keep
+    Weeks' order, and the large arrays come from mmap(), so their memory goes
+    back to the system when a build ends.  SearchTiles() takes the tiles in
+    batches of up to 262,144 and does each batch in three passes on all the
+    cores; the sort (TilingQsort()) is Apple's qsort() and heapsort() from Libc
+    (BSD license, notice included), written out for (distance, tile) pairs so
+    that it makes the same moves; ParallelFor() and SetTilingThreadCount().
+-   CurvedSpacesDirichlet.c:  the honeycomb's cells set up on all the cores,
+    and each tile's fill numbers, computed when first needed
+    (RefreshTileFill()).  CurvedSpacesFileIO.c:  the time constants, measured
+    again on eight cores.
+-   CurvedSpaces-Common.h, CurvedSpacesOptions.c, CurvedSpacesInit.c:  each
+    row's fill, numbers per tile and points (FillGroup()), and up to eight rows
+    several per tile; each row's variety (RefreshAllVariety(), 1,024 draws per
+    row); the irregular galaxy and the two stars as kinds of object, with each
+    row's images (IrregularImage()); the narrowest field of view, 0.01 degree
+    (MIN_FIELD_OF_VIEW).
+-   GPU (CurvedSpacesGPUFunctions.metal, CurvedSpacesGPUDefinitions.h):  each
+    tile's 64-bit fill word (TileShowsObject()); each object's variety (turn,
+    brightness, size, flattening, tint and image); the irregular galaxies, with
+    the light factors that give the 24 the same light; the stars' spikes
+    (StarIntensity(), StarFlux()).  The version 2.1 fallback is unchanged.
+-   CurvedSpacesRenderer.m:  the buffers of fill words and variety, the
+    irregular galaxies' images and the stars.
+-   CurvedSpacesWindowController.m:  the Fill column and each row's popover
+    (fill, numbers, points, variety, images), Tiles filled and Fill..., up to
+    eight rows several per tile, the new kinds in the menus, 340 bytes per tile
+    in the menus' memory, and the Deep Field window's link to the main view
+    (its scale, Match Field of View, scrolling).
+    CurvedSpacesAppDelegate-Mac.m:  Deep Field and Deep Field Downloads... in
+    the Window menu.
+-   CurvedSpacesDeepField.h and .m (new):  the table of the 14 fields; the
+    prepared images (DeepFieldPyramid); the field's view (DeepFieldView); the
+    Deep Field window (DeepFieldWindowController); downloads
+    (DeepFieldDownloader) and the Deep Field Downloads window
+    (DeepFieldDownloadsController).
+-   CurvedSpacesTextures.xcassets:  irregular galaxies.textureset, the 24
+    images in one image of 3072 x 2048 pixels.
+-   build-mac.sh:  version 6.1 (build 19), the new source file, and the deep
+    fields' images from DEEP_FIELDS_DIR.  The Xcode project lists the new
+    files, and its Mac target has version 6.1 (19).  .gitignore:  the Deep
+    Fields folder.
+
 
 Timings and memory
 ------------------
@@ -1358,6 +1872,27 @@ builds and sorts and composes on one core.  Drawing less deeply than the
 build radius takes less time per frame, and version 3 culls and composes
 large tilings in parallel.
 
+Since version 6.1 the builds use all the cores, with the same tiles in the same
+order.  On an Apple M1 (four performance and four efficiency cores), the
+fastest of three runs, with version 6.0.1's time and the ratio of that time to
+the time on eight cores:
+
+                                           tiles  6.0.1 1 core 8 cores ratio
+  mirrored dodec., full to 7           3,245,359  8.42s  2.78s   1.12s  7.51
+  Seifert-Weber telescope, 12 at 1 deg 2,163,094  7.63s  2.61s   0.92s  8.31
+  Seifert-Weber, full to 7             1,246,199  3.21s  1.44s   0.50s  6.42
+  cubic 3-torus, full to 60              985,379  5.50s  1.24s   0.57s  9.63
+  Hyperbolic First, full to 5.5          737,573  2.01s  0.71s   0.27s  7.52
+  mirrored dodec., full to 6             438,659  0.76s  0.34s   0.14s  5.54
+  cubic 3-torus, full to 40              304,267  1.08s  0.33s   0.17s  6.43
+  Seifert-Weber, deep tiling at 1 deg    262,472  0.17s  0.09s   0.05s  3.65
+  Seifert-Weber, full to 6               170,097  0.30s  0.19s   0.07s  4.58
+
+From four cores to eight the gain is smaller than from two to four, since the
+last four are the M1's efficiency cores.  On one core these builds are 1.6 to
+4.4 times as fast as in version 6.0.1, from the hash table that replaces Weeks'
+binary tree.
+
 
 Computer requirements
 ---------------------
@@ -1365,47 +1900,54 @@ Computer requirements
 The program needs macOS 11 or later.  build-mac.sh builds it for the kind of
 Mac it runs on; the copy built for this release is for Apple silicon.
 
-Memory.  While a full tiling is built, the program's memory peaks at about
-520 bytes per tile, plus about 2 MB (measured one build per process:  at most
-522 bytes per tile for builds of 0.17 to 3.4 million tiles).  While a telescope
-tiling is built over the tiling already there, the peak grows by about 390 to
-510 bytes per telescope tile (the slopes between the measured depths; small
-telescope tilings add less per tile).  The deep tiling around the view, at
-most 6,000,000 tiles, adds at most about 1.7 GB.  Measured peaks:
+Memory.  While a full tiling is built, the program's memory peaks at about 330
+bytes per tile (version 6.1, measured one build per process on eight cores:
+328 to 330 bytes per tile for builds of 0.17 to 7.2 million tiles, and up to
+377 for smaller ones; version 6.0.1 needed about 520).  While a telescope
+tiling is built over the tiling already there, the peak grows by about 313 to
+338 bytes per telescope tile.  The deep tiling around the view, at most
+6,000,000 tiles, adds at most about 1.7 GB.  Measured peaks:
 
                                                     tiles      memory
-    Seifert-Weber, built to 6 (default)           170,097       91 MB
-    Seifert-Weber, built to 7                   1,246,199      652 MB
-    Seifert-Weber, built to 7.5                 3,387,239      1.4 GB
-    mirrored dodecahedron, built to 6 (default)   438,659      231 MB
-    mirrored dodecahedron, built to 7           3,245,359      1.7 GB
-    telescope, Seifert-Weber, 13 at 0.5 degree  3,951,748      2.1 GB
-    telescope, mirrored dodec., 12 at 1 degree  5,530,141      2.5 GB
+    Seifert-Weber, built to 6 (default)             170,097      56 MB
+    Seifert-Weber, built to 6.5                     457,497     145 MB
+    Seifert-Weber, built to 7                     1,246,199     392 MB
+    Seifert-Weber, built to 7.5                   3,387,239    1.06 GB
+    mirrored dodecahedron, built to 6 (default)     438,659     140 MB
+    mirrored dodecahedron, built to 6.5           1,192,159     375 MB
+    mirrored dodecahedron, built to 7             3,245,359    1.02 GB
+    mirrored dodecahedron, built to 7.4           7,215,871    2.26 GB
 
-(the telescope rows include the tiling built to 6 beneath them).  The Build
-tiling to and Telescope depth menus show each build's memory at 520 bytes per
-tile and dim the builds that would need more than half of the Mac's memory,
-which leaves the other half for macOS, other programs and the drawing.
+The Build tiling to and Telescope depth menus show each build's memory at 340
+bytes per tile and dim the builds that would need more than half of the Mac's
+memory, which leaves the other half for macOS, other programs and the drawing.
 
-The Space tab's spaces at their default build radii take under 0.25 GB, and
-the deep tiling around the view at most about 1.7 GB more, so a Mac with 8 GB
-is enough for them.  There the menus offer full tilings to 7.5 in the
-Seifert-Weber space and to 7 in the mirrored dodecahedron, and telescope
-tilings of several million tiles.  With 16 GB they offer the Seifert-Weber
-space to 8 and the mirrored dodecahedron to 7.5 (about 4.8 and 4.6 GB), and
-the largest telescope tilings (12,000,000 tiles, about 6.2 GB).  Full tilings
-near the honeycomb's limit (24,403,223 tiles, about 12.7 GB at 520 bytes per
-tile) are offered on Macs with 24 GB or more.
+The Space tab's spaces at their default build radii take under 0.15 GB, and the
+deep tiling around the view at most about 1.7 GB more, so a Mac with 8 GB is
+enough for them.  At 340 bytes per tile the menus there offer full tilings to 8
+in the Seifert-Weber space and to 7.5 in the mirrored dodecahedron (about 3.1
+and 3.0 GB), and telescope tilings of several million tiles.  Full tilings near
+the honeycomb's limit (24,403,223 tiles, about 8.3 GB) are offered on Macs with
+16 GB or more.
 
-Time.  The builds run on one core (see "Long computations"), so a faster core,
-not more of them, shortens them:  on an Apple M1 the mirrored dodecahedron
-built to 7.5 (8.8 million tiles) took 28 s (see "Timings and memory").  The
-culling and composing of large tilings use several cores.  Drawing depends on
-the GPU; very many objects slow it down (see Limits).
+Time.  Since version 6.1 the builds use all the cores (see "Timings and
+memory"):  on an Apple M1 the mirrored dodecahedron built to 7 (3.2 million
+tiles) takes 1.1 s on its eight cores, against 8.4 s in version 6.0.1, which
+built on one core.  The culling and composing of large tilings use several
+cores too.  Drawing depends on the GPU; very many objects slow it down (see
+Limits).
 
-Screen.  The Deep Tiling panel is 572 points tall in its Simple form, 724 with
-tabs and 1070 with all tabs at once, which needs a screen at least that tall
-(a 16-inch MacBook Pro, or a 24-inch iMac, at its default resolution).
+Deep fields.  The program built for this release takes 863 MB of disk (in units
+of 10^6 bytes), 851 MB of it the 11 fields' images (see "Building without
+Xcode").  Preparing a field for display the first time it is shown needs memory
+for its whole image:  2.0 GB for COSMOS, 2.9 GB for Pandora's Cluster and 4.2
+GB for the CEERS full mosaic, measured on an Apple M1; the prepared images then
+take disk space in the Caches folder (see "The Deep Field window").
+
+Screen.  The Deep Tiling panel is 572 points tall in its Simple form, 854 with
+tabs (eight rows of objects fit; 724 before version 6.1) and 1070 with all tabs
+at once, which needs a screen at least that tall (a 16-inch MacBook Pro, or a
+24-inch iMac, at its default resolution).
 
 
 Limits
@@ -1417,22 +1959,26 @@ Limits
     dodecahedron), and 7.25 (Hyperbolic First).  The telescope build has its
     own limit of 12,000,000 tiles, and the deep tiling around the view one
     of 6,000,000.
--   The tiling is computed when a space is loaded; at b = 8 the
-    Seifert-Weber space took 34 s on the M1.  Meanwhile the previous space
-    stays on display (at launch, the window is empty until the first space
-    is built).
+-   The tiling is computed when a space is loaded; at b = 8 the Seifert-Weber
+    space took 34 s on one core of the M1 in version 1, and version 6.1 builds
+    on all the cores (see "Timings and memory").  Meanwhile the previous space
+    stays on display (at launch, the window is empty until the first space is
+    built).
 -   The progress window responds only between the computation's progress
-    reports.  Sorting the tiles (about 0.3 s per million tiles) has none, so
-    Esc then takes effect when the sort is done.
--   Distant images become smaller than a pixel.  An object of radius 0.1
-    (the Earth) at distance d subtends about 0.2/sinh(d) radians, which is
-    one pixel at d = 6.8 on a 3456-pixel-wide full-screen view with a
-    90-degree field of view, and at d = 13.6 with a 0.1-degree field of view.
+    reports.  Sorting the tiles (about 0.04 s per million tiles on eight cores,
+    0.3 s on one core in version 6.0.1) has none, so Esc then takes effect when
+    the sort is done.
+-   Distant images become smaller than a pixel.  An object of radius 0.1 (the
+    Earth) at distance d subtends about 0.2/sinh(d) radians, which is one pixel
+    at d = 6.8 on a 3456-pixel-wide full-screen view with a 90-degree field of
+    view, at d = 13.6 with a 0.1-degree field of view, and at d = 15.9 with
+    0.01 degree.
 -   The GPU works in 32-bit floating point.  At distance d the tile matrices
-    have entries up to about cosh d (1.6 million at d = 15), so the directions
-    of images there carry rounding errors of about 1e-7 radian.  That is less
-    than a pixel even with a 0.1-degree field of view (5e-7 radian per pixel
-    across 3456 pixels), but it distorts the shapes of images that small.
+    have entries up to about cosh d (1.6 million at d = 15).  Measured in the
+    Seifert-Weber space with tiles out to 16.16, for a 1600 x 1000 view, the
+    positions of the images and of their corners as the GPU computes them lie
+    within 2.3e-4 of a pixel of those computed in double precision, at fields
+    of view from 0.1 down to 0.01 degree (0.0225 arcsecond per pixel).
 -   HYPERBOLIC_TILING_RADIUS_PADDING (1.0) is unchanged.  Tiles whose
     centers lie between b + 1 and b + (Dirichlet domain outradius) are not
     generated, so a few tiles appear abruptly near the horizon, as in the
@@ -1444,11 +1990,22 @@ Limits
     stopped, and the full tiling comes back when you move, so the deepest views
     are drawn only while you are stationary.
 -   The memory in the Build tiling to and Telescope depth menus is an estimate
-    at 520 bytes per tile, from builds measured in this program; it does not
+    at 340 bytes per tile, from builds measured in this program; it does not
     count the memory that other programs or the drawing use.
--   Where the screen has no free place large enough, the Deep Tiling panel and
-    the How to Fly window cover part of the main window (see "Windows").
+-   Where the screen has no free place large enough, the Deep Tiling panel, the
+    How to Fly window and the Deep Field window cover part of the main window
+    (see "Windows").
 -   A movie records at most 30 frames a second and leaves out the frames that
     come while the encoder is busy, so a view that is slow to draw makes a
     jerky movie.
+-   The version 2.1 GPU functions, used only when version 3's do not compile,
+    were not changed in version 6.1:  they do not apply the fill (every tile
+    shows every row) or the variety's brightness, flattening, color and images,
+    and they do not draw the irregular galaxies and the stars as described
+    here.
+-   The deep fields' images are not in the source repository.  A program built
+    without them (with Xcode, for example) downloads them from NASA, and the
+    two from ESA are downloaded in a web browser (see "The Deep Field window").
+-   The first time a large field is shown, preparing it takes up to half a
+    minute and up to 4.2 GB of memory (the CEERS full mosaic, on an Apple M1).
 -   The new interface text is in English only.
