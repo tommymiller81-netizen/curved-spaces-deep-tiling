@@ -45,6 +45,9 @@ static const CenterpieceType	gObjectTypes[]	=
 									CenterpieceGalaxyCluster,
 									CenterpieceQuasar,			//	version 6.0.1
 									CenterpiecePointSource,		//	version 6.0.1
+									CenterpieceIrregularGalaxy,	//	version 6.1
+									CenterpieceStarHubble,		//	version 6.1
+									CenterpieceStarWebb,		//	version 6.1
 									CenterpieceGyroscope
 								};
 
@@ -79,7 +82,15 @@ bool KindDrawsPoints(
 {
 	//	Added November 2026 (version 6.0.1):  a point source is a round point of fixed size
 	//	on the screen;  a quasar's nucleus is one too, drawn with its halo and host galaxy.
-	return (aKind == CenterpiecePointSource || aKind == CenterpieceQuasar);
+	//	(Version 6.1:  and a star, a point with diffraction spikes.)
+	return (aKind == CenterpiecePointSource || aKind == CenterpieceQuasar || KindIsStar(aKind));
+}
+
+bool KindIsStar(
+	CenterpieceType	aKind)
+{
+	//	Added December 2026 (version 6.1).
+	return (aKind == CenterpieceStarHubble || aKind == CenterpieceStarWebb);
 }
 
 bool IsSeveralSlot(
@@ -2591,6 +2602,7 @@ void SetUpRowVarietySettings(
 	aRow->itsRedFraction			= 0.3;
 	aRow->itsOwnObjects				= false;
 	aRow->itsVarietySeed			= 1u + (unsigned int) aSlot;
+	aRow->itsIrregularImages		= IRREGULAR_IMAGES_ALL;	//	version 6.1, step 8
 }
 
 static double ClampVarietyValue(
@@ -2617,6 +2629,8 @@ static void FitRowVarietySettings(
 		aRow->itsSizeLaw = SizeNone;
 	if ((unsigned int) aRow->itsColorLaw > (unsigned int) ColorTwoPopulations)
 		aRow->itsColorLaw = ColorNone;
+	if ( ! IrregularImagesValid(aRow->itsIrregularImages) )	//	version 6.1, step 8
+		aRow->itsIrregularImages = IRREGULAR_IMAGES_ALL;
 	aRow->itsBrightnessSpread		= ClampVarietyValue(aRow->itsBrightnessSpread,		0.0, MAX_BRIGHTNESS_SPREAD);
 	aRow->itsSchechterAlpha			= ClampVarietyValue(aRow->itsSchechterAlpha,		MIN_SCHECHTER_ALPHA, MAX_SCHECHTER_ALPHA);
 	aRow->itsSchechterFaintLimit	= ClampVarietyValue(aRow->itsSchechterFaintLimit,	MIN_SCHECHTER_FAINT_LIMIT, MAX_SCHECHTER_FAINT_LIMIT);
@@ -2657,14 +2671,18 @@ bool RowVarietyDiffersFromDefault(
 		|| aRow->itsColorSpread				!= theDefault.itsColorSpread
 		|| aRow->itsRedFraction				!= theDefault.itsRedFraction
 		|| aRow->itsOwnObjects				!= theDefault.itsOwnObjects
-		|| aRow->itsVarietySeed				!= theDefault.itsVarietySeed;
+		|| aRow->itsVarietySeed				!= theDefault.itsVarietySeed
+		|| aRow->itsIrregularImages			!= theDefault.itsIrregularImages;	//	version 6.1, step 8
 }
 
 bool VarietyActive(
 	ModelData	*md,
 	ObjectSlot	aSlot)
 {
-	return (unsigned int) aSlot < NUM_OBJECT_SLOTS && RowVarietyActive(&md->itsObjects[aSlot]);
+	//	Version 6.1, step 8:  the irregular galaxies always differ, each taking its image
+	//	from its entry's variant (see MakeIrregularGalaxyAtlas()).
+	return (unsigned int) aSlot < NUM_OBJECT_SLOTS
+		&& (RowVarietyActive(&md->itsObjects[aSlot]) || md->itsObjects[aSlot].itsKind == CenterpieceIrregularGalaxy);
 }
 
 bool OwnObjectsPerTile(
@@ -3016,7 +3034,7 @@ void RefreshVariety(
 				theEntry->itsMatrix[3*k + j] = (float) (theTurn[j][k] * theSize);
 		theEntry->itsLuminosity	= (float) L;
 		theEntry->itsSize		= (float) theSize;
-		theEntry->itsVariant	= (uint32_t) (VarietyUniform(theVariantKey, i, 0) * NUM_IRREGULAR_VARIANTS) % NUM_IRREGULAR_VARIANTS;
+		theEntry->itsVariant	= IrregularImage(theRow->itsIrregularImages, VarietyUniform(theVariantKey, i, 0));	//	the irregular galaxy's image
 	}
 
 	md->itsVarietyChangeCount++;
@@ -3117,5 +3135,205 @@ void SetRowVarietySeed(
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
 	md->itsObjects[aSlot].itsVarietySeed = aSeed;
+	VarietySettingChanged(md, aSlot);
+}
+
+
+
+#pragma mark -
+#pragma mark the irregular galaxy (version 6.1, step 8)
+
+//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's images, real Hubble and Webb
+//	images of peculiar galaxies, three of each of eight types, cut out of their published images,
+//	the sky around them and the foreground stars removed.  They are the cells of the texture
+//	"irregular galaxies" (see IRREGULAR_ATLAS_COLUMNS), in this order.  Each image's light is set
+//	by GPU_IRREGULAR_LIGHT_FACTORS (see CurvedSpacesGPUDefinitions.h), so that all of them give
+//	the same total light.  The credits are those of the images' NASA pages.
+
+const IrregularTypeInfo	gIrregularTypes[NUM_IRREGULAR_TYPES] =
+{
+	{"Dwarfs",			"Dwarf irregulars"			},
+	{"CompactDwarfs",	"Blue compact dwarfs"		},
+	{"Pairs",			"Colliding pairs"			},
+	{"Rings",			"Ring galaxies"				},
+	{"PolarRings",		"Polar rings"				},
+	{"Mergers",			"Mergers"					},
+	{"Jellyfish",		"Jellyfish galaxies"		},
+	{"Distorted",		"Distorted by encounters"	}
+};
+
+const IrregularGalaxyInfo	gIrregularGalaxies[NUM_IRREGULAR_VARIANTS] =
+{
+	{"NGC1427A",	"NGC 1427A",
+		"irregular galaxy plunging into the Fornax galaxy cluster",
+		"NASA, ESA, and The Hubble Heritage Team (STScI / AURA); Acknowledgment: M. Gregg (Univ. Calif.-Davis and Inst. for Geophysics and Planetary Physics, Lawrence Livermore Natl. Lab.)",
+		0},
+	{"NGC4485",	"NGC 4485",
+		"irregular dwarf galaxy, disturbed by its neighbor NGC 4490",
+		"NASA and ESA; Acknowledgment: T. Roberts (Durham University, UK), D. Calzetti (University of Massachusetts) and the LEGUS Team, R. Tully (University of Hawaii), and R. Chandar (University of Toledo)",
+		0},
+	{"NGC4214",	"NGC 4214",
+		"dwarf irregular galaxy with young star clusters",
+		"NASA, ESA, and the Hubble Heritage (STScI / AURA)- ESA /Hubble Collaboration; Acknowledgment: R. O'Connell (University of Virginia) and the WFC3 Scientific Oversight Committee",
+		0},
+	{"IZw18",	"I Zwicky 18",
+		"blue compact dwarf galaxy",
+		"NASA, ESA, and A. Aloisi (Space Telescope Science Institute, Baltimore, Md., and European Space Agency)",
+		1},
+	{"Henize2-10",	"Henize 2-10",
+		"dwarf starburst galaxy",
+		"NASA, ESA, Zachary Schutte (XGI), Amy Reines (XGI); Image Processing: Alyssa Pagan (STScI)",
+		1},
+	{"Mrk209",	"Markarian 209",
+		"blue compact dwarf galaxy",
+		"ESA/Hubble & NASA Acknowledgement: Nick Rose",
+		1},
+	{"Antennae",	"Antennae (NGC 4038/4039)",
+		"two colliding spiral galaxies",
+		"NASA, ESA, and the Hubble Heritage Team (STScI/AURA)-ESA/Hubble Collaboration; Acknowledgment: B. Whitmore (Space Telescope Science Institute)",
+		2},
+	{"Mice",	"Mice (NGC 4676)",
+		"two colliding galaxies with long tidal tails",
+		"NASA, H. Ford (JHU), G. Illingworth (UCSC/LO), M.Clampin (STScI), G. Hartig (STScI), the ACS Science Team, and ESA; The ACS Science Team: H. Ford, G. Illingworth, M. Clampin, G. Hartig, T. Allen, K. Anderson, F. Bartko, N. Benitez, J. Blakeslee, R. Bouwens, T. Broadhurst, R. Brown, C. Burrows, D. Campbell, E. Cheng, N. Cross, P. Feldman, M. Franx, D. Golimowski, C. Gronwall, R. Kimble, J. Krist, M. Lesser, D. Magee, A. Martel, W. J. McCann, G. Meurer, G. Miley, M. Postman, P. Rosati, M. Sirianni, W. Sparks, P. Sullivan, H. Tran, Z. Tsvetanov, R. White, and R. Woodruff.",
+		2},
+	{"Arp273",	"Arp 273",
+		"two interacting galaxies",
+		"NASA, ESA, and the Hubble Heritage Team (STScI / AURA)",
+		2},
+	{"Cartwheel",	"Cartwheel",
+		"ring galaxy formed by a collision; Webb infrared image",
+		"Image: NASA, ESA, CSA, STScI, Webb ERO Production Team",
+		3},
+	{"Hoag",	"Hoag's Object",
+		"ring of blue stars around a yellow nucleus",
+		"NASA and The Hubble Heritage Team (STScI / AURA); Acknowledgment: Ray A. Lucas (STScI / AURA)",
+		3},
+	{"Arp147",	"Arp 147",
+		"collisional ring galaxy and the galaxy that passed through it",
+		"NASA, ESA, and M. Livio (STScI)",
+		3},
+	{"NGC4650A",	"NGC 4650A",
+		"polar ring galaxy",
+		"NASA, Hubble Heritage Project",
+		4},
+	{"Arp230",	"Arp 230",
+		"galaxy with a polar ring",
+		"ESA/Hubble & NASA, Acknowledgement: Flickr user Det58",
+		4},
+	{"NGC660",	"NGC 660",
+		"polar ring galaxy",
+		"Hubble/NASA/European Space Agency",
+		4},
+	{"Arp220",	"Arp 220",
+		"two galaxies merging",
+		"NASA, ESA, the Hubble Heritage (STScI / AURA)- ESA /Hubble Collaboration, and A. Evans (University of Virginia, Charlottesville/NRAO/Stony Brook University)",
+		5},
+	{"NGC6240",	"NGC 6240",
+		"two galaxies merging, with two nuclei",
+		"NASA, ESA, the Hubble Heritage (STScI / AURA)- ESA /Hubble Collaboration, and A. Evans (University of Virginia, Charlottesville/NRAO/Stony Brook University)",
+		5},
+	{"NGC3256",	"NGC 3256",
+		"remnant of a galaxy merger",
+		"Image: NASA, ESA, Hubble Heritage–ESA/Hubble Collaboration, Aaron Evans (UVA, NRAO, State University of New York at Stony Brook)",
+		5},
+	{"ESO137-001",	"ESO 137-001",
+		"galaxy losing its gas in the Norma cluster",
+		"NASA, ESA, and the Hubble Heritage Team (STScI / AURA); Acknowledgment: M. Sun (University of Alabama, Huntsville)",
+		6},
+	{"D100",	"D100",
+		"galaxy in the Coma cluster, its dust being stripped",
+		"NASA, ESA, M. Sun (University of Alabama), and W. Cramer and J. Kenney (Yale University)",
+		6},
+	{"CometGalaxy",	"Comet Galaxy",
+		"galaxy being stripped by the cluster Abell 2667",
+		"NASA, ESA, and J. -P. Kneib (Laboratorie d'Astrophysique de Marseille)",
+		6},
+	{"Tadpole",	"Tadpole (UGC 10214)",
+		"galaxy with a long tidal tail",
+		"NASA, H. Ford (JHU), G. Illingworth (UCSC/LO), M.Clampin (STScI), G. Hartig (STScI), the ACS Science Team, and ESA; The ACS Science Team: H. Ford, G. Illingworth, M. Clampin, G. Hartig, T. Allen, K. Anderson, F. Bartko, N. Benitez, J. Blakeslee, R. Bouwens, T. Broadhurst, R. Brown, C. Burrows, D. Campbell, E. Cheng, N. Cross, P. Feldman, M. Franx, D. Golimowski, C. Gronwall, R. Kimble, J. Krist, M. Lesser, D. Magee, A. Martel, W. J. McCann, G. Meurer, G. Miley, M. Postman, P. Rosati, M. Sirianni, W. Sparks, P. Sullivan, H. Tran, Z. Tsvetanov, R. White, and R. Woodruff.",
+		7},
+	{"ESO510-G13",	"ESO 510-G13",
+		"edge-on galaxy with a warped dust disk",
+		"NASA and The Hubble Heritage Team (STScI / AURA); Acknowledgment: C. Conselice (U. Wisconsin/ STScI)",
+		7},
+	{"Arp148",	"Arp 148",
+		"collision remnant:  a ring and an elongated companion",
+		"NASA, ESA, the Hubble Heritage (STScI / AURA)- ESA /Hubble Collaboration, and A. Evans (University of Virginia, Charlottesville/NRAO/Stony Brook University)",
+		7}
+};
+
+bool IrregularImagesValid(
+	int	aChoice)
+{
+	return aChoice == IRREGULAR_IMAGES_ALL
+		|| (aChoice >= 0 && aChoice < NUM_IRREGULAR_TYPES)
+		|| (aChoice >= IRREGULAR_IMAGES_GALAXY(0) && aChoice < IRREGULAR_IMAGES_GALAXY(NUM_IRREGULAR_VARIANTS));
+}
+
+unsigned int IrregularImageCount(	//	the number of images to draw from
+	int	aChoice)
+{
+	if (aChoice >= 0 && aChoice < NUM_IRREGULAR_TYPES)
+		return IRREGULAR_PER_TYPE;
+	if (aChoice >= IRREGULAR_IMAGES_GALAXY(0) && aChoice < IRREGULAR_IMAGES_GALAXY(NUM_IRREGULAR_VARIANTS))
+		return 1;
+	return NUM_IRREGULAR_VARIANTS;
+}
+
+unsigned int IrregularImage(	//	the image that a uniform number in [0, 1) picks
+	int		aChoice,
+	double	aUniform)
+{
+	unsigned int	n,
+					k;
+	double			u;
+
+	n = IrregularImageCount(aChoice);
+	u = aUniform * n;
+	k = (u > 0.0 ? (unsigned int) fmin(u, n - 1.0) : 0);	//	rounding, or a number outside [0, 1) (NaN to 0),
+															//		clamped before the conversion
+	if (aChoice >= 0 && aChoice < NUM_IRREGULAR_TYPES)
+		return IRREGULAR_PER_TYPE * (unsigned int) aChoice + k;
+	if (aChoice >= IRREGULAR_IMAGES_GALAXY(0) && aChoice < IRREGULAR_IMAGES_GALAXY(NUM_IRREGULAR_VARIANTS))
+		return (unsigned int) (aChoice - IRREGULAR_IMAGES_GALAXY(0));
+	return k;
+}
+
+const char *IrregularImagesKey(	//	for the settings:  "All", a type's key or a galaxy's
+	int	aChoice)
+{
+	if (aChoice >= 0 && aChoice < NUM_IRREGULAR_TYPES)
+		return gIrregularTypes[aChoice].itsKey;
+	if (aChoice >= IRREGULAR_IMAGES_GALAXY(0) && aChoice < IRREGULAR_IMAGES_GALAXY(NUM_IRREGULAR_VARIANTS))
+		return gIrregularGalaxies[aChoice - IRREGULAR_IMAGES_GALAXY(0)].itsKey;
+	return "All";
+}
+
+int IrregularImagesFromKey(
+	const char	*aKey)
+{
+	unsigned int	i;
+
+	if (aKey == NULL)
+		return -2;
+	if (strcmp(aKey, "All") == 0)
+		return IRREGULAR_IMAGES_ALL;
+	for (i = 0; i < NUM_IRREGULAR_TYPES; i++)
+		if (strcmp(aKey, gIrregularTypes[i].itsKey) == 0)
+			return (int) i;
+	for (i = 0; i < NUM_IRREGULAR_VARIANTS; i++)
+		if (strcmp(aKey, gIrregularGalaxies[i].itsKey) == 0)
+			return IRREGULAR_IMAGES_GALAXY(i);
+	return -2;
+}
+
+void SetRowIrregularImages(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	int			aChoice)
+{
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS || ! IrregularImagesValid(aChoice))
+		return;
+	md->itsObjects[aSlot].itsIrregularImages = aChoice;
 	VarietySettingChanged(md, aSlot);
 }

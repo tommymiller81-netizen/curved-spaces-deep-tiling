@@ -275,7 +275,11 @@ typedef enum
 	CenterpieceEllipticalGalaxy,	//	added November 2026 (version 4):  a spherical galaxy, drawn as a glowing ball
 	CenterpieceGalaxyCluster,		//	added November 2026 (version 5):  a cluster of galaxies
 	CenterpiecePointSource,			//	added November 2026 (version 6.0.1):  a round point of fixed size on the screen
-	CenterpieceQuasar				//	added November 2026 (version 6.0.1):  a point-like nucleus, its halo and a faint host galaxy
+	CenterpieceQuasar,				//	added November 2026 (version 6.0.1):  a point-like nucleus, its halo and a faint host galaxy
+	CenterpieceIrregularGalaxy,		//	added December 2026 (version 6.1):  a clumpy, lopsided disk, in eight variants
+	CenterpieceStarHubble,			//	added December 2026 (version 6.1):  a star with Hubble's four diffraction spikes
+	CenterpieceStarWebb				//	added December 2026 (version 6.1):  a star with Webb's six spikes and two short ones
+									//	(The settings store a kind by its number, so new kinds go at the end.)
 #ifdef SHAPE_OF_SPACE_CH_7
 	, CenterpieceCube	//	For figures in Chapter 7 of The Shape of Space
 #endif
@@ -400,7 +404,7 @@ typedef enum
 } ObjectSlot;
 #define MAX_SEVERAL_KINDS		8		//	ObjectSlotSeveral to ObjectSlotSeveral8 (version 6.0.1:  4)
 _Static_assert(MAX_FILL_GROUPS == 1 + NUM_OBJECT_SLOTS, "MAX_FILL_GROUPS must be 1 + NUM_OBJECT_SLOTS");
-#define NUM_OBJECT_TYPES		9		//	room for every CenterpieceType (version 6.0.1:  and the cube)
+#define NUM_OBJECT_TYPES		12		//	room for every CenterpieceType (version 6.0.1:  and the cube;  version 6.1:  and three new kinds)
 #define MIN_OBJECT_LUMINOSITY	(1.0/16.0)	//	version 6.0.1:  the range of each placement's luminosity
 #define MAX_OBJECT_LUMINOSITY	256.0
 #define MAX_SCATTERED_OBJECTS	64
@@ -476,7 +480,16 @@ typedef enum
 	ColorTwoPopulations		//	a red population and a blue one
 } ColorLaw;
 #define VARIETY_POOL_SIZE			1024	//	the entries of a row (= SCATTER_POOL_SIZE)
-#define NUM_IRREGULAR_VARIANTS		8		//	for the irregular galaxy (see ObjectVariety)
+#define NUM_IRREGULAR_VARIANTS		24		//	the irregular galaxy's images (see gIrregularGalaxies)
+#define NUM_IRREGULAR_TYPES			8		//	three images of each type
+#define IRREGULAR_PER_TYPE			3
+#define IRREGULAR_ATLAS_COLUMNS		6		//	"irregular galaxies.png" holds the images in 6 columns and 4 rows,
+#define IRREGULAR_ATLAS_ROWS		4		//		image v in column v % 6 and row v / 6, row 0 at the top
+#define IRREGULAR_CELL_PX			512
+#define IRREGULAR_IMAGES_ALL		(-1)	//	ObjectSettings' itsIrregularImages:  all the images, a type (0 to 7),
+#define IRREGULAR_IMAGES_GALAXY(g)	(100 + (int) (g))	//		or one galaxy (100 + its number)
+_Static_assert(NUM_IRREGULAR_VARIANTS == NUM_IRREGULAR_TYPES * IRREGULAR_PER_TYPE, "three images of each type");
+_Static_assert(NUM_IRREGULAR_VARIANTS == IRREGULAR_ATLAS_COLUMNS * IRREGULAR_ATLAS_ROWS, "the atlas must hold every image");
 #define MAX_BRIGHTNESS_SPREAD		3.0		//	magnitudes
 #define MIN_SCHECHTER_ALPHA			(-2.0)
 #define MAX_SCHECHTER_ALPHA			0.0
@@ -551,7 +564,25 @@ typedef struct
 											//		objects rather than the same ones (several per tile
 											//		follow their points' itsDifferentPerTile)
 	unsigned int	itsVarietySeed;
+	int				itsIrregularImages;		//	version 6.1, step 8:  the irregular galaxy's images to draw from,
+											//		IRREGULAR_IMAGES_ALL, a type or IRREGULAR_IMAGES_GALAXY(g)
 } ObjectSettings;
+
+//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's images, real Hubble and
+//	Webb images of peculiar galaxies (see gIrregularGalaxies in CurvedSpacesOptions.c).
+typedef struct
+{
+	const char		*itsKey,			//	in the settings
+					*itsName,			//	in the menus
+					*itsDescription,
+					*itsCredit;
+	unsigned int	itsType;			//	0 to NUM_IRREGULAR_TYPES - 1
+} IrregularGalaxyInfo;
+typedef struct
+{
+	const char		*itsKey,
+					*itsName;
+} IrregularTypeInfo;
 
 //	Added November 2026 (version 5):  the galaxy cluster, one fixed arrangement of
 //	galaxies, the same in every image (see MakeGalaxyCluster() in CurvedSpacesOptions.c).
@@ -1162,6 +1193,15 @@ extern unsigned int	SeveralCapFirst(ModelData *md, ObjectSlot aSlot);
 extern unsigned int	SeveralCapTotal(ModelData *md);
 extern void			SetObjectLuminosity(ModelData *md, ObjectSlot aSlot, double aLuminosity);
 extern bool			KindDrawsPoints(CenterpieceType aKind);
+extern bool			KindIsStar(CenterpieceType aKind);					//	version 6.1
+extern const IrregularGalaxyInfo	gIrregularGalaxies[NUM_IRREGULAR_VARIANTS];	//	version 6.1
+extern const IrregularTypeInfo		gIrregularTypes[NUM_IRREGULAR_TYPES];
+extern bool			IrregularImagesValid(int aChoice);
+extern unsigned int	IrregularImageCount(int aChoice);
+extern unsigned int	IrregularImage(int aChoice, double aUniform);
+extern const char	*IrregularImagesKey(int aChoice);
+extern int			IrregularImagesFromKey(const char *aKey);			//	-2 for an unknown key
+extern void			SetRowIrregularImages(ModelData *md, ObjectSlot aSlot, int aChoice);
 extern ObjectLocation	SlotDrawLocation(ModelData *md, ObjectSlot aSlot, bool aPlacementsAvailable);
 extern bool			AnyLuminosityChanged(ModelData *md);
 extern void			SetObjectLocation(ModelData *md, ObjectLocation anObjectLocation);

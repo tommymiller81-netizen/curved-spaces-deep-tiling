@@ -56,8 +56,15 @@ using namespace metal;
 //
 constant uint	gFogAndClipBoxType	[[ function_constant(0) ]];	//	32-bit unsigned integer
 constant bool	gUseCubeMap			[[ function_constant(1) ]];	//	 8-bit boolean
-constant bool	gUsePlainTexture = ! gUseCubeMap;
 constant uint	gShapeOfSpaceFigure	[[ function_constant(2) ]];	//	32-bit unsigned integer
+
+//	Added December 2026 (version 6.1, step 8):  the irregular galaxy, whose image is a slice of
+//	a texture array, the object's variety entry's itsVariant (see gIrregularGalaxies in
+//	CurvedSpacesOptions.c).  The constant is optional, so a pipeline made without it draws as before.
+constant bool	gIrregularGalaxyValue	[[ function_constant(4) ]];
+constant bool	gIrregularGalaxy		= is_function_constant_defined(gIrregularGalaxyValue) ? gIrregularGalaxyValue : false;
+constant bool	gUsePlainTexture = ! gUseCubeMap && ! gIrregularGalaxy;	//	version 6.1:  and not the irregular galaxy
+constant float	gIrregularLight[GPU_NUM_IRREGULAR_VARIANTS] = GPU_IRREGULAR_LIGHT_FACTORS;
 
 //	Added November 2026 (version 4):  the elliptical galaxy (see EllipticalGalaxyVertex() below).
 //	The constant is optional, so a pipeline made without it draws as before.
@@ -81,6 +88,7 @@ struct VertexOutput
 	half	depthCue	[[ user(depthcue)	]];	//	added November 2026 (version 3), see DepthCueFactor()
 	half	redshift	[[ user(redshift)	]];	//	added November 2026 (version 3):  z/(1+z), or -1 for none
 	half3	tint		[[ user(tint)		]];	//	added December 2026 (version 6.1):  the object's tint (see ObjectVarietyData)
+	uint	slice		[[ user(slice), flat	]];	//	added December 2026 (version 6.1, step 8):  the irregular galaxy's image
 };
 struct FragmentInput
 {
@@ -89,6 +97,7 @@ struct FragmentInput
 	half	depthCue	[[ user(depthcue)	]];	//	added November 2026 (version 3)
 	half	redshift	[[ user(redshift)	]];	//	added November 2026 (version 3)
 	half3	tint		[[ user(tint)		]];	//	added December 2026 (version 6.1)
+	uint	slice		[[ user(slice), flat	]];	//	added December 2026 (version 6.1, step 8)
 };
 
 
@@ -596,6 +605,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 		out.depthCue	= 0.0h;
 		out.redshift	= -1.0h;
 		out.tint		= half3(1.0h);
+		out.slice		= 0u;
 		return out;
 	}
 
@@ -607,6 +617,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	theLuminosity		= DrawLuminosity(placement);
 	theTint				= half3(1.0h);
 	theFlattening		= 1.0f;
+	out.slice			= 0u;	//	version 6.1, step 8
 	if (placement.itsVarietyMode != GPU_VARIETY_NONE)
 	{
 		theEntry			= VarietyEntry(placement.itsVarietyMode, (placement.itsCount > 0 ? theObject : theIndex), theTile, tileSeeds);
@@ -620,6 +631,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 		theTint				= half3(variety[theEntry].itsTint[0], variety[theEntry].itsTint[1], variety[theEntry].itsTint[2]);
 		if ((placement.itsVarietyMode & GPU_VARIETY_FLATTEN) != 0u)
 			theFlattening = variety[theEntry].itsFlattening;
+		out.slice			= min(variety[theEntry].itsVariant, (uint) (GPU_NUM_IRREGULAR_VARIANTS - 1));	//	version 6.1, step 8
 	}
 
 	if (placement.itsCount > 0)
@@ -766,6 +778,7 @@ fragment half4 CurvedSpacesFragmentFunction(
 	constant CurvedSpacesUniformData	&uniforms	[[ buffer(BufferIndexUniforms) ]],	//	added November 2026 (version 3)
 	texture2d<half>		plainTexture	[[ texture(TextureIndexPrimary), function_constant(gUsePlainTexture)]],
 	texturecube<half>	cubeMapTexture	[[ texture(TextureIndexPrimary), function_constant(gUseCubeMap)		]],
+	texture2d_array<half>	irregularTexture	[[ texture(TextureIndexPrimary), function_constant(gIrregularGalaxy)	]],	//	version 6.1, step 8
 	sampler				textureSampler	[[ sampler(SamplerIndexPrimary)										]])
 {
 	half4	tmpTexelColor,
@@ -780,6 +793,13 @@ fragment half4 CurvedSpacesFragmentFunction(
 	if (gUseCubeMap)
 	{
 		tmpTexelColor = cubeMapTexture.sample(textureSampler, in.texCoords.xyz);
+	}
+	if (gIrregularGalaxy)	//	added December 2026 (version 6.1, step 8)
+	{
+		//	The image's light factor gives every image the same total light (see GPU_IRREGULAR_LIGHT_FACTORS);
+		//	the alpha, the image's coverage, stays as it is.
+		tmpTexelColor		= irregularTexture.sample(textureSampler, in.texCoords.xy, in.slice);
+		tmpTexelColor.rgb	*= half(gIrregularLight[min(in.slice, (uint) (GPU_NUM_IRREGULAR_VARIANTS - 1))]);
 	}
 	if (gEllipticalGalaxy)	//	added November 2026 (version 4)
 	{
@@ -848,6 +868,12 @@ struct PointVertexOutput
 	float4	position	[[ position		]];
 	float	pointSize	[[ point_size	]];
 	half4	color		[[ user(color)	]];
+	//	Added December 2026 (version 6.1, step 8):  a star's brightness and size, its sprite's size
+	//	in pixels and its spikes (see StarIntensity() in CurvedSpacesGPUDefinitions.h).
+	float	starBrightness	[[ user(starbrightness)	]];
+	float	starSize		[[ user(starsize)		]];
+	float	spritePx		[[ user(spritepx)		]];
+	uint	spikes			[[ user(spikes), flat	]];
 };
 
 struct PointFragmentInput
@@ -875,7 +901,8 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	float				theDistance,
 						theDepthCue,
 						theRedshift,
-						theLuminosity;	//	added December 2026 (version 6.1)
+						theLuminosity,	//	added December 2026 (version 6.1)
+						theStarSize;	//	added December 2026 (version 6.1, step 8)
 	half				theCue;
 	half3				theColor,
 						theTint;		//	added December 2026 (version 6.1)
@@ -885,9 +912,13 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	if (placement.itsFillFlags != 0u
 	 && ! TileShowsObject(tileFills[iid], placement.itsFillRow, vid))
 	{
-		out.position	= float4(4.0f, 4.0f, 2.0f, 1.0f);
-		out.pointSize	= 1.0f;
-		out.color		= half4(0.0h);
+		out.position		= float4(4.0f, 4.0f, 2.0f, 1.0f);
+		out.pointSize		= 1.0f;
+		out.color			= half4(0.0h);
+		out.starBrightness	= 0.0f;	//	version 6.1, step 8
+		out.starSize		= 1.0f;
+		out.spritePx		= 1.0f;
+		out.spikes			= GPU_SPIKES_NONE;
 		return out;
 	}
 
@@ -904,11 +935,13 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	//	from the same entry as its glows' (see CurvedSpacesVertexFunction).
 	theLuminosity	= DrawLuminosity(placement);
 	theTint			= half3(1.0h);
+	theStarSize		= 1.0f;
 	if (placement.itsVarietyMode != GPU_VARIETY_NONE)
 	{
 		theEntry		= VarietyEntry(placement.itsVarietyMode, thePoint, iid, tileSeeds);
 		theLuminosity	*= variety[theEntry].itsLuminosity;
 		theTint			= half3(variety[theEntry].itsTint[0], variety[theEntry].itsTint[1], variety[theEntry].itsTint[2]);
+		theStarSize		= variety[theEntry].itsSize;	//	version 6.1, step 8:  a star's size
 	}
 
 	theTransformedPosition	= tilingGroup[iid] * pointPositions[thePoint];
@@ -941,6 +974,27 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 		theColor = half3(1.0h);
 	theColor *= theTint;	//	version 6.1:  the object's tint, if any
 
+	//	Added December 2026 (version 6.1, step 8):  a star with diffraction spikes.  Its brightness,
+	//	the depth cue, is not clipped at 1:  it sets the star's light and the reach of its spikes,
+	//	and with them the size of its point sprite (see StarIntensity()).  The star's color goes
+	//	to the fragment function as it is, its alpha saying which background the star is drawn on.
+	out.starBrightness	= 0.0f;
+	out.starSize		= 1.0f;
+	out.spritePx		= out.pointSize;
+	out.spikes			= GPU_SPIKES_NONE;
+	if (placement.itsSpikes != GPU_SPIKES_NONE)
+	{
+		out.starBrightness	= max(theDepthCue, 0.0f);
+		out.starSize		= max(placement.itsPointSizePx, 0.05f) * theStarSize;	//	a star's itsPointSizePx is its size factor
+		out.spikes			= placement.itsSpikes;
+		out.pointSize		= 2.0f * StarHalfSizePx(out.starBrightness, out.starSize);
+		out.spritePx		= out.pointSize;
+		if (uniforms.itsLightBackground != 0.0f && theRedshift < 0.0f)
+			theColor = half3(0.0h);	//	black on white, as for the points
+		out.color = half4(theColor, uniforms.itsLightBackground != 0.0f ? 1.0h : 0.0h);
+		return out;
+	}
+
 	//	White (or redshift-colored) points dimmed towards black,
 	//	or on a white background black (or colored) points faded towards white.
 	theCue = half(min(theDepthCue, 1.0f));
@@ -970,6 +1024,48 @@ fragment half4 CurvedSpacesPointFragmentFunction(
 		discard_fragment();
 
 	return in.color;
+}
+
+
+//	Added December 2026 (version 6.1, step 8):  the star with diffraction spikes, a point sprite
+//	whose pixels take the star's profile (see StarIntensity() in CurvedSpacesGPUDefinitions.h,
+//	the code the test harness also runs).  The pipeline blends premultiplied colors:  on black
+//	the star's light adds (alpha 0), on white the star darkens what lies behind it (alpha the
+//	star's intensity, clipped at 1).
+
+struct StarFragmentInput
+{
+	half4	color			[[ user(color)				]];
+	float	starBrightness	[[ user(starbrightness)	]];
+	float	starSize		[[ user(starsize)		]];
+	float	spritePx		[[ user(spritepx)		]];
+	uint	spikes			[[ user(spikes), flat	]];
+};
+
+fragment half4 CurvedSpacesStarFragmentFunction(
+	StarFragmentInput	in			[[ stage_in		]],
+	float2				pointCoord	[[ point_coord	]])
+{
+	float	x,
+			y,
+			theIntensity;
+	half	theAlpha;
+
+	x				= (pointCoord.x - 0.5f) * in.spritePx;	//	pixels to the right of the star's center
+	y				= (0.5f - pointCoord.y) * in.spritePx;	//	pixels above it (point_coord runs down)
+	theIntensity	= StarIntensity(x, y, in.starBrightness, in.starSize, in.spikes);
+	if (theIntensity < 1.0f / 2048.0f)
+		discard_fragment();
+
+	if (in.color.a > 0.5h)	//	on white
+	{
+		theAlpha = half(min(theIntensity, 1.0f));
+		return half4(in.color.rgb * theAlpha, theAlpha);
+	}
+	else					//	on black
+	{
+		return half4(in.color.rgb * half(min(theIntensity, 64.0f)), 0.0h);
+	}
 }
 
 

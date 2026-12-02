@@ -644,7 +644,7 @@ static NSString * const	kSettingTileFillGroup			= @"Fill.*";			//	version 6.1:  
 //	its kind among them.  Version 4's Centerpiece, ObjectLocation and ObjectSize remain,
 //	describing the first placement shown (see SyncLegacyCenterpiece()).  States saved by
 //	versions 4 and 5 are converted when read (see SettingsWithObjectSlots()).
-#define NUM_OBJECT_KINDS	7		//	version 6.0.1:  and the quasar and the point source
+#define NUM_OBJECT_KINDS	10		//	version 6.0.1:  and the quasar and the point source (version 6.1:  and three more)
 static const struct
 {
 	CenterpieceType	itsType;
@@ -657,9 +657,12 @@ static const struct
 	{CenterpieceEarth,				"Earth",			"Earth",				"Earth",				false},
 	{CenterpieceGalaxy,				"Galaxy",			"Spiral galaxy",		"spiral galaxy",		false},	//	version 6:  "spiral"
 	{CenterpieceEllipticalGalaxy,	"EllipticalGalaxy",	"Elliptical galaxy",	"elliptical galaxy",	true},
+	{CenterpieceIrregularGalaxy,	"IrregularGalaxy",	"Irregular galaxy",		"irregular galaxy",		true},	//	version 6.1, step 8
 	{CenterpieceGalaxyCluster,		"GalaxyCluster",	"Galaxy cluster",		"galaxy cluster",		true},
 	{CenterpieceQuasar,				"Quasar",			"Quasar",				"quasar",				true},	//	version 6.0.1
 	{CenterpiecePointSource,		"PointSource",		"Point source",			"point source",			false},	//	version 6.0.1
+	{CenterpieceStarHubble,			"StarHubble",		"Star (Hubble)",		"star with Hubble spikes",	true},	//	version 6.1, step 8
+	{CenterpieceStarWebb,			"StarWebb",			"Star (Webb)",			"star with Webb spikes",		true},
 	{CenterpieceGyroscope,			"Gyroscope",		"Gyroscope",			"gyroscope",			false}
 };
 static const struct
@@ -715,6 +718,7 @@ static NSString * const	kObjectColorSpread		= @"ColorSpread";
 static NSString * const	kObjectRedFraction		= @"RedFraction";
 static NSString * const	kObjectOwnObjects		= @"OwnObjects";		//	the tile centers, face centers and vertices only
 static NSString * const	kObjectVarietySeed		= @"VarietySeed";
+static NSString * const	kObjectIrregularImages	= @"IrregularImages";	//	version 6.1, step 8:  "All", a type's key or a galaxy's
 static NSString * const	kObjectVarietyGroup		= @"Variety*";			//	not a setting:  Object.<row>.Variety*, the row's
 																		//		variety, for Restore Default
 static NSString * const	kObjectFillGroup		= @"Fill*";				//	not a setting:  Object.<row>.Fill*, the row's fill
@@ -724,7 +728,8 @@ static NSString * const	kObjectFillGroup		= @"Fill*";				//	not a setting:  Obje
 							kObjectCountDistance, kObjectCountScatter]
 #define kObjectVarietyFields	@[kObjectOrientation, kObjectBrightnessLaw, kObjectBrightnessSpread, kObjectSchechterAlpha, \
 							kObjectSchechterFaint, kObjectSizeLaw, kObjectSizeSpread, kObjectSizeExponent, \
-							kObjectColorLaw, kObjectColorSpread, kObjectRedFraction, kObjectOwnObjects, kObjectVarietySeed]
+							kObjectColorLaw, kObjectColorSpread, kObjectRedFraction, kObjectOwnObjects, kObjectVarietySeed, \
+							kObjectIrregularImages]
 
 //	Added December 2026 (version 6.1):  the sliders of a row popover's Variety column, in order
 //	(see -makeFillPopoverForSlot:), each with its setting, range, step, label and units.
@@ -867,6 +872,23 @@ static NSString * const	gLegendItemNames[NUM_LEGEND_ITEMS] =
 	@"Wall thickness",
 	@"Program version"
 };
+
+static NSString *KindToolTip(
+	CenterpieceType	aKind)
+{
+	//	Added December 2026 (version 6.1, step 8):  the kinds menus' tool tips for the new kinds.
+	switch (aKind)
+	{
+		case CenterpieceIrregularGalaxy:
+			return @"Real galaxies photographed by Hubble and Webb, 24 of them of 8 types;  the row's Images menu (in its \u2026 popover) chooses among them.";
+		case CenterpieceStarHubble:
+			return @"A star with the four diffraction spikes of Hubble's images.  A brighter star's spikes are longer.";
+		case CenterpieceStarWebb:
+			return @"A star with the diffraction spikes of Webb's images, six long and two short.  A brighter star's spikes are longer.";
+		default:
+			return nil;
+	}
+}
 
 static NSString *DescribeShownObjects(
 	const ObjectSettings	*someObjects,		//	ModelData's itsObjects[]
@@ -1164,7 +1186,11 @@ static NSString *RowVarietyPhrase(
 	//	size ∝ L^0.30 (σ 0.15 dex), two populations (30% red), each tile its own", or the empty string.
 	NSMutableArray<NSString *>	*theParts;
 
-	theParts = [NSMutableArray arrayWithCapacity:5];
+	theParts = [NSMutableArray arrayWithCapacity:6];
+	if (aRow->itsKind == CenterpieceIrregularGalaxy && aRow->itsIrregularImages != IRREGULAR_IMAGES_ALL)	//	version 6.1, step 8
+		[theParts addObject:(aRow->itsIrregularImages < NUM_IRREGULAR_TYPES ?	//	the menu's words, to find it there
+							[NSString stringWithFormat:@"images: %s", gIrregularTypes[aRow->itsIrregularImages].itsName] :
+							[NSString stringWithFormat:@"image: %s", gIrregularGalaxies[aRow->itsIrregularImages - IRREGULAR_IMAGES_GALAXY(0)].itsName])];
 	if (aRow->itsOrientation == OrientationRandom)
 		[theParts addObject:@"random orientation"];
 	if (aRow->itsBrightnessLaw == BrightnessLogNormal)
@@ -1196,7 +1222,9 @@ static NSString *DescribeRowsVariety(
 
 	theParts = [NSMutableArray arrayWithCapacity:NUM_OBJECT_SLOTS];
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-		if (RowCounts(someObjects, s, aNumSeveralKinds) && RowVarietyActive(&someObjects[s]))
+		if (RowCounts(someObjects, s, aNumSeveralKinds)
+		 && (RowVarietyActive(&someObjects[s])
+		  || (someObjects[s].itsKind == CenterpieceIrregularGalaxy && someObjects[s].itsIrregularImages != IRREGULAR_IMAGES_ALL)))	//	version 6.1, step 8
 			[theParts addObject:[NSString stringWithFormat:@"%@ %@", RowName(someObjects, s), RowVarietyPhrase(&someObjects[s], s)]];
 	if ([theParts count] == 0)
 		return @"";
@@ -1457,6 +1485,8 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		[theSettings setObject:@(md->itsObjects[s].itsColorSpread)			forKey:ObjectSettingKey(s, kObjectColorSpread)];
 		[theSettings setObject:@(md->itsObjects[s].itsRedFraction)			forKey:ObjectSettingKey(s, kObjectRedFraction)];
 		[theSettings setObject:@(md->itsObjects[s].itsVarietySeed)			forKey:ObjectSettingKey(s, kObjectVarietySeed)];
+		[theSettings setObject:(id) @(IrregularImagesKey(md->itsObjects[s].itsIrregularImages))	//	version 6.1, step 8:  a string,
+						forKey:ObjectSettingKey(s, kObjectIrregularImages)];	//		the choice's key, robust to new images
 		if ( ! IsSeveralSlot((ObjectSlot) s) )	//	several per tile follow their points
 			[theSettings setObject:@(md->itsObjects[s].itsOwnObjects)		forKey:ObjectSettingKey(s, kObjectOwnObjects)];
 		if (s > ObjectSlotSeveral)	//	version 6.0.1:  the later rows of several per tile share the first one's points
@@ -1595,6 +1625,9 @@ static void WriteModelSettings(
 		if (SETTING(ObjectSettingKey(s, kObjectRedFraction)))		md->itsObjects[s].itsRedFraction		= ClampDouble([v doubleValue], 0.0, 1.0);
 		if (SETTING(ObjectSettingKey(s, kObjectOwnObjects)))		md->itsObjects[s].itsOwnObjects			= [v boolValue];
 		if (SETTING(ObjectSettingKey(s, kObjectVarietySeed)))		md->itsObjects[s].itsVarietySeed		= (unsigned int) ClampWhole([v doubleValue], 0.0, 4294967295.0);
+		v = [aSettings objectForKey:ObjectSettingKey(s, kObjectIrregularImages)];	//	version 6.1, step 8:  a key;  an unknown one is ignored
+		if ([v isKindOfClass:[NSString class]] && IrregularImagesValid(IrregularImagesFromKey([(NSString *) v UTF8String])))
+			md->itsObjects[s].itsIrregularImages = IrregularImagesFromKey([(NSString *) v UTF8String]);
 	}
 	if (SETTING(ObjectSettingKey(ObjectSlotSeveral, kObjectKinds)))	//	version 6.0.1
 		md->itsNumSeveralKinds = (unsigned int) ClampWhole([v doubleValue], 1.0, MAX_SEVERAL_KINDS);
@@ -1847,6 +1880,7 @@ static bool HornBuildProgress(
 - (void)deepTilingVarietyEachTileChanged:(id)sender;
 - (void)deepTilingVarietySliderChanged:(id)sender;
 - (void)deepTilingVarietyNewDraws:(id)sender;
+- (void)deepTilingVarietyImagesChanged:(id)sender;	//	version 6.1, step 8
 - (void)showFillPopoverForSlot:(unsigned int)aSlot relativeToView:(NSView *)aView;
 - (void)applyFillField:(NSString *)aField value:(NSNumber *)aValue;
 - (void)refreshFillControls:(const ObjectSettings *)someObjects numSeveralKinds:(unsigned int)aNumSeveralKinds;
@@ -1962,7 +1996,8 @@ static bool HornBuildProgress(
 					*itsVarietyBrightnessPopUp,		//		(see -makeFillPopoverForSlot:);  nil for all the rows
 					*itsVarietySizePopUp,
 					*itsVarietyColorPopUp,
-					*itsVarietyEachTilePopUp;
+					*itsVarietyEachTilePopUp,
+					*itsVarietyImagesPopUp;			//	version 6.1, step 8:  the irregular galaxy's images
 	NSSlider		*itsVarietySliders[NUM_VARIETY_SLIDERS];
 	NSTextField		*itsVarietyValues[NUM_VARIETY_SLIDERS];
 	NSButton		*itsVarietyNewDrawsButton;
@@ -4627,7 +4662,7 @@ CleanUpOpenSpace:
 		{
 			theAvailableFlag = (theCuesFlag || ! gObjectKinds[k].itsNeedsCues);
 			[[itsSlotKindPopUps[s] itemAtIndex:(NSInteger) k] setEnabled:theAvailableFlag];
-			[[itsSlotKindPopUps[s] itemAtIndex:(NSInteger) k] setToolTip:(theAvailableFlag ? nil :
+			[[itsSlotKindPopUps[s] itemAtIndex:(NSInteger) k] setToolTip:(theAvailableFlag ? KindToolTip(gObjectKinds[k].itsType) :
 				@"Needs the version 3 GPU functions, which did not compile on this Mac.")];
 		}
 		[itsSlotKindPopUps[s] selectItemWithTag:(NSInteger) theObjects[s].itsKind];
@@ -5423,6 +5458,9 @@ static double NarrowestFieldForDepth(
 	unsigned int		theSlot;	//	version 6
 	NSString			*theField;
 
+	if ([aValue isKindOfClass:[NSString class]]	//	version 6.1, step 8:  the irregular galaxy's images, held by their key
+	 && ParseObjectSettingKey(aKey, &theSlot, &theField) && [theField isEqualToString:kObjectIrregularImages])
+		aValue = @(IrregularImagesFromKey([(NSString *) aValue UTF8String]));
 	if ( ! [aValue isKindOfClass:[NSNumber class]] )
 		return;
 	v = [aValue doubleValue];
@@ -5559,6 +5597,8 @@ static double NarrowestFieldForDepth(
 	ObjectSlot	s;
 	int			n;
 
+	if ([aField isEqualToString:kObjectIrregularImages] && [(id) aValue isKindOfClass:[NSString class]])	//	version 6.1, step 8:
+		aValue = @(IrregularImagesFromKey([(NSString *) aValue UTF8String]));								//		the settings hold its key
 	if (aSlot >= NUM_OBJECT_SLOTS || ! [aValue isKindOfClass:[NSNumber class]])
 		return;
 	s = (ObjectSlot) aSlot;
@@ -5616,6 +5656,7 @@ static double NarrowestFieldForDepth(
 	else if ([aField isEqualToString:kObjectRedFraction])		SetRowColor(md, s, md->itsObjects[s].itsColorLaw, md->itsObjects[s].itsColorSpread, [aValue doubleValue]);
 	else if ([aField isEqualToString:kObjectOwnObjects])		SetRowOwnObjects(md, s, [aValue boolValue]);
 	else if ([aField isEqualToString:kObjectVarietySeed])		SetRowVarietySeed(md, s, (unsigned int) ClampWhole([aValue doubleValue], 0.0, 4294967295.0));
+	else if ([aField isEqualToString:kObjectIrregularImages])	SetRowIrregularImages(md, s, [aValue intValue]);	//	version 6.1, step 8
 	[itsModel unlockModelData:&md];
 	if ([aField isEqualToString:kObjectKinds])
 		[self layOutObjectRows];
@@ -6600,6 +6641,23 @@ static void AddPopoverSeparator(NSView *aView, double y)
 	[aView addSubview:theLine];
 }
 
+static NSString *FillPopoverTitle(
+	const ObjectSettings	*someObjects,
+	unsigned int			aSlot)
+{
+	//	Added December 2026 (version 6.1):  the row popover's title, its row and kind
+	//	(step 8:  refreshed with the popover, should the row's kind change).
+	unsigned int	k;
+
+	if (aSlot >= NUM_OBJECT_SLOTS)
+		return @"All rows";
+	k = ObjectKindOfType(someObjects[aSlot].itsKind);
+	if (aSlot < ObjectSlotSeveral)
+		return [NSString stringWithFormat:@"%s:  %s", gObjectSlots[aSlot].itsTitle, (k < NUM_OBJECT_KINDS ? gObjectKinds[k].itsTitle : "")];
+	else
+		return [NSString stringWithFormat:@"Several per tile, row %u:  %s", aSlot - ObjectSlotSeveral + 1, (k < NUM_OBJECT_KINDS ? gObjectKinds[k].itsTitle : "")];
+}
+
 - (void)makeFillPopoverForSlot:(unsigned int)aSlot
 {
 	//	The popover for one row (aSlot < NUM_OBJECT_SLOTS) or all of them:  which tiles show
@@ -6619,7 +6677,6 @@ static void AddPopoverSeparator(NSView *aView, double y)
 						theWidth,		//	version 6.1:  two columns for a row, the second its variety
 						theColumnTop;
 	unsigned int		i,
-						k,
 						t;
 	bool				theAllFlag,
 						theNumbersFlag,
@@ -6652,13 +6709,7 @@ static void AddPopoverSeparator(NSView *aView, double y)
 	y			= 2000.0 - FILL_POPOVER_MARGIN - 20.0;
 
 	//	the title
-	k = (theAllFlag ? NUM_OBJECT_KINDS : ObjectKindOfType(theObjects[aSlot].itsKind));
-	if (theAllFlag)
-		theTitle = @"All rows";
-	else if (aSlot < ObjectSlotSeveral)
-		theTitle = [NSString stringWithFormat:@"%s:  %s", gObjectSlots[aSlot].itsTitle, (k < NUM_OBJECT_KINDS ? gObjectKinds[k].itsTitle : "")];
-	else
-		theTitle = [NSString stringWithFormat:@"Several per tile, row %u:  %s", aSlot - ObjectSlotSeveral + 1, (k < NUM_OBJECT_KINDS ? gObjectKinds[k].itsTitle : "")];
+	theTitle = FillPopoverTitle(theObjects, aSlot);
 	itsFillPopoverTitle = AddPopoverHeading(theView, theTitle, y);
 	[itsFillPopoverTitle setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize] + 1.0]];
 
@@ -6808,6 +6859,7 @@ static void AddPopoverSeparator(NSView *aView, double y)
 	itsVarietySizePopUp			= nil;
 	itsVarietyColorPopUp		= nil;
 	itsVarietyEachTilePopUp		= nil;
+	itsVarietyImagesPopUp		= nil;	//	version 6.1, step 8
 	itsVarietyNewDrawsButton	= nil;
 	for (i = 0; i < NUM_VARIETY_SLIDERS; i++)
 	{
@@ -6899,6 +6951,42 @@ static void AddPopoverSeparator(NSView *aView, double y)
 										@"(see Points in the tile, or the Objects tab for the shared points)." :
 										@"The same objects in every tile, so that every image of an object matches, or each tile its own objects.")];
 
+		//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's images:  all of them, one type,
+		//	or one galaxy.  Each item's tooltip gives the galaxy and its credit.
+		itsVarietyImagesPopUp = AddVarietyPopUp(@"Images:", kObjectIrregularImages, @selector(deepTilingVarietyImagesChanged:), @[]);
+		{
+			NSMenu			*theMenu = [itsVarietyImagesPopUp menu];
+			NSMenuItem		*theItem;
+			unsigned int	t,
+							g;
+
+			[theMenu setAutoenablesItems:NO];
+			theItem = [theMenu addItemWithTitle:@"All 24, mixed at random" action:NULL keyEquivalent:@""];
+			[theItem setTag:IRREGULAR_IMAGES_ALL];
+			[theMenu addItem:[NSMenuItem separatorItem]];
+			for (t = 0; t < NUM_IRREGULAR_TYPES; t++)
+			{
+				theItem = [theMenu addItemWithTitle:@(gIrregularTypes[t].itsName) action:NULL keyEquivalent:@""];
+				[theItem setTag:(NSInteger) t];
+				[theItem setToolTip:[NSString stringWithFormat:@"%s, %s and %s, mixed at random.",
+					gIrregularGalaxies[IRREGULAR_PER_TYPE * t + 0].itsName,
+					gIrregularGalaxies[IRREGULAR_PER_TYPE * t + 1].itsName,
+					gIrregularGalaxies[IRREGULAR_PER_TYPE * t + 2].itsName]];
+			}
+			[theMenu addItem:[NSMenuItem separatorItem]];
+			for (g = 0; g < NUM_IRREGULAR_VARIANTS; g++)
+			{
+				theItem = [theMenu addItemWithTitle:@(gIrregularGalaxies[g].itsName) action:NULL keyEquivalent:@""];
+				[theItem setTag:IRREGULAR_IMAGES_GALAXY(g)];
+				[theItem setIndentationLevel:1];
+				[theItem setToolTip:[NSString stringWithFormat:@"%s:  %s.  Credit:  %s.",
+					gIrregularGalaxies[g].itsName, gIrregularGalaxies[g].itsDescription, gIrregularGalaxies[g].itsCredit]];
+			}
+		}
+		[itsVarietyImagesPopUp setToolTip:@"For irregular galaxies:  real Hubble and Webb images of peculiar galaxies, "
+										@"all 24 of them, the three of one type, or one galaxy.  Each object takes its image "
+										@"as it takes its other variety, and all the images give the same total light."];
+
 		y2 -= FILL_POPOVER_PITCH + 4.0;
 		itsVarietyNewDrawsButton = [NSButton buttonWithTitle:@"New draws" target:self action:@selector(deepTilingVarietyNewDraws:)];
 		[itsVarietyNewDrawsButton setFrame:NSMakeRect(x2 - 6.0, y2 - 3.0, 140.0, 32.0)];
@@ -6985,6 +7073,9 @@ static void AddPopoverSeparator(NSView *aView, double y)
 							theMarkFlag		= false,
 							theDiffersFlag;
 	const ObjectSettings	*theRow;
+
+	if (itsFillPopoverTitle != nil)	//	version 6.1, step 8:  the row's kind, should it have changed
+		[itsFillPopoverTitle setStringValue:FillPopoverTitle(someObjects, itsFillPopoverSlot)];
 
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
@@ -7137,8 +7228,16 @@ static void AddPopoverSeparator(NSView *aView, double y)
 			[itsVarietyEachTilePopUp selectItemWithTag:(theRow->itsOwnObjects ? 1 : 0)];
 			[itsVarietyEachTilePopUp setEnabled:RowVarietyActive(theRow)];
 		}
-		[itsVarietyNewDrawsButton setEnabled:RowVarietyActive(theRow)];
+		[itsVarietyNewDrawsButton setEnabled:(RowVarietyActive(theRow) || theRow->itsKind == CenterpieceIrregularGalaxy)];
+		[itsVarietyImagesPopUp selectItemWithTag:(NSInteger) theRow->itsIrregularImages];	//	version 6.1, step 8
+		[itsVarietyImagesPopUp setEnabled:(theRow->itsKind == CenterpieceIrregularGalaxy)];
 	}
+}
+
+- (void)deepTilingVarietyImagesChanged:(id)sender
+{
+	//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's images.
+	[self applyFillField:kObjectIrregularImages value:@([[itsVarietyImagesPopUp selectedItem] tag])];
 }
 
 - (void)deepTilingVarietyOrientationChanged:(id)sender

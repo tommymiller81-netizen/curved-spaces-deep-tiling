@@ -249,6 +249,7 @@ typedef struct
 	bool			itsCubeMapFlag;	//	true = cube map;  false = traditional texture
 	bool			itsEllipticalFlag;	//	added November 2026 (version 4):  the elliptical galaxy's disk
 	bool			itsNoDepthWriteFlag;	//	added November 2026 (version 5):  drawn without writing depth
+	bool			itsIrregularFlag;	//	added December 2026 (version 6.1, step 8):  the irregular galaxy's square
 }
 @end
 @implementation Mesh
@@ -346,9 +347,29 @@ typedef struct
 
 
 
+//	Added December 2026 (version 6.1, step 8):  are a placement's points at the face centers drawn
+//	as the face objects' instances, one point per face, rather than as each tile's points at all
+//	its face centers?  With variety, so that each face's object takes its own entry;  and for a
+//	star, because the two tiles on either side of a face would otherwise each draw the face's
+//	star, and the blended star would come out twice as bright.
+#define FacePointsAsInstances(aFrame, s)	((aFrame)->itsLocation[s] == ObjectsAtFaceCenters			\
+											&& ((aFrame)->itsVarietyMode[s] != GPU_VARIETY_NONE || KindIsStar((aFrame)->itsKind[s])))
+#define SpikesOfKind(aKind)					((aKind) == CenterpieceStarHubble ? GPU_SPIKES_HUBBLE :			\
+											 ((aKind) == CenterpieceStarWebb ? GPU_SPIKES_WEBB : GPU_SPIKES_NONE))
+
+//	Added December 2026 (version 6.1, step 8):  MakePipelineState()'s choice of shading.
+//	(Before, a bool said whether the pipeline was the elliptical galaxy's, so false and true
+//	still mean ShadingPlain and ShadingElliptical.)
+enum
+{
+	ShadingPlain		= 0,
+	ShadingElliptical	= 1,
+	ShadingIrregular	= 2
+};
+
 static id<MTLRenderPipelineState>	MakePipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
 										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType, bool aCubeMapFlag, bool anAlphaBlendingFlag,
-										bool anEllipticalGalaxyFlag);
+										unsigned int aShading);	//	version 6.1, step 8:  ShadingPlain, ShadingElliptical or ShadingIrregular
 static TilingBufferSet				*MakeEmptyTilingBufferSet(void);
 static MeshSet						*MakeEmptyMeshSet(void);
 static Mesh							*MakeEmptyMesh(void);
@@ -357,6 +378,7 @@ static MeshSet						*MakeCenterpieceMeshSet(CenterpieceType aCenterpieceType, id
 static MeshSet						*MakeEarthMeshSet(id<MTLDevice> aDevice);
 static MeshSet						*MakeGalaxyMeshSet(id<MTLDevice> aDevice);
 static MeshSet						*MakeEllipticalGalaxyMeshSet(id<MTLDevice> aDevice);	//	added November 2026 (version 4)
+static MeshSet						*MakeIrregularGalaxyMeshSet(id<MTLDevice> aDevice);	//	added December 2026 (version 6.1, step 8)
 static bool							CenterpieceIsTransparent(CenterpieceType aCenterpieceType);
 static void							MakeGalaxyClusterMeshSets(id<MTLDevice> aDevice, MeshSet **aGlowMeshSet, MeshSet **aSpiralMeshSet);	//	added November 2026 (version 5)
 static MeshSet						*MakeQuasarMeshSet(id<MTLDevice> aDevice);	//	added November 2026 (version 6.0.1)
@@ -379,6 +401,8 @@ static Mesh							*MakeMeshFromArrays(id<MTLDevice> aDevice,
 										unsigned int aNumMeshFacets, unsigned int (*someMeshFacets)[3],
 										bool aCubeMapFlag);
 static unsigned int					GetNumLevelsOfDetail(MeshSet *aMeshSet);
+static id<MTLRenderPipelineState>	MakeStarPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
+										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType);	//	version 6.1, step 8
 static id<MTLRenderPipelineState>	MakePointPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
 										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType);
 static id<MTLRenderPipelineState>	MakeLegendPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
@@ -484,6 +508,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								itsEllipticalPipelineStateEuclideanFog,
 								itsEllipticalPipelineStateHyperbolicFog,
 								itsEllipticalPipelineStateNoFog;
+	//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's pipelines and the stars'.
+	id<MTLRenderPipelineState>	itsIrregularPipelineStateSphericalFog,
+								itsIrregularPipelineStateEuclideanFog,
+								itsIrregularPipelineStateHyperbolicFog,
+								itsIrregularPipelineStateNoFog,
+								itsStarPipelineStateSphericalFog,
+								itsStarPipelineStateEuclideanFog,
+								itsStarPipelineStateHyperbolicFog,
+								itsStarPipelineStateNoFog;
 	TilingBufferSet				*itsVertexTilingBufferSet[NUM_INFLIGHT_BUFFERS];	//	one instance matrix per vertex object
 	TilingBufferSet				*itsFaceTilingBufferSet[NUM_INFLIGHT_BUFFERS];		//	version 6:  one per face object
 
@@ -694,6 +727,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsEllipticalPipelineStateEuclideanFog	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,	false,	true,	true);
 	itsEllipticalPipelineStateHyperbolicFog	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	false,	true,	true);
 	itsEllipticalPipelineStateNoFog			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			false,	true,	true);
+
+	//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's pipelines and the stars'.
+	//	If one fails, its kind is left out;  nothing else changes.
+	itsIrregularPipelineStateSphericalFog	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,	false,	true,	ShadingIrregular);
+	itsIrregularPipelineStateEuclideanFog	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,	false,	true,	ShadingIrregular);
+	itsIrregularPipelineStateHyperbolicFog	= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	false,	true,	ShadingIrregular);
+	itsIrregularPipelineStateNoFog			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			false,	true,	ShadingIrregular);
+	itsStarPipelineStateSphericalFog		= MakeStarPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull);
+	itsStarPipelineStateEuclideanFog		= MakeStarPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull);
+	itsStarPipelineStateHyperbolicFog		= MakeStarPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull);
+	itsStarPipelineStateNoFog				= MakeStarPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull);
 }
 
 - (bool)allPipelineStatesExist	//	added November 2026 (version 3)
@@ -744,6 +788,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsEllipticalPipelineStateEuclideanFog	= nil;
 	itsEllipticalPipelineStateHyperbolicFog	= nil;
 	itsEllipticalPipelineStateNoFog			= nil;
+	itsIrregularPipelineStateSphericalFog	= nil;	//	version 6.1, step 8
+	itsIrregularPipelineStateEuclideanFog	= nil;
+	itsIrregularPipelineStateHyperbolicFog	= nil;
+	itsIrregularPipelineStateNoFog			= nil;
+	itsStarPipelineStateSphericalFog		= nil;
+	itsStarPipelineStateEuclideanFog		= nil;
+	itsStarPipelineStateHyperbolicFog		= nil;
+	itsStarPipelineStateNoFog				= nil;
 
 	itsRenderPipelineStateSphericalFogBoxFront			= nil;
 	itsRenderPipelineStateSphericalFogBoxFrontCubeMap	= nil;
@@ -1815,6 +1867,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 										textureLoader:				theTextureLoader
 										textureLoaderOptions:		theTextureLoaderOptions
 										error:						&theError];
+		if (t == CenterpieceIrregularGalaxy && itsObjectTextures[t] == nil)	//	version 6.1, step 8:  no images, no galaxies
+			itsUnrotatedObjectMeshSets[t][0] = nil;
 		itsObjectMade[t]		= true;
 	}
 
@@ -1837,6 +1891,61 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		itsObjectTextures[t]				= nil;
 		itsObjectMade[t]					= false;
 	}
+}
+
+//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's images.  The texture
+//	"irregular galaxies" holds them in IRREGULAR_ATLAS_COLUMNS columns and IRREGULAR_ATLAS_ROWS rows of
+//	IRREGULAR_CELL_PX pixels square (see gIrregularGalaxies in CurvedSpacesOptions.c).  Each goes
+//	into its own slice of a texture array, with mipmaps of its own, so that a distant galaxy's
+//	small mipmaps never take in light from its neighbors in the atlas.
+- (id<MTLTexture>)makeIrregularGalaxyTextureWithLoader:(MTKTextureLoader *)aTextureLoader
+	options:(NSDictionary<MTKTextureLoaderOption, id> *)someTextureLoaderOptions error:(NSError **)anError
+{
+	id<MTLTexture>				theAtlas,
+								theArray;
+	MTLTextureDescriptor		*theDescriptor;
+	id<MTLCommandBuffer>		theCommandBuffer;
+	id<MTLBlitCommandEncoder>	theBlitEncoder;
+	NSUInteger					v;
+
+	theAtlas = LoadTexture(aTextureLoader, @"irregular galaxies", someTextureLoaderOptions, anError);
+	if (theAtlas == nil
+	 || [theAtlas width]  != IRREGULAR_ATLAS_COLUMNS * IRREGULAR_CELL_PX
+	 || [theAtlas height] != IRREGULAR_ATLAS_ROWS    * IRREGULAR_CELL_PX)
+		return nil;
+
+	theDescriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:[theAtlas pixelFormat]
+						width:IRREGULAR_CELL_PX height:IRREGULAR_CELL_PX mipmapped:YES];
+	[theDescriptor setTextureType:MTLTextureType2DArray];
+	[theDescriptor setArrayLength:NUM_IRREGULAR_VARIANTS];
+	[theDescriptor setUsage:MTLTextureUsageShaderRead];
+	[theDescriptor setStorageMode:MTLStorageModePrivate];
+	theArray = [itsDevice newTextureWithDescriptor:theDescriptor];
+	theCommandBuffer = [itsCommandQueue commandBuffer];
+	if (theArray == nil || theCommandBuffer == nil)
+		return nil;
+
+	theBlitEncoder = [theCommandBuffer blitCommandEncoder];
+	[theBlitEncoder setLabel:@"irregular galaxies:  atlas to array"];
+	for (v = 0; v < NUM_IRREGULAR_VARIANTS; v++)
+	{
+		[theBlitEncoder	copyFromTexture:	theAtlas
+							sourceSlice:		0
+							sourceLevel:		0
+							sourceOrigin:		MTLOriginMake(	(v % IRREGULAR_ATLAS_COLUMNS) * IRREGULAR_CELL_PX,
+																(v / IRREGULAR_ATLAS_COLUMNS) * IRREGULAR_CELL_PX, 0)
+							sourceSize:			MTLSizeMake(IRREGULAR_CELL_PX, IRREGULAR_CELL_PX, 1)
+							toTexture:			theArray
+							destinationSlice:	v
+							destinationLevel:	0
+							destinationOrigin:	MTLOriginMake(0, 0, 0)];
+	}
+	[theBlitEncoder generateMipmapsForTexture:theArray];
+	[theBlitEncoder endEncoding];
+	[theCommandBuffer commit];
+	[theCommandBuffer waitUntilCompleted];
+
+	return ([theCommandBuffer status] == MTLCommandBufferStatusCompleted ? theArray : nil);
 }
 
 - (id<MTLTexture>)loadTextureForCenterpiece:(CenterpieceType)aCenterpieceType
@@ -1866,6 +1975,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		case CenterpieceQuasar:
 			return [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1];
 		case CenterpiecePointSource:	return nil;
+
+		//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's images, one slice each
+		//	of a texture array;  the stars are points, with no texture.
+		case CenterpieceIrregularGalaxy:
+			return [self makeIrregularGalaxyTextureWithLoader:aTextureLoader options:someTextureLoaderOptions error:anError];
+		case CenterpieceStarHubble:
+		case CenterpieceStarWebb:		return nil;
 
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:		return [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1 roughingFactor:0.0];
@@ -1961,7 +2077,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	placement data (none) and the other buffers that the vertex function declares bound;
 		//	the uniform buffer stands in for those it doesn't read (see -encodeObjectsWithEncoder:…).
 		{
-			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE};
+			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE};
 
 			[theRenderEncoder setVertexBytes:&theNoPlacement length:sizeof(theNoPlacement) atIndex:BufferIndexPlacementData];
 			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexPlacements];
@@ -2163,8 +2279,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	don't hide one another correctly, but nearer bands come out in front of farther ones.
 	//	Partly transparent objects write no depth (version 6), so overlapping ones
 	//	never cut holes in one another.
-	static const CenterpieceType	theTransparentKinds[4] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceQuasar, CenterpieceGalaxy};
-	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's)
+	static const CenterpieceType	theTransparentKinds[5] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceQuasar, CenterpieceGalaxy,
+															CenterpieceIrregularGalaxy};	//	version 6.1, step 8:  and the irregular galaxy
+	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's)
 	ScatterDraw						theScatter;
 	TilingBufferSet					*theInstances;
 	unsigned int					s,
@@ -2192,7 +2309,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		t = aFrame->itsKind[s];
-		if ( ! aFrame->itsShown[s] || CenterpieceIsTransparent(t) || t == CenterpiecePointSource )
+		if ( ! aFrame->itsShown[s] || CenterpieceIsTransparent(t) || t == CenterpiecePointSource || KindIsStar(t) )	//	version 6.1, step 8:  stars are points
 			continue;
 
 		[self setSlotPlacementForFrame:aFrame slot:s encoder:anEncoder];	//	version 6.0.1:  the luminosity
@@ -2321,7 +2438,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						   pointCount:	aFrame->itsNumPoints[s]
 							   tiling:	(aFrame->itsLocation[s] == ObjectsAtVertices ?
 											aVertexTilingBufferSet :
-										 (aFrame->itsLocation[s] == ObjectsAtFaceCenters && aFrame->itsVarietyMode[s] != GPU_VARIETY_NONE) ?
+										 FacePointsAsInstances(aFrame, s) ?
 											aFaceTilingBufferSet :	//	version 6.1:  each face object its own entry
 											aTilingBufferSet)
 					 differentPerTile:	(aFrame->itsLocation[s] == ObjectsScattered && aFrame->itsDifferentPerTile[s])
@@ -2341,7 +2458,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, aFrame->itsLuminosity[aSlot], aFrame->itsPointSizePx[aSlot],
 						{aFrame->itsPointColor[aSlot][0], aFrame->itsPointColor[aSlot][1], aFrame->itsPointColor[aSlot][2]},
 						0, 1 + aSlot,	//	version 6.1:  the row (see TileShowsObject())
-						(aFrame->itsVariety[aSlot] != nil ? aFrame->itsVarietyMode[aSlot] : GPU_VARIETY_NONE)};	//	version 6.1
+						(aFrame->itsVariety[aSlot] != nil ? aFrame->itsVarietyMode[aSlot] : GPU_VARIETY_NONE),	//	version 6.1
+						SpikesOfKind(aFrame->itsKind[aSlot])};	//	version 6.1, step 8:  a star's spikes
 	itsFillApplies = true;	//	version 6.1:  an empty tile shows none of these (see -bindFillsForTiling:…)
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 	if (itsSlotPlacement.itsVarietyMode != GPU_VARIETY_NONE)	//	version 6.1:  the row's entries
@@ -2350,7 +2468,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 - (void)clearSlotPlacementWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder
 {
-	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE};
+	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE};
 	itsFillApplies = false;	//	version 6.1
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
@@ -2427,6 +2545,22 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		return;
 
 	[anEncoder setRenderPipelineState:thePipelineState];
+	//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's own pipelines.
+	if (aMesh->itsIrregularFlag)
+	{
+		if ( ! aFogFlag )
+			thePipelineState = itsIrregularPipelineStateNoFog;
+		else
+		switch (aSpaceType)
+		{
+			case SpaceSpherical:	thePipelineState = itsIrregularPipelineStateSphericalFog;	break;
+			case SpaceHyperbolic:	thePipelineState = itsIrregularPipelineStateHyperbolicFog;	break;
+			default:				thePipelineState = itsIrregularPipelineStateEuclideanFog;	break;
+		}
+		if (thePipelineState == nil)
+			return;
+		[anEncoder setRenderPipelineState:thePipelineState];
+	}
 	[anEncoder setDepthStencilState:((aMesh->itsEllipticalFlag || aMesh->itsNoDepthWriteFlag) ?
 										itsTransparentDepthStencilState : itsDepthStencilState)];
 	[anEncoder setCullMode:MTLCullModeNone];				//	the transparent content is 2-sided
@@ -2777,6 +2911,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	}
 	//	Added November 2026 (version 4):  the elliptical galaxy has its own pipelines,
 	//	which exist only with the version 3 GPU functions or later.
+	//	Added December 2026 (version 6.1, step 8):  the irregular galaxy has its own pipelines too.
+	if (anAlphaBlendingFlag && aMeshSet->itsMeshes[0]->itsIrregularFlag)
+	{
+		if ( ! aFogFlag )
+			thePipelineState = itsIrregularPipelineStateNoFog;
+		else
+		switch (aSpaceType)
+		{
+			case SpaceSpherical:	thePipelineState = itsIrregularPipelineStateSphericalFog;	break;
+			case SpaceHyperbolic:	thePipelineState = itsIrregularPipelineStateHyperbolicFog;	break;
+			default:				thePipelineState = itsIrregularPipelineStateEuclideanFog;	break;
+		}
+	}
 	if (anAlphaBlendingFlag && aMeshSet->itsMeshes[0]->itsEllipticalFlag)
 	{
 		if ( ! aFogFlag )
@@ -3051,8 +3198,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		case CenterpieceGalaxyCluster:		//	added November 2026 (version 5):  no spin either
 		case CenterpieceQuasar:				//	added November 2026 (version 6.0.1):  nor here
 		case CenterpiecePointSource:
+		case CenterpieceStarHubble:			//	added December 2026 (version 6.1, step 8)
+		case CenterpieceStarWebb:
 			MatrixIdentity(&theSpin);
 			MatrixIdentity(&theTilt);
+			break;
+
+		case CenterpieceIrregularGalaxy:	//	added December 2026 (version 6.1, step 8):  tilted as Weeks' galaxy, without its spin
+			MatrixIdentity(&theSpin);
+			MatrixRotation(&theTilt, 0.2, 0.3, 0.0);
 			break;
 
 #ifdef SHAPE_OF_SPACE_CH_7
@@ -3159,6 +3313,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsCubeMapFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsCubeMapFlag;
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsEllipticalFlag;
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsNoDepthWriteFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsNoDepthWriteFlag;	//	added November 2026 (version 5)	//	added November 2026 (version 4)
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsIrregularFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsIrregularFlag;	//	added December 2026 (version 6.1, step 8)
 	}
 
 	//	Clear any unneeded levels of detail.
@@ -3301,7 +3456,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aFrame->itsPointsFlag[s]	= thePointsFlag;
 		aFrame->itsShown[s]	= (ObjectIsShown(md, (ObjectSlot) s)
 							&& (unsigned int) t < NUM_OBJECT_TYPES
-							&& (t == CenterpiecePointSource ?
+							&& ((t == CenterpiecePointSource || KindIsStar(t)) ?	//	version 6.1, step 8:  or a star
 									thePointsFlag :
 									itsUnrotatedObjectMeshSets[t][0] != nil));
 		if ( ! aFrame->itsShown[s] )
@@ -3319,7 +3474,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aFrame->itsFirst[s]			= 0;
 		for (k = 0; k < 3; k++)
 			aFrame->itsPointColor[s][k] = (t == CenterpieceQuasar ? theNucleusColor[k] : 0.0f);
-		aFrame->itsPointSizePx[s]	= (float) (t == CenterpieceQuasar ?
+		aFrame->itsPointSizePx[s]	= (float) (KindIsStar(t) ? md->itsObjects[s].itsScale :	//	version 6.1, step 8:  a star's size factor
+											t == CenterpieceQuasar ?
 											fmax(1.5, QUASAR_NUCLEUS_PIXELS * md->itsObjects[s].itsScale) :
 											fmax(1.0, 4.0 * md->itsObjects[s].itsScale));
 
@@ -3421,8 +3577,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					case ObjectsAtFaceCenters:
 						//	Added December 2026 (version 6.1):  with variety, the points are drawn as the
 						//	face objects' instances, each with its own entry, so a single point at the
-						//	basepoint suffices, as at the vertices.
-						if (aFrame->itsVarietyMode[s] != GPU_VARIETY_NONE)
+						//	basepoint suffices, as at the vertices.  (Step 8:  stars too, once per face.)
+						if (FacePointsAsInstances(aFrame, s))
 						{
 							thePoints[0] = (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
 							aFrame->itsNumPoints[s] = 1;
@@ -3466,7 +3622,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						break;
 				}
 			}
-			if (t == CenterpiecePointSource)	//	version 6.0.1:  a quasar has its glows as well
+			if (t == CenterpiecePointSource || KindIsStar(t))	//	version 6.0.1:  a quasar has its glows as well (version 6.1, step 8:  a star none)
 			{
 				aFrame->itsPlacements[s] = nil;
 				continue;
@@ -3598,8 +3754,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			theFullBufferFlag	= true;
 		else
 			thePlainBuffersFlag	= true;
-		if (aFrame->itsKind[s] == CenterpiecePointSource && ! theVertexFlag
-		 && aFrame->itsVarietyMode[s] == GPU_VARIETY_NONE)	//	version 6.1:  points with variety are drawn as instances
+		if ((aFrame->itsKind[s] == CenterpiecePointSource || KindIsStar(aFrame->itsKind[s])) && ! theVertexFlag
+		 && ! FacePointsAsInstances(aFrame, s))	//	version 6.1:  points with variety (step 8:  or stars) are drawn as instances
 			theFullBufferFlag	= false;
 	}
 
@@ -3874,6 +4030,20 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	{
 		thePipelineState = itsPointPipelineStateNoFog;
 	}
+	//	Added December 2026 (version 6.1, step 8):  a star, with its own pipelines.
+	if (itsSlotPlacement.itsSpikes != GPU_SPIKES_NONE)
+	{
+		if ( ! aFogFlag )
+			thePipelineState = itsStarPipelineStateNoFog;
+		else
+		switch (aSpaceType)
+		{
+			case SpaceSpherical:	thePipelineState = itsStarPipelineStateSphericalFog;		break;
+			case SpaceFlat:			thePipelineState = itsStarPipelineStateEuclideanFog;		break;
+			case SpaceHyperbolic:	thePipelineState = itsStarPipelineStateHyperbolicFog;		break;
+			case SpaceNone:			thePipelineState = nil;									break;
+		}
+	}
 
 	if (thePipelineState == nil)
 		return;
@@ -3901,10 +4071,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	if (aDifferentPerTileFlag || VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode))	//	version 6.1:  or the variety's
 		[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:0 atIndex:BufferIndexTileSeeds];
 
+	if (itsSlotPlacement.itsSpikes != GPU_SPIKES_NONE)	//	version 6.1, step 8:  a star is blended, and writes no depth
+		[aRenderEncoder setDepthStencilState:itsTransparentDepthStencilState];
 	[aRenderEncoder drawPrimitives:	MTLPrimitiveTypePoint
 						vertexStart:	0
 						vertexCount:	aPointCount
 					  instanceCount:	aTilingBufferSet->itsTotalNumTiles];
+	if (itsSlotPlacement.itsSpikes != GPU_SPIKES_NONE)
+		[aRenderEncoder setDepthStencilState:itsDepthStencilState];
 
 	thePlacementData = itsSlotPlacement;	//	version 6.0.1
 	[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
@@ -3961,7 +4135,7 @@ static id<MTLRenderPipelineState> MakePipelineState(
 	ShaderFogAndClipBoxType	aShaderFogAndClipBoxType,
 	bool					aCubeMapFlag,
 	bool					anAlphaBlendingFlag,
-	bool					anEllipticalGalaxyFlag)	//	added November 2026 (version 4)
+	unsigned int			aShading)	//	added November 2026 (version 4):  the elliptical galaxy's (version 6.1, step 8:  or the irregular galaxy's)
 {
 	MTLFunctionConstantValues	*theCompileTimeConstants;
 	uint32_t					theFogAndClipBoxType;
@@ -3993,10 +4167,15 @@ static id<MTLRenderPipelineState> MakePipelineState(
 	[theCompileTimeConstants setConstantValue:&theFogAndClipBoxType		type:MTLDataTypeUInt withName:@"gFogAndClipBoxType"	];
 	[theCompileTimeConstants setConstantValue:&theCubeMapFlag			type:MTLDataTypeBool withName:@"gUseCubeMap"		];
 	[theCompileTimeConstants setConstantValue:&theShapeOfSpaceFigure	type:MTLDataTypeUInt withName:@"gShapeOfSpaceFigure"];
-	if (anEllipticalGalaxyFlag)	//	added November 2026 (version 4); the constant is optional, see the .metal file
+	if (aShading == ShadingElliptical)	//	added November 2026 (version 4); the constant is optional, see the .metal file
 	{
 		uint8_t	theEllipticalFlag = 1;
 		[theCompileTimeConstants setConstantValue:&theEllipticalFlag type:MTLDataTypeBool withName:@"gEllipticalGalaxyValue"];
+	}
+	if (aShading == ShadingIrregular)	//	added December 2026 (version 6.1, step 8); optional too
+	{
+		uint8_t	theIrregularFlag = 1;
+		[theCompileTimeConstants setConstantValue:&theIrregularFlag type:MTLDataTypeBool withName:@"gIrregularGalaxyValue"];
 	}
 	theGPUVertexFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesVertexFunction"
 								constantValues:theCompileTimeConstants error:&theError];
@@ -4094,6 +4273,51 @@ static id<MTLRenderPipelineState> MakePointPipelineState(
 	[thePipelineDescriptor setInputPrimitiveTopology:MTLPrimitiveTopologyClassPoint];
 	[[thePipelineDescriptor colorAttachments][0] setPixelFormat:aColorPixelFormat];
 	[[thePipelineDescriptor colorAttachments][0] setBlendingEnabled:NO];
+	[thePipelineDescriptor setDepthAttachmentPixelFormat:MTLPixelFormatDepth32Float];
+	[thePipelineDescriptor setStencilAttachmentPixelFormat:MTLPixelFormatInvalid];
+
+	return [aDevice newRenderPipelineStateWithDescriptor:thePipelineDescriptor error:NULL];
+}
+
+//	Added December 2026 (version 6.1, step 8):  the stars' pipeline:  the points' vertex function with
+//	the star's fragment function, blending premultiplied colors (see CurvedSpacesStarFragmentFunction).
+static id<MTLRenderPipelineState> MakeStarPipelineState(
+	id<MTLDevice>			aDevice,
+	MTLPixelFormat			aColorPixelFormat,
+	id<MTLLibrary>			aGPUFunctionLibrary,
+	bool					aMultisamplingFlag,
+	ShaderFogAndClipBoxType	aShaderFogAndClipBoxType)
+{
+	MTLFunctionConstantValues	*theCompileTimeConstants;
+	uint32_t					theFogAndClipBoxType;
+	id<MTLFunction>				theGPUVertexFunction,
+								theGPUFragmentFunction;
+	NSError						*theError	= nil;
+	MTLRenderPipelineDescriptor	*thePipelineDescriptor;
+
+	theCompileTimeConstants	= [[MTLFunctionConstantValues alloc] init];
+	theFogAndClipBoxType	= aShaderFogAndClipBoxType;	//	copy to 32-bit variable
+	[theCompileTimeConstants setConstantValue:&theFogAndClipBoxType type:MTLDataTypeUInt withName:@"gFogAndClipBoxType"];
+	theGPUVertexFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesPointVertexFunction"
+								constantValues:theCompileTimeConstants error:&theError];
+	theGPUFragmentFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesStarFragmentFunction"];
+	if (theGPUVertexFunction == nil || theGPUFragmentFunction == nil)
+		return nil;
+
+	thePipelineDescriptor = [[MTLRenderPipelineDescriptor alloc] init];
+	[thePipelineDescriptor setLabel:@"Curved Spaces star pipeline"];
+	[thePipelineDescriptor setSampleCount:(aMultisamplingFlag ? METAL_MULTISAMPLING_NUM_SAMPLES : 1)];
+	[thePipelineDescriptor setVertexFunction:  theGPUVertexFunction  ];
+	[thePipelineDescriptor setFragmentFunction:theGPUFragmentFunction];
+	[thePipelineDescriptor setInputPrimitiveTopology:MTLPrimitiveTopologyClassPoint];
+	[[thePipelineDescriptor colorAttachments][0] setPixelFormat:aColorPixelFormat];
+	[[thePipelineDescriptor colorAttachments][0] setBlendingEnabled:YES];
+	[[thePipelineDescriptor colorAttachments][0] setRgbBlendOperation:MTLBlendOperationAdd];
+	[[thePipelineDescriptor colorAttachments][0] setAlphaBlendOperation:MTLBlendOperationAdd];
+	[[thePipelineDescriptor colorAttachments][0] setSourceRGBBlendFactor:MTLBlendFactorOne];
+	[[thePipelineDescriptor colorAttachments][0] setSourceAlphaBlendFactor:MTLBlendFactorOne];
+	[[thePipelineDescriptor colorAttachments][0] setDestinationRGBBlendFactor:MTLBlendFactorOneMinusSourceAlpha];
+	[[thePipelineDescriptor colorAttachments][0] setDestinationAlphaBlendFactor:MTLBlendFactorOneMinusSourceAlpha];
 	[thePipelineDescriptor setDepthAttachmentPixelFormat:MTLPixelFormatDepth32Float];
 	[thePipelineDescriptor setStencilAttachmentPixelFormat:MTLPixelFormatInvalid];
 
@@ -4446,6 +4670,7 @@ static Mesh *MakeEmptyMesh(void)
 	theMesh->itsCubeMapFlag		= false;
 	theMesh->itsEllipticalFlag	= false;	//	added November 2026 (version 4)
 	theMesh->itsNoDepthWriteFlag	= false;	//	added November 2026 (version 5)
+	theMesh->itsIrregularFlag	= false;	//	added December 2026 (version 6.1, step 8)
 	
 	return theMesh;
 }
@@ -4557,6 +4782,9 @@ static MeshSet *MakeCenterpieceMeshSet(
 		}
 		case CenterpiecePointSource:	return MakeEmptyMeshSet();			//	added November 2026 (version 6.0.1):  points only
 		case CenterpieceQuasar:			return MakeQuasarMeshSet(aDevice);	//	added November 2026 (version 6.0.1)
+		case CenterpieceIrregularGalaxy:	return MakeIrregularGalaxyMeshSet(aDevice);	//	added December 2026 (version 6.1, step 8)
+		case CenterpieceStarHubble:		//	added December 2026 (version 6.1, step 8):  points only
+		case CenterpieceStarWebb:		return MakeEmptyMeshSet();
 #ifdef SHAPE_OF_SPACE_CH_7
 		case CenterpieceCube:		return MakeCubeMeshSet(aDevice);
 #endif
@@ -4685,6 +4913,21 @@ static MeshSet *MakeGalaxyMeshSet(
 }
 
 
+//	Added December 2026 (version 6.1, step 8):  the irregular galaxy, a square like Weeks' galaxy,
+//	drawn with the irregular galaxy's pipelines, which take its image from a texture array
+//	(see -makeIrregularGalaxyTextureWithLoader:…).
+static MeshSet *MakeIrregularGalaxyMeshSet(
+	id<MTLDevice>	aDevice)
+{
+	MeshSet	*theMeshSet;
+
+	theMeshSet = MakeGalaxyMeshSet(aDevice);
+	theMeshSet->itsMeshes[0]->itsIrregularFlag = true;
+
+	return theMeshSet;
+}
+
+
 //	Added November 2026 (version 4):  the elliptical galaxy.
 static MeshSet *MakeEllipticalGalaxyMeshSet(
 	id<MTLDevice>	aDevice)
@@ -4756,7 +4999,8 @@ static bool CenterpieceIsTransparent(	//	added November 2026 (version 4)
 	return (aCenterpieceType == CenterpieceGalaxy
 		 || aCenterpieceType == CenterpieceEllipticalGalaxy
 		 || aCenterpieceType == CenterpieceGalaxyCluster	//	added November 2026 (version 5)
-		 || aCenterpieceType == CenterpieceQuasar);		//	added November 2026 (version 6.0.1)
+		 || aCenterpieceType == CenterpieceQuasar			//	added November 2026 (version 6.0.1)
+		 || aCenterpieceType == CenterpieceIrregularGalaxy);	//	added December 2026 (version 6.1, step 8)
 }
 
 //	Added November 2026 (version 6.0.1):  the quasar's glows (see QUASAR_HOST_RADIUS etc.),
