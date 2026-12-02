@@ -25,7 +25,8 @@ enum
 	BufferIndexPlacements		= 3,	//	added November 2026 (version 5):  several objects per tile
 	BufferIndexTileSeeds		= 4,
 	BufferIndexPlacementData	= 5,
-	BufferIndexTileFills		= 6	//	added December 2026 (version 6.1):  see ObjectPlacementData
+	BufferIndexTileFills		= 6,	//	added December 2026 (version 6.1):  see ObjectPlacementData
+	BufferIndexVariety			= 7		//	added December 2026 (version 6.1):  see ObjectVarietyData
 };
 
 //	Added November 2026 (version 5):  several objects in each tile, at the points of a table
@@ -59,6 +60,24 @@ enum
 #define GPU_TILE_FILL_COUNT_BITS	7u
 #define GPU_TILE_FILL_COUNT_MASK	0x7Fu
 #define GPU_FIRST_SEVERAL_ROW		3u	//	ObjectSlotSeveral
+//
+//	Added December 2026 (version 6.1):  each row's variety.  With itsVarietyMode set, the variety
+//	buffer holds the row's GPU_SCATTER_POOL_SIZE entries (ObjectVarietyData), and each object takes
+//	one of them (as VarietyEntryIndex() in CurvedSpacesOptions.c takes it):
+//		GPU_VARIETY_BY_OBJECT	the entry of its point (several per tile:  its pool point when the points
+//								differ from tile to tile, otherwise its number), or entry 0 at the tile centers;
+//		GPU_VARIETY_BY_TILE		the entry that its tile's seed picks, for an object at the tile centers
+//								when each tile has its own objects;
+//		GPU_VARIETY_BY_INSTANCE	the entry in the tile seeds buffer at its instance, which for the objects
+//								at the face centers and vertices holds each object's entry.
+//	GPU_VARIETY_FLATTEN, added to the mode, flattens elliptical galaxies.  The entry turns the object
+//	and scales it about its center, multiplies its luminosity and tints it.
+#define GPU_VARIETY_NONE			0u
+#define GPU_VARIETY_BY_OBJECT		1u
+#define GPU_VARIETY_BY_TILE			2u
+#define GPU_VARIETY_BY_INSTANCE		3u
+#define GPU_VARIETY_MODE_MASK		3u
+#define GPU_VARIETY_FLATTEN			4u
 typedef struct
 {
 	unsigned int	itsCount,
@@ -68,8 +87,21 @@ typedef struct
 					itsPointSizePx,
 					itsPointColor[3];	//	linear RGB
 	unsigned int	itsFillFlags,		//	version 6.1 from here on
-					itsFillRow;
+					itsFillRow,
+					itsVarietyMode;		//	GPU_VARIETY_NONE, ... (see above)
 } ObjectPlacementData;
+
+//	Added December 2026 (version 6.1):  one entry of a row's variety, laid out as ObjectVariety
+//	in CurvedSpaces-Common.h (scalars only, so that C and the Metal shading language agree).
+typedef struct
+{
+	float			itsMatrix[9],		//	the turn times the size, by columns, for the object's (x, y, z) about its center
+					itsLuminosity,		//	times the draw's luminosity
+					itsSize,			//	the size factor in itsMatrix
+					itsFlattening,		//	an elliptical galaxy's axis ratio, 1 for round
+					itsTint[3];			//	times the object's color
+	unsigned int	itsVariant;			//	for the irregular galaxy
+} ObjectVarietyData;
 
 enum
 {

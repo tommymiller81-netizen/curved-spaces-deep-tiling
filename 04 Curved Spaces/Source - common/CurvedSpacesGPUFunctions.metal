@@ -80,6 +80,7 @@ struct VertexOutput
 	half4	color		[[ user(color)		]];
 	half	depthCue	[[ user(depthcue)	]];	//	added November 2026 (version 3), see DepthCueFactor()
 	half	redshift	[[ user(redshift)	]];	//	added November 2026 (version 3):  z/(1+z), or -1 for none
+	half3	tint		[[ user(tint)		]];	//	added December 2026 (version 6.1):  the object's tint (see ObjectVarietyData)
 };
 struct FragmentInput
 {
@@ -87,6 +88,7 @@ struct FragmentInput
 	half4	color		[[ user(color)		]];
 	half	depthCue	[[ user(depthcue)	]];	//	added November 2026 (version 3)
 	half	redshift	[[ user(redshift)	]];	//	added November 2026 (version 3)
+	half3	tint		[[ user(tint)		]];	//	added December 2026 (version 6.1)
 };
 
 
@@ -341,16 +343,25 @@ static float4 EllipticalGalaxyVertex(
 	float4		aCenter,		//	the galaxy's center, in the tile's coordinates
 	float3		aCorner,		//	(u, v, radius)
 	float4x4	aTileToView,	//	takes the tile's coordinates to the observer's
-	float		aCurvature)		//	+1, 0 or -1
+	float		aCurvature,		//	+1, 0 or -1
+	float4		anAxis,			//	added December 2026 (version 6.1):  the galaxy's short axis, a tangent vector at aCenter
+	float		aFlattening)	//		and its axis ratio, 1 for a round galaxy
 {
 	float4	theObserver,
 			theToObserver,
 			theAxes[3],
 			e1,
-			e2;
+			e2,
+			theOldE2,		//	added December 2026 (version 6.1) from here on
+			theAxis,
+			theSky,
+			theOld;
 	float3	theWeights;
 	float	theRadius,
-			theTangent;
+			theTangent,
+			theRatio,
+			theCos,
+			theSin2;
 
 	//	Added November 2026 (version 5):  a center away from the tile's center, such as a
 	//	cluster member's, may arrive as (x, y, z, 1);  put it on the sphere or hyperboloid,
@@ -413,6 +424,28 @@ static float4 EllipticalGalaxyVertex(
 			- GalaxyDot(e2, e1, aCurvature) * e1;
 	e2 = GalaxyNormalize(e2, theAxes[1], aCurvature);
 
+	//	Added December 2026 (version 6.1):  a flattened galaxy, an oblate spheroid of axis ratio q
+	//	about anAxis, looks like an ellipse whose short axis lies along anAxis's direction on the sky,
+	//	with axis ratio sqrt(cos² i + q² sin² i), i the angle between anAxis and the line of sight.
+	//	The disk keeps its texture coordinates (u, v), so the King profile becomes elliptical too.
+	//	Seen along its axis the galaxy is round, whichever way e1 and e2 then point.
+	theRatio = 1.0f;
+	if (aFlattening < 0.999f)
+	{
+		theOldE2	= e2;
+		theAxis		= GalaxyNormalize(GalaxyTangent(anAxis, aCenter, aCurvature), theToObserver, aCurvature);
+		theCos		= GalaxyDot(theAxis, theToObserver, aCurvature);
+		theSky		= theAxis - theCos * theToObserver;
+		theSin2		= GalaxyDot(theSky, theSky, aCurvature);
+		if (theSin2 > 1.0e-6f)
+		{
+			e2			= theSky * rsqrt(theSin2);
+			theOld		= (abs(GalaxyDot(e1, e2, aCurvature)) < 0.7f ? e1 : theOldE2);
+			e1			= GalaxyNormalize(theOld - GalaxyDot(theOld, e2, aCurvature) * e2, e1, aCurvature);
+			theRatio	= sqrt(clamp(1.0f - theSin2 + aFlattening * aFlattening * theSin2, 0.0f, 1.0f));
+		}
+	}
+
 	//	The vertex of the disk, in projective coordinates.
 	theRadius = aCorner.z;
 	if (aCurvature > 0.5f)
@@ -423,7 +456,7 @@ static float4 EllipticalGalaxyVertex(
 	else
 		theTangent = theRadius;
 
-	return aCenter + theTangent * (aCorner.x * e1 + aCorner.y * e2);
+	return aCenter + theTangent * (aCorner.x * e1 + theRatio * aCorner.y * e2);
 }
 
 static half EllipticalGalaxyGlow(
@@ -442,6 +475,33 @@ static half EllipticalGalaxyGlow(
 	a = (rsqrt(1.0f + aRadiusSquared * theInverseCoreSquared) - theEdge) * theScale;
 
 	return half(a > 0.0f ? a * a : 0.0f);
+}
+
+//	Added December 2026 (version 6.1):  the entry of its row's variety that an object takes
+//	(see ObjectPlacementData's itsVarietyMode, and VarietyEntryIndex() in CurvedSpacesOptions.c).
+static uint VarietyEntry(
+	uint				aMode,		//	itsVarietyMode
+	uint				anObject,	//	the object's point (several per tile), or its number in its tile
+	uint				anInstance,	//	the tile, or the object at a face center or vertex
+	const device uint	*tileSeeds)
+{
+	uint	theSeed;
+
+	switch (aMode & GPU_VARIETY_MODE_MASK)
+	{
+		case GPU_VARIETY_BY_OBJECT:
+			return anObject & (GPU_SCATTER_POOL_SIZE - 1u);
+
+		case GPU_VARIETY_BY_TILE:
+			theSeed = tileSeeds[anInstance];
+			return ((theSeed & 0xFFFFu) + anObject * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1u);
+
+		case GPU_VARIETY_BY_INSTANCE:
+			return tileSeeds[anInstance] & (GPU_SCATTER_POOL_SIZE - 1u);
+
+		default:
+			return 0u;
+	}
 }
 
 //	Added December 2026 (version 6.1):  does the tile with fill word aFillWord show
@@ -474,6 +534,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	const device uint					*tileSeeds		[[ buffer(BufferIndexTileSeeds)		]],
 	constant ObjectPlacementData		&placement		[[ buffer(BufferIndexPlacementData)	]],
 	const device uint2					*tileFills		[[ buffer(BufferIndexTileFills)		]],	//	version 6.1
+	const device ObjectVarietyData		*variety		[[ buffer(BufferIndexVariety)		]],	//	version 6.1
 //	Modified November 2026:  uint instead of ushort, so a single draw call
 //	can draw more than 65,535 tiles (needed for deep hyperbolic tilings).
 	uint								iid				[[ instance_id						]])
@@ -482,17 +543,25 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	VertexOutput	out;
 	float4			theModelPosition,	//	added November 2026 (version 4)
 					theTransformedPosition,
-					theCenter;			//	added November 2026 (version 5)
+					theCenter,			//	added November 2026 (version 5)
+					theLocalPosition,	//	added December 2026 (version 6.1) from here on
+					theAxis;
+	float3			theCorner;
+	float3x3		theTurn;
 	float4x4		theTileToView;
 	uint			theTile,
 					theObject,
 					theIndex,		//	added December 2026 (version 6.1):  the object's index in its tile
-					theSeed;
+					theSeed,
+					theEntry;		//	added December 2026 (version 6.1)
 	half			theFogValue,
 					theBrightness;	//	added November 2026 (version 5)
+	half3			theTint;		//	added December 2026 (version 6.1)
 	float			theDistance,	//	added November 2026 (version 3)
 					theDepthCue,
-					theRedshift;
+					theRedshift,
+					theLuminosity,	//	added December 2026 (version 6.1) from here on
+					theFlattening;
 
 	//	position
 	
@@ -507,13 +576,12 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 			theSeed		= tileSeeds[theTile];
 			theObject	= ((theSeed & 0xFFFFu) + (placement.itsFirst + theObject) * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1);
 		}
-		theCenter = placements[theObject] * in.pos;
 	}
 	else
 	{
 		theTile		= iid;
+		theObject	= 0;
 		theIndex	= 0;
-		theCenter	= in.pos;
 	}
 
 	//	Added December 2026 (version 6.1):  an empty tile shows none of its objects,
@@ -527,14 +595,46 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 		out.color		= half4(0.0h);
 		out.depthCue	= 0.0h;
 		out.redshift	= -1.0h;
+		out.tint		= half3(1.0h);
 		return out;
 	}
+
+	//	Added December 2026 (version 6.1):  the object's variety turns it and scales it
+	//	about its center, and sets its luminosity, tint and (for an elliptical galaxy) flattening.
+	theLocalPosition	= in.pos;
+	theCorner			= in.tex;
+	theAxis				= float4(0.0f, 0.0f, 1.0f, 0.0f);
+	theLuminosity		= DrawLuminosity(placement);
+	theTint				= half3(1.0h);
+	theFlattening		= 1.0f;
+	if (placement.itsVarietyMode != GPU_VARIETY_NONE)
+	{
+		theEntry			= VarietyEntry(placement.itsVarietyMode, (placement.itsCount > 0 ? theObject : theIndex), theTile, tileSeeds);
+		theTurn				= float3x3(	float3(variety[theEntry].itsMatrix[0], variety[theEntry].itsMatrix[1], variety[theEntry].itsMatrix[2]),
+										float3(variety[theEntry].itsMatrix[3], variety[theEntry].itsMatrix[4], variety[theEntry].itsMatrix[5]),
+										float3(variety[theEntry].itsMatrix[6], variety[theEntry].itsMatrix[7], variety[theEntry].itsMatrix[8]));
+		theLocalPosition	= float4(theTurn * in.pos.xyz, in.pos.w);
+		theAxis				= float4(theTurn[2] / max(variety[theEntry].itsSize, 1.0e-6f), 0.0f);
+		theCorner.z			= in.tex.z * variety[theEntry].itsSize;	//	the elliptical galaxy's radius
+		theLuminosity		*= variety[theEntry].itsLuminosity;
+		theTint				= half3(variety[theEntry].itsTint[0], variety[theEntry].itsTint[1], variety[theEntry].itsTint[2]);
+		if ((placement.itsVarietyMode & GPU_VARIETY_FLATTEN) != 0u)
+			theFlattening = variety[theEntry].itsFlattening;
+	}
+
+	if (placement.itsCount > 0)
+	{
+		theCenter	= placements[theObject] * theLocalPosition;
+		theAxis		= placements[theObject] * theAxis;
+	}
+	else
+		theCenter	= theLocalPosition;
 
 	theTileToView = tilingGroup[theTile];
 
 	//	Added November 2026 (version 4):  the elliptical galaxy's disk faces the observer.
 	if (gEllipticalGalaxy)
-		theModelPosition = EllipticalGalaxyVertex(theCenter, in.tex, theTileToView, uniforms.itsCurvature);
+		theModelPosition = EllipticalGalaxyVertex(theCenter, theCorner, theTileToView, uniforms.itsCurvature, theAxis, theFlattening);
 	else
 		theModelPosition = theCenter;
 
@@ -579,7 +679,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	if (DepthCuesWanted())
 	{
 		theDistance	= ViewDistance(theTransformedPosition, theModelPosition);
-		theDepthCue	= DepthCueFactor(theDistance, uniforms, DrawLuminosity(placement));	//	version 6.0.1:  the luminosity
+		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity);	//	version 6.0.1:  the luminosity (version 6.1:  the object's)
 		theFogValue	= half(1.0f - exp( - theDistance * uniforms.itsFogInverseLength ));
 		theRedshift	= RedshiftParameter(theDistance, uniforms);	//	added November 2026 (version 3)
 	}
@@ -656,6 +756,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	//	have already applied their fog, so they pass 1.
 	out.depthCue = (gShapeOfSpaceFigure == 0 ? half(theDepthCue) : 1.0h);
 	out.redshift = (gShapeOfSpaceFigure == 0 ? half(theRedshift) : -1.0h);
+	out.tint	 = (gShapeOfSpaceFigure == 0 ? theTint : half3(1.0h));	//	version 6.1
 
 	return out;
 }
@@ -711,6 +812,10 @@ fragment half4 CurvedSpacesFragmentFunction(
 			tmpFragmentColor.rgb = theValue * RedshiftColor(in.redshift, uniforms);
 		}
 
+		//	Added December 2026 (version 6.1):  the object's tint (see ObjectVarietyData),
+		//	of luminance 1, applied to the redshift's color when the redshift colors the image.
+		tmpFragmentColor.rgb *= in.tint;
+
 		//	Added November 2026 (version 3):  brightness, fog and inverse-square dimming
 		//	(see DepthCueFactor()), fading towards the background color,
 		//	black or white.  The colors carry premultiplied alpha,
@@ -758,18 +863,22 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	const device uint					*tileSeeds		[[ buffer(BufferIndexTileSeeds)			]],
 	constant ObjectPlacementData		&placement		[[ buffer(BufferIndexPlacementData)		]],
 	const device uint2					*tileFills		[[ buffer(BufferIndexTileFills)			]],	//	version 6.1
+	const device ObjectVarietyData		*variety		[[ buffer(BufferIndexVariety)			]],	//	version 6.1
 	uint								vid				[[ vertex_id							]],
 	uint								iid				[[ instance_id							]])
 {
 	PointVertexOutput	out;
 	float4				theTransformedPosition;
 	uint				thePoint,		//	added November 2026 (version 5)
-						theSeed;
+						theSeed,
+						theEntry;		//	added December 2026 (version 6.1)
 	float				theDistance,
 						theDepthCue,
-						theRedshift;
+						theRedshift,
+						theLuminosity;	//	added December 2026 (version 6.1)
 	half				theCue;
-	half3				theColor;
+	half3				theColor,
+						theTint;		//	added December 2026 (version 6.1)
 
 	//	Added December 2026 (version 6.1):  an empty tile shows no points, and a filled tile
 	//	its own number of each kind several per tile (see CurvedSpacesVertexFunction).
@@ -791,6 +900,17 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 		thePoint	= ((theSeed & 0xFFFFu) + (placement.itsFirst + vid) * (theSeed >> 16)) & (GPU_SCATTER_POOL_SIZE - 1);
 	}
 
+	//	Added December 2026 (version 6.1):  the object's variety sets its luminosity and tint,
+	//	from the same entry as its glows' (see CurvedSpacesVertexFunction).
+	theLuminosity	= DrawLuminosity(placement);
+	theTint			= half3(1.0h);
+	if (placement.itsVarietyMode != GPU_VARIETY_NONE)
+	{
+		theEntry		= VarietyEntry(placement.itsVarietyMode, thePoint, iid, tileSeeds);
+		theLuminosity	*= variety[theEntry].itsLuminosity;
+		theTint			= half3(variety[theEntry].itsTint[0], variety[theEntry].itsTint[1], variety[theEntry].itsTint[2]);
+	}
+
 	theTransformedPosition	= tilingGroup[iid] * pointPositions[thePoint];
 	out.position			= uniforms.itsProjectionMatrixForBoxFull * theTransformedPosition;
 	out.pointSize			= (placement.itsPointSizePx > 0.0f ? placement.itsPointSizePx : uniforms.itsPointSizePx);	//	version 6.0.1:  each placement's
@@ -801,7 +921,7 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	if (DepthCuesWanted())
 	{
 		theDistance	= ViewDistance(theTransformedPosition, pointPositions[thePoint]);
-		theDepthCue	= DepthCueFactor(theDistance, uniforms, DrawLuminosity(placement));	//	version 6.0.1:  the luminosity
+		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity);	//	version 6.0.1:  the luminosity (version 6.1:  the object's)
 		theRedshift	= RedshiftParameter(theDistance, uniforms);
 	}
 	else
@@ -819,6 +939,7 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 		theColor = half3(placement.itsPointColor[0], placement.itsPointColor[1], placement.itsPointColor[2]);
 	else
 		theColor = half3(1.0h);
+	theColor *= theTint;	//	version 6.1:  the object's tint, if any
 
 	//	White (or redshift-colored) points dimmed towards black,
 	//	or on a white background black (or colored) points faded towards white.

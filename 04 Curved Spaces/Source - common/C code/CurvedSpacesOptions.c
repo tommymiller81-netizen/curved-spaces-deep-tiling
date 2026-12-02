@@ -352,6 +352,7 @@ bool AddSeveralKind(
 	ShareSeveralSettings(md);
 	FitTileFillSettings(md);
 	RefreshSeveralPoints(md, true);
+	RefreshVariety(md, theSlot);	//	version 6.1:  the row keeps the variety it had
 	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 
@@ -399,6 +400,7 @@ bool RemoveSeveralKind(
 	for (s = ObjectSlotSeveral + 1; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
 		md->itsNumScatterPoints[s] = md->itsScatterPoolSize[s] = 0;	//	the rows' own points moved with them
 	RefreshSeveralPoints(md, true);
+	RefreshAllVariety(md);	//	version 6.1:  the rows moved with their variety, drawn again for their new places
 	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 
@@ -614,6 +616,7 @@ void SetUpObjectSettings(
 		md->itsObjects[s].itsSeed				= (s > ObjectSlotSeveral ? ObjectSlotSeveral : s);	//	version 6.0.1:  shared
 		md->itsObjects[s].itsLuminosity			= 1.0;											//	version 6.0.1
 		SetUpRowFillSettings(&md->itsObjects[s]);										//	version 6.1
+		SetUpRowVarietySettings(&md->itsObjects[s], (ObjectSlot) s);					//	version 6.1
 		md->itsNumScatterPoints[s]				= 0;
 		md->itsScatterPoolSize[s]				= 0;
 	}
@@ -624,6 +627,8 @@ void SetUpObjectSettings(
 	}
 	md->itsScatterChangeCount	= 0;
 	md->itsNumSeveralKinds		= 1;	//	version 6.0.1
+	md->itsVarietyChangeCount	= 0;	//	version 6.1:  no variety
+	RefreshAllVariety(md);
 }
 
 bool ObjectIsShown(
@@ -926,6 +931,8 @@ static double ClampFillValue(
 	return aValue;
 }
 
+static void FitRowVarietySettings(ObjectSettings *aRow, ObjectSlot aSlot);	//	version 6.1, with the variety below
+
 static void FitRowFillSettings(
 	ObjectSettings	*aRow,
 	ObjectSlot		aSlot)
@@ -959,7 +966,10 @@ void FitTileFillSettings(
 	unsigned int	s;
 
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
 		FitRowFillSettings(&md->itsObjects[s], (ObjectSlot) s);
+		FitRowVarietySettings(&md->itsObjects[s], (ObjectSlot) s);	//	the variety's too
+	}
 }
 
 void SetUpRowFillSettings(
@@ -2539,4 +2549,573 @@ void MakeGalaxyCluster(
 		m->itsColor[c] = theTotal[c] / (theGlowLight * CLUSTER_DISTANT_RADIUS * CLUSTER_DISTANT_RADIUS);
 	for (i = 1; i < theNumMembers; i++)
 		m->itsLuminosity += aCluster->itsMembers[i].itsLuminosity;
+}
+
+
+#pragma mark -
+#pragma mark Variety (added December 2026, version 6.1)
+
+//	Each row's objects may differ from one another in orientation, brightness, size and color
+//	(see ObjectSettings and ObjectVariety).  RefreshVariety() draws a row's values into the
+//	VARIETY_POOL_SIZE entries of md->itsVariety[aSlot], from the row's variety seed.  Each law
+//	has its own stream of random numbers, and each entry its own numbers in that stream, so an
+//	entry's values depend only on the law's settings, the seed and the entry's number:  changing
+//	one law leaves the other values as they were, and the same settings give the same values
+//	in every tiling and at every launch.
+
+#define VARIETY_TAG_TURN		1u
+#define VARIETY_TAG_FLATTENING	2u
+#define VARIETY_TAG_BRIGHTNESS	3u
+#define VARIETY_TAG_SIZE		4u
+#define VARIETY_TAG_COLOR		5u
+#define VARIETY_TAG_VARIANT		6u
+
+#define SCHECHTER_TABLE_SIZE	2048
+#define SCHECHTER_MAX_LUMINOSITY	30.0	//	in units of L*;  e^-30 is far below any faint limit's weight
+
+void SetUpRowVarietySettings(
+	ObjectSettings	*aRow,
+	ObjectSlot		aSlot)
+{
+	//	No variety:  every object of the row alike, as before version 6.1.
+	aRow->itsOrientation			= OrientationFixed;
+	aRow->itsBrightnessLaw			= BrightnessNone;
+	aRow->itsBrightnessSpread		= 0.75;
+	aRow->itsSchechterAlpha			= -1.25;
+	aRow->itsSchechterFaintLimit	= 5.0;
+	aRow->itsSizeLaw				= SizeNone;
+	aRow->itsSizeSpread				= 0.15;
+	aRow->itsSizeExponent			= 0.3;
+	aRow->itsColorLaw				= ColorNone;
+	aRow->itsColorSpread			= 0.3;
+	aRow->itsRedFraction			= 0.3;
+	aRow->itsOwnObjects				= false;
+	aRow->itsVarietySeed			= 1u + (unsigned int) aSlot;
+}
+
+static double ClampVarietyValue(
+	double	aValue,
+	double	aMin,
+	double	aMax)
+{
+	if ( ! (aValue >= aMin) )	//	catches NaN too
+		return aMin;
+	if (aValue > aMax)
+		return aMax;
+	return aValue;
+}
+
+static void FitRowVarietySettings(
+	ObjectSettings	*aRow,
+	ObjectSlot		aSlot)
+{
+	if ((unsigned int) aRow->itsOrientation > (unsigned int) OrientationRandom)
+		aRow->itsOrientation = OrientationFixed;
+	if ((unsigned int) aRow->itsBrightnessLaw > (unsigned int) BrightnessSchechter)
+		aRow->itsBrightnessLaw = BrightnessNone;
+	if ((unsigned int) aRow->itsSizeLaw > (unsigned int) SizeTied)
+		aRow->itsSizeLaw = SizeNone;
+	if ((unsigned int) aRow->itsColorLaw > (unsigned int) ColorTwoPopulations)
+		aRow->itsColorLaw = ColorNone;
+	aRow->itsBrightnessSpread		= ClampVarietyValue(aRow->itsBrightnessSpread,		0.0, MAX_BRIGHTNESS_SPREAD);
+	aRow->itsSchechterAlpha			= ClampVarietyValue(aRow->itsSchechterAlpha,		MIN_SCHECHTER_ALPHA, MAX_SCHECHTER_ALPHA);
+	aRow->itsSchechterFaintLimit	= ClampVarietyValue(aRow->itsSchechterFaintLimit,	MIN_SCHECHTER_FAINT_LIMIT, MAX_SCHECHTER_FAINT_LIMIT);
+	aRow->itsSizeSpread				= ClampVarietyValue(aRow->itsSizeSpread,			0.0, MAX_SIZE_SPREAD);
+	aRow->itsSizeExponent			= ClampVarietyValue(aRow->itsSizeExponent,			0.0, MAX_SIZE_EXPONENT);
+	aRow->itsColorSpread			= ClampVarietyValue(aRow->itsColorSpread,			0.0, MAX_COLOR_SPREAD);
+	aRow->itsRedFraction			= ClampVarietyValue(aRow->itsRedFraction,			0.0, 1.0);
+	if (IsSeveralSlot(aSlot))
+		aRow->itsOwnObjects = false;	//	several per tile follow their points (see OwnObjectsPerTile())
+}
+
+bool RowVarietyActive(
+	const ObjectSettings	*aRow)
+{
+	//	Do the row's objects differ from one another?
+	return aRow->itsOrientation		!= OrientationFixed
+		|| aRow->itsBrightnessLaw	!= BrightnessNone
+		|| aRow->itsSizeLaw			!= SizeNone
+		|| aRow->itsColorLaw		!= ColorNone;
+}
+
+bool RowVarietyDiffersFromDefault(
+	const ObjectSettings	*aRow,
+	ObjectSlot				aSlot)
+{
+	ObjectSettings	theDefault;
+
+	SetUpRowVarietySettings(&theDefault, aSlot);
+	return aRow->itsOrientation				!= theDefault.itsOrientation
+		|| aRow->itsBrightnessLaw			!= theDefault.itsBrightnessLaw
+		|| aRow->itsBrightnessSpread		!= theDefault.itsBrightnessSpread
+		|| aRow->itsSchechterAlpha			!= theDefault.itsSchechterAlpha
+		|| aRow->itsSchechterFaintLimit		!= theDefault.itsSchechterFaintLimit
+		|| aRow->itsSizeLaw					!= theDefault.itsSizeLaw
+		|| aRow->itsSizeSpread				!= theDefault.itsSizeSpread
+		|| aRow->itsSizeExponent			!= theDefault.itsSizeExponent
+		|| aRow->itsColorLaw				!= theDefault.itsColorLaw
+		|| aRow->itsColorSpread				!= theDefault.itsColorSpread
+		|| aRow->itsRedFraction				!= theDefault.itsRedFraction
+		|| aRow->itsOwnObjects				!= theDefault.itsOwnObjects
+		|| aRow->itsVarietySeed				!= theDefault.itsVarietySeed;
+}
+
+bool VarietyActive(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	return (unsigned int) aSlot < NUM_OBJECT_SLOTS && RowVarietyActive(&md->itsObjects[aSlot]);
+}
+
+bool OwnObjectsPerTile(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Does each tile have its own objects of this row (rather than the same ones in every tile)?
+	//	Several per tile:  when their points differ from tile to tile.
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return false;
+	if (IsSeveralSlot(aSlot))
+		return md->itsObjects[PointsSlot(md, aSlot)].itsDifferentPerTile;
+	return md->itsObjects[aSlot].itsOwnObjects;
+}
+
+unsigned int VarietyEntryIndex(
+	ModelData		*md,
+	ObjectSlot		aSlot,
+	uint32_t		aTileSeed,	//	the tile's itsScatterSeed (see TileScatterSeed())
+	unsigned int	anIndex)	//	the object's number in its tile:  its number in its row
+								//		several per tile, the face center's or vertex class's number
+{
+	//	The entry of md->itsVariety[aSlot] that an object takes, as the GPU functions take it:
+	//	several per tile, the entry of the object's point (its pool point, from the tile's seed,
+	//	when the points differ from tile to tile);  otherwise entry anIndex for the same objects
+	//	in every tile, or an entry from the tile's seed for each tile's own objects.
+	unsigned int	theStart,
+					theStep,
+					theFirst;
+
+	theStart	= aTileSeed & 0xFFFFu;
+	theStep		= aTileSeed >> 16;
+	theFirst	= 0;
+	if (IsSeveralSlot(aSlot) && OwnObjectsPerTile(md, aSlot))
+		theFirst = SeveralCapFirst(md, aSlot);
+	if (OwnObjectsPerTile(md, aSlot))
+		return (theStart + (theFirst + anIndex) * theStep) & (VARIETY_POOL_SIZE - 1);
+	return anIndex & (VARIETY_POOL_SIZE - 1);
+}
+
+static uint64_t VarietyKey(
+	const ObjectSettings	*aRow,
+	ObjectSlot				aSlot,
+	unsigned int			aTag)
+{
+	//	The key of one law's stream for one row.  The rows that share their points
+	//	share their seeds too, so the row's number enters the key.
+	uint64_t	theState;
+
+	theState = ((uint64_t) aRow->itsVarietySeed << 32)
+			 ^ ((uint64_t) (aSlot + 1u) * 0x9E3779B97F4A7C15ull)
+			 ^ ((uint64_t) aTag * 0xD1B54A32D192ED03ull);
+	return SplitMix64(&theState);
+}
+
+static double VarietyUniform(
+	uint64_t		aKey,
+	unsigned int	anEntry,
+	unsigned int	aDraw)
+{
+	//	The aDraw-th uniform number in [0, 1) of entry anEntry, in the stream with key aKey.
+	uint64_t	theState;
+
+	theState = aKey
+			 ^ ((uint64_t) (anEntry + 1u) * 0xBF58476D1CE4E5B9ull)
+			 ^ ((uint64_t) (aDraw + 1u) * 0x94D049BB133111EBull);
+	(void) SplitMix64(&theState);
+	return RandomFraction(&theState);
+}
+
+static double VarietyNormal(
+	uint64_t		aKey,
+	unsigned int	anEntry,
+	unsigned int	aDraw)	//	uses draws aDraw and aDraw + 1
+{
+	//	A standard normal number, by the Box-Muller method.
+	double	u1,
+			u2;
+
+	u1 = VarietyUniform(aKey, anEntry, aDraw);
+	u2 = VarietyUniform(aKey, anEntry, aDraw + 1u);
+	return sqrt(-2.0 * log(1.0 - u1)) * cos(2.0 * PI * u2);
+}
+
+typedef struct
+{
+	double	itsLogL[SCHECHTER_TABLE_SIZE],
+			itsCDF[SCHECHTER_TABLE_SIZE];
+} SchechterTable;
+
+static void MakeSchechterTable(
+	double			anAlpha,
+	double			aFaintLimit,	//	magnitudes below L*
+	SchechterTable	*aTable)
+{
+	//	The cumulative distribution of L/L* for Schechter's law  phi(L) ∝ (L/L*)^alpha e^(-L/L*)
+	//	from the faint limit L_min = L* 10^(-0.4 m) to SCHECHTER_MAX_LUMINOSITY L*, on a grid
+	//	in ln L, by the trapezoid rule:  dN ∝ x^(alpha + 1) e^(-x) d ln x, with x = L/L*.
+	double			a,
+					b,
+					h,
+					f0,
+					f1;
+	unsigned int	i;
+
+	a = -0.4 * aFaintLimit * log(10.0);
+	b = log(SCHECHTER_MAX_LUMINOSITY);
+	h = (b - a) / (SCHECHTER_TABLE_SIZE - 1);
+	aTable->itsLogL[0]	= a;
+	aTable->itsCDF[0]	= 0.0;
+	f0 = exp((anAlpha + 1.0) * a - exp(a));
+	for (i = 1; i < SCHECHTER_TABLE_SIZE; i++)
+	{
+		aTable->itsLogL[i]	= a + i * h;
+		f1					= exp((anAlpha + 1.0) * aTable->itsLogL[i] - exp(aTable->itsLogL[i]));
+		aTable->itsCDF[i]	= aTable->itsCDF[i - 1] + 0.5 * h * (f0 + f1);
+		f0					= f1;
+	}
+	for (i = 1; i < SCHECHTER_TABLE_SIZE; i++)
+		aTable->itsCDF[i] /= aTable->itsCDF[SCHECHTER_TABLE_SIZE - 1];
+}
+
+static double SchechterInverse(
+	const SchechterTable	*aTable,
+	double					u)	//	in [0, 1)
+{
+	//	L/L* with cumulative fraction u, interpolated linearly in ln L between the table's points.
+	unsigned int	lo,
+					hi,
+					mid;
+	double			c0,
+					c1;
+
+	lo = 0;
+	hi = SCHECHTER_TABLE_SIZE - 1;
+	while (hi - lo > 1)
+	{
+		mid = (lo + hi) / 2;
+		if (aTable->itsCDF[mid] <= u)
+			lo = mid;
+		else
+			hi = mid;
+	}
+	c0 = aTable->itsCDF[lo];
+	c1 = aTable->itsCDF[hi];
+	return exp(aTable->itsLogL[lo]
+			+ (c1 > c0 ? (u - c0) / (c1 - c0) : 0.0) * (aTable->itsLogL[hi] - aTable->itsLogL[lo]));
+}
+
+double SchechterFraction(
+	double	anAlpha,
+	double	aFaintLimit,	//	magnitudes below L*
+	double	aLuminosity)	//	L/L*
+{
+	//	The fraction of a Schechter population (as RefreshVariety() draws it) fainter than aLuminosity,
+	//	by Simpson's rule on a fine grid in ln L, independent of the table above (for the tests).
+	double			a,
+					b,
+					t,
+					h,
+					theSum,
+					theTotal;
+	unsigned int	i,
+					n;
+
+	a = -0.4 * aFaintLimit * log(10.0);
+	b = log(SCHECHTER_MAX_LUMINOSITY);
+	if ( ! (aLuminosity > exp(a)) )
+		return 0.0;
+	if (aLuminosity >= SCHECHTER_MAX_LUMINOSITY)
+		return 1.0;
+	n = 20000;	//	even
+	theTotal = 0.0;
+	theSum = 0.0;
+	h = (b - a) / n;
+	for (i = 0; i <= n; i++)
+	{
+		t = a + i * h;
+		theTotal += (i == 0 || i == n ? 1.0 : (i % 2 != 0 ? 4.0 : 2.0)) * exp((anAlpha + 1.0) * t - exp(t));
+	}
+	h = (log(aLuminosity) - a) / n;
+	for (i = 0; i <= n; i++)
+	{
+		t = a + i * h;
+		theSum += (i == 0 || i == n ? 1.0 : (i % 2 != 0 ? 4.0 : 2.0)) * exp((anAlpha + 1.0) * t - exp(t));
+	}
+	return (theSum * (log(aLuminosity) - a)) / (theTotal * (b - a));
+}
+
+void VarietyTint(
+	double	aParameter,		//	-1 (blue) to +1 (red), 0 for none
+	float	aTint[3])
+{
+	//	A color factor towards red (old stars) or blue (young stars), scaled to luminance 1
+	//	(Rec. 709 weights for linear RGB), so that the tint leaves the brightness as it was.
+	static const double	theRed[3]	= {1.00, 0.62, 0.38},
+						theBlue[3]	= {0.62, 0.78, 1.00};
+	const double		*theEnd;
+	double				a,
+						rgb[3],
+						Y;
+	unsigned int		k;
+
+	theEnd	= (aParameter >= 0.0 ? theRed : theBlue);
+	a		= fmin(fabs(aParameter), 1.0);
+	for (k = 0; k < 3; k++)
+		rgb[k] = 1.0 + a * (theEnd[k] - 1.0);
+	Y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+	for (k = 0; k < 3; k++)
+		aTint[k] = (float) (rgb[k] / Y);
+}
+
+static void RandomTurn(
+	double	u1,
+	double	u2,
+	double	u3,
+	double	aTurn[3][3])	//	output:  aTurn[i][j] = row i, column j
+{
+	//	A rotation uniform over all rotations, from three uniform numbers, by Shoemake's
+	//	unit quaternion (x, y, z, w).
+	double	s1,
+			s2,
+			x,
+			y,
+			z,
+			w;
+
+	s1 = sqrt(1.0 - u1);
+	s2 = sqrt(u1);
+	x = s1 * sin(2.0 * PI * u2);
+	y = s1 * cos(2.0 * PI * u2);
+	z = s2 * sin(2.0 * PI * u3);
+	w = s2 * cos(2.0 * PI * u3);
+	aTurn[0][0] = 1.0 - 2.0*(y*y + z*z);	aTurn[0][1] = 2.0*(x*y - z*w);			aTurn[0][2] = 2.0*(x*z + y*w);
+	aTurn[1][0] = 2.0*(x*y + z*w);			aTurn[1][1] = 1.0 - 2.0*(x*x + z*z);	aTurn[1][2] = 2.0*(y*z - x*w);
+	aTurn[2][0] = 2.0*(x*z - y*w);			aTurn[2][1] = 2.0*(y*z + x*w);			aTurn[2][2] = 1.0 - 2.0*(x*x + y*y);
+}
+
+void RefreshVariety(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Draw the row's VARIETY_POOL_SIZE entries (see ObjectVariety).  Without variety
+	//	every entry is the identity:  no turn, luminosity and size 1, round, no tint.
+	ObjectSettings	*theRow;
+	ObjectVariety	*theEntry;
+	SchechterTable	theSchechter,	//	32 KB
+					*theTable	= NULL;
+	uint64_t		theTurnKey,
+					theFlatKey,
+					theBrightKey,
+					theSizeKey,
+					theColorKey,
+					theVariantKey;
+	double			theTurn[3][3],
+					L,
+					theSize,
+					c;
+	unsigned int	i,
+					j,
+					k;
+
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	theRow = &md->itsObjects[aSlot];
+
+	if (theRow->itsBrightnessLaw == BrightnessSchechter)
+	{
+		theTable = &theSchechter;
+		MakeSchechterTable(theRow->itsSchechterAlpha, theRow->itsSchechterFaintLimit, theTable);
+	}
+
+	theTurnKey		= VarietyKey(theRow, aSlot, VARIETY_TAG_TURN);
+	theFlatKey		= VarietyKey(theRow, aSlot, VARIETY_TAG_FLATTENING);
+	theBrightKey	= VarietyKey(theRow, aSlot, VARIETY_TAG_BRIGHTNESS);
+	theSizeKey		= VarietyKey(theRow, aSlot, VARIETY_TAG_SIZE);
+	theColorKey		= VarietyKey(theRow, aSlot, VARIETY_TAG_COLOR);
+	theVariantKey	= VarietyKey(theRow, aSlot, VARIETY_TAG_VARIANT);
+
+	for (i = 0; i < VARIETY_POOL_SIZE; i++)
+	{
+		theEntry = &md->itsVariety[aSlot][i];
+
+		//	orientation, and an elliptical galaxy's flattening
+		if (theRow->itsOrientation == OrientationRandom)
+		{
+			RandomTurn(	VarietyUniform(theTurnKey, i, 0),
+						VarietyUniform(theTurnKey, i, 1),
+						VarietyUniform(theTurnKey, i, 2), theTurn);
+			theEntry->itsFlattening = (float) (MIN_FLATTENING + (1.0 - MIN_FLATTENING) * VarietyUniform(theFlatKey, i, 0));
+		}
+		else
+		{
+			for (j = 0; j < 3; j++)
+				for (k = 0; k < 3; k++)
+					theTurn[j][k] = (j == k ? 1.0 : 0.0);
+			theEntry->itsFlattening = 1.0f;
+		}
+
+		//	brightness, as a factor of the row's luminosity
+		switch (theRow->itsBrightnessLaw)
+		{
+			case BrightnessLogNormal:
+				L = pow(10.0, -0.4 * theRow->itsBrightnessSpread * VarietyNormal(theBrightKey, i, 0));
+				break;
+			case BrightnessSchechter:
+				L = (theTable != NULL ? SchechterInverse(theTable, VarietyUniform(theBrightKey, i, 0)) : 1.0);
+				break;
+			default:
+				L = 1.0;
+				break;
+		}
+
+		//	size, as a factor of the row's size
+		switch (theRow->itsSizeLaw)
+		{
+			case SizeRandom:
+				theSize = pow(10.0, theRow->itsSizeSpread * VarietyNormal(theSizeKey, i, 0));
+				break;
+			case SizeTied:
+				theSize = pow(L, theRow->itsSizeExponent) * pow(10.0, theRow->itsSizeSpread * VarietyNormal(theSizeKey, i, 0));
+				break;
+			default:
+				theSize = 1.0;
+				break;
+		}
+		theSize = ClampVarietyValue(theSize, MIN_VARIETY_SIZE, MAX_VARIETY_SIZE);
+
+		//	color
+		switch (theRow->itsColorLaw)
+		{
+			case ColorTint:
+				c = theRow->itsColorSpread * VarietyNormal(theColorKey, i, 0);
+				break;
+			case ColorTwoPopulations:
+				c = (VarietyUniform(theColorKey, i, 2) < theRow->itsRedFraction ? 0.6 : -0.4)
+				  + theRow->itsColorSpread * VarietyNormal(theColorKey, i, 0);
+				break;
+			default:
+				c = 0.0;
+				break;
+		}
+		c = ClampVarietyValue(c, -1.0, 1.0);
+		VarietyTint(c, theEntry->itsTint);
+
+		//	the matrix, by columns:  column k is the turn's column k times the size
+		for (k = 0; k < 3; k++)
+			for (j = 0; j < 3; j++)
+				theEntry->itsMatrix[3*k + j] = (float) (theTurn[j][k] * theSize);
+		theEntry->itsLuminosity	= (float) L;
+		theEntry->itsSize		= (float) theSize;
+		theEntry->itsVariant	= (uint32_t) (VarietyUniform(theVariantKey, i, 0) * NUM_IRREGULAR_VARIANTS) % NUM_IRREGULAR_VARIANTS;
+	}
+
+	md->itsVarietyChangeCount++;
+}
+
+void RefreshAllVariety(
+	ModelData	*md)
+{
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		RefreshVariety(md, (ObjectSlot) s);
+}
+
+static void VarietySettingChanged(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	FitRowVarietySettings(&md->itsObjects[aSlot], aSlot);
+	RefreshVariety(md, aSlot);
+	md->itsChangeCount++;
+}
+
+void SetRowOrientation(
+	ModelData			*md,
+	ObjectSlot			aSlot,
+	ObjectOrientation	anOrientation)
+{
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsOrientation = anOrientation;
+	VarietySettingChanged(md, aSlot);
+}
+
+void SetRowBrightness(
+	ModelData		*md,
+	ObjectSlot		aSlot,
+	BrightnessLaw	aLaw,
+	double			aSpread,		//	log-normal:  magnitudes
+	double			anAlpha,		//	Schechter:  the faint-end slope
+	double			aFaintLimit)	//		and the faint limit, in magnitudes below L*
+{
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsBrightnessLaw			= aLaw;
+	md->itsObjects[aSlot].itsBrightnessSpread		= aSpread;
+	md->itsObjects[aSlot].itsSchechterAlpha			= anAlpha;
+	md->itsObjects[aSlot].itsSchechterFaintLimit	= aFaintLimit;
+	VarietySettingChanged(md, aSlot);
+}
+
+void SetRowSize(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	SizeLaw		aLaw,
+	double		aSpread,	//	dex
+	double		anExponent)	//	tied to brightness:  beta
+{
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsSizeLaw		= aLaw;
+	md->itsObjects[aSlot].itsSizeSpread		= aSpread;
+	md->itsObjects[aSlot].itsSizeExponent	= anExponent;
+	VarietySettingChanged(md, aSlot);
+}
+
+void SetRowColor(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	ColorLaw	aLaw,
+	double		aSpread,
+	double		aRedFraction)
+{
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsColorLaw		= aLaw;
+	md->itsObjects[aSlot].itsColorSpread	= aSpread;
+	md->itsObjects[aSlot].itsRedFraction	= aRedFraction;
+	VarietySettingChanged(md, aSlot);
+}
+
+void SetRowOwnObjects(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	bool		anOwnFlag)
+{
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsOwnObjects = anOwnFlag;
+	VarietySettingChanged(md, aSlot);
+}
+
+void SetRowVarietySeed(
+	ModelData		*md,
+	ObjectSlot		aSlot,
+	unsigned int	aSeed)
+{
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsVarietySeed = aSeed;
+	VarietySettingChanged(md, aSlot);
 }

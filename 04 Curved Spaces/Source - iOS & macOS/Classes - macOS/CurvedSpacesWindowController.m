@@ -702,11 +702,70 @@ static NSString * const	kObjectCountFarFactor	= @"CountFarFactor";
 static NSString * const	kObjectCountDistance	= @"CountDistance";
 static NSString * const	kObjectCountScatter		= @"CountScatter";
 static NSString * const	kObjectOwnPoints		= @"OwnPoints";
+static NSString * const	kObjectOrientation		= @"Orientation";		//	version 6.1 from here on:  the row's variety
+static NSString * const	kObjectBrightnessLaw	= @"BrightnessLaw";		//		(see ObjectSettings)
+static NSString * const	kObjectBrightnessSpread	= @"BrightnessSpread";
+static NSString * const	kObjectSchechterAlpha	= @"SchechterAlpha";
+static NSString * const	kObjectSchechterFaint	= @"SchechterFaintLimit";
+static NSString * const	kObjectSizeLaw			= @"SizeLaw";
+static NSString * const	kObjectSizeSpread		= @"SizeSpread";
+static NSString * const	kObjectSizeExponent		= @"SizeExponent";
+static NSString * const	kObjectColorLaw			= @"ColorLaw";
+static NSString * const	kObjectColorSpread		= @"ColorSpread";
+static NSString * const	kObjectRedFraction		= @"RedFraction";
+static NSString * const	kObjectOwnObjects		= @"OwnObjects";		//	the tile centers, face centers and vertices only
+static NSString * const	kObjectVarietySeed		= @"VarietySeed";
+static NSString * const	kObjectVarietyGroup		= @"Variety*";			//	not a setting:  Object.<row>.Variety*, the row's
+																		//		variety, for Restore Default
 static NSString * const	kObjectFillGroup		= @"Fill*";				//	not a setting:  Object.<row>.Fill*, the row's fill
 																//		settings and its points' choice, for Restore Default
 #define kObjectFillFields	@[kObjectFillPercent, kObjectFillEvenly, kObjectFillTrend, kObjectFillFarPercent, \
 							kObjectFillDistance, kObjectFillTiles, kObjectCountTrend, kObjectCountFarFactor, \
 							kObjectCountDistance, kObjectCountScatter]
+#define kObjectVarietyFields	@[kObjectOrientation, kObjectBrightnessLaw, kObjectBrightnessSpread, kObjectSchechterAlpha, \
+							kObjectSchechterFaint, kObjectSizeLaw, kObjectSizeSpread, kObjectSizeExponent, \
+							kObjectColorLaw, kObjectColorSpread, kObjectRedFraction, kObjectOwnObjects, kObjectVarietySeed]
+
+//	Added December 2026 (version 6.1):  the sliders of a row popover's Variety column, in order
+//	(see -makeFillPopoverForSlot:), each with its setting, range, step, label and units.
+typedef enum
+{
+	VarietySliderBrightnessSpread,
+	VarietySliderSchechterAlpha,
+	VarietySliderSchechterFaint,
+	VarietySliderSizeSpread,
+	VarietySliderSizeExponent,
+	VarietySliderColorSpread,
+	VarietySliderRedFraction,
+	NUM_VARIETY_SLIDERS
+} VarietySlider;
+static const struct
+{
+	const char	*itsField,		//	the setting's field (see kObjectBrightnessSpread and so on)
+				*itsLabel,
+				*itsUnits;		//	after the value, or "%" for a fraction shown as a percentage
+	double		itsMin,
+				itsMax,
+				itsStep;
+	int			itsDecimals;
+	const char	*itsToolTip;
+} gVarietySliders[NUM_VARIETY_SLIDERS] =
+{
+	{"BrightnessSpread",	"Spread:",		" mag",	0.0,	MAX_BRIGHTNESS_SPREAD,		0.05,	2,
+		"Log-normal brightness:  the spread of the objects' magnitudes about the row's luminosity (its median), one standard deviation."},
+	{"SchechterAlpha",		"\u03B1:",		"",		MIN_SCHECHTER_ALPHA, MAX_SCHECHTER_ALPHA, 0.05,	2,
+		"Schechter's law:  the faint-end slope.  The number of objects of luminosity L goes as (L/L*)^\u03B1 e^(-L/L*), with L* the row's luminosity."},
+	{"SchechterFaintLimit",	"Faint limit:",	" mag",	MIN_SCHECHTER_FAINT_LIMIT, MAX_SCHECHTER_FAINT_LIMIT, 0.5, 1,
+		"Schechter's law:  the faintest objects, in magnitudes below L*."},
+	{"SizeSpread",			"Spread:",		" dex",	0.0,	MAX_SIZE_SPREAD,			0.01,	2,
+		"The spread of the objects' sizes about the row's size, one standard deviation of log10 of the size."},
+	{"SizeExponent",		"\u03B2:",		"",		0.0,	MAX_SIZE_EXPONENT,			0.05,	2,
+		"Size tied to brightness:  each object's size is the row's size times (L/L_row)^\u03B2, times the spread."},
+	{"ColorSpread",			"Spread:",		"",		0.0,	MAX_COLOR_SPREAD,			0.05,	2,
+		"The spread of the tints, one standard deviation, where 1 is the full red or blue tint."},
+	{"RedFraction",			"Red:",			"%",	0.0,	1.0,						0.01,	0,
+		"Two populations:  the fraction of the objects in the red population;  the others are blue."}
+};
 static const char * const	gLuminosityNames[13] = {"1/16", "1/8", "1/4", "1/2", "1", "2", "4", "8", "16", "32", "64", "128", "256"};	//	version 6.0.1
 
 static NSString *LuminosityName(
@@ -1088,11 +1147,67 @@ static NSString *DescribeRowsFill(
 	return [theSentences componentsJoinedByString:@"  "];
 }
 
+static NSString *FormatSigned(double x, int aDecimals)
+{
+	//	Added December 2026 (version 6.1):  "0.75", or "−1.25" with a true minus sign.
+	NSString	*theText;
+
+	theText = [NSString stringWithFormat:@"%.*f", aDecimals, fabs(x)];
+	return (x < 0.0 && [theText doubleValue] != 0.0 ? [@"\u2212" stringByAppendingString:theText] : theText);
+}
+
+static NSString *RowVarietyPhrase(
+	const ObjectSettings	*aRow,
+	unsigned int			aSlot)
+{
+	//	Added December 2026 (version 6.1):  "random orientation, log-normal brightness (σ 0.75 mag),
+	//	size ∝ L^0.30 (σ 0.15 dex), two populations (30% red), each tile its own", or the empty string.
+	NSMutableArray<NSString *>	*theParts;
+
+	theParts = [NSMutableArray arrayWithCapacity:5];
+	if (aRow->itsOrientation == OrientationRandom)
+		[theParts addObject:@"random orientation"];
+	if (aRow->itsBrightnessLaw == BrightnessLogNormal)
+		[theParts addObject:[NSString stringWithFormat:@"log-normal brightness (\u03C3 %@ mag)", FormatSigned(aRow->itsBrightnessSpread, 2)]];
+	if (aRow->itsBrightnessLaw == BrightnessSchechter)
+		[theParts addObject:[NSString stringWithFormat:@"Schechter brightness (\u03B1 %@, to %@ mag below L*)",
+							FormatSigned(aRow->itsSchechterAlpha, 2), FormatSigned(aRow->itsSchechterFaintLimit, 1)]];
+	if (aRow->itsSizeLaw == SizeRandom)
+		[theParts addObject:[NSString stringWithFormat:@"random size (\u03C3 %@ dex)", FormatSigned(aRow->itsSizeSpread, 2)]];
+	if (aRow->itsSizeLaw == SizeTied)
+		[theParts addObject:[NSString stringWithFormat:@"size \u221D L^%@ (\u03C3 %@ dex)", FormatSigned(aRow->itsSizeExponent, 2), FormatSigned(aRow->itsSizeSpread, 2)]];
+	if (aRow->itsColorLaw == ColorTint)
+		[theParts addObject:[NSString stringWithFormat:@"random tint (\u03C3 %@)", FormatSigned(aRow->itsColorSpread, 2)]];
+	if (aRow->itsColorLaw == ColorTwoPopulations)
+		[theParts addObject:[NSString stringWithFormat:@"two populations (%@ red)", FormatFillPercent(100.0 * aRow->itsRedFraction)]];
+	if ([theParts count] > 0 && ! IsSeveralSlot((ObjectSlot) aSlot) && aRow->itsOwnObjects)
+		[theParts addObject:@"each tile its own"];
+	return [theParts componentsJoinedByString:@", "];
+}
+
+static NSString *DescribeRowsVariety(
+	const ObjectSettings	*someObjects,
+	unsigned int			aNumSeveralKinds)
+{
+	//	Added December 2026 (version 6.1):  "Variety: tile centers random orientation; row 1 (spiral galaxy)
+	//	log-normal brightness (σ 0.75 mag)." for the rows shown whose objects differ, or the empty string.
+	NSMutableArray<NSString *>	*theParts;
+	unsigned int				s;
+
+	theParts = [NSMutableArray arrayWithCapacity:NUM_OBJECT_SLOTS];
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		if (RowCounts(someObjects, s, aNumSeveralKinds) && RowVarietyActive(&someObjects[s]))
+			[theParts addObject:[NSString stringWithFormat:@"%@ %@", RowName(someObjects, s), RowVarietyPhrase(&someObjects[s], s)]];
+	if ([theParts count] == 0)
+		return @"";
+	return [NSString stringWithFormat:@"Variety: %@.", [theParts componentsJoinedByString:@"; "]];
+}
+
 static NSString *DescribeRowFillForToolTip(
 	const ObjectSettings	*someObjects,
 	unsigned int			aSlot)
 {
-	//	One row's fill in full, for its "…" button.
+	//	One row's fill in full, for its "…" button.  (Version 6.1:  and its variety.)
 	NSString	*theText;
 
 	theText = [NSString stringWithFormat:@"Tiles filled: %@.", RowFillPhrase(someObjects, aSlot, true)];
@@ -1100,7 +1215,9 @@ static NSString *DescribeRowFillForToolTip(
 		theText = [theText stringByAppendingFormat:@"  Numbers per tile: %@.", RowCountPhrase(&someObjects[aSlot])];
 	if (IsSeveralSlot((ObjectSlot) aSlot) && aSlot != ObjectSlotSeveral && someObjects[aSlot].itsOwnPoints)
 		theText = [theText stringByAppendingString:@"  Points of its own."];
-	return [theText stringByAppendingString:@"  Click for this row's fill, numbers and points."];
+	if (RowVarietyActive(&someObjects[aSlot]))
+		theText = [theText stringByAppendingFormat:@"  Variety: %@.", RowVarietyPhrase(&someObjects[aSlot], aSlot)];
+	return [theText stringByAppendingString:@"  Click for this row's fill, numbers, points and variety."];
 }
 
 //	The saved state of a space:  {"Settings": {...}, "View": {"Matrix": [16 numbers], "Parity": 0 or 1},
@@ -1327,6 +1444,21 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 			[theSettings setObject:@(md->itsObjects[s].itsCountDistance)		forKey:ObjectSettingKey(s, kObjectCountDistance)];
 			[theSettings setObject:@((int) md->itsObjects[s].itsCountScatter)	forKey:ObjectSettingKey(s, kObjectCountScatter)];
 		}
+		//	Version 6.1:  the row's variety
+		[theSettings setObject:@((int) md->itsObjects[s].itsOrientation)	forKey:ObjectSettingKey(s, kObjectOrientation)];
+		[theSettings setObject:@((int) md->itsObjects[s].itsBrightnessLaw)	forKey:ObjectSettingKey(s, kObjectBrightnessLaw)];
+		[theSettings setObject:@(md->itsObjects[s].itsBrightnessSpread)		forKey:ObjectSettingKey(s, kObjectBrightnessSpread)];
+		[theSettings setObject:@(md->itsObjects[s].itsSchechterAlpha)		forKey:ObjectSettingKey(s, kObjectSchechterAlpha)];
+		[theSettings setObject:@(md->itsObjects[s].itsSchechterFaintLimit)	forKey:ObjectSettingKey(s, kObjectSchechterFaint)];
+		[theSettings setObject:@((int) md->itsObjects[s].itsSizeLaw)		forKey:ObjectSettingKey(s, kObjectSizeLaw)];
+		[theSettings setObject:@(md->itsObjects[s].itsSizeSpread)			forKey:ObjectSettingKey(s, kObjectSizeSpread)];
+		[theSettings setObject:@(md->itsObjects[s].itsSizeExponent)			forKey:ObjectSettingKey(s, kObjectSizeExponent)];
+		[theSettings setObject:@((int) md->itsObjects[s].itsColorLaw)		forKey:ObjectSettingKey(s, kObjectColorLaw)];
+		[theSettings setObject:@(md->itsObjects[s].itsColorSpread)			forKey:ObjectSettingKey(s, kObjectColorSpread)];
+		[theSettings setObject:@(md->itsObjects[s].itsRedFraction)			forKey:ObjectSettingKey(s, kObjectRedFraction)];
+		[theSettings setObject:@(md->itsObjects[s].itsVarietySeed)			forKey:ObjectSettingKey(s, kObjectVarietySeed)];
+		if ( ! IsSeveralSlot((ObjectSlot) s) )	//	several per tile follow their points
+			[theSettings setObject:@(md->itsObjects[s].itsOwnObjects)		forKey:ObjectSettingKey(s, kObjectOwnObjects)];
 		if (s > ObjectSlotSeveral)	//	version 6.0.1:  the later rows of several per tile share the first one's points
 		{
 			//	Version 6.1:  unless they have their own.
@@ -1445,11 +1577,30 @@ static void WriteModelSettings(
 				md->itsObjects[s].itsCountScatter = (CountScatter) n;
 		}
 		if (SETTING(ObjectSettingKey(s, kObjectOwnPoints)))		md->itsObjects[s].itsOwnPoints			= [v boolValue];
+		//	Version 6.1:  the row's variety (FitTileFillSettings() below checks the ranges and laws).
+		if (SETTING(ObjectSettingKey(s, kObjectOrientation)) && [v doubleValue] >= OrientationFixed && [v doubleValue] <= OrientationRandom)
+			md->itsObjects[s].itsOrientation = (ObjectOrientation) [v intValue];	//	unknown values ignored, as for the trends
+		if (SETTING(ObjectSettingKey(s, kObjectBrightnessLaw)) && [v doubleValue] >= BrightnessNone && [v doubleValue] <= BrightnessSchechter)
+			md->itsObjects[s].itsBrightnessLaw = (BrightnessLaw) [v intValue];
+		if (SETTING(ObjectSettingKey(s, kObjectBrightnessSpread)))	md->itsObjects[s].itsBrightnessSpread	= ClampDouble([v doubleValue], 0.0, MAX_BRIGHTNESS_SPREAD);
+		if (SETTING(ObjectSettingKey(s, kObjectSchechterAlpha)))	md->itsObjects[s].itsSchechterAlpha		= ClampDouble([v doubleValue], MIN_SCHECHTER_ALPHA, MAX_SCHECHTER_ALPHA);
+		if (SETTING(ObjectSettingKey(s, kObjectSchechterFaint)))	md->itsObjects[s].itsSchechterFaintLimit	= ClampDouble([v doubleValue], MIN_SCHECHTER_FAINT_LIMIT, MAX_SCHECHTER_FAINT_LIMIT);
+		if (SETTING(ObjectSettingKey(s, kObjectSizeLaw)) && [v doubleValue] >= SizeNone && [v doubleValue] <= SizeTied)
+			md->itsObjects[s].itsSizeLaw = (SizeLaw) [v intValue];
+		if (SETTING(ObjectSettingKey(s, kObjectSizeSpread)))		md->itsObjects[s].itsSizeSpread			= ClampDouble([v doubleValue], 0.0, MAX_SIZE_SPREAD);
+		if (SETTING(ObjectSettingKey(s, kObjectSizeExponent)))		md->itsObjects[s].itsSizeExponent		= ClampDouble([v doubleValue], 0.0, MAX_SIZE_EXPONENT);
+		if (SETTING(ObjectSettingKey(s, kObjectColorLaw)) && [v doubleValue] >= ColorNone && [v doubleValue] <= ColorTwoPopulations)
+			md->itsObjects[s].itsColorLaw = (ColorLaw) [v intValue];
+		if (SETTING(ObjectSettingKey(s, kObjectColorSpread)))		md->itsObjects[s].itsColorSpread		= ClampDouble([v doubleValue], 0.0, MAX_COLOR_SPREAD);
+		if (SETTING(ObjectSettingKey(s, kObjectRedFraction)))		md->itsObjects[s].itsRedFraction		= ClampDouble([v doubleValue], 0.0, 1.0);
+		if (SETTING(ObjectSettingKey(s, kObjectOwnObjects)))		md->itsObjects[s].itsOwnObjects			= [v boolValue];
+		if (SETTING(ObjectSettingKey(s, kObjectVarietySeed)))		md->itsObjects[s].itsVarietySeed		= (unsigned int) ClampWhole([v doubleValue], 0.0, 4294967295.0);
 	}
 	if (SETTING(ObjectSettingKey(ObjectSlotSeveral, kObjectKinds)))	//	version 6.0.1
 		md->itsNumSeveralKinds = (unsigned int) ClampWhole([v doubleValue], 1.0, MAX_SEVERAL_KINDS);
 	FitSeveralKinds(md);	//	version 6.0.1:  the rows within range, and their points' settings shared
 	FitTileFillSettings(md);	//	version 6.1
+	RefreshAllVariety(md);		//	version 6.1:  the rows' variety drawn for their settings
 	SyncLegacyCenterpiece(md);
 
 #undef SETTING
@@ -1689,6 +1840,13 @@ static bool HornBuildProgress(
 - (void)applyObjectSetting:(NSString *)aField ofSlot:(unsigned int)aSlot value:(NSNumber *)aValue;	//	version 6
 - (NSString *)automaticDeepBuildStatus;
 - (void)makeFillPopoverForSlot:(unsigned int)aSlot;	//	version 6.1
+- (void)deepTilingVarietyOrientationChanged:(id)sender;	//	version 6.1 from here on:  the variety
+- (void)deepTilingVarietyBrightnessChanged:(id)sender;
+- (void)deepTilingVarietySizeChanged:(id)sender;
+- (void)deepTilingVarietyColorChanged:(id)sender;
+- (void)deepTilingVarietyEachTileChanged:(id)sender;
+- (void)deepTilingVarietySliderChanged:(id)sender;
+- (void)deepTilingVarietyNewDraws:(id)sender;
 - (void)showFillPopoverForSlot:(unsigned int)aSlot relativeToView:(NSView *)aView;
 - (void)applyFillField:(NSString *)aField value:(NSNumber *)aValue;
 - (void)refreshFillControls:(const ObjectSettings *)someObjects numSeveralKinds:(unsigned int)aNumSeveralKinds;
@@ -1800,6 +1958,14 @@ static bool HornBuildProgress(
 					*itsSlotFillButtons[NUM_OBJECT_SLOTS];
 	NSPopover		*itsFillPopover;
 	unsigned int	itsFillPopoverSlot;			//	the row the popover shows, or NUM_OBJECT_SLOTS for all of them
+	NSPopUpButton	*itsVarietyOrientationPopUp,	//	version 6.1:  a row popover's Variety column
+					*itsVarietyBrightnessPopUp,		//		(see -makeFillPopoverForSlot:);  nil for all the rows
+					*itsVarietySizePopUp,
+					*itsVarietyColorPopUp,
+					*itsVarietyEachTilePopUp;
+	NSSlider		*itsVarietySliders[NUM_VARIETY_SLIDERS];
+	NSTextField		*itsVarietyValues[NUM_VARIETY_SLIDERS];
+	NSButton		*itsVarietyNewDrawsButton;
 	NSArray<NSView *>		*itsObjectsLowerViews;		//	version 6.0.1:  see -layOutObjectRows
 	NSArray<NSNumber *>		*itsObjectsLowerBaseYs;
 	unsigned int	itsObjectRowsLaidOut;
@@ -4501,10 +4667,12 @@ CleanUpOpenSpace:
 
 	//	(Version 6.1:  and the fill, if some tiles differ from the others.
 	//	With many rows the text may not fit in its three lines, so the tool tip shows all of it.)
-	[itsObjectSummary setStringValue:[NSString stringWithFormat:@"%@%@%@",
+	[itsObjectSummary setStringValue:[NSString stringWithFormat:@"%@%@%@%@%@",
 		DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag),
 		([DescribeRowsFill(theObjects, theNumSeveralKinds) length] > 0 ? @"  " : @""),
-		DescribeRowsFill(theObjects, theNumSeveralKinds)]];
+		DescribeRowsFill(theObjects, theNumSeveralKinds),
+		([DescribeRowsVariety(theObjects, theNumSeveralKinds) length] > 0 ? @"  " : @""),	//	version 6.1
+		DescribeRowsVariety(theObjects, theNumSeveralKinds)]];
 	[itsObjectSummary setToolTip:[itsObjectSummary stringValue]];
 	[self refreshFillControls:theObjects numSeveralKinds:theNumSeveralKinds];	//	version 6.1
 	{
@@ -5429,6 +5597,25 @@ static double NarrowestFieldForDepth(
 	else if ([aField isEqualToString:kObjectCountDistance])	SetCountDistance(md, s, ClampDouble([aValue doubleValue], MIN_FILL_DISTANCE, MAX_FILL_DISTANCE));
 	else if ([aField isEqualToString:kObjectCountScatter])		SetCountScatter(md, s, (CountScatter) ClampWhole([aValue doubleValue], ScatterNone, ScatterExponential));
 	else if ([aField isEqualToString:kObjectOwnPoints])		SetOwnPoints(md, s, [aValue boolValue]);
+	else if ([aField isEqualToString:kObjectOrientation])		SetRowOrientation(md, s, (ObjectOrientation) ClampWhole([aValue doubleValue], OrientationFixed, OrientationRandom));	//	version 6.1 from here on
+	else if ([aField isEqualToString:kObjectBrightnessLaw])		SetRowBrightness(md, s, (BrightnessLaw) ClampWhole([aValue doubleValue], BrightnessNone, BrightnessSchechter),
+																	md->itsObjects[s].itsBrightnessSpread, md->itsObjects[s].itsSchechterAlpha, md->itsObjects[s].itsSchechterFaintLimit);
+	else if ([aField isEqualToString:kObjectBrightnessSpread])	SetRowBrightness(md, s, md->itsObjects[s].itsBrightnessLaw,
+																	[aValue doubleValue], md->itsObjects[s].itsSchechterAlpha, md->itsObjects[s].itsSchechterFaintLimit);
+	else if ([aField isEqualToString:kObjectSchechterAlpha])	SetRowBrightness(md, s, md->itsObjects[s].itsBrightnessLaw,
+																	md->itsObjects[s].itsBrightnessSpread, [aValue doubleValue], md->itsObjects[s].itsSchechterFaintLimit);
+	else if ([aField isEqualToString:kObjectSchechterFaint])	SetRowBrightness(md, s, md->itsObjects[s].itsBrightnessLaw,
+																	md->itsObjects[s].itsBrightnessSpread, md->itsObjects[s].itsSchechterAlpha, [aValue doubleValue]);
+	else if ([aField isEqualToString:kObjectSizeLaw])			SetRowSize(md, s, (SizeLaw) ClampWhole([aValue doubleValue], SizeNone, SizeTied),
+																	md->itsObjects[s].itsSizeSpread, md->itsObjects[s].itsSizeExponent);
+	else if ([aField isEqualToString:kObjectSizeSpread])		SetRowSize(md, s, md->itsObjects[s].itsSizeLaw, [aValue doubleValue], md->itsObjects[s].itsSizeExponent);
+	else if ([aField isEqualToString:kObjectSizeExponent])		SetRowSize(md, s, md->itsObjects[s].itsSizeLaw, md->itsObjects[s].itsSizeSpread, [aValue doubleValue]);
+	else if ([aField isEqualToString:kObjectColorLaw])			SetRowColor(md, s, (ColorLaw) ClampWhole([aValue doubleValue], ColorNone, ColorTwoPopulations),
+																	md->itsObjects[s].itsColorSpread, md->itsObjects[s].itsRedFraction);
+	else if ([aField isEqualToString:kObjectColorSpread])		SetRowColor(md, s, md->itsObjects[s].itsColorLaw, [aValue doubleValue], md->itsObjects[s].itsRedFraction);
+	else if ([aField isEqualToString:kObjectRedFraction])		SetRowColor(md, s, md->itsObjects[s].itsColorLaw, md->itsObjects[s].itsColorSpread, [aValue doubleValue]);
+	else if ([aField isEqualToString:kObjectOwnObjects])		SetRowOwnObjects(md, s, [aValue boolValue]);
+	else if ([aField isEqualToString:kObjectVarietySeed])		SetRowVarietySeed(md, s, (unsigned int) ClampWhole([aValue doubleValue], 0.0, 4294967295.0));
 	[itsModel unlockModelData:&md];
 	if ([aField isEqualToString:kObjectKinds])
 		[self layOutObjectRows];
@@ -5579,8 +5766,12 @@ static double NarrowestFieldForDepth(
 	 && [theField isEqualToString:@"*"])
 	{
 		theDefaults = [self currentSpaceDefaultSettings];	//	version 6:  per space
-		for (theField in @[kObjectKind, kObjectCount, kObjectEvenlySpread, kObjectDifferentPerTile,
-							kObjectSize, kObjectSeed, kObjectLuminosity, kObjectShown])	//	shown last;  version 6.0.1:  the luminosity
+		for (theField in [[[[@[kObjectKind, kObjectCount, kObjectEvenlySpread, kObjectDifferentPerTile,
+							kObjectSize, kObjectSeed, kObjectLuminosity]	//	version 6.0.1:  the luminosity
+						arrayByAddingObjectsFromArray:kObjectFillFields]		//	version 6.1:  the fill, the points' choice
+						arrayByAddingObject:kObjectOwnPoints]
+						arrayByAddingObjectsFromArray:kObjectVarietyFields]	//		and the variety
+						arrayByAddingObject:kObjectShown])						//	shown last
 		{
 			theValue = [theDefaults objectForKey:ObjectSettingKey(theSlot, theField)];
 			if (theValue != nil)
@@ -5599,10 +5790,13 @@ static double NarrowestFieldForDepth(
 		NSArray			*theFields;
 
 		if ([theKey isEqualToString:kSettingTileFillGroup]
-		 || (ParseObjectSettingKey(theKey, &theFillSlot, &theFillField) && [theFillField isEqualToString:kObjectFillGroup]))
+		 || (ParseObjectSettingKey(theKey, &theFillSlot, &theFillField)
+		  && ([theFillField isEqualToString:kObjectFillGroup] || [theFillField isEqualToString:kObjectVarietyGroup])))
 		{
 			theDefaults	= [self currentSpaceDefaultSettings];
-			theFields	= (theFillField != nil ? [kObjectFillFields arrayByAddingObject:kObjectOwnPoints] : kObjectFillFields);
+			theFields	= (theFillField == nil ? kObjectFillFields :
+						   [theFillField isEqualToString:kObjectVarietyGroup] ? kObjectVarietyFields :	//	version 6.1:  the row's variety
+						   [kObjectFillFields arrayByAddingObject:kObjectOwnPoints]);
 			for (t = 0; t < NUM_OBJECT_SLOTS; t++)
 			{
 				if (theFillField != nil && t != theFillSlot)
@@ -6335,7 +6529,9 @@ static double TwoFigures(
 	unsigned int	s;
 
 	theDefaults	= [self currentSpaceDefaultSettings];
-	theFields	= (itsFillPopoverSlot < NUM_OBJECT_SLOTS ? [kObjectFillFields arrayByAddingObject:kObjectOwnPoints] : kObjectFillFields);
+	theFields	= (itsFillPopoverSlot < NUM_OBJECT_SLOTS ?
+					[[kObjectFillFields arrayByAddingObject:kObjectOwnPoints] arrayByAddingObjectsFromArray:kObjectVarietyFields] :	//	version 6.1:  and the variety
+					kObjectFillFields);
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		if (itsFillPopoverSlot < NUM_OBJECT_SLOTS && s != itsFillPopoverSlot)
@@ -6419,7 +6615,9 @@ static void AddPopoverSeparator(NSView *aView, double y)
 						y,
 						w,
 						theSliderW,
-						theHeight;
+						theHeight,
+						theWidth,		//	version 6.1:  two columns for a row, the second its variety
+						theColumnTop;
 	unsigned int		i,
 						k,
 						t;
@@ -6446,7 +6644,8 @@ static void AddPopoverSeparator(NSView *aView, double y)
 	thePointsFlag	= ( ! theAllFlag && IsSeveralSlot((ObjectSlot) aSlot) && aSlot != ObjectSlotSeveral);
 	itsFillPopoverSlot = (theAllFlag ? NUM_OBJECT_SLOTS : aSlot);
 
-	theView		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, FILL_POPOVER_WIDTH, 2000.0)];
+	theWidth	= (theAllFlag ? FILL_POPOVER_WIDTH : 2.0 * FILL_POPOVER_WIDTH);	//	version 6.1
+	theView		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theWidth, 2000.0)];
 	x			= FILL_POPOVER_MARGIN + FILL_POPOVER_LABEL_W + 4.0;
 	w			= FILL_POPOVER_WIDTH - FILL_POPOVER_MARGIN - x;
 	theSliderW	= w - FILL_POPOVER_VALUE_W - 4.0;
@@ -6465,6 +6664,7 @@ static void AddPopoverSeparator(NSView *aView, double y)
 
 	//	which tiles show the row
 	y -= FILL_POPOVER_PITCH + 2.0;
+	theColumnTop = y;	//	version 6.1:  the Variety column starts here too
 	AddPopoverHeading(theView, @"Tiles filled, with the distance d from the start", y);
 	y -= FILL_POPOVER_PITCH;
 	theLabel = AddLabel(theView, @"Filled:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
@@ -6602,6 +6802,113 @@ static void AddPopoverSeparator(NSView *aView, double y)
 		[theView addSubview:itsRowNewPositionsButton];
 	}
 
+	//	Added December 2026 (version 6.1):  the row's variety, in a column of its own on the right.
+	itsVarietyOrientationPopUp	= nil;
+	itsVarietyBrightnessPopUp	= nil;
+	itsVarietySizePopUp			= nil;
+	itsVarietyColorPopUp		= nil;
+	itsVarietyEachTilePopUp		= nil;
+	itsVarietyNewDrawsButton	= nil;
+	for (i = 0; i < NUM_VARIETY_SLIDERS; i++)
+	{
+		itsVarietySliders[i]	= nil;
+		itsVarietyValues[i]		= nil;
+	}
+	if ( ! theAllFlag )
+	{
+		const double	X2	= FILL_POPOVER_WIDTH,	//	the column's left edge
+						x2	= X2 + x;				//	its controls'
+		__block double	y2	= theColumnTop;
+		NSTextField		*theHeading;
+		NSPopUpButton	*(^AddVarietyPopUp)(NSString *, NSString *, SEL, NSArray<NSString *> *) =
+							^(NSString *aLabel, NSString *aField, SEL anAction, NSArray<NSString *> *someTitles)
+							{
+								NSTextField		*thePopUpLabel;
+								NSPopUpButton	*thePopUp;
+								NSInteger		theTag;
+
+								y2 -= FILL_POPOVER_PITCH;
+								thePopUpLabel = AddLabel(theView, aLabel, NSMakeRect(X2 + FILL_POPOVER_MARGIN, y2 + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+								AttachRestoreDefaultMenu(thePopUpLabel, ObjectSettingKey(aSlot, aField), self);
+								thePopUp = AddPopUp(theView, NSMakeRect(x2 - 3.0, y2 - 3.0, w + 6.0, 28.0), self, anAction);
+								theTag = 0;
+								for (NSString *theTitle in someTitles)
+								{
+									[thePopUp addItemWithTitle:theTitle];
+									[[thePopUp lastItem] setTag:theTag++];
+								}
+								return thePopUp;
+							};
+		void			(^AddVarietySlider)(VarietySlider) =
+							^(VarietySlider aSlider)
+							{
+								NSTextField	*theSliderLabel;
+								NSString	*theKey;
+
+								y2 -= FILL_POPOVER_PITCH;
+								theKey = ObjectSettingKey(aSlot, @(gVarietySliders[aSlider].itsField));
+								theSliderLabel = AddLabel(theView, @(gVarietySliders[aSlider].itsLabel),
+													NSMakeRect(X2 + FILL_POPOVER_MARGIN + 16.0, y2 + 2.0, FILL_POPOVER_LABEL_W - 16.0, 20.0), false);
+								AttachRestoreDefaultMenu(theSliderLabel, theKey, self);
+								itsVarietySliders[aSlider] = AddSlider(theView, NSMakeRect(x2, y2 - 1.0, theSliderW, 24.0),
+													gVarietySliders[aSlider].itsMin, gVarietySliders[aSlider].itsMax,
+													self, @selector(deepTilingVarietySliderChanged:), theKey);
+								[itsVarietySliders[aSlider] setTag:(NSInteger) aSlider];
+								[itsVarietySliders[aSlider] setToolTip:[@(gVarietySliders[aSlider].itsToolTip)
+													stringByAppendingString:@"  Double-click to restore the default."]];
+								itsVarietyValues[aSlider] = AddLabel(theView, @"", NSMakeRect(x2 + theSliderW + 4.0, y2 + 3.0, FILL_POPOVER_VALUE_W + 8.0, 18.0), true);
+							};
+
+		theHeading = AddLabel(theView, @"Variety of the row's objects",
+						NSMakeRect(X2 + FILL_POPOVER_MARGIN, y2, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 20.0), false);
+		[theHeading setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
+		AttachRestoreDefaultMenu(theHeading, ObjectSettingKey(aSlot, kObjectVarietyGroup), self);
+
+		itsVarietyOrientationPopUp = AddVarietyPopUp(@"Orientation:", kObjectOrientation, @selector(deepTilingVarietyOrientationChanged:),
+										@[@"As drawn", @"Random"]);
+		[itsVarietyOrientationPopUp setToolTip:@"As drawn (Weeks' tilt), or each object turned at random, uniformly over all rotations.  "
+										@"Random also flattens elliptical galaxies, from E0 (round) to E7, each seen at its own angle."];
+
+		itsVarietyBrightnessPopUp = AddVarietyPopUp(@"Brightness:", kObjectBrightnessLaw, @selector(deepTilingVarietyBrightnessChanged:),
+										@[@"All alike", @"Log-normal", @"Schechter's law"]);
+		[itsVarietyBrightnessPopUp setToolTip:@"Each object's luminosity times a factor of its own:  log-normal about the row's luminosity, "
+										@"or Schechter's law with L* the row's luminosity, down to a faint limit.  The Objects tab's luminosity "
+										@"slider sets the median or L*."];
+		AddVarietySlider(VarietySliderBrightnessSpread);
+		AddVarietySlider(VarietySliderSchechterAlpha);
+		AddVarietySlider(VarietySliderSchechterFaint);
+
+		itsVarietySizePopUp = AddVarietyPopUp(@"Size:", kObjectSizeLaw, @selector(deepTilingVarietySizeChanged:),
+										@[@"All alike", @"Random", @"Tied to brightness"]);
+		[itsVarietySizePopUp setToolTip:@"Each object's size times a factor of its own:  log-normal about the row's size, or the row's size "
+										@"times (L/L_row)^\u03B2 times a log-normal spread.  Point sources keep their size on the screen."];
+		AddVarietySlider(VarietySliderSizeSpread);
+		AddVarietySlider(VarietySliderSizeExponent);
+
+		itsVarietyColorPopUp = AddVarietyPopUp(@"Color:", kObjectColorLaw, @selector(deepTilingVarietyColorChanged:),
+										@[@"Their own colors", @"Random tint", @"Two populations"]);
+		[itsVarietyColorPopUp setToolTip:@"A tint towards red or blue, of the same brightness:  at random about none, or a red population "
+										@"and a blue one.  With the redshift colors on, the tint shifts the redshift's color."];
+		AddVarietySlider(VarietySliderColorSpread);
+		AddVarietySlider(VarietySliderRedFraction);
+
+		itsVarietyEachTilePopUp = AddVarietyPopUp(@"Each tile:", kObjectOwnObjects, @selector(deepTilingVarietyEachTileChanged:),
+										@[@"The same objects", @"Its own objects"]);
+		[itsVarietyEachTilePopUp setToolTip:(IsSeveralSlot((ObjectSlot) aSlot) ?
+										@"Several per tile take their objects with their points:  the same in every tile, or different in each tile "
+										@"(see Points in the tile, or the Objects tab for the shared points)." :
+										@"The same objects in every tile, so that every image of an object matches, or each tile its own objects.")];
+
+		y2 -= FILL_POPOVER_PITCH + 4.0;
+		itsVarietyNewDrawsButton = [NSButton buttonWithTitle:@"New draws" target:self action:@selector(deepTilingVarietyNewDraws:)];
+		[itsVarietyNewDrawsButton setFrame:NSMakeRect(x2 - 6.0, y2 - 3.0, 140.0, 32.0)];
+		[itsVarietyNewDrawsButton setToolTip:@"Draws the row's orientations, brightnesses, sizes and colors again."];
+		[theView addSubview:itsVarietyNewDrawsButton];
+
+		if (y2 < y)
+			y = y2;	//	the column may reach lower than the first
+	}
+
 	theTrendPopUps[0] = itsFillTrendPopUp;
 	theTrendPopUps[1] = itsCountTrendPopUp;
 	for (i = 0; i < 2; i++)
@@ -6619,6 +6926,14 @@ static void AddPopoverSeparator(NSView *aView, double y)
 	//	a note and the Restore Defaults button
 	y -= 0.5 * FILL_POPOVER_PITCH + 2.0;
 	AddPopoverSeparator(theView, y + 6.0);
+	if (theWidth > FILL_POPOVER_WIDTH)	//	version 6.1:  under the Variety column too
+	{
+		NSBox	*theLine;
+
+		theLine = [[NSBox alloc] initWithFrame:NSMakeRect(FILL_POPOVER_WIDTH + FILL_POPOVER_MARGIN, y + 6.0, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 1.0)];
+		[theLine setBoxType:NSBoxSeparator];
+		[theView addSubview:theLine];
+	}
 	y -= 70.0;
 	AddLabel(theView, (theAllFlag ?
 		@"These set every row at once;  each row's … button in the Objects tab sets its own.  Beyond D the values at D hold;  "
@@ -6627,6 +6942,10 @@ static void AddPopoverSeparator(NSView *aView, double y)
 		@"The tile at the start shows every row.  A tile's number is the row's number times the trend and the scatter "
 		@"factor, rounded at random to a whole number of the same mean."),
 		NSMakeRect(FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 66.0), true);
+	if ( ! theAllFlag )	//	version 6.1
+		AddLabel(theView, @"Each object takes its variety from one of the row's 1,024 draws:  several per tile the draw of its point, "
+			@"the others the draw of their number in the tile, or of the tile's own choice.  The draws are the same in every tiling.",
+			NSMakeRect(FILL_POPOVER_WIDTH + FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 66.0), true);
 	y -= 36.0;
 	{
 		NSButton	*theButton;
@@ -6642,7 +6961,7 @@ static void AddPopoverSeparator(NSView *aView, double y)
 	theHeight = 2000.0 - y;
 	for (NSView *theSubview in [theView subviews])
 		[theSubview setFrameOrigin:NSMakePoint([theSubview frame].origin.x, [theSubview frame].origin.y - y)];
-	[theView setFrameSize:NSMakeSize(FILL_POPOVER_WIDTH, theHeight)];
+	[theView setFrameSize:NSMakeSize(theWidth, theHeight)];
 
 	theController = [[NSViewController alloc] init];
 	[theController setView:theView];
@@ -6652,7 +6971,7 @@ static void AddPopoverSeparator(NSView *aView, double y)
 		[itsFillPopover setBehavior:NSPopoverBehaviorTransient];
 	}
 	[itsFillPopover setContentViewController:theController];
-	[itsFillPopover setContentSize:NSMakeSize(FILL_POPOVER_WIDTH, theHeight)];
+	[itsFillPopover setContentSize:NSMakeSize(theWidth, theHeight)];
 }
 
 - (void)refreshFillControls:(const ObjectSettings *)someObjects numSeveralKinds:(unsigned int)aNumSeveralKinds
@@ -6692,7 +7011,7 @@ static void AddPopoverSeparator(NSView *aView, double y)
 	{
 		if (itsSlotFillButtons[s] == nil)
 			continue;
-		theDiffersFlag = RowFillDiffersFromDefault(&someObjects[s]);
+		theDiffersFlag = (RowFillDiffersFromDefault(&someObjects[s]) || RowVarietyDiffersFromDefault(&someObjects[s], (ObjectSlot) s));	//	version 6.1:  or its variety
 		if (@available(macOS 10.14, *))
 			[itsSlotFillButtons[s] setContentTintColor:(theDiffersFlag ? [NSColor controlAccentColor] : nil)];
 		[itsSlotFillButtons[s] setTitle:(theDiffersFlag ? @"✓" : @"…")];
@@ -6763,6 +7082,119 @@ static void AddPopoverSeparator(NSView *aView, double y)
 		[itsRowEachTilePopUp setEnabled:theRow->itsOwnPoints];
 		[itsRowNewPositionsButton setEnabled:theRow->itsOwnPoints];
 	}
+
+	//	Added December 2026 (version 6.1):  the row's variety.
+	if (itsVarietyOrientationPopUp != nil && itsFillPopoverSlot < NUM_OBJECT_SLOTS)
+	{
+		double			theValues[NUM_VARIETY_SLIDERS];
+		bool			theEnabled[NUM_VARIETY_SLIDERS],
+						theOwnFlag;
+		NSString		*theText;
+		unsigned int	k;
+
+		theRow = &someObjects[itsFillPopoverSlot];
+		[itsVarietyOrientationPopUp	selectItemWithTag:(NSInteger) theRow->itsOrientation];
+		[itsVarietyBrightnessPopUp	selectItemWithTag:(NSInteger) theRow->itsBrightnessLaw];
+		[itsVarietySizePopUp		selectItemWithTag:(NSInteger) theRow->itsSizeLaw];
+		[itsVarietyColorPopUp		selectItemWithTag:(NSInteger) theRow->itsColorLaw];
+		theValues[VarietySliderBrightnessSpread]	= theRow->itsBrightnessSpread;
+		theValues[VarietySliderSchechterAlpha]		= theRow->itsSchechterAlpha;
+		theValues[VarietySliderSchechterFaint]		= theRow->itsSchechterFaintLimit;
+		theValues[VarietySliderSizeSpread]			= theRow->itsSizeSpread;
+		theValues[VarietySliderSizeExponent]		= theRow->itsSizeExponent;
+		theValues[VarietySliderColorSpread]			= theRow->itsColorSpread;
+		theValues[VarietySliderRedFraction]			= theRow->itsRedFraction;
+		theEnabled[VarietySliderBrightnessSpread]	= (theRow->itsBrightnessLaw == BrightnessLogNormal);
+		theEnabled[VarietySliderSchechterAlpha]		= (theRow->itsBrightnessLaw == BrightnessSchechter);
+		theEnabled[VarietySliderSchechterFaint]		= (theRow->itsBrightnessLaw == BrightnessSchechter);
+		theEnabled[VarietySliderSizeSpread]			= (theRow->itsSizeLaw != SizeNone);
+		theEnabled[VarietySliderSizeExponent]		= (theRow->itsSizeLaw == SizeTied);
+		theEnabled[VarietySliderColorSpread]		= (theRow->itsColorLaw != ColorNone);
+		theEnabled[VarietySliderRedFraction]		= (theRow->itsColorLaw == ColorTwoPopulations);
+		for (k = 0; k < NUM_VARIETY_SLIDERS; k++)
+		{
+			if (itsVarietySliders[k] == nil)
+				continue;
+			[itsVarietySliders[k] setDoubleValue:theValues[k]];
+			[itsVarietySliders[k] setEnabled:theEnabled[k]];
+			if (strcmp(gVarietySliders[k].itsUnits, "%") == 0)
+				theText = FormatFillPercent(100.0 * theValues[k]);
+			else
+				theText = [FormatSigned(theValues[k], gVarietySliders[k].itsDecimals) stringByAppendingString:@(gVarietySliders[k].itsUnits)];
+			[itsVarietyValues[k] setStringValue:theText];
+			[itsVarietyValues[k] setTextColor:(theEnabled[k] ? [NSColor labelColor] : [NSColor disabledControlTextColor])];
+		}
+		if (IsSeveralSlot((ObjectSlot) itsFillPopoverSlot))
+		{
+			//	as their points:  the shared points' choice, or the row's own
+			theOwnFlag = ((itsFillPopoverSlot == ObjectSlotSeveral || ! theRow->itsOwnPoints) ?
+							someObjects[ObjectSlotSeveral].itsDifferentPerTile : theRow->itsDifferentPerTile);
+			[itsVarietyEachTilePopUp selectItemWithTag:(theOwnFlag ? 1 : 0)];
+			[itsVarietyEachTilePopUp setEnabled:NO];
+		}
+		else
+		{
+			[itsVarietyEachTilePopUp selectItemWithTag:(theRow->itsOwnObjects ? 1 : 0)];
+			[itsVarietyEachTilePopUp setEnabled:RowVarietyActive(theRow)];
+		}
+		[itsVarietyNewDrawsButton setEnabled:RowVarietyActive(theRow)];
+	}
+}
+
+- (void)deepTilingVarietyOrientationChanged:(id)sender
+{
+	//	Added December 2026 (version 6.1) from here on:  the row popover's Variety column.
+	[self applyFillField:kObjectOrientation value:@([[itsVarietyOrientationPopUp selectedItem] tag])];
+}
+
+- (void)deepTilingVarietyBrightnessChanged:(id)sender
+{
+	[self applyFillField:kObjectBrightnessLaw value:@([[itsVarietyBrightnessPopUp selectedItem] tag])];
+}
+
+- (void)deepTilingVarietySizeChanged:(id)sender
+{
+	[self applyFillField:kObjectSizeLaw value:@([[itsVarietySizePopUp selectedItem] tag])];
+}
+
+- (void)deepTilingVarietyColorChanged:(id)sender
+{
+	[self applyFillField:kObjectColorLaw value:@([[itsVarietyColorPopUp selectedItem] tag])];
+}
+
+- (void)deepTilingVarietyEachTileChanged:(id)sender
+{
+	if (itsFillPopoverSlot < NUM_OBJECT_SLOTS && ! IsSeveralSlot((ObjectSlot) itsFillPopoverSlot))
+		[self applyFillField:kObjectOwnObjects value:@([[itsVarietyEachTilePopUp selectedItem] tag] == 1)];
+}
+
+- (void)deepTilingVarietySliderChanged:(id)sender
+{
+	//	Each slider's value, rounded to its step.
+	NSInteger	k;
+	double		v,
+				theStep;
+
+	k = [sender tag];
+	if (k < 0 || k >= NUM_VARIETY_SLIDERS)
+		return;
+	theStep	= gVarietySliders[k].itsStep;
+	v		= theStep * round([(NSSlider *) sender doubleValue] / theStep);
+	[self applyFillField:@(gVarietySliders[k].itsField) value:@(v)];
+}
+
+- (void)deepTilingVarietyNewDraws:(id)sender
+{
+	//	A new seed for the row's variety (its points stay where they are).
+	ModelData		*md	= NULL;
+	unsigned int	theSeed;
+
+	if (itsFillPopoverSlot >= NUM_OBJECT_SLOTS)
+		return;
+	[itsModel lockModelData:&md];
+	theSeed = md->itsObjects[itsFillPopoverSlot].itsVarietySeed + 7919u;
+	[itsModel unlockModelData:&md];
+	[self applyFillField:kObjectVarietySeed value:@(theSeed)];
 }
 
 - (void)deepTilingWallThicknessChanged:(id)sender

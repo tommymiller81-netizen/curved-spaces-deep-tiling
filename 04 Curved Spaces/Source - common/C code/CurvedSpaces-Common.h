@@ -445,6 +445,60 @@ typedef enum
 #define FILL_TILES_OWN			(-2)	//	the row's own numbers
 										//	0 to NUM_OBJECT_SLOTS - 1:  the same numbers as that row, chosen as it chooses
 
+//	Added December 2026 (version 6.1):  each row's variety.  The row's objects may differ from one
+//	another in orientation, brightness, size and color (see ObjectSettings).  RefreshVariety() draws
+//	each row's values into VARIETY_POOL_SIZE entries (ModelData's itsVariety[]), from the row's own
+//	seed, and the GPU functions read them:  an object several per tile takes the entry of its point,
+//	and an object at the tile centers, face centers or vertices entry k for the k-th object of every
+//	tile ("the same objects") or an entry that the tile's seed picks ("each tile its own objects");
+//	see VarietyEntryIndex().
+typedef enum
+{
+	OrientationFixed,		//	as drawn, with Weeks' tilt
+	OrientationRandom		//	uniform over all rotations;  elliptical galaxies get a random flattening too
+} ObjectOrientation;
+typedef enum
+{
+	BrightnessNone,			//	every object the row's luminosity
+	BrightnessLogNormal,	//	log-normal about the row's luminosity, with a spread in magnitudes
+	BrightnessSchechter		//	Schechter's law, with L* the row's luminosity, down to a faint limit
+} BrightnessLaw;
+typedef enum
+{
+	SizeNone,				//	every object the row's size
+	SizeRandom,				//	log-normal about the row's size, with a spread in dex
+	SizeTied				//	the row's size times (L/L_row)^beta, times a log-normal spread
+} SizeLaw;
+typedef enum
+{
+	ColorNone,				//	the object's own colors
+	ColorTint,				//	a random tint towards blue or red
+	ColorTwoPopulations		//	a red population and a blue one
+} ColorLaw;
+#define VARIETY_POOL_SIZE			1024	//	the entries of a row (= SCATTER_POOL_SIZE)
+#define NUM_IRREGULAR_VARIANTS		8		//	for the irregular galaxy (see ObjectVariety)
+#define MAX_BRIGHTNESS_SPREAD		3.0		//	magnitudes
+#define MIN_SCHECHTER_ALPHA			(-2.0)
+#define MAX_SCHECHTER_ALPHA			0.0
+#define MIN_SCHECHTER_FAINT_LIMIT	0.5		//	magnitudes below L*
+#define MAX_SCHECHTER_FAINT_LIMIT	10.0
+#define MAX_SIZE_SPREAD				0.6		//	dex
+#define MAX_SIZE_EXPONENT			1.0		//	beta
+#define MAX_COLOR_SPREAD			1.0
+#define MIN_VARIETY_SIZE			(1.0/16.0)	//	the range of an object's size factor
+#define MAX_VARIETY_SIZE			16.0
+#define MIN_FLATTENING				0.3		//	an E7 galaxy's axis ratio
+typedef struct
+{
+	float		itsMatrix[9],		//	the object's turn times its size factor, by columns:  the object's point
+									//		(x, y, z) about its center goes to x col0 + y col1 + z col2
+				itsLuminosity,		//	times the row's luminosity
+				itsSize,			//	the size factor, as in itsMatrix
+				itsFlattening,		//	an elliptical galaxy's axis ratio, from 1 (E0) to MIN_FLATTENING (E7)
+				itsTint[3];			//	times the object's color (linear RGB, of luminance 1)
+	uint32_t	itsVariant;			//	0 to NUM_IRREGULAR_VARIANTS - 1
+} ObjectVariety;	//	64 bytes, as the GPU functions' ObjectVarietyData
+
 typedef struct
 {
 	bool			itsShown;
@@ -478,6 +532,25 @@ typedef struct
 	CountScatter	itsCountScatter;
 	bool			itsOwnPoints;			//	several per tile after the first row:  points of its own
 											//		rather than the first row's (see PointsSlot())
+
+	//	Added December 2026 (version 6.1):  the row's variety (see ObjectVariety and RefreshVariety()).
+	//	Each law draws its values from its own stream of random numbers, so changing one law
+	//	leaves the others' values as they were.
+	ObjectOrientation	itsOrientation;
+	BrightnessLaw	itsBrightnessLaw;
+	double			itsBrightnessSpread,	//	log-normal:  sigma, in magnitudes
+					itsSchechterAlpha,		//	Schechter:  the faint-end slope alpha
+					itsSchechterFaintLimit;	//		and the faint limit, in magnitudes below L*
+	SizeLaw			itsSizeLaw;
+	double			itsSizeSpread,			//	sigma, in dex
+					itsSizeExponent;		//	tied to brightness:  beta
+	ColorLaw		itsColorLaw;
+	double			itsColorSpread,			//	sigma of the tint (1 = the full red or blue tint)
+					itsRedFraction;			//	two populations:  the fraction red, 0 to 1
+	bool			itsOwnObjects;			//	tile centers, face centers and vertices:  each tile its own
+											//		objects rather than the same ones (several per tile
+											//		follow their points' itsDifferentPerTile)
+	unsigned int	itsVarietySeed;
 } ObjectSettings;
 
 //	Added November 2026 (version 5):  the galaxy cluster, one fixed arrangement of
@@ -821,6 +894,11 @@ struct ModelData
 	Vector			itsScatterPool[NUM_OBJECT_SLOTS][SCATTER_POOL_SIZE];
 	unsigned int	itsScatterChangeCount;
 
+	//	Added December 2026 (version 6.1):  each row's variety, drawn by RefreshVariety();
+	//	itsVarietyChangeCount counts the changes.
+	ObjectVariety	itsVariety[NUM_OBJECT_SLOTS][VARIETY_POOL_SIZE];
+	unsigned int	itsVarietyChangeCount;
+
 	//	Added November 2026 (version 6.0.1):  how many kinds of object several per tile has rows for,
 	//	1 to MAX_SEVERAL_KINDS (ObjectSlotSeveral and the next ones).  The rows share one set
 	//	of points, held by ObjectSlotSeveral:  as many as all the rows' counts together, at most
@@ -1049,6 +1127,22 @@ extern void			SetCountDistance(ModelData *md, ObjectSlot aSlot, double aDistance
 extern void			SetCountScatter(ModelData *md, ObjectSlot aSlot, CountScatter aScatter);
 extern void			SetOwnPoints(ModelData *md, ObjectSlot aSlot, bool anOwnFlag);
 extern void			FitTileFillSettings(ModelData *md);
+extern void			SetUpRowVarietySettings(ObjectSettings *aRow, ObjectSlot aSlot);	//	version 6.1 from here on:  the variety
+extern bool			RowVarietyActive(const ObjectSettings *aRow);
+extern bool			RowVarietyDiffersFromDefault(const ObjectSettings *aRow, ObjectSlot aSlot);
+extern bool			VarietyActive(ModelData *md, ObjectSlot aSlot);
+extern bool			OwnObjectsPerTile(ModelData *md, ObjectSlot aSlot);
+extern void			RefreshVariety(ModelData *md, ObjectSlot aSlot);
+extern void			RefreshAllVariety(ModelData *md);
+extern void			SetRowOrientation(ModelData *md, ObjectSlot aSlot, ObjectOrientation anOrientation);
+extern void			SetRowBrightness(ModelData *md, ObjectSlot aSlot, BrightnessLaw aLaw, double aSpread, double anAlpha, double aFaintLimit);
+extern void			SetRowSize(ModelData *md, ObjectSlot aSlot, SizeLaw aLaw, double aSpread, double anExponent);
+extern void			SetRowColor(ModelData *md, ObjectSlot aSlot, ColorLaw aLaw, double aSpread, double aRedFraction);
+extern void			SetRowOwnObjects(ModelData *md, ObjectSlot aSlot, bool anOwnFlag);
+extern void			SetRowVarietySeed(ModelData *md, ObjectSlot aSlot, unsigned int aSeed);
+extern unsigned int	VarietyEntryIndex(ModelData *md, ObjectSlot aSlot, uint32_t aTileSeed, unsigned int anIndex);
+extern double		SchechterFraction(double anAlpha, double aFaintLimit, double aLuminosity);
+extern void			VarietyTint(double aParameter, float aTint[3]);
 extern void			SetUpTileFillSettings(ModelData *md);
 extern void			SetUpRowFillSettings(ObjectSettings *aRow);
 extern bool			RowFillDiffersFromDefault(const ObjectSettings *aRow);

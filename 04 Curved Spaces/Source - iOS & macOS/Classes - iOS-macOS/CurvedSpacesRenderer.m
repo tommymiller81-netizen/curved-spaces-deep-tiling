@@ -296,10 +296,44 @@ typedef struct
 	float								itsPointSizePx[NUM_OBJECT_SLOTS],
 										itsPointColor[NUM_OBJECT_SLOTS][3];
 	unsigned int						itsFirst[NUM_OBJECT_SLOTS];
+	//	Added December 2026 (version 6.1):  each placement's variety, a copy of its entries
+	//	(md->itsVariety[]) for the GPU functions, and how its objects take them (GPU_VARIETY_…).
+	id<MTLBuffer>						itsVariety[NUM_OBJECT_SLOTS];
+	unsigned int						itsVarietyMode[NUM_OBJECT_SLOTS];
 }
 @end
 @implementation ObjectFrameData
 @end
+
+//	Added December 2026 (version 6.1):  the C code's ObjectVariety and the GPU functions'
+//	ObjectVarietyData must agree field by field.
+_Static_assert(sizeof(ObjectVariety) == sizeof(ObjectVarietyData), "ObjectVariety and ObjectVarietyData differ in size");
+_Static_assert(offsetof(ObjectVariety, itsLuminosity) == offsetof(ObjectVarietyData, itsLuminosity)
+			&& offsetof(ObjectVariety, itsTint) == offsetof(ObjectVarietyData, itsTint)
+			&& offsetof(ObjectVariety, itsVariant) == offsetof(ObjectVarietyData, itsVariant),
+			"ObjectVariety and ObjectVarietyData differ in layout");
+_Static_assert(VARIETY_POOL_SIZE == GPU_SCATTER_POOL_SIZE, "the variety's entries and the GPU functions' pool differ in number");
+
+static id<MTLBuffer> BufferOfLength(
+	id<MTLDevice>	aDevice,
+	id<MTLBuffer>	aBuffer,
+	NSUInteger		aLength)
+{
+	//	Added December 2026 (version 6.1):  nil for no length, aBuffer if it's long enough,
+	//	otherwise a new one 25% longer than required (as in -writeSortedVisibleTilesIntoBufferSet:…).
+	if (aLength == 0)
+		return nil;
+	if ([aBuffer length] >= aLength)
+		return aBuffer;
+	return [aDevice newBufferWithLength:(NSUInteger)(1.25 * aLength) options:MTLResourceStorageModeShared];
+}
+
+static bool VarietyNeedsSeeds(unsigned int aVarietyMode)
+{
+	//	Added December 2026 (version 6.1):  do the objects take their entries from the tile seeds buffer?
+	return (aVarietyMode & GPU_VARIETY_MODE_MASK) == GPU_VARIETY_BY_TILE
+		|| (aVarietyMode & GPU_VARIETY_MODE_MASK) == GPU_VARIETY_BY_INSTANCE;
+}
 
 //	Added November 2026 (version 5):  several objects per tile (see ObjectPlacementData).
 typedef struct
@@ -1562,12 +1596,25 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	theSeedsWanted = false;
 	for (t = 0; t < NUM_OBJECT_SLOTS; t++)	//	version 6:  by placement
+	{
 		if (ObjectIsShown(md, (ObjectSlot)t)
 		 && md->itsObjects[t].itsDifferentPerTile
 		 && EffectiveObjectLocation(md, t, itsDepthCuesAvailable) == ObjectsScattered)
 		{
 			theSeedsWanted = true;
 		}
+		//	Added December 2026 (version 6.1):  objects at the tile centers, each tile its own
+		//	(see GPU_VARIETY_BY_TILE).  (Several per tile take the first test's seeds.)
+		if (ObjectIsShown(md, (ObjectSlot)t)
+		 && VarietyActive(md, (ObjectSlot)t)
+		 && OwnObjectsPerTile(md, (ObjectSlot)t)
+		 && itsDepthCuesAvailable
+		 && ! md->itsDrawBackHemisphere
+		 && EffectiveObjectLocation(md, t, itsDepthCuesAvailable) == ObjectsAtCellCenters)
+		{
+			theSeedsWanted = true;
+		}
+	}
 
 	theNumCells = md->itsHoneycomb->itsNumVisibleCells;
 	if ( ! theSeedsWanted || theNumCells == 0 )
@@ -1910,6 +1957,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							offset:0
 							atIndex:BufferIndexUniforms];
 
+		//	Added December 2026 (version 6.1):  every draw, the walls' and vertex figures' too, finds
+		//	placement data (none) and the other buffers that the vertex function declares bound;
+		//	the uniform buffer stands in for those it doesn't read (see -encodeObjectsWithEncoder:…).
+		{
+			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE};
+
+			[theRenderEncoder setVertexBytes:&theNoPlacement length:sizeof(theNoPlacement) atIndex:BufferIndexPlacementData];
+			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexPlacements];
+			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexTileSeeds];
+			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexTileFills];
+			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexVariety];
+		}
+
 		//	Added November 2026 (version 3):  the fragment function
 		//	needs to know the background color.
 		[theRenderEncoder setFragmentBuffer:theUniformBuffer
@@ -2104,7 +2164,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Partly transparent objects write no depth (version 6), so overlapping ones
 	//	never cut holes in one another.
 	static const CenterpieceType	theTransparentKinds[4] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceQuasar, CenterpieceGalaxy};
-	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};	//	version 6.0.1:  all fields (version 6.1:  and the fill's)
+	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's)
 	ScatterDraw						theScatter;
 	TilingBufferSet					*theInstances;
 	unsigned int					s,
@@ -2126,6 +2186,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexPlacements];
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexTileSeeds];
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexTileFills];	//	version 6.1
+	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexVariety];		//	version 6.1
 
 	//	opaque objects
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
@@ -2259,7 +2320,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						  pointBuffer:	aFrame->itsPoints[s]
 						   pointCount:	aFrame->itsNumPoints[s]
 							   tiling:	(aFrame->itsLocation[s] == ObjectsAtVertices ?
-											aVertexTilingBufferSet : aTilingBufferSet)
+											aVertexTilingBufferSet :
+										 (aFrame->itsLocation[s] == ObjectsAtFaceCenters && aFrame->itsVarietyMode[s] != GPU_VARIETY_NONE) ?
+											aFaceTilingBufferSet :	//	version 6.1:  each face object its own entry
+											aTilingBufferSet)
 					 differentPerTile:	(aFrame->itsLocation[s] == ObjectsScattered && aFrame->itsDifferentPerTile[s])
 								first:	aFrame->itsFirst[s]
 							spaceType:	md->itsSpaceType
@@ -2276,14 +2340,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 {
 	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, aFrame->itsLuminosity[aSlot], aFrame->itsPointSizePx[aSlot],
 						{aFrame->itsPointColor[aSlot][0], aFrame->itsPointColor[aSlot][1], aFrame->itsPointColor[aSlot][2]},
-						0, 1 + aSlot};	//	version 6.1:  the row (see TileShowsObject())
+						0, 1 + aSlot,	//	version 6.1:  the row (see TileShowsObject())
+						(aFrame->itsVariety[aSlot] != nil ? aFrame->itsVarietyMode[aSlot] : GPU_VARIETY_NONE)};	//	version 6.1
 	itsFillApplies = true;	//	version 6.1:  an empty tile shows none of these (see -bindFillsForTiling:…)
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
+	if (itsSlotPlacement.itsVarietyMode != GPU_VARIETY_NONE)	//	version 6.1:  the row's entries
+		[anEncoder setVertexBuffer:aFrame->itsVariety[aSlot] offset:0 atIndex:BufferIndexVariety];
 }
 
 - (void)clearSlotPlacementWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder
 {
-	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
+	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE};
 	itsFillApplies = false;	//	version 6.1
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
@@ -2328,6 +2395,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			return;
 		thePerTile = aScatter->itsCount;
 	}
+	if (VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode) && anInstanceSet->itsFullSeedBuffer == nil)	//	version 6.1
+		return;
 
 	//	The pipeline:  the elliptical galaxy's, for the glows, or the blended one.
 	if (aMesh->itsEllipticalFlag)
@@ -2387,6 +2456,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								offset:	(theTotal - theLast) * sizeof(uint32_t)
 							   atIndex:	BufferIndexTileSeeds];
 	}
+	if (VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode))	//	version 6.1:  the objects' entries come from the seeds
+		[anEncoder setVertexBuffer:	anInstanceSet->itsFullSeedBuffer
+							offset:	(theTotal - theLast) * sizeof(uint32_t)
+						   atIndex:	BufferIndexTileSeeds];
 
 	[anEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
 				indexCount:				3 * aMesh->itsNumFacets
@@ -2547,6 +2620,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							  scatter:	(const ScatterDraw *)aScatter	//	added November 2026 (version 5); may be NULL
 {
 	unsigned int				thePerTile;			//	added November 2026 (version 5)
+	bool						theVarietySeedsFlag	= false;	//	added December 2026 (version 6.1)
 	ObjectPlacementData			thePlacementData;
 	bool						theFillFlag;		//	added December 2026 (version 6.1)
 	unsigned int				theNumLevelsOfDetail;
@@ -2753,6 +2827,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							from:0 encoder:aRenderEncoder];
 		if (theFillFlag)
 			[self setPlacementData:itsSlotPlacement fillFlag:true encoder:aRenderEncoder];
+		if (VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode))	//	version 6.1:  the variety's entries
+		{
+			if (aTilingBufferSet->itsFullSeedBuffer == nil)
+				return;
+			[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:0 atIndex:BufferIndexTileSeeds];
+		}
 
 		[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
 						indexCount:				3 * theMesh->itsNumFacets
@@ -2793,6 +2873,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		theFillFlag = (itsFillApplies && aTilingBufferSet->itsFullFillBuffer != nil);
 		if (theFillFlag && ! (aScatter != NULL && aScatter->itsCount > 0))
 			[self setPlacementData:itsSlotPlacement fillFlag:true encoder:aRenderEncoder];
+		//	Added December 2026 (version 6.1):  the variety's entries may come from the seeds.
+		theVarietySeedsFlag = VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode);
+		if (theVarietySeedsFlag
+		 && ((aTilingBufferSet->itsNumPlainTiles     > 0 && aTilingBufferSet->itsPlainSeedBuffer     == nil)
+		  || (aTilingBufferSet->itsNumReflectedTiles > 0 && aTilingBufferSet->itsReflectedSeedBuffer == nil)))
+		{
+			return;
+		}
 		if (aScatter != NULL && aScatter->itsCount > 0)
 		{
 			if (aScatter->itsDifferentPerTile
@@ -2829,7 +2917,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsPlainFrontToBackTilingBuffer
 								offset:				thePlainLevelCutoffs[theLevel] * sizeof(simd_float4x4)
 								atIndex:			BufferIndexTilingGroup];
-				if (aScatter != NULL && aScatter->itsCount > 0 && aScatter->itsDifferentPerTile)	//	added November 2026 (version 5)
+				if ((aScatter != NULL && aScatter->itsCount > 0 && aScatter->itsDifferentPerTile)	//	added November 2026 (version 5)
+				 || theVarietySeedsFlag)																//	(version 6.1:  or the variety's)
 					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsPlainSeedBuffer
 									offset:				thePlainLevelCutoffs[theLevel] * sizeof(uint32_t)
 									atIndex:			BufferIndexTileSeeds];
@@ -2852,7 +2941,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsReflectedFrontToBackTilingBuffer
 								offset:				theReflectedLevelCutoffs[theLevel] * sizeof(simd_float4x4)
 								atIndex:			BufferIndexTilingGroup];
-				if (aScatter != NULL && aScatter->itsCount > 0 && aScatter->itsDifferentPerTile)	//	added November 2026 (version 5)
+				if ((aScatter != NULL && aScatter->itsCount > 0 && aScatter->itsDifferentPerTile)	//	added November 2026 (version 5)
+				 || theVarietySeedsFlag)																//	(version 6.1:  or the variety's)
 					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsReflectedSeedBuffer
 									offset:				theReflectedLevelCutoffs[theLevel] * sizeof(uint32_t)
 									atIndex:			BufferIndexTileSeeds];
@@ -3219,6 +3309,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			//	Let go of what may be large.
 			aFrame->itsPlacements[s]	= nil;
 			aFrame->itsPoints[s]		= nil;
+			aFrame->itsVariety[s]		= nil;	//	version 6.1
+			aFrame->itsVarietyMode[s]	= GPU_VARIETY_NONE;
 			continue;
 		}
 
@@ -3233,6 +3325,44 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 		aFrame->itsLocation[s]			= EffectiveObjectLocation(md, s, itsDepthCuesAvailable);
 		aFrame->itsNumPerTile[s]		= 0;
+
+		//	Added December 2026 (version 6.1):  the row's variety (see ObjectVarietyData).
+		//	The objects several per tile take the entries of their points, those at the face centers
+		//	and vertices the entries -writeAnchoredObjectsIntoBufferSet:… writes for each object,
+		//	and those at the tile centers entry 0, or each tile its own.  The spaces whose back
+		//	hemisphere is drawn have no tile seeds there, so their tiles share their objects.
+		//	(The version 2.1 GPU functions draw no variety.)
+		aFrame->itsVarietyMode[s] = GPU_VARIETY_NONE;
+		if (VarietyActive(md, (ObjectSlot) s) && itsDepthCuesAvailable)
+		{
+			unsigned int	theMode;
+
+			switch (aFrame->itsLocation[s])
+			{
+				case ObjectsScattered:
+					theMode = GPU_VARIETY_BY_OBJECT;
+					break;
+				case ObjectsAtFaceCenters:
+				case ObjectsAtVertices:
+					theMode = GPU_VARIETY_BY_INSTANCE;
+					break;
+				default:	//	at the tile centers
+					theMode = ((OwnObjectsPerTile(md, (ObjectSlot) s) && ! md->itsDrawBackHemisphere) ?
+								GPU_VARIETY_BY_TILE : GPU_VARIETY_BY_OBJECT);
+					break;
+			}
+			if (t == CenterpieceEllipticalGalaxy && md->itsObjects[s].itsOrientation == OrientationRandom)
+				theMode |= GPU_VARIETY_FLATTEN;
+			if ([aFrame->itsVariety[s] length] < sizeof(md->itsVariety[s]))
+				aFrame->itsVariety[s] = [itsDevice newBufferWithLength:sizeof(md->itsVariety[s]) options:MTLResourceStorageModeShared];
+			if ([aFrame->itsVariety[s] contents] != NULL)
+			{
+				memcpy([aFrame->itsVariety[s] contents], md->itsVariety[s], sizeof(md->itsVariety[s]));
+				aFrame->itsVarietyMode[s] = theMode;
+			}
+		}
+		else
+			aFrame->itsVariety[s] = nil;
 		aFrame->itsDifferentPerTile[s]	= false;
 		theDifferentFlag				= false;
 		theSources						= NULL;
@@ -3289,6 +3419,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				switch (aFrame->itsLocation[s])
 				{
 					case ObjectsAtFaceCenters:
+						//	Added December 2026 (version 6.1):  with variety, the points are drawn as the
+						//	face objects' instances, each with its own entry, so a single point at the
+						//	basepoint suffices, as at the vertices.
+						if (aFrame->itsVarietyMode[s] != GPU_VARIETY_NONE)
+						{
+							thePoints[0] = (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
+							aFrame->itsNumPoints[s] = 1;
+							break;
+						}
 						//	The points sit at the centers of all the faces, in the tile's own coordinates.
 						//	(Coincident points look the same as single points.)
 						//	Version 6.1:  when some tiles are empty, only at the faces whose objects
@@ -3426,6 +3565,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					*theReflectedMatrix	= NULL,
 					*theFullMatrix		= NULL,
 					theObjectMatrixAsSIMD;
+	bool			theVarietyFlag;			//	added December 2026 (version 6.1) from here on
+	uint32_t		*thePlainEntries,
+					*theReflectedEntries,
+					*theFullEntries,
+					theEntry;
 
 	theVertexFlag = (aSlot == ObjectSlotVertex);
 
@@ -3454,13 +3598,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			theFullBufferFlag	= true;
 		else
 			thePlainBuffersFlag	= true;
-		if (aFrame->itsKind[s] == CenterpiecePointSource && ! theVertexFlag)
+		if (aFrame->itsKind[s] == CenterpiecePointSource && ! theVertexFlag
+		 && aFrame->itsVarietyMode[s] == GPU_VARIETY_NONE)	//	version 6.1:  points with variety are drawn as instances
 			theFullBufferFlag	= false;
 	}
 
 	theNumAnchors = (theVertexFlag ? md->itsNumVertexClasses : md->itsNumFaceCenters);
 	if (theNumAnchors > MAX_ANCHORS)
 		theNumAnchors = MAX_ANCHORS;
+
+	//	Added December 2026 (version 6.1):  with variety, each object's entry (see VarietyEntryIndex()),
+	//	in the same orders as the instance matrices, in the buffers that hold the tiles' seeds
+	//	in the tiles' set (see GPU_VARIETY_BY_INSTANCE).
+	theVarietyFlag = (s < NUM_OBJECT_SLOTS && aFrame->itsVarietyMode[s] != GPU_VARIETY_NONE);
 
 	if ( ! (theFullBufferFlag || thePlainBuffersFlag)
 	 || md->itsHoneycomb == NULL
@@ -3471,6 +3621,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aBufferSet->itsPlainFrontToBackTilingBuffer		= nil;
 		aBufferSet->itsReflectedFrontToBackTilingBuffer	= nil;
 		aBufferSet->itsFullBackToFrontTilingBuffer		= nil;
+		aBufferSet->itsPlainSeedBuffer					= nil;	//	version 6.1
+		aBufferSet->itsReflectedSeedBuffer				= nil;
+		aBufferSet->itsFullSeedBuffer					= nil;
 		return;
 	}
 
@@ -3597,6 +3750,30 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		return;	//	couldn't get the memory; draw no objects here
 	}
 
+	//	Added December 2026 (version 6.1):  the objects' entries, as many as their matrices.
+	thePlainEntries		= NULL;
+	theReflectedEntries	= NULL;
+	theFullEntries		= NULL;
+	aBufferSet->itsPlainSeedBuffer		= BufferOfLength(itsDevice, aBufferSet->itsPlainSeedBuffer,		(theVarietyFlag ? thePlainLength     / sizeof(simd_float4x4) * sizeof(uint32_t) : 0));
+	aBufferSet->itsReflectedSeedBuffer	= BufferOfLength(itsDevice, aBufferSet->itsReflectedSeedBuffer,	(theVarietyFlag ? theReflectedLength / sizeof(simd_float4x4) * sizeof(uint32_t) : 0));
+	aBufferSet->itsFullSeedBuffer		= BufferOfLength(itsDevice, aBufferSet->itsFullSeedBuffer,		(theVarietyFlag ? theFullLength      / sizeof(simd_float4x4) * sizeof(uint32_t) : 0));
+	if (theVarietyFlag)
+	{
+		if (thePlainLength > 0)
+			thePlainEntries		= (uint32_t *) [aBufferSet->itsPlainSeedBuffer contents];
+		if (theReflectedLength > 0)
+			theReflectedEntries	= (uint32_t *) [aBufferSet->itsReflectedSeedBuffer contents];
+		if (theFullLength > 0)
+			theFullEntries		= (uint32_t *) [aBufferSet->itsFullSeedBuffer contents] + theTotal;	//	written in reverse order
+		if ((thePlainLength     > 0 && thePlainEntries     == NULL)
+		 || (theReflectedLength > 0 && theReflectedEntries == NULL)
+		 || (theFullLength      > 0 && theFullEntries      == NULL))
+		{
+			aFrame->itsVarietyMode[s] = GPU_VARIETY_NONE;	//	couldn't get the memory; draw the objects alike
+			theVarietyFlag = false;
+		}
+	}
+
 	//	Write the instance matrices.
 	for (i = 0; i < theNumCellsUsed; i++)
 	{
@@ -3626,15 +3803,28 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			//	has the same parity as theTileViewMatrix.
 			MatrixProduct(&thePlacements[k], &theTileViewMatrix, &theObjectMatrix);
 			theObjectMatrixAsSIMD = ConvertMatrix44ToSIMD(theObjectMatrix.m);
+			theEntry = (theVarietyFlag ? VarietyEntryIndex(md, aSlot, theCell->itsScatterSeed, k) : 0);	//	version 6.1
 
 			if (theFullBufferFlag)
+			{
 				*--theFullMatrix = theObjectMatrixAsSIMD;
+				if (theFullEntries != NULL)
+					*--theFullEntries = theEntry;
+			}
 			if (thePlainBuffersFlag)	//	(modified November 2026, version 5:  either or both)
 			{
 				if (theTileViewMatrix.itsParity == ImagePositive)
+				{
 					*thePlainMatrix++ = theObjectMatrixAsSIMD;
+					if (thePlainEntries != NULL)
+						*thePlainEntries++ = theEntry;
+				}
 				else
+				{
 					*theReflectedMatrix++ = theObjectMatrixAsSIMD;
+					if (theReflectedEntries != NULL)
+						*theReflectedEntries++ = theEntry;
+				}
 			}
 		}
 	}
@@ -3666,7 +3856,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	if (aPointBuffer == nil || aPointCount == 0 || aTilingBufferSet->itsTotalNumTiles == 0)
 		return;
-	if (aDifferentPerTileFlag && aTilingBufferSet->itsFullSeedBuffer == nil)
+	if ((aDifferentPerTileFlag || VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode))	//	version 6.1:  or the variety's
+	 && aTilingBufferSet->itsFullSeedBuffer == nil)
 		return;
 
 	if (aFogFlag)
@@ -3707,7 +3898,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	thePlacementData.itsFirst				= aFirst;
 	thePlacementData.itsFillFlags			= (theFillFlag ? 1 : 0);
 	[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
-	if (aDifferentPerTileFlag)
+	if (aDifferentPerTileFlag || VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode))	//	version 6.1:  or the variety's
 		[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:0 atIndex:BufferIndexTileSeeds];
 
 	[aRenderEncoder drawPrimitives:	MTLPrimitiveTypePoint
