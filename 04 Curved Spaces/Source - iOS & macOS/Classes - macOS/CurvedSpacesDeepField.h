@@ -37,6 +37,10 @@ typedef struct
 					itsNorthDegCCW,		//	north, counterclockwise from up
 					itsMegabytes;
 	DeepFieldSource	itsSource;
+	unsigned int	itsFileWidthPx,		//	the file's own size:  the field's size, or larger when the field
+					itsFileHeightPx,	//		is a part of the published image (one without its annotation)
+					itsCropX,			//	where the field begins in the file, in pixels from its upper left corner
+					itsCropY;
 } DeepFieldInfo;
 
 #define NUM_DEEP_FIELDS			14

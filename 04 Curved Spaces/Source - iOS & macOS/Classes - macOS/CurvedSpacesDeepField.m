@@ -27,7 +27,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"b129c783791178888045ce2fa33681f1e3f56f882586f04e14a6fb7a26a6b695",
 		"Robert Williams and the Hubble Deep Field Team (STScI) and NASA",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		1771, 1819, 0.0399, 23.5, 8.59, DeepFieldBundled},
+		1771, 1819, 0.0399, 23.5, 8.59, DeepFieldBundled,
+		1771, 1819, 0, 0},
 	{"HUDF_2004",
 		"Hubble Ultra Deep Field (2004)",
 		"Hubble Ultra Deep Field",
@@ -37,7 +38,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"3b98f43ac277d8bf65ce1a5c03518662431e1946323cfe805c56db7ae44562e1",
 		"NASA, ESA, S. Beckwith (STScI) and the HUDF Team",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		6200, 6200, 0.0300, 46.5, 115.33, DeepFieldBundled},
+		6200, 6200, 0.0300, 46.5, 115.33, DeepFieldBundled,
+		6200, 6200, 0, 0},
 	{"XDF_2012",
 		"Hubble eXtreme Deep Field (2012)",
 		"Hubble eXtreme Deep Field (XDF)",
@@ -47,7 +49,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"b2eabc83dd70975ce6f15767ba132967301f0e451d86e5ba3c9355f470e32934",
 		"NASA, ESA, G. Illingworth, D. Magee, and P. Oesch (University of California, Santa Cruz), R. Bouwens (Leiden University), and the HUDF09 Team",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		2382, 2078, 0.0600, 51.2, 13.14, DeepFieldBundled},
+		2382, 2078, 0.0600, 51.2, 13.14, DeepFieldBundled,
+		2382, 2078, 0, 0},
 	{"HUDF_2014_UV",
 		"Hubble Ultra Deep Field, ultraviolet to infrared (2014)",
 		"Hubble Ultra Deep Field 2014 (ultraviolet to near infrared, UVUDF)",
@@ -57,7 +60,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"63018936861c587d5988c71cd300aac492f7cdbd53a9236343a75cf6f4ea1e83",
 		"NASA, ESA, H. Teplitz and M. Rafelski (IPAC/Caltech), A. Koekemoer (STScI), R. Windhorst (Arizona State University), and Z. Levay (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		2300, 2100, 0.0600, 52.3, 13.29, DeepFieldBundled},
+		2300, 2100, 0.0600, 52.3, 13.29, DeepFieldBundled,
+		2300, 2100, 0, 0},
 	{"SMACS0723_2022",
 		"Webb's First Deep Field, SMACS 0723 (2022)",
 		"Webb's First Deep Field (galaxy cluster SMACS 0723)",
@@ -67,7 +71,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"1baceca06536f36a140f6fd537a8fd0027c2942ffa9a30dd2cde6d50b90c07e4",
 		"NASA, ESA, CSA, STScI",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		4537, 4630, 0.0300, 35.0, 29.90, DeepFieldBundled},
+		4537, 4630, 0.0300, 35.0, 29.90, DeepFieldBundled,
+		4537, 4630, 0, 0},
 	{"Pandora_UNCOVER_2023",
 		"Pandora's Cluster, Abell 2744 (2023)",
 		"Pandora's Cluster, Abell 2744 (UNCOVER)",
@@ -77,7 +82,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"95c514761a6d33a70ec02c20cfd264e07d301d183b1d039e426907dd65bb5bce",
 		"NASA, ESA, CSA, Ivo Labbe (Swinburne), Rachel Bezanson (University of Pittsburgh); Image Processing: Alyssa Pagan (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		17644, 13422, 0.0200, -42.4, 195.13, DeepFieldBundled},
+		17644, 13422, 0.0200, -42.4, 195.13, DeepFieldBundled,
+		17644, 13422, 0, 0},
 	{"JADES_GOODS-S_2023",
 		"JADES, GOODS-South (2023)",
 		"JADES, GOODS-South (contains the HUDF)",
@@ -87,7 +93,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"2d6e0da77a4bd9767952617fb99fbfd3c36f3ef1246019e0952159028f85c092",
 		"NASA, ESA, CSA, Brant Robertson (UC Santa Cruz), Ben Johnson (CfA), Sandro Tacchella (Cambridge), Marcia Rieke (University of Arizona), Daniel Eisenstein (CfA); Image Processing: Alyssa Pagan (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		12097, 8482, 0.0300, 61.0, 139.23, DeepFieldBundled},
+		12097, 8482, 0.0300, 61.0, 139.23, DeepFieldBundled,
+		12097, 8482, 0, 0},
 	{"CEERS_2023_crop",
 		"CEERS, Extended Groth Strip (2023)",
 		"CEERS, Extended Groth Strip (crop released with the full mosaic)",
@@ -97,27 +104,30 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"1eafd3072ce3d0225d6e7fab36fd17a8b73c838157673e7104a9f5a94296b960",
 		"NASA, ESA, CSA, Steve Finkelstein (UT Austin), Micaela Bagley (UT Austin), Rebecca Larson (UT Austin); Image Processing: Alyssa Pagan (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		7859, 7718, 0.0300, 139.7, 88.13, DeepFieldBundled},
+		7859, 7718, 0.0300, 139.7, 88.13, DeepFieldBundled,
+		7859, 7718, 0, 0},
 	{"CEERS_2023_full",
 		"CEERS, the full mosaic (2023)",
 		"CEERS, Extended Groth Strip (full mosaic)",
 		"Webb", "NIRCam", "July 6, 2023", "CEERS_2023_full.png",
 		"https://assets.science.nasa.gov/content/dam/science/missions/webb/science/2023/07/STScI-01GYZA4EB3R5E1EZ4NJQPKHVRA.png",
 		"https://science.nasa.gov/asset/webb/cosmic-evolution-early-release-science-ceers-survey-nircam-image/",
-		"",
+		"5a52590ace9524e0c893e629f6b932a100af32e9ff98b486f208171ba67b7fec",
 		"NASA, ESA, CSA, Steve Finkelstein (UT Austin), Micaela Bagley (UT Austin), Rebecca Larson (UT Austin); Image Processing: Alyssa Pagan (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		46200, 15400, 0.0300, 49.7, 510.50, DeepFieldDownload},
+		46200, 15400, 0.0300, 49.7, 535.30, DeepFieldDownload,
+		46200, 15400, 0, 0},
 	{"JADES_GOODS-N_2026crop",
 		"JADES, GOODS-North (2026)",
 		"JADES, GOODS-North (contains the HDF)",
-		"Webb", "NIRCam", "July 29, 2026", "JADES_GOODS-N_2026crop.png",
+		"Webb", "NIRCam", "July 29, 2026", "JADES_GOODS-N_2026.png",
 		"https://assets.science.nasa.gov/content/dam/science/missions/webb/science/2026/07/STScI-01KVTW3MA3BWZ66MW2C9HG0601.png",
 		"https://science.nasa.gov/asset/webb/saguaro-in-goods-north-field-nircam/",
-		"033ce6dbcfd5ad784f5be5823282248859a8910d5548bfe0cd2cdc6ee453e78b",
+		"5e0a125a353e1ef1922306e63da67209de51cd41b123adf8af746001941d370f",
 		"NASA, ESA, CSA, STScI, Pierluigi Rinaldi (Steward Observatory); Image Processing: Alyssa Pagan (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		12600, 7844, 0.0300, -61.3, 145.21, DeepFieldBundled},
+		12600, 7844, 0.0300, -61.3, 164.00, DeepFieldBundled,
+		16191, 7844, 0, 0},	//	columns 0 to 12599 of the published image, without its annotation
 	{"COSMOS_MoM-z14_2026",
 		"COSMOS, around MoM-z14 (2026)",
 		"COSMOS field (NIRCam, unannotated; MoM-z14 release)",
@@ -127,7 +137,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"d897fae9d6b962bf19c23a45c13839d344bd501172f13658bc798f17ed619880",
 		"NASA, ESA, CSA, STScI, Rohan Naidu (MIT); Image Processing: Joseph DePasquale (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		24568, 10240, 0.0400, 90.0, 62.91, DeepFieldBundled},
+		24568, 10240, 0.0400, 90.0, 62.91, DeepFieldBundled,
+		24568, 10240, 0, 0},
 	{"AbellS1063_GLIMPSE_2026",
 		"Abell S1063, GLIMPSE (2026)",
 		"Abell S1063 (GLIMPSE, unannotated)",
@@ -137,7 +148,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"a6fd321a3eeb625a0f1cd15b6f27fb10a2f61598127852cc6881209a453a94af",
 		"NASA, ESA, CSA, Vasily Kokorev (UT Austin); Image Processing: Alyssa Pagan (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
-		4199, 4199, 0.0312, 62.9, 21.67, DeepFieldBundled},
+		4199, 4199, 0.0312, 62.9, 21.67, DeepFieldBundled,
+		4199, 4199, 0, 0},
 	{"COSMOS-Web_2025",
 		"COSMOS-Web, a massive galaxy group (2025)",
 		"COSMOS-Web field, most massive galaxy group (Picture of the Month)",
@@ -147,7 +159,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"",
 		"ESA/Webb, NASA & CSA, G. Gozaliasl, A. Koekemoer, M. Franco, and the COSMOS-Web team",
 		"CC BY 4.0 (ESA/Webb); show the credit clearly and visibly.",
-		12882, 12882, 0.0300, -20.0, 67.40, DeepFieldManual},
+		12882, 12882, 0.0300, -20.0, 67.40, DeepFieldManual,
+		12882, 12882, 0, 0},
 	{"MIDIS_HUDF_2025",
 		"MIDIS, in the Hubble Ultra Deep Field (2025)",
 		"MIRI Deep Imaging Survey (MIDIS) region of the HUDF (Picture of the Month)",
@@ -157,7 +170,8 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"",
 		"ESA/Webb, NASA & CSA, G. Östlin, P. G. Perez-Gonzalez, J. Melinder, the JADES Collaboration, the MIDIS collaboration, M. Zamani (ESA/Webb)",
 		"CC BY 4.0 (ESA/Webb); show the credit clearly and visibly.",
-		2104, 1781, 0.0601, 63.8, 21.50, DeepFieldManual}
+		2104, 1781, 0.0601, 63.8, 21.50, DeepFieldManual,
+		2104, 1781, 0, 0}
 };
 
 
@@ -300,9 +314,9 @@ NSString *DeepFieldCheckFile(
 	CFRelease(theSource);
 	theWidth		= [theProperties[(__bridge NSString *) kCGImagePropertyPixelWidth ] unsignedIntValue];
 	theHeight		= [theProperties[(__bridge NSString *) kCGImagePropertyPixelHeight] unsignedIntValue];
-	if (theWidth != aField->itsWidthPx || theHeight != aField->itsHeightPx)
+	if (theWidth != aField->itsFileWidthPx || theHeight != aField->itsFileHeightPx)
 		return [NSString stringWithFormat:@"The image is %u \u00D7 %u pixels, but %s is %u \u00D7 %u.",
-					theWidth, theHeight, aField->itsName, aField->itsWidthPx, aField->itsHeightPx];
+					theWidth, theHeight, aField->itsName, aField->itsFileWidthPx, aField->itsFileHeightPx];
 
 	theSHA256 = DeepFieldSHA256OfFile(aPath);
 	if (aSHA256 != NULL)
@@ -417,7 +431,7 @@ NSString *DeepFieldCheckFile(
 #pragma mark - the prepared images
 
 #define DEEP_FIELD_MAX_LEVELS		24
-#define DEEP_FIELD_FORMAT_VERSION	1
+#define DEEP_FIELD_FORMAT_VERSION	2	//	(2:  levels averaged 2 x 2;  a field cut from its file)
 
 static bool WritePNG(CGImageRef anImage, NSString *aPath)
 {
@@ -433,13 +447,13 @@ static bool WritePNG(CGImageRef anImage, NSString *aPath)
 	return theResult;
 }
 
-static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHeight)
+static CGImageRef CreateScaledImage(CGImageRef anImage, size_t aWidth, size_t aHeight, CGInterpolationQuality aQuality)
 {
-	//	anImage at half size (aWidth by aHeight), 8 bits per channel, in its own color space if RGB.
+	//	anImage drawn at aWidth by aHeight, 8 bits per channel, in its own color space if RGB.
 	CGColorSpaceRef	theColorSpace;
 	CGImageAlphaInfo	theAlpha;
 	CGContextRef		theContext;
-	CGImageRef			theHalf;
+	CGImageRef			theResult;
 
 	theColorSpace	= CGImageGetColorSpace(anImage);
 	if (theColorSpace != NULL && CGColorSpaceGetModel(theColorSpace) == kCGColorSpaceModelRGB)
@@ -453,11 +467,19 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 	CGColorSpaceRelease(theColorSpace);
 	if (theContext == NULL)
 		return NULL;
-	CGContextSetInterpolationQuality(theContext, kCGInterpolationHigh);
+	CGContextSetInterpolationQuality(theContext, aQuality);
 	CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, aWidth, aHeight), anImage);
-	theHalf = CGBitmapContextCreateImage(theContext);
+	theResult = CGBitmapContextCreateImage(theContext);
 	CGContextRelease(theContext);
-	return theHalf;
+	return theResult;
+}
+
+static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHeight)
+{
+	//	anImage at half size (aWidth by aHeight).  Medium interpolation averages each 2 x 2 block
+	//	(to within rounding, measured), so each level keeps the light of every region;  High sharpens,
+	//	by as much as 75 of 255 in the Hubble Deep Field.
+	return CreateScaledImage(anImage, aWidth, aHeight, kCGInterpolationMedium);
 }
 
 @implementation DeepFieldPyramid
@@ -574,11 +596,13 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 	double				theBytes;
 	NSString			*theError	= nil;
 	NSDictionary		*theOptions;
+	bool				theJPEGFlag;
 
 	if (itsPreparedFlag)
 		return nil;
 
-	theBytes = 4.0 * _width * (double) _height;
+	theBytes = 4.0 * itsField->itsFileWidthPx * (double) itsField->itsFileHeightPx
+			 * ([[[itsImagePath pathExtension] lowercaseString] hasPrefix:@"jp"] ? 2.0 : 1.0);	//	(a JPEG image is copied, below)
 	if (theBytes > 0.6 * (double) [[NSProcessInfo processInfo] physicalMemory])
 		return [NSString stringWithFormat:@"This image needs %.1f GB of memory to prepare, more than this Mac can spare.", theBytes / 1e9];
 
@@ -597,13 +621,42 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 		return @"The image couldn't be read.";
 	theOptions	= @{(__bridge NSString *) kCGImageSourceShouldCacheImmediately: @YES, (__bridge NSString *) kCGImageSourceShouldCache: @YES};
 	theImage	= CGImageSourceCreateImageAtIndex(theSource, 0, (__bridge CFDictionaryRef) theOptions);
+	theJPEGFlag	= (CGImageSourceGetType(theSource) != NULL
+				&& CFStringCompare(CGImageSourceGetType(theSource), CFSTR("public.jpeg"), 0) == kCFCompareEqualTo);
 	CFRelease(theSource);
 	if (theImage == NULL)
 		return @"The image couldn't be decoded.";
-	if (CGImageGetWidth(theImage) != _width || CGImageGetHeight(theImage) != _height)
+	if (theJPEGFlag)
+	{
+		//	A JPEG image drawn smaller is reduced by its decoder (in the frequency domain), not from its
+		//	pixels;  a copy of the decoded pixels makes every level the 2 x 2 average of the one before.
+		CGImageRef	theCopy;
+
+		theCopy = CreateScaledImage(theImage, CGImageGetWidth(theImage), CGImageGetHeight(theImage), kCGInterpolationNone);
+		CGImageRelease(theImage);
+		if (theCopy == NULL)
+			return @"The image couldn't be decoded.";
+		theImage = theCopy;
+	}
+	if (CGImageGetWidth(theImage) != itsField->itsFileWidthPx || CGImageGetHeight(theImage) != itsField->itsFileHeightPx)
 	{
 		CGImageRelease(theImage);
 		return @"The image isn't the size expected.";
+	}
+	if (itsField->itsFileWidthPx != _width || itsField->itsFileHeightPx != _height)
+	{
+		//	The field is a part of the published image (for example, the image without its annotation).
+		CGImageRef	theField;
+
+		theField = CGImageCreateWithImageInRect(theImage, CGRectMake(itsField->itsCropX, itsField->itsCropY, _width, _height));
+		CGImageRelease(theImage);
+		if (theField == NULL
+		 || CGImageGetWidth(theField) != _width || CGImageGetHeight(theField) != _height)
+		{
+			CGImageRelease(theField);
+			return @"The field couldn't be cut from the image.";
+		}
+		theImage = theField;
 	}
 
 	for (theLevel = 0; theLevel < _numLevels && theError == nil; theLevel++)
@@ -1786,7 +1839,7 @@ static NSTextField *Label(NSString *aText, NSRect aFrame, CGFloat aSize, bool aB
 	if (f == NULL)
 		return;
 	[theOpen setMessage:[NSString stringWithFormat:@"Choose the file of %s (%u \u00D7 %u pixels), as downloaded from its page.",
-							f->itsName, f->itsWidthPx, f->itsHeightPx]];
+							f->itsName, f->itsFileWidthPx, f->itsFileHeightPx]];
 	[theOpen setPrompt:@"Add"];
 	[theOpen beginSheetModalForWindow:_panel completionHandler:^(NSModalResponse aResponse)
 	{
