@@ -45,15 +45,20 @@ enum
 //	luminosity 1, the uniforms' point size, white.
 //
 //	Added December 2026 (version 6.1):  with itsFillFlags set, the tile fills buffer holds
-//	each tile's fill word (see RefreshTileFill()), in the same order as the tiles' matrices.
-//	A tile whose word has GPU_TILE_FILL_EMPTY set shows none of its objects, and a filled
-//	tile shows the first (word >> 7r) & 0x7F objects of row r of several per tile, the row
-//	being itsSeveralRow - 1 (itsSeveralRow = 0 for the other placements).  The objects
-//	left out are moved outside the clipping box.
+//	each tile's fill word (see RefreshTileFill()), in the same order as the tiles' matrices,
+//	as two 32-bit words (x the low half, y the high).  A tile whose word has GPU_TILE_FILL_EMPTY
+//	set in x shows none of its objects.  Otherwise itsFillRow = 1 + the placement (ObjectSlot)
+//	says which row the draw's objects are:  the tile centers, face centers or vertices show
+//	unless their bit GPU_TILE_FILL_ROW_EMPTY_BIT + the placement is set in x, and row r of
+//	several per tile shows its first (x >> 7r) & 0x7F objects for r < 4, (y >> 7(r - 4)) & 0x7F
+//	for r = 4 to 7.  itsFillRow = 0 shows every object.  The objects left out are moved outside
+//	the clipping box.
 #define GPU_SCATTER_POOL_SIZE	1024
 #define GPU_TILE_FILL_EMPTY			0x80000000u
+#define GPU_TILE_FILL_ROW_EMPTY_BIT	28u
 #define GPU_TILE_FILL_COUNT_BITS	7u
 #define GPU_TILE_FILL_COUNT_MASK	0x7Fu
+#define GPU_FIRST_SEVERAL_ROW		3u	//	ObjectSlotSeveral
 typedef struct
 {
 	unsigned int	itsCount,
@@ -63,7 +68,7 @@ typedef struct
 					itsPointSizePx,
 					itsPointColor[3];	//	linear RGB
 	unsigned int	itsFillFlags,		//	version 6.1 from here on
-					itsSeveralRow;
+					itsFillRow;
 } ObjectPlacementData;
 
 enum

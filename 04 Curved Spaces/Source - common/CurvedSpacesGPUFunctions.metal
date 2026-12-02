@@ -447,15 +447,22 @@ static half EllipticalGalaxyGlow(
 //	Added December 2026 (version 6.1):  does the tile with fill word aFillWord show
 //	object anIndex of its placement (see ObjectPlacementData)?
 static bool TileShowsObject(
-	uint	aFillWord,
-	uint	aSeveralRow,	//	1 + the row of several per tile, or 0
+	uint2	aFillWord,		//	x the low 32 bits, y the high
+	uint	aFillRow,		//	1 + the placement (ObjectSlot), or 0 for every object
 	uint	anIndex)		//	the object's index in the tile
 {
-	if ((aFillWord & GPU_TILE_FILL_EMPTY) != 0u)
+	uint	theSlot,
+			theRow;
+
+	if ((aFillWord.x & GPU_TILE_FILL_EMPTY) != 0u)
 		return false;
-	if (aSeveralRow == 0u)
+	if (aFillRow == 0u)
 		return true;
-	return anIndex < ((aFillWord >> (GPU_TILE_FILL_COUNT_BITS * (aSeveralRow - 1u))) & GPU_TILE_FILL_COUNT_MASK);
+	theSlot = aFillRow - 1u;
+	if (theSlot < GPU_FIRST_SEVERAL_ROW)
+		return (aFillWord.x & (1u << (GPU_TILE_FILL_ROW_EMPTY_BIT + theSlot))) == 0u;
+	theRow = theSlot - GPU_FIRST_SEVERAL_ROW;
+	return anIndex < (((theRow < 4u ? aFillWord.x : aFillWord.y) >> (GPU_TILE_FILL_COUNT_BITS * (theRow & 3u))) & GPU_TILE_FILL_COUNT_MASK);
 }
 
 vertex VertexOutput CurvedSpacesVertexFunction(
@@ -466,7 +473,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	const device float4x4				*placements		[[ buffer(BufferIndexPlacements)	]],
 	const device uint					*tileSeeds		[[ buffer(BufferIndexTileSeeds)		]],
 	constant ObjectPlacementData		&placement		[[ buffer(BufferIndexPlacementData)	]],
-	const device uint					*tileFills		[[ buffer(BufferIndexTileFills)		]],	//	version 6.1
+	const device uint2					*tileFills		[[ buffer(BufferIndexTileFills)		]],	//	version 6.1
 //	Modified November 2026:  uint instead of ushort, so a single draw call
 //	can draw more than 65,535 tiles (needed for deep hyperbolic tilings).
 	uint								iid				[[ instance_id						]])
@@ -513,7 +520,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	//	and a filled tile its own number of each kind several per tile.  An object left out
 	//	goes outside the clipping box, so none of its triangles get drawn.
 	if (placement.itsFillFlags != 0u
-	 && ! TileShowsObject(tileFills[theTile], placement.itsSeveralRow, theIndex))
+	 && ! TileShowsObject(tileFills[theTile], placement.itsFillRow, theIndex))
 	{
 		out.position	= float4(4.0f, 4.0f, 2.0f, 1.0f);
 		out.texCoords	= float3(0.0f);
@@ -750,7 +757,7 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	//	Added November 2026 (version 5):  each tile its own points (see ObjectPlacementData).
 	const device uint					*tileSeeds		[[ buffer(BufferIndexTileSeeds)			]],
 	constant ObjectPlacementData		&placement		[[ buffer(BufferIndexPlacementData)		]],
-	const device uint					*tileFills		[[ buffer(BufferIndexTileFills)			]],	//	version 6.1
+	const device uint2					*tileFills		[[ buffer(BufferIndexTileFills)			]],	//	version 6.1
 	uint								vid				[[ vertex_id							]],
 	uint								iid				[[ instance_id							]])
 {
@@ -767,7 +774,7 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	//	Added December 2026 (version 6.1):  an empty tile shows no points, and a filled tile
 	//	its own number of each kind several per tile (see CurvedSpacesVertexFunction).
 	if (placement.itsFillFlags != 0u
-	 && ! TileShowsObject(tileFills[iid], placement.itsSeveralRow, vid))
+	 && ! TileShowsObject(tileFills[iid], placement.itsFillRow, vid))
 	{
 		out.position	= float4(4.0f, 4.0f, 2.0f, 1.0f);
 		out.pointSize	= 1.0f;

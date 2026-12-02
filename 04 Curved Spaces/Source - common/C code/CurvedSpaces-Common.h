@@ -213,14 +213,16 @@ typedef struct
 	Matrix			*itsMatrices;
 } MatrixList;
 
+#define MAX_FILL_GROUPS	12	//	added December 2026 (version 6.1):  1 + NUM_OBJECT_SLOTS (see FillGroup())
+
 typedef struct
 {
 	Matrix			itsMatrix;
 	Vector			itsCellCenterInWorldSpace;
 	double			itsDistanceCameraToCellCenter;
 	uint32_t		itsScatterSeed;	//	added November 2026 (version 5):  see TileScatterSeed()
-	uint32_t		itsFillNumbers,	//	added December 2026 (version 6.1):  see RefreshTileFill()
-					itsFillWord;	//	version 6.1:  whether the tile is filled, and its numbers several per tile
+	uint32_t		itsFillNumbers;	//	added December 2026 (version 6.1):  see RefreshTileFill()
+	uint64_t		itsFillWord;	//	version 6.1:  which rows of objects the tile shows, and its numbers several per tile
 } Honeycell;
 typedef struct
 {
@@ -249,6 +251,11 @@ typedef struct
 	bool			itsFillRandomReady,
 					itsFillEvenReady;
 	uint64_t		itsFillSignature;
+
+	//	Added December 2026 (version 6.1):  for each group g > 0 of tile numbers (a row's own;
+	//	see FillGroup()), the cells' even numbers, or NULL until a row needs them.  Group 0's
+	//	are the high 16 bits of the cells' itsFillNumbers.
+	uint16_t		*itsFillGroupEven[MAX_FILL_GROUPS];
 } Honeycomb;
 
 //	Added November 2026 (version 3):  coloring by redshift.
@@ -385,9 +392,14 @@ typedef enum
 	ObjectSlotSeveral2,	//	version 6.0.1:  up to three more kinds several per tile, at the same points
 	ObjectSlotSeveral3,	//		(see SeveralFirst())
 	ObjectSlotSeveral4,
+	ObjectSlotSeveral5,	//	version 6.1:  up to eight kinds several per tile
+	ObjectSlotSeveral6,
+	ObjectSlotSeveral7,
+	ObjectSlotSeveral8,
 	NUM_OBJECT_SLOTS
 } ObjectSlot;
-#define MAX_SEVERAL_KINDS		4		//	version 6.0.1:  ObjectSlotSeveral to ObjectSlotSeveral4
+#define MAX_SEVERAL_KINDS		8		//	ObjectSlotSeveral to ObjectSlotSeveral8 (version 6.0.1:  4)
+_Static_assert(MAX_FILL_GROUPS == 1 + NUM_OBJECT_SLOTS, "MAX_FILL_GROUPS must be 1 + NUM_OBJECT_SLOTS");
 #define NUM_OBJECT_TYPES		9		//	room for every CenterpieceType (version 6.0.1:  and the cube)
 #define MIN_OBJECT_LUMINOSITY	(1.0/16.0)	//	version 6.0.1:  the range of each placement's luminosity
 #define MAX_OBJECT_LUMINOSITY	256.0
@@ -397,7 +409,8 @@ typedef enum
 //	Added December 2026 (version 6.1):  some tiles filled and the others empty, and the number
 //	of each kind several per tile varying from tile to tile, both perhaps with the distance d
 //	from the start (the basepoint), from their values at d = 0 to their far values at d = D,
-//	and the far values beyond (see RefreshTileFill() and FillFraction()).
+//	and the far values beyond (see RefreshTileFill() and FillFraction()).  Each row of objects
+//	(each ObjectSlot) has its own settings (see ObjectSettings).
 typedef enum
 {
 	TrendNone,			//	the same at every distance
@@ -410,12 +423,27 @@ typedef enum
 	ScatterUniform,		//	the number times a factor uniform from 0 to 2
 	ScatterExponential	//	the number times an exponential factor of mean 1 (cut off at 4.83)
 } CountScatter;
-#define TILE_FILL_EMPTY			0x80000000u	//	in a cell's itsFillWord:  the tile shows no objects;
-#define TILE_FILL_COUNT_BITS	7				//		otherwise row r of several per tile shows
-#define TILE_FILL_COUNT_MASK	0x7Fu			//		(itsFillWord >> 7r) & 0x7F objects
+//	A cell's itsFillWord (64 bits;  the GPU functions read it as two 32-bit words, low then high):
+//		bit 31			TILE_FILL_EMPTY:  the tile shows none of its objects;
+//		bits 28-30		the tile centers', face centers' or vertices' row is empty in this tile;
+//		bits 0-27		the numbers of rows 0-3 of several per tile, 7 bits each (bits 7r to 7r + 6);
+//		bits 32-59		those of rows 4-7 (bits 32 + 7(r - 4) on).
+//	See TileFillCount() and TileFillRowEmpty().
+#define TILE_FILL_EMPTY			0x80000000u
+#define TILE_FILL_ROW_EMPTY_BIT	28u
+#define TILE_FILL_COUNT_BITS	7u
+#define TILE_FILL_COUNT_MASK	0x7Fu
 #define MIN_FILL_DISTANCE		0.125			//	the range of the distance D
 #define MAX_FILL_DISTANCE		1024.0
 #define MAX_COUNT_FAR_FACTOR	8.0				//	the range of the factor at D (from 0)
+
+//	Added December 2026 (version 6.1):  a row's choice of tile numbers (ObjectSettings' itsFillTiles).
+//	Rows that use the same numbers fill nested sets of tiles when they choose them the same way
+//	(at random or evenly):  a row filled at a lower percentage shows only in tiles that a row filled
+//	at a higher one shows in.  Rows with different numbers fill their tiles independently.
+#define FILL_TILES_SHARED		(-1)	//	the numbers all such rows share (the default)
+#define FILL_TILES_OWN			(-2)	//	the row's own numbers
+										//	0 to NUM_OBJECT_SLOTS - 1:  the same numbers as that row, chosen as it chooses
 
 typedef struct
 {
@@ -429,6 +457,27 @@ typedef struct
 	unsigned int	itsSeed;				//	for the random points
 	double			itsLuminosity;			//	version 6.0.1:  relative to the usual, MIN_ to MAX_OBJECT_LUMINOSITY;
 											//		it multiplies the brightness, before the inverse-square dimming
+
+	//	Added December 2026 (version 6.1):  which tiles show the row's objects, and, for several
+	//	per tile, how many (see RefreshTileFill()).  A tile shows them when its number, random or
+	//	spread evenly, is less than the fraction filled at its distance d from the start:
+	//	itsFillPercent at d = 0, itsFillFarPercent at d = itsFillDistance and beyond, along
+	//	itsFillTrend in between.  A row of several per tile shows, in a tile that shows it, its
+	//	count times the trend factor (1 at d = 0, itsCountFarFactor at d = itsCountDistance and
+	//	beyond) times the tile's scatter factor (mean 1), rounded at random to a whole number of
+	//	the same mean.  The tile at the start always shows every row.
+	double			itsFillPercent,			//	0 to 100;  100 fills every tile, as before
+					itsFillFarPercent,
+					itsFillDistance;
+	bool			itsFillEvenlyFlag;		//	false = at random, true = spread evenly
+	DistanceTrend	itsFillTrend;
+	int				itsFillTiles;			//	FILL_TILES_SHARED, FILL_TILES_OWN or another row's ObjectSlot
+	DistanceTrend	itsCountTrend;			//	several per tile only
+	double			itsCountFarFactor,
+					itsCountDistance;
+	CountScatter	itsCountScatter;
+	bool			itsOwnPoints;			//	several per tile after the first row:  points of its own
+											//		rather than the first row's (see PointsSlot())
 } ObjectSettings;
 
 //	Added November 2026 (version 5):  the galaxy cluster, one fixed arrangement of
@@ -777,26 +826,11 @@ struct ModelData
 	//	of points, held by ObjectSlotSeveral:  as many as all the rows' counts together, at most
 	//	MAX_SCATTERED_OBJECTS, and each row takes the next of them (see SeveralFirst()).
 	//	The rows share the points' settings too (evenly spread, different per tile, seed),
-	//	those of ObjectSlotSeveral.
+	//	those of ObjectSlotSeveral.  (Version 6.1:  up to 8 rows, and a row after the first
+	//	may have points of its own instead, with its own settings;  see PointsSlot().)
 	unsigned int	itsNumSeveralKinds;
 
-	//	Added December 2026 (version 6.1):  which tiles show their objects, and how many
-	//	of each kind several per tile each one shows (see RefreshTileFill()).  A tile is filled
-	//	when its number, random or spread evenly, is less than the fraction filled at its
-	//	distance d from the start:  itsFillPercent at d = 0, itsFillFarPercent at d = itsFillDistance
-	//	and beyond, along itsFillTrend in between.  A filled tile shows each row's count times
-	//	the trend factor (1 at d = 0, itsCountFarFactor at d = itsCountDistance and beyond)
-	//	times the tile's scatter factor (mean 1), rounded at random to a whole number with
-	//	the same mean.  The tile at the start is always filled.
-	double			itsFillPercent,			//	0 to 100;  100 fills every tile, as before
-					itsFillFarPercent,
-					itsFillDistance;
-	bool			itsFillEvenlyFlag;		//	false = at random, true = spread evenly
-	DistanceTrend	itsFillTrend,
-					itsCountTrend;
-	double			itsCountFarFactor,
-					itsCountDistance;
-	CountScatter	itsCountScatter;
+	//	(Version 6.1's fill settings are each row's:  see ObjectSettings.)
 
 	//	Draw the walls of the Dirichlet domain?
 	bool			itsShowWalls;
@@ -1003,24 +1037,32 @@ extern bool			AddSeveralKind(ModelData *md);
 extern bool			RemoveSeveralKind(ModelData *md, ObjectSlot aSlot);
 extern void			SetNumSeveralKinds(ModelData *md, unsigned int aNumKinds);
 extern void			FitSeveralKinds(ModelData *md);
-extern void			SetFillPercent(ModelData *md, double aPercent);					//	version 6.1 from here on
-extern void			SetFillEvenly(ModelData *md, bool anEvenlyFlag);
-extern void			SetFillTrend(ModelData *md, DistanceTrend aTrend);
-extern void			SetFillFarPercent(ModelData *md, double aPercent);
-extern void			SetFillDistance(ModelData *md, double aDistance);
-extern void			SetCountTrend(ModelData *md, DistanceTrend aTrend);
-extern void			SetCountFarFactor(ModelData *md, double aFactor);
-extern void			SetCountDistance(ModelData *md, double aDistance);
-extern void			SetCountScatter(ModelData *md, CountScatter aScatter);
+extern void			SetFillPercent(ModelData *md, ObjectSlot aSlot, double aPercent);	//	version 6.1 from here on
+extern void			SetFillEvenly(ModelData *md, ObjectSlot aSlot, bool anEvenlyFlag);
+extern void			SetFillTrend(ModelData *md, ObjectSlot aSlot, DistanceTrend aTrend);
+extern void			SetFillFarPercent(ModelData *md, ObjectSlot aSlot, double aPercent);
+extern void			SetFillDistance(ModelData *md, ObjectSlot aSlot, double aDistance);
+extern void			SetFillTiles(ModelData *md, ObjectSlot aSlot, int aTiles);
+extern void			SetCountTrend(ModelData *md, ObjectSlot aSlot, DistanceTrend aTrend);
+extern void			SetCountFarFactor(ModelData *md, ObjectSlot aSlot, double aFactor);
+extern void			SetCountDistance(ModelData *md, ObjectSlot aSlot, double aDistance);
+extern void			SetCountScatter(ModelData *md, ObjectSlot aSlot, CountScatter aScatter);
+extern void			SetOwnPoints(ModelData *md, ObjectSlot aSlot, bool anOwnFlag);
 extern void			FitTileFillSettings(ModelData *md);
 extern void			SetUpTileFillSettings(ModelData *md);
-extern bool			FillVaries(ModelData *md);
-extern bool			CountsVary(ModelData *md);
+extern void			SetUpRowFillSettings(ObjectSettings *aRow);
+extern bool			RowFillDiffersFromDefault(const ObjectSettings *aRow);
+extern bool			FillVaries(ModelData *md, ObjectSlot aSlot);
+extern bool			CountsVary(ModelData *md, ObjectSlot aSlot);
+extern bool			RowFillActive(ModelData *md, ObjectSlot aSlot);
 extern bool			TileFillActive(ModelData *md);
-extern double		FillFraction(ModelData *md, double aDistance);
-extern double		CountTrendFactor(ModelData *md, double aDistance);
+extern unsigned int	FillGroup(ModelData *md, ObjectSlot aSlot, bool *anEvenlyFlag);
+extern double		FillFraction(ModelData *md, ObjectSlot aSlot, double aDistance);
+extern double		CountTrendFactor(ModelData *md, ObjectSlot aSlot, double aDistance);
 extern double		CountScatterFactor(CountScatter aScatter, double aUniform);
 extern double		CountScatterMax(CountScatter aScatter);
+extern bool			SharesPoints(ModelData *md, ObjectSlot aSlot);
+extern ObjectSlot	PointsSlot(ModelData *md, ObjectSlot aSlot);
 extern unsigned int	SeveralCap(ModelData *md, ObjectSlot aSlot);
 extern unsigned int	SeveralCapFirst(ModelData *md, ObjectSlot aSlot);
 extern unsigned int	SeveralCapTotal(ModelData *md);
@@ -1155,7 +1197,8 @@ extern void			RefreshTileFill(ModelData *md);
 extern double		TileFillResolution(MatrixList *aFacePairings);
 extern void			TileFillNumbers(const Vector *aCellCenter, const Matrix *aCellMatrix, MatrixList *aFacePairings,
 						double aResolution, bool anEvenFlag, uint32_t *someNumbers);
-extern unsigned int	TileFillCount(uint32_t aFillWord, unsigned int aRow);
+extern unsigned int	TileFillCount(uint64_t aFillWord, unsigned int aRow);
+extern bool			TileFillRowEmpty(uint64_t aFillWord, ObjectSlot aSlot);
 extern void			FreeDirichletDomain(DirichletDomain **aDirichletDomain);
 extern double		DirichletDomainOutradius(DirichletDomain *aDirichletDomain);
 extern void			StayInDirichletDomain(DirichletDomain *aDirichletDomain, Matrix *aPlacement);

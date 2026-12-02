@@ -63,15 +63,14 @@ bool IsObjectType(
 ObjectLocation SlotLocation(
 	ObjectSlot	aSlot)
 {
+	//	(Version 6.1:  every row of several per tile, up to MAX_SEVERAL_KINDS of them.)
+	if (IsSeveralSlot(aSlot))
+		return ObjectsScattered;
 	switch (aSlot)
 	{
 		case ObjectSlotFace:	return ObjectsAtFaceCenters;
 		case ObjectSlotVertex:	return ObjectsAtVertices;
-		case ObjectSlotSeveral:
-		case ObjectSlotSeveral2:	//	version 6.0.1
-		case ObjectSlotSeveral3:
-		case ObjectSlotSeveral4:	return ObjectsScattered;
-		default:					return ObjectsAtCellCenters;
+		default:				return ObjectsAtCellCenters;
 	}
 }
 
@@ -108,12 +107,18 @@ unsigned int SeveralFirst(
 	//	Added November 2026 (version 6.0.1):  the first of the shared points (ObjectSlotSeveral's)
 	//	that aSlot's objects take:  the rows before it take as many as their counts, whether
 	//	they're shown or not, so that hiding a row moves no other row's objects.
+	//	(Version 6.1:  only the rows that share the points;  a row with points of its own
+	//	takes them from its own first point.)
 	unsigned int	s,
 					theFirst;
 
+	if ( ! SharesPoints(md, aSlot) )
+		return 0;
+
 	theFirst = 0;
 	for (s = ObjectSlotSeveral; s < (unsigned int) aSlot && s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
-		theFirst += md->itsObjects[s].itsCount;
+		if (SharesPoints(md, (ObjectSlot) s))
+			theFirst += md->itsObjects[s].itsCount;
 
 	return theFirst;
 }
@@ -122,9 +127,13 @@ unsigned int SeveralTotal(
 	ModelData	*md)
 {
 	//	Added November 2026 (version 6.0.1):  how many points the rows of several per tile share.
-	unsigned int	theTotal;
+	unsigned int	s,
+					theTotal;
 
-	theTotal = SeveralFirst(md, (ObjectSlot)(ObjectSlotSeveral + SeveralKindsPresent(md)));
+	theTotal = 0;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+		if (SharesPoints(md, (ObjectSlot) s))
+			theTotal += md->itsObjects[s].itsCount;
 
 	return (theTotal < MAX_SCATTERED_OBJECTS ? theTotal : MAX_SCATTERED_OBJECTS);
 }
@@ -134,10 +143,11 @@ unsigned int SeveralRoom(
 	ObjectSlot	aSlot)
 {
 	//	Added November 2026 (version 6.0.1):  the most objects aSlot may have,
-	//	with the other rows as they are.
+	//	with the other rows as they are.  (Version 6.1:  a row with points of its own
+	//	may have MAX_SCATTERED_OBJECTS.)
 	unsigned int	theOthers;
 
-	if ( ! IsSeveralSlot(aSlot) )
+	if ( ! IsSeveralSlot(aSlot) || ! SharesPoints(md, aSlot) )
 		return MAX_SCATTERED_OBJECTS;
 	theOthers = SeveralTotal(md);
 	if ((unsigned int) aSlot < ObjectSlotSeveral + SeveralKindsPresent(md))
@@ -146,15 +156,39 @@ unsigned int SeveralRoom(
 	return (theOthers < MAX_SCATTERED_OBJECTS ? MAX_SCATTERED_OBJECTS - theOthers : 1);
 }
 
+bool SharesPoints(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Added December 2026 (version 6.1):  does aSlot, a row of several per tile, take its
+	//	objects' points from those the rows share (ObjectSlotSeveral's), rather than its own?
+	//	The first row always does.
+	return (IsSeveralSlot(aSlot)
+		 && (aSlot == ObjectSlotSeveral || ! md->itsObjects[aSlot].itsOwnPoints));
+}
+
+ObjectSlot PointsSlot(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Added December 2026 (version 6.1):  the placement whose points (itsScatterPoints[]
+	//	and itsScatterPool[]) and whose settings for them aSlot's objects use.
+	return (SharesPoints(md, aSlot) ? ObjectSlotSeveral : aSlot);
+}
+
 static void ShareSeveralSettings(
 	ModelData	*md)
 {
 	//	Added November 2026 (version 6.0.1):  every row of several per tile
-	//	gets ObjectSlotSeveral's settings for the points.
+	//	gets ObjectSlotSeveral's settings for the points.  (Version 6.1:  every row
+	//	that shares the points;  the first row always does.)
 	unsigned int	s;
 
+	md->itsObjects[ObjectSlotSeveral].itsOwnPoints = false;
 	for (s = ObjectSlotSeveral + 1; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
 	{
+		if ( ! SharesPoints(md, (ObjectSlot) s) )
+			continue;
 		md->itsObjects[s].itsEvenlySpread		= md->itsObjects[ObjectSlotSeveral].itsEvenlySpread;
 		md->itsObjects[s].itsDifferentPerTile	= md->itsObjects[ObjectSlotSeveral].itsDifferentPerTile;
 		md->itsObjects[s].itsSeed				= md->itsObjects[ObjectSlotSeveral].itsSeed;
@@ -165,7 +199,8 @@ static void FitSeveralCounts(
 	ModelData	*md)
 {
 	//	Added November 2026 (version 6.0.1):  at most MAX_SCATTERED_OBJECTS in all,
-	//	taken from the last rows, each keeping at least one.
+	//	taken from the last rows, each keeping at least one.  (Version 6.1:  in all among
+	//	the rows that share the points;  a row with points of its own has that many of its own.)
 	unsigned int	theTotal,
 					theExcess,
 					theCut,
@@ -178,9 +213,14 @@ static void FitSeveralCounts(
 		if (md->itsObjects[s].itsCount > MAX_SCATTERED_OBJECTS)
 			md->itsObjects[s].itsCount = MAX_SCATTERED_OBJECTS;
 	}
-	theTotal = SeveralFirst(md, (ObjectSlot)(ObjectSlotSeveral + SeveralKindsPresent(md)));
+	theTotal = 0;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+		if (SharesPoints(md, (ObjectSlot) s))
+			theTotal += md->itsObjects[s].itsCount;
 	for (s = ObjectSlotSeveral + SeveralKindsPresent(md); s-- > ObjectSlotSeveral && theTotal > MAX_SCATTERED_OBJECTS; )
 	{
+		if ( ! SharesPoints(md, (ObjectSlot) s) )
+			continue;
 		theExcess	= theTotal - MAX_SCATTERED_OBJECTS;
 		theCut		= md->itsObjects[s].itsCount - 1;
 		if (theCut > theExcess)
@@ -200,12 +240,32 @@ void FitSeveralKinds(
 	unsigned int	s;
 
 	md->itsNumSeveralKinds = SeveralKindsPresent(md);
+	md->itsObjects[ObjectSlotSeveral].itsOwnPoints = false;	//	version 6.1
 	for (s = ObjectSlotSeveral + md->itsNumSeveralKinds; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
 		md->itsObjects[s].itsShown = false;
 	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
 		md->itsObjects[s].itsLocation = ObjectsScattered;
 	FitSeveralCounts(md);
 	ShareSeveralSettings(md);
+}
+
+static void RefreshSeveralPoints(
+	ModelData	*md,
+	bool		anAlwaysFlag)	//	refresh the shared points even if they're as many as needed?
+{
+	//	Added December 2026 (version 6.1):  the points the rows of several per tile share,
+	//	and those of each row that has its own, when they aren't as many as the rows may show.
+	unsigned int	s;
+
+	if (anAlwaysFlag || md->itsNumScatterPoints[ObjectSlotSeveral] != SeveralCapTotal(md))
+		RefreshScatterPoints(md, ObjectSlotSeveral);
+	for (s = ObjectSlotSeveral + 1; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+		if ( ! SharesPoints(md, (ObjectSlot) s)
+		 && (md->itsNumScatterPoints[s] != SeveralCap(md, (ObjectSlot) s)
+		  || md->itsScatterPoolSize[s] != SCATTER_POOL_SIZE) )
+		{
+			RefreshScatterPoints(md, (ObjectSlot) s);
+		}
 }
 
 void SetNumSeveralKinds(
@@ -215,7 +275,7 @@ void SetNumSeveralKinds(
 	//	Added November 2026 (version 6.0.1):  rows beyond the new number are hidden.
 	md->itsNumSeveralKinds = (aNumKinds < 1 ? 1 : (aNumKinds > MAX_SEVERAL_KINDS ? MAX_SEVERAL_KINDS : aNumKinds));
 	FitSeveralKinds(md);
-	RefreshScatterPoints(md, ObjectSlotSeveral);
+	RefreshSeveralPoints(md, true);
 	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 }
@@ -226,19 +286,48 @@ bool AddSeveralKind(
 	//	Added November 2026 (version 6.0.1):  one more row, shown, with the kind it had
 	//	(see SetUpObjectSettings()) unless an earlier row has that kind, in which case the first
 	//	kind no row has, and as many objects as it had (at most what's left).
+	//	Version 6.1:  up to 8 rows.  The new row takes the first row's fill settings (see
+	//	ObjectSettings), and points of its own when the shared ones are all taken.
 	ObjectSlot		theSlot;
 	unsigned int	theRoom,
 					i,
 					s;
 	bool			theKindUsed;
+	ObjectSettings	*theRow,
+					*theFirstRow;
 
-	if (SeveralKindsPresent(md) >= MAX_SEVERAL_KINDS || SeveralTotal(md) >= MAX_SCATTERED_OBJECTS)
+	if (SeveralKindsPresent(md) >= MAX_SEVERAL_KINDS)
 		return false;
 	theSlot		= (ObjectSlot)(ObjectSlotSeveral + SeveralKindsPresent(md));
-	theRoom		= MAX_SCATTERED_OBJECTS - SeveralTotal(md);
-	theKindUsed	= ! IsObjectType(md->itsObjects[theSlot].itsKind);
+	theRow		= &md->itsObjects[theSlot];
+	theFirstRow	= &md->itsObjects[ObjectSlotSeveral];
+
+	//	the fill, as the first row's
+	theRow->itsFillPercent		= theFirstRow->itsFillPercent;
+	theRow->itsFillFarPercent	= theFirstRow->itsFillFarPercent;
+	theRow->itsFillDistance		= theFirstRow->itsFillDistance;
+	theRow->itsFillEvenlyFlag	= theFirstRow->itsFillEvenlyFlag;
+	theRow->itsFillTrend		= theFirstRow->itsFillTrend;
+	theRow->itsFillTiles		= (theFirstRow->itsFillTiles == FILL_TILES_OWN ? (int) ObjectSlotSeveral : theFirstRow->itsFillTiles);
+	theRow->itsCountTrend		= theFirstRow->itsCountTrend;
+	theRow->itsCountFarFactor	= theFirstRow->itsCountFarFactor;
+	theRow->itsCountDistance	= theFirstRow->itsCountDistance;
+	theRow->itsCountScatter		= theFirstRow->itsCountScatter;
+
+	//	the points
+	theRow->itsOwnPoints = (SeveralTotal(md) >= MAX_SCATTERED_OBJECTS);
+	theRoom = (theRow->itsOwnPoints ? MAX_SCATTERED_OBJECTS : MAX_SCATTERED_OBJECTS - SeveralTotal(md));
+	if (theRow->itsOwnPoints)
+	{
+		theRow->itsEvenlySpread		= theFirstRow->itsEvenlySpread;
+		theRow->itsDifferentPerTile	= theFirstRow->itsDifferentPerTile;
+		theRow->itsSeed				= theFirstRow->itsSeed + 7919u * (unsigned int)(theSlot - ObjectSlotSeveral);
+	}
+
+	//	the kind
+	theKindUsed	= ! IsObjectType(theRow->itsKind);
 	for (s = ObjectSlotSeveral; s < (unsigned int) theSlot; s++)
-		if (md->itsObjects[s].itsKind == md->itsObjects[theSlot].itsKind)
+		if (md->itsObjects[s].itsKind == theRow->itsKind)
 			theKindUsed = true;
 	for (i = 0; i < BUFFER_LENGTH(gObjectTypes) && theKindUsed; i++)
 	{
@@ -248,20 +337,21 @@ bool AddSeveralKind(
 				theKindUsed = true;
 		if ( ! theKindUsed )
 		{
-			md->itsObjects[theSlot].itsKind = gObjectTypes[i];
+			theRow->itsKind = gObjectTypes[i];
 			break;
 		}
 	}
-	if ( ! IsObjectType(md->itsObjects[theSlot].itsKind) )
-		md->itsObjects[theSlot].itsKind = CenterpieceGalaxy;
-	if (md->itsObjects[theSlot].itsCount < 1)
-		md->itsObjects[theSlot].itsCount = 1;
-	if (md->itsObjects[theSlot].itsCount > theRoom)
-		md->itsObjects[theSlot].itsCount = theRoom;
-	md->itsObjects[theSlot].itsShown = true;
+	if ( ! IsObjectType(theRow->itsKind) )
+		theRow->itsKind = CenterpieceGalaxy;
+	if (theRow->itsCount < 1)
+		theRow->itsCount = 1;
+	if (theRow->itsCount > theRoom)
+		theRow->itsCount = theRoom;
+	theRow->itsShown = true;
 	md->itsNumSeveralKinds = SeveralKindsPresent(md) + 1;
 	ShareSeveralSettings(md);
-	RefreshScatterPoints(md, ObjectSlotSeveral);
+	FitTileFillSettings(md);
+	RefreshSeveralPoints(md, true);
 	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 
@@ -273,10 +363,13 @@ bool RemoveSeveralKind(
 	ObjectSlot	aSlot)
 {
 	//	Added November 2026 (version 6.0.1):  the rows after aSlot move up one;
-	//	the points' settings stay those of the first row.
+	//	the points' settings stay those of the first row.  (Version 6.1:  the rows that took
+	//	their tiles from aSlot's numbers take the shared ones, and those that took them from
+	//	a row that moved follow it.)
 	ObjectSettings	theFirstRow;
 	unsigned int	theNumKinds,
 					s;
+	int				t;
 
 	theNumKinds = SeveralKindsPresent(md);
 	if (theNumKinds < 2 || ! IsSeveralSlot(aSlot) || (unsigned int) aSlot >= ObjectSlotSeveral + theNumKinds)
@@ -288,15 +381,64 @@ bool RemoveSeveralKind(
 	md->itsObjects[ObjectSlotSeveral].itsEvenlySpread		= theFirstRow.itsEvenlySpread;
 	md->itsObjects[ObjectSlotSeveral].itsDifferentPerTile	= theFirstRow.itsDifferentPerTile;
 	md->itsObjects[ObjectSlotSeveral].itsSeed				= theFirstRow.itsSeed;
+	md->itsObjects[ObjectSlotSeveral].itsOwnPoints			= false;
 	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
 		md->itsObjects[s].itsLocation = ObjectsScattered;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		t = md->itsObjects[s].itsFillTiles;
+		if (t == (int) aSlot)
+			md->itsObjects[s].itsFillTiles = FILL_TILES_SHARED;
+		else if (t > (int) aSlot && t < (int)(ObjectSlotSeveral + theNumKinds))
+			md->itsObjects[s].itsFillTiles = t - 1;
+	}
 	md->itsNumSeveralKinds = theNumKinds - 1;
 	ShareSeveralSettings(md);
-	RefreshScatterPoints(md, ObjectSlotSeveral);
+	FitSeveralCounts(md);
+	FitTileFillSettings(md);
+	for (s = ObjectSlotSeveral + 1; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
+		md->itsNumScatterPoints[s] = md->itsScatterPoolSize[s] = 0;	//	the rows' own points moved with them
+	RefreshSeveralPoints(md, true);
 	SyncLegacyCenterpiece(md);
 	md->itsChangeCount++;
 
 	return true;
+}
+
+void SetOwnPoints(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	bool		anOwnFlag)
+{
+	//	Added December 2026 (version 6.1):  a row of several per tile after the first takes
+	//	points of its own, starting from the shared points' settings with a seed of its own,
+	//	or goes back to the shared points, with at most as many objects as the other rows leave.
+	ObjectSettings	*theRow;
+
+	if ( ! IsSeveralSlot(aSlot) || aSlot == ObjectSlotSeveral)
+		return;
+	theRow = &md->itsObjects[aSlot];
+	if (theRow->itsOwnPoints == anOwnFlag)
+		return;
+	if (anOwnFlag)
+	{
+		theRow->itsOwnPoints		= true;
+		theRow->itsEvenlySpread		= md->itsObjects[ObjectSlotSeveral].itsEvenlySpread;
+		theRow->itsDifferentPerTile	= md->itsObjects[ObjectSlotSeveral].itsDifferentPerTile;
+		theRow->itsSeed				= md->itsObjects[ObjectSlotSeveral].itsSeed + 7919u * (unsigned int)(aSlot - ObjectSlotSeveral);
+	}
+	else
+	{
+		theRow->itsOwnPoints = false;
+		if (theRow->itsCount > SeveralRoom(md, aSlot))
+			theRow->itsCount = SeveralRoom(md, aSlot);
+		md->itsNumScatterPoints[aSlot]	= 0;
+		md->itsScatterPoolSize[aSlot]	= 0;
+	}
+	ShareSeveralSettings(md);
+	RefreshSeveralPoints(md, true);
+	md->itsScatterChangeCount++;
+	md->itsChangeCount++;
 }
 
 void SetObjectLuminosity(
@@ -356,10 +498,10 @@ ObjectLocation SlotDrawLocation(
 		case ObjectsScattered:
 			if (md->itsDrawBackHemisphere || ! aPlacementsAvailable)
 				return ObjectsAtCellCenters;
-			theGroup = (IsSeveralSlot(aSlot) ? ObjectSlotSeveral : aSlot);
+			theGroup = (IsSeveralSlot(aSlot) ? PointsSlot(md, aSlot) : aSlot);	//	version 6.1:  a row's own points
 			if (md->itsObjects[theGroup].itsDifferentPerTile ?
 					(md->itsScatterPoolSize[theGroup] < SCATTER_POOL_SIZE || md->itsObjects[aSlot].itsCount == 0) :
-					 md->itsNumScatterPoints[theGroup] <= SeveralFirst(md, aSlot))
+					 md->itsNumScatterPoints[theGroup] <= SeveralCapFirst(md, aSlot))
 			{
 				return ObjectsAtCellCenters;
 			}
@@ -452,7 +594,11 @@ void SetUpObjectSettings(
 										CenterpieceGalaxy,				//	several per tile
 										CenterpieceQuasar,				//	version 6.0.1:  the second kind several per tile,
 										CenterpieceEllipticalGalaxy,	//		the third
-										CenterpiecePointSource			//		and the fourth (see AddSeveralKind())
+										CenterpiecePointSource,			//		and the fourth (see AddSeveralKind())
+										CenterpieceGalaxyCluster,		//	version 6.1:  the fifth to the eighth
+										CenterpieceGalaxy,
+										CenterpieceEllipticalGalaxy,
+										CenterpieceQuasar
 									};
 	unsigned int	s;
 
@@ -467,6 +613,7 @@ void SetUpObjectSettings(
 		md->itsObjects[s].itsScale				= md->itsCenterpieceScale;
 		md->itsObjects[s].itsSeed				= (s > ObjectSlotSeveral ? ObjectSlotSeveral : s);	//	version 6.0.1:  shared
 		md->itsObjects[s].itsLuminosity			= 1.0;											//	version 6.0.1
+		SetUpRowFillSettings(&md->itsObjects[s]);										//	version 6.1
 		md->itsNumScatterPoints[s]				= 0;
 		md->itsScatterPoolSize[s]				= 0;
 	}
@@ -555,11 +702,8 @@ static void DoObjectPlacementWork(
 		if (md->itsVertexOwnership == NULL)
 			RefreshVertexOwnership(md);
 	}
-	if (IsSeveralSlot(aSlot)	//	version 6.0.1:  the points all the rows share
-	 && md->itsNumScatterPoints[ObjectSlotSeveral] != SeveralCapTotal(md))	//	(version 6.1:  see SeveralCap())
-	{
-		RefreshScatterPoints(md, ObjectSlotSeveral);
-	}
+	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  the points all the rows share
+		RefreshSeveralPoints(md, false);	//	(version 6.1:  and each row's own;  see SeveralCap())
 }
 
 void SetObjectShown(
@@ -611,8 +755,8 @@ void SetObjectEvenlySpread(
 {
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
-	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows
-		aSlot = ObjectSlotSeveral;
+	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows (version 6.1:  unless the row has its own points)
+		aSlot = PointsSlot(md, aSlot);
 	md->itsObjects[aSlot].itsEvenlySpread = anEvenlySpreadFlag;
 	ShareSeveralSettings(md);
 	RefreshScatterPoints(md, aSlot);
@@ -626,8 +770,8 @@ void SetObjectDifferentPerTile(
 {
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
-	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows
-		aSlot = ObjectSlotSeveral;
+	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows (version 6.1:  unless the row has its own points)
+		aSlot = PointsSlot(md, aSlot);
 	md->itsObjects[aSlot].itsDifferentPerTile = aDifferentFlag;
 	ShareSeveralSettings(md);
 	md->itsScatterChangeCount++;
@@ -657,8 +801,8 @@ void SetObjectSeed(
 {
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
 		return;
-	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows
-		aSlot = ObjectSlotSeveral;
+	if (IsSeveralSlot(aSlot))	//	version 6.0.1:  shared by the rows (version 6.1:  unless the row has its own points)
+		aSlot = PointsSlot(md, aSlot);
 	md->itsObjects[aSlot].itsSeed = aSeed;
 	ShareSeveralSettings(md);
 	RefreshScatterPoints(md, aSlot);
@@ -683,11 +827,13 @@ ErrorText RefreshScatterPoints(
 	//	as many as all their counts together.  (Version 6.1:  as many as the most that
 	//	the rows may show in a tile, more than their counts when the counts vary from
 	//	tile to tile;  see SeveralCap().)
-	if (IsSeveralSlot(aSlot))
+	if (IsSeveralSlot(aSlot) && SharesPoints(md, aSlot))
 	{
 		aSlot		= ObjectSlotSeveral;
 		theCount	= SeveralCapTotal(md);
 	}
+	else if (IsSeveralSlot(aSlot))	//	version 6.1:  a row with points of its own
+		theCount	= SeveralCap(md, aSlot);
 	else
 		theCount	= md->itsObjects[aSlot].itsCount;
 
@@ -734,6 +880,9 @@ ErrorText RefreshAllScatterPoints(
 		md->itsScatterPoolSize[s]	= 0;
 	}
 	theErrorMessage = RefreshScatterPoints(md, ObjectSlotSeveral);
+	for (s = ObjectSlotSeveral + 1; s < ObjectSlotSeveral + SeveralKindsPresent(md) && theErrorMessage == NULL; s++)
+		if ( ! SharesPoints(md, (ObjectSlot) s) )	//	version 6.1:  the rows' own points
+			theErrorMessage = RefreshScatterPoints(md, (ObjectSlot) s);
 	md->itsScatterChangeCount++;
 
 	return theErrorMessage;
@@ -741,9 +890,9 @@ ErrorText RefreshAllScatterPoints(
 
 
 //	Added December 2026 (version 6.1):  some tiles filled and the others empty, and the number
-//	of each kind several per tile varying from tile to tile.  The functions below give
-//	the fraction filled and the factors for the numbers;  RefreshTileFill() in
-//	CurvedSpacesDirichlet.c applies them to the tiles.
+//	of each kind several per tile varying from tile to tile, each row of objects (ObjectSlot)
+//	with its own settings.  The functions below give the fraction filled and the factors for
+//	the numbers;  RefreshTileFill() in CurvedSpacesDirichlet.c applies them to the tiles.
 //
 //	A trend runs from its value at d = 0 to its far value at d = D, linearly or exponentially
 //	in the distance d from the start, and keeps the far value beyond D.  An exponential trend
@@ -755,7 +904,8 @@ ErrorText RefreshAllScatterPoints(
 //	scale) and divided by the mean of what remains, so that the factor ranges from 0 to 4.83.
 //	Each row of several per tile may show up to SeveralCap() objects in a tile:  its count times
 //	the largest trend factor and scatter factor, at most MAX_SCATTERED_OBJECTS for all the rows
-//	together (the counts themselves always fit;  the rows share what room is left).
+//	that share the points (the counts themselves always fit;  the rows share what room is left),
+//	or for a row with points of its own, MAX_SCATTERED_OBJECTS.
 
 #define FILL_EXPONENTIAL_FLOOR		1.0e-4
 #define COUNT_EXPONENTIAL_FLOOR		(1.0 / 64.0)
@@ -776,37 +926,86 @@ static double ClampFillValue(
 	return aValue;
 }
 
+static void FitRowFillSettings(
+	ObjectSettings	*aRow,
+	ObjectSlot		aSlot)
+{
+	aRow->itsFillPercent	= ClampFillValue(aRow->itsFillPercent,		0.0, 100.0);
+	aRow->itsFillFarPercent	= ClampFillValue(aRow->itsFillFarPercent,	0.0, 100.0);
+	aRow->itsFillDistance	= ClampFillValue(aRow->itsFillDistance,		MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
+	aRow->itsCountFarFactor	= ClampFillValue(aRow->itsCountFarFactor,	0.0, MAX_COUNT_FAR_FACTOR);
+	aRow->itsCountDistance	= ClampFillValue(aRow->itsCountDistance,	MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
+	if ((unsigned int) aRow->itsFillTrend > (unsigned int) TrendExponential)
+		aRow->itsFillTrend = TrendNone;
+	if ((unsigned int) aRow->itsCountTrend > (unsigned int) TrendExponential)
+		aRow->itsCountTrend = TrendNone;
+	if ((unsigned int) aRow->itsCountScatter > (unsigned int) ScatterExponential)
+		aRow->itsCountScatter = ScatterNone;
+	if (aRow->itsFillTiles != FILL_TILES_SHARED
+	 && aRow->itsFillTiles != FILL_TILES_OWN
+	 && (aRow->itsFillTiles < 0 || aRow->itsFillTiles >= (int) NUM_OBJECT_SLOTS || aRow->itsFillTiles == (int) aSlot))
+	{
+		aRow->itsFillTiles = FILL_TILES_SHARED;
+	}
+	if ( ! IsSeveralSlot(aSlot) || aSlot == ObjectSlotSeveral )
+		aRow->itsOwnPoints = false;
+}
+
 void FitTileFillSettings(
 	ModelData	*md)
 {
 	//	The settings within their ranges, after they've been written directly
 	//	(see WriteModelSettings() in the window controller) or set up.
-	md->itsFillPercent		= ClampFillValue(md->itsFillPercent,	0.0, 100.0);
-	md->itsFillFarPercent	= ClampFillValue(md->itsFillFarPercent,	0.0, 100.0);
-	md->itsFillDistance		= ClampFillValue(md->itsFillDistance,	MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
-	md->itsCountFarFactor	= ClampFillValue(md->itsCountFarFactor,	0.0, MAX_COUNT_FAR_FACTOR);
-	md->itsCountDistance	= ClampFillValue(md->itsCountDistance,	MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
-	if ((unsigned int) md->itsFillTrend > (unsigned int) TrendExponential)
-		md->itsFillTrend = TrendNone;
-	if ((unsigned int) md->itsCountTrend > (unsigned int) TrendExponential)
-		md->itsCountTrend = TrendNone;
-	if ((unsigned int) md->itsCountScatter > (unsigned int) ScatterExponential)
-		md->itsCountScatter = ScatterNone;
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		FitRowFillSettings(&md->itsObjects[s], (ObjectSlot) s);
+}
+
+void SetUpRowFillSettings(
+	ObjectSettings	*aRow)
+{
+	//	Every tile filled, with the row's own number, as before version 6.1.
+	aRow->itsFillPercent	= 100.0;
+	aRow->itsFillEvenlyFlag	= false;
+	aRow->itsFillTrend		= TrendNone;
+	aRow->itsFillFarPercent	= DEFAULT_FILL_FAR_PERCENT;
+	aRow->itsFillDistance	= DEFAULT_FILL_DISTANCE;
+	aRow->itsFillTiles		= FILL_TILES_SHARED;
+	aRow->itsCountTrend		= TrendNone;
+	aRow->itsCountFarFactor	= DEFAULT_COUNT_FAR_FACTOR;
+	aRow->itsCountDistance	= DEFAULT_FILL_DISTANCE;
+	aRow->itsCountScatter	= ScatterNone;
+	aRow->itsOwnPoints		= false;
 }
 
 void SetUpTileFillSettings(
 	ModelData	*md)
 {
-	//	Every tile filled, with every row's own number, as before version 6.1.
-	md->itsFillPercent		= 100.0;
-	md->itsFillEvenlyFlag	= false;
-	md->itsFillTrend		= TrendNone;
-	md->itsFillFarPercent	= DEFAULT_FILL_FAR_PERCENT;
-	md->itsFillDistance		= DEFAULT_FILL_DISTANCE;
-	md->itsCountTrend		= TrendNone;
-	md->itsCountFarFactor	= DEFAULT_COUNT_FAR_FACTOR;
-	md->itsCountDistance	= DEFAULT_FILL_DISTANCE;
-	md->itsCountScatter		= ScatterNone;
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		SetUpRowFillSettings(&md->itsObjects[s]);
+}
+
+bool RowFillDiffersFromDefault(
+	const ObjectSettings	*aRow)
+{
+	//	Does any of the row's fill settings differ from SetUpRowFillSettings()'s?
+	ObjectSettings	theDefault;
+
+	SetUpRowFillSettings(&theDefault);
+	return aRow->itsFillPercent		!= theDefault.itsFillPercent
+		|| aRow->itsFillEvenlyFlag	!= theDefault.itsFillEvenlyFlag
+		|| aRow->itsFillTrend		!= theDefault.itsFillTrend
+		|| aRow->itsFillFarPercent	!= theDefault.itsFillFarPercent
+		|| aRow->itsFillDistance	!= theDefault.itsFillDistance
+		|| aRow->itsFillTiles		!= theDefault.itsFillTiles
+		|| aRow->itsCountTrend		!= theDefault.itsCountTrend
+		|| aRow->itsCountFarFactor	!= theDefault.itsCountFarFactor
+		|| aRow->itsCountDistance	!= theDefault.itsCountDistance
+		|| aRow->itsCountScatter	!= theDefault.itsCountScatter
+		|| aRow->itsOwnPoints		!= theDefault.itsOwnPoints;
 }
 
 static void TileFillSettingChanged(
@@ -816,97 +1015,155 @@ static void TileFillSettingChanged(
 	//	and so need more or fewer points.  The tiles themselves are refreshed when next drawn
 	//	(see RefreshTileFill()).
 	FitTileFillSettings(md);
-	if (md->itsNumScatterPoints[ObjectSlotSeveral] != SeveralCapTotal(md))
-		RefreshScatterPoints(md, ObjectSlotSeveral);
+	RefreshSeveralPoints(md, false);
 	md->itsChangeCount++;
 }
 
 void SetFillPercent(
 	ModelData	*md,
+	ObjectSlot	aSlot,
 	double		aPercent)
 {
-	md->itsFillPercent = aPercent;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsFillPercent = aPercent;
 	TileFillSettingChanged(md);
 }
 
 void SetFillEvenly(
 	ModelData	*md,
+	ObjectSlot	aSlot,
 	bool		anEvenlyFlag)
 {
-	md->itsFillEvenlyFlag = anEvenlyFlag;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsFillEvenlyFlag = anEvenlyFlag;
 	TileFillSettingChanged(md);
 }
 
 void SetFillTrend(
 	ModelData		*md,
+	ObjectSlot		aSlot,
 	DistanceTrend	aTrend)
 {
-	md->itsFillTrend = aTrend;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsFillTrend = aTrend;
 	TileFillSettingChanged(md);
 }
 
 void SetFillFarPercent(
 	ModelData	*md,
+	ObjectSlot	aSlot,
 	double		aPercent)
 {
-	md->itsFillFarPercent = aPercent;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsFillFarPercent = aPercent;
 	TileFillSettingChanged(md);
 }
 
 void SetFillDistance(
 	ModelData	*md,
+	ObjectSlot	aSlot,
 	double		aDistance)
 {
-	md->itsFillDistance = aDistance;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsFillDistance = aDistance;
+	TileFillSettingChanged(md);
+}
+
+void SetFillTiles(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	int			aTiles)		//	FILL_TILES_SHARED, FILL_TILES_OWN or another row
+{
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsFillTiles = aTiles;
 	TileFillSettingChanged(md);
 }
 
 void SetCountTrend(
 	ModelData		*md,
+	ObjectSlot		aSlot,
 	DistanceTrend	aTrend)
 {
-	md->itsCountTrend = aTrend;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsCountTrend = aTrend;
 	TileFillSettingChanged(md);
 }
 
 void SetCountFarFactor(
 	ModelData	*md,
+	ObjectSlot	aSlot,
 	double		aFactor)
 {
-	md->itsCountFarFactor = aFactor;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsCountFarFactor = aFactor;
 	TileFillSettingChanged(md);
 }
 
 void SetCountDistance(
 	ModelData	*md,
+	ObjectSlot	aSlot,
 	double		aDistance)
 {
-	md->itsCountDistance = aDistance;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsCountDistance = aDistance;
 	TileFillSettingChanged(md);
 }
 
 void SetCountScatter(
 	ModelData		*md,
+	ObjectSlot		aSlot,
 	CountScatter	aScatter)
 {
-	md->itsCountScatter = aScatter;
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return;
+	md->itsObjects[aSlot].itsCountScatter = aScatter;
 	TileFillSettingChanged(md);
 }
 
 bool FillVaries(
-	ModelData	*md)
+	ModelData	*md,
+	ObjectSlot	aSlot)
 {
-	//	Does any tile stay empty?
-	return md->itsFillPercent < 100.0
-		|| (md->itsFillTrend != TrendNone && md->itsFillFarPercent < 100.0);
+	//	Does any tile leave out aSlot's objects?
+	const ObjectSettings	*theRow;
+
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return false;
+	theRow = &md->itsObjects[aSlot];
+	return theRow->itsFillPercent < 100.0
+		|| (theRow->itsFillTrend != TrendNone && theRow->itsFillFarPercent < 100.0);
 }
 
 bool CountsVary(
-	ModelData	*md)
+	ModelData	*md,
+	ObjectSlot	aSlot)
 {
-	//	Does any row of several per tile show other numbers than its count?
-	return (md->itsCountTrend != TrendNone && md->itsCountFarFactor != 1.0)
-		|| md->itsCountScatter != ScatterNone;
+	//	Does the row of several per tile aSlot show other numbers than its count?
+	const ObjectSettings	*theRow;
+
+	if ( ! IsSeveralSlot(aSlot) )
+		return false;
+	theRow = &md->itsObjects[aSlot];
+	return (theRow->itsCountTrend != TrendNone && theRow->itsCountFarFactor != 1.0)
+		|| theRow->itsCountScatter != ScatterNone;
+}
+
+bool RowFillActive(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Is aSlot shown, and do the tiles differ in what they show of it?
+	return ObjectIsShown(md, aSlot)
+		&& (FillVaries(md, aSlot) || CountsVary(md, aSlot));
 }
 
 bool TileFillActive(
@@ -914,7 +1171,51 @@ bool TileFillActive(
 {
 	//	Does any tile differ from the others in what it shows?  If not, everything
 	//	is drawn as before version 6.1.
-	return FillVaries(md) || CountsVary(md);
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		if (RowFillActive(md, (ObjectSlot) s))
+			return true;
+
+	return false;
+}
+
+unsigned int FillGroup(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	bool		*anEvenlyFlag)	//	output:  the even numbers rather than the random ones?  (may be NULL)
+{
+	//	The tile numbers that aSlot's fill uses:  group 0, the numbers that the rows with
+	//	FILL_TILES_SHARED share, or group 1 + t, row t's own (FILL_TILES_OWN).  A row with
+	//	the same numbers as another follows that row, to the row that settles it, and chooses
+	//	its tiles as that row does, at random or evenly.  (A loop of rows each the same as
+	//	the next counts as shared.)
+	unsigned int	s,
+					n;
+	int				t;
+
+	s = (unsigned int) aSlot;
+	for (n = 0; n <= NUM_OBJECT_SLOTS && s < NUM_OBJECT_SLOTS; n++)
+	{
+		t = md->itsObjects[s].itsFillTiles;
+		if (t == FILL_TILES_OWN)
+		{
+			if (anEvenlyFlag != NULL)
+				*anEvenlyFlag = md->itsObjects[s].itsFillEvenlyFlag;
+			return 1 + s;
+		}
+		if (t < 0 || t >= (int) NUM_OBJECT_SLOTS || t == (int) s)
+		{
+			if (anEvenlyFlag != NULL)
+				*anEvenlyFlag = md->itsObjects[s].itsFillEvenlyFlag;
+			return 0;
+		}
+		s = (unsigned int) t;
+	}
+
+	if (anEvenlyFlag != NULL)
+		*anEvenlyFlag = ((unsigned int) aSlot < NUM_OBJECT_SLOTS ? md->itsObjects[aSlot].itsFillEvenlyFlag : false);
+	return 0;
 }
 
 static double TrendValue(
@@ -948,20 +1249,32 @@ static double TrendValue(
 
 double FillFraction(
 	ModelData	*md,
+	ObjectSlot	aSlot,
 	double		aDistance)	//	from the start
 {
-	//	The fraction of the tiles filled at aDistance from the start.
-	return TrendValue(md->itsFillTrend, 0.01 * md->itsFillPercent, 0.01 * md->itsFillFarPercent,
-						md->itsFillDistance, FILL_EXPONENTIAL_FLOOR, aDistance);
+	//	The fraction of the tiles that show aSlot's objects at aDistance from the start.
+	const ObjectSettings	*theRow;
+
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return 1.0;
+	theRow = &md->itsObjects[aSlot];
+	return TrendValue(theRow->itsFillTrend, 0.01 * theRow->itsFillPercent, 0.01 * theRow->itsFillFarPercent,
+						theRow->itsFillDistance, FILL_EXPONENTIAL_FLOOR, aDistance);
 }
 
 double CountTrendFactor(
 	ModelData	*md,
+	ObjectSlot	aSlot,
 	double		aDistance)	//	from the start
 {
-	//	The factor for the numbers several per tile at aDistance from the start.
-	return TrendValue(md->itsCountTrend, 1.0, md->itsCountFarFactor,
-						md->itsCountDistance, COUNT_EXPONENTIAL_FLOOR, aDistance);
+	//	The factor for the row's numbers several per tile at aDistance from the start.
+	const ObjectSettings	*theRow;
+
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return 1.0;
+	theRow = &md->itsObjects[aSlot];
+	return TrendValue(theRow->itsCountTrend, 1.0, theRow->itsCountFarFactor,
+						theRow->itsCountDistance, COUNT_EXPONENTIAL_FLOOR, aDistance);
 }
 
 static double ExponentialScatterMean(void)
@@ -1001,9 +1314,34 @@ double CountScatterMax(
 	}
 }
 
+static unsigned int RowCapWanted(
+	ModelData		*md,
+	ObjectSlot		aSlot,
+	unsigned int	aCount)
+{
+	//	The most aSlot's row would show in a tile, without limit:  its count times
+	//	the largest trend and scatter factors, rounded up.
+	const ObjectSettings	*theRow;
+	double					theFactor,
+							theWanted;
+
+	if ( ! CountsVary(md, aSlot) )
+		return aCount;
+	theRow		= &md->itsObjects[aSlot];
+	theFactor	= CountScatterMax(theRow->itsCountScatter);
+	if (theRow->itsCountTrend != TrendNone && theRow->itsCountFarFactor > 1.0)
+		theFactor *= theRow->itsCountFarFactor;
+	theWanted = ceil(aCount * theFactor - 1.0e-9);
+	if (theWanted < (double) aCount)
+		return aCount;
+	if (theWanted > 2.0 * MAX_SCATTERED_OBJECTS)
+		return 2 * MAX_SCATTERED_OBJECTS;
+	return (unsigned int) theWanted;
+}
+
 static void SeveralCaps(
 	ModelData		*md,
-	unsigned int	someCaps[MAX_SEVERAL_KINDS])	//	output, for the rows present (0 beyond)
+	unsigned int	someCaps[MAX_SEVERAL_KINDS])	//	output, for the rows present (their counts beyond)
 {
 	unsigned int	theNumRows,
 					theCounts[MAX_SEVERAL_KINDS],
@@ -1014,46 +1352,50 @@ static void SeveralCaps(
 					theGiven,
 					theBest,
 					r;
-	double			theFactor,
-					theShares[MAX_SEVERAL_KINDS];
+	double			theShares[MAX_SEVERAL_KINDS];
+	ObjectSlot		s;
 
 	theNumRows = SeveralKindsPresent(md);
 	theTotal = 0;
 	for (r = 0; r < MAX_SEVERAL_KINDS; r++)
 	{
-		someCaps[r]		= 0;
-		theCounts[r]	= 0;
-		theExtras[r]	= 0;
-		theShares[r]	= 0.0;
-	}
-	for (r = 0; r < theNumRows; r++)
-	{
-		theCounts[r] = md->itsObjects[ObjectSlotSeveral + r].itsCount;
+		theCounts[r]	= md->itsObjects[ObjectSlotSeveral + r].itsCount;
 		if (theCounts[r] < 1)
 			theCounts[r] = 1;
 		if (theCounts[r] > MAX_SCATTERED_OBJECTS)
 			theCounts[r] = MAX_SCATTERED_OBJECTS;
-		theTotal += theCounts[r];
-		someCaps[r] = theCounts[r];
+		someCaps[r]		= theCounts[r];
+		theExtras[r]	= 0;
+		theShares[r]	= 0.0;
 	}
 
-	//	Each row's most:  its count times the largest factors, rounded up.
-	theFactor = CountScatterMax(md->itsCountScatter);
-	if (md->itsCountTrend != TrendNone && md->itsCountFarFactor > 1.0)
-		theFactor *= md->itsCountFarFactor;
-	if ( ! CountsVary(md) || theFactor <= 1.0 || theTotal >= MAX_SCATTERED_OBJECTS)
+	//	The rows with points of their own:  their own MAX_SCATTERED_OBJECTS.
+	for (r = 0; r < theNumRows; r++)
+	{
+		s = (ObjectSlot)(ObjectSlotSeveral + r);
+		if ( ! SharesPoints(md, s) )
+		{
+			someCaps[r] = RowCapWanted(md, s, theCounts[r]);
+			if (someCaps[r] > MAX_SCATTERED_OBJECTS)
+				someCaps[r] = MAX_SCATTERED_OBJECTS;
+		}
+		else
+			theTotal += theCounts[r];
+	}
+	if (theTotal >= MAX_SCATTERED_OBJECTS)
 		return;
 
+	//	The rows that share the points:  the room left after their counts,
+	//	shared in proportion to what they would add.
 	theExtraTotal = 0;
 	for (r = 0; r < theNumRows; r++)
 	{
-		theExtras[r] = (unsigned int) ceil(theCounts[r] * theFactor - 1.0e-9) - theCounts[r];
-		if (theExtras[r] > MAX_SCATTERED_OBJECTS)
-			theExtras[r] = MAX_SCATTERED_OBJECTS;
+		s = (ObjectSlot)(ObjectSlotSeveral + r);
+		if ( ! SharesPoints(md, s) )
+			continue;
+		theExtras[r] = RowCapWanted(md, s, theCounts[r]) - theCounts[r];
 		theExtraTotal += theExtras[r];
 	}
-
-	//	The room left after the counts, shared in proportion to what the rows would add.
 	theRoom = MAX_SCATTERED_OBJECTS - theTotal;
 	if (theExtraTotal <= theRoom)
 	{
@@ -1068,6 +1410,8 @@ static void SeveralCaps(
 		someCaps[r]		+= (unsigned int) floor(theShares[r]);
 		theGiven		+= (unsigned int) floor(theShares[r]);
 		theShares[r]	-= floor(theShares[r]);
+		if (theExtras[r] == 0)
+			theShares[r] = -1.0;
 	}
 	while (theGiven < theRoom)	//	the rest to the largest remainders, earlier rows first
 	{
@@ -1075,6 +1419,8 @@ static void SeveralCaps(
 		for (r = 1; r < theNumRows; r++)
 			if (theShares[r] > theShares[theBest])
 				theBest = r;
+		if (theShares[theBest] < 0.0)
+			break;
 		someCaps[theBest]++;
 		theShares[theBest] = -1.0;
 		theGiven++;
@@ -1086,12 +1432,18 @@ unsigned int SeveralCap(
 	ObjectSlot	aSlot)
 {
 	//	The most objects that aSlot's row of several per tile may show in a tile:
-	//	its count, unless the counts vary from tile to tile.
+	//	its count, unless its numbers vary from tile to tile.
 	unsigned int	theCaps[MAX_SEVERAL_KINDS];
+	bool			theVaryFlag;
+	unsigned int	s;
 
-	if ( ! IsSeveralSlot(aSlot) )
+	if ( ! IsSeveralSlot(aSlot) || (unsigned int) aSlot >= ObjectSlotSeveral + SeveralKindsPresent(md) )
 		return md->itsObjects[aSlot].itsCount;
-	if ( ! CountsVary(md) )
+	theVaryFlag = false;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+		if (CountsVary(md, (ObjectSlot) s))
+			theVaryFlag = true;
+	if ( ! theVaryFlag )
 		return md->itsObjects[aSlot].itsCount;
 	SeveralCaps(md, theCaps);
 	return theCaps[aSlot - ObjectSlotSeveral];
@@ -1102,16 +1454,15 @@ unsigned int SeveralCapFirst(
 	ObjectSlot	aSlot)
 {
 	//	As SeveralFirst(), with the rows taking as many points as they may show.
-	unsigned int	theCaps[MAX_SEVERAL_KINDS],
-					theFirst,
+	unsigned int	theFirst,
 					s;
 
-	if ( ! CountsVary(md) )
-		return SeveralFirst(md, aSlot);
-	SeveralCaps(md, theCaps);
+	if ( ! SharesPoints(md, aSlot) )
+		return 0;
 	theFirst = 0;
 	for (s = ObjectSlotSeveral; s < (unsigned int) aSlot && s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
-		theFirst += theCaps[s - ObjectSlotSeveral];
+		if (SharesPoints(md, (ObjectSlot) s))
+			theFirst += SeveralCap(md, (ObjectSlot) s);
 	return theFirst;
 }
 
@@ -1119,11 +1470,13 @@ unsigned int SeveralCapTotal(
 	ModelData	*md)
 {
 	//	As SeveralTotal(), with the rows taking as many points as they may show.
-	unsigned int	theTotal;
+	unsigned int	theTotal,
+					s;
 
-	if ( ! CountsVary(md) )
-		return SeveralTotal(md);
-	theTotal = SeveralCapFirst(md, (ObjectSlot)(ObjectSlotSeveral + SeveralKindsPresent(md)));
+	theTotal = 0;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+		if (SharesPoints(md, (ObjectSlot) s))
+			theTotal += SeveralCap(md, (ObjectSlot) s);
 	return (theTotal < MAX_SCATTERED_OBJECTS ? theTotal : MAX_SCATTERED_OBJECTS);
 }
 

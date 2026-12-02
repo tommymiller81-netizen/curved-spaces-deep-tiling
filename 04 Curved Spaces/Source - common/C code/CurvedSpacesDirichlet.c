@@ -1867,6 +1867,8 @@ static Honeycomb *AllocateHoneycomb(
 		theHoneycomb->itsFillRandomReady	= false;	//	added December 2026 (version 6.1)
 		theHoneycomb->itsFillEvenReady		= false;
 		theHoneycomb->itsFillSignature		= 0;
+		for (i = 0; i < MAX_FILL_GROUPS; i++)
+			theHoneycomb->itsFillGroupEven[i] = NULL;
 	}
 	else
 		goto CleanUpAllocateHoneycomb;
@@ -1908,11 +1910,15 @@ CleanUpAllocateHoneycomb:
 
 void FreeHoneycomb(Honeycomb **aHoneycomb)
 {
+	unsigned int	i;
+
 	if (aHoneycomb != NULL
 	 && *aHoneycomb != NULL)
 	{
 		FREE_MEMORY_SAFELY((*aHoneycomb)->itsCells);
 		FREE_MEMORY_SAFELY((*aHoneycomb)->itsVisibleCells);
+		for (i = 0; i < MAX_FILL_GROUPS; i++)	//	added December 2026 (version 6.1)
+			FREE_MEMORY_SAFELY((*aHoneycomb)->itsFillGroupEven[i]);
 		FREE_MEMORY_SAFELY(*aHoneycomb);
 	}
 }
@@ -2011,7 +2017,7 @@ ErrorText MergeHoneycombs(
 		if ( ! theDuplicates[i] )
 			(*aMerged)->itsCells[k++] = aSecond->itsCells[i];
 	//	Added December 2026 (version 6.1):  the cells keep their fill numbers, if both had them
-	//	(see RefreshTileFill()).
+	//	(see RefreshTileFill()).  The rows' own groups' even numbers get computed again when needed.
 	(*aMerged)->itsFillRandomReady	= (aFirst->itsFillRandomReady && aSecond->itsFillRandomReady);
 	(*aMerged)->itsFillEvenReady	= (aFirst->itsFillEvenReady   && aSecond->itsFillEvenReady);
 
@@ -3957,12 +3963,58 @@ void TileFillNumbers(
 	*someNumbers = (*someNumbers & 0x0000FFFFu) | ((uint32_t) theEven << 16);
 }
 
+//	Added December 2026 (version 6.1):  each row of objects its own fill (see ObjectSettings).
+//	The rows that share tile numbers (group 0, FILL_TILES_SHARED) use the numbers above.
+//	A row with numbers of its own (group g = 1 + the row) uses the tile's random number u_g
+//	from GroupHash() of FillHash(), and its even number v_g, computed as above from the
+//	neighbors' GroupHash() and kept in the honeycomb's itsFillGroupEven[g].  A row the same
+//	as another uses that row's group (see FillGroup()).  The numbers several per tile take their
+//	scatter factor and their roundings from a random stream of the row's group, so that the rows
+//	that share tiles also share each tile's richness:  group 0's stream is seeded by u, as
+//	before, and the others' by GroupHash().  Each row takes the stream's (1 + r)-th number for
+//	its rounding (r its place among the rows of several per tile), so that its numbers depend
+//	only on its own settings and its group.
+
+static uint64_t GroupHash(
+	uint64_t		aHash,
+	unsigned int	aGroup)
+{
+	uint64_t	theState;
+
+	theState = aHash ^ ((uint64_t) aGroup * 0xD1B54A32D192ED03ull);
+	return SplitMix64(&theState);
+}
+
 unsigned int TileFillCount(
-	uint32_t		aFillWord,
+	uint64_t		aFillWord,
 	unsigned int	aRow)	//	0 to MAX_SEVERAL_KINDS - 1
 {
-	//	How many objects row aRow of several per tile shows in a filled tile.
-	return (aFillWord >> (TILE_FILL_COUNT_BITS * aRow)) & TILE_FILL_COUNT_MASK;
+	//	How many objects row aRow of several per tile shows in the tile.
+	if (aRow >= MAX_SEVERAL_KINDS || (aFillWord & TILE_FILL_EMPTY) != 0)
+		return 0;
+	if (aRow < 4)
+		return (unsigned int)(aFillWord >> (TILE_FILL_COUNT_BITS * aRow)) & TILE_FILL_COUNT_MASK;
+	return (unsigned int)(aFillWord >> (32 + TILE_FILL_COUNT_BITS * (aRow - 4))) & TILE_FILL_COUNT_MASK;
+}
+
+bool TileFillRowEmpty(
+	uint64_t	aFillWord,
+	ObjectSlot	aSlot)
+{
+	//	Does the tile leave out aSlot's objects?
+	if ((aFillWord & TILE_FILL_EMPTY) != 0)
+		return true;
+	if ((unsigned int) aSlot < (unsigned int) ObjectSlotSeveral)
+		return (aFillWord & ((uint64_t) 1 << (TILE_FILL_ROW_EMPTY_BIT + (unsigned int) aSlot))) != 0;
+	if (IsSeveralSlot(aSlot))
+		return TileFillCount(aFillWord, aSlot - ObjectSlotSeveral) == 0;
+	return false;
+}
+
+static unsigned int TileFillCountShift(
+	unsigned int	aRow)
+{
+	return (aRow < 4 ? TILE_FILL_COUNT_BITS * aRow : 32 + TILE_FILL_COUNT_BITS * (aRow - 4));
 }
 
 static double CellDistanceFromStart(
@@ -4003,27 +4055,35 @@ uint64_t TileFillSignature(
 	ModelData	*md)
 {
 	//	A number for everything the cells' itsFillWord depends on, never 0.
-	uint64_t		theSignature;
-	unsigned int	theNumRows,
-					r;
+	uint64_t				theSignature;
+	unsigned int			s;
+	bool					theEvenlyFlag;
+	const ObjectSettings	*theRow;
 
 	theSignature = 0x2545F4914F6CDD1Dull;
-	MixIntoSignature(&theSignature, DoubleBits(md->itsFillPercent));
-	MixIntoSignature(&theSignature, DoubleBits(md->itsFillFarPercent));
-	MixIntoSignature(&theSignature, DoubleBits(md->itsFillDistance));
-	MixIntoSignature(&theSignature, DoubleBits(md->itsCountFarFactor));
-	MixIntoSignature(&theSignature, DoubleBits(md->itsCountDistance));
-	MixIntoSignature(&theSignature, (uint64_t) md->itsFillEvenlyFlag);
-	MixIntoSignature(&theSignature, (uint64_t) md->itsFillTrend);
-	MixIntoSignature(&theSignature, (uint64_t) md->itsCountTrend);
-	MixIntoSignature(&theSignature, (uint64_t) md->itsCountScatter);
 	MixIntoSignature(&theSignature, (uint64_t) md->itsSpaceType);
-	theNumRows = SeveralKindsPresent(md);
-	MixIntoSignature(&theSignature, (uint64_t) theNumRows);
-	for (r = 0; r < theNumRows; r++)
+	MixIntoSignature(&theSignature, (uint64_t) SeveralKindsPresent(md));
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
-		MixIntoSignature(&theSignature, (uint64_t) md->itsObjects[ObjectSlotSeveral + r].itsCount);
-		MixIntoSignature(&theSignature, (uint64_t) SeveralCap(md, (ObjectSlot)(ObjectSlotSeveral + r)));
+		theRow = &md->itsObjects[s];
+		MixIntoSignature(&theSignature, (uint64_t) ObjectIsShown(md, (ObjectSlot) s));
+		if ( ! ObjectIsShown(md, (ObjectSlot) s) )
+			continue;
+		MixIntoSignature(&theSignature, DoubleBits(theRow->itsFillPercent));
+		MixIntoSignature(&theSignature, DoubleBits(theRow->itsFillFarPercent));
+		MixIntoSignature(&theSignature, DoubleBits(theRow->itsFillDistance));
+		MixIntoSignature(&theSignature, (uint64_t) theRow->itsFillTrend);
+		MixIntoSignature(&theSignature, (uint64_t) FillGroup(md, (ObjectSlot) s, &theEvenlyFlag));
+		MixIntoSignature(&theSignature, (uint64_t) theEvenlyFlag);
+		if (IsSeveralSlot((ObjectSlot) s))
+		{
+			MixIntoSignature(&theSignature, (uint64_t) theRow->itsCount);
+			MixIntoSignature(&theSignature, (uint64_t) SeveralCap(md, (ObjectSlot) s));
+			MixIntoSignature(&theSignature, (uint64_t) theRow->itsCountTrend);
+			MixIntoSignature(&theSignature, DoubleBits(theRow->itsCountFarFactor));
+			MixIntoSignature(&theSignature, DoubleBits(theRow->itsCountDistance));
+			MixIntoSignature(&theSignature, (uint64_t) theRow->itsCountScatter);
+		}
 	}
 
 	return theSignature | 1;
@@ -4031,87 +4091,206 @@ uint64_t TileFillSignature(
 
 typedef struct
 {
+	bool			itsShown,			//	does the row count at all?
+					itsFillVaries,
+					itsCountsVary,
+					itsEvenlyFlag;		//	fill by the group's even numbers?
+	unsigned int	itsGroup,
+					itsCount,			//	several per tile:  the row's count
+					itsCap;				//		and the most it may show
+	CountScatter	itsScatter;
+} RowFillPlan;
+
+typedef struct
+{
 	ModelData		*itsModelData;		//	read only
 	Honeycomb		*itsHoneycomb;
 	MatrixList		*itsFacePairings;
 	double			itsResolution;
-	bool			itsRandomWanted,	//	compute the random numbers?
-					itsEvenWanted,		//	compute the even numbers?
-					itsEvenlyFlag,		//	fill by the even numbers?
-					itsFillVaries,
-					itsCountsVary;
-	unsigned int	itsNumRows,
-					itsCounts[MAX_SEVERAL_KINDS],
-					itsCaps[MAX_SEVERAL_KINDS];
+	bool			itsRandomWanted,	//	compute group 0's random numbers?
+					itsEvenWanted,		//	compute group 0's even numbers?
+					itsHashWanted,		//	compute the cells' hashes, for the other groups?
+					itsNeighborsWanted,	//	the neighbors' hashes too, for the other groups' even numbers?
+					itsGroupUsed[MAX_FILL_GROUPS],
+					itsGroupStream[MAX_FILL_GROUPS],	//	does some row of the group need its random stream?
+					itsGroupEvenToMake[MAX_FILL_GROUPS];
+	RowFillPlan		itsRows[NUM_OBJECT_SLOTS];
 } TileFillJob;
 
 static void TileFillTask(
 	void			*aJob,
 	unsigned int	aTask)
 {
-	TileFillJob		*theJob		= (TileFillJob *) aJob;
-	ModelData		*md			= theJob->itsModelData;
-	unsigned int	theStart	= aTask * FILL_CELLS_PER_TASK,
-					theEnd		= theStart + FILL_CELLS_PER_TASK,
+	TileFillJob		*theJob			= (TileFillJob *) aJob;
+	ModelData		*md				= theJob->itsModelData;
+	Honeycomb		*theHoneycomb	= theJob->itsHoneycomb;
+	unsigned int	theStart		= aTask * FILL_CELLS_PER_TASK,
+					theEnd			= theStart + FILL_CELLS_PER_TASK,
+					theNumFaces		= 0,
 					theNumber,
 					theCount,
+					theRank,
 					i,
-					r;
+					f,
+					g,
+					r,
+					s;
 	Honeycell		*theCell;
 	double			theDistance,
-					theTrend,
-					theScatter,
-					theMean;
-	uint64_t		theState;
-	uint32_t		theWord;
+					theMean,
+					theEven,
+					theInverseSpacing,
+					theUniforms[MAX_FILL_GROUPS],
+					theRoundings[MAX_FILL_GROUPS][MAX_SEVERAL_KINDS];
+	uint64_t		theHash			= 0,
+					theOwnHash,
+					theState,
+					*theNeighborHashes	= NULL,
+					theWord;
+	unsigned int	theRandom[MAX_FILL_GROUPS],
+					theEvenNumbers[MAX_FILL_GROUPS];
+	bool			theFilledFlag,
+					theAnyShownFlag;
+	Vector			theNeighborPoint,
+					theNeighborCenter;
+	const RowFillPlan	*thePlan;
 
-	if (theEnd > theJob->itsHoneycomb->itsNumCells)
-		theEnd = theJob->itsHoneycomb->itsNumCells;
+	if (theEnd > theHoneycomb->itsNumCells)
+		theEnd = theHoneycomb->itsNumCells;
+	theInverseSpacing = 1.0 / theJob->itsResolution;
+	if (theJob->itsNeighborsWanted && theJob->itsFacePairings != NULL && theJob->itsFacePairings->itsNumMatrices > 0)
+	{
+		theNumFaces			= theJob->itsFacePairings->itsNumMatrices;
+		theNeighborHashes	= (uint64_t *) GET_MEMORY(theNumFaces * sizeof(uint64_t));
+		if (theNeighborHashes == NULL)
+			theNumFaces = 0;
+	}
 
 	for (i = theStart; i < theEnd; i++)
 	{
-		theCell = &theJob->itsHoneycomb->itsCells[i];
+		theCell = &theHoneycomb->itsCells[i];
 
+		//	group 0's numbers, kept in the cell
 		if (theJob->itsRandomWanted || theJob->itsEvenWanted)
 			TileFillNumbers(&theCell->itsCellCenterInWorldSpace, &theCell->itsMatrix,
 							theJob->itsFacePairings, theJob->itsResolution,
 							theJob->itsEvenWanted, &theCell->itsFillNumbers);
 
+		//	the other groups' numbers
+		if (theJob->itsHashWanted)
+			theHash = FillHash(&theCell->itsCellCenterInWorldSpace, theInverseSpacing);
+		if (theJob->itsNeighborsWanted)
+		{
+			for (f = 0; f < theNumFaces; f++)
+			{
+				theNeighborPoint = (Vector){{	theJob->itsFacePairings->itsMatrices[f].m[3][0],
+												theJob->itsFacePairings->itsMatrices[f].m[3][1],
+												theJob->itsFacePairings->itsMatrices[f].m[3][2],
+												theJob->itsFacePairings->itsMatrices[f].m[3][3]}};
+				VectorTimesMatrix(&theNeighborPoint, &theCell->itsMatrix, &theNeighborCenter);
+				theNeighborHashes[f] = FillHash(&theNeighborCenter, theInverseSpacing);
+			}
+			for (g = 1; g < MAX_FILL_GROUPS; g++)
+			{
+				if ( ! theJob->itsGroupEvenToMake[g] )
+					continue;
+				theOwnHash	= GroupHash(theHash, g);
+				theRank		= 0;
+				for (f = 0; f < theNumFaces; f++)
+					if (GroupHash(theNeighborHashes[f], g) < theOwnHash)
+						theRank++;
+				theEven = ((double) theRank + ((double)((theOwnHash >> 32) & 0xFFFF) + 0.5) / 65536.0) / (double)(theNumFaces + 1);
+				theEven = floor(theEven * 65536.0);
+				theHoneycomb->itsFillGroupEven[g][i] = (uint16_t)(theEven > 65535.0 ? 65535.0 : (theEven < 0.0 ? 0.0 : theEven));
+			}
+		}
+
 		theDistance = CellDistanceFromStart(&theCell->itsCellCenterInWorldSpace, md->itsSpaceType);
 
-		//	filled or empty?
-		if (theJob->itsFillVaries && theDistance > FILL_START_DISTANCE)
+		for (g = 0; g < MAX_FILL_GROUPS; g++)
 		{
-			theNumber = (theJob->itsEvenlyFlag ? (theCell->itsFillNumbers >> 16) : (theCell->itsFillNumbers & 0xFFFFu));
-			if ( ! (((double) theNumber + 0.5) / 65536.0 < FillFraction(md, theDistance)) )
-			{
-				theCell->itsFillWord = TILE_FILL_EMPTY;
+			if ( ! theJob->itsGroupUsed[g] )
 				continue;
+			if (g == 0)
+			{
+				theRandom[0]		= theCell->itsFillNumbers & 0xFFFFu;
+				theEvenNumbers[0]	= theCell->itsFillNumbers >> 16;
+				theState			= 0x9E3779B97F4A7C15ull ^ (uint64_t) theRandom[0];
+			}
+			else
+			{
+				theOwnHash			= GroupHash(theHash, g);
+				theRandom[g]		= (unsigned int)(theOwnHash >> 48);
+				theEvenNumbers[g]	= (theHoneycomb->itsFillGroupEven[g] != NULL ?
+										theHoneycomb->itsFillGroupEven[g][i] : theRandom[g]);
+				theState			= 0x9E3779B97F4A7C15ull ^ theOwnHash;
+			}
+			if (theJob->itsGroupStream[g])
+			{
+				theUniforms[g] = RandomFraction(&theState);
+				for (r = 0; r < MAX_SEVERAL_KINDS; r++)
+					theRoundings[g][r] = RandomFraction(&theState);
 			}
 		}
 
-		//	the numbers several per tile
-		theWord = 0;
-		if (theJob->itsCountsVary)
+		theWord			= 0;
+		theAnyShownFlag	= false;
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 		{
-			theTrend	= CountTrendFactor(md, theDistance);
-			theState	= 0x9E3779B97F4A7C15ull ^ (uint64_t)(theCell->itsFillNumbers & 0xFFFFu);
-			theScatter	= CountScatterFactor(md->itsCountScatter, RandomFraction(&theState));
-			for (r = 0; r < theJob->itsNumRows; r++)
+			thePlan = &theJob->itsRows[s];
+			if ( ! thePlan->itsShown )
 			{
-				theMean		= theJob->itsCounts[r] * theTrend * theScatter;
-				theMean		= floor(theMean + RandomFraction(&theState));
-				theCount	= (theMean > 0.0 ? (theMean < (double) theJob->itsCaps[r] ? (unsigned int) theMean : theJob->itsCaps[r]) : 0);
-				theWord		|= (uint32_t) theCount << (TILE_FILL_COUNT_BITS * r);
+				if (s < (unsigned int) ObjectSlotSeveral)
+					theWord |= (uint64_t) 1 << (TILE_FILL_ROW_EMPTY_BIT + s);
+				continue;
 			}
+
+			//	does the tile show the row?  (The tile at the start shows every row.)
+			theFilledFlag = true;
+			if (thePlan->itsFillVaries && theDistance > FILL_START_DISTANCE)
+			{
+				g			= thePlan->itsGroup;
+				theNumber	= (thePlan->itsEvenlyFlag ? theEvenNumbers[g] : theRandom[g]);
+				theFilledFlag = (((double) theNumber + 0.5) / 65536.0 < FillFraction(md, (ObjectSlot) s, theDistance));
+			}
+
+			if (s < (unsigned int) ObjectSlotSeveral)
+			{
+				if (theFilledFlag)
+					theAnyShownFlag = true;
+				else
+					theWord |= (uint64_t) 1 << (TILE_FILL_ROW_EMPTY_BIT + s);
+				continue;
+			}
+
+			//	the row's number several per tile
+			r			= s - ObjectSlotSeveral;
+			theCount	= 0;
+			if (theFilledFlag)
+			{
+				if (thePlan->itsCountsVary)
+				{
+					g		= thePlan->itsGroup;
+					theMean	= thePlan->itsCount * CountTrendFactor(md, (ObjectSlot) s, theDistance)
+							* CountScatterFactor(thePlan->itsScatter, theUniforms[g]);
+					theMean	= floor(theMean + theRoundings[g][r]);
+					theCount = (theMean > 0.0 ? (theMean < (double) thePlan->itsCap ? (unsigned int) theMean : thePlan->itsCap) : 0);
+				}
+				else
+					theCount = thePlan->itsCap;
+			}
+			if (theCount > TILE_FILL_COUNT_MASK)
+				theCount = TILE_FILL_COUNT_MASK;
+			if (theCount > 0)
+				theAnyShownFlag = true;
+			theWord |= (uint64_t) theCount << TileFillCountShift(r);
 		}
-		else
-		{
-			for (r = 0; r < theJob->itsNumRows; r++)
-				theWord |= (uint32_t) theJob->itsCaps[r] << (TILE_FILL_COUNT_BITS * r);
-		}
+		if ( ! theAnyShownFlag )
+			theWord |= TILE_FILL_EMPTY;
 		theCell->itsFillWord = theWord;
 	}
+
+	FREE_MEMORY_SAFELY(theNeighborHashes);
 }
 
 void RefreshTileFill(
@@ -4122,19 +4301,65 @@ void RefreshTileFill(
 	//	so a new honeycomb or new settings take effect at the next frame.
 	Honeycomb		*theHoneycomb;
 	uint64_t		theSignature;
-	bool			theEvenWanted;
+	bool			theEven0Wanted,
+					theGroupEvenMissing,
+					theGroupEvenWanted[MAX_FILL_GROUPS];
 	TileFillJob		theJob;
-	unsigned int	r;
+	unsigned int	g,
+					s;
+	RowFillPlan		*thePlan;
 
 	theHoneycomb = md->itsHoneycomb;
 	if (theHoneycomb == NULL || theHoneycomb->itsNumCells == 0 || ! TileFillActive(md))
 		return;
 
-	theSignature	= TileFillSignature(md);
-	theEvenWanted	= (md->itsFillEvenlyFlag && FillVaries(md));
+	//	what each row needs
+	memset(&theJob, 0, sizeof(theJob));
+	for (g = 0; g < MAX_FILL_GROUPS; g++)
+		theGroupEvenWanted[g] = false;
+	theEven0Wanted = false;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		thePlan = &theJob.itsRows[s];
+		thePlan->itsShown		= ObjectIsShown(md, (ObjectSlot) s);
+		thePlan->itsFillVaries	= FillVaries(md, (ObjectSlot) s);
+		thePlan->itsCountsVary	= CountsVary(md, (ObjectSlot) s);
+		thePlan->itsGroup		= FillGroup(md, (ObjectSlot) s, &thePlan->itsEvenlyFlag);
+		thePlan->itsCount		= md->itsObjects[s].itsCount;
+		thePlan->itsCap			= (IsSeveralSlot((ObjectSlot) s) ? SeveralCap(md, (ObjectSlot) s) : 0);
+		thePlan->itsScatter		= md->itsObjects[s].itsCountScatter;
+		if (thePlan->itsCap > TILE_FILL_COUNT_MASK)
+			thePlan->itsCap = TILE_FILL_COUNT_MASK;
+		if ( ! thePlan->itsShown || thePlan->itsGroup >= MAX_FILL_GROUPS )
+		{
+			thePlan->itsFillVaries	= false;
+			thePlan->itsCountsVary	= false;
+			thePlan->itsGroup		= 0;
+			continue;
+		}
+		if (thePlan->itsFillVaries || thePlan->itsCountsVary)
+			theJob.itsGroupUsed[thePlan->itsGroup] = true;
+		if (thePlan->itsCountsVary)
+			theJob.itsGroupStream[thePlan->itsGroup] = true;
+		if (thePlan->itsFillVaries && thePlan->itsEvenlyFlag)
+		{
+			if (thePlan->itsGroup == 0)
+				theEven0Wanted = true;
+			else
+				theGroupEvenWanted[thePlan->itsGroup] = true;
+		}
+	}
+	theJob.itsGroupUsed[0] = true;	//	the cells' own numbers, always kept
+	theGroupEvenMissing = false;
+	for (g = 1; g < MAX_FILL_GROUPS; g++)
+		if (theGroupEvenWanted[g] && theHoneycomb->itsFillGroupEven[g] == NULL)
+			theGroupEvenMissing = true;
+
+	theSignature = TileFillSignature(md);
 	if (theHoneycomb->itsFillSignature == theSignature
 	 && theHoneycomb->itsFillRandomReady
-	 && (theHoneycomb->itsFillEvenReady || ! theEvenWanted))
+	 && (theHoneycomb->itsFillEvenReady || ! theEven0Wanted)
+	 && ! theGroupEvenMissing)
 	{
 		return;
 	}
@@ -4142,21 +4367,25 @@ void RefreshTileFill(
 	theJob.itsModelData		= md;
 	theJob.itsHoneycomb		= theHoneycomb;
 	theJob.itsRandomWanted	= ! theHoneycomb->itsFillRandomReady;
-	theJob.itsEvenWanted	= (theEvenWanted && ! theHoneycomb->itsFillEvenReady);
-	theJob.itsEvenlyFlag	= md->itsFillEvenlyFlag;
-	theJob.itsFillVaries	= FillVaries(md);
-	theJob.itsCountsVary	= CountsVary(md);
-	theJob.itsNumRows		= SeveralKindsPresent(md);
-	for (r = 0; r < MAX_SEVERAL_KINDS; r++)
+	theJob.itsEvenWanted	= (theEven0Wanted && ! theHoneycomb->itsFillEvenReady);
+	theJob.itsHashWanted	= false;
+	for (g = 1; g < MAX_FILL_GROUPS; g++)
 	{
-		theJob.itsCounts[r]	= (r < theJob.itsNumRows ? md->itsObjects[ObjectSlotSeveral + r].itsCount : 0);
-		theJob.itsCaps[r]	= (r < theJob.itsNumRows ? SeveralCap(md, (ObjectSlot)(ObjectSlotSeveral + r)) : 0);
-		if (theJob.itsCaps[r] > TILE_FILL_COUNT_MASK)
-			theJob.itsCaps[r] = TILE_FILL_COUNT_MASK;
+		if (theJob.itsGroupUsed[g])
+			theJob.itsHashWanted = true;
+		if (theGroupEvenWanted[g] && theHoneycomb->itsFillGroupEven[g] == NULL)
+		{
+			theHoneycomb->itsFillGroupEven[g] = (uint16_t *) GET_MEMORY(theHoneycomb->itsNumCells * sizeof(uint16_t));
+			if (theHoneycomb->itsFillGroupEven[g] != NULL)	//	otherwise the group's random numbers stand in
+			{
+				theJob.itsGroupEvenToMake[g]	= true;
+				theJob.itsNeighborsWanted		= true;
+			}
+		}
 	}
 	theJob.itsFacePairings	= NULL;
 	theJob.itsResolution	= 1.0e-3;
-	if (theJob.itsRandomWanted || theJob.itsEvenWanted)
+	if (theJob.itsRandomWanted || theJob.itsEvenWanted || theJob.itsHashWanted)
 	{
 		theJob.itsFacePairings	= GetDirichletDomainFacePairings(md->itsDirichletDomain);	//	NULL for the 3-sphere
 		theJob.itsResolution	= TileFillResolution(theJob.itsFacePairings);
