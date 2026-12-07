@@ -631,7 +631,8 @@ static NSString * const	kSettingFogLength				= @"FogLength";
 static NSString * const	kSettingDimming					= @"Dimming";
 static NSString * const	kSettingRedshiftColors			= @"RedshiftColors";
 static NSString * const	kSettingDimmingReference		= @"FullBrightnessTo";	//	version 6:  D₀
-static NSString * const	kSettingDistanceLaw				= @"DistanceLaw";		//	version 6.1.1:  by geometry (default), de Sitter, Hubble law or none
+static NSString * const	kSettingDistanceLaw				= @"DistanceLaw";		//	version 6.1.1:  by geometry (default), de Sitter, Hubble law or none (version 6.2:  or elliptical)
+static NSString * const	kSettingDeSitterView			= @"DeSitterView";		//	version 6.2:  the de Sitter view (off by default)
 static NSString * const	kSettingRedshiftRange			= @"RedshiftRange";		//	version 6:  z_max (replaces version 3's DeSitterRadius)
 static NSString * const	kSettingBrightness				= @"Brightness";
 static NSString * const	kSettingLightBackground			= @"LightBackground";
@@ -1447,6 +1448,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		kSettingDimming:			@(md->itsDimmingFlag),
 		kSettingRedshiftColors:		@((int) md->itsRedshiftColoring),
 		kSettingDistanceLaw:		@((int) md->itsDistanceLaw),		//	version 6.1.1
+		kSettingDeSitterView:		@(md->itsDeSitterView),			//	version 6.2
 		kSettingDimmingReference:	@(md->itsDimmingReference),	//	version 6
 		kSettingRedshiftRange:		@(md->itsRedshiftRange),
 		kSettingBrightness:			@(md->itsBrightness),
@@ -1563,9 +1565,10 @@ static void WriteModelSettings(
 	if (SETTING(kSettingDistanceLaw))		//	version 6.1.1;  spaces saved earlier take the default, by geometry
 	{
 		n = [v intValue];
-		if (n >= (int) DistanceLawByGeometry && n <= (int) DistanceLawNone)
+		if (n >= (int) DistanceLawByGeometry && n <= (int) DistanceLawElliptical)	//	version 6.2:  the elliptical law too
 			md->itsDistanceLaw = (DistanceLaw) n;
 	}
+	if (SETTING(kSettingDeSitterView))		md->itsDeSitterView				= [v boolValue];	//	version 6.2;  spaces saved earlier take the default, off
 	if (SETTING(kSettingDimmingReference))	md->itsDimmingReference		= ClampDouble([v doubleValue], MIN_DIMMING_REFERENCE, MAX_DIMMING_REFERENCE);	//	version 6
 	if (SETTING(kSettingRedshiftRange))		md->itsRedshiftRange			= ClampDouble([v doubleValue], MIN_REDSHIFT_RANGE, MAX_REDSHIFT_RANGE);
 	if (SETTING(kSettingBrightness))		md->itsBrightness				= ClampDouble([v doubleValue], MIN_BRIGHTNESS, MAX_BRIGHTNESS);
@@ -1951,6 +1954,7 @@ static bool HornBuildProgress(
 					*itsRedshiftRangeValue,			//	version 6
 					*itsDimmingReferenceValue,
 					*itsDimmingNote,
+					*itsDeSitterViewNote,			//	version 6.2
 					*itsBrightnessValue,
 					*itsDepthCueNote,
 					*itsObjectSummary,				//	version 5 from here on
@@ -1966,6 +1970,7 @@ static bool HornBuildProgress(
 					*itsRightAngleMarksCheckbox,	//	version 6.0.1
 					*itsLegendCheckbox,				//	version 6.0.1
 					*itsDimmingCheckbox,
+					*itsDeSitterViewCheckbox,		//	version 6.2
 					*itsBrightnessResetButton,
 					*itsLightBackgroundCheckbox,
 					*itsObjectNewPositionsButton,	//	version 5 from here on
@@ -3942,11 +3947,22 @@ CleanUpOpenSpace:
 							self, @selector(deepTilingDistanceLawChanged:));
 	[itsDistanceLawPopUp addItemWithTitle:@"de Sitter (z + 1 = cosh d, D_L = tanh d)"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawDeSitter];
+	[itsDistanceLawPopUp addItemWithTitle:@"Elliptical (z + 1 = 1/cos d, D_L = sin d)"];	//	version 6.2:  de Sitter's law in his elliptical space
+	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawElliptical];
 	[itsDistanceLawPopUp addItemWithTitle:@"Hubble law (z = d, D_L = d)"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawHubble];
 	[itsDistanceLawPopUp addItemWithTitle:@"None"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawNone];
-	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  By default de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in spherical spaces;  Restore Default goes back to that."];
+	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  By default de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in spherical spaces;  Restore Default goes back to that.  Elliptical is de Sitter's law in his elliptical space, with the horizon at d = π/2;  it is the default in spherical spaces while the de Sitter view is on."];
+
+	//	Added December 2026 (version 6.2):  the de Sitter view, with a note on what it does in this space
+	y -= 30.0;
+	itsDeSitterViewCheckbox = AddCheckbox(theTab, @"de Sitter view", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH + 4.0, 20.0),
+							self, @selector(deepTilingDeSitterViewChanged:));
+	[itsDeSitterViewCheckbox setToolTip:@"Shows a hyperbolic space as de Sitter's static universe, with h = d and R = 1.  The program's hyperbolic geometry is the one that light follows.  Rulers at rest measure lengths that are cosh d times shorter at distance d.  So an object of a fixed proper size has an image of size 1/tanh d, not 1/sinh d, and objects spread evenly through the tiling are (z + 1)³ times too many.  With the view on, each object keeps its proper size, and is kept with probability 1/(z + 1)³.  The walls stay where they are.  A spherical space is shown as de Sitter's elliptical space, out to the horizon at d = π/2.  Flat spaces stay as they are."];
+	AttachRestoreDefaultMenu(itsDeSitterViewCheckbox, kSettingDeSitterView, self);
+	itsDeSitterViewNote = AddLabel(theTab, @"", NSMakeRect(theControlX, y - 8.0, W - theControlX - DTP_TAB_MARGIN, 30.0), true);
+	y -= 4.0;	//	room for the note's second line
 
 	y -= 32.0;
 	itsFogCheckbox = AddCheckbox(theTab, @"Fog", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
@@ -4464,6 +4480,7 @@ CleanUpOpenSpace:
 	unsigned int		theNumRightAngles;		//	version 6.0.1
 	RedshiftColoring	theColoring;
 	DistanceLaw			theLaw;			//	version 6.1.1
+	bool				theDeSitterFlag;	//	version 6.2
 	ObjectSettings		theObjects[NUM_OBJECT_SLOTS];	//	version 5;  version 6:  by placement
 	const ObjectSettings	*theSeveral;
 	unsigned int		theNumSeveralKinds,				//	version 6.0.1
@@ -4514,7 +4531,7 @@ CleanUpOpenSpace:
 	theAperture						= md->itsAperture;	//	version 6
 	theFogFlag						= md->itsFogFlag;
 	theVerticesFlag					= AnyObjectsAtVertices(md);	//	version 5
-	theBackHemisphereFlag			= md->itsDrawBackHemisphere;
+	theBackHemisphereFlag			= DrawsBackHemisphere(md);	//	version 6.2:  not in the de Sitter view
 	theFieldOfView					= md->itsFieldOfView;
 	theAutoDepthFlag				= md->itsAutoDepthFlag;
 	theTelescopeFlag				= md->itsTelescopeFlag;
@@ -4528,6 +4545,7 @@ CleanUpOpenSpace:
 	theRedshiftRange				= md->itsRedshiftRange;
 	theColoring						= md->itsRedshiftColoring;
 	theLaw							= EffectiveDistanceLaw(md);	//	version 6.1.1:  the default resolved by geometry
+	theDeSitterFlag					= md->itsDeSitterView;		//	version 6.2
 	theBrightness					= md->itsBrightness;
 	theLightFlag					= md->itsLightBackgroundFlag;
 	memcpy(theObjects, md->itsObjects, sizeof(theObjects));	//	version 5
@@ -4869,6 +4887,33 @@ CleanUpOpenSpace:
 	[itsDistanceLawPopUp selectItemWithTag:theLaw];	//	version 6.1.1
 	[itsDistanceLawPopUp setEnabled:theCuesFlag];
 
+	//	Version 6.2:  the de Sitter view, which leaves flat spaces as they are
+	[itsDeSitterViewCheckbox setState:(theDeSitterFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsDeSitterViewCheckbox setEnabled:(theCuesFlag && (theSpaceType == SpaceHyperbolic || theSpaceType == SpaceSpherical))];
+	if ( ! theCuesFlag )
+		theText = @"Needs the version 3 GPU functions.";
+	else
+	switch (theSpaceType)
+	{
+		case SpaceHyperbolic:
+			theText = (theDeSitterFlag ?
+				@"Image sizes go as 1/tanh\u00A0d. Each object is kept with probability 1/(z\u00A0+\u00A01)³." :
+				@"");
+			break;
+		case SpaceSpherical:
+			theText = (theDeSitterFlag ?
+				@"de Sitter's elliptical space: nothing shows beyond the horizon at d\u00A0=\u00A0π/2." :
+				@"");
+			break;
+		case SpaceFlat:
+			theText = @"Flat spaces stay as they are.";
+			break;
+		default:
+			theText = @"";
+			break;
+	}
+	[itsDeSitterViewNote setStringValue:theText];
+
 	[itsRedshiftPopUp selectItemWithTag:theColoring];
 	[itsRedshiftPopUp setEnabled:(theCuesFlag && theLaw != DistanceLawNone)];
 	[itsRedshiftColorBar setColoring:((theCuesFlag && theLaw != DistanceLawNone) ? theColoring : RedshiftColoringNone)];
@@ -4900,6 +4945,14 @@ CleanUpOpenSpace:
 			theText = [NSString stringWithFormat:
 				@"Hubble law (q₀\u00A0=\u00A01) with D_L\u00A0=\u00A0z\u00A0=\u00A0d. At the drawing depth z\u00A0=\u00A0%@.",
 				FormatRedshift(theZ)];
+			break;
+		case DistanceLawElliptical:	//	version 6.2;  the redshift is infinite from the horizon on
+			if (isfinite(theZ))
+				theText = [NSString stringWithFormat:
+					@"de Sitter's elliptical space with R\u00A0=\u00A01 and χ\u00A0=\u00A0d, so D_L\u00A0=\u00A0sin\u00A0d and z\u00A0+\u00A01\u00A0=\u00A01/cos\u00A0d. At the drawing depth d\u00A0=\u00A0%.3g: z\u00A0=\u00A0%@, D_L\u00A0=\u00A0%.4g.",
+					theEffectiveDepth, FormatRedshift(theZ), LuminosityDistance(theLaw, theEffectiveDepth)];
+			else
+				theText = @"de Sitter's elliptical space with R\u00A0=\u00A01 and χ\u00A0=\u00A0d, so D_L\u00A0=\u00A0sin\u00A0d and z\u00A0+\u00A01\u00A0=\u00A01/cos\u00A0d. The drawing depth reaches the horizon at d\u00A0=\u00A0π/2, where z is infinite.";
 			break;
 		default:
 			theText = @"No distance law: no inverse-square dimming and no redshift colors.";
@@ -5310,7 +5363,7 @@ static double NarrowestFieldForDepth(
 	}
 	theVertexFlag			= (AnyObjectsAtVertices(md)	//	version 5:  any kind
 							&& md->itsNumVertexClasses > 0
-							&& ! md->itsDrawBackHemisphere);
+							&& ! DrawsBackHemisphere(md));	//	version 6.2:  not in the de Sitter view
 	theNumVertexObjects		= md->itsNumVertexObjectsDrawn;
 	theCappedFlag			= md->itsVertexObjectsCapped;
 	theHornFlag				= md->itsHornInstalled;	//	version 5
@@ -5680,6 +5733,7 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingDimming])			SetDimmingFlag(md, b);
 	else if ([aKey isEqualToString:kSettingRedshiftColors])		SetRedshiftColoring(md, (RedshiftColoring)[aValue intValue]);
 	else if ([aKey isEqualToString:kSettingDistanceLaw])		SetDistanceLaw(md, (DistanceLaw)[aValue intValue]);	//	version 6.1.1
+	else if ([aKey isEqualToString:kSettingDeSitterView])		SetDeSitterView(md, b);	//	version 6.2
 	else if ([aKey isEqualToString:kSettingDimmingReference])	SetDimmingReference(md, v);	//	version 6
 	else if ([aKey isEqualToString:kSettingRedshiftRange])		SetRedshiftRange(md, v);
 	else if ([aKey isEqualToString:kSettingBrightness])			SetBrightness(md, v);
@@ -7470,6 +7524,18 @@ static NSString *FillPopoverTitle(
 
 	[itsModel lockModelData:&md];
 	SetDistanceLaw(md, (DistanceLaw) [[itsDistanceLawPopUp selectedItem] tag]);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingDeSitterViewChanged:(id)sender
+{
+	//	Added December 2026 (version 6.2):  the de Sitter view (see itsDeSitterView in ModelData).
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetDeSitterView(md, [itsDeSitterViewCheckbox state] == NSControlStateValueOn);
 	[itsModel unlockModelData:&md];
 
 	[self refreshDeepTilingPanel];

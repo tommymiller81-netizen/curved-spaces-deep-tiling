@@ -1059,8 +1059,8 @@ struct ModelData
 	//	While the view is on, in a hyperbolic space
 	//
 	//		- each object is drawn at its proper size and shape, cut off at the horizon
-	//		  (the GPU functions draw the scene in the proper geometry's coordinates;
-	//		  see CurvedSpacesGPUFunctions.metal), and
+	//		  (the GPU functions find each of its vertices in the proper geometry;
+	//		  see "The de Sitter view" in CurvedSpacesGPUFunctions.metal), and
 	//		- each object is kept with probability 1/cosh³ h, h being its distance
 	//		  from the observer now (see CollectDeSitterObjects()),
 	//
