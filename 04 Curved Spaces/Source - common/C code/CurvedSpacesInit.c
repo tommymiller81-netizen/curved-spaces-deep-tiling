@@ -67,6 +67,7 @@ void SetUpModelData(ModelData *md)
 	md->itsLightBackgroundFlag		= false;
 	md->itsRedshiftColoring			= RedshiftColoringNone;
 	md->itsDistanceLaw				= DistanceLawByGeometry;	//	version 6.1.1
+	md->itsDeSitterView				= false;	//	version 6.2
 	md->itsDepthCuesAvailable		= true;	//	the renderer clears it if it must use the version 2.1 GPU functions
 	md->itsVertexFigureScale		= 1.0;
 	md->itsVertexFigureScaleLimit	= MAX_VERTEX_FIGURE_SCALE;

@@ -214,6 +214,7 @@ typedef struct
 } MatrixList;
 
 #define MAX_FILL_GROUPS	12	//	added December 2026 (version 6.1):  1 + NUM_OBJECT_SLOTS (see FillGroup())
+#define MAX_THINNING_ROWS	(MAX_FILL_GROUPS - 1)	//	added December 2026 (version 6.2):  NUM_OBJECT_SLOTS
 
 typedef struct
 {
@@ -256,6 +257,17 @@ typedef struct
 	//	see FillGroup()), the cells' even numbers, or NULL until a row needs them.  Group 0's
 	//	are the high 16 bits of the cells' itsFillNumbers.
 	uint16_t		*itsFillGroupEven[MAX_FILL_GROUPS];
+
+	//	Added December 2026 (version 6.2):  for the de Sitter view (see CollectDeSitterObjects()),
+	//	a number for each cell, from the cell's TileHash(), or NULL until the view first needs them;
+	//	and for each row of objects (each ObjectSlot) the cells that may keep one of the row's
+	//	objects while the observer stays in the central tile, in the honeycomb's order, along with
+	//	the number of objects to a tile and the reach that the list was made for, or NULL.
+	uint32_t		*itsThinningSeeds;
+	unsigned int	*itsThinningCells[MAX_THINNING_ROWS],
+					itsNumThinningCells[MAX_THINNING_ROWS],
+					itsThinningCellsObjects[MAX_THINNING_ROWS];
+	double			itsThinningCellsReach[MAX_THINNING_ROWS];
 } Honeycomb;
 
 //	Added November 2026 (version 3):  coloring by redshift.
@@ -271,12 +283,16 @@ typedef enum
 //	chosen on the Light tab in every geometry.  The default, DistanceLawByGeometry,
 //	is de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in
 //	spherical spaces, as in versions 6 to 6.1;  see EffectiveDistanceLaw().
+//	(Version 6.2:  DistanceLawElliptical, de Sitter's law in his elliptical space, the default
+//	in spherical spaces while the de Sitter view is on.  The settings store a law by its number,
+//	so new laws go at the end.)
 typedef enum
 {
 	DistanceLawByGeometry,	//	the default
 	DistanceLawDeSitter,	//	z + 1 = cosh d,  D_L = tanh d
 	DistanceLawHubble,		//	z = d,  D_L = d  (q₀ = 1)
-	DistanceLawNone			//	no inverse-square dimming and no redshift colors
+	DistanceLawNone,		//	no inverse-square dimming and no redshift colors
+	DistanceLawElliptical	//	z + 1 = 1/cos d,  D_L = sin d,  out to the horizon at d = π/2
 } DistanceLaw;
 
 typedef enum
@@ -1030,6 +1046,32 @@ struct ModelData
 	DistanceLaw		itsDistanceLaw;			//	version 6.1.1:  replaces the choice by geometry above
 	double			itsBrightness;			//	1.0 = the images' own colors
 
+	//	Added December 2026 (version 6.2):  the de Sitter view, off by default.
+	//
+	//	With h = d and R = 1, the program's hyperbolic space is the optical geometry of
+	//	de Sitter's static universe:  light follows its geodesics, so every image appears
+	//	in the right direction.  The universe's own (proper) geometry is a hemisphere of
+	//	a 3-sphere, in which the point at hyperbolic distance h sits at the angle χ from
+	//	the observer with sin χ = tanh h, the horizon (h = ∞) at χ = π/2.  Lengths at h are
+	//	cosh h times shorter in the proper geometry than in the optical one.  So an object
+	//	of proper size ℓ subtends ℓ / tanh h, not ℓ / sinh h, and objects spread evenly
+	//	through the optical geometry are (z + 1)³ = cosh³ h times too many per proper volume.
+	//	While the view is on, in a hyperbolic space
+	//
+	//		- each object is drawn at its proper size and shape, cut off at the horizon
+	//		  (the GPU functions draw the scene in the proper geometry's coordinates;
+	//		  see CurvedSpacesGPUFunctions.metal), and
+	//		- each object is kept with probability 1/cosh³ h, h being its distance
+	//		  from the observer now (see CollectDeSitterObjects()),
+	//
+	//	while the walls, the vertex figures and the observer's own images stay where the
+	//	optical geometry puts them.  A spherical space is taken as de Sitter's elliptical
+	//	space, whose geometry is already the proper one, so there the view changes only
+	//	the light:  the distance law by geometry becomes DistanceLawElliptical, and nothing
+	//	shows beyond the horizon at d = π/2.  Flat spaces stay as they are.
+	//	See DeSitterViewActive().
+	bool			itsDeSitterView;
+
 	//	Draw on a white background instead of a black one?  The depth cues
 	//	then fade each image towards white instead of towards black,
 	//	and point sources are drawn dark.
@@ -1232,6 +1274,9 @@ extern void			SetLightBackgroundFlag(ModelData *md, bool aLightBackgroundFlag);
 extern void			SetRedshiftColoring(ModelData *md, RedshiftColoring aRedshiftColoring);
 extern void			SetDistanceLaw(ModelData *md, DistanceLaw aDistanceLaw);	//	version 6.1.1
 extern DistanceLaw	EffectiveDistanceLaw(ModelData *md);						//	version 6.1.1:  never DistanceLawByGeometry
+extern void			SetDeSitterView(ModelData *md, bool aDeSitterView);			//	version 6.2
+extern bool			DeSitterViewActive(ModelData *md);							//	version 6.2
+extern bool			DrawsBackHemisphere(ModelData *md);							//	version 6.2
 extern double		RedshiftOfDistance(DistanceLaw aDistanceLaw, double aDistance);	//	version 6:  h = d, R = 1
 extern double		LuminosityDistance(DistanceLaw aDistanceLaw, double aDistance);	//	version 6
 extern double		RedshiftColorParameter(double aRedshift, double aRedshiftRange);	//	version 6
@@ -1351,6 +1396,18 @@ extern void			TileFillNumbers(const Vector *aCellCenter, const Matrix *aCellMatr
 						double aResolution, bool anEvenFlag, uint32_t *someNumbers);
 extern unsigned int	TileFillCount(uint64_t aFillWord, unsigned int aRow);
 extern bool			TileFillRowEmpty(uint64_t aFillWord, ObjectSlot aSlot);
+//	Added December 2026 (version 6.2):  the de Sitter view's objects (see CollectDeSitterObjects()).
+#define DE_SITTER_MAX_COSH	256.0	//	no object is kept from z + 1 = cosh d = 256 on
+typedef struct
+{
+	Matrix		itsMatrix;			//	the object's placement in its tile, then the tile's matrix, then the view matrix
+	double		itsCoshDistance;	//	cosh d, d being the distance from the observer to the object's center
+	uint32_t	itsEntry;			//	the object's entry in its row's variety (see VarietyEntryIndex())
+} DeSitterObject;
+extern double		DeSitterObjectNumber(uint32_t aThinningSeed, ObjectSlot aSlot, unsigned int aNumObjects, unsigned int anIndex);
+extern unsigned int	CollectDeSitterObjects(ModelData *md, ObjectSlot aSlot, ObjectLocation aLocation, Matrix *aViewMatrix,
+						double anImageWidth, double anImageHeight, double aZoomFactor, double aKleinRadius,
+						DeSitterObject *someObjects, unsigned int aMaxNumObjects, bool *aCappedFlag);
 extern void			FreeDirichletDomain(DirichletDomain **aDirichletDomain);
 extern double		DirichletDomainOutradius(DirichletDomain *aDirichletDomain);
 extern void			StayInDirichletDomain(DirichletDomain *aDirichletDomain, Matrix *aPlacement);

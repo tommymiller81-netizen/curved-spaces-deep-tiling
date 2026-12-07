@@ -495,6 +495,7 @@ ObjectLocation SlotDrawLocation(
 	//	that needs its back hemisphere drawn, which those don't support;  scattered objects with the
 	//	fallback GPU functions, or without their points).  The rows of several per tile share
 	//	ObjectSlotSeveral's points;  with the same points in every tile, each row takes its own run.
+	//	(Version 6.2:  the de Sitter view draws no back hemisphere;  see DrawsBackHemisphere().)
 	ObjectSlot	theGroup;
 
 	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
@@ -503,13 +504,13 @@ ObjectLocation SlotDrawLocation(
 	switch (SlotLocation(aSlot))
 	{
 		case ObjectsAtFaceCenters:
-			return ((md->itsNumFaceCenters > 0 && ! md->itsDrawBackHemisphere) ? ObjectsAtFaceCenters : ObjectsAtCellCenters);
+			return ((md->itsNumFaceCenters > 0 && ! DrawsBackHemisphere(md)) ? ObjectsAtFaceCenters : ObjectsAtCellCenters);
 
 		case ObjectsAtVertices:
-			return (md->itsDrawBackHemisphere ? ObjectsAtCellCenters : ObjectsAtVertices);
+			return (DrawsBackHemisphere(md) ? ObjectsAtCellCenters : ObjectsAtVertices);
 
 		case ObjectsScattered:
-			if (md->itsDrawBackHemisphere || ! aPlacementsAvailable)
+			if (DrawsBackHemisphere(md) || ! aPlacementsAvailable)
 				return ObjectsAtCellCenters;
 			theGroup = (IsSeveralSlot(aSlot) ? PointsSlot(md, aSlot) : aSlot);	//	version 6.1:  a row's own points
 			if (md->itsObjects[theGroup].itsDifferentPerTile ?
@@ -1750,9 +1751,21 @@ void LegendText(
 			case DistanceLawHubble:
 				AppendLegendLine(aBuffer, aBufferSize, "Hubble law: z = d, D_L = d");
 				break;
+			case DistanceLawElliptical:	//	version 6.2
+				AppendLegendLine(aBuffer, aBufferSize, "de Sitter, elliptical: z + 1 = 1/cos d, D_L = sin d");
+				break;
 			default:
 				AppendLegendLine(aBuffer, aBufferSize, "No distance law");
 				break;
+		}
+
+		//	Added December 2026 (version 6.2):  the de Sitter view, when it is on.
+		if (DeSitterViewActive(md))
+		{
+			if (md->itsSpaceType == SpaceHyperbolic)
+				AppendLegendLine(aBuffer, aBufferSize, "de Sitter view: sizes 1/tanh d, density 1/(z + 1)\u00B3");
+			else
+				AppendLegendLine(aBuffer, aBufferSize, "de Sitter view: horizon at d = \u03C0/2");
 		}
 	}
 	if ((theItems & LegendItemVersion) && md->itsProgramVersion[0] != 0)
@@ -1904,14 +1917,47 @@ DistanceLaw EffectiveDistanceLaw(
 	ModelData	*md)
 {
 	//	Added December 2026 (version 6.1.1):  the law in use.  The default follows the geometry.
+	//	(Version 6.2:  with the de Sitter view on, a spherical space is de Sitter's elliptical
+	//	space, with its law.)
 	if (md->itsDistanceLaw != DistanceLawByGeometry)
 		return md->itsDistanceLaw;
 	switch (md->itsSpaceType)
 	{
 		case SpaceHyperbolic:	return DistanceLawDeSitter;
 		case SpaceFlat:			return DistanceLawHubble;
+		case SpaceSpherical:	return (DeSitterViewActive(md) ? DistanceLawElliptical : DistanceLawNone);
 		default:				return DistanceLawNone;
 	}
+}
+
+void SetDeSitterView(
+	ModelData	*md,
+	bool		aDeSitterView)
+{
+	//	Added December 2026 (version 6.2):  see itsDeSitterView.
+	md->itsDeSitterView = aDeSitterView;
+	md->itsChangeCount++;
+}
+
+bool DeSitterViewActive(
+	ModelData	*md)
+{
+	//	Added December 2026 (version 6.2):  is the de Sitter view on, and does it apply?
+	//	It needs the version 3 GPU functions, and it leaves flat spaces as they are.
+	return md->itsDeSitterView
+		&& md->itsDepthCuesAvailable
+		&& (md->itsSpaceType == SpaceHyperbolic || md->itsSpaceType == SpaceSpherical);
+}
+
+bool DrawsBackHemisphere(
+	ModelData	*md)
+{
+	//	Added December 2026 (version 6.2):  does the renderer draw the back hemisphere of
+	//	a spherical space without antipodal symmetry (the 3-sphere, an odd lens space) in a pass
+	//	of its own?  Not in the de Sitter view, which shows nothing beyond the horizon at d = π/2,
+	//	so that a single pass draws all there is to see in any spherical space.
+	return md->itsDrawBackHemisphere
+		&& ! DeSitterViewActive(md);
 }
 
 double RedshiftOfDistance(
@@ -1921,10 +1967,15 @@ double RedshiftOfDistance(
 	//	The redshift used for coloring (see itsRedshiftColoring), or -1.0 if none.
 	//	Version 6:  h = d and R = 1.  Version 6.1.1:  the law is chosen, in every geometry
 	//	(it was de Sitter in hyperbolic spaces, the Hubble law in flat ones, none in spherical ones).
+	//	Version 6.2:  de Sitter's elliptical space, whose redshift is infinite from the horizon
+	//	d = π/2 on.
 	switch (aDistanceLaw)
 	{
 		case DistanceLawDeSitter:	return cosh(aDistance) - 1.0;	//	de Sitter:  z + 1 = cosh d
 		case DistanceLawHubble:		return aDistance;				//	Hubble law:  z = d
+		case DistanceLawElliptical:	return (aDistance < 0.5 * PI && cos(aDistance) > 0.0 ?
+											1.0 / cos(aDistance) - 1.0 :	//	elliptical space:  z + 1 = 1/cos d
+											INFINITY);
 		default:					return -1.0;
 	}
 }
@@ -1936,10 +1987,13 @@ double LuminosityDistance(
 	//	Added November 2026 (version 6):  the luminosity distance used for
 	//	inverse-square dimming (see DepthCueFactor() in CurvedSpacesGPUFunctions.metal),
 	//	or 0.0 if there is none.  Version 6.1.1:  the law is chosen.
+	//	Version 6.2:  de Sitter's elliptical space, where no light arrives from the horizon
+	//	d = π/2 or beyond (an infinite luminosity distance).
 	switch (aDistanceLaw)
 	{
 		case DistanceLawDeSitter:	return tanh(aDistance);	//	de Sitter, R = 1, h = d
 		case DistanceLawHubble:		return aDistance;		//	Hubble law, q₀ = 1
+		case DistanceLawElliptical:	return (aDistance < 0.5 * PI ? sin(aDistance) : INFINITY);	//	elliptical space, R = 1, χ = d
 		default:					return 0.0;
 	}
 }

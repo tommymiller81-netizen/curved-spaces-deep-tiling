@@ -93,6 +93,15 @@ enum
 		1.9489f, 0.9166f, 1.6590f, 1.4571f, 3.1052f, 1.6280f,	\
 		2.3980f, 0.3863f, 12.5154f, 3.7437f, 1.0858f, 1.1214f	\
 	}
+//
+//	Added December 2026 (version 6.2):  the de Sitter view (see itsDeSitterView below, and the note
+//	"The de Sitter view" in CurvedSpacesGPUFunctions.metal).  A draw of a placement's objects sets
+//		GPU_DE_SITTER_PROPER_SIZE	the objects keep their proper size:  in a hyperbolic space the vertex
+//									function moves each vertex to its place in the proper geometry of the
+//									observer's static universe, and in every space the inverse-square
+//									dimming is left to the objects' apparent size.
+//	(The view's density, 1/(z + 1)³, is the renderer's work:  see CollectDeSitterObjects().)
+#define GPU_DE_SITTER_PROPER_SIZE	1u
 
 typedef struct
 {
@@ -105,8 +114,9 @@ typedef struct
 	unsigned int	itsFillFlags,		//	version 6.1 from here on
 					itsFillRow,
 					itsVarietyMode,		//	GPU_VARIETY_NONE, ... (see above)
-					itsSpikes;			//	version 6.1, step 8:  a star's diffraction spikes, GPU_SPIKES_NONE for a
+					itsSpikes,			//	version 6.1, step 8:  a star's diffraction spikes, GPU_SPIKES_NONE for a
 										//		round point;  a star's itsPointSizePx is its size factor (see StarIntensity())
+					itsDeSitter;		//	version 6.2:  GPU_DE_SITTER_... flags, 0 for a draw that isn't a placement's objects
 } ObjectPlacementData;
 
 //	Added December 2026 (version 6.1):  one entry of a row's variety, laid out as ObjectVariety
@@ -165,7 +175,12 @@ typedef struct
 
 	//	Added December 2026 (version 6.1.1), also at the end:  the distance law,
 	//	0 = de Sitter, 1 = Hubble law, 2 = none (see EffectiveDistanceLaw()).
+	//	(Version 6.2:  3 = de Sitter's elliptical space.)
 	float	itsDistanceLaw;
+
+	//	Added December 2026 (version 6.2), also at the end:  the de Sitter view,
+	//	1 = on, 0 = off (see DeSitterViewActive()).
+	float	itsDeSitterView;
 
 } CurvedSpacesUniformData;
 
