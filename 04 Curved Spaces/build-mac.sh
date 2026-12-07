@@ -163,10 +163,14 @@ for theFolder in "Languages" "Help - legacy format" "Thanks" "Sample Spaces"; do
 	ditto "$COMMON/Resources/$theFolder" "$RES/$theFolder"
 done
 
-#	Localized program names
+#	Localized program names.  Changed December 2026:  the menu bar
+#	and Finder show the full name "Curved Spaces Deep Tiling" in every
+#	language, so each copy's CFBundleName and CFBundleDisplayName are
+#	replaced (the source files keep Weeks' localized names).
 for theLproj in "$MAC_SUPPORT/Localized Bundle Names - macOS/"*.lproj; do
 	mkdir -p "$RES/$(basename "$theLproj")"
-	cp "$theLproj/InfoPlist.strings" "$RES/$(basename "$theLproj")/"
+	sed -E 's/^("CFBundle(Display)?Name"[[:space:]]*=[[:space:]]*)"[^"]*"/\1"'"$APP_NAME"'"/' \
+		"$theLproj/InfoPlist.strings" > "$RES/$(basename "$theLproj")/InfoPlist.strings"
 done
 
 #	Main menu nib.  The prebuilt copy was compiled from CurvedSpacesDummyMenu.xib with
@@ -222,8 +226,8 @@ thePlist="$APP/Contents/Info.plist"
 cp "$MAC_SUPPORT/CurvedSpaces-forMac-Info.plist" "$thePlist"
 plutil -replace CFBundleExecutable			-string "$EXECUTABLE_NAME"		"$thePlist"
 plutil -replace CFBundleIdentifier			-string "$BUNDLE_ID"			"$thePlist"
-plutil -replace CFBundleName				-string "Curved Spaces"			"$thePlist"
-plutil -replace CFBundleDisplayName			-string "Curved Spaces"			"$thePlist"
+plutil -replace CFBundleName				-string "$APP_NAME"			"$thePlist"	#	full name in the menu bar (December 2026)
+plutil -replace CFBundleDisplayName			-string "$APP_NAME"			"$thePlist"
 plutil -replace CFBundleShortVersionString	-string "$MARKETING_VERSION"	"$thePlist"
 plutil -replace CFBundleVersion				-string "$BUILD_NUMBER"			"$thePlist"
 plutil -replace LSMinimumSystemVersion		-string "$MIN_MACOS"			"$thePlist"

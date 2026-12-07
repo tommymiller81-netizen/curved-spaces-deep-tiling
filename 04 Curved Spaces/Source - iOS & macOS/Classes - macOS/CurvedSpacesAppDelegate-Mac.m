@@ -133,8 +133,15 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	theText = @{NSFontAttributeName: [NSFont systemFontOfSize:[NSFont smallSystemFontSize]],
 				NSForegroundColorAttributeName: [NSColor labelColor],
 				NSParagraphStyleAttributeName: theStyle};
+	//	Added December 2026:  the tagline as a subtitle under the name and version,
+	//	followed by Weeks' credit as before.
 	theCredits = [[NSMutableAttributedString alloc] initWithString:
-		@"Based on Curved Spaces 4.2.2 by Jeff Weeks\n" attributes:theText];
+		@"deep-field views of tiled universes\n\n"
+		attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:[NSFont systemFontSize]],
+					NSForegroundColorAttributeName: [NSColor secondaryLabelColor],
+					NSParagraphStyleAttributeName: theStyle}];
+	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:
+		@"Based on Curved Spaces 4.2.2 by Jeff Weeks\n" attributes:theText]];
 	theLink = [theText mutableCopy];
 	[(NSMutableDictionary *)theLink setObject:[NSURL URLWithString:@"https://www.geometrygames.org/CurvedSpaces/"] forKey:NSLinkAttributeName];
 	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:@"www.geometrygames.org/CurvedSpaces" attributes:theLink]];
