@@ -6000,3 +6000,97 @@ void DeSitterProperPlacement(
 		aProperPlacement[3][j] = c[j] / c[3];
 	aProperPlacement[3][3] = 1.0 / c[3];
 }
+
+void WriteDeSitterObjects(
+	DeSitterObject	*someObjects,			//	input:  the objects, sorted near to far (see CollectDeSitterObjects())
+	unsigned int	aNumObjects,
+	simd_float4x4	*somePlainMatrices,		//	output:  the plain objects' placements, near to far
+	simd_float4x4	*someReflectedMatrices,	//	output:  the mirror-reversed objects' placements, near to far
+	simd_float4x4	*someFullMatrices,		//	output:  all the objects' placements, far to near
+	uint32_t		*somePlainEntries,		//	output, in the same three orders:  the objects' entries
+	uint32_t		*someReflectedEntries,	//		in their row's variety;  all three may be NULL
+	uint32_t		*someFullEntries,
+	unsigned int	*aNumPlain,				//	output
+	unsigned int	*aNumReflected)			//	output
+{
+	//	The de Sitter view's objects as the GPU functions take them (see GPU_DE_SITTER_PROPER_SIZE
+	//	in CurvedSpacesGPUDefinitions.h):  each object's placement in the proper geometry, in the
+	//	three orders of the renderer's instance buffers.  Each array must have room for aNumObjects.
+	//	An object is plain, not mirror-reversed, when its matrix has positive parity.
+	double			theProperPlacement[4][4];
+	simd_float4x4	theMatrix;
+	unsigned int	thePlainCount,
+					theReflectedCount,
+					i;
+
+	thePlainCount		= 0;
+	theReflectedCount	= 0;
+
+	for (i = 0; i < aNumObjects; i++)
+	{
+		DeSitterProperPlacement(&someObjects[i].itsMatrix, theProperPlacement);
+		theMatrix = ConvertMatrix44ToSIMD(theProperPlacement);
+
+		if (someObjects[i].itsMatrix.itsParity == ImagePositive)
+		{
+			somePlainMatrices[thePlainCount] = theMatrix;
+			if (somePlainEntries != NULL)
+				somePlainEntries[thePlainCount] = someObjects[i].itsEntry;
+			thePlainCount++;
+		}
+		else
+		{
+			someReflectedMatrices[theReflectedCount] = theMatrix;
+			if (someReflectedEntries != NULL)
+				someReflectedEntries[theReflectedCount] = someObjects[i].itsEntry;
+			theReflectedCount++;
+		}
+
+		someFullMatrices[aNumObjects - 1 - i] = theMatrix;
+		if (someFullEntries != NULL)
+			someFullEntries[aNumObjects - 1 - i] = someObjects[i].itsEntry;
+	}
+
+	*aNumPlain		= thePlainCount;
+	*aNumReflected	= theReflectedCount;
+}
+
+void DeSitterObjectBands(
+	DeSitterObject	*someObjects,	//	input:  the objects, sorted near to far
+	unsigned int	aNumObjects,
+	unsigned int	aNumBands,		//	input:  at least 1
+	unsigned int	*someBandEdges)	//	output:  aNumBands + 1 indices;  band b holds the objects
+									//		from someBandEdges[b] up to, not including, someBandEdges[b+1]
+{
+	//	Bands of distance for the de Sitter view's partly transparent objects, which the renderer
+	//	draws band by band from the farthest to the nearest, the same bands for every row
+	//	(see -encodeObjectsWithEncoder:… in CurvedSpacesRenderer.m).  The objects keep their size
+	//	in the proper geometry and are spread evenly through it, so the bands have equal depth there:
+	//	band b runs from the proper distance χ = b (π/2)/aNumBands to (b + 1)(π/2)/aNumBands,
+	//	and an object at distance d from the observer lies at the χ with cos χ = 1/cosh d.
+	unsigned int	b,
+					theLow,
+					theHigh,
+					theMiddle;
+	double			theCosine;
+
+	someBandEdges[0] = 0;
+	for (b = 1; b < aNumBands; b++)
+	{
+		//	The first object from someBandEdges[b - 1] on with χ ≥ b (π/2)/aNumBands,
+		//	that is with cos χ = 1/cosh d ≤ cos(b (π/2)/aNumBands).
+		theCosine	= cos((double) b * (0.5 * PI) / (double) aNumBands);
+		theLow		= someBandEdges[b - 1];
+		theHigh		= aNumObjects;
+		while (theLow < theHigh)
+		{
+			theMiddle = theLow + (theHigh - theLow) / 2;
+			if (theCosine * someObjects[theMiddle].itsCoshDistance < 1.0)
+				theLow = theMiddle + 1;
+			else
+				theHigh = theMiddle;
+		}
+		someBandEdges[b] = theLow;
+	}
+	someBandEdges[aNumBands] = aNumObjects;
+}

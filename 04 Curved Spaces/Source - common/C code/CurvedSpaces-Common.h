@@ -1409,6 +1409,12 @@ extern unsigned int	CollectDeSitterObjects(ModelData *md, ObjectSlot aSlot, Obje
 						double anImageWidth, double anImageHeight, double aZoomFactor, double aKleinRadius,
 						DeSitterObject *someObjects, unsigned int aMaxNumObjects, bool *aCappedFlag);
 extern void			DeSitterProperPlacement(Matrix *anOpticalPlacement, double aProperPlacement[4][4]);
+extern void			WriteDeSitterObjects(DeSitterObject *someObjects, unsigned int aNumObjects,
+						simd_float4x4 *somePlainMatrices, simd_float4x4 *someReflectedMatrices, simd_float4x4 *someFullMatrices,
+						uint32_t *somePlainEntries, uint32_t *someReflectedEntries, uint32_t *someFullEntries,
+						unsigned int *aNumPlain, unsigned int *aNumReflected);
+extern void			DeSitterObjectBands(DeSitterObject *someObjects, unsigned int aNumObjects,
+						unsigned int aNumBands, unsigned int *someBandEdges);
 extern void			FreeDirichletDomain(DirichletDomain **aDirichletDomain);
 extern double		DirichletDomainOutradius(DirichletDomain *aDirichletDomain);
 extern void			StayInDirichletDomain(DirichletDomain *aDirichletDomain, Matrix *aPlacement);
