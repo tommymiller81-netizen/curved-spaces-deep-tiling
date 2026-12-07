@@ -163,6 +163,10 @@ typedef struct
 	//	+1 (spherical), 0 (flat) or -1 (hyperbolic), for the elliptical galaxy.
 	float	itsCurvature;
 
+	//	Added December 2026 (version 6.1.1), also at the end:  the distance law,
+	//	0 = de Sitter, 1 = Hubble law, 2 = none (see DistanceLaw).
+	float	itsDistanceLaw;
+
 } CurvedSpacesUniformData;
 
 //	For the most part the same GPU vertex function works for all three geometries

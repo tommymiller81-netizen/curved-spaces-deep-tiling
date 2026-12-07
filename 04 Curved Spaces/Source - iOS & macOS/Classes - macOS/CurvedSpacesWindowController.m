@@ -631,6 +631,7 @@ static NSString * const	kSettingFogLength				= @"FogLength";
 static NSString * const	kSettingDimming					= @"Dimming";
 static NSString * const	kSettingRedshiftColors			= @"RedshiftColors";
 static NSString * const	kSettingDimmingReference		= @"FullBrightnessTo";	//	version 6:  D₀
+static NSString * const	kSettingDistanceLaw				= @"DistanceLaw";		//	version 6.1.1:  de Sitter, Hubble law or none
 static NSString * const	kSettingRedshiftRange			= @"RedshiftRange";		//	version 6:  z_max (replaces version 3's DeSitterRadius)
 static NSString * const	kSettingBrightness				= @"Brightness";
 static NSString * const	kSettingLightBackground			= @"LightBackground";
@@ -871,7 +872,8 @@ static NSString * const	gLegendItemNames[NUM_LEGEND_ITEMS] =
 	@"z_max (redshift colors)",
 	@"Fog length",
 	@"Wall thickness",
-	@"Program version"
+	@"Program version",
+	@"Distance law (z and D_L formulas)"	//	version 6.1.1
 };
 
 static NSString *KindToolTip(
@@ -1444,6 +1446,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		kSettingFogLength:			@(md->itsFogLength),
 		kSettingDimming:			@(md->itsDimmingFlag),
 		kSettingRedshiftColors:		@((int) md->itsRedshiftColoring),
+		kSettingDistanceLaw:		@((int) md->itsDistanceLaw),		//	version 6.1.1
 		kSettingDimmingReference:	@(md->itsDimmingReference),	//	version 6
 		kSettingRedshiftRange:		@(md->itsRedshiftRange),
 		kSettingBrightness:			@(md->itsBrightness),
@@ -1556,6 +1559,12 @@ static void WriteModelSettings(
 		n = [v intValue];
 		if (n >= (int) RedshiftColoringNone && n <= (int) RedshiftColoringSpectrum)
 			md->itsRedshiftColoring = (RedshiftColoring) n;
+	}
+	if (SETTING(kSettingDistanceLaw))		//	version 6.1.1;  spaces saved earlier take the default, de Sitter
+	{
+		n = [v intValue];
+		if (n >= (int) DistanceLawDeSitter && n <= (int) DistanceLawNone)
+			md->itsDistanceLaw = (DistanceLaw) n;
 	}
 	if (SETTING(kSettingDimmingReference))	md->itsDimmingReference		= ClampDouble([v doubleValue], MIN_DIMMING_REFERENCE, MAX_DIMMING_REFERENCE);	//	version 6
 	if (SETTING(kSettingRedshiftRange))		md->itsRedshiftRange			= ClampDouble([v doubleValue], MIN_REDSHIFT_RANGE, MAX_REDSHIFT_RANGE);
@@ -1913,6 +1922,7 @@ static bool HornBuildProgress(
 					*itsFlatModePopUp,			//	version 3 from here on
 					*itsTelescopeDepthPopUp,
 					*itsRedshiftPopUp,
+					*itsDistanceLawPopUp,	//	version 6.1.1
 					*itsObjectCountPopUp,		//	version 5 from here on
 					*itsObjectPositionsPopUp,
 					*itsObjectDifferentPopUp,	//	version 6 from here on
@@ -3924,6 +3934,21 @@ CleanUpOpenSpace:
 	theTab				= AddTab(itsTabView, @"Light");
 	itsTabContents[3]	= theTab;	//	version 6.0.1:  was 4
 	y					= H - DTP_TAB_MARGIN - 24.0;
+
+	//	Added December 2026 (version 6.1.1):  the distance law, in every geometry
+	theLabel = AddLabel(theTab, @"Distance law:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingDistanceLaw, self);
+	itsDistanceLawPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+							self, @selector(deepTilingDistanceLawChanged:));
+	[itsDistanceLawPopUp addItemWithTitle:@"de Sitter (z + 1 = cosh d, D_L = tanh d)"];
+	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawDeSitter];
+	[itsDistanceLawPopUp addItemWithTitle:@"Hubble law (z = d, D_L = d)"];
+	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawHubble];
+	[itsDistanceLawPopUp addItemWithTitle:@"None"];
+	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawNone];
+	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  de Sitter by default, in every geometry."];
+
+	y -= 32.0;
 	itsFogCheckbox = AddCheckbox(theTab, @"Fog", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
 							self, @selector(deepTilingFogChanged:));
 	AttachRestoreDefaultMenu(itsFogCheckbox, kSettingFog, self);
@@ -4438,6 +4463,7 @@ CleanUpOpenSpace:
 						theColorCodingFlag;
 	unsigned int		theNumRightAngles;		//	version 6.0.1
 	RedshiftColoring	theColoring;
+	DistanceLaw			theLaw;			//	version 6.1.1
 	ObjectSettings		theObjects[NUM_OBJECT_SLOTS];	//	version 5;  version 6:  by placement
 	const ObjectSettings	*theSeveral;
 	unsigned int		theNumSeveralKinds,				//	version 6.0.1
@@ -4501,6 +4527,7 @@ CleanUpOpenSpace:
 	theDimmingReference				= md->itsDimmingReference;	//	version 6
 	theRedshiftRange				= md->itsRedshiftRange;
 	theColoring						= md->itsRedshiftColoring;
+	theLaw							= md->itsDistanceLaw;		//	version 6.1.1
 	theBrightness					= md->itsBrightness;
 	theLightFlag					= md->itsLightBackgroundFlag;
 	memcpy(theObjects, md->itsObjects, sizeof(theObjects));	//	version 5
@@ -4837,41 +4864,45 @@ CleanUpOpenSpace:
 		[NSString stringWithFormat:@"λ = %.3g", theFogLength] : @"")];
 
 	[itsDimmingCheckbox setState:(theDimmingFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsDimmingCheckbox setEnabled:(theCuesFlag && theSpaceType != SpaceSpherical)];
+	[itsDimmingCheckbox setEnabled:(theCuesFlag && theLaw != DistanceLawNone)];	//	version 6.1.1:  the law, not the geometry
+
+	[itsDistanceLawPopUp selectItemWithTag:theLaw];	//	version 6.1.1
+	[itsDistanceLawPopUp setEnabled:theCuesFlag];
 
 	[itsRedshiftPopUp selectItemWithTag:theColoring];
-	[itsRedshiftPopUp setEnabled:(theCuesFlag && theSpaceType != SpaceSpherical)];
-	[itsRedshiftColorBar setColoring:((theCuesFlag && theSpaceType != SpaceSpherical) ? theColoring : RedshiftColoringNone)];
+	[itsRedshiftPopUp setEnabled:(theCuesFlag && theLaw != DistanceLawNone)];
+	[itsRedshiftColorBar setColoring:((theCuesFlag && theLaw != DistanceLawNone) ? theColoring : RedshiftColoringNone)];
 	[itsRedshiftColorBar setNeedsDisplay:YES];
 
 	//	Version 6:  D₀ and z_max, with h = d and R = 1
 	[itsDimmingReferenceSlider setDoubleValue:log10(theDimmingReference)];
-	[itsDimmingReferenceSlider setEnabled:(theCuesFlag && theDimmingFlag && theSpaceType != SpaceSpherical)];
+	[itsDimmingReferenceSlider setEnabled:(theCuesFlag && theDimmingFlag && theLaw != DistanceLawNone)];
 	[itsDimmingReferenceValue setStringValue:[NSString stringWithFormat:@"D₀ = %.3g", theDimmingReference]];
 	[itsRedshiftRangeSlider setDoubleValue:log10(theRedshiftRange)];
-	[itsRedshiftRangeSlider setEnabled:(theCuesFlag && theColoring != RedshiftColoringNone && theSpaceType != SpaceSpherical)];
+	[itsRedshiftRangeSlider setEnabled:(theCuesFlag && theColoring != RedshiftColoringNone && theLaw != DistanceLawNone)];
 	[itsRedshiftRangeValue setStringValue:[NSString stringWithFormat:@"z ≤ %@", FormatRedshift(theRedshiftRange)]];
 	[itsRedshiftColorBar setRedshiftRange:theRedshiftRange];
 
-	theZ = RedshiftOfDistance(theSpaceType, theEffectiveDepth);
+	//	Version 6.1.1:  the chosen law, in every geometry.
+	theZ = RedshiftOfDistance(theLaw, theEffectiveDepth);
 	if ( ! theCuesFlag )
 		theText = @"";
 	else
-	switch (theSpaceType)
+	switch (theLaw)
 	{
-		case SpaceHyperbolic:
+		case DistanceLawDeSitter:
 			theText = [NSString stringWithFormat:
 				//	non-breaking spaces (\u00A0) keep each formula on one line
-				@"Hyperbolic spaces: de Sitter with R\u00A0=\u00A01 and h\u00A0=\u00A0d, so D_L\u00A0=\u00A0tanh\u00A0d and z\u00A0+\u00A01\u00A0=\u00A0cosh\u00A0d. At the drawing depth d\u00A0=\u00A0%.3g: z\u00A0=\u00A0%@, D_L\u00A0=\u00A0%.4g.",
-				theEffectiveDepth, FormatRedshift(theZ), LuminosityDistance(theSpaceType, theEffectiveDepth)];
+				@"de Sitter with R\u00A0=\u00A01 and h\u00A0=\u00A0d, so D_L\u00A0=\u00A0tanh\u00A0d and z\u00A0+\u00A01\u00A0=\u00A0cosh\u00A0d. At the drawing depth d\u00A0=\u00A0%.3g: z\u00A0=\u00A0%@, D_L\u00A0=\u00A0%.4g.",
+				theEffectiveDepth, FormatRedshift(theZ), LuminosityDistance(theLaw, theEffectiveDepth)];
 			break;
-		case SpaceFlat:
+		case DistanceLawHubble:
 			theText = [NSString stringWithFormat:
-				@"Flat spaces: Hubble law (q₀\u00A0=\u00A01) with D_L\u00A0=\u00A0z\u00A0=\u00A0d. At the drawing depth z\u00A0=\u00A0%@.",
+				@"Hubble law (q₀\u00A0=\u00A01) with D_L\u00A0=\u00A0z\u00A0=\u00A0d. At the drawing depth z\u00A0=\u00A0%@.",
 				FormatRedshift(theZ)];
 			break;
 		default:
-			theText = @"Spherical spaces: no inverse-square dimming and no redshift colors.";
+			theText = @"No distance law: no inverse-square dimming and no redshift colors.";
 			break;
 	}
 	[itsDimmingNote setStringValue:theText];
@@ -5648,6 +5679,7 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingFogLength])			SetFogLength(md, v);
 	else if ([aKey isEqualToString:kSettingDimming])			SetDimmingFlag(md, b);
 	else if ([aKey isEqualToString:kSettingRedshiftColors])		SetRedshiftColoring(md, (RedshiftColoring)[aValue intValue]);
+	else if ([aKey isEqualToString:kSettingDistanceLaw])		SetDistanceLaw(md, (DistanceLaw)[aValue intValue]);	//	version 6.1.1
 	else if ([aKey isEqualToString:kSettingDimmingReference])	SetDimmingReference(md, v);	//	version 6
 	else if ([aKey isEqualToString:kSettingRedshiftRange])		SetRedshiftRange(md, v);
 	else if ([aKey isEqualToString:kSettingBrightness])			SetBrightness(md, v);
@@ -7426,6 +7458,18 @@ static NSString *FillPopoverTitle(
 
 	[itsModel lockModelData:&md];
 	SetRedshiftRange(md, pow(10.0, [itsRedshiftRangeSlider doubleValue]));
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingDistanceLawChanged:(id)sender
+{
+	//	Added December 2026 (version 6.1.1).
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetDistanceLaw(md, (DistanceLaw) [[itsDistanceLawPopUp selectedItem] tag]);
 	[itsModel unlockModelData:&md];
 
 	[self refreshDeepTilingPanel];

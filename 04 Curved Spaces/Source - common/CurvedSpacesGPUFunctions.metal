@@ -118,6 +118,8 @@ struct FragmentInput
 //					distance h proportional to d				D_L = R_dS tanh(d/R_dS)
 //		spherical	none
 //
+//	(Version 6.1.1:  the law is chosen on the Light tab, de Sitter by default,
+//	and applies in every geometry, with h = d and R = 1;  see DepthCueFactor().)
 //	The constant of proportionality between h and d is not known.
 //	The program sets it through R_dS, the distance d at which h = R.
 //	Images with D_L ≤ D₀ keep their full brightness.
@@ -188,25 +190,17 @@ static float DepthCueFactor(
 	//	fog
 	theFactor *= exp( - aDistance * uniforms.itsFogInverseLength );
 
-	//	inverse-square dimming:  the Hubble law in flat spaces,
-	//	de Sitter in hyperbolic spaces, none in spherical spaces
-	//	(version 6:  h = d and R = 1)
+	//	inverse-square dimming (version 6:  h = d and R = 1).
+	//	Version 6.1.1:  the chosen distance law in every geometry
+	//	(was the Hubble law in flat spaces, de Sitter in hyperbolic ones, none in spherical ones).
 	if (uniforms.itsDimmingFlag != 0.0f)
 	{
-		switch (gFogAndClipBoxType)
-		{
-			case ShaderEuclideanFogBoxFull:		//	Hubble law:  D_L = d
-				theLuminosityDistance = aDistance;
-				break;
-
-			case ShaderHyperbolicFogBoxFull:	//	de Sitter:  D_L = tanh d
-				theLuminosityDistance = tanh(aDistance);
-				break;
-
-			default:							//	spherical:  none
-				theLuminosityDistance = 0.0f;
-				break;
-		}
+		if (uniforms.itsDistanceLaw < 0.5f)			//	de Sitter:  D_L = tanh d
+			theLuminosityDistance = tanh(aDistance);
+		else if (uniforms.itsDistanceLaw < 1.5f)	//	Hubble law:  D_L = d
+			theLuminosityDistance = aDistance;
+		else										//	none
+			theLuminosityDistance = 0.0f;
 
 		if (theLuminosityDistance > uniforms.itsDimmingReference)
 		{
@@ -228,6 +222,9 @@ static float DepthCueFactor(
 //		flat		Hubble law		z = d
 //		spherical	none
 //
+//	(Version 6.1.1:  the law is chosen on the Light tab, de Sitter by default,
+//	and applies in every geometry.)
+//
 //	The colors depend on t = ln(1+z) / ln(1+z_max), clamped to [0,1] by RedshiftColor();
 //	itsRedshiftLogScale holds 1/ln(1+z_max).  RedshiftColorParameter() and RedshiftColorRGB()
 //	in CurvedSpacesOptions.c draw the panel's color bar with the same rule and ramps.
@@ -241,21 +238,15 @@ static float RedshiftParameter(
 	if (uniforms.itsRedshiftColoring == 0.0f)
 		return -1.0f;
 
-	switch (gFogAndClipBoxType)
-	{
-		case ShaderEuclideanFogBoxFull:		//	ln(1+z) with z = d
-			theLogOnePlusZ = log(1.0f + aDistance);
-			break;
-
-		case ShaderHyperbolicFogBoxFull:	//	ln(1+z) = ln(cosh d), written to avoid overflow
-			theLogOnePlusZ = (aDistance < 1.0f ?
-								log(cosh(aDistance)) :
-								aDistance - M_LN2_F + log(1.0f + exp(-2.0f * aDistance)));
-			break;
-
-		default:							//	spherical:  none
-			return -1.0f;
-	}
+	//	Version 6.1.1:  the chosen distance law in every geometry.
+	if (uniforms.itsDistanceLaw < 0.5f)			//	de Sitter:  ln(1+z) = ln(cosh d), written to avoid overflow
+		theLogOnePlusZ = (aDistance < 1.0f ?
+							log(cosh(aDistance)) :
+							aDistance - M_LN2_F + log(1.0f + exp(-2.0f * aDistance)));
+	else if (uniforms.itsDistanceLaw < 1.5f)	//	Hubble law:  ln(1+z) with z = d
+		theLogOnePlusZ = log(1.0f + aDistance);
+	else										//	none
+		return -1.0f;
 
 	return min(theLogOnePlusZ * uniforms.itsRedshiftLogScale, 1.0f);
 }

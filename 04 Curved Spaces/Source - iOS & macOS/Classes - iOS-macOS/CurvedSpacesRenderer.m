@@ -1190,6 +1190,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theUniformData->itsRedshiftColoring	= (float) md->itsRedshiftColoring;
 	theUniformData->itsCurvature		= (md->itsSpaceType == SpaceSpherical  ?  1.0f :	//	added November 2026 (version 4)
 										  (md->itsSpaceType == SpaceHyperbolic ? -1.0f : 0.0f));
+	theUniformData->itsDistanceLaw		= (float) md->itsDistanceLaw;	//	added December 2026 (version 6.1.1)
 
 	//	Weeks' fog, below, is used only by the version 2.1 fallback GPU functions.
 	//	(Modified November 2026, version 3:  it scales to the effective drawing depth.)
@@ -2052,8 +2053,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	know only Weeks' fog.  Spherical spaces get no inverse-square dimming.
 	theDepthCueFlag = (itsDepthCuesAvailable ?
 						(md->itsFogFlag
-					  || (md->itsDimmingFlag && md->itsSpaceType != SpaceSpherical)
-					  || (md->itsRedshiftColoring != RedshiftColoringNone && md->itsSpaceType != SpaceSpherical)
+					  || (md->itsDimmingFlag && md->itsDistanceLaw != DistanceLawNone)	//	version 6.1.1:  the law, not the geometry
+					  || (md->itsRedshiftColoring != RedshiftColoringNone && md->itsDistanceLaw != DistanceLawNone)
 					  || md->itsBrightness != 1.0
 					  || AnyLuminosityChanged(md)) :	//	version 6.0.1:  the depth cue carries the luminosity
 						md->itsFogFlag);
@@ -4376,7 +4377,7 @@ static NSArray<NSArray *> *LegendRuns(
 {
 	//	The line as runs @[text, @(subscript?)], with "r_max", "z_max" and "D_0" set as r, z and D
 	//	with subscripts "max", "max" and "0".
-	NSArray<NSArray<NSString *> *>	*theTokens	= @[@[@"r_max", @"r", @"max"], @[@"z_max", @"z", @"max"], @[@"D_0", @"D", @"0"]];
+	NSArray<NSArray<NSString *> *>	*theTokens	= @[@[@"r_max", @"r", @"max"], @[@"z_max", @"z", @"max"], @[@"D_0", @"D", @"0"], @[@"D_L", @"D", @"L"]];	//	D_L:  version 6.1.1
 	NSMutableArray<NSArray *>		*theRuns	= [NSMutableArray array];
 	NSUInteger						theStart	= 0,
 									theLength	= [aLine length];

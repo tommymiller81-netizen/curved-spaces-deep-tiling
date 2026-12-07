@@ -1676,7 +1676,7 @@ void LegendText(
 		return;
 	aBuffer[0] = 0;
 	theItems	= md->itsLegendItems;
-	theCuesFlag	= md->itsDepthCuesAvailable && md->itsSpaceType != SpaceSpherical;
+	theCuesFlag	= md->itsDepthCuesAvailable && md->itsDistanceLaw != DistanceLawNone;	//	version 6.1.1:  was "not spherical"
 
 	if ((theItems & LegendItemSpace) && md->itsLegendSpaceName[0] != 0)
 		AppendLegendLine(aBuffer, aBufferSize, "%s", md->itsLegendSpaceName);
@@ -1737,6 +1737,23 @@ void LegendText(
 			AppendLegendLine(aBuffer, aBufferSize, "Wall thickness %.0f%%", 100.0 * (1.0 - md->itsAperture));
 		else
 			AppendLegendLine(aBuffer, aBufferSize, "Walls hidden");
+	}
+	if (theItems & LegendItemDistanceLaw)	//	version 6.1.1
+	{
+		if ( ! md->itsDepthCuesAvailable )
+			AppendLegendLine(aBuffer, aBufferSize, "No distance law");
+		else switch (md->itsDistanceLaw)
+		{
+			case DistanceLawDeSitter:
+				AppendLegendLine(aBuffer, aBufferSize, "de Sitter: z + 1 = cosh d, D_L = tanh d");
+				break;
+			case DistanceLawHubble:
+				AppendLegendLine(aBuffer, aBufferSize, "Hubble law: z = d, D_L = d");
+				break;
+			default:
+				AppendLegendLine(aBuffer, aBufferSize, "No distance law");
+				break;
+		}
 	}
 	if ((theItems & LegendItemVersion) && md->itsProgramVersion[0] != 0)
 		AppendLegendLine(aBuffer, aBufferSize, "%s", md->itsProgramVersion);
@@ -1874,32 +1891,42 @@ void SetRedshiftColoring(
 	md->itsChangeCount++;
 }
 
+void SetDistanceLaw(
+	ModelData	*md,
+	DistanceLaw	aDistanceLaw)
+{
+	//	Added December 2026 (version 6.1.1).
+	md->itsDistanceLaw = aDistanceLaw;
+	md->itsChangeCount++;
+}
+
 double RedshiftOfDistance(
-	SpaceType	aSpaceType,
+	DistanceLaw	aDistanceLaw,
 	double		aDistance)	//	d
 {
 	//	The redshift used for coloring (see itsRedshiftColoring), or -1.0 if none.
-	//	Version 6:  h = d and R = 1.
-	switch (aSpaceType)
+	//	Version 6:  h = d and R = 1.  Version 6.1.1:  the law is chosen, in every geometry
+	//	(it was de Sitter in hyperbolic spaces, the Hubble law in flat ones, none in spherical ones).
+	switch (aDistanceLaw)
 	{
-		case SpaceHyperbolic:	return cosh(aDistance) - 1.0;	//	de Sitter:  z + 1 = cosh d
-		case SpaceFlat:			return aDistance;				//	Hubble law:  z = d
-		default:				return -1.0;
+		case DistanceLawDeSitter:	return cosh(aDistance) - 1.0;	//	de Sitter:  z + 1 = cosh d
+		case DistanceLawHubble:		return aDistance;				//	Hubble law:  z = d
+		default:					return -1.0;
 	}
 }
 
 double LuminosityDistance(
-	SpaceType	aSpaceType,
+	DistanceLaw	aDistanceLaw,
 	double		aDistance)	//	d
 {
 	//	Added November 2026 (version 6):  the luminosity distance used for
 	//	inverse-square dimming (see DepthCueFactor() in CurvedSpacesGPUFunctions.metal),
-	//	or 0.0 if there is none.
-	switch (aSpaceType)
+	//	or 0.0 if there is none.  Version 6.1.1:  the law is chosen.
+	switch (aDistanceLaw)
 	{
-		case SpaceHyperbolic:	return tanh(aDistance);	//	de Sitter, R = 1, h = d
-		case SpaceFlat:			return aDistance;		//	Hubble law, q₀ = 1
-		default:				return 0.0;
+		case DistanceLawDeSitter:	return tanh(aDistance);	//	de Sitter, R = 1, h = d
+		case DistanceLawHubble:		return aDistance;		//	Hubble law, q₀ = 1
+		default:					return 0.0;
 	}
 }
 

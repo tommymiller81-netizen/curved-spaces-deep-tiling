@@ -266,6 +266,16 @@ typedef enum
 	RedshiftColoringSpectrum	//	blue, cyan, green, yellow, red
 } RedshiftColoring;
 
+//	Added December 2026 (version 6.1.1):  the relation that gives each image's
+//	redshift z and luminosity distance D_L from its distance d (h = d, R = 1),
+//	chosen on the Light tab in every geometry.
+typedef enum
+{
+	DistanceLawDeSitter,	//	z + 1 = cosh d,  D_L = tanh d  (the default)
+	DistanceLawHubble,		//	z = d,  D_L = d  (q₀ = 1)
+	DistanceLawNone			//	no inverse-square dimming and no redshift colors
+} DistanceLaw;
+
 typedef enum
 {
 	CenterpieceNone,
@@ -724,10 +734,11 @@ typedef enum
 	LegendItemRedshift		= 0x0200,	//	z_max
 	LegendItemFog			= 0x0400,
 	LegendItemWalls			= 0x0800,
-	LegendItemVersion		= 0x1000
+	LegendItemVersion		= 0x1000,
+	LegendItemDistanceLaw	= 0x2000	//	version 6.1.1:  the distance law's formulas
 } LegendItem;
-#define NUM_LEGEND_ITEMS		13
-#define ALL_LEGEND_ITEMS		0x1FFF
+#define NUM_LEGEND_ITEMS		14
+#define ALL_LEGEND_ITEMS		0x3FFF
 #define DEFAULT_LEGEND_ITEMS	(LegendItemTilesVisible | LegendItemDrawDepth | LegendItemFieldOfView)
 #define LEGEND_NAME_SIZE		128		//	bytes of UTF-8, with the terminating zero
 #define LEGEND_OBJECTS_SIZE		512
@@ -1013,6 +1024,7 @@ struct ModelData
 	double			itsDimmingReference,	//	version 6:  D₀
 					itsRedshiftRange;		//	version 6:  z_max
 	RedshiftColoring	itsRedshiftColoring;
+	DistanceLaw		itsDistanceLaw;			//	version 6.1.1:  replaces the choice by geometry above
 	double			itsBrightness;			//	1.0 = the images' own colors
 
 	//	Draw on a white background instead of a black one?  The depth cues
@@ -1215,8 +1227,9 @@ extern void			SetRedshiftRange(ModelData *md, double aRedshiftRange);			//	versi
 extern void			SetBrightness(ModelData *md, double aBrightness);
 extern void			SetLightBackgroundFlag(ModelData *md, bool aLightBackgroundFlag);
 extern void			SetRedshiftColoring(ModelData *md, RedshiftColoring aRedshiftColoring);
-extern double		RedshiftOfDistance(SpaceType aSpaceType, double aDistance);	//	version 6:  h = d, R = 1
-extern double		LuminosityDistance(SpaceType aSpaceType, double aDistance);	//	version 6
+extern void			SetDistanceLaw(ModelData *md, DistanceLaw aDistanceLaw);	//	version 6.1.1
+extern double		RedshiftOfDistance(DistanceLaw aDistanceLaw, double aDistance);	//	version 6:  h = d, R = 1
+extern double		LuminosityDistance(DistanceLaw aDistanceLaw, double aDistance);	//	version 6
 extern double		RedshiftColorParameter(double aRedshift, double aRedshiftRange);	//	version 6
 extern void			RedshiftColorRGB(RedshiftColoring aRedshiftColoring, double t, double anRGB[3]);
 extern void			SetVertexFigureScale(ModelData *md, double aScale);
