@@ -1,0 +1,137 @@
+//	gpu_bridge.c
+//
+//	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).  See gpu_bridge.h.
+#include "CurvedSpaces-Common.h"
+#include "GeometryGamesUtilities-Common.h"
+#include "GeometryGamesUtilities-SIMD.h"
+#include "gpu_bridge.h"
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+extern ModelData *LoadSpace(const char *aPath, double aBuildRadius);
+
+static ModelData	*gModel = NULL;
+
+#define BRIDGE_MAX_OBJECTS	65536
+
+static void ToGPU(const double aMatrix[4][4], float aGPUMatrix[16])
+{
+	simd_float4x4	theMatrix;
+
+	theMatrix = ConvertMatrix44ToSIMD(aMatrix);
+	memcpy(aGPUMatrix, &theMatrix, 16 * sizeof(float));
+}
+
+int BridgeOpen(const char *aPath, double aBuildRadius)
+{
+	ModelData		*md;
+	unsigned int	s;
+
+	md = LoadSpace(aPath, aBuildRadius);
+	if (md == NULL || md->itsHoneycomb == NULL || md->itsDirichletDomain == NULL)
+		return 1;
+
+	//	every row shown, each tile with points of its own, and variety
+	SetObjectShown(md, ObjectSlotCenter, true);
+	SetObjectShown(md, ObjectSlotFace, true);
+	SetObjectShown(md, ObjectSlotVertex, true);
+	SetNumSeveralKinds(md, MAX_SEVERAL_KINDS);
+	for (s = ObjectSlotSeveral; s < NUM_OBJECT_SLOTS; s++)
+	{
+		SetObjectShown(md, (ObjectSlot) s, true);
+		SetObjectCount(md, (ObjectSlot) s, 9);
+	}
+	SetObjectDifferentPerTile(md, ObjectSlotSeveral, true);
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		SetRowOrientation(md, (ObjectSlot) s, OrientationRandom);
+		SetRowSize(md, (ObjectSlot) s, SizeRandom, 0.3, 0.0);
+	}
+	RefreshAllScatterPoints(md);
+	RefreshAllVariety(md);
+
+	gModel = md;
+
+	return 0;
+}
+
+int BridgeCollect(
+	int					aSlot,
+	unsigned long long	aSeed,
+	double				aReachFraction,
+	int					aMirror,
+	BridgeObject		*someObjects,
+	int					aMaxNumObjects)
+{
+	static DeSitterObject	theObjects[BRIDGE_MAX_OBJECTS];
+	ModelData		*md = gModel;
+	uint64_t		theState = aSeed;
+	Matrix			theRotation,
+					theTranslation,
+					thePlacement,
+					theView;
+	double			theReach;
+	unsigned int	theNum,
+					i;
+	bool			theCapped;
+
+	if (md == NULL)
+		return 0;
+
+	theReach = aReachFraction * DirichletDomainOutradius(md->itsDirichletDomain);
+	MatrixRotation(&theRotation, 6.0 * RandomFraction(&theState) - 3.0, 6.0 * RandomFraction(&theState) - 3.0, 6.0 * RandomFraction(&theState) - 3.0);
+	MatrixTranslation(&theTranslation, md->itsSpaceType,
+		theReach * (2.0 * RandomFraction(&theState) - 1.0), theReach * (2.0 * RandomFraction(&theState) - 1.0), theReach * (2.0 * RandomFraction(&theState) - 1.0));
+	MatrixProduct(&theRotation, &theTranslation, &thePlacement);
+	StayInDirichletDomain(md->itsDirichletDomain, &thePlacement);
+	md->itsUserBodyPlacement = thePlacement;
+	MatrixGeometricInverse(&md->itsUserBodyPlacement, &theView);
+	if (aMirror)
+		theView.itsParity = (theView.itsParity == ImagePositive ? ImageNegative : ImagePositive);
+
+	theNum = CollectDeSitterObjects(md, (ObjectSlot) aSlot, SlotDrawLocation(md, (ObjectSlot) aSlot, true), &theView,
+				0.0, 0.0, 1.0, 0.0, theObjects, BRIDGE_MAX_OBJECTS, &theCapped);
+	if (theNum > (unsigned int) aMaxNumObjects)
+		theNum = (unsigned int) aMaxNumObjects;
+
+	for (i = 0; i < theNum; i++)
+	{
+		memcpy(someObjects[i].optical, theObjects[i].itsMatrix.m, sizeof(someObjects[i].optical));
+		someObjects[i].plain		= (theObjects[i].itsMatrix.itsParity == ImagePositive);
+		someObjects[i].coshDistance	= theObjects[i].itsCoshDistance;
+		someObjects[i].entry		= theObjects[i].itsEntry;
+		DeSitterProperPlacement(&theObjects[i].itsMatrix, someObjects[i].proper);
+		ToGPU(someObjects[i].proper, someObjects[i].properGPU);
+		ToGPU(theObjects[i].itsMatrix.m, someObjects[i].opticalGPU);
+	}
+
+	return (int) theNum;
+}
+
+void BridgeProperPlacement(
+	const double	anOptical[4][4],
+	double			aProper[4][4],
+	float			aProperGPU[16],
+	float			anOpticalGPU[16])
+{
+	Matrix	theMatrix;
+
+	memcpy(theMatrix.m, anOptical, sizeof(theMatrix.m));
+	theMatrix.itsParity = ImagePositive;
+	DeSitterProperPlacement(&theMatrix, aProper);
+	ToGPU(aProper, aProperGPU);
+	ToGPU(anOptical, anOpticalGPU);
+}
+
+void BridgeProjection(
+	double	aWidth,
+	double	aHeight,
+	double	aZoomFactor,
+	int		aSpaceType,
+	double	aMatrix[4][4],
+	float	aGPUMatrix[16])
+{
+	MakeProjectionMatrix(aWidth, aHeight, aZoomFactor, (SpaceType) aSpaceType, BoxFull, aMatrix);
+	ToGPU(aMatrix, aGPUMatrix);
+}

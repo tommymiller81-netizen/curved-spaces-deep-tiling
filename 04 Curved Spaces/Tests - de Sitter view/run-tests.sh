@@ -1,0 +1,207 @@
+#!/bin/bash
+#
+#	run-tests.sh
+#
+#	Builds and runs the tests of the de Sitter view (version 6.2).
+#	"Read Me - Tests.txt", in this folder, says what each test checks.
+#
+#	The tests run the program's own C code and its own GPU source on the
+#	processor, without a window and without Metal.  They need clang (with
+#	clang++) and python3, which the Command Line Tools or Xcode provide on macOS.
+#	On Linux they also need the blocks runtime (the package libblocksruntime-dev
+#	on Debian and Ubuntu).
+#
+#	Usage, in Terminal:
+#
+#		cd "<folder containing this script>"
+#		bash run-tests.sh			the full set
+#		bash run-tests.sh quick		a short set
+#
+#	The script writes only into its build folder, which is
+#	$TMPDIR/curved-spaces-de-sitter-tests (or /tmp/...) unless BUILD_DIR names
+#	another.  It leaves a copy of what it prints in results.txt there.
+#	It changes nothing in the program or its source.
+#
+#	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
+
+set -eo pipefail
+
+MODE="${1:-full}"
+case "$MODE" in
+	full|quick)	;;
+	*)			echo "usage:  bash run-tests.sh [quick]";  exit 2 ;;
+esac
+
+HERE="$(cd "$(dirname "$0")" && pwd)"			#	.../04 Curved Spaces/Tests - de Sitter view
+PROGRAM="$(cd "$HERE/.." && pwd)"				#	.../04 Curved Spaces
+SHARED="$(cd "$PROGRAM/../Shared" && pwd)"
+COMMON="$PROGRAM/Source - common"
+SPACES="$COMMON/Resources/Sample Spaces/Hyperbolic"
+SUPPORT="$HERE/support"
+
+TEMPORARY="${TMPDIR:-/tmp}"
+OUT="${BUILD_DIR:-${TEMPORARY%/}/curved-spaces-de-sitter-tests}"
+mkdir -p "$OUT/core" "$OUT/now" "$OUT/before"
+
+CC="${CC:-clang}"
+CXX="${CXX:-clang++}"
+PYTHON="${PYTHON:-python3}"
+
+#	The program's C code, as build-mac.sh compiles it.
+INCLUDES=(
+	-I "$COMMON"
+	-I "$COMMON/C code"
+	-I "$SHARED"
+	-I "$SHARED/Geometry Games Utilities"
+)
+C_FLAGS=(-std=gnu11 -O2)
+LIBRARIES=(-lm)
+if [ "$(uname -s)" != "Darwin" ]
+then
+	#	Not macOS:  blocks need a flag and a library, and support/linux stands in
+	#	for the four things of Apple's that the C code uses (see "Read Me - Tests.txt").
+	#	The tilings are then built on one core, with the same tiles in the same order.
+	C_FLAGS+=(-fblocks -include "$SUPPORT/linux/prelude.h" -I "$SUPPORT/linux")
+	LIBRARIES=(-lBlocksRuntime -lm -lpthread)
+fi
+
+#	The GPU source, compiled as C++ (see support/gpu/metal_shim.h).
+#	Only the C++ files get support/gpu on their path:  its <simd/simd.h> is for them alone.
+#	-ffp-contract=off keeps every product and sum as written, so that the comparison
+#	of the GPU functions before and after the view is exact on every processor.
+#	(Metal's attributes, [[position]] and the rest, mean nothing to clang++, which would warn of each.)
+CXX_FLAGS=(-std=c++17 -O2 -ffp-contract=off -Wno-unknown-attributes -I "$SUPPORT/gpu")
+
+CORE_SOURCES=(
+	"$COMMON/C code"/CurvedSpaces*.c
+	"$SHARED/Geometry Games Utilities/GeometryGamesColorSpaces.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesLocalization.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesMatrix44.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-Common.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-SIMD.c"
+)
+
+build_everything()
+{
+	local theSource theObject thePID
+	local thePIDs=()
+
+	echo "Compiling the program's C code (${#CORE_SOURCES[@]} files) and the tests..."
+	CORE_OBJECTS=()
+	for theSource in "${CORE_SOURCES[@]}"
+	do
+		theObject="$OUT/core/$(basename "$theSource" .c).o"
+		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" -c "$theSource" -o "$theObject" &
+		thePIDs+=($!)
+		CORE_OBJECTS+=("$theObject")
+	done
+	"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" -c "$SUPPORT/harness.c"        -o "$OUT/harness.o" &
+	thePIDs+=($!)
+	"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" -c "$SUPPORT/gpu/gpu_bridge.c" -o "$OUT/gpu_bridge.o" &
+	thePIDs+=($!)
+	for thePID in "${thePIDs[@]}"
+	do
+		wait "$thePID" || { echo "A file did not compile.";  exit 1; }
+	done
+
+	#	the two tests of the C code
+	for theTest in test-kept-objects test-instance-buffers
+	do
+		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" "$HERE/$theTest.c" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
+			"${LIBRARIES[@]}" -o "$OUT/$theTest"
+	done
+
+	#	the GPU source as it is now, and as it was just before the view
+	"$PYTHON" "$SUPPORT/gpu/metal2cpp.py" "$COMMON/CurvedSpacesGPUFunctions.metal" \
+		"$OUT/now/CurvedSpacesGPUFunctions.inc"
+	"$PYTHON" "$SUPPORT/gpu/metal2cpp.py" "$SUPPORT/gpu/before-the-view/CurvedSpacesGPUFunctions.metal" \
+		"$OUT/before/CurvedSpacesGPUFunctions.inc"
+
+	#	the two tests of the GPU functions
+	"$CXX" "${CXX_FLAGS[@]}" -I "$OUT/now"    -I "$COMMON" \
+		"$HERE/test-gpu-view-off.cpp" -o "$OUT/test-gpu-view-off-now"
+	"$CXX" "${CXX_FLAGS[@]}" -I "$OUT/before" -I "$SUPPORT/gpu/before-the-view" \
+		"$HERE/test-gpu-view-off.cpp" -o "$OUT/test-gpu-view-off-before"
+	"$CXX" "${CXX_FLAGS[@]}" -I "$OUT/now"    -I "$COMMON" \
+		-c "$HERE/test-gpu-view-on.cpp" -o "$OUT/test-gpu-view-on.o"
+	"$CXX" "$OUT/test-gpu-view-on.o" "$OUT/gpu_bridge.o" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
+		"${LIBRARIES[@]}" -o "$OUT/test-gpu-view-on"
+}
+
+FAILED=0
+run_test()	#	<title> <command> [<argument> ...]
+{
+	echo
+	echo "=== $1"
+	shift
+	if "$@"
+	then
+		:
+	else
+		FAILED=1
+		echo "*** THIS TEST FAILED"
+	fi
+}
+
+compare_view_off()	#	<number of draws>
+{
+	"$OUT/test-gpu-view-off-before" "$OUT/view-off-before.bin" "$1"	|| return 1
+	"$OUT/test-gpu-view-off-now"    "$OUT/view-off-now.bin"    "$1"	|| return 1
+	if [ ! -s "$OUT/view-off-before.bin" ] || [ ! -s "$OUT/view-off-now.bin" ]
+	then
+		echo "no results were written"
+		return 1
+	fi
+	if cmp -s "$OUT/view-off-before.bin" "$OUT/view-off-now.bin"
+	then
+		echo "identical:  $(wc -c < "$OUT/view-off-now.bin" | tr -d ' ') bytes of results, with the view off, before and after"
+	else
+		echo "the results differ:"
+		cmp "$OUT/view-off-before.bin" "$OUT/view-off-now.bin" || true
+		return 1
+	fi
+}
+
+run_everything()
+{
+	echo "Tests of the de Sitter view ($MODE set)"
+	echo "  system:    $(uname -sm)"
+	echo "  compiler:  $("$CC" --version | head -n 1)"
+	echo "  build in:  $OUT"
+	echo
+
+	build_everything
+
+	#	Each space comes with the depth to build its tiling to.
+	if [ "$MODE" = "quick" ]
+	then
+		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 4.5)
+		MORE_SPACES=()
+		NUM_DRAWS=600
+	else
+		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
+		MORE_SPACES=("$SPACES/Hyperbolic Second.gen" 5.0  "$SPACES/Hyperbolic Third.gen" 5.0)
+		NUM_DRAWS=6000
+		run_test "1. The numbers that decide which objects are kept"			"$OUT/test-kept-objects"
+	fi
+	run_test "2. The objects kept, in real spaces"								"$OUT/test-kept-objects" "${SOME_SPACES[@]}" "${MORE_SPACES[@]}"
+	if [ "$MODE" = "full" ]
+	then
+		run_test "   The same with other sets of numbers"							"$OUT/test-kept-objects" other "$SPACES/Hyperbolic First.gen" 4.5 20
+	fi
+	run_test "3. The kept objects as the renderer's instance buffers take them"	"$OUT/test-instance-buffers" "${SOME_SPACES[@]}"
+	run_test "4. The GPU functions with the view off, before and after"			compare_view_off "$NUM_DRAWS"
+	run_test "5. The GPU functions with the view on"							"$OUT/test-gpu-view-on" "${SOME_SPACES[@]}"
+
+	echo
+	if [ "$FAILED" = "0" ]
+	then
+		echo "ALL OF THE TESTS PASSED."
+	else
+		echo "AT LEAST ONE TEST FAILED.  See above."
+		return 1
+	fi
+}
+
+#	With pipefail (set above), the script's exit status is the tests' own, not tee's.
+run_everything 2>&1 | tee "$OUT/results.txt"

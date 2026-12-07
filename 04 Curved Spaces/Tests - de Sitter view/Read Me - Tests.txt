@@ -1,0 +1,278 @@
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.2)
+=====================================================================
+
+These tests check the code of the de Sitter view (see "The de Sitter view" in
+"Read Me - Deep Tiling.txt").  They run the program's own C code and its own
+GPU (graphics processor) source on the main processor.  They open no window
+and do not use Metal, so they also run on a computer that is not a Mac.
+
+They do not test the program on screen.  The list of what must still be
+checked on a Mac is under "What the tests cannot check".
+
+
+How to run them
+---------------
+
+In Terminal:
+
+    cd "<this folder>"
+    bash run-tests.sh           the full set
+    bash run-tests.sh quick     a short set
+
+The script compiles what it needs into a folder of temporary files, runs the
+tests, and prints "ALL OF THE TESTS PASSED." or the tests that failed.  It
+keeps a copy of what it printed in results.txt in that folder.  It changes
+nothing in the program or its source.
+
+It needs clang and python3.  On macOS the Command Line Tools or Xcode provide
+both.  On Linux it also needs the blocks runtime (the package
+libblocksruntime-dev on Debian and Ubuntu).
+
+The numbers below are from 7 December 2026, on one core of a Linux computer
+(x86-64, clang 18.1.3).  Every test passed.  The full set took about
+4 minutes and the short set 25 seconds.  The script has not yet been run on
+macOS (see "What the tests cannot check").
+
+
+What the tests check
+--------------------
+
+1.  The numbers that decide which objects are kept (test-kept-objects.c,
+    part 1).
+
+    The view keeps an object while u cosh^3 d < 1.  Here d is the object's
+    distance and u is the object's own number, uniform from 0 to 1.  The test
+    draws the numbers of two million tiles for rows of 1, 2, 3, 6, 12, 20 and
+    64 objects.  It checks that the numbers are uniform, that the smallest
+    number of a tile follows the law of a smallest number, and that the
+    numbers of two objects, of two rows, and of two tiles with neighboring
+    seeds are not correlated.
+
+    Far objects are kept only when u is very small.  Of 100 million numbers,
+    the share below 0.01, 0.0001 and 0.000001 is checked, for rows of 1, 20
+    and 64 objects.  Example:  10,089 of 100 million numbers lie below 0.0001
+    in rows of 64, where 10,000 are expected, give or take 100.
+
+    The objects of a tile must be kept independently of one another.  So the
+    number of a tile's numbers below a bound P must follow the binomial law.
+    Its mean and variance are checked over a million tiles, for rows of 4, 20
+    and 64 objects and P = 0.3 and 0.005.  All lie within 2 standard
+    deviations.
+
+2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 7).
+
+    The spaces are the program's five hyperbolic sample spaces:  Hyperbolic
+    First, Second and Third and the Mirrored Dodecahedron with tilings built
+    to depth 5.0, and Seifert Weber R to depth 5.5.  They have 60,137 to
+    271,151 tiles.
+
+    Part 2.  The program's routine (CollectDeSitterObjects) must keep exactly
+    the objects that a plain count keeps.  The plain count takes every object
+    of every tile straight from the definitions, with none of the routine's
+    shortcuts.  Each space is tried with three settings of the rows and five
+    observers:  one at the center of the tile, two at random, and two at
+    vertices of the tile, where the observer is farthest from the center.
+    Some views are mirror-reversed.  That makes 75 cases with 11 rows of
+    objects each.  In all 825 the two lists are the same, object for object,
+    and their matrices agree to 1 part in a million million.
+
+    The number kept is also compared with its expectation, the sum of the
+    objects' probabilities p = 1/cosh^3 d.  Over the 75 cases the difference
+    ranges from -2.19 to +2.70 standard deviations, with a root mean square
+    of 1.16.
+
+    Part 3.  With a view (a width, a height and a zoom), the routine may
+    leave out objects that cannot show.  It must never leave out one that
+    shows.  Four views and four object sizes are tried in each space.  In
+    Hyperbolic First, 43,992 objects are kept in all, 14,670 of them reach
+    into a view, and the routine passes 15,325.  None that shows is left out
+    in any space.
+
+    Part 4.  The kept objects must fill the proper volume of the static
+    universe evenly.  The proper geometry is a hemisphere of the unit
+    3-sphere, where the proper distance chi has sin(chi) = tanh d.  Every tile
+    gets 512 objects at random places.  They are counted in shells of proper
+    distance.  The first shell reaches chi = 20 degrees.  The next are 5
+    degrees thick, out to 85 degrees (z = 10.5).  Three more reach z = 16, 32
+    and 64.  A shell is used only where the tiling is sure to hold all of its
+    objects, and each of three observers is tested alone.  There are three
+    checks.
+
+    (a) The sum of the probabilities p of all the objects in a shell, kept or
+        not, must be the density n times the shell's proper volume.  In
+        redshift this is the count dN/dz = n 4 pi sqrt(z(z+2))/(z+1)^3.  The
+        near shells hold few objects (the first shell's sum is 8 to 100), so
+        their sums scatter, by up to 44 percent in the largest tile.  From
+        z = 2.9 on the sums agree with n times the volume to within 0.7
+        percent in every space.
+
+    (b) The number of objects kept in a shell must scatter about n times the
+        volume as a Poisson count does.  For the 15 observers chi-square is
+        7.1 to 23.8, with 15 to 17 degrees of freedom.
+
+    (c) The number kept in a shell must scatter about the shell's own sum of
+        p, with the variance sum of p(1 - p).  Here the objects' places are
+        given and only their numbers are random, so this check tells whether
+        the numbers depend on the places.  For the 15 observers chi-square is
+        8.5 to 23.6, with 15 to 17 degrees of freedom.  Over the first
+        observer of each space it is 79.6 with 83 degrees of freedom.
+
+    The density n is fitted to the sums of check (a), and 512/n is then the
+    volume of a tile.  The fit gives 0.9423 to 0.9425 for Hyperbolic First,
+    4.3033 to 4.3067 for the Mirrored Dodecahedron and 11.205 to 11.226 for
+    Seifert Weber R.  For comparison:  the Weeks manifold has the volume
+    0.942707 (the value in Wikipedia's article "Weeks manifold";  Hyperbolic
+    First has that volume, and I take it to be that manifold).  The regular
+    hyperbolic dodecahedra with dihedral angles of 90 and 72 degrees have the
+    volumes 4.306208 and 11.199065.  I computed those two from Lobachevsky's
+    formula for this note and did not look them up.  The fit gives 0.9811 to
+    0.9813 for Hyperbolic Second and 1.0146 to 1.0147 for Hyperbolic Third.
+    I did not compare those two with published volumes.
+
+    The program's own estimate of a tile's volume counts tiles in a ball.  It
+    is off by up to 2 percent (4.2506 for the Mirrored Dodecahedron).  The
+    test allows the fitted density to differ from that estimate by 3 percent.
+
+    Part 5 prints how long the routine takes.  The times depend on the
+    computer.  On this one a row of 64 objects in each tile took 0.3 to 1.1
+    milliseconds a frame, in tilings of 60,137 to 271,151 tiles.  The
+    program's usual culling and sorting of the tiles took 1.5 to 16
+    milliseconds a frame in the same tilings.
+
+    Part 6.  For one observer in each space, with every row shown (objects
+    at tile centers, face centers and vertices, and eight rows of several
+    per tile), the objects kept are counted in nine ranges of redshift and
+    compared with their expectations.  The five spaces one by one give
+    chi-squares of 13.2, 7.6, 16.1, 19.3 and 8.9, each with 9 degrees of
+    freedom.  Their sum, 65.1 with 45 degrees of freedom, is on the high
+    side:  chance gives a sum that high about once in 40 times.  With the
+    five spaces' counts added up range by range, chi-square is 25.9 with 9
+    degrees of freedom.  Chance gives a value that high about once in 500
+    times.  The test allows up to 30.
+
+    Because of that value, the question was tested four more ways.  The share
+    of very small numbers is right (test 1).  The number kept in a tile is
+    binomial (test 1).  Check (c) of part 4, which has many more objects,
+    finds nothing.  And part 7, below, repeats the count with other numbers
+    and finds nothing.  I take the 25.9 to be chance.  It is reported here so
+    that the reader can judge.
+
+    Part 7.  The numbers of a space's tiles are one sample.  This part gives
+    every object a new number, 20 times over, in Hyperbolic First built to
+    depth 4.5 (99,867 tiles), with the rows as in part 6.  Over the 20 sets,
+    the mean number kept in each of the nine ranges of redshift lies within 1
+    standard deviation of its expectation.  All 180 counts together give a
+    chi-square of 190.5 with 180 degrees of freedom.
+
+3.  The kept objects as the renderer takes them (test-instance-buffers.c).
+
+    The program's routines WriteDeSitterObjects and DeSitterObjectBands hand
+    the kept objects to the renderer's buffers.  The test checks each
+    object's proper placement and its entry of the row's variety, in the
+    three lists that the renderer draws from:  the plain images and the
+    mirror-reversed images from near to far, and all of them from far to
+    near.  It checks that nothing is written past the end of a buffer, and
+    that bands of equal proper depth (1, 2, 5 or 16 of them) hold the right
+    objects.  56,337 checks in three spaces, all passed.
+
+4.  The GPU functions with the view off (test-gpu-view-off.cpp).
+
+    With the view off, the program must draw exactly what it drew before.
+    The test runs the two vertex functions on 6,000 made-up draws that do not
+    use the view, in all three geometries, and writes down all 2,147,712
+    results.  It does so twice:  with the GPU source as it was just before the
+    view (kept in support/gpu/before-the-view) and with the source as it is
+    now.  The two sets of results, 139,132,416 bytes each, are identical.
+
+    The fragment functions, which color the pixels, are not changed by the
+    view, and the tests do not run them.
+
+5.  The GPU functions with the view on (test-gpu-view-on.cpp).
+
+    The test runs the view's vertex functions on objects that the program's
+    own C code collects in three spaces, and on 400 made-up objects out to
+    z = 254.  It compares each result with a separate calculation, in double
+    precision or better, that follows the definitions and uses none of the
+    program's formulas for the view:  the object's place in the proper
+    geometry, its place on the screen, its depth, the cut at the horizon, its
+    redshift and its dimming.  It also checks that a vertex of an object lands on the screen
+    where a point of a wall at the same place lands, with the same depth.
+    1,821,672 checks, all passed.  The largest difference in a vertex's
+    position is 2.3e-07, in the GPU's clip coordinates, which are of order 1.
+    That is the rounding of single precision.
+
+    It also measures the size law.  A ball of fixed proper size is drawn at
+    several distances.  Its angular radius on the screen is compared with
+    asin(k/tanh d) for the view, and with Weeks' law for the program's
+    geometry.  At z + 1 = 15 a ball of Klein radius k = 0.05 has the angular
+    radius 0.05013 in the view and 0.00335 without it, as the two laws say.
+
+    Last, it checks spherical spaces with the view:  z + 1 = 1/cos d,
+    D_L = sin d (D_L is the luminosity distance), and the far clipping plane
+    at the horizon, d = pi/2.
+
+
+What the tests cannot check
+---------------------------
+
+How the GPU source runs here.  The file support/gpu/metal2cpp.py turns the
+Metal source into C++, and support/gpu/metal_shim.h supplies Metal's types and
+functions.  Only what C++ cannot read is changed:  the half-precision suffix,
+the vector constructors, two keywords and the function constants.  The
+arithmetic is compiled as written, in single precision.  Half-precision
+values are computed in single precision too.  A real GPU may round
+differently, and Metal's own compiler has not seen the new source.
+
+The renderer and the Light tab's controls are written in Objective-C, which
+does not compile here.  They were read, and checked against stand-ins for
+Apple's headers, but they have not run.
+
+So these must be checked on a Mac before a release:
+
+-   The program builds (build-mac.sh) with no new warnings.
+-   The GPU functions compile when the program starts.  If they do not, the
+    program shows an alert and falls back to the version 2.1 functions.
+-   The de Sitter view on screen, in a hyperbolic space and in a spherical
+    space:  the objects' sizes, the cut at the horizon, the walls unchanged,
+    and the Light tab's new controls.
+-   With the view off, everything looks as it did in version 6.1.
+-   This script on macOS.  Its macOS branch (Apple's own headers, and the
+    tilings built on all the cores) has not been run.  The results should be
+    the same as here, or nearly so:  a tile's number comes from its matrix,
+    rounded, so a difference in the last bits between two processors can
+    change the numbers of a few tiles.  The times will differ.
+
+
+Running on Linux
+----------------
+
+The program's C code uses four things of Apple's.  On Linux the script
+supplies stand-ins from support/linux:  TargetConditionals.h, which says that
+the target is a Mac;  a serial dispatch_apply() for <dispatch/dispatch.h>;
+the few types the code uses from <simd/simd.h>;  and srandomdev(), which the
+tested code never calls.  The program's code builds a tiling on one core when
+it is not compiled for an Apple system.  Since version 6.1 the build on all
+the cores gives the same tiles in the same order (see "Read Me - Deep
+Tiling.txt").
+
+
+The files
+---------
+
+run-tests.sh                    builds and runs everything
+test-kept-objects.c             tests 1 and 2
+test-instance-buffers.c         test 3
+test-gpu-view-off.cpp           test 4
+test-gpu-view-on.cpp            test 5
+support/harness.c               loads a space as the program does
+support/gpu/metal2cpp.py        turns the Metal source into C++
+support/gpu/metal_shim.h        Metal's types and functions for clang++
+support/gpu/simd/simd.h         a stand-in for the GPU tests
+support/gpu/gpu_bridge.c, .h    what the GPU tests need from the C code
+support/gpu/before-the-view/    the GPU source of 7 December 2026, just before
+                                the view (commit 548e61a), for test 4
+support/linux/                  the stand-ins for Linux
+
+Test 4 compares against the source just before the view, so it has a meaning
+for version 6.2 only.  A later version that changes the vertex functions on
+purpose will fail it, and should then drop it or replace the copy.
