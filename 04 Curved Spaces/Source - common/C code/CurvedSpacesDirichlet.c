@@ -5952,3 +5952,51 @@ static __cdecl signed int CompareDeSitterObjects(
 
 	return 0;
 }
+
+void DeSitterProperPlacement(
+	Matrix	*anOpticalPlacement,	//	input:  an object's placement in the observer's coordinates,
+									//		an isometry of hyperbolic space (see DeSitterObject's itsMatrix)
+	double	aProperPlacement[4][4])	//	output:  the object's placement in the proper geometry,
+									//		a rotation of the 3-sphere
+{
+	//	The de Sitter view draws an object of a hyperbolic space with its proper shape
+	//	(see "The de Sitter view" in CurvedSpacesGPUFunctions.metal), at this placement.
+	//
+	//	The hyperbolic space is the optical geometry of the observer's static universe.
+	//	The point (x, y, z, w) of the hyperboloid is the point (x, y, z, 1)/w of the unit
+	//	3-sphere, the universe's proper geometry.  That map keeps angles, and shrinks lengths
+	//	at the point by the factor 1/w.  Its derivative takes a tangent vector q at the point c to
+	//
+	//		(q.xyz − (q.w/c.w) c.xyz,  − q.w/c.w) / c.w.
+	//
+	//	The object's optical placement M takes the object's center (0, 0, 0, 1) to c and
+	//	the unit vectors along the object's axes to tangent vectors q₀, q₁ and q₂ at c:
+	//	these are M's rows, because matrices act on row vectors.  The rotation that takes
+	//	(0, 0, 0, 1) to c's place on the 3-sphere, and the unit vectors along the axes to the
+	//	images of the q's (made unit vectors again, which keeps the object's size), has the rows
+	//
+	//		(qᵢ.xyz − (qᵢ.w/c.w) c.xyz,  − qᵢ.w/c.w)		for i = 0, 1, 2,
+	//		(c.xyz, 1) / c.w.
+	//
+	//	They are orthonormal because M preserves the Lorentz inner product.
+	//	(The first three lose up to cosh² d of M's precision, d being the object's distance:
+	//	at most 256², which leaves double precision far ahead of the GPU's single precision.)
+	double			*c,
+					theFactor;
+	unsigned int	i,
+					j;
+
+	c = anOpticalPlacement->m[3];	//	c[3] = cosh d ≥ 1
+
+	for (i = 0; i < 3; i++)
+	{
+		theFactor = anOpticalPlacement->m[i][3] / c[3];
+		for (j = 0; j < 3; j++)
+			aProperPlacement[i][j] = anOpticalPlacement->m[i][j] - theFactor * c[j];
+		aProperPlacement[i][3] = - theFactor;
+	}
+
+	for (j = 0; j < 3; j++)
+		aProperPlacement[3][j] = c[j] / c[3];
+	aProperPlacement[3][3] = 1.0 / c[3];
+}

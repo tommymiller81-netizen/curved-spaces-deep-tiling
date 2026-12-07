@@ -1408,6 +1408,7 @@ extern double		DeSitterObjectNumber(uint32_t aThinningSeed, ObjectSlot aSlot, un
 extern unsigned int	CollectDeSitterObjects(ModelData *md, ObjectSlot aSlot, ObjectLocation aLocation, Matrix *aViewMatrix,
 						double anImageWidth, double anImageHeight, double aZoomFactor, double aKleinRadius,
 						DeSitterObject *someObjects, unsigned int aMaxNumObjects, bool *aCappedFlag);
+extern void			DeSitterProperPlacement(Matrix *anOpticalPlacement, double aProperPlacement[4][4]);
 extern void			FreeDirichletDomain(DirichletDomain **aDirichletDomain);
 extern double		DirichletDomainOutradius(DirichletDomain *aDirichletDomain);
 extern void			StayInDirichletDomain(DirichletDomain *aDirichletDomain, Matrix *aPlacement);

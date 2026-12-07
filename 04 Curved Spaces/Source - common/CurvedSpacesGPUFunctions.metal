@@ -4,6 +4,7 @@
 //	See TermsOfUse.txt
 //	Modified November 2026: deeper hyperbolic tiling, and in version 3 the depth cues
 //	(brightness, fog and inverse-square dimming); see "Read Me - Deep Tiling.txt".
+//	Modified December 2026 (version 6.2): the de Sitter view; see "The de Sitter view" below.
 
 #include <metal_stdlib>
 using namespace metal;
@@ -66,6 +67,12 @@ constant bool	gIrregularGalaxy		= is_function_constant_defined(gIrregularGalaxyV
 constant bool	gUsePlainTexture = ! gUseCubeMap && ! gIrregularGalaxy;	//	version 6.1:  and not the irregular galaxy
 constant float	gIrregularLight[GPU_NUM_IRREGULAR_VARIANTS] = GPU_IRREGULAR_LIGHT_FACTORS;
 
+//	Added December 2026 (version 6.2):  the de Sitter view clips its objects at the horizon
+//	with a clip distance (see "The de Sitter view" below).  Set this to 0 to compile
+//	the GPU functions without it;  an object that reaches past the horizon then shows
+//	that part of itself too, where its mirror image in the horizon would be.
+#define DE_SITTER_CLIPS_AT_HORIZON	1
+
 //	Added November 2026 (version 4):  the elliptical galaxy (see EllipticalGalaxyVertex() below).
 //	The constant is optional, so a pipeline made without it draws as before.
 constant bool	gEllipticalGalaxyValue	[[ function_constant(3) ]];
@@ -89,6 +96,9 @@ struct VertexOutput
 	half	redshift	[[ user(redshift)	]];	//	added November 2026 (version 3):  z/(1+z), or -1 for none
 	half3	tint		[[ user(tint)		]];	//	added December 2026 (version 6.1):  the object's tint (see ObjectVarietyData)
 	uint	slice		[[ user(slice), flat	]];	//	added December 2026 (version 6.1, step 8):  the irregular galaxy's image
+#if DE_SITTER_CLIPS_AT_HORIZON
+	float	clipDistance	[[ clip_distance	]];	//	added December 2026 (version 6.2):  negative beyond the de Sitter view's horizon
+#endif
 };
 struct FragmentInput
 {
@@ -111,19 +121,21 @@ struct FragmentInput
 //
 //	The exponential is extinction by a uniform fog with attenuation length λ
 //	(1/λ = 0 when the fog is off).  The last factor, present only with
-//	inverse-square dimming, depends on the geometry:
+//	inverse-square dimming, depends on the distance law.  In version 3 the law
+//	went with the geometry;  since version 6.1.1 it is chosen on the Light tab,
+//	by default the one that goes with the geometry (see EffectiveDistanceLaw()):
 //
-//		flat		Hubble law (q₀ = 1, D_L = cz/H₀ ∝ d)		D_L = d
-//		hyperbolic	de Sitter, D_L = R tanh(h/R), with the light-travel
-//					distance h proportional to d				D_L = R_dS tanh(d/R_dS)
-//		spherical	none
+//		de Sitter (hyperbolic spaces)		D_L = R tanh(h/R) = tanh d
+//		Hubble law (flat spaces)			D_L = d
+//		none (spherical spaces)				no dimming
+//		de Sitter, elliptical (version 6.2:  spherical spaces
+//			with the de Sitter view)		D_L = R sin(r/R) = sin d
 //
-//	(Version 6.1.1:  the law is chosen on the Light tab, de Sitter by default,
-//	and applies in every geometry, with h = d and R = 1;  see DepthCueFactor().)
-//	The constant of proportionality between h and d is not known.
-//	The program sets it through R_dS, the distance d at which h = R.
+//	Since version 6 the light-travel distance h is the program's distance d, and R = 1.
 //	Images with D_L ≤ D₀ keep their full brightness.
 //	All lengths are in the program's own units.
+//	(Version 6.2:  in the de Sitter view an object that keeps its proper size gets no
+//	inverse-square factor, because its image's size already carries it;  see "The de Sitter view".)
 
 //	Added November 2026 (version 6.0.1):  a draw's luminosity, 1 unless the draw sets one.
 static float DrawLuminosity(constant ObjectPlacementData &aPlacement)
@@ -179,7 +191,9 @@ static float ViewDistance(
 static float DepthCueFactor(
 	float								aDistance,
 	constant CurvedSpacesUniformData	&uniforms,
-	float								aLuminosity)	//	added November 2026 (version 6.0.1):  the object's, or 1
+	float								aLuminosity,	//	added November 2026 (version 6.0.1):  the object's, or 1
+	bool								aDimmingFlag)	//	added December 2026 (version 6.2):  false for an object that keeps its
+														//		proper size in the de Sitter view (see "The de Sitter view")
 {
 	float	theFactor,
 			theLuminosityDistance;
@@ -193,14 +207,16 @@ static float DepthCueFactor(
 	//	inverse-square dimming (version 6:  h = d and R = 1).
 	//	Version 6.1.1:  the chosen distance law in every geometry
 	//	(was the Hubble law in flat spaces, de Sitter in hyperbolic ones, none in spherical ones).
-	if (uniforms.itsDimmingFlag != 0.0f)
+	if (uniforms.itsDimmingFlag != 0.0f && aDimmingFlag)
 	{
 		if (uniforms.itsDistanceLaw < 0.5f)			//	de Sitter:  D_L = tanh d
 			theLuminosityDistance = tanh(aDistance);
 		else if (uniforms.itsDistanceLaw < 1.5f)	//	Hubble law:  D_L = d
 			theLuminosityDistance = aDistance;
-		else										//	none
+		else if (uniforms.itsDistanceLaw < 2.5f)	//	none
 			theLuminosityDistance = 0.0f;
+		else										//	version 6.2:  de Sitter's elliptical space, D_L = sin d
+			theLuminosityDistance = sin(min(aDistance, 0.5f * M_PI_F));	//		out to the horizon at d = π/2
 
 		if (theLuminosityDistance > uniforms.itsDimmingReference)
 		{
@@ -222,8 +238,10 @@ static float DepthCueFactor(
 //		flat		Hubble law		z = d
 //		spherical	none
 //
-//	(Version 6.1.1:  the law is chosen on the Light tab, de Sitter by default,
-//	and applies in every geometry.)
+//	(Version 6.1.1:  the law is chosen on the Light tab, by default the one that goes
+//	with the geometry.  Version 6.2:  in a spherical space with the de Sitter view that law
+//	is de Sitter's for his elliptical space, z + 1 = 1/cos d, which is infinite at the
+//	horizon d = π/2.)
 //
 //	The colors depend on t = ln(1+z) / ln(1+z_max), clamped to [0,1] by RedshiftColor();
 //	itsRedshiftLogScale holds 1/ln(1+z_max).  RedshiftColorParameter() and RedshiftColorRGB()
@@ -233,7 +251,8 @@ static float RedshiftParameter(
 	float								aDistance,
 	constant CurvedSpacesUniformData	&uniforms)
 {
-	float	theLogOnePlusZ;
+	float	theLogOnePlusZ,
+			theCosine;	//	added December 2026 (version 6.2)
 
 	if (uniforms.itsRedshiftColoring == 0.0f)
 		return -1.0f;
@@ -245,8 +264,15 @@ static float RedshiftParameter(
 							aDistance - M_LN2_F + log(1.0f + exp(-2.0f * aDistance)));
 	else if (uniforms.itsDistanceLaw < 1.5f)	//	Hubble law:  ln(1+z) with z = d
 		theLogOnePlusZ = log(1.0f + aDistance);
-	else										//	none
+	else if (uniforms.itsDistanceLaw < 2.5f)	//	none
 		return -1.0f;
+	else										//	version 6.2:  de Sitter's elliptical space, ln(1+z) = -ln(cos d)
+	{
+		theCosine = cos(aDistance);
+		if (aDistance >= 0.5f * M_PI_F || theCosine <= 0.0f)
+			return 1.0f;						//	at the horizon and beyond
+		theLogOnePlusZ = -log(theCosine);
+	}
 
 	return min(theLogOnePlusZ * uniforms.itsRedshiftLogScale, 1.0f);
 }
@@ -525,6 +551,136 @@ static bool TileShowsObject(
 	return anIndex < (((theRow < 4u ? aFillWord.x : aFillWord.y) >> (GPU_TILE_FILL_COUNT_BITS * (theRow & 3u))) & GPU_TILE_FILL_COUNT_MASK);
 }
 
+//	Added December 2026 (version 6.2):  the de Sitter view.
+//
+//	The program's hyperbolic space is the optical geometry of de Sitter's static universe:
+//	light travels along its straight lines, and an image at distance d has redshift
+//	z + 1 = cosh d (with h = d and R = 1).  The universe's proper geometry, the one that
+//	rulers at rest measure, is half of a 3-sphere of radius 1 about the observer:  the point
+//	at optical distance d lies in the same direction at proper distance χ, with sin χ = tanh d,
+//	and the horizon d = ∞ is the equator χ = π/2.  In coordinates, the point (x, y, z, w) of
+//	the hyperboloid w² - x² - y² - z² = 1 is the point (x, y, z, 1)/w of the unit 3-sphere.
+//	The map keeps angles, and shrinks lengths at distance d by the factor 1/cosh d.
+//
+//	Weeks' program gives an object the same shape in the optical geometry wherever it is,
+//	so its image's size falls off as 1/sinh d.  In the de Sitter view an object keeps
+//	its shape in the proper geometry instead, so its image's size falls off as 1/tanh d,
+//	and never gets smaller than the object's own size in radians.
+//
+//	A draw of such objects in a hyperbolic space (GPU_DE_SITTER_PROPER_SIZE) has one instance
+//	for each object, and the instance's matrix is the object's placement in the proper geometry,
+//	a rotation of the 3-sphere (see DeSitterProperPlacement() in CurvedSpacesDirichlet.c).
+//	A vertex at (x, y, z, w) in the object's own coordinates, where the object's center
+//	is (0, 0, 0, 1), is the point (x, y, z, √(w² - x² - y² - z²)) of the 3-sphere, just as
+//	for an object centered on the observer, and the placement takes that point to the vertex's
+//	place U.  The vertex is then drawn where the optical geometry has the point U, at
+//	(U.x, U.y, U.z, |U|), so that the usual projection puts the objects, the walls and
+//	everything else into one picture with one depth.  The walls, the vertex figures and
+//	the observer's images are drawn as before.  The part of an object beyond the horizon,
+//	where U.w < 0, is clipped away.
+//
+//	The view's density, 1/(z + 1)³ times the tiling's, is the renderer's work:
+//	CollectDeSitterObjects() chooses the objects to draw.
+//
+//	A spherical space is de Sitter's elliptical space, and its geometry is already
+//	the proper one.  There the view draws the space out to the horizon at distance π/2,
+//	where the renderer's projection matrix puts the far clipping plane, with
+//	z + 1 = 1/cos d and D_L = sin d.
+//
+//	In both kinds of space an object that keeps its proper size gets no inverse-square factor.
+//	With D_L = tanh d (or sin d) its light falls off exactly as the area of its image does,
+//	so its surface brightness stays the same.  Point sources keep the inverse-square law.
+
+static float4 DeSitterProperPoint(
+	float4	aPoint)	//	in the object's own coordinates, where the object's center is (0, 0, 0, 1)
+{
+	return float4(aPoint.xyz, sqrt(max(aPoint.w * aPoint.w - dot(aPoint.xyz, aPoint.xyz), 0.0f)));
+}
+
+static float DeSitterDistance(
+	float4	aProperPosition)	//	a point U of the 3-sphere, in the observer's coordinates
+{
+	float	theNorm;
+
+	//	The optical distance d of the point U, for the depth cues:  cosh d = |U| / U.w.
+	//	At the horizon and beyond it, a distance past every image that the program draws.
+	theNorm = length(aProperPosition);
+
+	return (aProperPosition.w > 1.0e-7f * theNorm ?
+				acosh(max(theNorm / aProperPosition.w, 1.0f)) :
+				17.0f);
+}
+
+//	The elliptical galaxy in the de Sitter view (see EllipticalGalaxyVertex() above):
+//	the disk of radius ρ about the galaxy's center, perpendicular to the line of sight,
+//	in the proper geometry.  There the galaxy is a ball of radius asin(tanh ρ),
+//	and the disk is {c + tan(asin(tanh ρ)) (u e1 + v e2)} = {c + sinh ρ (u e1 + v e2)}
+//	in projective coordinates, for the unit vector c at the galaxy's center.  The line of sight
+//	from the observer at (0, 0, 0, 1) is a great circle through c, so e1 and e2 have the form
+//	(e, 0) with e a unit vector of 3-space perpendicular to the galaxy's direction.
+static float4 DeSitterGalaxyVertex(
+	float4	aCenter,		//	the galaxy's center in the proper geometry, in the observer's coordinates
+	float4	anAxis,			//	the galaxy's short axis there
+	float3	aCorner,		//	(u, v, radius)
+	float	aFlattening)	//	the galaxy's axis ratio, 1 for a round galaxy
+{
+	float3	theDirection,
+			theWeights,
+			theSky,
+			e1,
+			e2;
+	float	theNormSquared,
+			theLengthSquared,
+			theTangentSquared,
+			theSin2,
+			theRatio;
+
+	//	The galaxy's direction on the sky.
+	theNormSquared		= dot(aCenter, aCenter);
+	theLengthSquared	= dot(aCenter.xyz, aCenter.xyz);
+	theDirection		= (theLengthSquared > 1.0e-20f * theNormSquared ?
+							aCenter.xyz * rsqrt(theLengthSquared) :
+							float3(0.0f, 0.0f, 1.0f));
+
+	//	Two unit vectors perpendicular to it and to each other,
+	//	from the coordinate axis least aligned with it.
+	theWeights = abs(theDirection);
+	if (theWeights.x <= theWeights.y && theWeights.x <= theWeights.z)
+		e1 = float3(1.0f, 0.0f, 0.0f);
+	else
+	if (theWeights.y <= theWeights.z)
+		e1 = float3(0.0f, 1.0f, 0.0f);
+	else
+		e1 = float3(0.0f, 0.0f, 1.0f);
+	e1 = normalize(e1 - dot(e1, theDirection) * theDirection);
+	e2 = cross(theDirection, e1);
+
+	//	A flattened galaxy looks like an ellipse whose short axis lies along anAxis's direction
+	//	on the sky, with axis ratio sqrt(cos² i + q² sin² i), i the angle between anAxis and
+	//	the line of sight (see EllipticalGalaxyVertex()).  The part of anAxis tangent to the
+	//	3-sphere at the galaxy has length² <a, a> - <a, c>², and its part across the line of
+	//	sight is the part of its first three coordinates perpendicular to the galaxy's direction.
+	theRatio = 1.0f;
+	if (aFlattening < 0.999f)
+	{
+		theSky				= anAxis.xyz - dot(anAxis.xyz, theDirection) * theDirection;
+		theTangentSquared	= dot(anAxis, anAxis)
+							- dot(anAxis, aCenter) * dot(anAxis, aCenter) / max(theNormSquared, 1.0e-20f);
+		theSin2				= min(dot(theSky, theSky) / max(theTangentSquared, 1.0e-20f), 1.0f);
+		if (theSin2 > 1.0e-6f)
+		{
+			e2			= normalize(theSky);
+			e1			= cross(e2, theDirection);
+			theRatio	= sqrt(clamp(1.0f - theSin2 + aFlattening * aFlattening * theSin2, 0.0f, 1.0f));
+		}
+	}
+
+	//	The vertex of the disk, in projective coordinates.
+	return float4(
+		aCenter.xyz + sqrt(theNormSquared) * sinh(aCorner.z) * (aCorner.x * e1 + theRatio * aCorner.y * e2),
+		aCenter.w);
+}
+
 vertex VertexOutput CurvedSpacesVertexFunction(
 	VertexInput							in				[[ stage_in							]],
 	const device float4x4				*tilingGroup	[[ buffer(BufferIndexTilingGroup)	]],	//	includes view matrix (and antipodal map where appropriate)
@@ -545,7 +701,8 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 					theTransformedPosition,
 					theCenter,			//	added November 2026 (version 5)
 					theLocalPosition,	//	added December 2026 (version 6.1) from here on
-					theAxis;
+					theAxis,
+					theProperPosition;	//	added December 2026 (version 6.2)
 	float3			theCorner;
 	float3x3		theTurn;
 	float4x4		theTileToView;
@@ -562,6 +719,17 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 					theRedshift,
 					theLuminosity,	//	added December 2026 (version 6.1) from here on
 					theFlattening;
+	bool			theProperSizeFlag,	//	added December 2026 (version 6.2) from here on
+					theDeSitterObject;
+
+	//	Added December 2026 (version 6.2):  does the draw's objects keep their proper size,
+	//	and is this a hyperbolic space, where the vertex function has to put them in their places?
+	//	(See "The de Sitter view" above.)
+	theProperSizeFlag	= (placement.itsDeSitter & GPU_DE_SITTER_PROPER_SIZE) != 0u;
+	theDeSitterObject	= theProperSizeFlag && uniforms.itsCurvature < -0.5f;
+#if DE_SITTER_CLIPS_AT_HORIZON
+	out.clipDistance	= 1.0f;
+#endif
 
 	//	position
 	
@@ -636,7 +804,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	theTileToView = tilingGroup[theTile];
 
 	//	Added November 2026 (version 4):  the elliptical galaxy's disk faces the observer.
-	if (gEllipticalGalaxy)
+	if (gEllipticalGalaxy && ! theDeSitterObject)	//	version 6.2:  see below for the de Sitter view
 		theModelPosition = EllipticalGalaxyVertex(theCenter, theCorner, theTileToView, uniforms.itsCurvature, theAxis, theFlattening);
 	else
 		theModelPosition = theCenter;
@@ -644,6 +812,23 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	//	tilingGroup[...] holds the pre-computed product of the tiling matrix and the view matrix
 	//	(and also the antipodal map, in the case of ShaderSphericalFogBoxBack).
 	theTransformedPosition = theTileToView * theModelPosition;
+
+	//	Added December 2026 (version 6.2):  an object that keeps its proper size in the de Sitter
+	//	view of a hyperbolic space.  Here theTileToView is the object's placement in the proper
+	//	geometry, and theCenter is the vertex (or the elliptical galaxy's center) in the object's
+	//	own coordinates.  The vertex goes to its place in the proper geometry, and is drawn
+	//	where the optical geometry has that place (see "The de Sitter view" above).
+	theProperPosition = float4(0.0f, 0.0f, 0.0f, 1.0f);
+	if (theDeSitterObject)
+	{
+		theProperPosition = theTileToView * DeSitterProperPoint(theCenter);
+		if (gEllipticalGalaxy)
+			theProperPosition = DeSitterGalaxyVertex(theProperPosition, theTileToView * float4(theAxis.xyz, 0.0f), theCorner, theFlattening);
+		theTransformedPosition = float4(theProperPosition.xyz, length(theProperPosition));
+#if DE_SITTER_CLIPS_AT_HORIZON
+		out.clipDistance = theProperPosition.w;
+#endif
+	}
 
 	//	Typically we render to the full clipping box.
 	//	The only exceptions are spherical spaces that lack antipodal symmetry
@@ -681,8 +866,10 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	//	which use the fog alone.
 	if (DepthCuesWanted())
 	{
-		theDistance	= ViewDistance(theTransformedPosition, theModelPosition);
-		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity);	//	version 6.0.1:  the luminosity (version 6.1:  the object's)
+		theDistance	= (theDeSitterObject ?
+						DeSitterDistance(theProperPosition) :	//	version 6.2
+						ViewDistance(theTransformedPosition, theModelPosition));
+		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity, ! theProperSizeFlag);	//	version 6.0.1:  the luminosity (version 6.1:  the object's);  version 6.2:  the dimming
 		theFogValue	= half(1.0f - exp( - theDistance * uniforms.itsFogInverseLength ));
 		theRedshift	= RedshiftParameter(theDistance, uniforms);	//	added November 2026 (version 3)
 	}
@@ -885,7 +1072,9 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	uint								iid				[[ instance_id							]])
 {
 	PointVertexOutput	out;
-	float4				theTransformedPosition;
+	float4				theTransformedPosition,
+						theProperPosition;	//	added December 2026 (version 6.2)
+	bool				theDeSitterObject;	//	added December 2026 (version 6.2)
 	uint				thePoint,		//	added November 2026 (version 5)
 						theSeed,
 						theEntry;		//	added December 2026 (version 6.1)
@@ -936,6 +1125,19 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	}
 
 	theTransformedPosition	= tilingGroup[iid] * pointPositions[thePoint];
+
+	//	Added December 2026 (version 6.2):  the point of an object in the de Sitter view of
+	//	a hyperbolic space, where the instance's matrix is the object's placement in the proper
+	//	geometry (see CurvedSpacesVertexFunction, and "The de Sitter view" above).
+	theDeSitterObject	= (placement.itsDeSitter & GPU_DE_SITTER_PROPER_SIZE) != 0u
+						&& uniforms.itsCurvature < -0.5f;
+	theProperPosition	= float4(0.0f, 0.0f, 0.0f, 1.0f);
+	if (theDeSitterObject)
+	{
+		theProperPosition		= tilingGroup[iid] * DeSitterProperPoint(pointPositions[thePoint]);
+		theTransformedPosition	= float4(theProperPosition.xyz, length(theProperPosition));
+	}
+
 	out.position			= uniforms.itsProjectionMatrixForBoxFull * theTransformedPosition;
 	out.pointSize			= (placement.itsPointSizePx > 0.0f ? placement.itsPointSizePx : uniforms.itsPointSizePx);	//	version 6.0.1:  each placement's
 
@@ -944,8 +1146,10 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	//	is the inverse-square law for its flux.
 	if (DepthCuesWanted())
 	{
-		theDistance	= ViewDistance(theTransformedPosition, pointPositions[thePoint]);
-		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity);	//	version 6.0.1:  the luminosity (version 6.1:  the object's)
+		theDistance	= (theDeSitterObject ?
+						DeSitterDistance(theProperPosition) :	//	version 6.2
+						ViewDistance(theTransformedPosition, pointPositions[thePoint]));
+		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity, true);	//	version 6.0.1:  the luminosity (version 6.1:  the object's);  version 6.2:  a point source keeps the inverse-square law
 		theRedshift	= RedshiftParameter(theDistance, uniforms);
 	}
 	else

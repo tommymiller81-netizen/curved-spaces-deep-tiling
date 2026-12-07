@@ -94,12 +94,14 @@ enum
 		2.3980f, 0.3863f, 12.5154f, 3.7437f, 1.0858f, 1.1214f	\
 	}
 //
-//	Added December 2026 (version 6.2):  the de Sitter view (see itsDeSitterView below, and the note
-//	"The de Sitter view" in CurvedSpacesGPUFunctions.metal).  A draw of a placement's objects sets
-//		GPU_DE_SITTER_PROPER_SIZE	the objects keep their proper size:  in a hyperbolic space the vertex
-//									function moves each vertex to its place in the proper geometry of the
-//									observer's static universe, and in every space the inverse-square
-//									dimming is left to the objects' apparent size.
+//	Added December 2026 (version 6.2):  the de Sitter view (see the note "The de Sitter view"
+//	in CurvedSpacesGPUFunctions.metal).  A draw of a placement's objects sets
+//		GPU_DE_SITTER_PROPER_SIZE	the objects keep their proper size.  In a hyperbolic space the draw has
+//									one instance for each object, whose matrix is the object's placement in
+//									the proper geometry of the observer's static universe (see
+//									DeSitterProperPlacement()), and the vertex function draws each vertex
+//									where the optical geometry has its place.  In every space the objects
+//									get no inverse-square factor, because their apparent size carries it.
 //	(The view's density, 1/(z + 1)³, is the renderer's work:  see CollectDeSitterObjects().)
 #define GPU_DE_SITTER_PROPER_SIZE	1u
 
@@ -177,10 +179,6 @@ typedef struct
 	//	0 = de Sitter, 1 = Hubble law, 2 = none (see EffectiveDistanceLaw()).
 	//	(Version 6.2:  3 = de Sitter's elliptical space.)
 	float	itsDistanceLaw;
-
-	//	Added December 2026 (version 6.2), also at the end:  the de Sitter view,
-	//	1 = on, 0 = off (see DeSitterViewActive()).
-	float	itsDeSitterView;
 
 } CurvedSpacesUniformData;
 
