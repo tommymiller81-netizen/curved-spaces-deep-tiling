@@ -3,6 +3,7 @@
 //	© 2022 by Jeff Weeks
 //	See TermsOfUse.txt
 //	Modified November 2026: deeper hyperbolic tiling (see "Read Me - Deep Tiling.txt").
+//	Modified December 2026 (version 6.2): the de Sitter view (see -writeDeSitterObjectsIntoFrame:…).
 
 
 #import "CurvedSpacesRenderer.h"
@@ -23,6 +24,13 @@
 //	(4,194,304 instance matrices, 256 MiB per in-flight buffer set).
 //	The visible tiles come sorted near to far, so the farthest objects are the ones left out.
 #define MAX_VERTEX_OBJECTS	(1u << 22)
+
+//	Added December 2026 (version 6.2):  the most objects of one placement that the de Sitter view
+//	draws in a hyperbolic space.  The view keeps about π²/V objects for each object that
+//	the placement puts in a tile, V being the tile's volume, so only a space with very small
+//	tiles and many objects in each comes near it.  Beyond it, the objects of the tiles farthest
+//	from the central tile are the ones left out.
+#define DE_SITTER_MAX_OBJECTS	16384
 
 
 //	How big should the possible centerpieces be?
@@ -301,6 +309,14 @@ typedef struct
 	//	(md->itsVariety[]) for the GPU functions, and how its objects take them (GPU_VARIETY_…).
 	id<MTLBuffer>						itsVariety[NUM_OBJECT_SLOTS];
 	unsigned int						itsVarietyMode[NUM_OBJECT_SLOTS];
+	//	Added December 2026 (version 6.2):  the de Sitter view.  itsDeSitterFlags (GPU_DE_SITTER_…)
+	//	goes into the placement data of every draw of the frame's objects.  In a hyperbolic space
+	//	the view draws each placement's objects as instances of the placement's own set here,
+	//	one instance for each object that the view keeps (see -writeDeSitterObjectsIntoFrame:…);
+	//	otherwise itsDeSitterInstances is false and the sets are nil.
+	unsigned int						itsDeSitterFlags;
+	bool								itsDeSitterInstances;
+	TilingBufferSet						*itsDeSitterSets[NUM_OBJECT_SLOTS];
 }
 @end
 @implementation ObjectFrameData
@@ -401,6 +417,7 @@ static Mesh							*MakeMeshFromArrays(id<MTLDevice> aDevice,
 										unsigned int aNumMeshFacets, unsigned int (*someMeshFacets)[3],
 										bool aCubeMapFlag);
 static unsigned int					GetNumLevelsOfDetail(MeshSet *aMeshSet);
+static double						MeshSetKleinRadius(MeshSet *aMeshSet);	//	version 6.2
 static id<MTLRenderPipelineState>	MakeStarPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
 										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType);	//	version 6.1, step 8
 static id<MTLRenderPipelineState>	MakePointPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
@@ -1046,6 +1063,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[theDictionary setValue:	itsFaceTilingBufferSet[anInflightBufferIndex]
 					 forKey:	@"face tiling buffer set"];
 	
+	//	Added December 2026 (version 6.2):  the objects that the de Sitter view keeps (the frame carries them).
+	[self writeDeSitterObjectsIntoFrame:	itsObjectFrames[anInflightBufferIndex]
+							 viewMatrix:	&theViewProjectionMatrixSet.itsViewMatrix
+						   forImageSize:	itsOnscreenNativeSizePx
+							  modelData:	md];
+
 	[self writeTransformedObserverIntoMeshSet:itsTransformedObserverMeshSet[anInflightBufferIndex] modelData:md];
 	[theDictionary setValue:	itsTransformedObserverMeshSet[anInflightBufferIndex]
 					 forKey:	@"transformed observer mesh set"];
@@ -1115,6 +1138,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						 forKey:	@"face tiling buffer set"];
 	}
 	
+	//	Added December 2026 (version 6.2):  the objects that the de Sitter view keeps (the frame carries them).
+	[self writeDeSitterObjectsIntoFrame:	theOneShotObjectFrame
+							 viewMatrix:	&theViewProjectionMatrixSet.itsViewMatrix
+						   forImageSize:	anImageSize
+							  modelData:	md];
+
 	theOneShotObserverMeshSet = MakeEmptyMeshSet();
 	[self writeTransformedObserverIntoMeshSet:theOneShotObserverMeshSet modelData:md];
 	[theDictionary setValue:	theOneShotObserverMeshSet
@@ -1139,12 +1168,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	The BoxFull projection matrix is always needed.
 	//	In the (somewhat unusual) case of SpaceSpherical with itsDrawBackHemisphere,
 	//	the BoxFull matrix is used only for culling.
-	MakeProjectionMatrix(anImageSize.width, anImageSize.height, theZoomFactor, md->itsSpaceType, BoxFull, theViewProjectionMatrixSet.itsProjectionMatrixForBoxFull);
+	//	(Added December 2026, version 6.2:  the de Sitter view draws a spherical space out to the horizon
+	//	at distance π/2 and no farther, in a single pass.  The flat-space projection does just that:
+	//	its far clipping plane is w = 0, the horizon of the observer at (0,0,0,1).)
+	MakeProjectionMatrix(anImageSize.width, anImageSize.height, theZoomFactor,
+		((md->itsSpaceType == SpaceSpherical && DeSitterViewActive(md)) ? SpaceFlat : md->itsSpaceType),
+		BoxFull, theViewProjectionMatrixSet.itsProjectionMatrixForBoxFull);
 
 	//	The BoxFront and BoxBack projection matrices
 	//	are needed only for SpaceSpherical with itsDrawBackHemisphere.
 	if (md->itsSpaceType == SpaceSpherical
-	 && md->itsDrawBackHemisphere)
+	 && DrawsBackHemisphere(md))	//	version 6.2:  not in the de Sitter view
 	{
 		MakeProjectionMatrix(anImageSize.width, anImageSize.height, theZoomFactor, md->itsSpaceType, BoxFront, theViewProjectionMatrixSet.itsProjectionMatrixForBoxFront);
 		MakeProjectionMatrix(anImageSize.width, anImageSize.height, theZoomFactor, md->itsSpaceType, BoxBack,  theViewProjectionMatrixSet.itsProjectionMatrixForBoxBack );
@@ -1194,6 +1228,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	{
 		case DistanceLawDeSitter:	theUniformData->itsDistanceLaw = 0.0f;	break;
 		case DistanceLawHubble:		theUniformData->itsDistanceLaw = 1.0f;	break;
+		case DistanceLawElliptical:	theUniformData->itsDistanceLaw = 3.0f;	break;	//	version 6.2
 		default:					theUniformData->itsDistanceLaw = 2.0f;	break;
 	}
 
@@ -1350,7 +1385,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	aTilingBufferSet->itsNumPlainTiles		= md->itsHoneycomb->itsNumVisiblePlainCells;
 	aTilingBufferSet->itsNumReflectedTiles	= md->itsHoneycomb->itsNumVisibleReflectedCells;
 	aTilingBufferSet->itsTotalNumTiles		= md->itsHoneycomb->itsNumVisibleCells;
-	aTilingBufferSet->itsNumInvertedTiles	= (md->itsDrawBackHemisphere ? md->itsHoneycomb->itsNumCells : 0);
+	aTilingBufferSet->itsNumInvertedTiles	= (DrawsBackHemisphere(md) ? md->itsHoneycomb->itsNumCells : 0);	//	version 6.2:  not in the de Sitter view
 
 	//	Make sure each buffer is big enough to hold the required number of matrices.
 	//	If it isn't, replace it with a buffer that's 125% the new required size.
@@ -1487,7 +1522,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//		The main drawback is that partially transparent content
 	//		may get rendered incorrectly.
 	//
-	if (md->itsDrawBackHemisphere)
+	if (DrawsBackHemisphere(md))	//	version 6.2
 	{
 		MatrixAntipodalMap(&theAntipodalMap);
 		
@@ -1567,7 +1602,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aTilingBufferSet->itsReflectedFillBuffer	= [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theLength) options:MTLResourceStorageModeShared];
 		aTilingBufferSet->itsFullFillBuffer			= [itsDevice newBufferWithLength:(NSUInteger)(1.25 * theLength) options:MTLResourceStorageModeShared];
 	}
-	if (md->itsDrawBackHemisphere)
+	if (DrawsBackHemisphere(md))	//	version 6.2
 	{
 		theAllLength = theNumAllCells * sizeof(uint64_t);
 		if ([aTilingBufferSet->itsInvertedFillBuffer length] < theAllLength)
@@ -1580,7 +1615,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theReflectedFills	= (uint64_t *) [aTilingBufferSet->itsReflectedFillBuffer	contents];
 	theFullFills		= (uint64_t *) [aTilingBufferSet->itsFullFillBuffer		contents];
 	if (thePlainFills == NULL || theReflectedFills == NULL || theFullFills == NULL
-	 || (md->itsDrawBackHemisphere && theInvertedFills == NULL))
+	 || (DrawsBackHemisphere(md) && theInvertedFills == NULL))
 	{
 		aTilingBufferSet->itsPlainFillBuffer		= nil;
 		aTilingBufferSet->itsReflectedFillBuffer	= nil;
@@ -1667,7 +1702,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		 && VarietyActive(md, (ObjectSlot)t)
 		 && OwnObjectsPerTile(md, (ObjectSlot)t)
 		 && itsDepthCuesAvailable
-		 && ! md->itsDrawBackHemisphere
+		 && ! DrawsBackHemisphere(md)	//	version 6.2
 		 && EffectiveObjectLocation(md, t, itsDepthCuesAvailable) == ObjectsAtCellCenters)
 		{
 			theSeedsWanted = true;
@@ -2083,7 +2118,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	placement data (none) and the other buffers that the vertex function declares bound;
 		//	the uniform buffer stands in for those it doesn't read (see -encodeObjectsWithEncoder:…).
 		{
-			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE};
+			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0};	//	version 6.2:  and the de Sitter view's field
 
 			[theRenderEncoder setVertexBytes:&theNoPlacement length:sizeof(theNoPlacement) atIndex:BufferIndexPlacementData];
 			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexPlacements];
@@ -2112,7 +2147,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								meshSet:	itsDirichletWallsMeshSet	//	always non-nil, but will be empty if no Dirichlet domain is visible
 								 tiling:	theTilingBufferSet
 							  spaceType:	md->itsSpaceType
-					 drawBackHemisphere:	md->itsDrawBackHemisphere
+					 drawBackHemisphere:	DrawsBackHemisphere(md)	//	version 6.2
 						  alphaBlending:	false
 									fog:	theDepthCueFlag];
 		}
@@ -2127,7 +2162,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								meshSet:	itsVertexFigureMeshSet
 								 tiling:	theTilingBufferSet
 							  spaceType:	md->itsSpaceType
-					 drawBackHemisphere:	md->itsDrawBackHemisphere
+					 drawBackHemisphere:	DrawsBackHemisphere(md)	//	version 6.2
 						  alphaBlending:	false
 									fog:	theDepthCueFlag];
 		}
@@ -2142,7 +2177,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								meshSet:	theObserverMeshSet
 								 tiling:	theTilingBufferSet
 							  spaceType:	md->itsSpaceType
-					 drawBackHemisphere:	md->itsDrawBackHemisphere
+					 drawBackHemisphere:	DrawsBackHemisphere(md)	//	version 6.2
 						  alphaBlending:	false
 									fog:	theDepthCueFlag];
 		}
@@ -2287,7 +2322,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	never cut holes in one another.
 	static const CenterpieceType	theTransparentKinds[5] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceQuasar, CenterpieceGalaxy,
 															CenterpieceIrregularGalaxy};	//	version 6.1, step 8:  and the irregular galaxy
-	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's)
+	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's;  version 6.2:  and the de Sitter view's)
 	ScatterDraw						theScatter;
 	TilingBufferSet					*theInstances;
 	unsigned int					s,
@@ -2320,6 +2355,31 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 		[self setSlotPlacementForFrame:aFrame slot:s encoder:anEncoder];	//	version 6.0.1:  the luminosity
 		[anEncoder setFragmentTexture:itsObjectTextures[t] atIndex:TextureIndexPrimary];
+
+		//	Added December 2026 (version 6.2):  in the de Sitter view of a hyperbolic space the placement's
+		//	objects are the instances of its own set, wherever the placement puts them
+		//	(see -writeDeSitterObjectsIntoFrame:…).
+		if (aFrame->itsDeSitterInstances)
+		{
+			theInstances = aFrame->itsDeSitterSets[s];
+			if (theInstances != nil
+			 && theInstances->itsTotalNumTiles > 0
+			 && aFrame->itsMeshSets[s][0] != nil)
+			{
+				if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
+					[anEncoder setDepthBias:FACE_OBJECT_DEPTH_BIAS slopeScale:FACE_OBJECT_SLOPE_BIAS clamp:0.0f];
+				[self encodeMeshWithEncoder:	anEncoder
+									meshSet:	aFrame->itsMeshSets[s][0]
+									 tiling:	theInstances
+								  spaceType:	md->itsSpaceType
+						 drawBackHemisphere:	false
+							  alphaBlending:	false
+										fog:	aFogFlag];
+				if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
+					[anEncoder setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
+			}
+			continue;
+		}
 
 		switch (aFrame->itsLocation[s])
 		{
@@ -2361,7 +2421,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 									meshSet:	aFrame->itsMeshSets[s][0]
 									 tiling:	aTilingBufferSet
 								  spaceType:	md->itsSpaceType
-						 drawBackHemisphere:	md->itsDrawBackHemisphere
+						 drawBackHemisphere:	DrawsBackHemisphere(md)	//	version 6.2
 							  alphaBlending:	false
 										fog:	aFogFlag];
 				break;
@@ -2370,12 +2430,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	//	partly transparent objects, which Weeks' code leaves out of the spaces
 	//	that need their back hemisphere drawn (see -encodeFullSphereWithEncoder:…)
-	if (md->itsDrawBackHemisphere)
+	if (DrawsBackHemisphere(md))	//	version 6.2:  not in the de Sitter view
 	{
 		[self clearSlotPlacementWithEncoder:anEncoder];	//	version 6.0.1
 		return;
 	}
-	for (b = aTilingBufferSet->itsNumBands; b-- > 0; )
+	//	(Version 6.2:  in the de Sitter view of a hyperbolic space, each placement's own objects in
+	//	MAX_BANDS bands of depth, the same bands for every placement, and every galaxy cluster in full.)
+	for (b = (aFrame->itsDeSitterInstances ? MAX_BANDS : aTilingBufferSet->itsNumBands); b-- > 0; )
 	{
 		for (k = 0; k < BUFFER_LENGTH(theTransparentKinds); k++)
 		{
@@ -2387,7 +2449,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 				[self setSlotPlacementForFrame:aFrame slot:s encoder:anEncoder];	//	version 6.0.1:  the luminosity
 				[anEncoder setFragmentTexture:itsObjectTextures[t] atIndex:TextureIndexPrimary];
-				theLevel = (t == CenterpieceGalaxyCluster ? aTilingBufferSet->itsClusterLevels[b] : 0);
+				theLevel = ((t == CenterpieceGalaxyCluster && ! aFrame->itsDeSitterInstances) ? aTilingBufferSet->itsClusterLevels[b] : 0);
 				if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
 					[anEncoder setDepthBias:FACE_OBJECT_DEPTH_BIAS slopeScale:FACE_OBJECT_SLOPE_BIAS clamp:0.0f];
 
@@ -2396,6 +2458,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					theMeshSet = aFrame->itsMeshSets[s][p];
 					if (theMeshSet == nil || theLevel >= MAX_NUM_LOD_LEVELS)
 						continue;
+
+					if (aFrame->itsDeSitterInstances)	//	version 6.2:  the de Sitter view's objects (see above)
+					{
+						if (aFrame->itsDeSitterSets[s] != nil)
+							[self encodeTransparentMesh:theMeshSet->itsMeshes[theLevel] withEncoder:anEncoder
+								instances:aFrame->itsDeSitterSets[s] band:b scatter:NULL spaceType:md->itsSpaceType fog:aFogFlag];
+						continue;
+					}
 
 					switch (aFrame->itsLocation[s])
 					{
@@ -2439,6 +2509,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			continue;
 
 		[self setSlotPlacementForFrame:aFrame slot:s encoder:anEncoder];
+		if (aFrame->itsDeSitterInstances)	//	version 6.2:  one point for each object that the de Sitter view keeps
+		{
+			if (aFrame->itsDeSitterSets[s] != nil)
+				[self encodePointsWithEncoder:	anEncoder
+							  pointBuffer:	aFrame->itsPoints[s]
+							   pointCount:	aFrame->itsNumPoints[s]
+								   tiling:	aFrame->itsDeSitterSets[s]
+						 differentPerTile:	false
+									first:	0
+								spaceType:	md->itsSpaceType
+									  fog:	aFogFlag];
+			continue;
+		}
 		[self encodePointsWithEncoder:	anEncoder
 						  pointBuffer:	aFrame->itsPoints[s]
 						   pointCount:	aFrame->itsNumPoints[s]
@@ -2465,7 +2548,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						{aFrame->itsPointColor[aSlot][0], aFrame->itsPointColor[aSlot][1], aFrame->itsPointColor[aSlot][2]},
 						0, 1 + aSlot,	//	version 6.1:  the row (see TileShowsObject())
 						(aFrame->itsVariety[aSlot] != nil ? aFrame->itsVarietyMode[aSlot] : GPU_VARIETY_NONE),	//	version 6.1
-						SpikesOfKind(aFrame->itsKind[aSlot])};	//	version 6.1, step 8:  a star's spikes
+						SpikesOfKind(aFrame->itsKind[aSlot]),	//	version 6.1, step 8:  a star's spikes
+						aFrame->itsDeSitterFlags};	//	version 6.2:  the de Sitter view (see ObjectFrameData)
 	itsFillApplies = true;	//	version 6.1:  an empty tile shows none of these (see -bindFillsForTiling:…)
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 	if (itsSlotPlacement.itsVarietyMode != GPU_VARIETY_NONE)	//	version 6.1:  the row's entries
@@ -2474,7 +2558,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 - (void)clearSlotPlacementWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder
 {
-	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE};
+	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0};	//	version 6.2:  and the de Sitter view's field
 	itsFillApplies = false;	//	version 6.1
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
@@ -2850,6 +2934,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			GEOMETRY_GAMES_ABORT("The caller should have already excluded SpaceNone");
 	}
 	
+	//	Added December 2026 (version 6.2):  in the de Sitter view of a hyperbolic space the instances
+	//	are a placement's objects (see -writeDeSitterObjectsIntoFrame:…).  There an object never looks
+	//	smaller than its own size in radians, however far it is, and the objects are few,
+	//	so every one gets the finest mesh, as in a spherical space.
+	if (itsSlotPlacement.itsDeSitter != 0 && aSpaceType == SpaceHyperbolic)
+	{
+		for (theLevel = 0; theLevel <= theNumLevelsOfDetail; theLevel++)
+		{
+			thePlainLevelCutoffs[theLevel]		= (theLevel == 0 ? 0 : UINT_MAX);
+			theReflectedLevelCutoffs[theLevel]	= (theLevel == 0 ? 0 : UINT_MAX);
+		}
+	}
+
 	//	Limit the level cutoffs to the number of tiles actually present.
 	for (theLevel = 0; theLevel <= theNumLevelsOfDetail; theLevel++)
 	{
@@ -3452,13 +3549,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 #error SCATTER_POOL_SIZE must match GPU_SCATTER_POOL_SIZE, and the point buffer must hold the face centers.
 #endif
 
+	//	Added December 2026 (version 6.2):  the de Sitter view (see ObjectFrameData).
+	aFrame->itsDeSitterFlags		= (DeSitterViewActive(md) ? GPU_DE_SITTER_PROPER_SIZE : 0);
+	aFrame->itsDeSitterInstances	= (DeSitterViewActive(md) && md->itsSpaceType == SpaceHyperbolic);
+
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		t = md->itsObjects[s].itsKind;
 		aFrame->itsKind[s]			= t;
 		//	Version 6.0.1:  point sources and quasar nuclei are points, but not in the spaces
 		//	whose back hemisphere gets drawn, which leave out the partly transparent objects too.
-		thePointsFlag				= (KindDrawsPoints(t) && ! md->itsDrawBackHemisphere);
+		thePointsFlag				= (KindDrawsPoints(t) && ! DrawsBackHemisphere(md));	//	version 6.2:  not in the de Sitter view
 		aFrame->itsPointsFlag[s]	= thePointsFlag;
 		aFrame->itsShown[s]	= (ObjectIsShown(md, (ObjectSlot) s)
 							&& (unsigned int) t < NUM_OBJECT_TYPES
@@ -3509,10 +3610,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					theMode = GPU_VARIETY_BY_INSTANCE;
 					break;
 				default:	//	at the tile centers
-					theMode = ((OwnObjectsPerTile(md, (ObjectSlot) s) && ! md->itsDrawBackHemisphere) ?
+					theMode = ((OwnObjectsPerTile(md, (ObjectSlot) s) && ! DrawsBackHemisphere(md)) ?
 								GPU_VARIETY_BY_TILE : GPU_VARIETY_BY_OBJECT);
 					break;
 			}
+			//	Added December 2026 (version 6.2):  in the de Sitter view of a hyperbolic space every object
+			//	is an instance with its own entry (see -writeDeSitterObjectsIntoFrame:…).
+			if (aFrame->itsDeSitterInstances)
+				theMode = GPU_VARIETY_BY_INSTANCE;
 			if (t == CenterpieceEllipticalGalaxy && md->itsObjects[s].itsOrientation == OrientationRandom)
 				theMode |= GPU_VARIETY_FLATTEN;
 			if ([aFrame->itsVariety[s] length] < sizeof(md->itsVariety[s]))
@@ -3578,6 +3683,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			aFrame->itsNumPoints[s] = 0;
 			if (thePoints != NULL)
 			{
+				//	Added December 2026 (version 6.2):  in the de Sitter view of a hyperbolic space every object
+				//	is an instance (see -writeDeSitterObjectsIntoFrame:…), so a single point at the basepoint
+				//	suffices, as for the objects at the vertices.
+				if (aFrame->itsDeSitterInstances)
+				{
+					thePoints[0] = (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
+					aFrame->itsNumPoints[s] = 1;
+				}
+				else
 				switch (aFrame->itsLocation[s])
 				{
 					case ObjectsAtFaceCenters:
@@ -3777,7 +3891,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	if ( ! (theFullBufferFlag || thePlainBuffersFlag)
 	 || md->itsHoneycomb == NULL
 	 || theNumAnchors == 0
-	 || md->itsDrawBackHemisphere)
+	 || DrawsBackHemisphere(md)			//	version 6.2:  not in the de Sitter view,
+	 || aFrame->itsDeSitterInstances)	//		which has its own sets in a hyperbolic space (see -writeDeSitterObjectsIntoFrame:…)
 	{
 		//	Let go of the buffers, which may be large.
 		aBufferSet->itsPlainFrontToBackTilingBuffer		= nil;
@@ -4000,6 +4115,145 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		md->itsNumVertexObjectsDrawn	= theTotal;
 		md->itsVertexObjectsCapped		= theCappedFlag;
 	}
+}
+
+//	Added December 2026 (version 6.2):  the de Sitter view's objects in a hyperbolic space.
+- (void)writeDeSitterObjectsIntoFrame:	(ObjectFrameData *)aFrame
+						   viewMatrix:	(Matrix *)aViewMatrix
+						 forImageSize:	(CGSize)anImageSize
+							modelData:	(ModelData *)md
+{
+	//	In the de Sitter view of a hyperbolic space (see itsDeSitterView in ModelData) the objects of
+	//	each placement shown are the ones that CollectDeSitterObjects() keeps, each drawn at its placement
+	//	in the proper geometry (see "The de Sitter view" in CurvedSpacesGPUFunctions.metal).  Each placement
+	//	gets a set of instances of its own, one instance for each object, in a TilingBufferSet's three orders:
+	//	the plain objects and the mirror-reversed ones near to far, and all of them far to near.
+	//	With variety, each object's entry goes where the tiles' set keeps the tiles' seeds
+	//	(see GPU_VARIETY_BY_INSTANCE).  The partly transparent objects get drawn in MAX_BANDS bands
+	//	of equal depth in the proper geometry, the same bands for every placement (see DeSitterObjectBands()).
+	//	The sets hold no fill words:  the objects of an empty tile are left out of them.
+	//	When the view is off, or the space isn't hyperbolic, the frame lets go of the sets.
+	DeSitterObject	*theObjects;
+	TilingBufferSet	*theSet;
+	CenterpieceType	t;
+	unsigned int	s,
+					p,
+					b,
+					theNumObjects,
+					theNumPlain,
+					theNumReflected;
+	double			theKleinRadius,
+					thePartRadius;
+	bool			theFrustumFlag,
+					theVarietyFlag,
+					theCappedFlag;
+	NSUInteger		theMatricesLength,
+					theEntriesLength;
+	simd_float4x4	*thePlainMatrices,
+					*theReflectedMatrices,
+					*theFullMatrices;
+	uint32_t		*thePlainEntries,
+					*theReflectedEntries,
+					*theFullEntries;
+
+	theObjects = NULL;
+	if (aFrame->itsDeSitterInstances && md->itsHoneycomb != NULL)
+		theObjects = (DeSitterObject *) malloc(DE_SITTER_MAX_OBJECTS * sizeof(DeSitterObject));
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		if (theObjects == NULL || ! aFrame->itsShown[s])
+		{
+			aFrame->itsDeSitterSets[s] = nil;	//	let go of the buffers
+			continue;
+		}
+
+		//	A mesh may show while its center lies outside the view, by as much as the mesh reaches
+		//	from its center.  A point's image has a size of its own on the screen, a star's with
+		//	its spikes, so the objects of a kind that draws points (a quasar has its nucleus) are kept
+		//	in every direction, and the GPU clips them just as it clips the tiles' points.
+		t				= aFrame->itsKind[s];
+		theFrustumFlag	= ! KindDrawsPoints(t);
+		theKleinRadius	= 0.0;
+		if (theFrustumFlag)
+		{
+			for (p = 0; p < NumObjectParts(t) && p < 2; p++)
+			{
+				thePartRadius = MeshSetKleinRadius(aFrame->itsMeshSets[s][p]);
+				if (thePartRadius > theKleinRadius)
+					theKleinRadius = thePartRadius;
+			}
+			theKleinRadius *= 1.0625;	//	a margin for rounding
+		}
+
+		theNumObjects = CollectDeSitterObjects(md, (ObjectSlot) s, aFrame->itsLocation[s], aViewMatrix,
+							(theFrustumFlag ? anImageSize.width  : 0.0),
+							(theFrustumFlag ? anImageSize.height : 0.0),
+							FieldOfViewZoomFactor(md->itsFieldOfView),
+							theKleinRadius, theObjects, DE_SITTER_MAX_OBJECTS, &theCappedFlag);
+		if (s == ObjectSlotVertex)	//	for the Deep Tiling panel, as -writeAnchoredObjectsIntoBufferSet:… reports them
+		{
+			md->itsNumVertexObjectsDrawn	= theNumObjects;
+			md->itsVertexObjectsCapped		= theCappedFlag;
+		}
+
+		theSet = aFrame->itsDeSitterSets[s];
+		if (theSet == nil)
+		{
+			theSet = MakeEmptyTilingBufferSet();
+			aFrame->itsDeSitterSets[s] = theSet;
+		}
+		theSet->itsNumPlainTiles		= 0;
+		theSet->itsNumReflectedTiles	= 0;
+		theSet->itsTotalNumTiles		= 0;
+		theSet->itsNumInvertedTiles		= 0;
+		theSet->itsNumBands				= 0;
+
+		//	Each buffer has room for all the objects (25% more when it has to grow;  see BufferOfLength()),
+		//	and is let go when there are none.
+		theVarietyFlag		= (aFrame->itsVarietyMode[s] != GPU_VARIETY_NONE);
+		theMatricesLength	= theNumObjects * sizeof(simd_float4x4);
+		theEntriesLength	= (theVarietyFlag ? theNumObjects * sizeof(uint32_t) : 0);
+		theSet->itsPlainFrontToBackTilingBuffer		= BufferOfLength(itsDevice, theSet->itsPlainFrontToBackTilingBuffer,		theMatricesLength);
+		theSet->itsReflectedFrontToBackTilingBuffer	= BufferOfLength(itsDevice, theSet->itsReflectedFrontToBackTilingBuffer,	theMatricesLength);
+		theSet->itsFullBackToFrontTilingBuffer		= BufferOfLength(itsDevice, theSet->itsFullBackToFrontTilingBuffer,		theMatricesLength);
+		theSet->itsPlainSeedBuffer					= BufferOfLength(itsDevice, theSet->itsPlainSeedBuffer,					theEntriesLength);
+		theSet->itsReflectedSeedBuffer				= BufferOfLength(itsDevice, theSet->itsReflectedSeedBuffer,				theEntriesLength);
+		theSet->itsFullSeedBuffer					= BufferOfLength(itsDevice, theSet->itsFullSeedBuffer,					theEntriesLength);
+		if (theNumObjects == 0)
+			continue;
+
+		thePlainMatrices		= (simd_float4x4 *) [theSet->itsPlainFrontToBackTilingBuffer		contents];
+		theReflectedMatrices	= (simd_float4x4 *) [theSet->itsReflectedFrontToBackTilingBuffer	contents];
+		theFullMatrices			= (simd_float4x4 *) [theSet->itsFullBackToFrontTilingBuffer		contents];
+		thePlainEntries			= (uint32_t *) [theSet->itsPlainSeedBuffer		contents];	//	NULL without variety
+		theReflectedEntries		= (uint32_t *) [theSet->itsReflectedSeedBuffer	contents];
+		theFullEntries			= (uint32_t *) [theSet->itsFullSeedBuffer		contents];
+		if (thePlainMatrices == NULL || theReflectedMatrices == NULL || theFullMatrices == NULL
+		 || (theVarietyFlag && (thePlainEntries == NULL || theReflectedEntries == NULL || theFullEntries == NULL)))
+		{
+			continue;	//	couldn't get the memory;  draw none of these objects
+		}
+
+		WriteDeSitterObjects(theObjects, theNumObjects,
+			thePlainMatrices, theReflectedMatrices, theFullMatrices,
+			thePlainEntries, theReflectedEntries, theFullEntries,
+			&theNumPlain, &theNumReflected);
+
+		theSet->itsNumPlainTiles		= theNumPlain;
+		theSet->itsNumReflectedTiles	= theNumReflected;
+		theSet->itsTotalNumTiles		= theNumObjects;
+
+		//	The bands of depth for the partly transparent objects, with every galaxy cluster in full:
+		//	an object of the view looks no smaller than its own size in radians, however far it is.
+		theSet->itsNumBands = MAX_BANDS;
+		DeSitterObjectBands(theObjects, theNumObjects, MAX_BANDS, theSet->itsBandEdges);
+		for (b = 0; b < MAX_BANDS; b++)
+			theSet->itsClusterLevels[b] = 0;
+	}
+
+	if (theObjects != NULL)
+		free(theObjects);
 }
 
 //	Added November 2026:  point sources.
@@ -5566,6 +5820,55 @@ static Mesh *MakeMeshFromArrays(
 	theMesh->itsEllipticalFlag	= false;	//	added November 2026 (version 4)
 	
 	return theMesh;
+}
+
+
+static double MeshSetKleinRadius(
+	MeshSet	*aMeshSet)	//	may be nil
+{
+	//	Added December 2026 (version 6.2):  how far aMeshSet's finest mesh reaches from the object's
+	//	center (0,0,0,1), as |xyz|/w, for the de Sitter view's test of what may show (see
+	//	CollectDeSitterObjects()).  A glow's vertices all carry the glow's center in pos, with their
+	//	places on the glow's disk in tex.xy and the glow's radius in tex.z (see AddGlowToArrays()),
+	//	and the disk reaches no farther than the center's |xyz|/w plus the radius times |tex.xy|,
+	//	at any size that the object's variety gives it (the tanh of a length is less than the length).
+	//	Returns 0 for no mesh, and 1, which leaves every object in the view, for a mesh that can't be read.
+	Mesh					*theMesh;
+	CurvedSpacesVertexData	*theVertices;
+	NSUInteger				theNumVertices,
+							i;
+	double					theRadius,
+							theReach;
+
+	if (aMeshSet == nil)
+		return 0.0;
+	theMesh = aMeshSet->itsMeshes[0];
+	if (theMesh == nil || theMesh->itsVertexBuffer == nil)
+		return 0.0;
+
+	theVertices = (CurvedSpacesVertexData *) [theMesh->itsVertexBuffer contents];
+	if (theVertices == NULL)
+		return 1.0;
+	theNumVertices = [theMesh->itsVertexBuffer length] / sizeof(CurvedSpacesVertexData);
+
+	theRadius = 0.0;
+	for (i = 0; i < theNumVertices; i++)
+	{
+		if ( ! (theVertices[i].pos.w > 0.0f) )
+			return 1.0;
+		theReach = sqrt((double) theVertices[i].pos.x * (double) theVertices[i].pos.x
+					  + (double) theVertices[i].pos.y * (double) theVertices[i].pos.y
+					  + (double) theVertices[i].pos.z * (double) theVertices[i].pos.z)
+				 / (double) theVertices[i].pos.w;
+		if (theMesh->itsEllipticalFlag)
+			theReach += (double) theVertices[i].tex.z
+					  * sqrt((double) theVertices[i].tex.x * (double) theVertices[i].tex.x
+						   + (double) theVertices[i].tex.y * (double) theVertices[i].tex.y);
+		if (theReach > theRadius)
+			theRadius = theReach;
+	}
+
+	return theRadius;
 }
 
 
