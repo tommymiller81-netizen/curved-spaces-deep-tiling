@@ -1676,7 +1676,7 @@ void LegendText(
 		return;
 	aBuffer[0] = 0;
 	theItems	= md->itsLegendItems;
-	theCuesFlag	= md->itsDepthCuesAvailable && md->itsDistanceLaw != DistanceLawNone;	//	version 6.1.1:  was "not spherical"
+	theCuesFlag	= md->itsDepthCuesAvailable && EffectiveDistanceLaw(md) != DistanceLawNone;	//	version 6.1.1:  was "not spherical"
 
 	if ((theItems & LegendItemSpace) && md->itsLegendSpaceName[0] != 0)
 		AppendLegendLine(aBuffer, aBufferSize, "%s", md->itsLegendSpaceName);
@@ -1742,7 +1742,7 @@ void LegendText(
 	{
 		if ( ! md->itsDepthCuesAvailable )
 			AppendLegendLine(aBuffer, aBufferSize, "No distance law");
-		else switch (md->itsDistanceLaw)
+		else switch (EffectiveDistanceLaw(md))
 		{
 			case DistanceLawDeSitter:
 				AppendLegendLine(aBuffer, aBufferSize, "de Sitter: z + 1 = cosh d, D_L = tanh d");
@@ -1898,6 +1898,20 @@ void SetDistanceLaw(
 	//	Added December 2026 (version 6.1.1).
 	md->itsDistanceLaw = aDistanceLaw;
 	md->itsChangeCount++;
+}
+
+DistanceLaw EffectiveDistanceLaw(
+	ModelData	*md)
+{
+	//	Added December 2026 (version 6.1.1):  the law in use.  The default follows the geometry.
+	if (md->itsDistanceLaw != DistanceLawByGeometry)
+		return md->itsDistanceLaw;
+	switch (md->itsSpaceType)
+	{
+		case SpaceHyperbolic:	return DistanceLawDeSitter;
+		case SpaceFlat:			return DistanceLawHubble;
+		default:				return DistanceLawNone;
+	}
 }
 
 double RedshiftOfDistance(

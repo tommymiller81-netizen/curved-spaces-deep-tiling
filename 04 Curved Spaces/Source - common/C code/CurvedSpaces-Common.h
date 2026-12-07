@@ -268,10 +268,13 @@ typedef enum
 
 //	Added December 2026 (version 6.1.1):  the relation that gives each image's
 //	redshift z and luminosity distance D_L from its distance d (h = d, R = 1),
-//	chosen on the Light tab in every geometry.
+//	chosen on the Light tab in every geometry.  The default, DistanceLawByGeometry,
+//	is de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in
+//	spherical spaces, as in versions 6 to 6.1;  see EffectiveDistanceLaw().
 typedef enum
 {
-	DistanceLawDeSitter,	//	z + 1 = cosh d,  D_L = tanh d  (the default)
+	DistanceLawByGeometry,	//	the default
+	DistanceLawDeSitter,	//	z + 1 = cosh d,  D_L = tanh d
 	DistanceLawHubble,		//	z = d,  D_L = d  (q₀ = 1)
 	DistanceLawNone			//	no inverse-square dimming and no redshift colors
 } DistanceLaw;
@@ -1228,6 +1231,7 @@ extern void			SetBrightness(ModelData *md, double aBrightness);
 extern void			SetLightBackgroundFlag(ModelData *md, bool aLightBackgroundFlag);
 extern void			SetRedshiftColoring(ModelData *md, RedshiftColoring aRedshiftColoring);
 extern void			SetDistanceLaw(ModelData *md, DistanceLaw aDistanceLaw);	//	version 6.1.1
+extern DistanceLaw	EffectiveDistanceLaw(ModelData *md);						//	version 6.1.1:  never DistanceLawByGeometry
 extern double		RedshiftOfDistance(DistanceLaw aDistanceLaw, double aDistance);	//	version 6:  h = d, R = 1
 extern double		LuminosityDistance(DistanceLaw aDistanceLaw, double aDistance);	//	version 6
 extern double		RedshiftColorParameter(double aRedshift, double aRedshiftRange);	//	version 6

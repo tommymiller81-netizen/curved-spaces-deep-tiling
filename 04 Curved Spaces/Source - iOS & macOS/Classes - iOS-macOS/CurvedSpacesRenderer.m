@@ -1190,7 +1190,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theUniformData->itsRedshiftColoring	= (float) md->itsRedshiftColoring;
 	theUniformData->itsCurvature		= (md->itsSpaceType == SpaceSpherical  ?  1.0f :	//	added November 2026 (version 4)
 										  (md->itsSpaceType == SpaceHyperbolic ? -1.0f : 0.0f));
-	theUniformData->itsDistanceLaw		= (float) md->itsDistanceLaw;	//	added December 2026 (version 6.1.1)
+	switch (EffectiveDistanceLaw(md))	//	added December 2026 (version 6.1.1)
+	{
+		case DistanceLawDeSitter:	theUniformData->itsDistanceLaw = 0.0f;	break;
+		case DistanceLawHubble:		theUniformData->itsDistanceLaw = 1.0f;	break;
+		default:					theUniformData->itsDistanceLaw = 2.0f;	break;
+	}
 
 	//	Weeks' fog, below, is used only by the version 2.1 fallback GPU functions.
 	//	(Modified November 2026, version 3:  it scales to the effective drawing depth.)
@@ -2053,8 +2058,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	know only Weeks' fog.  Spherical spaces get no inverse-square dimming.
 	theDepthCueFlag = (itsDepthCuesAvailable ?
 						(md->itsFogFlag
-					  || (md->itsDimmingFlag && md->itsDistanceLaw != DistanceLawNone)	//	version 6.1.1:  the law, not the geometry
-					  || (md->itsRedshiftColoring != RedshiftColoringNone && md->itsDistanceLaw != DistanceLawNone)
+					  || (md->itsDimmingFlag && EffectiveDistanceLaw(md) != DistanceLawNone)	//	version 6.1.1:  the law, not the geometry
+					  || (md->itsRedshiftColoring != RedshiftColoringNone && EffectiveDistanceLaw(md) != DistanceLawNone)
 					  || md->itsBrightness != 1.0
 					  || AnyLuminosityChanged(md)) :	//	version 6.0.1:  the depth cue carries the luminosity
 						md->itsFogFlag);

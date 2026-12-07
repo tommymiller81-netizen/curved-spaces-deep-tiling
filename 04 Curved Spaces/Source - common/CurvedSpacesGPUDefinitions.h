@@ -164,7 +164,7 @@ typedef struct
 	float	itsCurvature;
 
 	//	Added December 2026 (version 6.1.1), also at the end:  the distance law,
-	//	0 = de Sitter, 1 = Hubble law, 2 = none (see DistanceLaw).
+	//	0 = de Sitter, 1 = Hubble law, 2 = none (see EffectiveDistanceLaw()).
 	float	itsDistanceLaw;
 
 } CurvedSpacesUniformData;

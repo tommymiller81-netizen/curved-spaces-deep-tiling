@@ -631,7 +631,7 @@ static NSString * const	kSettingFogLength				= @"FogLength";
 static NSString * const	kSettingDimming					= @"Dimming";
 static NSString * const	kSettingRedshiftColors			= @"RedshiftColors";
 static NSString * const	kSettingDimmingReference		= @"FullBrightnessTo";	//	version 6:  D₀
-static NSString * const	kSettingDistanceLaw				= @"DistanceLaw";		//	version 6.1.1:  de Sitter, Hubble law or none
+static NSString * const	kSettingDistanceLaw				= @"DistanceLaw";		//	version 6.1.1:  by geometry (default), de Sitter, Hubble law or none
 static NSString * const	kSettingRedshiftRange			= @"RedshiftRange";		//	version 6:  z_max (replaces version 3's DeSitterRadius)
 static NSString * const	kSettingBrightness				= @"Brightness";
 static NSString * const	kSettingLightBackground			= @"LightBackground";
@@ -1560,10 +1560,10 @@ static void WriteModelSettings(
 		if (n >= (int) RedshiftColoringNone && n <= (int) RedshiftColoringSpectrum)
 			md->itsRedshiftColoring = (RedshiftColoring) n;
 	}
-	if (SETTING(kSettingDistanceLaw))		//	version 6.1.1;  spaces saved earlier take the default, de Sitter
+	if (SETTING(kSettingDistanceLaw))		//	version 6.1.1;  spaces saved earlier take the default, by geometry
 	{
 		n = [v intValue];
-		if (n >= (int) DistanceLawDeSitter && n <= (int) DistanceLawNone)
+		if (n >= (int) DistanceLawByGeometry && n <= (int) DistanceLawNone)
 			md->itsDistanceLaw = (DistanceLaw) n;
 	}
 	if (SETTING(kSettingDimmingReference))	md->itsDimmingReference		= ClampDouble([v doubleValue], MIN_DIMMING_REFERENCE, MAX_DIMMING_REFERENCE);	//	version 6
@@ -3946,7 +3946,7 @@ CleanUpOpenSpace:
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawHubble];
 	[itsDistanceLawPopUp addItemWithTitle:@"None"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawNone];
-	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  de Sitter by default, in every geometry."];
+	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  By default de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in spherical spaces;  Restore Default goes back to that."];
 
 	y -= 32.0;
 	itsFogCheckbox = AddCheckbox(theTab, @"Fog", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
@@ -4527,7 +4527,7 @@ CleanUpOpenSpace:
 	theDimmingReference				= md->itsDimmingReference;	//	version 6
 	theRedshiftRange				= md->itsRedshiftRange;
 	theColoring						= md->itsRedshiftColoring;
-	theLaw							= md->itsDistanceLaw;		//	version 6.1.1
+	theLaw							= EffectiveDistanceLaw(md);	//	version 6.1.1:  the default resolved by geometry
 	theBrightness					= md->itsBrightness;
 	theLightFlag					= md->itsLightBackgroundFlag;
 	memcpy(theObjects, md->itsObjects, sizeof(theObjects));	//	version 5
