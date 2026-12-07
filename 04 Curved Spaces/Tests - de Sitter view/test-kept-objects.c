@@ -12,11 +12,18 @@
 //	    count dN/dz = n 4π √(z(z+2))/(z+1)³ in redshift;
 //	5.  how long it takes;
 //	6.  the kept objects by redshift follow 1/(z+1)³;
-//	7.  and so they do on the average over other sets of numbers on the same tiles.
+//	7.  and so they do on the average over other sets of numbers on the same tiles;
+//	8.  a telescope tiling keeps the same objects as the full tiling, where both hold the tiles;
+//	9.  the deep tiling keeps the full tiling's objects, and the full tiling's come back with it.
 //
 //	usage:	test-kept-objects													part 1 alone
 //			test-kept-objects <space.gen> <build radius> ...				parts 2 to 6, for each space
 //			test-kept-objects other <space.gen> <build radius> <sets>		part 7
+//			test-kept-objects telescope <space.gen> <build radius> <cone depth> <cone half-angle> ...
+//																				part 8, for each space
+//			test-kept-objects deep <space.gen> <build radius> <field of view> <0 or 1> ...
+//																				part 9, for each space
+//																				(1:  some tiles empty)
 #include "CurvedSpaces-Common.h"
 #include "GeometryGamesUtilities-Common.h"
 #include <stdio.h>
@@ -812,6 +819,9 @@ static void TestTiming(ModelData *md, const char *aName, uint64_t *aState)
 		aName, md->itsHoneycomb->itsNumCells, 1000.0 * theCullTime, md->itsHoneycomb->itsNumVisibleCells);
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
+		//	The first call makes the row's list of tiles, if the row's settings have changed since the last one
+		//	(part 9 times that).  The frames that follow are the ones timed.
+		(void) CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView, 1600.0, 900.0, 1.0, 0.05, theObjects, MAX_OBJECTS, &theCapped);
 		theStart = Now();
 		for (v = 0; v < theRuns; v++)
 			theNum = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView, 1600.0, 900.0, 1.0, 0.05, theObjects, MAX_OBJECTS, &theCapped);
@@ -850,6 +860,20 @@ static void ShowAllRows(ModelData *md, bool aDifferentPerTile, bool aVariety)
 	RefreshAllVariety(md);
 }
 
+static void LeaveSomeTilesEmpty(ModelData *md)
+{
+	//	some tiles empty and the numbers per tile varying (after ShowAllRows())
+	SetFillPercent(md, ObjectSlotCenter, 60.0);
+	SetFillPercent(md, ObjectSlotFace, 35.0);
+	SetFillPercent(md, ObjectSlotVertex, 80.0);
+	SetFillPercent(md, ObjectSlotSeveral, 50.0);
+	SetCountScatter(md, ObjectSlotSeveral, ScatterExponential);
+	SetCountScatter(md, ObjectSlotSeveral3, ScatterUniform);
+	SetFillPercent(md, ObjectSlotSeveral4, 20.0);
+	SetFillTiles(md, ObjectSlotSeveral4, FILL_TILES_OWN);
+	RefreshAllScatterPoints(md);
+}
+
 static void TestSpace(const char *aPath, double aBuildRadius, unsigned int aNumObservers, uint64_t aSeed)
 {
 	ModelData		*md;
@@ -875,17 +899,7 @@ static void TestSpace(const char *aPath, double aBuildRadius, unsigned int aNumO
 		//	mode 2:  as mode 1, with some tiles empty and the numbers per tile varying
 		ShowAllRows(md, theMode >= 1, theMode >= 1);
 		if (theMode == 2)
-		{
-			SetFillPercent(md, ObjectSlotCenter, 60.0);
-			SetFillPercent(md, ObjectSlotFace, 35.0);
-			SetFillPercent(md, ObjectSlotVertex, 80.0);
-			SetFillPercent(md, ObjectSlotSeveral, 50.0);
-			SetCountScatter(md, ObjectSlotSeveral, ScatterExponential);
-			SetCountScatter(md, ObjectSlotSeveral3, ScatterUniform);
-			SetFillPercent(md, ObjectSlotSeveral4, 20.0);
-			SetFillTiles(md, ObjectSlotSeveral4, FILL_TILES_OWN);
-			RefreshAllScatterPoints(md);
-		}
+			LeaveSomeTilesEmpty(md);
 		printf("  mode %u (%s), vertex ownership %s, fill %s\n", theMode,
 			theMode == 0 ? "same points in every tile" : theMode == 1 ? "each tile its own points, variety" : "as mode 1, some tiles empty, numbers varying",
 			md->itsVertexOwnership != NULL ? "yes" : "no (manifold)", TileFillActive(md) ? "active" : "off");
@@ -1074,11 +1088,374 @@ static void TestOtherNumbers(const char *aPath, double aBuildRadius, unsigned in
 	free(md);
 }
 
+
+
+//	------------------------------------------------------------------
+//	8.  A telescope tiling keeps the same objects
+//	------------------------------------------------------------------
+
+typedef struct
+{
+	unsigned int	itsRow,
+					itsEntry;
+	double			itsCosh,
+					itsCenter[4];	//	in the observer's coordinates
+} KeptRecord;
+
+static int CompareKeptRecords(const void *a, const void *b)
+{
+	const KeptRecord	*p = (const KeptRecord *) a,
+						*q = (const KeptRecord *) b;
+
+	if (p->itsRow != q->itsRow)
+		return (p->itsRow < q->itsRow ? -1 : +1);
+	return (p->itsCosh < q->itsCosh ? -1 : (p->itsCosh > q->itsCosh ? +1 : 0));
+}
+
+static unsigned int GatherKeptObjects(ModelData *md, Matrix *aViewMatrix, KeptRecord *someRecords, unsigned int aMax,
+	double aCoshLimit, unsigned int *aNumBeyond)
+{
+	//	the objects that the collector keeps in every row, nearer than aCoshLimit, sorted by row and distance
+	static DeSitterObject	theObjects[MAX_OBJECTS];
+	unsigned int	n = 0, s, i, k, theNum;
+	Vector			theBase = {{0.0, 0.0, 0.0, 1.0}}, theImage;
+	bool			theCapped;
+
+	*aNumBeyond = 0;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		theNum = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), aViewMatrix,
+					0.0, 0.0, 1.0, 0.0, theObjects, MAX_OBJECTS, &theCapped);
+		CHECK( ! theCapped, "slot %u: capped", s);
+		for (i = 0; i < theNum; i++)
+		{
+			if ( ! (theObjects[i].itsCoshDistance < aCoshLimit) )
+			{
+				(*aNumBeyond)++;
+				continue;
+			}
+			if (n >= aMax)
+			{
+				CHECK(false, "too many objects");
+				break;
+			}
+			VectorTimesMatrix(&theBase, &theObjects[i].itsMatrix, &theImage);
+			someRecords[n].itsRow	= s;
+			someRecords[n].itsEntry	= theObjects[i].itsEntry;
+			someRecords[n].itsCosh	= theObjects[i].itsCoshDistance;
+			for (k = 0; k < 4; k++)
+				someRecords[n].itsCenter[k] = theImage.v[k];
+			n++;
+		}
+	}
+	qsort(someRecords, n, sizeof(KeptRecord), CompareKeptRecords);
+	return n;
+}
+
+static void TestTelescope(const char *aPath, double aBuildRadius, double aConeDepth, double aConeHalfAngle, uint64_t aSeed)
+{
+	//	A tile's numbers come from the tile alone (see TileHash()), so a tile keeps the same objects
+	//	in every tiling that holds it.  The telescope tiling holds the ball of tiles that the full
+	//	tiling holds (out to the build radius plus 1, for build radii up to 5) and a cone of tiles
+	//	beyond it.  So, for one observer and every row:
+	//	(a)	on the telescope tiling the collector must keep exactly the objects of the plain count;
+	//	(b)	out to the distance to which the ball is sure to hold every object,
+	//		(build radius) + 1 − (outradius) − (the observer's distance from the basepoint),
+	//		and no farther than the full tiling's drawing depth, the two tilings must keep
+	//		the same objects at the same places.
+	static KeptRecord	theFull[MAX_OBJECTS], theTelescope[MAX_OBJECTS];
+	ModelData		*md;
+	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+	uint64_t		theState = aSeed;
+	Matrix			theView;
+	double			theOutradius, theObserverDistance, theReach, theKept, theExpected, theVariance, theWorst = 0.0, theError;
+	unsigned int	theNumFull, theNumTelescope, theNumFullTiles, theNumBeyond, i, k, s, theBad = 0;
+	ErrorText		theErrorText;
+
+	md = LoadSpace(aPath, aBuildRadius);
+	if (md == NULL) { gFailures++; return; }
+	CHECK(aBuildRadius <= 5.0, "this test is for build radii up to 5");
+	ShowAllRows(md, true, true);
+	theOutradius = DirichletDomainOutradius(md->itsDirichletDomain);
+	SetObserver(md, &theState, 0.5 * theOutradius, &theView);
+	theObserverDistance	= acosh(md->itsUserBodyPlacement.m[3][3]);
+	theReach			= EffectiveHorizonRadius(md) + 1.0 - theOutradius - theObserverDistance;
+	if (theReach > EffectiveHorizonRadius(md))
+		theReach = EffectiveHorizonRadius(md);
+	theReach			-= 1.0e-6;	//	a margin for rounding
+	theNumFullTiles		= md->itsHoneycomb->itsNumCells;
+	theNumFull			= GatherKeptObjects(md, &theView, theFull, MAX_OBJECTS, cosh(theReach), &theNumBeyond);
+
+	theErrorText = BuildTelescopeTiling(md, aConeDepth, aConeHalfAngle);
+	CHECK(theErrorText == NULL, "%s: the telescope tiling wasn't built", theName);
+	if (theErrorText != NULL) { free(md); return; }
+	MatrixGeometricInverse(&md->itsUserBodyPlacement, &theView);
+	printf("8. %s: full tiling built to %.1f, %u tiles;  telescope tiling to %.1f with half-angle %.2f, %u tiles, drawing depth %.2f;  observer %.3f from the basepoint\n",
+		theName, aBuildRadius, theNumFullTiles, aConeDepth, aConeHalfAngle, md->itsHoneycomb->itsNumCells,
+		EffectiveHorizonRadius(md), theObserverDistance);
+
+	//	(a)
+	theKept = theExpected = theVariance = 0.0;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, &theKept, &theExpected, &theVariance);
+	printf("    telescope tiling, all rows: kept %.0f, expected %.1f +- %.1f  (%+.2f sigma)\n",
+		theKept, theExpected, sqrt(theVariance), (theKept - theExpected) / sqrt(theVariance));
+	CHECK(fabs(theKept - theExpected) < 4.5 * sqrt(theVariance), "%s, telescope tiling: kept %.0f, expected %.1f +- %.1f",
+		theName, theKept, theExpected, sqrt(theVariance));
+
+	//	(b)
+	theNumTelescope = GatherKeptObjects(md, &theView, theTelescope, MAX_OBJECTS, cosh(theReach), &theNumBeyond);
+	CHECK(theNumFull == theNumTelescope, "%s: within %.3f the full tiling keeps %u objects and the telescope tiling %u",
+		theName, theReach, theNumFull, theNumTelescope);
+	if (theNumFull == theNumTelescope)
+		for (i = 0; i < theNumFull; i++)
+		{
+			if (theFull[i].itsRow != theTelescope[i].itsRow || theFull[i].itsEntry != theTelescope[i].itsEntry)
+				theBad++;
+			for (k = 0; k < 4; k++)
+			{
+				theError = fabs(theFull[i].itsCenter[k] - theTelescope[i].itsCenter[k]) / theFull[i].itsCosh;
+				if (theError > theWorst)
+					theWorst = theError;
+			}
+		}
+	CHECK(theBad == 0, "%s: %u objects of the two tilings differ", theName, theBad);
+	CHECK(theWorst < 1.0e-9, "%s: the objects' places in the two tilings differ by %g", theName, theWorst);
+	CHECK(theNumFull >= 100, "%s: only %u objects to compare", theName, theNumFull);
+	printf("    within d = %.3f of the observer the full tiling keeps %u objects and the telescope tiling %u:  %s (places agree to %.1e);\n"
+		   "    the telescope tiling keeps %u more beyond that distance\n",
+		theReach, theNumFull, theNumTelescope,
+		(theNumFull == theNumTelescope && theBad == 0) ? "the same objects" : "NOT THE SAME OBJECTS", theWorst, theNumBeyond);
+	free(md);
+}
+
+
+//	------------------------------------------------------------------
+//	9.  The deep tiling keeps the same objects
+//	------------------------------------------------------------------
+
+//	the view's size in pixels, which the renderer sets when it draws
+#define DEEP_VIEW_WIDTH		1600.0
+#define DEEP_VIEW_HEIGHT	1000.0
+
+static bool SameKeptObject(const KeptRecord *a, const KeptRecord *b, double *anError)
+{
+	//	the same row, the same entry of the row's variety and the same place?
+	unsigned int	k;
+
+	*anError = 0.0;
+	if (a->itsRow != b->itsRow || a->itsEntry != b->itsEntry)
+		return false;
+	for (k = 0; k < 4; k++)
+		*anError = fmax(*anError, fabs(a->itsCenter[k] - b->itsCenter[k]) / a->itsCosh);
+	return (*anError < 1.0e-9);
+}
+
+static void TestDeepTiling(const char *aPath, double aBuildRadius, double aFieldOfView, bool aSomeTilesEmpty, uint64_t aSeed)
+{
+	//	With "Draw deeper as the view narrows" on, the program builds a deep tiling once a narrow
+	//	view has been still:  the full tiling's tiles and, after them, a horn of tiles that lie
+	//	beyond the full tiling around the line of sight (see InstallHornTiling()).  A large horn
+	//	comes in two stages, the second replacing the first.  The full tiling comes back when the
+	//	horn is of no more use (see RestoreFullTiling()).  The steps here are the window
+	//	controller's.  For one observer and every row:
+	//	(a)	on the deep tiling the collector must keep exactly the objects of the plain count;
+	//	(b)	every object that the full tiling keeps must be kept in the deep tiling, at the same
+	//		place, and the deep tiling must keep no others out to the distance to which the
+	//		full tiling is sure to hold every object:  (the full tiling's radius) − (outradius)
+	//		− (the observer's distance from the basepoint), and no farther than the full
+	//		tiling's drawing depth;
+	//	(c)	the objects that the deep tiling adds are those of the tiles that it adds, so their
+	//		number must have the mean and the variance that the two plain counts give for them;
+	//	(d)	with the full tiling back, the collector must keep exactly what it kept before.
+	static KeptRecord		theFull[MAX_OBJECTS], theDeep[MAX_OBJECTS], theBack[MAX_OBJECTS];
+	static RefObject		theRefs[MAX_OBJECTS];
+	static unsigned char	theUsed[MAX_OBJECTS];
+	ModelData		*md;
+	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+	uint64_t		theState = aSeed;
+	Matrix			theView;
+	HornShape		theHorn;
+	HornBuildInputs	*theInputs = NULL;
+	Honeycomb		*theHornTiles = NULL;
+	ErrorText		theErrorText;
+	double			theOutradius, theObserverDistance, theReach, theFullDepth, theDeepDepth,
+					theShown, theRowExpected, theRowVariance, theFullExpected = 0.0, theFullVariance = 0.0,
+					theKept = 0.0, theExpected = 0.0, theVariance = 0.0, theAddedExpected, theAddedSpread,
+					theWorst = 0.0, theError, theStart, theFirstTime, theLaterTime;
+	unsigned int	theNumFull, theNumDeep, theNumAgain, theNumBack, theNumFullTiles, theNumBeyond, theStage = 0, theNumStages = 0,
+					theNumBuilds, theNumWithinFull = 0, theNumWithinDeep = 0, theNumMissing = 0, theNumAdded,
+					theNumChanged = 0, i, j, k, s;
+	bool			theFound;
+
+	md = LoadSpace(aPath, aBuildRadius);
+	if (md == NULL) { gFailures++; return; }
+	ShowAllRows(md, true, true);
+	if (aSomeTilesEmpty)
+		LeaveSomeTilesEmpty(md);
+	theOutradius = DirichletDomainOutradius(md->itsDirichletDomain);
+	SetObserver(md, &theState, 0.5 * theOutradius, &theView);
+	theObserverDistance = acosh(md->itsUserBodyPlacement.m[3][3]);
+
+	//	a narrow view, which the full tiling serves at first
+	md->itsViewWidthPx	= DEEP_VIEW_WIDTH;
+	md->itsViewHeightPx	= DEEP_VIEW_HEIGHT;
+	SetAutoDepthFlag(md, true);
+	SetFieldOfView(md, aFieldOfView);
+	CHECK( ! md->itsHornInstalled, "%s: a deep tiling before any was built", theName);
+	theFullDepth	= EffectiveHorizonRadius(md);
+	theReach		= FullTilingRadius(md) - theOutradius - theObserverDistance;
+	if (theReach > theFullDepth)
+		theReach = theFullDepth;
+	theReach		-= 1.0e-6;	//	a margin for rounding
+	theNumFullTiles	= md->itsHoneycomb->itsNumCells;
+	theNumFull		= GatherKeptObjects(md, &theView, theFull, MAX_OBJECTS, DE_SITTER_MAX_COSH, &theNumBeyond);
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		(void) PlainCount(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView,
+			theRefs, MAX_OBJECTS, &theShown, &theRowExpected, &theRowVariance);
+		theFullExpected	+= theRowExpected;
+		theFullVariance	+= theRowVariance;
+	}
+	printf("9. %s, %s: full tiling built to %.1f, %u tiles, drawing depth %.2f;  observer %.3f from the basepoint;  field of view %g degrees\n",
+		theName, aSomeTilesEmpty ? "some tiles empty" : "every tile full", aBuildRadius, theNumFullTiles, theFullDepth,
+		theObserverDistance, aFieldOfView);
+
+	//	the deep tiling, as the window controller's timer builds it:  one stage or two,
+	//	and then nothing more to build
+	for (theNumBuilds = 0; theNumBuilds < 3; theNumBuilds++)
+	{
+		PlanHornBuild(md, DEEP_VIEW_WIDTH, DEEP_VIEW_HEIGHT, HornBudget(md), &theHorn, &theStage, &theNumStages);
+		if (theStage == 0)
+			break;
+		theErrorText = PrepareHornBuild(md, &theHorn, &theInputs);
+		if (theErrorText == NULL)
+			theErrorText = RunHornBuild(theInputs, &theHornTiles);
+		FreeHornBuild(&theInputs);
+		CHECK(theErrorText == NULL && theHornTiles != NULL, "%s: stage %u of the horn wasn't built", theName, theStage);
+		if (theErrorText != NULL || theHornTiles == NULL)
+			break;
+		CHECK(HornBuildServesView(md, &theHorn, &md->itsUserBodyPlacement, DEEP_VIEW_WIDTH, DEEP_VIEW_HEIGHT),
+			"%s: the horn doesn't serve the view it was built for", theName);
+		printf("   stage %u of %u: a horn to depth %.2f, %u tiles beyond the full tiling\n",
+			theStage, theNumStages, theHorn.itsMaxDepth, theHornTiles->itsNumCells);
+		InstallHornTiling(md, &theHornTiles, &theHorn, &md->itsUserBodyPlacement);
+	}
+	CHECK(theStage == 0, "%s: the deep tiling took more than two stages", theName);
+	CHECK(md->itsHornInstalled, "%s: no deep tiling", theName);
+	if ( ! md->itsHornInstalled ) { free(md); return; }
+	theDeepDepth = EffectiveHorizonRadius(md);
+	printf("   deep tiling: %u tiles, drawing depth %.2f\n", md->itsHoneycomb->itsNumCells, theDeepDepth);
+	CHECK(theDeepDepth > theFullDepth, "%s: the deep tiling draws no deeper (%.3f) than the full tiling (%.3f)",
+		theName, theDeepDepth, theFullDepth);
+
+	//	The first frame on a new tiling makes the tiles' numbers and each row's list of tiles.
+	//	How long does it take, and how long does a later frame take?  (All eleven rows, in every direction.)
+	theStart		= Now();
+	theNumDeep		= GatherKeptObjects(md, &theView, theDeep, MAX_OBJECTS, DE_SITTER_MAX_COSH, &theNumBeyond);
+	theFirstTime	= Now() - theStart;
+	theStart		= Now();
+	theNumAgain		= GatherKeptObjects(md, &theView, theDeep, MAX_OBJECTS, DE_SITTER_MAX_COSH, &theNumBeyond);
+	theLaterTime	= Now() - theStart;
+	CHECK(theNumAgain == theNumDeep, "%s: the deep tiling keeps %u objects in one frame and %u in the next", theName, theNumDeep, theNumAgain);
+	printf("   the kept objects of all the rows take %.1f ms in the first frame on the deep tiling, and %.1f ms in the next\n",
+		1000.0 * theFirstTime, 1000.0 * theLaterTime);
+
+	//	(a)
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, &theKept, &theExpected, &theVariance);
+	printf("    deep tiling, all rows: kept %.0f, expected %.1f +- %.1f  (%+.2f sigma)\n",
+		theKept, theExpected, sqrt(theVariance), (theKept - theExpected) / sqrt(theVariance));
+	CHECK(fabs(theKept - theExpected) < 4.5 * sqrt(theVariance), "%s, deep tiling: kept %.0f, expected %.1f +- %.1f",
+		theName, theKept, theExpected, sqrt(theVariance));
+
+	//	(b)
+	memset(theUsed, 0, sizeof(theUsed));
+	for (i = 0; i < theNumFull; i++)
+	{
+		theFound = false;
+		for (j = 0; j < theNumDeep && ! theFound; j++)
+			if ( ! theUsed[j] && SameKeptObject(&theFull[i], &theDeep[j], &theError) )
+			{
+				theFound	= true;
+				theUsed[j]	= 1;
+				if (theError > theWorst)
+					theWorst = theError;
+			}
+		if ( ! theFound )
+			theNumMissing++;
+		if (theFull[i].itsCosh < cosh(theReach))
+			theNumWithinFull++;
+	}
+	for (j = 0; j < theNumDeep; j++)
+		if (theDeep[j].itsCosh < cosh(theReach))
+			theNumWithinDeep++;
+	CHECK(theNumMissing == 0, "%s: %u of the full tiling's %u objects are not kept in the deep tiling", theName, theNumMissing, theNumFull);
+	CHECK(theNumWithinDeep == theNumWithinFull, "%s: within %.3f the full tiling keeps %u objects and the deep tiling %u",
+		theName, theReach, theNumWithinFull, theNumWithinDeep);
+	CHECK(theNumWithinFull >= 20, "%s: only %u objects within %.3f to compare", theName, theNumWithinFull, theReach);
+
+	//	(c)
+	theNumAdded			= (theNumDeep >= theNumFull ? theNumDeep - theNumFull : 0);
+	theAddedExpected	= theExpected - theFullExpected;
+	theAddedSpread		= sqrt(fmax(theVariance - theFullVariance, 0.0));
+	CHECK(theNumDeep >= theNumFull, "%s: the deep tiling keeps fewer objects (%u) than the full tiling (%u)", theName, theNumDeep, theNumFull);
+	CHECK(fabs((double) theNumAdded - theAddedExpected) <= 4.5 * theAddedSpread + 1.0e-6,
+		"%s: the deep tiling adds %u objects, expected %.1f +- %.1f", theName, theNumAdded, theAddedExpected, theAddedSpread);
+	if (theAddedExpected >= 10.0)
+		CHECK(theNumAdded > 0, "%s: the deep tiling adds no objects, expected %.1f", theName, theAddedExpected);
+	printf("    the full tiling keeps %u objects and the deep tiling %u:  %s (places agree to %.1e), and %u more (expected %.1f +- %.1f);\n"
+		   "    within d = %.3f of the observer the full tiling keeps %u and the deep tiling %u\n",
+		theNumFull, theNumDeep, theNumMissing == 0 ? "each of the full tiling's" : "NOT EACH OF THE FULL TILING'S", theWorst,
+		theNumAdded, theAddedExpected, theAddedSpread, theReach, theNumWithinFull, theNumWithinDeep);
+
+	//	(d)  "Draw deeper as the view narrows" goes off, and the full tiling comes back
+	SetAutoDepthFlag(md, false);
+	CHECK(HornShouldGiveWay(md), "%s: the deep tiling should give way", theName);
+	RestoreFullTiling(md);
+	CHECK( ! md->itsHornInstalled && md->itsHoneycomb->itsNumCells == theNumFullTiles && EffectiveHorizonRadius(md) == theFullDepth,
+		"%s: the full tiling didn't come back as it was", theName);
+	theNumBack = GatherKeptObjects(md, &theView, theBack, MAX_OBJECTS, DE_SITTER_MAX_COSH, &theNumBeyond);
+	CHECK(theNumBack == theNumFull, "%s: with the full tiling back the collector keeps %u objects, before %u", theName, theNumBack, theNumFull);
+	if (theNumBack == theNumFull)
+		for (i = 0; i < theNumFull; i++)
+		{
+			if (theBack[i].itsRow != theFull[i].itsRow || theBack[i].itsEntry != theFull[i].itsEntry
+			 || theBack[i].itsCosh != theFull[i].itsCosh)
+				theNumChanged++;
+			else
+				for (k = 0; k < 4; k++)
+					if (theBack[i].itsCenter[k] != theFull[i].itsCenter[k])
+					{
+						theNumChanged++;
+						break;
+					}
+		}
+	CHECK(theNumChanged == 0, "%s: with the full tiling back %u objects differ from before", theName, theNumChanged);
+	printf("    with the full tiling back: %u objects, %s\n", theNumBack,
+		(theNumBack == theNumFull && theNumChanged == 0) ? "the same as before in every digit" : "NOT THE SAME AS BEFORE");
+	free(md);
+}
+
 int main(int argc, char **argv)
 {
 	int	i;
 
 	ClearTally(&gRedshiftTally, NUM_Z_BINS, gZBinEdges);
+	if (argc >= 6 && strcmp(argv[1], "deep") == 0)
+	{
+		for (i = 2; i + 3 < argc; i += 4)
+			TestDeepTiling(argv[i], atof(argv[i + 1]), atof(argv[i + 2]), atoi(argv[i + 3]) != 0, 900u + (unsigned int) i);
+		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
+		return (gFailures == 0 ? 0 : 1);
+	}
+	if (argc >= 6 && strcmp(argv[1], "telescope") == 0)
+	{
+		for (i = 2; i + 3 < argc; i += 4)
+			TestTelescope(argv[i], atof(argv[i + 1]), atof(argv[i + 2]), atof(argv[i + 3]), 777u + (unsigned int) i);
+		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
+		return (gFailures == 0 ? 0 : 1);
+	}
 	if (argc == 5 && strcmp(argv[1], "other") == 0)
 	{
 		TestOtherNumbers(argv[2], atof(argv[3]), (unsigned int) atoi(argv[4]));

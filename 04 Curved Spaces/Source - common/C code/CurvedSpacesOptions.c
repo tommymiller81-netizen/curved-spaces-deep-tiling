@@ -1987,13 +1987,13 @@ double LuminosityDistance(
 	//	Added November 2026 (version 6):  the luminosity distance used for
 	//	inverse-square dimming (see DepthCueFactor() in CurvedSpacesGPUFunctions.metal),
 	//	or 0.0 if there is none.  Version 6.1.1:  the law is chosen.
-	//	Version 6.2:  de Sitter's elliptical space, where no light arrives from the horizon
-	//	d = π/2 or beyond (an infinite luminosity distance).
+	//	Version 6.2:  de Sitter's elliptical space, D_L = sin d out to the horizon d = π/2.
+	//	From the horizon on D_L stays 1, as DepthCueFactor() has it.
 	switch (aDistanceLaw)
 	{
 		case DistanceLawDeSitter:	return tanh(aDistance);	//	de Sitter, R = 1, h = d
 		case DistanceLawHubble:		return aDistance;		//	Hubble law, q₀ = 1
-		case DistanceLawElliptical:	return (aDistance < 0.5 * PI ? sin(aDistance) : INFINITY);	//	elliptical space, R = 1, χ = d
+		case DistanceLawElliptical:	return (aDistance < 0.5 * PI ? sin(aDistance) : 1.0);	//	elliptical space, R = 1, χ = d
 		default:					return 0.0;
 	}
 }

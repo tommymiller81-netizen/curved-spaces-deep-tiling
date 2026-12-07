@@ -6,8 +6,8 @@ These tests check the code of the de Sitter view (see "The de Sitter view" in
 GPU (graphics processor) source on the main processor.  They open no window
 and do not use Metal, so they also run on a computer that is not a Mac.
 
-They do not test the program on screen.  The list of what must still be
-checked on a Mac is under "What the tests cannot check".
+They do not test the program on screen.  What must still be checked on a Mac
+is listed under "Checks to make on a Mac".
 
 
 How to run them
@@ -30,8 +30,8 @@ libblocksruntime-dev on Debian and Ubuntu).
 
 The numbers below are from 7 December 2026, on one core of a Linux computer
 (x86-64, clang 18.1.3).  Every test passed.  The full set took about
-4 minutes and the short set 25 seconds.  The script has not yet been run on
-macOS (see "What the tests cannot check").
+5 minutes and the short set half a minute.  The script has not yet been run
+on macOS (see "Checks to make on a Mac").
 
 
 What the tests check
@@ -59,9 +59,9 @@ What the tests check
     and 64 objects and P = 0.3 and 0.005.  All lie within 2 standard
     deviations.
 
-2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 7).
+2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 9).
 
-    The spaces are the program's five hyperbolic sample spaces:  Hyperbolic
+    Parts 2 to 6 use the program's five hyperbolic sample spaces:  Hyperbolic
     First, Second and Third and the Mirrored Dodecahedron with tilings built
     to depth 5.0, and Seifert Weber R to depth 5.5.  They have 60,137 to
     271,151 tiles.
@@ -79,14 +79,15 @@ What the tests check
     The number kept is also compared with its expectation, the sum of the
     objects' probabilities p = 1/cosh^3 d.  Over the 75 cases the difference
     ranges from -2.19 to +2.70 standard deviations, with a root mean square
-    of 1.16.
+    of 1.16.  The 15 cases of a space are not independent of one another:
+    its observers see the same tiles with the same numbers.
 
     Part 3.  With a view (a width, a height and a zoom), the routine may
     leave out objects that cannot show.  It must never leave out one that
-    shows.  Four views and four object sizes are tried in each space.  In
-    Hyperbolic First, 43,992 objects are kept in all, 14,670 of them reach
-    into a view, and the routine passes 15,325.  None that shows is left out
-    in any space.
+    shows.  Four views and four object sizes are tried in each space.  Over
+    these 16 trials in Hyperbolic First, 43,992 objects are kept, 14,670 of
+    them reach into the view, and the routine passes 15,325.  None that shows
+    is left out in any space.
 
     Part 4.  The kept objects must fill the proper volume of the static
     universe evenly.  The proper geometry is a hemisphere of the unit
@@ -104,7 +105,8 @@ What the tests check
         near shells hold few objects (the first shell's sum is 8 to 100), so
         their sums scatter, by up to 44 percent in the largest tile.  From
         z = 2.9 on the sums agree with n times the volume to within 0.7
-        percent in every space.
+        percent in every space.  (These figures are for the first observer
+        of each space, whose table the test prints.)
 
     (b) The number of objects kept in a shell must scatter about n times the
         volume as a Poisson count does.  For the 15 observers chi-square is
@@ -122,21 +124,23 @@ What the tests check
     4.3033 to 4.3067 for the Mirrored Dodecahedron and 11.205 to 11.226 for
     Seifert Weber R.  For comparison:  the Weeks manifold has the volume
     0.942707 (the value in Wikipedia's article "Weeks manifold";  Hyperbolic
-    First has that volume, and I take it to be that manifold).  The regular
-    hyperbolic dodecahedra with dihedral angles of 90 and 72 degrees have the
-    volumes 4.306208 and 11.199065.  I computed those two from Lobachevsky's
-    formula for this note and did not look them up.  The fit gives 0.9811 to
-    0.9813 for Hyperbolic Second and 1.0146 to 1.0147 for Hyperbolic Third.
-    I did not compare those two with published volumes.
+    First has that volume and is taken here to be that manifold).  The
+    regular hyperbolic dodecahedra with dihedral angles of 90 and 72 degrees
+    have the volumes 4.306208 and 11.199065.  Those two were computed for
+    this note from Lobachevsky's formula and were not looked up.  The fit
+    gives 0.9811 to 0.9813 for Hyperbolic Second and 1.0146 to 1.0147 for
+    Hyperbolic Third.  Those two were not compared with published volumes.
 
     The program's own estimate of a tile's volume counts tiles in a ball.  It
-    is off by up to 2 percent (4.2506 for the Mirrored Dodecahedron).  The
-    test allows the fitted density to differ from that estimate by 3 percent.
+    is off by 1.3 percent for the Mirrored Dodecahedron (4.2506) and by 1.8
+    percent for Seifert Weber R (11.3998).  The test allows the fitted
+    density to differ from that estimate by 3 percent.
 
-    Part 5 prints how long the routine takes.  The times depend on the
+    Part 5 prints how long the routine takes in a frame, once its lists of
+    tiles are made (part 9 times the first frame).  The times depend on the
     computer.  On this one a row of 64 objects in each tile took 0.3 to 1.1
     milliseconds a frame, in tilings of 60,137 to 271,151 tiles.  The
-    program's usual culling and sorting of the tiles took 1.5 to 16
+    program's usual culling and sorting of the tiles took 1.6 to 16
     milliseconds a frame in the same tilings.
 
     Part 6.  For one observer in each space, with every row shown (objects
@@ -154,8 +158,8 @@ What the tests check
     of very small numbers is right (test 1).  The number kept in a tile is
     binomial (test 1).  Check (c) of part 4, which has many more objects,
     finds nothing.  And part 7, below, repeats the count with other numbers
-    and finds nothing.  I take the 25.9 to be chance.  It is reported here so
-    that the reader can judge.
+    and finds nothing.  The 25.9 is taken here to be chance.  It is reported
+    so that the reader can judge.
 
     Part 7.  The numbers of a space's tiles are one sample.  This part gives
     every object a new number, 20 times over, in Hyperbolic First built to
@@ -163,6 +167,77 @@ What the tests check
     the mean number kept in each of the nine ranges of redshift lies within 1
     standard deviation of its expectation.  All 180 counts together give a
     chi-square of 190.5 with 180 degrees of freedom.
+
+    Part 8.  A tile's numbers come from the tile alone, so a tile must keep
+    the same objects in every tiling that holds it.  This part builds a
+    telescope tiling in three spaces:  the ball of tiles of the full tiling,
+    and a cone of tiles beyond it.  The full tilings are built to depth 5.0.
+    The cones reach depth 6.5 with a half-angle of 0.4 radian in Hyperbolic
+    First and the Mirrored Dodecahedron, and depth 7.0 with 0.3 radian in
+    Seifert Weber R.  The telescope tilings have 481,753, 108,965 and 55,688
+    tiles.
+
+    On the telescope tiling the routine again keeps exactly the objects of
+    the plain count:  2,722, 621 and 220 of them, at -2.01, +1.16 and -0.47
+    standard deviations from their expectations.  (The -2.01 is in
+    Hyperbolic First, with the same tiles' numbers as in part 2, so it is
+    not independent of that space's counts there.)  Out to the distance to
+    which the ball is sure to hold every object, the full tiling and the
+    telescope tiling keep the same 2,688, 602 and 206 objects, at places
+    that agree to 1.5e-14.  The telescope tiling keeps 34, 19 and 14 more
+    beyond that distance.
+
+    Part 9.  The deep tiling is the full tiling followed by a horn of tiles
+    around the line of sight (see "The deep tiling around the view" in the
+    main Read Me).  The program builds it once a narrow view is still, and
+    brings the full tiling back when you move.  The test takes the same steps
+    with the program's own routines, for a view of 1600 by 1000 pixels and
+    one observer.  There are four checks.
+
+    (a) On the deep tiling the routine must keep exactly the objects of the
+        plain count.
+
+    (b) Every object that the full tiling keeps must be kept in the deep
+        tiling, at the same place.  Out to the distance to which the full
+        tiling is sure to hold every object, the deep tiling must keep no
+        others.
+
+    (c) The objects that the deep tiling adds are those of the tiles that it
+        adds.  Their number must have the mean and the scatter that the two
+        plain counts give.
+
+    (d) With the full tiling back, the routine must keep what it kept
+        before, the same in every digit.
+
+    Five cases are tried.  "Depth" is the depth the full tiling is built to,
+    and "field" the field of view in degrees.
+
+                                           tiles            objects kept
+        space             depth field    full       deep    full   deep  more
+        Hyperbolic First    3.0    30    4,851     10,633  2,568  2,603    35
+        the same, some
+          tiles empty       3.0    30    4,851     10,489  2,004  2,026    22
+        Mirrored Dodec.     2.0    40      123        744    474    490    16
+        Seifert Weber R     3.0    40      465      3,509    213    224    11
+        Hyperbolic First    5.5    30  737,573  1,393,402  2,738  2,739     1
+
+    All four checks pass in the five cases.  The places agree exactly.  The
+    numbers expected in the last column are 35.1, 25.9, 18.3, 12.5 and 1.3,
+    give or take 5.9, 5.1, 4.3, 3.5 and 1.1.  In the last case the horn
+    comes in two stages, as the program builds a horn of more than 400,000
+    tiles.
+
+    The first four cases use shallow full tilings, so that the deep tiling
+    adds enough objects to test.  The program's own tilings are built to
+    depth 5.0 or 6.0 by default.  At such depths the deep tiling adds almost
+    nothing to the view, as the last case shows:  an object at d = 5.5 is
+    kept with probability 1/cosh^3 d, which is 1 in 1.8 million.
+
+    The first frame on a new tiling takes longer than the frames after it,
+    because each tile gets its number and each row its list of tiles.  With
+    all eleven rows shown, the first frame on the deep tiling of 1,393,402
+    tiles took 461 milliseconds, and the next one 3 milliseconds.  In the
+    four smaller cases the first frame took 1 to 6 milliseconds.
 
 3.  The kept objects as the renderer takes them (test-instance-buffers.c).
 
@@ -195,17 +270,17 @@ What the tests check
     precision or better, that follows the definitions and uses none of the
     program's formulas for the view:  the object's place in the proper
     geometry, its place on the screen, its depth, the cut at the horizon, its
-    redshift and its dimming.  It also checks that a vertex of an object lands on the screen
-    where a point of a wall at the same place lands, with the same depth.
-    1,821,672 checks, all passed.  The largest difference in a vertex's
-    position is 2.3e-07, in the GPU's clip coordinates, which are of order 1.
-    That is the rounding of single precision.
+    redshift and its dimming.  It also checks that a vertex of an object
+    lands on the screen where a point of a wall at the same place lands, with
+    the same depth.  1,821,672 checks, all passed.  The largest difference in
+    a vertex's position is 2.3e-07, in the GPU's clip coordinates, which are
+    of order 1.  That is the rounding of single precision.
 
     It also measures the size law.  A ball of fixed proper size is drawn at
     several distances.  Its angular radius on the screen is compared with
     asin(k/tanh d) for the view, and with Weeks' law for the program's
     geometry.  At z + 1 = 15 a ball of Klein radius k = 0.05 has the angular
-    radius 0.05013 in the view and 0.00335 without it, as the two laws say.
+    radius 0.05013 in the view and 0.003345 without it, as the two laws say.
 
     Last, it checks spherical spaces with the view:  z + 1 = 1/cos d,
     D_L = sin d (D_L is the luminosity distance), and the far clipping plane
@@ -227,20 +302,127 @@ The renderer and the Light tab's controls are written in Objective-C, which
 does not compile here.  They were read, and checked against stand-ins for
 Apple's headers, but they have not run.
 
-So these must be checked on a Mac before a release:
+So the program must be built and looked at on a Mac before a release.  The
+next section lists the checks.
 
--   The program builds (build-mac.sh) with no new warnings.
--   The GPU functions compile when the program starts.  If they do not, the
-    program shows an alert and falls back to the version 2.1 functions.
--   The de Sitter view on screen, in a hyperbolic space and in a spherical
-    space:  the objects' sizes, the cut at the horizon, the walls unchanged,
-    and the Light tab's new controls.
--   With the view off, everything looks as it did in version 6.1.
--   This script on macOS.  Its macOS branch (Apple's own headers, and the
-    tilings built on all the cores) has not been run.  The results should be
-    the same as here, or nearly so:  a tile's number comes from its matrix,
-    rounded, so a difference in the last bits between two processors can
-    change the numbers of a few tiles.  The times will differ.
+
+Checks to make on a Mac
+-----------------------
+
+Make them in this order.  If check 1 or 2 fails, the others cannot be made
+until it is fixed.
+
+1.  The build.  In Terminal:
+
+        cd "<the folder 04 Curved Spaces>"
+        bash build-mac.sh
+
+    It must end with "Done:" and no error.  Note every warning it prints.
+    The source files changed for the view are CurvedSpaces-Common.h,
+    CurvedSpacesDirichlet.c, CurvedSpacesInit.c, CurvedSpacesOptions.c,
+    CurvedSpacesGPUDefinitions.h, CurvedSpacesRenderer.m and
+    CurvedSpacesWindowController.m.  The program is then
+
+        Build (without Xcode)/Curved Spaces Deep Tiling.app
+
+2.  The GPU functions.  Open the program.  It compiles its GPU functions as
+    it starts.  No alert should appear.
+
+    If an alert says "The version 3 GPU functions did not compile.", select
+    and copy the compiler's messages in it, and keep them.  The program then
+    runs with its version 2.1 functions, and the de Sitter view is not
+    available (the note beside its checkbox says "Needs the version 3 GPU
+    functions.").
+
+    If the messages name the clip distance, there is a switch for that.  Near
+    the top of "Source - common/CurvedSpacesGPUFunctions.metal", change
+
+        #define DE_SITTER_CLIPS_AT_HORIZON 1
+
+    to 0 and build again.  The view then works, but an object that reaches
+    past the horizon shows that part of itself too.
+
+3.  With the view off, nothing has changed.  Open each of the Space tab's
+    seven spaces.  Each must look as it does in version 6.1.
+
+    On the Light tab, "de Sitter view" is a new row below "Distance law".
+    In the panel's forms Tabs and All tabs at once, no control may be cut off
+    or lie over another.  The panel with all tabs at once should be 1136
+    points tall.  That figure is computed from the layout code and has not
+    been measured.  If the panel's height differs, correct it under "Screen"
+    in the main Read Me.  On a screen shorter than the panel, the panel must
+    scroll.
+
+4.  The view in a hyperbolic space.  Open Hyperbolic First, show objects
+    several per tile, and turn "de Sitter view" on.  Then do the same in the
+    Mirrored Dodecahedron.  Look for these things.
+
+    -   The note beside the checkbox reads "Image sizes go as 1/tanh d. Each
+        object is kept with probability 1/(z + 1)^3." (with the 3 raised).
+    -   Far objects look as large as near ones, and there are far fewer of
+        them.  The walls look as they do with the view off.
+    -   As you move, objects come and go one at a time.  When you cross a
+        face of the tile, all of them change at once.
+    -   With the objects' size turned up, a far object is cut off where it
+        crosses the horizon, with a clean edge.  Walls and objects hide one
+        another as their distances say.
+    -   Each kind of object draws.  With Inverse-square dimming, the points
+        (point sources, a quasar's nucleus, the stars) dim with distance and
+        the other objects do not.  With Redshift colors, a far object is
+        redder on its far side.
+    -   Narrow the field of view to 30 degrees and stop moving.  With "Draw
+        deeper as the view narrows" and "Deepen automatically when the view
+        is still" on (Tiling tab), the deep tiling comes in after about a
+        second.  The objects already shown must not change.  They must not
+        change either when you move and the full tiling comes back.
+
+5.  The view in a spherical space.  Open Poincare Dodecahedral Space (Space
+    tab), and then, with Space > Change Space... (Command-O), Projective
+    3-Space, 3-Sphere and Lens(3,1) L in the Spherical folder.  With the
+    view on:
+
+    -   The note reads "de Sitter's elliptical space: nothing shows beyond
+        the horizon at d = pi/2." (with the Greek letter), and nothing shows
+        beyond that distance.
+    -   The Distance law menu shows "Elliptical (z + 1 = 1/cos d,
+        D_L = sin d)" while the law is at its default.
+    -   In Lens(3,1) L, objects at face centers and objects several per
+        tile can be shown at their places while the view is on.  With the
+        view off that space shows its objects at the tile centers only, as
+        before.
+    -   In 3-Sphere and Lens(3,1) L, point sources show while the view is
+        on, and not while it is off.
+
+    In a flat space (3-Torus) the checkbox is dimmed and the note reads "Flat
+    spaces stay as they are."
+
+6.  The Light tab's controls.
+
+    -   Restore Default in the checkbox's menu (Control-click) turns the
+        view off.  Restore Default in the menu of the label "Distance law:"
+        sets the law back to the default of the geometry.
+    -   The view's setting and the distance law are kept for each space:
+        they come back when the space is opened again, and after quitting
+        and reopening the program.
+    -   With "Distance law (z and D_L formulas)" checked in Legend Contents,
+        the legend shows the law's formulas, and a line that begins "de
+        Sitter view:" while the view is on.
+    -   The Distance law menu has four items, in this order:  de Sitter,
+        Elliptical, Hubble law, None.  Each changes the dimming and the
+        redshift colors as its formulas say.
+
+7.  These tests on macOS.  In Terminal:
+
+        cd "<the folder Tests - de Sitter view>"
+        bash run-tests.sh
+
+    The script's macOS branch (Apple's own headers, and the tilings built on
+    all the cores) has not been run.  The results should be the same as
+    here, or nearly so:  a tile's number comes from its matrix, rounded, so a
+    difference in the last bits between two processors can change the
+    numbers of a few tiles.  The times will differ.
+
+Put the results in "What was tested before release" in the main Read Me.
 
 
 Running on Linux

@@ -5,6 +5,12 @@ This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
 GNU General Public License, version 2 or later), modified to tile hyperbolic
 spaces more deeply, with a Deep Tiling panel for the new settings.
 
+[DRAFT NOTE, TO BE REMOVED AT RELEASE:  THIS SOURCE HOLDS THE CHANGES FOR
+VERSION 6.2, WHICH IS NOT RELEASED.  THEY HAVE NOT BEEN BUILT OR RUN ON A MAC.
+THE PROGRAM, THE TITLE ABOVE AND THE RELEASE FILES STILL SAY 6.1.  THE STEPS
+THAT REMAIN ARE LISTED AT THE END OF THIS FILE.  THE FILE HAS FIVE NOTES LIKE
+THIS ONE, IN BRACKETS AND CAPITALS.]
+
 Version 3 adds a field of view down to 0.1 degree, a telescope build that
 tiles only a cone around the view and so reaches much deeper, fog with a
 chosen attenuation length, inverse-square dimming (the Hubble law in flat
@@ -72,11 +78,25 @@ down to 0.01 degree; and a Deep Field window, which shows one of 14 Hubble and
 Webb deep fields at the main view's scale, so that a simulated view and a real
 one can be compared side by side.
 
-The file deep-tiling-v6.1.patch shows every change line by line, relative to
-Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the binary files that
-versions 2.1 and 6.1 added without their contents:  three in version 2.1, and
-the image of the irregular galaxies in version 6.1 (see "Changes from Weeks'
-code").
+Version 6.2 adds a Distance law menu on the Light tab, which sets the redshift
+and the luminosity distance of the images in any geometry (de Sitter's law,
+his law for elliptical space, the Hubble law, or none; by default the law
+follows the geometry, as in version 6.1), and the de Sitter view, a switch on
+the Light tab that is off by default.  With the view on, a hyperbolic space is
+shown as de Sitter's static universe:  each object keeps its proper size, so
+that the size of its image goes as 1/tanh d and not as 1/sinh d, and each
+object is kept with probability 1/(z + 1)^3, so that the objects shown are
+spread evenly through the proper volume.  A spherical space is shown as de
+Sitter's elliptical space, out to its horizon.  With the view off the program
+draws as before.  Version 6.2 also shows the full name, Curved Spaces Deep
+Tiling, in the menu bar and the Finder, and the line "deep-field views of
+tiled universes" in the About panel.
+
+The file deep-tiling-v6.1.patch shows every change up to version 6.1 line by
+line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It does not hold
+the changes of version 6.2.  It lists the binary files that versions 2.1 and
+6.1 added without their contents:  three in version 2.1, and the image of the
+irregular galaxies in version 6.1 (see "Changes from Weeks' code").
 
 
 Building without Xcode (build-mac.sh)
@@ -186,7 +206,9 @@ Distances.  d is the distance along the line of sight in the program's own
 units, in which spherical and hyperbolic spaces have curvature radius 1.  It is
 a quantity of this program, not of the paper.  Where the paper's de Sitter
 quantities enter (Light tab), the light-travel distance h is taken to be d, and
-the de Sitter radius R to be 1.
+the de Sitter radius R to be 1.  For de Sitter's elliptical space (the
+Elliptical distance law, and spherical spaces in the de Sitter view), the
+distance r measured by rulers is taken to be d.
 
 
 Space tab
@@ -221,7 +243,9 @@ Space tab
                     tiles visible, r_max (the depth drawn), the field of view,
                     the radius the tiling was built to, the depth of the deep
                     tiling, the objects shown, the brightness, D0, z_max, the
-                    fog length, the wall thickness and the program's version.
+                    fog length, the wall thickness, the program's version and
+                    the distance law (its formulas for z and D_L, and a line
+                    for the de Sitter view while it is on).
                     By default it lists the tiles visible, r_max and the field
                     of view.  Saved and copied images and movies show it too.
                     Also View > Legend.  On by default for the Space tab's
@@ -477,7 +501,46 @@ Light tab
 
       Delta m = 5 log10(D_L/D0) + 1.0857 d/lambda - 2.5 log10(brightness x L)
 
-  (for D_L > D0).  Nearer images keep their full brightness.
+  (for D_L > D0).  Nearer images keep their full brightness.  The redshift z
+  and the luminosity distance D_L come from the Distance law.  In the de
+  Sitter view the objects that keep their proper size do not take the fourth
+  factor (see "The de Sitter view").
+
+  Distance law      The redshift z and the luminosity distance D_L of an image
+                    at distance d, for Inverse-square dimming and Redshift
+                    colors:
+
+                      de Sitter     z + 1 = cosh d     D_L = tanh d
+                      Elliptical    z + 1 = 1/cos d    D_L = sin d
+                      Hubble law    z = d              D_L = d
+                      None          no dimming and no redshift colors
+
+                    de Sitter is the law of his static universe with R = 1
+                    and h = d, z + 1 = cosh(h/R) and D_L = R tanh(h/R).
+                    Elliptical is the same law in terms of the distance r
+                    that rulers measure, with r = d, as for his elliptical
+                    space:  z + 1 = 1/cos(r/R) and D_L = R sin(r/R), out to
+                    the horizon at d = pi/2.  An image at or beyond the
+                    horizon takes the last redshift color, and D_L = 1.  The
+                    Hubble law has q0 = 1, D_L = cz/H0 = d.  Any of the four
+                    can be chosen in any geometry.  Until one is chosen, and
+                    after Restore Default (in the label's menu), the law
+                    follows the geometry, as in version 6.1:  de Sitter in
+                    hyperbolic spaces, the Hubble law in flat spaces and none
+                    in spherical spaces, where it is Elliptical while the de
+                    Sitter view is on.  The menu shows the law in use.  Each
+                    space keeps its own setting.
+
+  de Sitter view    Shows a hyperbolic space as de Sitter's static universe,
+                    with R = 1 and h = d:  each object keeps its proper size,
+                    so that the size of its image goes as 1/tanh d, and each
+                    object is kept with probability 1/(z + 1)^3.  Shows a
+                    spherical space as his elliptical space, out to the
+                    horizon at d = pi/2.  The note beside the checkbox says
+                    what the view does in the space on display.  Off by
+                    default; each space keeps its own setting.  It is not
+                    available in flat spaces, which stay as they are.  See
+                    "The de Sitter view".
 
   Fog, fog length   Extinction by a uniform fog with attenuation length lambda,
                     from 1/4 to 256.  The formula is the same in all three
@@ -488,18 +551,15 @@ Light tab
                     the drawing depth.
 
   Inverse-square dimming
-                    The luminosity distance D_L depends on the geometry:
-
-                      flat spaces         Hubble law with q0 = 1,
-                                          D_L = cz/H0 = d
-                      hyperbolic spaces   de Sitter with R = 1 and h = d,
-                                          D_L = R tanh(h/R) = tanh d
-                      spherical spaces    none
-
-                    (as View > Inverse-Square Dimming).  In hyperbolic spaces
-                    D_L is less than 1 at every distance, so with D0 < 1 the
+                    Dims each image by the factor min(1, (D0/D_L)^2), with
+                    the luminosity distance D_L of the Distance law (as View >
+                    Inverse-Square Dimming).  With de Sitter's law, in either
+                    form, D_L is never more than 1, so with D0 < 1 the
                     dimming never goes below a factor of D0^2 (0.0625 for
-                    D0 = 0.25), and with D0 >= 1 there is none.
+                    D0 = 0.25), and with D0 >= 1 there is none.  It is not
+                    available when the law is None.  In the de Sitter view
+                    the objects that keep their proper size are not dimmed
+                    (see "The de Sitter view").
 
   Full brightness to
                     D0, from 0.001 to 100 (0.25 by default):  images keep their
@@ -514,11 +574,8 @@ Light tab
                     images at z >= z_max take the last color.  Red/blue runs
                     from blue to red; Pseudo-color runs through blue, cyan,
                     green, yellow and red.  The color bar shows the scale.  The
-                    redshift is
-
-                      hyperbolic spaces   z + 1 = cosh(h/R) = cosh d
-                      flat spaces         z = d (Hubble law)
-                      spherical spaces    none
+                    redshift is that of the Distance law.  The colors are not
+                    available when the law is None.
 
   Redshift color range
                     z_max, from 0.1 to 1,000,000 (200 by default).  The line
@@ -531,10 +588,11 @@ Light tab
                     fade towards white instead of black; point sources are
                     black (or in their redshift colors).
 
-  Fog length, inverse-square dimming, redshift colors, brightness, the light
-  background, the elliptical galaxy and the galaxy cluster need the version 3
-  GPU functions.  If those did not compile, the tab says so, these controls are
-  dimmed, and so are those two objects in the Objects tab's menus.
+  The distance law, the de Sitter view, fog length, inverse-square dimming,
+  redshift colors, brightness, the light background, the elliptical galaxy and
+  the galaxy cluster need the version 3 GPU functions.  If those did not
+  compile, the tab says so, these controls are dimmed, and so are those two
+  objects in the Objects tab's menus.
 
 
 Where the objects go
@@ -595,7 +653,9 @@ Several per tile
 
 In the 3-sphere and the odd-order lens spaces, the placements other than tile
 centers are not available, and neither point sources nor the quasar's nucleus
-are drawn; those spaces show their objects at the tile centers only.
+are drawn; those spaces show their objects at the tile centers only.  While
+the de Sitter view is on they are like the other spherical spaces in this,
+since the view draws nothing beyond its horizon (see "The de Sitter view").
 
 
 Filling some of the tiles
@@ -673,6 +733,148 @@ leaves the object as version 6.0.1 draws it.
     and blue, with the share of red objects and a spread.
 -   Images, for irregular galaxies:  all 24, the three of one type, or one
     galaxy (see "The irregular galaxy").
+
+
+The de Sitter view
+------------------
+
+The de Sitter view (Light tab) shows a hyperbolic space as de Sitter's static
+universe, and a spherical space as his elliptical space.  It is off by
+default, and with it off the program draws as before.  Flat spaces stay as
+they are.  What follows is about hyperbolic spaces, up to the part on
+spherical spaces.
+
+The two geometries.  With R the radius of de Sitter's static universe and h
+the light-travel distance from the observer, its line element is
+
+    ds^2 = [ c^2 dt^2 - dh^2 - R^2 sinh^2(h/R) dOmega^2 ] / cosh^2(h/R),
+
+where dOmega is the element of angle on the sky.  The space inside the
+brackets is hyperbolic space with curvature radius R, and light travels along
+its straight lines at the speed c.  This is the optical geometry.  The
+program's hyperbolic spaces are this geometry, with R = 1 and h = d (see
+"Distances" under "The Deep Tiling panel"), and the redshift is
+z + 1 = cosh(h/R).  The optical geometry gives the direction in which each
+point is seen, so the tiling and the walls are right as Weeks' program draws
+them.
+
+Rulers at rest measure another geometry, the proper geometry.  The factor
+1/cosh^2(h/R) makes every length at the distance h shorter by cosh(h/R), which
+is z + 1.  With sin chi = tanh(h/R), the proper geometry is
+
+    R^2 [ dchi^2 + sin^2(chi) dOmega^2 ],
+
+half of a 3-sphere of radius R about the observer.  A point at the optical
+distance h lies in the same direction at the proper distance r = R chi, and
+the horizon, where h is infinite, is the equator chi = pi/2.  Proper volume is
+optical volume divided by cosh^3(h/R) = (z + 1)^3, and all of it together is
+pi^2 R^3.
+
+Sizes.  Weeks' program gives an object the same size in the optical geometry
+wherever it is.  A ball of radius rho at the distance d then has an image of
+angular radius alpha, with sin alpha = sinh rho / sinh d, so the image's size
+goes as 1/sinh d.  For rulers at rest such an object shrinks with distance, by
+the factor cosh d.  In the view each object keeps, at every distance, the
+proper size and shape that it has when it is centered on the observer.  The
+ball then has the proper radius chi_0, with sin chi_0 = tanh rho, and its
+image has
+
+    sin alpha = sin chi_0 / sin chi = tanh rho / tanh d,
+
+so the image's size goes as 1/tanh d.  (The disk of an elliptical galaxy has
+tan alpha = sinh rho / tanh d, where Weeks' geometry gives tanh rho / sinh d;
+see "The elliptical galaxy".)  Because tanh d is less than 1, no image is
+smaller than the object's proper radius in radians:  an object of radius 0.1
+(the Earth) looks at least 5.7 degrees in radius, however far it is.  The
+part of an object that lies beyond the horizon is not drawn.
+
+Density.  The tiling spreads the objects evenly through the optical geometry.
+Objects that are spread evenly through the proper volume are rarer than that
+by the factor (z + 1)^3.  So the view keeps each object with the probability
+1/(z + 1)^3, where z is the redshift of the object's center, and leaves out
+the others.  The objects kept then number the same n to the unit of proper
+volume everywhere, n = (objects per tile) / Vol, where Vol is the volume of a
+tile (the panel shows an estimate of it), and their count by redshift is
+
+    dN/dz = n 4 pi sqrt(z (z + 2)) / (z + 1)^3,
+
+whose integral over all redshifts is n pi^2.  So the whole static universe
+holds pi^2 / Vol objects for each object per tile, on the average:  with one
+object in each tile, about 10 in Hyperbolic First, Second and Third, 2.3 in
+the mirrored dodecahedron and 0.9 in the Seifert-Weber space.  The view is
+sparse.  A row of 64 objects per tile shows 64 times as many.
+
+Which objects are kept.  Each object has a number u of its own, uniform from
+0 to 1, computed from its tile's position, its row and its place in the row.
+The object is kept while u (z + 1)^3 < 1.  A tile keeps the same objects in
+the full tiling, in a telescope tiling and in the deep tiling.  As you move,
+the objects come and go one at a time:  each shows while you are near enough
+for its number.  When you cross a face of the tile you are in, the tiling is
+centered on the next tile, every object gets a new number, and the objects
+shown change all at once.  No object is kept from z + 1 = 256 on (d = 6.24).
+That leaves out 0.5% of the proper volume.
+
+What the view changes.  The objects of every row keep their proper size and
+are thinned, whatever their kind and placement.  A row's fill, numbers per
+tile and variety apply as before:  a tile that the fill leaves empty stays
+empty, so the fill and the view's density multiply.  Points (point sources, a
+quasar's nucleus, the stars) keep their size on the screen and are thinned as
+the other objects are.  The objects are few, so each is drawn in full detail
+whatever its size on the screen, and every galaxy cluster shows all of its
+galaxies.  The walls, the vertex figures and your own images (Show self) are
+drawn as before, where the optical geometry has them.  Each point of an object
+is drawn in its own direction at its own light-travel distance, so the walls
+and the objects hide one another as they should.  The panel's count of the
+objects at vertices in the view counts the objects kept.
+
+Brightness.  With de Sitter's law the luminosity distance is D_L = tanh d,
+and the solid angle of a small image of fixed proper size goes as 1/tanh^2 d.
+So with this law the light of such an object falls off exactly as the area of
+its image does, and its surface brightness is the same at every distance.
+(This D_L has no factors of z + 1.  With such factors the surface brightness
+would fall with distance, and the rule that follows would change.)  In the
+view, therefore, the objects that keep their proper size take no
+inverse-square factor, whichever distance law is chosen.  Points take it,
+since a point's image has no area to carry it, and the walls, the vertex
+figures and your own images take it as before.  Fog, the redshift colors, the
+brightness and each row's luminosity apply to every image as before.  Fog and
+the redshift colors go by the distance of each point of an object.  In the
+view a far object reaches over a wide range of distances, so it is redder,
+and more fogged, on its far side.
+
+Spherical spaces.  In de Sitter's elliptical space the geometry that rulers
+measure is the spherical one, and the redshift at the distance r is
+z + 1 = 1/cos(r/R), out to the horizon at r = (pi/2) R.  The view takes the
+program's spherical geometry as that proper geometry, with R = 1 and r = d.
+So in a spherical space the tiling fills the proper geometry, where in a
+hyperbolic space it fills the optical one.  The observer sees each point in
+the direction of the shortest path to it, which is how Weeks' program draws a
+spherical space, so the sizes and the density need no change.  The view draws
+the space out to the horizon in one pass and nothing beyond it:  no image has
+gone more than a quarter of the way around the 3-sphere.  The distance law by
+geometry is then Elliptical, with D_L = sin d, and the objects take no
+inverse-square factor, for the same reason as above.
+
+The source.  The line element, the rays of light as straight lines of the
+hyperbolic space, and the redshift are de Sitter's (1917, his system B).  He
+gives the apparent diameter of an object of diameter l at the distance h as
+l / (R sinh(h/R)).  That is Weeks' law, and it holds when l is a length of
+the optical geometry.  When l is measured by rulers at the object, for which
+the line element makes lengths cosh(h/R) times shorter, the apparent diameter
+is l / (R tanh(h/R)) = l / (R sin chi), which is the view's law.  That last
+step, the density 1/(z + 1)^3 and the rule for the brightness are derivations
+made for this program.  They are not statements of de Sitter's.
+
+    de Sitter, W. (1917), On Einstein's theory of gravitation and its
+    astronomical consequences.  Third paper, Monthly Notices of the Royal
+    Astronomical Society 78, 3.  doi:10.1093/mnras/78.1.3
+
+[DRAFT NOTE, TO BE REMOVED AT RELEASE:  DE SITTER'S PAPER WAS NOT READ FOR
+THIS READ ME.  WHAT IS SAID OF IT HERE COMES FROM THE NOTES MADE FOR THE PAPER
+(HIS PAGES 12, 13 AND 26, EQS. 18 AND 19B).  CHECK IT AGAINST THE SOURCE, AND
+CHECK THAT "ELLIPTICAL SPACE" IS USED AS HE USES IT.]
+
+See also "Limits".
 
 
 The elliptical galaxy
@@ -987,7 +1189,9 @@ kind of object it showed (the first in the order of the Objects tab's menus, if
 it showed several), with that kind's settings; placements that showed nothing
 are hidden.  A state saved by version 6.0 draws as deep as its field of view
 allows (see Draw out to), and one saved with Point sources on shows point
-sources in each placement that it showed.
+sources in each placement that it showed.  A state saved by version 6.1 or
+earlier opens with the de Sitter view off and with the distance law that
+follows the geometry, so it draws as it did.
 
 Since version 6.0.1 the Space tab's seven spaces are in the Deep Tiling
 folder, which replaces the Basic folder (Spherical Cube moved to the
@@ -1515,6 +1719,41 @@ The modifications were made on an Apple M1 Mac.
     galaxies and the stars, the panels and the Deep Field window in a running
     program, and downloads from within the program over the Internet were not
     run in the environment in which they were built.
+-   Version 6.2:  the de Sitter view.  Its tests are in the repository, in the
+    folder "Tests - de Sitter view", with a Read Me of their own and one
+    script that runs them (run-tests.sh).  They run the program's C code and
+    its GPU source on the main processor, with no window.  They were run on a
+    Linux computer, not on a Mac.  The numbers that decide which objects are
+    kept are uniform and independent of one another.  The program keeps
+    exactly the objects that a plain count from the definitions keeps (825
+    lists in the five hyperbolic spaces of the Space tab, the same object for
+    object), and leaves out no object that shows in the view.  The kept
+    objects fill the proper volume evenly:  from z = 2.9 on, the sums of
+    their probabilities in shells of proper distance agree with the density
+    times the shells' volumes to within 0.7%.  A telescope tiling keeps the
+    same objects as the full tiling where both hold the tiles (2,688, 602 and
+    206 objects in three spaces).  The deep tiling keeps every object of the
+    full tiling at the same place, adds as many objects as its further tiles
+    should give, and gives the full tiling's objects back unchanged when the
+    full tiling returns (five cases, one of them with a horn built in two
+    stages).  With the view off, the GPU's vertex functions give the same
+    2,147,712 results as the source before the view, byte for byte.  With
+    the view on, 1,821,672 checks against a separate calculation in double
+    precision pass, with positions that agree to 2.3e-7, the rounding of
+    single precision, and a ball's image has the angular radius
+    asin(tanh rho / tanh d).  One chi-square of the kept objects by redshift
+    came out high (25.9 with 9 degrees of freedom, which chance gives about
+    once in 500 times).  Four further tests of the same question found
+    nothing.  The tests' Read Me reports them all.
+-   Version 6.2 has not been built or run on a Mac.  The renderer and the
+    panel's new controls are in Objective-C.  That code was read, and was
+    checked against stand-ins for Apple's headers, but it has not run.
+    Metal's compiler has not seen the new GPU source.  For the Distance law
+    menu, the full name and the About panel's line, which were added on a Mac
+    before the view, no record of tests on screen was at hand.
+    [DRAFT NOTE, TO BE REMOVED AT RELEASE:  REPLACE THIS ENTRY WITH THE RESULTS
+    OF THE CHECKS ON A MAC.  THEY ARE LISTED IN THE TESTS' READ ME, UNDER
+    "CHECKS TO MAKE ON A MAC".]
 
 
 Changes from Weeks' code
@@ -1845,6 +2084,50 @@ Version 6.1:
     files, and its Mac target has version 6.1 (19).  .gitignore:  the Deep
     Fields folder.
 
+Version 6.2:
+
+-   CurvedSpaces-Common.h, CurvedSpacesOptions.c, CurvedSpacesInit.c:  the
+    distance law (DistanceLaw, SetDistanceLaw(), and EffectiveDistanceLaw(),
+    which gives the law that follows the geometry when none is chosen;
+    RedshiftOfDistance() and LuminosityDistance() take the law), with de
+    Sitter's law for his elliptical space (DistanceLawElliptical); the
+    legend's distance law item (LegendItemDistanceLaw); the de Sitter view's
+    setting (SetDeSitterView(), DeSitterViewActive(), DrawsBackHemisphere()).
+-   CurvedSpacesDirichlet.c:  the objects that the view keeps
+    (CollectDeSitterObjects(), DeSitterObjectNumber()), with a seed for each
+    tile, computed when the view first needs it, and for each row a list of
+    the tiles that can keep an object at all; each object's placement in the
+    proper geometry (DeSitterProperPlacement()); the kept objects as the
+    renderer's buffers take them (WriteDeSitterObjects()) and their bands of
+    equal proper depth (DeSitterObjectBands()).
+-   GPU (CurvedSpacesGPUFunctions.metal, CurvedSpacesGPUDefinitions.h):  the
+    distance law (itsDistanceLaw) in the dimming and the redshift; each draw's
+    flag for objects that keep their proper size (itsDeSitter,
+    GPU_DE_SITTER_PROPER_SIZE); each vertex of such an object taken to its
+    place in the proper geometry and drawn where the optical geometry has that
+    place (DeSitterProperPoint(), DeSitterDistance(), and
+    DeSitterGalaxyVertex() for the elliptical galaxy's disk); the cut at the
+    horizon, by a clip distance (DE_SITTER_CLIPS_AT_HORIZON); no
+    inverse-square factor for those objects (DepthCueFactor()).  The version
+    2.1 fallback is unchanged.
+-   CurvedSpacesRenderer.m:  the distance law among the uniforms; in the view
+    of a hyperbolic space, one instance for each kept object
+    (-writeDeSitterObjectsIntoFrame:...), at most 16,384 in a row, each with
+    its finest mesh, every galaxy cluster in full, and the partly transparent
+    objects in 16 bands of depth; in the view of a spherical space, a
+    projection whose far plane is the horizon, one pass and no back
+    hemisphere; D_L with its subscript in the legend.
+-   CurvedSpacesWindowController.m:  on the Light tab, the Distance law menu
+    and the de Sitter view checkbox with its note; their saved settings
+    (DistanceLaw, DeSitterView) and Restore Default; the legend's distance
+    law item.  CurvedSpacesAppDelegate-Mac.m:  the line "deep-field views of
+    tiled universes" in the About panel, above Weeks' credit.
+-   build-mac.sh:  the full name, Curved Spaces Deep Tiling, as the program's
+    name in the menu bar and the Finder, in every language (the source files
+    keep Weeks' localized names).
+-   Tests - de Sitter view (new folder):  the tests of the view (see "What
+    was tested before release").  They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -1976,9 +2259,14 @@ fields, and 0.8 GB more for the CEERS full mosaic (see "The Deep Field
 window").
 
 Screen.  The Deep Tiling panel is 572 points tall in its Simple form, 854 with
-tabs (eight rows of objects fit; 724 before version 6.1) and 1070 with all tabs
-at once, which needs a screen at least that tall (a 16-inch MacBook Pro, or a
-24-inch iMac, at its default resolution).
+tabs (eight rows of objects fit; 724 before version 6.1) and 1136 with all tabs
+at once (1070 in version 6.1; the Light tab's new rows, Distance law and de
+Sitter view, add 32 and 34 points).  With all tabs at once it needs a screen
+at least that tall, such as a 24-inch iMac's at its default resolution (1260
+points).  On a shorter screen, such as a 16-inch MacBook Pro's (1117 points),
+the panel then scrolls.
+[DRAFT NOTE, TO BE REMOVED AT RELEASE:  THE 1136 IS COMPUTED FROM THE LAYOUT
+CODE, NOT MEASURED.  MEASURE THE PANEL ON A MAC AND CORRECT THIS PARAGRAPH.]
 
 
 Limits
@@ -2043,4 +2331,64 @@ Limits
 -   The first time a large field is shown, preparing it takes about half a
     minute and 3.8 to 5.5 GB of memory (the CEERS full mosaic, on an Apple M1;
     one run of three took 167 s).
+-   The de Sitter view shows few objects:  in the whole static universe,
+    about pi^2 / Vol for each object per tile (see "The de Sitter view").  The
+    numbers of galaxies in a real deep field are out of its reach.
+-   In the de Sitter view no image is smaller than the object's proper size in
+    radians.  So a narrow field of view shows no small images of far objects
+    there, as it does with the view off.
+-   The de Sitter view keeps the objects of the tiles whose centers lie
+    within the drawing depth plus Rout of the observer, where Rout is the
+    outradius of the Dirichlet domain, and it keeps none from z + 1 = 256 on.
+    So it shows the objects out to the drawing depth D, and some beyond it.
+    The proper volume beyond D is the share (4/pi) / cosh D of the whole:
+    0.6% at D = 6, 1.7% at D = 5 and 4.7% at D = 4.
+-   In the de Sitter view the farthest objects can be missing where the
+    tiling ends.  The full tiling holds every object out to the distance
+    b + 1 - Rout - s from an observer at the distance s from the center of the
+    tile, where b is the build radius.  Measured with 512 objects at random
+    places in each tile, at the default build radii and with the drawing
+    depth equal to the build radius, as shares of the numbers expected:  an
+    observer at the center of the tile lacks none of the objects within the
+    drawing depth in Hyperbolic First, Second and Third, less than 0.001% in
+    the mirrored dodecahedron and 0.014% in the Seifert-Weber space.  An
+    observer at the farthest vertex of the tile lacks 0.01% in Hyperbolic
+    First, Second and Third, 0.12% in the mirrored dodecahedron and 0.7% in
+    the Seifert-Weber space.  In all these cases the view shows 98.7% to
+    99.5% of the objects that the whole static universe would hold.
+-   In the de Sitter view, when you cross a face of the tile you are in, the
+    objects shown change all at once (see "The de Sitter view").
+-   The deep tiling around the view adds almost no objects to the de Sitter
+    view.  The tiles that it adds lie beyond the full tiling, where an object
+    is rarely kept:  1 in 400,000 at d = 5, 1 in 8 million at d = 6, and none
+    from d = 6.24 on.  The walls are drawn deeper, as before.
+-   In the de Sitter view the first frame on a new tiling takes longer than
+    the frames after it, because each tile gets its number and each row its
+    list of tiles.  With eleven rows shown, the first frame on a deep tiling
+    of 1.4 million tiles took 0.46 s on one core of the test computer, and
+    the next one 0.003 s.
+-   The de Sitter view draws at most 16,384 objects of one row.  One object
+    per tile gives pi^2 / Vol objects, so 64 per tile give about 670 in
+    Hyperbolic First, and the limit is reached only in a space whose tiles
+    are much smaller.  Beyond the limit the objects of the farthest tiles
+    are left out.  The panel says so for the objects at vertices only.
+-   The depth buffer's values have 32 bits.  Beyond a redshift of roughly 100
+    (50 to 130, depending on how far apart they are), two images at different
+    distances can get the same depth value.  Then the image drawn first stays
+    in front, which may be the farther one.  This is so with the de Sitter
+    view off too, but there such images are small.  In the view an object at
+    that distance is as large as a near one.
+-   The de Sitter view has no menu command, and the Simple form of the panel
+    has no control for it or for the Distance law.
 -   The new interface text is in English only.
+
+
+[DRAFT NOTE, TO BE REMOVED AT RELEASE:  BEFORE VERSION 6.2 IS RELEASED,
+(1) BUILD IT ON A MAC AND MAKE THE CHECKS LISTED IN THE TESTS' READ ME, UNDER
+"CHECKS TO MAKE ON A MAC";  (2) PUT THEIR RESULTS IN "WHAT WAS TESTED BEFORE
+RELEASE";  (3) CHECK WHAT IS SAID OF DE SITTER'S PAPER AGAINST THE PAPER;
+(4) SET THE VERSION TO 6.2 IN THIS FILE'S TITLE, IN THE BUILD SCRIPT (BUILD
+20), IN THE XCODE PROJECT, IN THE CITATION FILE, IN THE ZENODO FILE AND IN THE
+REPOSITORY'S README;  (5) MAKE THE PATCH FILE FOR VERSION 6.2 AND NAME IT
+NEAR THE TOP OF THIS FILE;  (6) REMOVE THE FIVE NOTES IN BRACKETS AND
+CAPITALS;  (7) TAG AND RELEASE.]

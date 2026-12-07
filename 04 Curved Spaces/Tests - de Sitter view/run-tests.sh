@@ -177,10 +177,17 @@ run_everything()
 	then
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 4.5)
 		MORE_SPACES=()
+		TELESCOPES=("$SPACES/Hyperbolic First.gen" 4.5 6.0 0.4)
+		DEEP_TILINGS=("$SPACES/Hyperbolic First.gen" 3.0 30 0)
 		NUM_DRAWS=600
 	else
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
 		MORE_SPACES=("$SPACES/Hyperbolic Second.gen" 5.0  "$SPACES/Hyperbolic Third.gen" 5.0)
+		#	Each telescope tiling comes with the full tiling's depth, the cone's depth and its half-angle in radians.
+		TELESCOPES=("$SPACES/Hyperbolic First.gen" 5.0 6.5 0.4  "$SPACES/Mirrored Dodecahedron.gen" 5.0 6.5 0.4  "$SPACES/Seifert Weber R.gen" 5.0 7.0 0.3)
+		#	Each deep tiling comes with the full tiling's depth, the field of view in degrees,
+		#	and 0 if every tile is full or 1 if some tiles are empty.  (The last one's horn comes in two stages.)
+		DEEP_TILINGS=("$SPACES/Hyperbolic First.gen" 3.0 30 0  "$SPACES/Hyperbolic First.gen" 3.0 30 1  "$SPACES/Mirrored Dodecahedron.gen" 2.0 40 0  "$SPACES/Seifert Weber R.gen" 3.0 40 0  "$SPACES/Hyperbolic First.gen" 5.5 30 0)
 		NUM_DRAWS=6000
 		run_test "1. The numbers that decide which objects are kept"			"$OUT/test-kept-objects"
 	fi
@@ -189,6 +196,8 @@ run_everything()
 	then
 		run_test "   The same with other sets of numbers"							"$OUT/test-kept-objects" other "$SPACES/Hyperbolic First.gen" 4.5 20
 	fi
+	run_test "   The same objects in a telescope tiling"						"$OUT/test-kept-objects" telescope "${TELESCOPES[@]}"
+	run_test "   The same objects in the deep tiling"							"$OUT/test-kept-objects" deep "${DEEP_TILINGS[@]}"
 	run_test "3. The kept objects as the renderer's instance buffers take them"	"$OUT/test-instance-buffers" "${SOME_SPACES[@]}"
 	run_test "4. The GPU functions with the view off, before and after"			compare_view_off "$NUM_DRAWS"
 	run_test "5. The GPU functions with the view on"							"$OUT/test-gpu-view-on" "${SOME_SPACES[@]}"
