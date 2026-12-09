@@ -592,7 +592,10 @@ static void TestView(ModelData *md, const char *aName, uint64_t *aState)
 					bool	theKept = (j < theNumSeen
 									&& theSeen[j].itsCoshDistance == theAll[i].itsCoshDistance
 									&& theSeen[j].itsEntry == theAll[i].itsEntry
-									&& memcmp(&theSeen[j].itsMatrix, &theAll[i].itsMatrix, sizeof(Matrix)) == 0);
+									//	the matrices' entries and parities, not the bytes of the two structures:
+									//	a Matrix ends in padding bytes, which no one sets
+									&& memcmp(theSeen[j].itsMatrix.m, theAll[i].itsMatrix.m, sizeof(theAll[i].itsMatrix.m)) == 0
+									&& theSeen[j].itsMatrix.itsParity == theAll[i].itsMatrix.itsParity);
 					if (theKept)
 						j++;
 					//	does the object really reach into the view?
