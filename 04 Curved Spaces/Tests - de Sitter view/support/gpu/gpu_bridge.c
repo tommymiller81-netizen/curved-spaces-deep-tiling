@@ -135,3 +135,87 @@ void BridgeProjection(
 	MakeProjectionMatrix(aWidth, aHeight, aZoomFactor, (SpaceType) aSpaceType, BoxFull, aMatrix);
 	ToGPU(aMatrix, aGPUMatrix);
 }
+
+double BridgeRedshiftOfDistance(int aLaw, double aDistance)
+{
+	return RedshiftOfDistance((DistanceLaw) aLaw, aDistance);
+}
+
+double BridgeLuminosityDistance(int aLaw, double aDistance)
+{
+	return LuminosityDistance((DistanceLaw) aLaw, aDistance);
+}
+
+int BridgeUsesMetricBrightness(int aLaw)
+{
+	return DistanceLawUsesMetricBrightness((DistanceLaw) aLaw) ? 1 : 0;
+}
+
+double BridgeRedshiftColorParameter(double aRedshift, double aRedshiftRange)
+{
+	return RedshiftColorParameter(aRedshift, aRedshiftRange);
+}
+
+void BridgeRedshiftColorRGB(int aColoring, double t, double anRGB[3])
+{
+	RedshiftColorRGB((RedshiftColoring) aColoring, t, anRGB);
+}
+
+double BridgeRedshiftColorRamp(double t, int aBlackBeyondRange)
+{
+	return RedshiftColorRamp(t, aBlackBeyondRange != 0);
+}
+
+double BridgeRedshiftLightFactor(double t, int aBlackBeyondRange)
+{
+	return RedshiftLightFactor(t, aBlackBeyondRange != 0);
+}
+
+int BridgeLegend(
+	int				aLaw,
+	int				aBlackBeyondRange,
+	double			aRedshiftRange,
+	int				aDeSitterView,
+	char			*aBuffer,
+	unsigned int	aBufferSize)
+{
+	ModelData			*md = gModel;
+	DistanceLaw			theOldLaw;
+	bool				theOldBlack,
+						theOldView;
+	double				theOldRange;
+	RedshiftColoring	theOldColoring;
+	unsigned int		theOldItems;
+	int					theLawInUse;
+
+	if (aBuffer == NULL || aBufferSize == 0)
+		return -1;
+	aBuffer[0] = 0;
+	if (md == NULL)
+		return -1;
+
+	theOldLaw		= md->itsDistanceLaw;
+	theOldBlack		= md->itsBlackBeyondRange;
+	theOldView		= md->itsDeSitterView;
+	theOldRange		= md->itsRedshiftRange;
+	theOldColoring	= md->itsRedshiftColoring;
+	theOldItems		= md->itsLegendItems;
+
+	SetDistanceLaw(md, (DistanceLaw) aLaw);
+	SetBlackBeyondRange(md, aBlackBeyondRange != 0);
+	SetDeSitterView(md, aDeSitterView != 0);
+	SetRedshiftRange(md, aRedshiftRange);
+	SetRedshiftColoring(md, RedshiftColoringRedBlue);
+	SetLegendItems(md, LegendItemRedshift | LegendItemDistanceLaw);
+	LegendText(md, 0, aBuffer, aBufferSize);
+	theLawInUse = (int) EffectiveDistanceLaw(md);
+
+	SetDistanceLaw(md, theOldLaw);
+	SetBlackBeyondRange(md, theOldBlack);
+	SetDeSitterView(md, theOldView);
+	SetRedshiftRange(md, theOldRange);
+	SetRedshiftColoring(md, theOldColoring);
+	SetLegendItems(md, theOldItems);
+
+	return theLawInUse;
+}

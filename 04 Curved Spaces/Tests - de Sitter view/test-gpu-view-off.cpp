@@ -7,6 +7,10 @@
 //	before the view (support/gpu/before-the-view) and once with the present ones, the two files
 //	must be identical:  the view changes nothing when it is off.
 //
+//	Each output of a vertex function then goes through the fragment functions, as the value at
+//	one fragment, and what they return is written to the file as well.  ("Black beyond the range",
+//	which version 6.2 added to the fragment function, is off in every draw here, as the view is.)
+//
 //	usage:	test-gpu-view-off <output file> [<number of draws>]
 #include <cmath>
 #include <cstdint>
@@ -89,12 +93,25 @@ static void PutU(uint u)					{ Put(&u, sizeof(u)); }
 static void Put4(float4 v)					{ PutF(v.x); PutF(v.y); PutF(v.z); PutF(v.w); }
 static void Put3(float3 v)					{ PutF(v.x); PutF(v.y); PutF(v.z); }
 
+//	what a fragment function returned:  its color, or zeros and a 1 if it discarded the fragment
+static void PutFragment(half4 aColor)
+{
+	if (gFragmentDiscarded)
+		aColor = mk_float4(0.0f);
+	Put4(aColor);
+	PutU(gFragmentDiscarded ? 1u : 0u);
+	gFragmentDiscarded = false;
+}
+
 int main(int argc, char **argv)
 {
 	const unsigned	theNumDraws = (argc > 2 ? (unsigned) atoi(argv[2]) : 6000);
 	const unsigned	kPool = GPU_SCATTER_POOL_SIZE, kTiles = 6, kCount = 5, kVertices = 16;
 	static const uint	theFigures[5] = {0, 70, 154, 163, 166};
-	unsigned long long	theNumOutputs = 0, theClipDistanceFailures = 0;
+	unsigned long long	theNumOutputs = 0, theNumFragments = 0, theClipDistanceFailures = 0;
+	//	places in a point's square at which the two point fragment functions run:
+	//	the center, a place inside the round dot, and a corner (which the round dot leaves out)
+	static const float	thePointCoords[3][2] = {{0.5f, 0.5f}, {0.3125f, 0.625f}, {0.9375f, 0.0625f}};
 
 	if (argc < 2) { fprintf(stderr, "usage: test-gpu-view-off <output file> [<number of draws>]\n"); return 2; }
 	gFile = fopen(argv[1], "wb");
@@ -200,6 +217,29 @@ int main(int argc, char **argv)
 				if (out.clipDistance != 1.0f) theClipDistanceFailures++;
 #endif
 				theNumOutputs++;
+
+				//	the fragment function, with the vertex's values as the fragment's
+				{
+					FragmentInput			f;
+					texture2d<half>			thePlainTexture;
+					texturecube<half>		theCubeMapTexture;
+					texture2d_array<half>	theIrregularTexture;
+					sampler					theSampler;
+
+					f.texCoords	= out.texCoords;
+					f.color		= out.color;
+					f.depthCue	= out.depthCue;
+					f.redshift	= out.redshift;
+					f.tint		= out.tint;
+					f.slice		= out.slice;
+#ifdef GPU_REDSHIFT_BLACK_START
+					f.viewPosition	= out.viewPosition;		//	version 6.2's two additions to FragmentInput
+					f.modelPosition	= out.modelPosition;
+#endif
+					gFragmentDiscarded = false;
+					PutFragment(CurvedSpacesFragmentFunction(f, u, thePlainTexture, theCubeMapTexture, theIrregularTexture, theSampler));
+					theNumFragments++;
+				}
 			}
 		}
 
@@ -210,11 +250,34 @@ int main(int argc, char **argv)
 				PointVertexOutput out = CurvedSpacesPointVertexFunction(thePoints.data(), theTiling.data(), u, theSeeds.data(), p, theFills.data(), theVariety.data(), vid, iid);
 				Put4(out.position); PutF(out.pointSize); Put4(out.color); PutF(out.starBrightness); PutF(out.starSize); PutF(out.spritePx); PutU(out.spikes);
 				theNumOutputs++;
+
+				//	the round dot's and the star's fragment functions, at three places in the point's square
+				{
+					PointFragmentInput	thePoint;
+					StarFragmentInput	theStar;
+
+					thePoint.color			= out.color;
+					theStar.color			= out.color;
+					theStar.starBrightness	= out.starBrightness;
+					theStar.starSize		= out.starSize;
+					theStar.spritePx		= out.spritePx;
+					theStar.spikes			= out.spikes;
+					for (unsigned k = 0; k < 3; k++)
+					{
+						float2	theCoord = mk_float2(thePointCoords[k][0], thePointCoords[k][1]);
+
+						gFragmentDiscarded = false;
+						PutFragment(CurvedSpacesPointFragmentFunction(thePoint, theCoord));
+						gFragmentDiscarded = false;
+						PutFragment(CurvedSpacesStarFragmentFunction(theStar, theCoord));
+						theNumFragments += 2;
+					}
+				}
 			}
 	}
 
 	fclose(gFile);
-	printf("%llu outputs of the vertex functions written to %s", theNumOutputs, argv[1]);
+	printf("%llu outputs of the vertex functions and %llu of the fragment functions written to %s", theNumOutputs, theNumFragments, argv[1]);
 #ifdef GPU_DE_SITTER_PROPER_SIZE
 	printf(";  clip distance other than 1:  %llu", theClipDistanceFailures);
 #endif

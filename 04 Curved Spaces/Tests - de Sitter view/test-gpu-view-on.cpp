@@ -283,15 +283,23 @@ static void TestObjectVertex(const BridgeObject &anObject, const Frame &F, const
 	}
 
 	//	the depth cues:  brightness, luminosity and fog, and no inverse-square factor
+	//	(with one of the metric's two laws and inverse-square dimming on, 1/(z + 1)⁴ instead,
+	//	and z + 1 = 1/V[3])
 	if (V[3] > 0.002L)
 	{
 		LD		d = acoshl(1.0L / V[3]);
 		double	theLuminosity = 0.8 * (aVarietyMode != GPU_VARIETY_NONE ? gVariety[theEntry].itsLuminosity : 1.0),
 				theCueRef = 1.3 * theLuminosity * exp(-0.25 * (double) d),
-				theRedshiftRef = fmin((double) logl(1.0L / V[3]) / log(11.0), 1.0);
+				theRedshiftRef = fmin((double) logl(1.0L / V[3]) / log(11.0), 1.0),
+				theCueTolerance = 2.0e-4;
+		if (gUniforms.itsDimmingFlag != 0.0f && gUniforms.itsDistanceLaw > 3.5f)
+		{
+			theCueRef		*= (double)(V[3] * V[3] * V[3] * V[3]);
+			theCueTolerance	+= 1.0e-6 / (double) V[3];	//	the vertex's own V[3] is known to about 1 part in 10⁷ of 1
+		}
 		double	e = fabs(out.depthCue / theCueRef - 1.0);
 		if (e > aWorst.cue) aWorst.cue = e;
-		CheckNear("depth cue", out.depthCue / theCueRef, 1.0, 2.0e-4);
+		CheckNear("depth cue", out.depthCue / theCueRef, 1.0, theCueTolerance);
 		e = fabs(out.redshift - theRedshiftRef);
 		if (e > aWorst.redshift) aWorst.redshift = e;
 		CheckNear("redshift", out.redshift, theRedshiftRef, 2.0e-4);
@@ -455,7 +463,7 @@ static void TestSizeLaw()
 //	3.  The elliptical galaxy
 //	------------------------------------------------------------------
 
-static void TestGalaxy(const BridgeObject &anObject, bool aVarietyFlag, double &aWorst)
+static void TestGalaxy(const BridgeObject &anObject, bool aVarietyFlag, double &aWorst, double &aWorstCue)
 {
 	Frame	F;
 	LD		km[3], Vm[4];
@@ -529,6 +537,25 @@ static void TestGalaxy(const BridgeObject &anObject, bool aVarietyFlag, double &
 				if (corner == 0) CheckNear("galaxy: long axis",  (double) Dot4(tv, sky), 0.0, 3.0e-4);
 			}
 			CheckNear("galaxy: the disk lies at the center's distance", out.clipDistance, (float) Vm[3] * (float) 1.0, 2.0e-6 + 1.0 * fabs((double)(n - 1.0L)));
+
+			//	the depth cues at the vertex, whose distance d has cosh d = |U| / U.w:  brightness, luminosity and fog,
+			//	no inverse-square factor, and 1/(z + 1)⁴ with one of the metric's two laws and inverse-square dimming on
+			if (U[3] > 0.002L * n)
+			{
+				LD		theCosh = n / U[3],
+						d = acoshl(fmaxl(theCosh, 1.0L));
+				double	theLuminosity = 0.8 * (aVarietyFlag ? gVariety[theEntry].itsLuminosity : 1.0),
+						theCueRef = 1.3 * theLuminosity * exp(-0.25 * (double) d),
+						theCueTolerance = 3.0e-4;
+				if (gUniforms.itsDimmingFlag != 0.0f && gUniforms.itsDistanceLaw > 3.5f)
+				{
+					theCueRef		/= (double)(theCosh * theCosh * theCosh * theCosh);
+					theCueTolerance	+= 1.0e-6 * (double) theCosh;
+				}
+				double	eCue = fabs(out.depthCue / theCueRef - 1.0);
+				if (eCue > aWorstCue) aWorstCue = eCue;
+				CheckNear("galaxy: depth cue", out.depthCue / theCueRef, 1.0, theCueTolerance);
+			}
 		}
 		CheckNear("galaxy: axes at right angles", (double) Dot4(tau[0], tau[1]), 0.0, 3.0e-4);
 	}
@@ -569,15 +596,38 @@ static void TestPoint(const BridgeObject &anObject, double &aWorst)
 		CheckNear("point color", a.color[j], b.color[j], 2.0e-4 * (1.0 + fabs(b.color[j])));
 	CheckNear("point size", a.pointSize, b.pointSize, 0.0);
 
-	//	the color against the formula:  brightness × luminosity × fog × (D₀ / tanh d)², by the redshift's color
+	//	the color against the formula:  brightness × luminosity × fog × (D₀ / D_L)², by the redshift's color,
+	//	with D_L = tanh d, or sinh d cosh d with the metric's law.  With "Black beyond the range" the color ramp
+	//	ends at 3/4 of the range, and the light falls in a straight line from there to nothing at z = z_max.
+	//	On the light background the point fades towards white.
 	double	d = acosh(anObject.coshDistance),
-			DL = tanh(d),
+			DL = (gUniforms.itsDistanceLaw > 3.5f ? sinh(d) * cosh(d) : tanh(d)),
 			theCue = 1.3 * 0.8 * exp(-0.25 * d) * (DL > 0.5 ? 0.25 / (DL * DL) : 1.0),
 			t = fmin(log(anObject.coshDistance) / log(11.0), 1.0),
-			theRed   = fmin(theCue, 1.0) * (0.10 + t * (1.00 - 0.10)),
-			theBlue  = fmin(theCue, 1.0) * (1.00 + t * (0.05 - 1.00));
+			theRamp = t,
+			theLight = 1.0;
+	if (gUniforms.itsRedshiftBlack != 0.0f)
+	{
+		theRamp		= fmin(t / 0.75, 1.0);
+		theLight	= fmin(fmax((1.0 - t) / 0.25, 0.0), 1.0);
+	}
+	double	theShare = fmin(theCue * theLight, 1.0),
+			theRed   = theShare * (0.10 + theRamp * (1.00 - 0.10)),
+			theBlue  = theShare * (1.00 + theRamp * (0.05 - 1.00));
+	if (gUniforms.itsLightBackground != 0.0f)
+	{
+		theRed  = 1.0 - theShare * (1.0 - (0.10 + theRamp * (1.00 - 0.10)));
+		theBlue = 1.0 - theShare * (1.0 - (1.00 + theRamp * (0.05 - 1.00)));
+	}
 	CheckNear("point red",  a.color.x, theRed,  3.0e-4 * (1.0 + theRed));
 	CheckNear("point blue", a.color.z, theBlue, 3.0e-4 * (1.0 + theBlue));
+	if (gUniforms.itsRedshiftBlack != 0.0f && log(anObject.coshDistance) / log(11.0) > 1.0001)
+	{
+		//	beyond the range the point is exactly the background's color
+		float	theBackground = (gUniforms.itsLightBackground != 0.0f ? 1.0f : 0.0f);
+		CheckTrue("a point beyond the range has the background's color",
+			a.color.x == theBackground && a.color.y == theBackground && a.color.z == theBackground);
+	}
 }
 
 
@@ -636,12 +686,800 @@ static void TestElliptical()
 
 
 //	------------------------------------------------------------------
+//	6.  The two laws with the metric's luminosity distance
+//	------------------------------------------------------------------
+
+static const LD	kHalfPi = 1.57079632679489661923L;
+
+//	The redshift's color parameter t = ln(1 + z) / ln(1 + z_max) of an image at distance d,
+//	at most 1, or -1 if the law has no redshift.  aLaw is the GPU's number for the law.
+static LD ReferenceParameter(float aLaw, LD d, LD aLogScale)
+{
+	LD	theLog, t;
+
+	if (aLaw < 0.5f || (aLaw > 3.5f && aLaw < 4.5f))	theLog = logl(coshl(d));	//	z + 1 = cosh d
+	else if (aLaw < 1.5f)								theLog = logl(1.0L + d);	//	z = d
+	else if (aLaw < 2.5f)								return -1.0L;
+	else																			//	z + 1 = 1/cos d
+	{
+		if (d >= kHalfPi)
+			return 1.0L;
+		theLog = -logl(cosl(d));
+	}
+	t = theLog * aLogScale;
+	return (t < 1.0L ? t : 1.0L);
+}
+
+//	brightness × luminosity × fog × min(1, (D₀ / D_L)²), with the test's uniforms
+//	(brightness 1.3, luminosity 0.8, fog length 4, D₀ = 0.5)
+static double ReferenceCue(double d, double aLuminosityDistance, bool aDimmingFlag)
+{
+	double	theCue = 1.3 * 0.8 * exp(-0.25 * d);
+
+	if (aDimmingFlag && aLuminosityDistance > 0.5)
+		theCue *= 0.25 / (aLuminosityDistance * aLuminosityDistance);	//	0 if the distance is infinite
+	return theCue;
+}
+
+static void TestMetricLaws()
+{
+	unsigned long long	theStart = gChecks;
+	double				theWorst = 0.0;
+
+	printf("6. The laws with the metric's luminosity distance:  D_L = sinh d cosh d, and D_L = sin d / cos² d in the elliptical space\n");
+
+	//	the C functions:  (z + 1)² times the first laws' distances, with the first laws' redshifts
+	for (int k = 0; k <= 6; k++)
+		CheckTrue("which laws take the metric's brightness", (BridgeUsesMetricBrightness(k) != 0) == (k == 5 || k == 6));
+	for (int i = 0; i < 2000; i++)
+	{
+		double	d = (i < 1000 ? Range(0.0, 12.0) : Range(0.0, 1.5607)),
+				z = (i < 1000 ? cosh(d) - 1.0 : 1.0 / cos(d) - 1.0);
+		int		theFirst = (i < 1000 ? 1 : 4), theMetric = (i < 1000 ? 5 : 6);
+
+		CheckTrue("the metric law's redshift is the first law's", BridgeRedshiftOfDistance(theMetric, d) == BridgeRedshiftOfDistance(theFirst, d));
+		CheckNear("the redshift", BridgeRedshiftOfDistance(theMetric, d), z, 1.0e-12 * (1.0 + z));
+		CheckNear("D_L = (z + 1)² times the first law's",
+			BridgeLuminosityDistance(theMetric, d) / ((z + 1.0) * (z + 1.0) * BridgeLuminosityDistance(theFirst, d) + 1.0e-300), (d > 0.0 ? 1.0 : 0.0), 1.0e-12);
+		CheckNear("D_L by its formula",
+			BridgeLuminosityDistance(theMetric, d), (i < 1000 ? sinh(d) * cosh(d) : sin(d) / (cos(d) * cos(d))), 1.0e-12 * (1.0 + sinh(d) * cosh(d)));
+	}
+	for (int i = 0; i < 200; i++)
+	{
+		double d = Range(1.5708, 6.3);
+		CheckTrue("elliptical, the metric's D_L is infinite from the horizon on", std::isinf(BridgeLuminosityDistance(6, d)) && BridgeLuminosityDistance(6, d) > 0.0);
+		CheckTrue("elliptical, the redshift is infinite from the horizon on", std::isinf(BridgeRedshiftOfDistance(6, d)));
+	}
+
+	//	hyperbolic spaces, the GPU's law 4:  the center of a tile at distance d, drawn as walls and
+	//	objects are drawn (with inverse-square dimming) and as a point
+	SetPipeline(ShaderHyperbolicFogBoxFull, false);
+	for (int i = 0; i < 3000; i++)
+	{
+		BridgeObject		theObject;
+		ObjectPlacementData	q = Placement(0u, GPU_VARIETY_NONE);
+		float4				theCenter = mk_float4(0.0f, 0.0f, 0.0f, 1.0f);
+		uint				theSeed = 0u;
+		uint2				theFill = uint2{0u, 0u};
+
+		MakeTestObject(exp(Range(log(1.0001), log(4000.0))), theObject);
+		float4x4	theMatrix = GPUMatrix(theObject.opticalGPU);
+		double		d = acosh(theObject.coshDistance);
+
+		SetUniforms(3, -1.0f, 4.0f, true);
+		VertexOutput		theMetric		= RunVertex(theMatrix, 0u, q, theCenter, mk_float3(0.0f, 0.0f, 0.1f));
+		PointVertexOutput	theMetricPoint	= CurvedSpacesPointVertexFunction(&theCenter, &theMatrix, gUniforms, &theSeed, q, &theFill, gVariety.data(), 0u, 0u);
+		SetUniforms(3, -1.0f, 4.0f, false);
+		VertexOutput		theMetricPlain	= RunVertex(theMatrix, 0u, q, theCenter, mk_float3(0.0f, 0.0f, 0.1f));
+		SetUniforms(3, -1.0f, 0.0f, true);
+		VertexOutput		theFirst		= RunVertex(theMatrix, 0u, q, theCenter, mk_float3(0.0f, 0.0f, 0.1f));
+		SetUniforms(3, -1.0f, 0.0f, false);
+		VertexOutput		theFirstPlain	= RunVertex(theMatrix, 0u, q, theCenter, mk_float3(0.0f, 0.0f, 0.1f));
+
+		double	theCueRef	= ReferenceCue(d, BridgeLuminosityDistance(5, d), true),
+				theCueOwn	= ReferenceCue(d, cosh(d) * cosh(d) * tanh(d), true),
+				e			= fabs(theMetric.depthCue / theCueRef - 1.0);
+		if (e > theWorst) theWorst = e;
+		CheckNear("law 4: the cue by the C code's D_L", theMetric.depthCue / theCueRef, 1.0, 3.0e-4);
+		CheckNear("law 4: the cue by (z + 1)² tanh d", theMetric.depthCue / theCueOwn, 1.0, 3.0e-4);
+		CheckTrue("law 4: the redshift is law 0's", theMetric.redshift == theFirst.redshift);
+		CheckTrue("law 4: the position is law 0's",
+			theMetric.position.x == theFirst.position.x && theMetric.position.y == theFirst.position.y
+		 && theMetric.position.z == theFirst.position.z && theMetric.position.w == theFirst.position.w);
+		CheckTrue("law 4: without inverse-square dimming the cue is law 0's", theMetricPlain.depthCue == theFirstPlain.depthCue);
+		CheckTrue("law 4: dims more than law 0", theMetric.depthCue <= theFirst.depthCue);
+
+		//	the point's color:  the cue (at most 1) times the redshift's color
+		double	t = fmin(log(theObject.coshDistance) / log(11.0), 1.0),
+				theRed = fmin(theCueRef, 1.0) * (0.10 + t * 0.90);
+		CheckNear("law 4: the point's red", theMetricPoint.color.x, theRed, 3.0e-4 * (1.0 + theRed));
+	}
+
+	//	spherical spaces with the view, the GPU's law 5:  walls and points with D_L = sin d / cos² d,
+	//	and objects that keep their proper size with 1/(z + 1)⁴ = cos⁴ d
+	SetPipeline(ShaderSphericalFogBoxFull, false);
+	for (int i = 0; i < 4000; i++)
+	{
+		double	d = (i % 4 == 3 ? Range(1.5808, 3.14) : Range(0.001, 1.5607)),
+				x = Range(-0.6, 0.6), y = Range(-0.5, 0.5), n = sqrt(x*x + y*y + 1.0);
+		float4	thePoint = mk_float4((float)(sin(d) * x / n), (float)(sin(d) * y / n), (float)(sin(d) / n), (float) cos(d));
+		ObjectPlacementData	q = Placement(0u, GPU_VARIETY_NONE),
+							p = Placement(GPU_DE_SITTER_PROPER_SIZE, GPU_VARIETY_NONE);
+
+		SetUniforms(2, 1.0f, 5.0f, true);
+		VertexOutput	theWall		= RunVertex(gIdentity, 0u, q, thePoint, mk_float3(0.0f, 0.0f, 0.1f)),
+						theBody		= RunVertex(gIdentity, 0u, p, thePoint, mk_float3(0.0f, 0.0f, 0.1f));
+		SetUniforms(2, 1.0f, 5.0f, false);
+		VertexOutput	theBodyPlain = RunVertex(gIdentity, 0u, p, thePoint, mk_float3(0.0f, 0.0f, 0.1f));
+		SetUniforms(2, 1.0f, 3.0f, true);
+		VertexOutput	theFirst	= RunVertex(gIdentity, 0u, q, thePoint, mk_float3(0.0f, 0.0f, 0.1f)),
+						theFirstBody = RunVertex(gIdentity, 0u, p, thePoint, mk_float3(0.0f, 0.0f, 0.1f));
+
+		CheckTrue("law 5: the redshift is law 3's", theWall.redshift == theFirst.redshift && theBody.redshift == theFirst.redshift);
+		CheckTrue("law 5: the position is law 3's", theWall.position.x == theFirst.position.x && theWall.position.z == theFirst.position.z);
+		CheckTrue("law 5: without inverse-square dimming an object's cue is law 3's", theBodyPlain.depthCue == theFirstBody.depthCue);
+		if (d < 1.5608)
+		{
+			double	theFog		= 1.3 * 0.8 * exp(-0.25 * d),
+					theCueRef	= ReferenceCue(d, BridgeLuminosityDistance(6, d), true),
+					theBodyRef	= theFog * cos(d) * cos(d) * cos(d) * cos(d),
+					theSlack	= 3.0e-4 + 1.0e-6 / (cos(d) * cos(d));	//	the float's cos d near the horizon
+			double	e = fabs(theWall.depthCue / theCueRef - 1.0);
+			if (e / (theSlack / 3.0e-4) > theWorst) theWorst = e / (theSlack / 3.0e-4);
+			CheckNear("law 5: the wall's cue", theWall.depthCue / theCueRef, 1.0, theSlack);
+			CheckNear("law 5: the object's cue, 1/(z + 1)⁴ of its fog", theBody.depthCue / theBodyRef, 1.0, theSlack);
+			CheckNear("law 3: the object's cue, its fog alone", theFirstBody.depthCue / theFog, 1.0, 3.0e-4);
+		}
+		else
+		{
+			//	beyond the horizon D_L is infinite:  no light
+			CheckNear("law 5: the wall's cue beyond the horizon", theWall.depthCue, 0.0, 1.0e-12);
+			CheckNear("law 5: the object's cue beyond the horizon", theBody.depthCue, 0.0, 1.0e-12);
+		}
+	}
+	printf("     %llu checks;  largest difference of a cue from its formula %.1e\n", gChecks - theStart, theWorst);
+}
+
+
+//	------------------------------------------------------------------
+//	7.  "Black beyond the range"
+//	------------------------------------------------------------------
+
+//	An isometry of the space of the given type (1 spherical, 2 flat, 3 hyperbolic) that takes the origin
+//	a given distance away, in double precision and as the GPU takes it.  It acts on row vectors.
+static void MakeIsometry(int aSpaceType, double aDistance, double M[4][4], float aGPUMatrix[16])
+{
+	double	R1[4][4], R2[4][4], B[4][4], q[4], n;
+
+	for (int pass = 0; pass < 2; pass++)
+	{
+		double (*R)[4] = (pass == 0 ? R1 : R2);
+		do { n = 0.0; for (int i = 0; i < 4; i++) { q[i] = Range(-1.0, 1.0); n += q[i]*q[i]; } } while (n < 0.01 || n > 1.0);
+		n = sqrt(n);
+		double w = q[0]/n, x = q[1]/n, y = q[2]/n, z = q[3]/n;
+		memset(R, 0, 16 * sizeof(double));
+		R[0][0] = 1-2*(y*y+z*z);	R[0][1] = 2*(x*y+w*z);		R[0][2] = 2*(x*z-w*y);
+		R[1][0] = 2*(x*y-w*z);		R[1][1] = 1-2*(x*x+z*z);	R[1][2] = 2*(y*z+w*x);
+		R[2][0] = 2*(x*z+w*y);		R[2][1] = 2*(y*z-w*x);		R[2][2] = 1-2*(x*x+y*y);
+		R[3][3] = 1.0;
+	}
+	memset(B, 0, sizeof(B));
+	B[0][0] = B[1][1] = B[2][2] = B[3][3] = 1.0;
+	if (aSpaceType == 3)		{ B[0][0] = cosh(aDistance);  B[0][3] = sinh(aDistance);   B[3][0] = sinh(aDistance);  B[3][3] = cosh(aDistance); }
+	else if (aSpaceType == 1)	{ B[0][0] = cos(aDistance);   B[0][3] = -sin(aDistance);   B[3][0] = sin(aDistance);   B[3][3] = cos(aDistance);  }
+	else						{ B[3][0] = aDistance; }
+	for (int i = 0; i < 4; i++)
+		for (int j = 0; j < 4; j++)
+		{
+			M[i][j] = 0.0;
+			for (int s = 0; s < 4; s++)
+				for (int t = 0; t < 4; t++)
+					M[i][j] += R1[i][s] * B[s][t] * R2[t][j];
+			aGPUMatrix[4*i + j] = (float) M[i][j];
+		}
+}
+
+//	The distance from the observer of the point with the given homogeneous coordinates in its tile,
+//	for the tile's isometry in double precision:  the separate calculation of ViewDistance().
+static LD ReferenceViewDistance(uint aPipelineType, const LD aModel[4], const double T[4][4])
+{
+	LD	V[4], r;
+
+	for (int j = 0; j < 4; j++)
+	{
+		V[j] = 0.0L;
+		for (int i = 0; i < 4; i++)
+			V[j] += aModel[i] * (LD) T[i][j];
+	}
+	r = sqrtl(V[0]*V[0] + V[1]*V[1] + V[2]*V[2]);
+	switch (aPipelineType)
+	{
+		case ShaderSphericalFogBoxFull:
+		case ShaderSphericalFogBoxFront:	return atan2l(r, V[3]);
+		case ShaderSphericalFogBoxBack:		return 3.14159265358979323846L + atan2l(r, V[3]);
+		case ShaderEuclideanFogBoxFull:		return r / V[3];
+		default:							return acoshl(fmaxl(V[3] / sqrtl(aModel[3]*aModel[3] - aModel[0]*aModel[0] - aModel[1]*aModel[1] - aModel[2]*aModel[2]), 1.0L));
+	}
+}
+
+//	What the rasterizer hands the fragment function at the point of a triangle with the given weights
+//	(the weights of its corners in the four coordinates, which is what interpolation "with perspective" gives).
+static FragmentInput Interpolate(const VertexOutput v[3], const float w[3])
+{
+	FragmentInput	f;
+
+	f.texCoords		= v[0].texCoords * w[0] + v[1].texCoords * w[1] + v[2].texCoords * w[2];
+	f.color			= v[0].color     * w[0] + v[1].color     * w[1] + v[2].color     * w[2];
+	f.depthCue		= v[0].depthCue  * w[0] + v[1].depthCue  * w[1] + v[2].depthCue  * w[2];
+	f.redshift		= v[0].redshift  * w[0] + v[1].redshift  * w[1] + v[2].redshift  * w[2];
+	f.tint			= v[0].tint      * w[0] + v[1].tint      * w[1] + v[2].tint      * w[2];
+	f.slice			= v[0].slice;
+	f.viewPosition	= v[0].viewPosition  * w[0] + v[1].viewPosition  * w[1] + v[2].viewPosition  * w[2];
+	f.modelPosition	= v[0].modelPosition * w[0] + v[1].modelPosition * w[1] + v[2].modelPosition * w[2];
+	return f;
+}
+
+static half4 RunFragment(const FragmentInput &f)
+{
+	texture2d<half>			thePlainTexture;
+	texturecube<half>		theCubeMapTexture;
+	texture2d_array<half>	theIrregularTexture;
+	sampler					theSampler;
+
+	gFragmentDiscarded = false;
+	return CurvedSpacesFragmentFunction(f, gUniforms, thePlainTexture, theCubeMapTexture, theIrregularTexture, theSampler);
+}
+
+//	The fragment's color by the rules, for the redshift's color parameter t (negative for none).
+//	The textures of the tests are white;  aGlow is the elliptical galaxy's glow there, or 1.
+static void ReferenceFragment(const FragmentInput &f, double t, double aGlow, double aColor[4])
+{
+	bool	theBlackFlag = (gUniforms.itsRedshiftBlack != 0.0f);
+	double	c[4] = {f.color.x * aGlow, f.color.y * aGlow, f.color.z * aGlow, f.color.w * aGlow},
+			theLight = 1.0, theRamp[3], theCue;
+
+	if (t >= 0.0)
+	{
+		double	theValue = fmax(c[0], fmax(c[1], c[2])),
+				theTint[3] = {f.tint.x, f.tint.y, f.tint.z};
+		BridgeRedshiftColorRGB((int) gUniforms.itsRedshiftColoring, BridgeRedshiftColorRamp(t, theBlackFlag), theRamp);
+		for (int k = 0; k < 3; k++) c[k] = theValue * theRamp[k] * theTint[k];
+		if (theBlackFlag)
+			theLight = fmin(fmax((1.0 - t) / 0.25, 0.0), 1.0);
+	}
+	else
+	{
+		c[0] *= f.tint.x;  c[1] *= f.tint.y;  c[2] *= f.tint.z;
+	}
+	if (gUniforms.itsLightBackground != 0.0f)
+	{
+		theCue = fmin((double) f.depthCue, 1.0) * theLight;
+		for (int k = 0; k < 3; k++) aColor[k] = theCue * c[k] + (1.0 - theCue) * c[3];
+	}
+	else
+	{
+		theCue = (double) f.depthCue * theLight;
+		for (int k = 0; k < 3; k++) aColor[k] = theCue * c[k];
+	}
+	aColor[3] = c[3];
+}
+
+struct TriangleCounts { unsigned long long fragments = 0, black = 0, fading = 0, lit = 0;  double worst = 0.0, worstParameter = 0.0; };
+
+//	One triangle, as the program draws it, and fragments all over it.
+//
+//	The triangle's corners are given in the coordinates of their tile (or, for an object that keeps
+//	its proper size in the de Sitter view, in the object's own coordinates), and T is the tile's isometry
+//	(or the object's placement in the proper geometry).  The vertex function runs on the three corners,
+//	the rasterizer's interpolation is done here, and the fragment function's color is compared with
+//	the color that the rules give for the fragment's own distance, worked out separately in long double
+//	precision from the corners and the weights.  With "Black beyond the range" off, the color has to be
+//	the one that the redshift interpolated from the corners gives, as before version 6.2.
+static void TestTriangle(uint aPipelineType, int aSpaceType, float aCurvature, float aLaw,
+	const double T[4][4], const float aGPUMatrix[16], const float aCorner[3][4],
+	bool aProperSizeFlag, bool aGalaxyFlag, TriangleCounts &aCounts)
+{
+	static const float	theFixedWeights[7][3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+												 {0.5f, 0.5f, 0.0f}, {0.0f, 0.5f, 0.5f}, {0.5f, 0.0f, 0.5f},
+												 {1.0f/3.0f, 1.0f/3.0f, 1.0f/3.0f}};
+	bool				theDeSitterObject = (aProperSizeFlag && aSpaceType == 3);
+	float4x4			theMatrix = GPUMatrix(aGPUMatrix);
+	ObjectPlacementData	p = Placement(aProperSizeFlag ? GPU_DE_SITTER_PROPER_SIZE : 0u, GPU_VARIETY_NONE);
+	VertexOutput		v[3];
+	LD					theCornerPoint[3][4];	//	the corner, for the separate calculation
+	uint				theSeed = 0u;
+	uint2				theFill = uint2{0u, 0u};
+	LD					theLogScale = 1.0L / logl(11.0L);
+
+	SetPipeline(aPipelineType, aGalaxyFlag);
+	SetUniforms(aSpaceType, aCurvature, aLaw, (Next() & 1) != 0);
+	gUniforms.itsRedshiftColoring	= (float)(1 + (int)(Next() % 2));	//	red/blue or the spectrum
+	gUniforms.itsLightBackground	= (Next() % 3 == 0 ? 1.0f : 0.0f);
+
+	for (int i = 0; i < 3; i++)
+	{
+		VertexInput	in;
+		if (aGalaxyFlag)
+		{
+			//	an elliptical galaxy:  every corner arrives with the galaxy's center, and its place on the disk's rim
+			static const float	theRim[3][2] = {{1.0f, 0.0f}, {-0.5f, 0.8660254f}, {-0.5f, -0.8660254f}};
+			in.pos = mk_float4(aCorner[0][0], aCorner[0][1], aCorner[0][2], aCorner[0][3]);
+			in.tex = mk_float3(theRim[i][0], theRim[i][1], 0.25f);
+		}
+		else
+		{
+			in.pos = mk_float4(aCorner[i][0], aCorner[i][1], aCorner[i][2], aCorner[i][3]);
+			in.tex = mk_float3(0.3f, 0.6f, 0.1f);
+		}
+		in.col = mk_float4(0.9f, 0.6f, 0.3f, 1.0f);
+		v[i] = CurvedSpacesVertexFunction(in, &theMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), 0u);
+
+		//	The positions that the vertex function passes on are the ones it draws with.
+		if (theDeSitterObject)
+		{
+			float4	theDrawn = gUniforms.itsProjectionMatrixForBoxFull * mk_float4(v[i].viewPosition.xyz, length(v[i].viewPosition));
+			CheckTrue("an object's proper position is the one drawn",
+				theDrawn.x == v[i].position.x && theDrawn.y == v[i].position.y && theDrawn.z == v[i].position.z && theDrawn.w == v[i].position.w
+			 && v[i].clipDistance == v[i].viewPosition.w);
+			CheckTrue("an object's model position is zero",
+				v[i].modelPosition.x == 0.0f && v[i].modelPosition.y == 0.0f && v[i].modelPosition.z == 0.0f && v[i].modelPosition.w == 0.0f);
+		}
+		else
+		{
+			float4	theView = theMatrix * v[i].modelPosition,
+					theDrawn = (aPipelineType == ShaderSphericalFogBoxFront ? gUniforms.itsProjectionMatrixForBoxFront :
+							   (aPipelineType == ShaderSphericalFogBoxBack  ? gUniforms.itsProjectionMatrixForBoxBack  :
+																			  gUniforms.itsProjectionMatrixForBoxFull)) * v[i].viewPosition;
+			CheckTrue("the view position is the tile's matrix times the model position",
+				theView.x == v[i].viewPosition.x && theView.y == v[i].viewPosition.y && theView.z == v[i].viewPosition.z && theView.w == v[i].viewPosition.w);
+			CheckTrue("the view position is the one drawn",
+				theDrawn.x == v[i].position.x && theDrawn.y == v[i].position.y && theDrawn.z == v[i].position.z && theDrawn.w == v[i].position.w);
+			if ( ! aGalaxyFlag )
+				CheckTrue("the model position is the vertex",
+					v[i].modelPosition.x == in.pos.x && v[i].modelPosition.y == in.pos.y && v[i].modelPosition.z == in.pos.z && v[i].modelPosition.w == in.pos.w);
+		}
+
+		//	the corner for the separate calculation
+		if (aGalaxyFlag)	//	the galaxy's disk is checked in test 3;  here its vertices are taken as the vertex function gives them
+			for (int j = 0; j < 4; j++)
+				theCornerPoint[i][j] = (theDeSitterObject ? (LD) v[i].viewPosition[j] : (LD) v[i].modelPosition[j]);
+		else if (theDeSitterObject)
+		{
+			//	the corner's place on the 3-sphere, in the observer's coordinates
+			LD	q[4] = {(LD) aCorner[i][0], (LD) aCorner[i][1], (LD) aCorner[i][2], 0.0L};
+			q[3] = sqrtl(fmaxl((LD) aCorner[i][3] * aCorner[i][3] - q[0]*q[0] - q[1]*q[1] - q[2]*q[2], 0.0L));
+			for (int j = 0; j < 4; j++)
+			{
+				theCornerPoint[i][j] = 0.0L;
+				for (int a = 0; a < 4; a++)
+					theCornerPoint[i][j] += q[a] * (LD) T[a][j];
+			}
+		}
+		else
+			for (int j = 0; j < 4; j++)
+				theCornerPoint[i][j] = (LD) aCorner[i][j];
+	}
+
+	for (int s = 0; s < 19; s++)
+	{
+		float	w[3];
+		if (s < 7)
+			for (int i = 0; i < 3; i++) w[i] = theFixedWeights[s][i];
+		else
+		{
+			double a = Unit(), b = Unit();
+			if (a + b > 1.0) { a = 1.0 - a;  b = 1.0 - b; }
+			w[0] = (float) a;  w[1] = (float) b;  w[2] = (float)(1.0 - a - b);
+		}
+
+		//	the fragment's own point and distance, separately
+		LD	P[4], d;
+		for (int j = 0; j < 4; j++)
+			P[j] = (LD) w[0] * theCornerPoint[0][j] + (LD) w[1] * theCornerPoint[1][j] + (LD) w[2] * theCornerPoint[2][j];
+		if (theDeSitterObject)
+		{
+			LD	n = sqrtl(Dot4(P, P));
+			if (fabsl(P[3]) < 1.0e-4L * n)
+				continue;	//	on the horizon:  either side, within rounding
+			if (P[3] < 0.0L)
+				continue;	//	beyond the horizon:  the clip distance removes the fragment
+			d = acoshl(fmaxl(n / P[3], 1.0L));
+		}
+		else if (aGalaxyFlag)
+		{
+			//	P is the fragment's model position, and its view position is the tile's (float) matrix times it
+			double	theIdentity[4][4] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
+			LD		V[4];
+			for (int j = 0; j < 4; j++)
+				V[j] = (LD) w[0] * v[0].viewPosition[j] + (LD) w[1] * v[1].viewPosition[j] + (LD) w[2] * v[2].viewPosition[j];
+			if (aPipelineType == ShaderHyperbolicFogBoxFull)
+				d = acoshl(fmaxl(V[3] / sqrtl(P[3]*P[3] - P[0]*P[0] - P[1]*P[1] - P[2]*P[2]), 1.0L));
+			else
+				d = ReferenceViewDistance(aPipelineType, V, theIdentity);
+		}
+		else
+			d = ReferenceViewDistance(aPipelineType, P, T);
+
+		FragmentInput	f = Interpolate(v, w);
+		double			theGlow = 1.0;
+		if (aGalaxyFlag)
+		{
+			theGlow = EllipticalGalaxyGlow(dot(f.texCoords.xy, f.texCoords.xy));
+			if (theGlow <= 0.0)
+				continue;	//	off the galaxy's disk:  the fragment function discards it
+		}
+
+		LD	t = ReferenceParameter(aLaw, d, theLogScale);
+
+		//	with "Black beyond the range":  the color by the fragment's own distance
+		gUniforms.itsRedshiftBlack = 1.0f;
+		{
+			half4	theColor = RunFragment(f);
+			double	theRef[4];
+			ReferenceFragment(f, (f.redshift >= 0.0f ? (double) t : -1.0), theGlow, theRef);
+			float	c[4] = {theColor.x, theColor.y, theColor.z, theColor.w};
+			//	Near the horizon of the elliptical space the float's cos d is known less well.
+			double	theSlack = 3.0e-4 + ((aLaw > 2.5f && aLaw < 3.5f) || aLaw > 4.5f ? 3.0e-6 / (double)(cosl(fminl(d, 1.5L)) * cosl(fminl(d, 1.5L))) : 0.0);
+			for (int k = 0; k < 4; k++)
+			{
+				double e = fabs((double) c[k] - theRef[k]) / (1.0 + fabs(theRef[k]));
+				if (e > aCounts.worst) aCounts.worst = e;
+				CheckNear("black beyond the range: the fragment's color", c[k], theRef[k], theSlack * (1.0 + fabs(theRef[k])));
+			}
+			CheckTrue("the fragment is drawn", ! gFragmentDiscarded);
+			aCounts.fragments++;
+			if (t >= 1.0L)
+			{
+				//	beyond the range:  exactly the background, black or (times the coverage) white
+				aCounts.black++;
+				if (t > 1.0L || d > 0.0L)	//	(always)
+				{
+					float	theBackground = (gUniforms.itsLightBackground != 0.0f ? c[3] : 0.0f);
+					if ((double) ReferenceParameter(aLaw, d, theLogScale * (1.0L - 1.0e-4L)) >= 1.0)	//	clearly beyond, not within rounding of the edge
+						CheckTrue("beyond the range the fragment has the background's color",
+							c[0] == theBackground && c[1] == theBackground && c[2] == theBackground);
+				}
+			}
+			else if (t > 0.75L)	aCounts.fading++;
+			else if (t >= 0.0L)	aCounts.lit++;
+
+			//	the parameter itself, as the fragment function works it out
+			if (f.redshift >= 0.0f)
+			{
+				double	theGPU = RedshiftParameter(FragmentDistance(f.viewPosition, f.modelPosition), gUniforms),
+						e = fabs(theGPU - (double) t);
+				if (e > aCounts.worstParameter) aCounts.worstParameter = e;
+				CheckNear("the fragment's own redshift parameter", theGPU, (double) t, theSlack);
+			}
+		}
+
+		//	without it:  the color by the redshift interpolated from the corners, as before
+		gUniforms.itsRedshiftBlack = 0.0f;
+		{
+			half4	theColor = RunFragment(f);
+			double	theRef[4];
+			ReferenceFragment(f, (double) f.redshift, theGlow, theRef);
+			float	c[4] = {theColor.x, theColor.y, theColor.z, theColor.w};
+			for (int k = 0; k < 4; k++)
+				CheckNear("setting off: the fragment's color", c[k], theRef[k], 1.0e-5 * (1.0 + fabs(theRef[k])));
+		}
+	}
+}
+
+static void TestBlackBeyondRange()
+{
+	unsigned long long	theStart = gChecks;
+	double				theWorst = 0.0;
+
+	printf("7. \"Black beyond the range\"\n");
+
+	//	the C functions that draw the panel's color bar, by their rules, and the GPU functions against them
+	SetPipeline(ShaderHyperbolicFogBoxFull, false);
+	SetUniforms(3, -1.0f, 0.0f, true);
+	for (int i = 0; i <= 3000; i++)
+	{
+		double	t = -0.5 + i / 1500.0,
+				theClamped = fmin(fmax(t, 0.0), 1.0);
+
+		CheckNear("C: the ramp, setting off",  BridgeRedshiftColorRamp(t, 0), theClamped, 1.0e-15);
+		CheckNear("C: the ramp, setting on",   BridgeRedshiftColorRamp(t, 1), fmin(theClamped / 0.75, 1.0), 1.0e-15);
+		CheckNear("C: the light, setting off", BridgeRedshiftLightFactor(t, 0), 1.0, 0.0);
+		CheckNear("C: the light, setting on",  BridgeRedshiftLightFactor(t, 1), fmin(fmax((1.0 - t) / 0.25, 0.0), 1.0), 1.0e-15);
+
+		for (int theBlack = 0; theBlack < 2; theBlack++)
+			for (int theColoring = 1; theColoring <= 2; theColoring++)
+			{
+				double	theRGB[3];
+				gUniforms.itsRedshiftBlack		= (float) theBlack;
+				gUniforms.itsRedshiftColoring	= (float) theColoring;
+				half3	theColor = RedshiftColor((half) t, gUniforms);
+				BridgeRedshiftColorRGB(theColoring, BridgeRedshiftColorRamp(t, theBlack), theRGB);
+				float	c[3] = {theColor.x, theColor.y, theColor.z};
+				for (int k = 0; k < 3; k++)
+				{
+					double e = fabs((double) c[k] - theRGB[k]);
+					if (e > theWorst) theWorst = e;
+					CheckNear("GPU: the redshift's color is the color bar's", c[k], theRGB[k], 2.0e-6);
+				}
+				CheckNear("GPU: the light is the color bar's", RedshiftLightFactor((half) t, gUniforms),
+					(t < 0.0 ? 1.0 : BridgeRedshiftLightFactor(t, theBlack)), 2.0e-6);
+			}
+	}
+	{
+		//	the ramp's two ends and the place where the light starts to fall
+		double	a[3], b[3];
+		BridgeRedshiftColorRGB(1, BridgeRedshiftColorRamp(0.75, 1), a);
+		BridgeRedshiftColorRGB(1, 1.0, b);
+		CheckTrue("with the setting on the ramp's last color comes at 3/4 of the range", a[0] == b[0] && a[1] == b[1] && a[2] == b[2]);
+		CheckTrue("the light is whole up to 3/4 of the range", BridgeRedshiftLightFactor(0.75, 1) == 1.0 && BridgeRedshiftLightFactor(0.0, 1) == 1.0);
+		CheckTrue("the light is gone at the end of the range", BridgeRedshiftLightFactor(1.0, 1) == 0.0 && BridgeRedshiftLightFactor(7.0, 1) == 0.0);
+	}
+	printf("     the color bar's functions and the GPU's:  %llu checks, largest difference %.1e\n", gChecks - theStart, theWorst);
+
+	//	A wall whose corners all lie beyond the range and whose middle doesn't:  the corners of a tile's face
+	//	at distance 1.9 from the observer, 55° from the line to the face's center, with z_max = 2.
+	//	The middle has to keep its color;  only the parts beyond the range go black.
+	{
+		unsigned long long	theSectionStart = gChecks;
+		ObjectPlacementData	p = Placement(0u, GPU_VARIETY_NONE);
+		VertexOutput		v[3];
+		const double		theDistance = 1.9, theAngle = 55.0 * 3.14159265358979323846 / 180.0;
+
+		SetPipeline(ShaderHyperbolicFogBoxFull, false);
+		SetUniforms(3, -1.0f, 0.0f, false);
+		gUniforms.itsRedshiftLogScale = (float)(1.0 / log(1.0 + 2.0));
+		for (int i = 0; i < 3; i++)
+		{
+			double	phi = 2.0 * 3.14159265358979323846 * i / 3.0;
+			v[i] = RunVertex(gIdentity, 0u, p,
+					mk_float4((float)(sinh(theDistance) * sin(theAngle) * cos(phi)), (float)(sinh(theDistance) * sin(theAngle) * sin(phi)),
+							  (float)(sinh(theDistance) * cos(theAngle)), (float) cosh(theDistance)),
+					mk_float3(0.3f, 0.6f, 0.1f));
+			CheckNear("the corner's redshift is past the range", v[i].redshift, 1.0, 0.0);
+		}
+		const float	theCornerWeights[3] = {1.0f, 0.0f, 0.0f}, theMiddleWeights[3] = {1.0f/3.0f, 1.0f/3.0f, 1.0f/3.0f};
+		FragmentInput	theCorner = Interpolate(v, theCornerWeights), theMiddle = Interpolate(v, theMiddleWeights);
+		double			theMiddleDistance = atanh(tanh(theDistance) * cos(theAngle)),
+						theMiddleParameter = log(cosh(theMiddleDistance)) / log(3.0),
+						theRef[4];
+
+		gUniforms.itsRedshiftBlack = 1.0f;
+		half4	theCornerColor = RunFragment(theCorner), theMiddleColor = RunFragment(theMiddle);
+		CheckTrue("the corner is black", theCornerColor.x == 0.0f && theCornerColor.y == 0.0f && theCornerColor.z == 0.0f && theCornerColor.w == 1.0f);
+		ReferenceFragment(theMiddle, theMiddleParameter, 1.0, theRef);
+		CheckNear("the middle's red",   theMiddleColor.x, theRef[0], 3.0e-4);
+		CheckNear("the middle's green", theMiddleColor.y, theRef[1], 3.0e-4);
+		CheckNear("the middle's blue",  theMiddleColor.z, theRef[2], 3.0e-4);
+		CheckTrue("the middle keeps its light", theMiddleColor.z > 0.2f && theMiddleParameter < 0.75);
+		printf("     a wall with its corners at z = %.3f and its middle at z = %.3f, with z_max = 2:\n"
+			   "       the corner's color (%.3f, %.3f, %.3f), the middle's (%.3f, %.3f, %.3f), expected (%.3f, %.3f, %.3f);  %llu checks\n",
+			cosh(theDistance) - 1.0, cosh(theMiddleDistance) - 1.0,
+			theCornerColor.x, theCornerColor.y, theCornerColor.z, theMiddleColor.x, theMiddleColor.y, theMiddleColor.z,
+			theRef[0], theRef[1], theRef[2], gChecks - theSectionStart);
+	}
+
+	//	triangles of every kind, with fragments all over them
+	{
+		static const char	*theNames[6] = {"walls and objects in hyperbolic spaces", "in spherical spaces", "in flat spaces",
+											"objects of the de Sitter view", "elliptical galaxies", "elliptical galaxies of the de Sitter view"};
+		for (int theKind = 0; theKind < 6; theKind++)
+		{
+			unsigned long long	theSectionStart = gChecks;
+			TriangleCounts		theCounts;
+			int					theNumTriangles = (theKind < 4 ? 2500 : 800);
+
+			for (int n = 0; n < theNumTriangles; n++)
+			{
+				double	T[4][4];
+				float	theGPUMatrix[16], theCorner[3][4];
+				uint	thePipelineType = ShaderHyperbolicFogBoxFull;
+				int		theSpaceType = 3;
+				float	theCurvature = -1.0f, theLaw = 0.0f;
+				bool	theProperSizeFlag = false, theGalaxyFlag = (theKind >= 4);
+
+				if (theKind == 0 || theKind == 4)
+				{
+					//	a tile up to distance 9, and corners in it up to 1.9 from its center, in three forms of their four coordinates
+					static const float	theLaws[3] = {0.0f, 4.0f, 1.0f};
+					theLaw = theLaws[Next() % 3];
+					MakeIsometry(3, Range(0.0, 1.0) * Range(0.0, 9.0), T, theGPUMatrix);
+					for (int i = 0; i < 3; i++)
+					{
+						double	a = Range(0.05, 1.9), x = Range(-1.0, 1.0), y = Range(-1.0, 1.0), z = Range(-1.0, 1.0), r = sqrt(x*x + y*y + z*z) + 1.0e-9,
+								s = (Next() % 3 == 0 ? 1.0 : (Next() % 2 == 0 ? 1.0 / cosh(a) : 2.5));
+						theCorner[i][0] = (float)(s * sinh(a) * x / r);  theCorner[i][1] = (float)(s * sinh(a) * y / r);
+						theCorner[i][2] = (float)(s * sinh(a) * z / r);  theCorner[i][3] = (float)(s * cosh(a));
+					}
+				}
+				else if (theKind == 1)
+				{
+					static const float	theLaws[4] = {3.0f, 5.0f, 1.0f, 0.0f};
+					static const uint	theTypes[3] = {ShaderSphericalFogBoxFull, ShaderSphericalFogBoxFront, ShaderSphericalFogBoxBack};
+					theLaw = theLaws[Next() % 4];
+					thePipelineType = theTypes[Next() % 3];
+					theSpaceType = 1;  theCurvature = 1.0f;
+					MakeIsometry(1, Range(0.0, 3.1), T, theGPUMatrix);
+					for (int i = 0; i < 3; i++)
+					{
+						double	a = Range(0.02, 0.6), x = Range(-1.0, 1.0), y = Range(-1.0, 1.0), z = Range(-1.0, 1.0), r = sqrt(x*x + y*y + z*z) + 1.0e-9,
+								s = (Next() % 2 == 0 ? 1.0 : 1.7);
+						theCorner[i][0] = (float)(s * sin(a) * x / r);  theCorner[i][1] = (float)(s * sin(a) * y / r);
+						theCorner[i][2] = (float)(s * sin(a) * z / r);  theCorner[i][3] = (float)(s * cos(a));
+					}
+				}
+				else if (theKind == 2)
+				{
+					static const float	theLaws[2] = {1.0f, 0.0f};
+					theLaw = theLaws[Next() % 2];
+					thePipelineType = ShaderEuclideanFogBoxFull;
+					theSpaceType = 2;  theCurvature = 0.0f;
+					MakeIsometry(2, Range(0.0, 1.0) * Range(0.0, 14.0), T, theGPUMatrix);
+					for (int i = 0; i < 3; i++)
+					{
+						double	s = (Next() % 2 == 0 ? 1.0 : 0.6);
+						theCorner[i][0] = (float)(s * Range(-0.8, 0.8));  theCorner[i][1] = (float)(s * Range(-0.8, 0.8));
+						theCorner[i][2] = (float)(s * Range(-0.8, 0.8));  theCorner[i][3] = (float) s;
+					}
+				}
+				else
+				{
+					//	an object that keeps its proper size, out to z = 254, with corners up to 0.8 from its center
+					//	in its Klein coordinates (for a galaxy, its center up to 0.3)
+					static const double	theCosh[8] = {1.0001, 1.5, 3.0, 8.0, 12.0, 30.0, 100.0, 255.0};
+					BridgeObject	theObject;
+					theLaw = (Next() % 2 == 0 ? 0.0f : 4.0f);
+					theProperSizeFlag = true;
+					MakeTestObject(theCosh[n % 8] * Range(1.0, 1.0001), theObject);
+					memcpy(T, theObject.proper, sizeof(theObject.proper));
+					memcpy(theGPUMatrix, theObject.properGPU, sizeof(theObject.properGPU));
+					for (int i = 0; i < 3; i++)
+					{
+						double	k = (theGalaxyFlag ? Range(0.0, 0.3) : Range(0.01, 0.8)), x = Range(-1.0, 1.0), y = Range(-1.0, 1.0), z = Range(-1.0, 1.0),
+								r = sqrt(x*x + y*y + z*z) + 1.0e-9, s = (Next() % 2 == 0 ? 1.0 : 2.5);
+						theCorner[i][0] = (float)(s * k * x / r);  theCorner[i][1] = (float)(s * k * y / r);
+						theCorner[i][2] = (float)(s * k * z / r);  theCorner[i][3] = (float) s;
+					}
+				}
+				TestTriangle(thePipelineType, theSpaceType, theCurvature, theLaw, T, theGPUMatrix, theCorner, theProperSizeFlag, theGalaxyFlag, theCounts);
+			}
+			printf("     %-42s %7llu fragments (%llu lit, %llu fading, %llu black), %9llu checks;  color %.1e, parameter %.1e\n",
+				theNames[theKind], theCounts.fragments, theCounts.lit, theCounts.fading, theCounts.black,
+				gChecks - theSectionStart, theCounts.worst, theCounts.worstParameter);
+		}
+	}
+
+	//	Where there is no redshift to color by, the setting changes nothing:  the law "none",
+	//	redshift colors off, and the pipelines without depth cues.
+	{
+		unsigned long long	theSectionStart = gChecks;
+		for (int n = 0; n < 1500; n++)
+		{
+			double				T[4][4];
+			float				theGPUMatrix[16];
+			ObjectPlacementData	p = Placement(0u, GPU_VARIETY_NONE);
+			VertexOutput		v[3];
+			int					theCase = n % 3;
+
+			SetPipeline(theCase == 2 ? ShaderNoFogBoxFull : ShaderHyperbolicFogBoxFull, false);
+			SetUniforms(3, -1.0f, (theCase == 0 ? 2.0f : 0.0f), true);
+			if (theCase == 1)
+				gUniforms.itsRedshiftColoring = 0.0f;
+			gUniforms.itsLightBackground = (float)(Next() % 2);
+			MakeIsometry(3, Range(0.0, 6.0), T, theGPUMatrix);
+			float4x4	theMatrix = GPUMatrix(theGPUMatrix);
+			for (int i = 0; i < 3; i++)
+				v[i] = RunVertex(theMatrix, 0u, p, mk_float4((float) Range(-0.5, 0.5), (float) Range(-0.5, 0.5), (float) Range(-0.5, 0.5), 1.0f), mk_float3(0.3f, 0.6f, 0.1f));
+			for (int s = 0; s < 6; s++)
+			{
+				double	a = Unit(), b = Unit();
+				if (a + b > 1.0) { a = 1.0 - a;  b = 1.0 - b; }
+				const float		w[3] = {(float) a, (float) b, (float)(1.0 - a - b)};
+				FragmentInput	f = Interpolate(v, w);
+				gUniforms.itsRedshiftBlack = 0.0f;
+				half4	theOff = RunFragment(f);
+				gUniforms.itsRedshiftBlack = 1.0f;
+				half4	theOn = RunFragment(f);
+				CheckTrue("no redshift:  the setting changes nothing",
+					f.redshift < 0.0f && theOn.x == theOff.x && theOn.y == theOff.y && theOn.z == theOff.z && theOn.w == theOff.w);
+			}
+		}
+		printf("     no redshift to color by (law \"none\", colors off, no depth cues):  %llu checks\n", gChecks - theSectionStart);
+	}
+
+	//	points and stars
+	{
+		unsigned long long	theSectionStart = gChecks, theNumDark = 0;
+		double				theWorstPoint = 0.0;
+		for (int n = 0; n < 3000; n++)
+		{
+			BridgeObject	theObject;
+			MakeTestObject(exp(Range(log(1.0001), log(300.0))), theObject);
+			double	t = log(theObject.coshDistance) / log(11.0);
+
+			SetPipeline(ShaderHyperbolicFogBoxFull, false);
+			SetUniforms(3, -1.0f, (n % 4 == 3 ? 4.0f : 0.0f), (n & 1) != 0);
+			gUniforms.itsRedshiftBlack		= 1.0f;
+			gUniforms.itsLightBackground	= (n % 3 == 0 ? 1.0f : 0.0f);
+			if ((n & 1) == 0)	//	TestPoint()'s formula has the inverse-square law in it
+			{
+				gUniforms.itsDimmingFlag = 1.0f;
+			}
+			TestPoint(theObject, theWorstPoint);
+
+			//	a star:  its brightness is the point's cue, so past the range it gives no light at all
+			ObjectPlacementData	p = Placement(0u, GPU_VARIETY_NONE);
+			float4				theCenter = mk_float4(0.0f, 0.0f, 0.0f, 1.0f);
+			float4x4			theMatrix = GPUMatrix(theObject.opticalGPU);
+			uint				theSeed = 0u;
+			uint2				theFill = uint2{0u, 0u};
+			p.itsSpikes			= (n & 2 ? GPU_SPIKES_HUBBLE : GPU_SPIKES_WEBB);
+			p.itsPointSizePx	= 1.5f;
+			PointVertexOutput	theStar = CurvedSpacesPointVertexFunction(&theCenter, &theMatrix, gUniforms, &theSeed, p, &theFill, gVariety.data(), 0u, 0u);
+			gUniforms.itsRedshiftBlack = 0.0f;
+			PointVertexOutput	thePlainStar = CurvedSpacesPointVertexFunction(&theCenter, &theMatrix, gUniforms, &theSeed, p, &theFill, gVariety.data(), 0u, 0u);
+			double	theLight = fmin(fmax((1.0 - t) / 0.25, 0.0), 1.0);
+			CheckNear("a star's brightness", theStar.starBrightness, thePlainStar.starBrightness * theLight, 3.0e-4 * (1.0e-6 + thePlainStar.starBrightness));
+			if (t < 0.7499)
+				CheckTrue("a star within 3/4 of the range keeps its light", theStar.starBrightness == thePlainStar.starBrightness && theStar.pointSize == thePlainStar.pointSize);
+			if (t > 1.0001)
+			{
+				StarFragmentInput	in;
+				bool				theAllDiscarded = true;
+				theNumDark++;
+				CheckTrue("a star beyond the range has no brightness", theStar.starBrightness == 0.0f);
+				CheckTrue("its sprite has a size", theStar.pointSize > 0.0f && theStar.pointSize < 4096.0f);
+				in.color = theStar.color;  in.starBrightness = theStar.starBrightness;  in.starSize = theStar.starSize;
+				in.spritePx = theStar.spritePx;  in.spikes = theStar.spikes;
+				for (int a = 0; a <= 16; a++)
+					for (int b = 0; b <= 16; b++)
+					{
+						gFragmentDiscarded = false;
+						(void) CurvedSpacesStarFragmentFunction(in, mk_float2(a / 16.0f, b / 16.0f));
+						if ( ! gFragmentDiscarded )
+							theAllDiscarded = false;
+					}
+				CheckTrue("none of its pixels is drawn", theAllDiscarded);
+			}
+		}
+		printf("     points and stars:  %llu checks (%llu stars beyond the range)\n", gChecks - theSectionStart, theNumDark);
+	}
+
+	//	the legend's lines
+	{
+		unsigned long long	theSectionStart = gChecks;
+		char				theText[2048];
+		int					theLaw;
+
+		theLaw = BridgeLegend(5, 0, 10.0, 0, theText, sizeof(theText));
+		CheckTrue("legend: the metric's de Sitter law", theLaw == 5
+			&& strstr(theText, "de Sitter: z + 1 = cosh d, D_L = sinh d cosh d") != NULL
+			&& strstr(theText, "z_max = 10") != NULL && strstr(theText, "black beyond") == NULL);
+		theLaw = BridgeLegend(6, 1, 10.0, 0, theText, sizeof(theText));
+		CheckTrue("legend: the metric's elliptical law, black beyond", theLaw == 6
+			&& strstr(theText, "de Sitter, elliptical: z + 1 = 1/cos d, D_L = sin d / cos\xC2\xB2 d") != NULL
+			&& strstr(theText, "z_max = 10, black beyond") != NULL);
+		theLaw = BridgeLegend(1, 1, 1000.0, 0, theText, sizeof(theText));
+		CheckTrue("legend: a large range, black beyond", theLaw == 1
+			&& strstr(theText, "de Sitter: z + 1 = cosh d, D_L = tanh d") != NULL
+			&& strstr(theText, "z_max = 1,000, black beyond") != NULL);
+		theLaw = BridgeLegend(0, 0, 1000.0, 1, theText, sizeof(theText));
+		CheckTrue("legend: by geometry, the law is never one of the metric's two", theLaw == 1
+			&& strstr(theText, "D_L = tanh d") != NULL && strstr(theText, "sinh d cosh d") == NULL
+			&& strstr(theText, "z_max = 1,000") != NULL && strstr(theText, "black beyond") == NULL);
+		printf("     the legend's lines:  %llu checks\n", gChecks - theSectionStart);
+	}
+
+	printf("     %llu checks in all\n", gChecks - theStart);
+}
+
+
+//	------------------------------------------------------------------
 
 int main(int argc, char **argv)
 {
 	static BridgeObject	theObjects[65536];
 	Worst				theWorst;
-	double				theWorstFrame = 0.0, theWorstGalaxy = 0.0, theWorstPoint = 0.0;
+	double				theWorstFrame = 0.0, theWorstGalaxy = 0.0, theWorstGalaxyCue = 0.0, theWorstPoint = 0.0;
 	unsigned long long	theNumObjects = 0, theNumBeyond = 0;
 	(void) theNumObjects;
 
@@ -686,13 +1524,18 @@ int main(int argc, char **argv)
 				{
 					if ( ! (i < 40 || i >= n - 40 || i % 23 == 0) )
 						continue;
+					//	With and without inverse-square dimming:  an object gets none.  One object in three
+					//	takes the metric's law (the GPU's law 4), with which its light falls by 1/(z + 1)⁴
+					//	when inverse-square dimming is on.
+					float	theLaw = (theCount % 3 == 2 ? 4.0f : 0.0f);
 					SetPipeline(ShaderHyperbolicFogBoxFull, false);
-					SetUniforms(3, -1.0f, 0.0f, (i & 1) != 0);	//	with and without inverse-square dimming:  an object gets none
+					SetUniforms(3, -1.0f, theLaw, (i & 1) != 0);
 					TestObject(theObjects[i], theWorst, theWorstFrame);
 					SetUniforms(3, -1.0f, 0.0f, true);
 					TestPoint(theObjects[i], theWorstPoint);
 					SetPipeline(ShaderHyperbolicFogBoxFull, true);
-					TestGalaxy(theObjects[i], (i & 2) != 0, theWorstGalaxy);
+					SetUniforms(3, -1.0f, theLaw, (i & 1) == 0);
+					TestGalaxy(theObjects[i], (i & 2) != 0, theWorstGalaxy, theWorstGalaxyCue);
 					theCount++;
 				}
 			}
@@ -708,13 +1551,15 @@ int main(int argc, char **argv)
 		{
 			BridgeObject	theObject;
 			MakeTestObject(theCosh[i % 10] * Range(1.0, 1.0001), theObject);
+			float	theLaw = (i % 3 == 2 ? 4.0f : 0.0f);	//	as above
 			SetPipeline(ShaderHyperbolicFogBoxFull, false);
-			SetUniforms(3, -1.0f, 0.0f, (i & 1) != 0);
+			SetUniforms(3, -1.0f, theLaw, (i & 1) != 0);
 			TestObject(theObject, theWorst, theWorstFrame);
 			SetUniforms(3, -1.0f, 0.0f, true);
 			TestPoint(theObject, theWorstPoint);
 			SetPipeline(ShaderHyperbolicFogBoxFull, true);
-			TestGalaxy(theObject, (i & 2) != 0, theWorstGalaxy);
+			SetUniforms(3, -1.0f, theLaw, (i & 1) == 0);
+			TestGalaxy(theObject, (i & 2) != 0, theWorstGalaxy, theWorstGalaxyCue);
 
 			//	how much of a ball of Klein radius 0.05 lies beyond the horizon
 			if (i % 10 >= 5)
@@ -730,14 +1575,18 @@ int main(int argc, char **argv)
 	}
 	printf("  largest differences:  proper placement vs. numerical frame %.1e;  clip position %.1e;  depth %.1e;\n"
 		   "                        same picture as a wall's point %.1e;  drawn w vs. |U| %.1e;  depth cue %.1e;  redshift %.1e;\n"
-		   "                        galaxy's radius %.1e;  point vs. optical placement %.1e\n",
-		theWorstFrame, theWorst.clip, theWorst.depth, theWorst.wall, theWorst.norm, theWorst.cue, theWorst.redshift, theWorstGalaxy, theWorstPoint);
+		   "                        galaxy's radius %.1e, its depth cue %.1e;  point vs. optical placement %.1e\n",
+		theWorstFrame, theWorst.clip, theWorst.depth, theWorst.wall, theWorst.norm, theWorst.cue, theWorst.redshift, theWorstGalaxy, theWorstGalaxyCue, theWorstPoint);
 
 	SetPipeline(ShaderHyperbolicFogBoxFull, false);
 	SetUniforms(3, -1.0f, 0.0f, true);
 	TestSizeLaw();
 
 	TestElliptical();
+
+	TestMetricLaws();
+
+	TestBlackBeyondRange();
 
 	printf("%llu checks, %llu failures\n", gChecks, gFailures);
 	return (gFailures == 0 ? 0 : 1);

@@ -36,6 +36,25 @@ void	BridgeProperPlacement(const double anOptical[4][4], double aProper[4][4], f
 void	BridgeProjection(double aWidth, double aHeight, double aZoomFactor, int aSpaceType,
 			double aMatrix[4][4], float aGPUMatrix[16]);
 
+//	The light's C functions (CurvedSpacesOptions.c), which the panel, its color bar and the legend
+//	use and which say what the GPU functions should do.  aLaw is a DistanceLaw
+//	(0 by geometry, 1 de Sitter, 2 Hubble law, 3 none, 4 elliptical,
+//	5 de Sitter with the metric's luminosity distance, 6 elliptical with it),
+//	aColoring a RedshiftColoring (1 red/blue, 2 spectrum).
+double	BridgeRedshiftOfDistance(int aLaw, double aDistance);
+double	BridgeLuminosityDistance(int aLaw, double aDistance);
+int		BridgeUsesMetricBrightness(int aLaw);
+double	BridgeRedshiftColorParameter(double aRedshift, double aRedshiftRange);
+void	BridgeRedshiftColorRGB(int aColoring, double t, double anRGB[3]);
+double	BridgeRedshiftColorRamp(double t, int aBlackBeyondRange);
+double	BridgeRedshiftLightFactor(double t, int aBlackBeyondRange);
+
+//	The legend's lines for the redshift range and the distance law, in the space that
+//	BridgeOpen() loaded, with the given law and settings.  Returns the law in use
+//	(EffectiveDistanceLaw()).  The model's own settings come back as they were.
+int		BridgeLegend(int aLaw, int aBlackBeyondRange, double aRedshiftRange, int aDeSitterView,
+			char *aBuffer, unsigned int aBufferSize);
+
 #ifdef __cplusplus
 }
 #endif
