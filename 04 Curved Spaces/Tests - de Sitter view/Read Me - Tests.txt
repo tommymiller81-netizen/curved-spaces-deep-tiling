@@ -6,8 +6,10 @@ These tests check the code of the de Sitter view (see "The de Sitter view" in
 GPU (graphics processor) source on the main processor.  They open no window
 and do not use Metal, so they also run on a computer that is not a Mac.
 
-They do not test the program on screen.  What must still be checked on a Mac
-is listed under "Checks to make on a Mac".
+GitHub runs them at every push (see "Tests on GitHub").
+
+They do not test the program on screen.  What must still be looked at on a
+Mac is listed under "Checks to make on a Mac".
 
 
 How to run them
@@ -28,10 +30,10 @@ It needs clang and python3.  On macOS the Command Line Tools or Xcode provide
 both.  On Linux it also needs the blocks runtime (the package
 libblocksruntime-dev on Debian and Ubuntu).
 
-The numbers below are from 7 December 2026, on one core of a Linux computer
+The numbers below are from 9 December 2026, on one core of a Linux computer
 (x86-64, clang 18.1.3).  Every test passed.  The full set took about
-5 minutes and the short set half a minute.  The script has not yet been run
-on macOS (see "Checks to make on a Mac").
+5 minutes and the short set half a minute.  On macOS the numbers differ a
+little (see "Tests on GitHub").
 
 
 What the tests check
@@ -255,12 +257,17 @@ What the tests check
     With the view off, the program must draw exactly what it drew before.
     The test runs the two vertex functions on 6,000 made-up draws that do not
     use the view, in all three geometries, and writes down all 2,147,712
-    results.  It does so twice:  with the GPU source as it was just before the
-    view (kept in support/gpu/before-the-view) and with the source as it is
-    now.  The two sets of results, 139,132,416 bytes each, are identical.
+    results.  Each result then goes through the fragment functions, which
+    color the pixels, as the value at one fragment, and what they return is
+    written down too:  4,307,712 results.  (A point's result goes through
+    the point's and the star's fragment functions, at three places in the
+    point's square.)  The test does all this twice:  with the GPU source as
+    it was just before the view (kept in support/gpu/before-the-view) and
+    with the source as it is now.  The two sets of results, 225,286,656
+    bytes each, are identical.
 
-    The fragment functions, which color the pixels, are not changed by the
-    view, and the tests do not run them.
+    "Black beyond the range", which version 6.2 added to the fragment
+    functions, is off in every draw here, as the view is.  Test 5 checks it.
 
 5.  The GPU functions with the view on (test-gpu-view-on.cpp).
 
@@ -272,7 +279,7 @@ What the tests check
     geometry, its place on the screen, its depth, the cut at the horizon, its
     redshift and its dimming.  It also checks that a vertex of an object
     lands on the screen where a point of a wall at the same place lands, with
-    the same depth.  1,821,672 checks, all passed.  The largest difference in
+    the same depth.  1,824,626 checks, all passed.  The largest difference in
     a vertex's position is 2.3e-07, in the GPU's clip coordinates, which are
     of order 1.  That is the rounding of single precision.
 
@@ -282,9 +289,38 @@ What the tests check
     geometry.  At z + 1 = 15 a ball of Klein radius k = 0.05 has the angular
     radius 0.05013 in the view and 0.003345 without it, as the two laws say.
 
-    Last, it checks spherical spaces with the view:  z + 1 = 1/cos d,
+    It checks spherical spaces with the view:  z + 1 = 1/cos d,
     D_L = sin d (D_L is the luminosity distance), and the far clipping plane
-    at the horizon, d = pi/2.
+    at the horizon, d = pi/2.  23,946 checks.
+
+    It checks the two distance laws with the second luminosity distance,
+    the last two of the Distance law menu.  The C functions must give the
+    first laws' redshifts, and (z + 1)^2 times their luminosity distances.
+    On the GPU, walls and points must dim by D_L = sinh d cosh d (in the
+    elliptical space, sin d / cos^2 d), and the light of an object that
+    keeps its proper size must be divided by (z + 1)^4 when Inverse-square
+    dimming is on, and not otherwise.  52,407 checks.  One object in three
+    of the first part is drawn with such a law too.
+
+    Last, it checks "Black beyond the range".  The functions that draw the
+    panel's color bar must follow their rule:  the last color at 3/4 of the
+    range, and the light falling in a straight line from there to nothing at
+    the end of the range.  The GPU's functions must agree with them.  Then
+    triangles of six kinds are drawn:  walls and objects in hyperbolic,
+    spherical and flat spaces, objects of the de Sitter view, and elliptical
+    galaxies with the view and without it.  The setting is on or off, the
+    colors are of either kind, on either background, with several laws.  At
+    places all over each triangle the color that the fragment function gives
+    is compared with a separate calculation from that place's own distance.
+    Of 200,694 fragments, 53,110 came out black and 23,069 partly faded.
+    With the setting off, the color must be the one that the redshift at the
+    triangle's corners gives, as before.  A wall whose corners lie beyond
+    the range and whose middle lies within it must be black at the corners
+    and lit in the middle.  Where there is no redshift to color by, the
+    setting must change nothing.  Points and stars must fade by the same
+    rule, and the legend's line must say "black beyond".  2,261,913 checks.
+
+    In all, test 5 makes 4,162,920 checks, and all pass.
 
 
 What the tests cannot check
@@ -296,18 +332,82 @@ functions.  Only what C++ cannot read is changed:  the half-precision suffix,
 the vector constructors, two keywords and the function constants.  The
 arithmetic is compiled as written, in single precision.  Half-precision
 values are computed in single precision too.  A real GPU may round
-differently, and Metal's own compiler has not seen the new source.
+differently.  Metal's own compiler does see the source:  GitHub compiles the
+GPU functions with it at every push (see "Tests on GitHub").  It does not
+run them.
 
-The renderer and the Light tab's controls are written in Objective-C, which
-does not compile here.  They were read, and checked against stand-ins for
-Apple's headers, but they have not run.
+The renderer and the Light tab's controls are written in Objective-C.
+GitHub compiles them at every push, with the rest of the program, but
+nothing there runs them.
 
-So the program must be built and looked at on a Mac before a release.  The
-next section lists the checks.
+So the program must be looked at on a Mac before a release.  The section
+"Checks to make on a Mac" lists what to look for.
+
+
+Tests on GitHub
+---------------
+
+The file .github/workflows/tests.yml, at the top of the repository, has
+GitHub run these tests at every push to any branch, and for every pull
+request from another copy of the repository.  It runs three jobs, each on
+one of GitHub's computers:
+
+-   Tests on Linux:  the full set.
+-   Tests and build on macOS:  the full set;  then build-mac.sh, which
+    compiles and links the whole program;  then the program's three sets of
+    GPU functions through Metal's own compiler, in the way the program
+    compiles them when it starts.  (The small tool
+    support/mac/compile-gpu-functions.m does that.  It opens no window.)
+-   Deliberate breakages:  support/breakages.py (see the next section).
+
+The results show on the repository's Actions page, and as a green check mark
+or a red cross beside each commit.  Each job's page begins with a few lines
+of summary:  the counts of checks, the compiler, and the build's warnings.
+A run can also be started by hand there ("Run workflow").  The workflow only
+reads the repository.  GitHub makes no charge for these runs while the
+repository is public (its rule on 9 December 2026).
+
+The first run, on 9 December 2026, passed:  the tests on Linux (clang
+18.1.3) and on macOS (Apple clang 21.0.0, on an Apple processor), the build
+with Xcode 26.6 and the macOS 26.5 SDK, and the GPU functions.  The build
+printed one warning, a reminder that Weeks left in his own code.  On macOS
+test 3 made 55,707 checks and test 5 made 4,147,391, a few fewer than on
+Linux:  a tile's number comes from its matrix, rounded, so two processors
+can keep slightly different objects.
+
+GitHub's computers do not run the program itself.  What it draws, and the
+panel, must still be looked at on a Mac.
+
+
+The deliberate breakages
+------------------------
+
+A test that cannot fail checks nothing.  The script support/breakages.py
+breaks the program on purpose, one change at a time, and sees whether the
+tests notice.  Each breakage is one small change to one source file, such as
+a square left out of a formula.  It is made in a scratch copy of the
+program.  The short set of tests then runs on the copy, and it must fail.
+
+    python3 support/breakages.py
+
+The list has 31 breakages of what version 6.2 added on 9 December 2026, the
+two laws with the second luminosity distance and "Black beyond the range":
+19 in the GPU source, 8 in the C code, and 4 small changes to the fragment
+functions with those settings off, which only test 4 can notice.  All 31
+were noticed.  If the script says that a text to replace was not found, the
+program's source has changed, and that entry of the list must be brought up
+to date or dropped.
+
+The list covers that day's additions only.  The view's own code has not
+been broken on purpose in this way.
 
 
 Checks to make on a Mac
 -----------------------
+
+Since 9 December 2026 GitHub makes check 1, the compiling in check 2, and
+check 7 at every push (see "Tests on GitHub").  What remains for a person at
+a Mac is to look at the program:  the alert of check 2, and checks 3 to 6.
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -345,13 +445,14 @@ until it is fixed.
 3.  With the view off, nothing has changed.  Open each of the Space tab's
     seven spaces.  Each must look as it does in version 6.1.
 
-    On the Light tab, "de Sitter view" is a new row below "Distance law".
-    In the panel's forms Tabs and All tabs at once, no control may be cut off
-    or lie over another.  The panel with all tabs at once should be 1136
-    points tall.  That figure is computed from the layout code and has not
-    been measured.  If the panel's height differs, correct it under "Screen"
-    in the main Read Me.  On a screen shorter than the panel, the panel must
-    scroll.
+    On the Light tab, "de Sitter view" is a new row below "Distance law",
+    and "Black beyond the range (Olbers)" is a new row below "Redshift color
+    range".  In the panel's forms Tabs and All tabs at once, no control may
+    be cut off or lie over another.  The panel with all tabs at once should
+    be 1162 points tall.  That figure is computed from the layout code and
+    has not been measured.  If the panel's height differs, correct it under
+    "Screen" in the main Read Me.  On a screen shorter than the panel, the
+    panel must scroll.
 
 4.  The view in a hyperbolic space.  Open Hyperbolic First, show objects
     several per tile, and turn "de Sitter view" on.  Then do the same in the
@@ -368,8 +469,10 @@ until it is fixed.
         another as their distances say.
     -   Each kind of object draws.  With Inverse-square dimming, the points
         (point sources, a quasar's nucleus, the stars) dim with distance and
-        the other objects do not.  With Redshift colors, a far object is
-        redder on its far side.
+        the other objects do not.  With one of the Distance law menu's last
+        two laws the other objects dim too, and strongly:  at z = 1 an
+        object has 1/16 of its brightness.  With Redshift colors, a far
+        object is redder on its far side.
     -   Narrow the field of view to 30 degrees and stop moving.  With "Draw
         deeper as the view narrows" and "Deepen automatically when the view
         is still" on (Tiling tab), the deep tiling comes in after about a
@@ -407,20 +510,30 @@ until it is fixed.
     -   With "Distance law (z and D_L formulas)" checked in Legend Contents,
         the legend shows the law's formulas, and a line that begins "de
         Sitter view:" while the view is on.
-    -   The Distance law menu has four items, in this order:  de Sitter,
-        Elliptical, Hubble law, None.  Each changes the dimming and the
-        redshift colors as its formulas say.
+    -   The Distance law menu has six items, in this order:  de Sitter,
+        Elliptical, Hubble law, None, and below a line de Sitter and
+        Elliptical again, with D_L = sinh d cosh d and D_L = sin d / cos^2 d
+        (with the 2 raised).  Each changes the dimming and the redshift
+        colors as its formulas say.
+    -   With Redshift colors on, check "Black beyond the range (Olbers)" and
+        lower the Redshift color range.  The far images fade and then are
+        gone.  The color bar ends in black, or in white on the light
+        background.  The legend's line reads "z_max = ..., black beyond".  A
+        large wall goes dark along a smooth edge, not triangle by triangle.
+        With Redshift colors set to None, or the law to None, the checkbox
+        is dimmed.  Restore Default in its menu turns it off, and the
+        setting is kept for each space.
 
 7.  These tests on macOS.  In Terminal:
 
         cd "<the folder Tests - de Sitter view>"
         bash run-tests.sh
 
-    The script's macOS branch (Apple's own headers, and the tilings built on
-    all the cores) has not been run.  The results should be the same as
-    here, or nearly so:  a tile's number comes from its matrix, rounded, so a
-    difference in the last bits between two processors can change the
-    numbers of a few tiles.  The times will differ.
+    GitHub runs this at every push, on one of its Macs.  The results on
+    your own Mac should be the same as on Linux, or nearly so:  a tile's
+    number comes from its matrix, rounded, so a difference in the last bits
+    between two processors can change the numbers of a few tiles.  The times
+    will differ.
 
 Put the results in "What was tested before release" in the main Read Me.
 
@@ -454,7 +567,16 @@ support/gpu/gpu_bridge.c, .h    what the GPU tests need from the C code
 support/gpu/before-the-view/    the GPU source of 7 December 2026, just before
                                 the view (commit 548e61a), for test 4
 support/linux/                  the stand-ins for Linux
+support/breakages.py            the deliberate breakages
+support/mac/compile-gpu-functions.m
+                                compiles the GPU functions with Metal's
+                                compiler, as the program does when it starts
+support/ci/report.sh            turns a step's output into a summary on
+                                GitHub
+.github/workflows/tests.yml     (at the top of the repository) has GitHub
+                                run all of this at every push
 
 Test 4 compares against the source just before the view, so it has a meaning
-for version 6.2 only.  A later version that changes the vertex functions on
-purpose will fail it, and should then drop it or replace the copy.
+for version 6.2 only.  A later version that changes the vertex functions or
+the fragment functions on purpose will fail it, and should then drop it or
+replace the copy.

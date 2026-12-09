@@ -1,15 +1,16 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.1)
+Curved Spaces -- deep hyperbolic tiling (version 6.2)
 =====================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
 GNU General Public License, version 2 or later), modified to tile hyperbolic
 spaces more deeply, with a Deep Tiling panel for the new settings.
 
-[DRAFT NOTE, TO BE REMOVED AT RELEASE:  THIS SOURCE HOLDS THE CHANGES FOR
-VERSION 6.2, WHICH IS NOT RELEASED.  THEY HAVE NOT BEEN BUILT OR RUN ON A MAC.
-THE PROGRAM, THE TITLE ABOVE AND THE RELEASE FILES STILL SAY 6.1.  THE STEPS
-THAT REMAIN ARE LISTED AT THE END OF THIS FILE.  THE FILE HAS FIVE NOTES LIKE
-THIS ONE, IN BRACKETS AND CAPITALS.]
+[DRAFT NOTE:  This source holds version 6.2, which is not released.  The
+program, the build script and the title above say 6.2.  The release files
+(the repository's README, the citation file and the Zenodo file) still say
+6.1.  The steps that remain are listed at the end of this file.  The file has
+seven notes like this one.  Each begins with the words DRAFT NOTE in
+capitals, and each is to be settled and removed before the release.]
 
 Version 3 adds a field of view down to 0.1 degree, a telescope build that
 tiles only a cone around the view and so reaches much deeper, fog with a
@@ -88,9 +89,14 @@ that the size of its image goes as 1/tanh d and not as 1/sinh d, and each
 object is kept with probability 1/(z + 1)^3, so that the objects shown are
 spread evenly through the proper volume.  A spherical space is shown as de
 Sitter's elliptical space, out to its horizon.  With the view off the program
-draws as before.  Version 6.2 also shows the full name, Curved Spaces Deep
-Tiling, in the menu bar and the Finder, and the line "deep-field views of
-tiled universes" in the About panel.
+draws as before.  The menu also offers de Sitter's two laws with a second
+luminosity distance, (z + 1)^2 times as large, which is never the default.
+A checkbox, Black beyond the range (Olbers), lets the images fade to nothing
+as their redshift nears the end of the Redshift color range, and the part
+"The dark night sky" is about Olbers' paradox.  Version 6.2 also shows the
+full name, Curved Spaces Deep Tiling, in the menu bar and the Finder, and
+the line "deep-field views of tiled universes" in the About panel.  Its
+tests run on GitHub at every push.
 
 The file deep-tiling-v6.1.patch shows every change up to version 6.1 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It does not hold
@@ -504,7 +510,10 @@ Light tab
   (for D_L > D0).  Nearer images keep their full brightness.  The redshift z
   and the luminosity distance D_L come from the Distance law.  In the de
   Sitter view the objects that keep their proper size do not take the fourth
-  factor (see "The de Sitter view").
+  factor.  With either of the Distance law menu's last two laws they are
+  divided by (z + 1)^4 in its place (see "The de Sitter view").  With Black
+  beyond the range, each image's light is also multiplied by a factor that
+  falls from 1 to 0 as its redshift nears z_max.
 
   Distance law      The redshift z and the luminosity distance D_L of an image
                     at distance d, for Inverse-square dimming and Redshift
@@ -514,6 +523,9 @@ Light tab
                       Elliptical    z + 1 = 1/cos d    D_L = sin d
                       Hubble law    z = d              D_L = d
                       None          no dimming and no redshift colors
+                      - - - - - -
+                      de Sitter     z + 1 = cosh d     D_L = sinh d cosh d
+                      Elliptical    z + 1 = 1/cos d    D_L = sin d / cos^2 d
 
                     de Sitter is the law of his static universe with R = 1
                     and h = d, z + 1 = cosh(h/R) and D_L = R tanh(h/R).
@@ -522,14 +534,25 @@ Light tab
                     space:  z + 1 = 1/cos(r/R) and D_L = R sin(r/R), out to
                     the horizon at d = pi/2.  An image at or beyond the
                     horizon takes the last redshift color, and D_L = 1.  The
-                    Hubble law has q0 = 1, D_L = cz/H0 = d.  Any of the four
-                    can be chosen in any geometry.  Until one is chosen, and
-                    after Restore Default (in the label's menu), the law
-                    follows the geometry, as in version 6.1:  de Sitter in
-                    hyperbolic spaces, the Hubble law in flat spaces and none
-                    in spherical spaces, where it is Elliptical while the de
-                    Sitter view is on.  The menu shows the law in use.  Each
-                    space keeps its own setting.
+                    Hubble law has q0 = 1, D_L = cz/H0 = d.
+
+                    The two laws below the line in the menu have the
+                    redshifts of the first two, and a luminosity distance
+                    (z + 1)^2 times as large (see "The other luminosity
+                    distance" under "The de Sitter view").  That distance
+                    has no upper limit, and in the Elliptical law it is
+                    infinite from the horizon on.  With these two laws,
+                    Inverse-square dimming also dims the objects that keep
+                    their proper size in the de Sitter view.
+
+                    Any of the six can be chosen in any geometry.  Until one
+                    is chosen, and after Restore Default (in the label's
+                    menu), the law follows the geometry, as in version 6.1:
+                    de Sitter in hyperbolic spaces, the Hubble law in flat
+                    spaces and none in spherical spaces, where it is
+                    Elliptical while the de Sitter view is on.  The last two
+                    laws are never the default.  The menu shows the law in
+                    use.  Each space keeps its own setting.
 
   de Sitter view    Shows a hyperbolic space as de Sitter's static universe,
                     with R = 1 and h = d:  each object keeps its proper size,
@@ -553,13 +576,17 @@ Light tab
   Inverse-square dimming
                     Dims each image by the factor min(1, (D0/D_L)^2), with
                     the luminosity distance D_L of the Distance law (as View >
-                    Inverse-Square Dimming).  With de Sitter's law, in either
-                    form, D_L is never more than 1, so with D0 < 1 the
-                    dimming never goes below a factor of D0^2 (0.0625 for
-                    D0 = 0.25), and with D0 >= 1 there is none.  It is not
-                    available when the law is None.  In the de Sitter view
-                    the objects that keep their proper size are not dimmed
-                    (see "The de Sitter view").
+                    Inverse-Square Dimming).  With the menu's first two laws,
+                    de Sitter and Elliptical, D_L is never more than 1, so
+                    with D0 < 1 the dimming never goes below a factor of D0^2
+                    (0.0625 for D0 = 0.25), and with D0 >= 1 there is none.
+                    With its last two laws D_L has no such limit, and far
+                    images dim without end.  It is not available when the law
+                    is None.  In the de Sitter view the objects that keep
+                    their proper size do not take this factor:  with the last
+                    two laws they are divided by (z + 1)^4, and with the
+                    other laws they are not dimmed (see "The de Sitter
+                    view").
 
   Full brightness to
                     D0, from 0.001 to 100 (0.25 by default):  images keep their
@@ -571,16 +598,36 @@ Light tab
                     its color components).  The colors are spread evenly in
                     ln(1+z) from z = 0 to z_max (Redshift color range):  an
                     image takes the color at t = ln(1+z) / ln(1+z_max), and
-                    images at z >= z_max take the last color.  Red/blue runs
+                    images at z >= z_max take the last color (or are not
+                    seen, with Black beyond the range).  Red/blue runs
                     from blue to red; Pseudo-color runs through blue, cyan,
                     green, yellow and red.  The color bar shows the scale.  The
                     redshift is that of the Distance law.  The colors are not
                     available when the law is None.
 
   Redshift color range
-                    z_max, from 0.1 to 1,000,000 (200 by default).  The line
-                    below the slider gives the formulas in use and the redshift
-                    at the drawing depth.
+                    z_max, from 0.1 to 1,000,000 (200 by default).
+
+  Black beyond the range (Olbers)
+                    Off by default.  With it on, the colors reach their last
+                    color at t = 0.75, three quarters of the way along the
+                    range, and from there each image's light falls in a
+                    straight line, to nothing at t = 1, where z = z_max.  An
+                    image at z >= z_max is not seen, as light that has
+                    shifted from the visible into the infrared is not seen
+                    by eye.  So the Redshift color range sets where the dark
+                    begins.  On the light background the images fade to
+                    white.  The redshift is then worked out at each point of
+                    an image, not only at its corners, so that the dark
+                    begins at the right place on a large wall.  The color
+                    bar shows the fade, and the legend's line for z_max says
+                    "black beyond".  The checkbox is dimmed while Redshift
+                    colors is None or the law is None.  Each space keeps its
+                    own setting.  See "The dark night sky" under "The de
+                    Sitter view".
+
+                    The line below the checkbox gives the formulas in use and
+                    the redshift at the drawing depth.
 
   Brightness        1/16 to 256, like an exposure setting.  "1x" resets it.
 
@@ -589,8 +636,9 @@ Light tab
                     black (or in their redshift colors).
 
   The distance law, the de Sitter view, fog length, inverse-square dimming,
-  redshift colors, brightness, the light background, the elliptical galaxy and
-  the galaxy cluster need the version 3 GPU functions.  If those did not
+  redshift colors, Black beyond the range, brightness, the light background,
+  the elliptical galaxy and the galaxy cluster need the version 3 GPU
+  functions.  If those did not
   compile, the tab says so, these controls are dimmed, and so are those two
   objects in the Objects tab's menus.
 
@@ -770,6 +818,35 @@ the horizon, where h is infinite, is the equator chi = pi/2.  Proper volume is
 optical volume divided by cosh^3(h/R) = (z + 1)^3, and all of it together is
 pi^2 R^3.
 
+The size of a tile.  In a curved space a shape cannot be made larger or
+smaller and keep its angles:  the angles fix the size.  A tile's faces must
+meet at the angles at which its copies close up around each edge.  So each
+tile of a hyperbolic or a spherical space has one size, a fixed multiple of
+the curvature radius.  In the view that radius is R.  The choice of space
+therefore settles the size of a tile in units of R, and the program has no
+setting for it.  For the curved spaces of the Space tab, in units of R:
+
+                               inradius    nearest copy    its redshift z
+    Seifert-Weber               0.9964        1.9928           2.736
+    Mirrored dodecahedron       0.8085        1.6169           1.618
+    Hyperbolic First            0.5192        1.0383           0.589
+    Hyperbolic Second           0.5354        1.0709           0.630
+    Hyperbolic Third            0.5074        1.0148           0.561
+    Poincare dodecahedral       0.3142        0.6283           0.236
+
+The inradius is the distance from the center of a tile to its nearest face.
+The nearest copy of the tile's center is twice as far:  an observer at the
+center sees the nearest image of that place at this distance, with this
+redshift.  The redshifts are by de Sitter's law, and by the Elliptical law
+for the Poincare dodecahedral space, which is spherical.  The numbers were
+measured with the program's own code.  A tile of another size takes another
+space, and the sizes come in steps.  The smallest closed orientable
+hyperbolic space has the volume 0.9427 R^3 (Gabai, Meyerhoff and Milley
+2009; Milley 2009), and the tests find the volume 0.942 for Hyperbolic
+First.  So a hyperbolic tile cannot be much smaller than R.  There is no
+largest tile.  A flat tile can have any size, but the paths of light in a
+flat space are not de Sitter's.
+
 Sizes.  Weeks' program gives an object the same size in the optical geometry
 wherever it is.  A ball of radius rho at the distance d then has an image of
 angular radius alpha, with sin alpha = sinh rho / sinh d, so the image's size
@@ -831,10 +908,11 @@ Brightness.  With de Sitter's law the luminosity distance is D_L = tanh d,
 and the solid angle of a small image of fixed proper size goes as 1/tanh^2 d.
 So with this law the light of such an object falls off exactly as the area of
 its image does, and its surface brightness is the same at every distance.
-(This D_L has no factors of z + 1.  With such factors the surface brightness
-would fall with distance, and the rule that follows would change.)  In the
-view, therefore, the objects that keep their proper size take no
-inverse-square factor, whichever distance law is chosen.  Points take it,
+(This D_L has no factors of z + 1.  The Distance law menu's last two laws
+have them, and with those the surface brightness falls with distance; see
+"The other luminosity distance" below.)  In the view, therefore, the objects
+that keep their proper size take no inverse-square factor, whichever distance
+law is chosen.  Points take it,
 since a point's image has no area to carry it, and the walls, the vertex
 figures and your own images take it as before.  Fog, the redshift colors, the
 brightness and each row's luminosity apply to every image as before.  Fog and
@@ -855,6 +933,78 @@ gone more than a quarter of the way around the 3-sphere.  The distance law by
 geometry is then Elliptical, with D_L = sin d, and the objects take no
 inverse-square factor, for the same reason as above.
 
+The other luminosity distance.  The Distance law menu offers de Sitter's law
+and the Elliptical law a second time, below a line, with the same redshifts
+and with the luminosity distance
+
+    D_L = (z + 1)^2 tanh d = sinh d cosh d,
+
+or D_L = (z + 1)^2 sin d = sin d / cos^2 d in the elliptical space.  The two
+factors of z + 1 stand for two losses.  Each photon arrives with 1/(z + 1) of
+the energy it left with.  And the photons arrive at 1/(z + 1) of the rate at
+which they left, if the observer sees the source's clock run slow by the
+factor that reddens its light.  With these laws a point dims by the larger
+D_L.  An object that keeps its proper size in the view has an image whose
+area goes with tanh d, so its surface brightness falls by (z + 1)^4:  by 16
+at z = 1, and by 195 at the nearest copy in the Seifert-Weber space
+(z = 2.74).  The program divides the light of such objects by (z + 1)^4 when
+one of these laws is chosen and Inverse-square dimming is on.  The redshifts,
+the sizes and the density are the same with both luminosity distances.  The
+first two laws stay the defaults.
+
+[DRAFT NOTE:  The first luminosity distance, D_L = R tanh(h/R), is that of
+the paper, and the main text uses it.  By the reckoning made for this
+program, de Sitter's line element gives the second one for a source at rest:
+the light spreads over the area 4 pi R^2 sinh^2(h/R), and both losses apply.
+Which of the two holds is not settled.  The program offers both until it
+is.]
+
+The dark night sky.  Olbers' paradox is the question why the night sky is
+dark.  Let space be Euclidean and without end, let stars fill it evenly, and
+let them have shone forever.  Then every line of sight ends on a star, and
+the whole sky is as bright as the surface of a star.  The theories behind the
+program's distance laws both give a dark sky.  Each does it in a different
+way.
+
+The Hubble law is usually taken to mean that space expands:  the metric
+depends on the time.  In that theory it is time that limits the light.  The
+galaxies have shone for a finite time, so their light arrives from a finite
+depth.  Overduin and Wesson (2004) find that this is the main reason for the
+dark sky.  The redshift lowers the light further, and they find it the
+smaller effect.
+
+De Sitter's metric does not depend on the time, and it sets no limit to how
+long the objects have shone.  In his static universe it is space that limits
+the light.  The horizon lies at the proper distance (pi/2) R, and the proper
+volume inside it is pi^2 R^3 (see "The two geometries"), so the objects in
+view are finite in number.  Small objects of the cross-section sigma, n to
+the unit of proper volume, cover the share n sigma (pi/2) R of the sky, as
+long as that share is small.  Every other line of sight ends at the horizon.
+The redshift grows without limit toward the horizon, so the light of the far
+objects arrives in the infrared and beyond.  With the law D_L = R tanh(h/R),
+an object of luminosity L sends the observer the light L / (4 pi D_L^2) to
+the unit of area, and all the objects together send n L (pi/2) R.  That is
+what the stars of Olbers' Euclidean space would send from within the distance
+(pi/2) R.  With the menu's last two laws, D_L = R sinh(h/R) cosh(h/R), a far
+surface also dims by (z + 1)^4, all the objects together send 3/8 as much
+light, and about 1 percent of it comes from beyond z = 1, where the first
+law gives one third.  This reckoning was made for this program.  It is not
+taken from de Sitter.
+
+The view shows the limit in space:  its objects are few, and with the
+redshift colors on, the far ones are red.  With Black beyond the range
+(Light tab), the images beyond the Redshift color range are not seen.  Set
+the range to the redshift at which the light is to count as infrared, and
+the far objects drop out of the picture as they do for a telescope that sees
+visible light.  The program does not show the limit in time.  With the
+Hubble law it draws every image out to the depth of the tiling, as though
+the objects had always shone.
+
+[DRAFT NOTE:  The wording of "The dark night sky" waits for the author's
+review.  Overduin and Wesson's review was read only through a web tool that
+gives summaries and short quotations (its section 2).  Check the two
+sentences about it against the text.]
+
 The source.  The line element, the rays of light as straight lines of the
 hyperbolic space, and the redshift are de Sitter's (1917, his system B).  He
 gives the apparent diameter of an object of diameter l at the distance h as
@@ -869,10 +1019,26 @@ made for this program.  They are not statements of de Sitter's.
     astronomical consequences.  Third paper, Monthly Notices of the Royal
     Astronomical Society 78, 3.  doi:10.1093/mnras/78.1.3
 
-[DRAFT NOTE, TO BE REMOVED AT RELEASE:  DE SITTER'S PAPER WAS NOT READ FOR
-THIS READ ME.  WHAT IS SAID OF IT HERE COMES FROM THE NOTES MADE FOR THE PAPER
-(HIS PAGES 12, 13 AND 26, EQS. 18 AND 19B).  CHECK IT AGAINST THE SOURCE, AND
-CHECK THAT "ELLIPTICAL SPACE" IS USED AS HE USES IT.]
+The other papers named in this part:
+
+    Gabai, D., Meyerhoff, R., and Milley, P. (2009), Minimum volume cusped
+    hyperbolic three-manifolds, Journal of the American Mathematical
+    Society 22, 1157.  arXiv:0705.4325
+
+    Milley, P. (2009), Minimum-volume hyperbolic 3-manifolds, Journal of
+    Topology 2, 181.  doi:10.1112/jtopol/jtp006 (arXiv:0809.0346)
+
+    Overduin, J. M., and Wesson, P. S. (2004), Dark matter and background
+    light, Physics Reports 402, 267.  doi:10.1016/j.physrep.2004.07.006
+    (arXiv:astro-ph/0407207)
+
+[DRAFT NOTE:  What is said here of de Sitter's paper was checked on 7
+December 2026 against scans of his pages 12, 13 and 26 (the line element,
+the rays of light, the redshift and the apparent diameter).  His use of
+"elliptical space" (his pages 7 and 8:  the space whose largest distance is
+(pi/2) R and whose volume is pi^2 R^3) was read in a text-recognition copy
+only.  The two papers on the smallest hyperbolic space were read in their
+abstracts only, and the volume and page of Milley's paper were not checked.]
 
 See also "Limits".
 
@@ -1722,9 +1888,10 @@ The modifications were made on an Apple M1 Mac.
 -   Version 6.2:  the de Sitter view.  Its tests are in the repository, in the
     folder "Tests - de Sitter view", with a Read Me of their own and one
     script that runs them (run-tests.sh).  They run the program's C code and
-    its GPU source on the main processor, with no window.  They were run on a
-    Linux computer, not on a Mac.  The numbers that decide which objects are
-    kept are uniform and independent of one another.  The program keeps
+    its GPU source on the main processor, with no window, on Linux and on
+    macOS.  The numbers here are from Linux.  The numbers that decide which
+    objects are kept are uniform and independent of one another.  The program
+    keeps
     exactly the objects that a plain count from the definitions keeps (825
     lists in the five hyperbolic spaces of the Space tab, the same object for
     object), and leaves out no object that shows in the view.  The kept
@@ -1736,24 +1903,47 @@ The modifications were made on an Apple M1 Mac.
     full tiling at the same place, adds as many objects as its further tiles
     should give, and gives the full tiling's objects back unchanged when the
     full tiling returns (five cases, one of them with a horn built in two
-    stages).  With the view off, the GPU's vertex functions give the same
-    2,147,712 results as the source before the view, byte for byte.  With
-    the view on, 1,821,672 checks against a separate calculation in double
-    precision pass, with positions that agree to 2.3e-7, the rounding of
-    single precision, and a ball's image has the angular radius
-    asin(tanh rho / tanh d).  One chi-square of the kept objects by redshift
-    came out high (25.9 with 9 degrees of freedom, which chance gives about
-    once in 500 times).  Four further tests of the same question found
-    nothing.  The tests' Read Me reports them all.
--   Version 6.2 has not been built or run on a Mac.  The renderer and the
-    panel's new controls are in Objective-C.  That code was read, and was
-    checked against stand-ins for Apple's headers, but it has not run.
-    Metal's compiler has not seen the new GPU source.  For the Distance law
-    menu, the full name and the About panel's line, which were added on a Mac
-    before the view, no record of tests on screen was at hand.
-    [DRAFT NOTE, TO BE REMOVED AT RELEASE:  REPLACE THIS ENTRY WITH THE RESULTS
-    OF THE CHECKS ON A MAC.  THEY ARE LISTED IN THE TESTS' READ ME, UNDER
-    "CHECKS TO MAKE ON A MAC".]
+    stages).  With the view off, the GPU's vertex functions and fragment
+    functions give the same results as the source before the view, byte for
+    byte (2,147,712 outputs of the vertex functions and 4,307,712 of the
+    fragment functions).  With the view on, 1,848,600 checks against a
+    separate calculation in double precision pass, with positions that agree
+    to 2.3e-7, the rounding of single precision, and a ball's image has the
+    angular radius asin(tanh rho / tanh d).  One chi-square of the kept
+    objects by redshift came out high (25.9 with 9 degrees of freedom, which
+    chance gives about once in 500 times).  Four further tests of the same
+    question found nothing.  The tests' Read Me reports them all.
+-   Version 6.2:  the two laws with the second luminosity distance, and Black
+    beyond the range.  The same tests check the two laws against their
+    formulas, in the C code and in the GPU functions, for walls, for objects
+    that keep their proper size and for points (52,407 checks).  For Black
+    beyond the range they check the color bar's functions, the GPU's
+    functions against them, the color of 200,694 fragments of walls, objects
+    and elliptical galaxies against a separate calculation, in the three
+    geometries and in the de Sitter view, and the fading of points and stars
+    (2,261,913 checks in all).  With the checkbox off the fragment functions
+    give what they gave before, as the comparison before and after shows.
+    The tests were then tested:  each of 31 deliberate breakages of the new
+    code, made one at a time in a copy of the program, made them fail
+    (support/breakages.py in the tests' folder).
+-   Version 6.2 on GitHub.  At every push GitHub runs the tests on Linux and
+    on macOS, and repeats the deliberate breakages.  On macOS it also builds
+    the program with build-mac.sh and compiles the three sets of GPU
+    functions with Metal's own compiler, in the way the program compiles
+    them when it starts (see "Tests on GitHub" in the tests' Read Me).  For
+    the source of 9 December 2026 the tests, the build and the GPU functions
+    passed:  the tests on Linux (clang 18.1.3) and on macOS (Apple clang 21,
+    Apple processor), the build (Xcode 26.6, macOS 26.5 SDK), which printed
+    one warning, a reminder that Weeks left in his code, and the GPU
+    functions (7, 6 and 2 of them).  GitHub's computers do not run the
+    program itself, so the picture and the panel are not tested there.
+-   Version 6.2 on a Mac.  The renderer and the panel's new controls are in
+    Objective-C, and what they draw can be judged only on a screen.
+    [DRAFT NOTE:  Put here the results of the build on the author's Mac and
+    of his look at the program, by the list "Checks to make on a Mac" in the
+    tests' Read Me.  For the Distance law menu, the full name and the About
+    panel's line, which were added on a Mac before the view, no record of
+    tests on screen was at hand.]
 
 
 Changes from Weeks' code
@@ -2092,7 +2282,13 @@ Version 6.2:
     RedshiftOfDistance() and LuminosityDistance() take the law), with de
     Sitter's law for his elliptical space (DistanceLawElliptical); the
     legend's distance law item (LegendItemDistanceLaw); the de Sitter view's
-    setting (SetDeSitterView(), DeSitterViewActive(), DrawsBackHemisphere()).
+    setting (SetDeSitterView(), DeSitterViewActive(), DrawsBackHemisphere());
+    the two laws with the second luminosity distance
+    (DistanceLawDeSitterMetric, DistanceLawEllipticalMetric,
+    DistanceLawUsesMetricBrightness()); Black beyond the range
+    (itsBlackBeyondRange, SetBlackBeyondRange(), REDSHIFT_BLACK_START), with
+    the color bar's ramp and light (RedshiftColorRamp(),
+    RedshiftLightFactor()) and the words "black beyond" in the legend.
 -   CurvedSpacesDirichlet.c:  the objects that the view keeps
     (CollectDeSitterObjects(), DeSitterObjectNumber()), with a seed for each
     tile, computed when the view first needs it, and for each row a list of
@@ -2108,25 +2304,35 @@ Version 6.2:
     place (DeSitterProperPoint(), DeSitterDistance(), and
     DeSitterGalaxyVertex() for the elliptical galaxy's disk); the cut at the
     horizon, by a clip distance (DE_SITTER_CLIPS_AT_HORIZON); no
-    inverse-square factor for those objects (DepthCueFactor()).  The version
-    2.1 fallback is unchanged.
+    inverse-square factor for those objects (DepthCueFactor()), and with the
+    last two laws their division by (z + 1)^4; Black beyond the range
+    (itsRedshiftBlack, GPU_REDSHIFT_BLACK_START, RedshiftLightFactor()), for
+    which each fragment gets its own distance (FragmentDistance(), from two
+    new values that the vertex functions pass on, viewPosition and
+    modelPosition).  The version 2.1 fallback is unchanged.
 -   CurvedSpacesRenderer.m:  the distance law among the uniforms; in the view
     of a hyperbolic space, one instance for each kept object
     (-writeDeSitterObjectsIntoFrame:...), at most 16,384 in a row, each with
     its finest mesh, every galaxy cluster in full, and the partly transparent
     objects in 16 bands of depth; in the view of a spherical space, a
     projection whose far plane is the horizon, one pass and no back
-    hemisphere; D_L with its subscript in the legend.
+    hemisphere; D_L with its subscript in the legend; the two further laws
+    and Black beyond the range among the uniforms.
 -   CurvedSpacesWindowController.m:  on the Light tab, the Distance law menu
-    and the de Sitter view checkbox with its note; their saved settings
-    (DistanceLaw, DeSitterView) and Restore Default; the legend's distance
-    law item.  CurvedSpacesAppDelegate-Mac.m:  the line "deep-field views of
-    tiled universes" in the About panel, above Weeks' credit.
+    (six laws, the last two below a line) and the de Sitter view checkbox
+    with its note; the checkbox Black beyond the range (Olbers) in a row of
+    its own, and the fade in the color bar; their saved settings
+    (DistanceLaw, DeSitterView, BlackBeyondRange) and Restore Default; the
+    legend's distance law item.  CurvedSpacesAppDelegate-Mac.m:  the line
+    "deep-field views of tiled universes" in the About panel, above Weeks'
+    credit.
 -   build-mac.sh:  the full name, Curved Spaces Deep Tiling, as the program's
     name in the menu bar and the Finder, in every language (the source files
-    keep Weeks' localized names).
+    keep Weeks' localized names); version 6.2 (build 20).  The Xcode
+    project's Mac target has version 6.2 (20).
 -   Tests - de Sitter view (new folder):  the tests of the view (see "What
     was tested before release").  They are not part of the program.
+    .github/workflows/tests.yml (new):  has GitHub run them at every push.
 
 
 Timings and memory
@@ -2259,14 +2465,14 @@ fields, and 0.8 GB more for the CEERS full mosaic (see "The Deep Field
 window").
 
 Screen.  The Deep Tiling panel is 572 points tall in its Simple form, 854 with
-tabs (eight rows of objects fit; 724 before version 6.1) and 1136 with all tabs
-at once (1070 in version 6.1; the Light tab's new rows, Distance law and de
-Sitter view, add 32 and 34 points).  With all tabs at once it needs a screen
-at least that tall, such as a 24-inch iMac's at its default resolution (1260
-points).  On a shorter screen, such as a 16-inch MacBook Pro's (1117 points),
-the panel then scrolls.
-[DRAFT NOTE, TO BE REMOVED AT RELEASE:  THE 1136 IS COMPUTED FROM THE LAYOUT
-CODE, NOT MEASURED.  MEASURE THE PANEL ON A MAC AND CORRECT THIS PARAGRAPH.]
+tabs (eight rows of objects fit; 724 before version 6.1) and 1162 with all tabs
+at once (1070 in version 6.1; the Light tab's new rows, Distance law, de
+Sitter view and Black beyond the range, add 32, 34 and 26 points).  With all
+tabs at once it needs a screen at least that tall, such as a 24-inch iMac's
+at its default resolution (1260 points).  On a shorter screen, such as a
+16-inch MacBook Pro's (1117 points), the panel then scrolls.
+[DRAFT NOTE:  The 1162 is computed from the layout code, not measured.
+Measure the panel on a Mac and correct this paragraph.]
 
 
 Limits
@@ -2379,16 +2585,21 @@ Limits
     view off too, but there such images are small.  In the view an object at
     that distance is as large as a near one.
 -   The de Sitter view has no menu command, and the Simple form of the panel
-    has no control for it or for the Distance law.
+    has no control for it, for the Distance law or for Black beyond the
+    range.
+-   Black beyond the range cuts by redshift alone.  The program has no
+    spectra:  it does not work out how much of an object's light a given
+    redshift leaves in the visible band.
 -   The new interface text is in English only.
 
 
-[DRAFT NOTE, TO BE REMOVED AT RELEASE:  BEFORE VERSION 6.2 IS RELEASED,
-(1) BUILD IT ON A MAC AND MAKE THE CHECKS LISTED IN THE TESTS' READ ME, UNDER
-"CHECKS TO MAKE ON A MAC";  (2) PUT THEIR RESULTS IN "WHAT WAS TESTED BEFORE
-RELEASE";  (3) CHECK WHAT IS SAID OF DE SITTER'S PAPER AGAINST THE PAPER;
-(4) SET THE VERSION TO 6.2 IN THIS FILE'S TITLE, IN THE BUILD SCRIPT (BUILD
-20), IN THE XCODE PROJECT, IN THE CITATION FILE, IN THE ZENODO FILE AND IN THE
-REPOSITORY'S README;  (5) MAKE THE PATCH FILE FOR VERSION 6.2 AND NAME IT
-NEAR THE TOP OF THIS FILE;  (6) REMOVE THE FIVE NOTES IN BRACKETS AND
-CAPITALS;  (7) TAG AND RELEASE.]
+[DRAFT NOTE:  Before version 6.2 is released:  (1) the author looks at the
+program on his Mac, by the list "Checks to make on a Mac" in the tests' Read
+Me, and the results go into "What was tested before release";  (2) the
+wording of "The dark night sky" is reviewed, and its two sentences about
+Overduin and Wesson's review are checked against the review's text;  (3) the
+panel's height is measured (see "Screen");  (4) the version is set to 6.2 in
+the citation file, in the Zenodo file and in the repository's README, which
+also gets a sentence on version 6.2;  (5) the patch file for version 6.2 is
+made and named near the top of this file;  (6) the notes that begin with
+DRAFT NOTE are settled and removed;  (7) the release is tagged.]

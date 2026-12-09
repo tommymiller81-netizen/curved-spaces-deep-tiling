@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+#
+#	breakages.py
+#
+#	Breaks the program on purpose, one change at a time, and reports whether the
+#	tests notice.  A test that cannot fail checks nothing, so this is the check of
+#	the tests themselves (see "The deliberate breakages" in "Read Me - Tests.txt").
+#
+#	Each breakage is one replacement of text in one source file.  The script makes
+#	a scratch copy of the program for each, applies the replacement there, and runs
+#	the short set of tests (run-tests.sh quick) on the copy.  A breakage is noticed
+#	when the tests then fail.  Nothing in the repository changes.
+#
+#	Usage, in Terminal:
+#
+#		cd "<the folder Tests - de Sitter view>"
+#		python3 support/breakages.py                all of them
+#		python3 support/breakages.py A07 B02        only the ones named
+#		python3 support/breakages.py --jobs 2       two at a time (default:  the number of cores, at most 4)
+#		python3 support/breakages.py --keep         keep the scratch copies (their place is printed)
+#
+#	The exit status is 0 if every breakage was noticed, and 1 if one was not, or if
+#	a text to replace was not found the stated number of times.  In that last case
+#	the program's source has changed, and the entry must be brought up to date or
+#	dropped.
+#
+#	The list covers what version 6.2 added on 9 December 2026:  the two distance
+#	laws with the second luminosity distance (A01 to A06, A18, A19, B01, B05 to
+#	B08), "Black beyond the range" (A07 to A17, B02 to B04), and changes to the
+#	fragment functions with those settings off, which only the comparison before
+#	and after can notice (C01 to C04).
+#
+#	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
+
+import concurrent.futures
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))					#	.../Tests - de Sitter view/support
+REPOSITORY = os.path.normpath(os.path.join(HERE, "..", "..", ".."))	#	holds "04 Curved Spaces" and "Shared"
+
+GPU    = "04 Curved Spaces/Source - common/CurvedSpacesGPUFunctions.metal"
+GPUH   = "04 Curved Spaces/Source - common/CurvedSpacesGPUDefinitions.h"
+OPT    = "04 Curved Spaces/Source - common/C code/CurvedSpacesOptions.c"
+COMMON = "04 Curved Spaces/Source - common/C code/CurvedSpaces-Common.h"
+
+#	Each entry:  a tag and what the breakage does, the file, the text to replace,
+#	the text to put in its place, and how many times the first text occurs in the file.
+BREAKAGES = [
+ ("A01 law 4: D_L = sinh d", GPU, "theLuminosityDistance\t= sinh(theDistance) * cosh(theDistance);", "theLuminosityDistance\t= sinh(theDistance);", 1),
+ ("A02 law 5: D_L = sin d / cos d", GPU, "theLuminosityDistance\t= sin(theDistance) / (theCosine * theCosine);", "theLuminosityDistance\t= sin(theDistance) / theCosine;", 1),
+ ("A03 objects: 1/(z+1)^2 instead of ^4", GPU, "theFactor /= (theOnePlusZ * theOnePlusZ) * (theOnePlusZ * theOnePlusZ);", "theFactor /= (theOnePlusZ * theOnePlusZ);", 1),
+ ("A04 hyperbolic objects: no dimming with law 4", GPU, "theOnePlusZ = cosh(min(aDistance, 20.0f));", "theOnePlusZ = 1.0f;", 1),
+ ("A05 spherical objects: no dimming with law 5", GPU, "theOnePlusZ = 1.0f / max(cos(min(aDistance, 0.5f * M_PI_F)), 1.0e-4f);", "theOnePlusZ = 1.0f;", 1),
+ ("A06 law 4 loses its redshift rule", GPU, "\t || (uniforms.itsDistanceLaw > 3.5f && uniforms.itsDistanceLaw < 4.5f))", "\t || false)", 1),
+ ("A07 ramp not shortened", GPU, "\t\tt = min(t * half(1.0f / GPU_REDSHIFT_BLACK_START), 1.0h);", "\t\tt = t;", 1),
+ ("A08 light ends at t = 1.05", GPU, "\treturn clamp((1.0h - t) * half(1.0f / (1.0f - GPU_REDSHIFT_BLACK_START)), 0.0h, 1.0h);", "\treturn clamp((1.05h - t) * half(1.0f / (1.0f - GPU_REDSHIFT_BLACK_START)), 0.0h, 1.0h);", 1),
+ ("A09 fragment uses the corners' redshift", GPU, "\t\t\ttheRedshift = half(RedshiftParameter(FragmentDistance(in.viewPosition, in.modelPosition), uniforms));", "\t\t\ttheRedshift = in.redshift;", 1),
+ ("A10 FragmentDistance ignores de Sitter objects", GPU, "\tif (dot(aModelPosition, aModelPosition) == 0.0f)", "\tif (false)", 1),
+ ("A11 viewPosition never the proper position", GPU, "\tout.viewPosition\t= (theDeSitterObject ? theProperPosition : theTransformedPosition);", "\tout.viewPosition\t= theTransformedPosition;", 1),
+ ("A12 modelPosition never zero", GPU, "\tout.modelPosition\t= (theDeSitterObject ? float4(0.0f, 0.0f, 0.0f, 0.0f) : theModelPosition);", "\tout.modelPosition\t= theModelPosition;", 1),
+ ("A13 points and stars don't fade", GPU, "\t\t\ttheDepthCue *= float(RedshiftLightFactor(half(theRedshift), uniforms));", "\t\t\ttheDepthCue *= 1.0f;", 1),
+ ("A14 light background ignores the light factor", GPU, "\t\t\ttheCue = min(in.depthCue, 1.0h) * theLight;", "\t\t\ttheCue = min(in.depthCue, 1.0h);", 1),
+ ("A15 dark background ignores the light factor", GPU, "\t\t\ttmpFragmentColor.rgb = (in.depthCue * theLight) * tmpFragmentColor.rgb;", "\t\t\ttmpFragmentColor.rgb = in.depthCue * tmpFragmentColor.rgb;", 1),
+ ("A16 GPU's start of black 0.8", GPUH, "#define GPU_REDSHIFT_BLACK_START\t0.75f", "#define GPU_REDSHIFT_BLACK_START\t0.8f", 1),
+ ("A17 fragment recomputes where there is no redshift", GPU, "\t\tif (uniforms.itsRedshiftBlack != 0.0f && in.redshift >= 0.0h)", "\t\tif (uniforms.itsRedshiftBlack != 0.0f)", 1),
+ ("A18 law 5: cosine floor 0.1", GPU, "theCosine\t\t\t\t= max(cos(theDistance), 1.0e-4f);", "theCosine\t\t\t\t= max(cos(theDistance), 1.0e-1f);", 1),
+ ("A19 law 4: distance capped at 2", GPU, "theDistance\t\t\t\t= min(aDistance, 20.0f);\t//\tso that D_L² stays a number", "theDistance\t\t\t\t= min(aDistance, 2.0f);", 1),
+ ("B01 C: metric D_L = sinh d", OPT, "\t\t\treturn sinh(aDistance) * cosh(aDistance);", "\t\t\treturn sinh(aDistance);", 1),
+ ("B02 C's start of black 0.8", COMMON, "#define REDSHIFT_BLACK_START\t\t\t0.75", "#define REDSHIFT_BLACK_START\t\t\t0.8", 1),
+ ("B03 legend never says black beyond", OPT, "md->itsBlackBeyondRange ? \", black beyond\" : \"\");", "false ? \", black beyond\" : \"\");", 2),
+ ("B04 C: light factor without its slope", OPT, "\ttheFactor = (1.0 - t) / (1.0 - REDSHIFT_BLACK_START);", "\ttheFactor = (1.0 - t);", 1),
+ ("B05 C: elliptical metric D_L = sin d / cos d", OPT, "sin(aDistance) / (cos(aDistance) * cos(aDistance)) :", "sin(aDistance) / cos(aDistance) :", 1),
+ ("B06 C: only one law counts as metric", OPT, "\treturn aDistanceLaw == DistanceLawDeSitterMetric\n\t\t|| aDistanceLaw == DistanceLawEllipticalMetric;", "\treturn aDistanceLaw == DistanceLawDeSitterMetric;", 1),
+ ("B07 C: metric law has no redshift", OPT, "\t\tcase DistanceLawDeSitter:\n\t\tcase DistanceLawDeSitterMetric:\n\t\t\treturn cosh(aDistance) - 1.0;", "\t\tcase DistanceLawDeSitter:\n\t\t\treturn cosh(aDistance) - 1.0;", 1),
+ ("B08 legend: wrong formula for the metric law", OPT, "\"de Sitter: z + 1 = cosh d, D_L = sinh d cosh d\"", "\"de Sitter: z + 1 = cosh d, D_L = sinh d\"", 1),
+ ("C01 fragment: tint a little too strong (settings off)", GPU, "\t\ttmpFragmentColor.rgb *= in.tint;", "\t\ttmpFragmentColor.rgb *= in.tint * 1.0001h;", 1),
+ ("C02 fragment: redshift a little too small (settings off)", GPU, "\t\ttheRedshift = in.redshift;\n\t\tif (uniforms.itsRedshiftBlack", "\t\ttheRedshift = in.redshift * 0.999h;\n\t\tif (uniforms.itsRedshiftBlack", 1),
+ ("C03 fragment: dark background a little too dim (settings off)", GPU, "\t\t\ttmpFragmentColor.rgb = (in.depthCue * theLight) * tmpFragmentColor.rgb;", "\t\t\ttmpFragmentColor.rgb = (in.depthCue * theLight * 0.999h) * tmpFragmentColor.rgb;", 1),
+ ("C04 star: spikes a little too bright", GPU, "\t\treturn half4(in.color.rgb * half(min(theIntensity, 64.0f)), 0.0h);", "\t\treturn half4(in.color.rgb * half(min(theIntensity, 63.0f)), 0.0h);", 1),
+]
+
+def ignore_builds(aFolder, theNames):
+    #	the built program, if there is one, is large and is not needed
+    return [n for n in theNames if n == "Build (without Xcode)"]
+
+
+def run_one(aBreakage, aWorkFolder):
+    theName, theFile, theOld, theNew, theCount = aBreakage
+    theTag = theName.split()[0]
+    theRoot = os.path.join(aWorkFolder, theTag)
+    shutil.rmtree(theRoot, ignore_errors=True)
+    os.makedirs(theRoot)
+    for theFolder in ("04 Curved Spaces", "Shared"):
+        shutil.copytree(os.path.join(REPOSITORY, theFolder), os.path.join(theRoot, theFolder), ignore=ignore_builds)
+
+    thePath = os.path.join(theRoot, theFile)
+    with io.open(thePath, encoding="utf-8") as f:
+        theSource = f.read()
+    if theSource.count(theOld) != theCount:
+        return (theName, False, "*** THE TEXT TO REPLACE WAS FOUND %d TIMES, NOT %d:  the source has changed"
+                                % (theSource.count(theOld), theCount), [])
+    with io.open(thePath, "w", encoding="utf-8", newline="\n") as f:
+        f.write(theSource.replace(theOld, theNew))
+
+    theEnvironment = dict(os.environ, BUILD_DIR=os.path.join(theRoot, "build"))
+    theRun = subprocess.run(
+        ["bash", os.path.join(theRoot, "04 Curved Spaces", "Tests - de Sitter view", "run-tests.sh"), "quick"],
+        env=theEnvironment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    theLines = theRun.stdout.split("\n")
+
+    theFailedTests, theCurrentTest = [], None
+    for theLine in theLines:
+        if theLine.startswith("=== "):
+            theCurrentTest = theLine[4:]
+        if theLine.startswith("*** THIS TEST FAILED") and theCurrentTest:
+            theFailedTests.append(theCurrentTest.split(".")[0].strip() or theCurrentTest)
+    theDetails = [theLine.strip() for theLine in theLines if "FAIL " in theLine][:3]
+    theDetails += [theLine for theLine in theLines if "failures" in theLine and "checks" in theLine][-1:]
+
+    if theRun.returncode == 0:
+        return (theName, False, "*** NOT NOTICED ***", theDetails)
+    theVerdict = "noticed (tests that failed:  %s)" % (", ".join(theFailedTests) or "none ran")
+    if any("error:" in theLine for theLine in theLines):
+        theVerdict += " [the broken source did not compile]"
+    return (theName, True, theVerdict, theDetails)
+
+
+def main(theArguments):
+    theJobs = min(os.cpu_count() or 1, 4)
+    theKeepFlag = False
+    theTags = []
+    i = 0
+    while i < len(theArguments):
+        if theArguments[i] == "--jobs" and i + 1 < len(theArguments):
+            theJobs = max(1, int(theArguments[i + 1]))
+            i += 2
+        elif theArguments[i] == "--keep":
+            theKeepFlag = True
+            i += 1
+        elif theArguments[i].startswith("-"):
+            print("usage:  python3 breakages.py [--jobs <n>] [--keep] [<tag> ...]")
+            return 2
+        else:
+            theTags.append(theArguments[i])
+            i += 1
+
+    theList = [b for b in BREAKAGES if not theTags or b[0].split()[0] in theTags]
+    if not theList:
+        print("no breakage has such a tag")
+        return 2
+
+    theWorkFolder = tempfile.mkdtemp(prefix="curved-spaces-breakages-")
+    print("Deliberate breakages:  %d of them, %d at a time, in scratch copies under %s" % (len(theList), theJobs, theWorkFolder))
+    sys.stdout.flush()
+
+    theNoticed, theMissed = 0, 0
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=theJobs) as theExecutor:
+            for theName, theNoticedFlag, theVerdict, theDetails in theExecutor.map(lambda b: run_one(b, theWorkFolder), theList):
+                print("%-58s %s" % (theName, theVerdict))
+                for theDetail in theDetails:
+                    print("        " + theDetail)
+                sys.stdout.flush()
+                if theNoticedFlag:
+                    theNoticed += 1
+                else:
+                    theMissed += 1
+    finally:
+        if theKeepFlag:
+            print("The scratch copies are kept in %s" % theWorkFolder)
+        else:
+            shutil.rmtree(theWorkFolder, ignore_errors=True)
+
+    print()
+    if theMissed == 0:
+        print("ALL %d BREAKAGES WERE NOTICED." % theNoticed)
+        return 0
+    print("%d of %d breakages were noticed.  %d WERE NOT.  See above." % (theNoticed, theNoticed + theMissed, theMissed))
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
