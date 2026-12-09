@@ -7,7 +7,21 @@ A modified version of [Curved Spaces](https://www.geometrygames.org/CurvedSpaces
 - `04 Curved Spaces/Read Me - Deep Tiling.txt` describes the controls, the tests and every change.
 - `04 Curved Spaces/deep-tiling-v6.2.patch` shows the changes line by line, relative to Weeks' 2022 source.
 - `04 Curved Spaces/Tests - de Sitter view` holds the tests of version 6.2, with a Read Me of their own. GitHub runs them at every push.
-- A build for macOS 11 or later on Apple silicon is attached to the release.
+- A build for macOS 11 or later on Apple silicon is attached to the [latest release](https://github.com/tommymiller81-netizen/curved-spaces-deep-tiling/releases/latest).
+
+## Running on a Mac
+
+1. Download the zip file attached to the [latest release](https://github.com/tommymiller81-netizen/curved-spaces-deep-tiling/releases/latest) and unzip it.
+2. Open `Curved Spaces Deep Tiling`. The first time, macOS refuses, because the program is not notarized by Apple. Close the warning, and do not move the program to the Trash.
+3. Choose Apple menu > System Settings, click Privacy & Security, and scroll down to Security. Click "Open Anyway", confirm, and enter your password. macOS offers this for about an hour after step 2.
+
+After that the program opens like any other.
+
+Instead of steps 2 and 3, this command in Terminal removes the mark that macOS puts on a downloaded file:
+
+    xattr -dr com.apple.quarantine "<folder>/Curved Spaces Deep Tiling.app"
+
+A program built from the source, as below, opens without these steps on the Mac that built it.
 
 ## Building on a Mac
 
