@@ -5,13 +5,6 @@ This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
 GNU General Public License, version 2 or later), modified to tile hyperbolic
 spaces more deeply, with a Deep Tiling panel for the new settings.
 
-[DRAFT NOTE:  This source holds version 6.2, which is not released.  The
-program, the build script and the title above say 6.2.  The release files
-(the repository's README, the citation file and the Zenodo file) still say
-6.1.  The steps that remain are listed at the end of this file.  The file has
-seven notes like this one.  Each begins with the words DRAFT NOTE in
-capitals, and each is to be settled and removed before the release.]
-
 Version 3 adds a field of view down to 0.1 degree, a telescope build that
 tiles only a cone around the view and so reaches much deeper, fog with a
 chosen attenuation length, inverse-square dimming (the Hubble law in flat
@@ -98,11 +91,11 @@ full name, Curved Spaces Deep Tiling, in the menu bar and the Finder, and
 the line "deep-field views of tiled universes" in the About panel.  Its
 tests run on GitHub at every push.
 
-The file deep-tiling-v6.1.patch shows every change up to version 6.1 line by
-line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It does not hold
-the changes of version 6.2.  It lists the binary files that versions 2.1 and
-6.1 added without their contents:  three in version 2.1, and the image of the
-irregular galaxies in version 6.1 (see "Changes from Weeks' code").
+The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
+line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
+binary files that versions 2.1 and 6.1 added without their contents:  three
+in version 2.1, and the image of the irregular galaxies in version 6.1 (see
+"Changes from Weeks' code").
 
 
 Building without Xcode (build-mac.sh)
@@ -952,12 +945,12 @@ one of these laws is chosen and Inverse-square dimming is on.  The redshifts,
 the sizes and the density are the same with both luminosity distances.  The
 first two laws stay the defaults.
 
-[DRAFT NOTE:  The first luminosity distance, D_L = R tanh(h/R), is that of
-the paper, and the main text uses it.  By the reckoning made for this
-program, de Sitter's line element gives the second one for a source at rest:
-the light spreads over the area 4 pi R^2 sinh^2(h/R), and both losses apply.
-Which of the two holds is not settled.  The program offers both until it
-is.]
+[Note:  Which of the two luminosity distances holds for a source at rest is
+not settled.  The first, D_L = R tanh(h/R), is the paper's, and it is the
+default here.  The second follows if the light spreads over the area
+4 pi R^2 sinh^2(h/R) and both losses apply, which is what the reckoning made
+for this program finds from de Sitter's line element.  The program offers
+both.]
 
 The dark night sky.  Olbers' paradox is the question why the night sky is
 dark.  Let space be Euclidean and without end, let stars fill it evenly, and
@@ -969,9 +962,9 @@ way.
 The Hubble law is usually taken to mean that space expands:  the metric
 depends on the time.  In that theory it is time that limits the light.  The
 galaxies have shone for a finite time, so their light arrives from a finite
-depth.  Overduin and Wesson (2004) find that this is the main reason for the
-dark sky.  The redshift lowers the light further, and they find it the
-smaller effect.
+depth.  Overduin and Wesson (2004, their section 2) find that this is the
+main reason for the dark sky.  The expansion lowers the light further, and
+they find it the smaller effect.
 
 De Sitter's metric does not depend on the time, and it sets no limit to how
 long the objects have shone.  In his static universe it is space that limits
@@ -1000,13 +993,9 @@ visible light.  The program does not show the limit in time.  With the
 Hubble law it draws every image out to the depth of the tiling, as though
 the objects had always shone.
 
-[DRAFT NOTE:  The wording of "The dark night sky" waits for the author's
-review.  Overduin and Wesson's review was read only through a web tool that
-gives summaries and short quotations (its section 2).  Check the two
-sentences about it against the text.]
-
 The source.  The line element, the rays of light as straight lines of the
-hyperbolic space, and the redshift are de Sitter's (1917, his system B).  He
+hyperbolic space, and the redshift are de Sitter's (1917, his system B, on
+his pages 12, 13 and 26;  the elliptical space is on his pages 7 and 8).  He
 gives the apparent diameter of an object of diameter l at the distance h as
 l / (R sinh(h/R)).  That is Weeks' law, and it holds when l is a length of
 the optical geometry.  When l is measured by rulers at the object, for which
@@ -1031,14 +1020,6 @@ The other papers named in this part:
     Overduin, J. M., and Wesson, P. S. (2004), Dark matter and background
     light, Physics Reports 402, 267.  doi:10.1016/j.physrep.2004.07.006
     (arXiv:astro-ph/0407207)
-
-[DRAFT NOTE:  What is said here of de Sitter's paper was checked on 7
-December 2026 against scans of his pages 12, 13 and 26 (the line element,
-the rays of light, the redshift and the apparent diameter).  His use of
-"elliptical space" (his pages 7 and 8:  the space whose largest distance is
-(pi/2) R and whose volume is pi^2 R^3) was read in a text-recognition copy
-only.  The two papers on the smallest hyperbolic space were read in their
-abstracts only, and the volume and page of Milley's paper were not checked.]
 
 See also "Limits".
 
@@ -1938,12 +1919,16 @@ The modifications were made on an Apple M1 Mac.
     functions (7, 6 and 2 of them).  GitHub's computers do not run the
     program itself, so the picture and the panel are not tested there.
 -   Version 6.2 on a Mac.  The renderer and the panel's new controls are in
-    Objective-C, and what they draw can be judged only on a screen.
-    [DRAFT NOTE:  Put here the results of the build on the author's Mac and
-    of his look at the program, by the list "Checks to make on a Mac" in the
-    tests' Read Me.  For the Distance law menu, the full name and the About
+    Objective-C, and what they draw can be judged only on a screen.  On the
+    author's Mac (Apple M1) on 9 December 2026, build-mac.sh built the
+    program (Xcode's clang, macOS 27.2 SDK) with the one warning named
+    above, the tests passed with the same counts as on GitHub's Mac, the
+    three sets of GPU functions compiled, and the program started with no
+    alert.  The panel with all tabs at once measured 986 by 1162 points.
+    The picture and the new controls were not looked at on a screen before
+    this release.  For the Distance law menu, the full name and the About
     panel's line, which were added on a Mac before the view, no record of
-    tests on screen was at hand.]
+    tests on screen was at hand.
 
 
 Changes from Weeks' code
@@ -2469,10 +2454,9 @@ tabs (eight rows of objects fit; 724 before version 6.1) and 1162 with all tabs
 at once (1070 in version 6.1; the Light tab's new rows, Distance law, de
 Sitter view and Black beyond the range, add 32, 34 and 26 points).  With all
 tabs at once it needs a screen at least that tall, such as a 24-inch iMac's
-at its default resolution (1260 points).  On a shorter screen, such as a
-16-inch MacBook Pro's (1117 points), the panel then scrolls.
-[DRAFT NOTE:  The 1162 is computed from the layout code, not measured.
-Measure the panel on a Mac and correct this paragraph.]
+at its default resolution (1260 points), where the panel was measured at 986
+by 1162 points.  On a shorter screen, such as a 16-inch MacBook Pro's (1117
+points), the panel then scrolls.
 
 
 Limits
@@ -2591,15 +2575,3 @@ Limits
     spectra:  it does not work out how much of an object's light a given
     redshift leaves in the visible band.
 -   The new interface text is in English only.
-
-
-[DRAFT NOTE:  Before version 6.2 is released:  (1) the author looks at the
-program on his Mac, by the list "Checks to make on a Mac" in the tests' Read
-Me, and the results go into "What was tested before release";  (2) the
-wording of "The dark night sky" is reviewed, and its two sentences about
-Overduin and Wesson's review are checked against the review's text;  (3) the
-panel's height is measured (see "Screen");  (4) the version is set to 6.2 in
-the citation file, in the Zenodo file and in the repository's README, which
-also gets a sentence on version 6.2;  (5) the patch file for version 6.2 is
-made and named near the top of this file;  (6) the notes that begin with
-DRAFT NOTE are settled and removed;  (7) the release is tagged.]

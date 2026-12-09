@@ -449,10 +449,8 @@ until it is fixed.
     and "Black beyond the range (Olbers)" is a new row below "Redshift color
     range".  In the panel's forms Tabs and All tabs at once, no control may
     be cut off or lie over another.  The panel with all tabs at once should
-    be 1162 points tall.  That figure is computed from the layout code and
-    has not been measured.  If the panel's height differs, correct it under
-    "Screen" in the main Read Me.  On a screen shorter than the panel, the
-    panel must scroll.
+    be 1162 points tall, as it measured on the author's Mac on 9 December
+    2026.  On a screen shorter than the panel, the panel must scroll.
 
 4.  The view in a hyperbolic space.  Open Hyperbolic First, show objects
     several per tile, and turn "de Sitter view" on.  Then do the same in the
