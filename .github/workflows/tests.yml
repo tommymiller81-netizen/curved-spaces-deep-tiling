@@ -1,0 +1,111 @@
+#   Has GitHub run the tests of the de Sitter view at every push, on Linux and
+#   on macOS.  On macOS it also builds the program with build-mac.sh and
+#   compiles the GPU functions with Metal's compiler, as the program does when
+#   it starts.  See "Tests on GitHub" in
+#   "04 Curved Spaces/Tests - de Sitter view/Read Me - Tests.txt".
+#
+#   The results show on the repository's Actions page, and as a mark beside
+#   each commit.  The workflow reads the repository and writes nothing to it.
+#
+#   Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
+
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+#   A newer push to the same branch stops the run of the older one.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PROGRAM: 04 Curved Spaces
+  TESTS: 04 Curved Spaces/Tests - de Sitter view
+
+jobs:
+
+  linux:
+    name: Tests on Linux
+    #   A pull request from a branch of this repository is already tested by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang and the blocks runtime
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev
+
+      - name: Run the tests (full set)
+        run: |
+          set +e
+          bash "$TESTS/run-tests.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Tests on Linux" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'system:|compiler:|^[0-9]+ checks, |identical:|ALL OF THE TESTS PASSED'
+
+  macos:
+    name: Tests and build on macOS
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show the system and the tools
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version || true
+          xcrun --sdk macosx --show-sdk-version
+          clang --version
+          python3 --version
+
+      - name: Run the tests (full set)
+        run: |
+          set +e
+          bash "$TESTS/run-tests.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Tests on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'system:|compiler:|^[0-9]+ checks, |identical:|ALL OF THE TESTS PASSED'
+
+      - name: Build the program
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Build on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building|compiler:|SDK:|Compiling|deep fields:|Done:'
+
+      - name: Compile the GPU functions as the program does when it starts
+        if: ${{ !cancelled() }}
+        env:
+          WARN_STATUS: 3    # the tool's exit status on a computer with no Metal device
+        run: |
+          set +e
+          {
+            clang -fobjc-arc -framework Foundation -framework Metal \
+                "$TESTS/support/mac/compile-gpu-functions.m" -o "$RUNNER_TEMP/compile-gpu-functions" \
+            && "$RUNNER_TEMP/compile-gpu-functions" \
+                "$PROGRAM/Source - common/CurvedSpacesGPUFunctions.metal"       "$PROGRAM/Source - common/CurvedSpacesGPUDefinitions.h" \
+                "$PROGRAM/Source - common/CurvedSpacesGPUFunctions-v2.1.metal"  "$PROGRAM/Source - common/CurvedSpacesGPUDefinitions-v2.1.h" \
+                "Shared/GeometryGamesGPUFunctions.metal"                        "Shared/GeometryGamesGPUDefinitions.h"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "GPU functions on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Metal device|compiled|COMPILED'

@@ -1,0 +1,124 @@
+#!/bin/bash
+#
+#	report.sh
+#
+#	Used by .github/workflows/tests.yml, which has GitHub run the tests at every
+#	push (see "Tests on GitHub" in "Read Me - Tests.txt").  It turns what a step
+#	printed into one annotation, which GitHub shows on the run's page, and adds
+#	the same lines to the run's summary.
+#
+#	Usage:
+#
+#		bash report.sh <title> <the step's exit status> <file with what it printed> [<pattern>]
+#
+#	Status 0 gives a notice with the lines that match <pattern> (an extended
+#	regular expression), or with the last 5 lines if there is no pattern.
+#	Any other status gives an error with the lines that report a failure and
+#	with the last 15 lines.  Lines with "warning:" are counted, and the first
+#	of them are shown, in both cases.
+#
+#	If the environment variable WARN_STATUS holds the step's exit status, the
+#	step could not make its check on this computer:  the annotation is then a
+#	warning, and this script succeeds.
+#
+#	Otherwise the script's own exit status is the step's, so a step that ends
+#	with this script fails when its command failed.
+#
+#	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
+
+set -u
+
+if [ "$#" -lt 3 ]
+then
+	echo "usage:  bash report.sh <title> <exit status> <output file> [<pattern>]"
+	exit 2
+fi
+
+TITLE="$1"
+STATUS="$2"
+OUTPUT="$3"
+PATTERN="${4:-}"
+
+MAX_BYTES=3000	#	of the annotation's text;  GitHub cuts long ones short
+
+if [ ! -f "$OUTPUT" ]
+then
+	echo "::error title=$TITLE::The step left no output to report (no file $OUTPUT)."
+	[ "$STATUS" = "0" ] && exit 1
+	exit "$STATUS"
+fi
+
+theWarnings="$(grep -c 'warning:' "$OUTPUT" || true)"
+
+if [ "$STATUS" = "0" ]
+then
+	theLevel="notice"
+	theHeading="$TITLE:  passed"
+	if [ -n "$PATTERN" ]
+	then
+		theText="$(grep -E -- "$PATTERN" "$OUTPUT" | head -n 40 || true)"
+	else
+		theText="$(tail -n 5 "$OUTPUT")"
+	fi
+elif [ -n "${WARN_STATUS:-}" ] && [ "$STATUS" = "$WARN_STATUS" ]
+then
+	theLevel="warning"
+	theHeading="$TITLE:  NOT CHECKED on this computer"
+	theText="$(tail -n 5 "$OUTPUT")"
+else
+	theLevel="error"
+	theHeading="$TITLE:  FAILED (exit status $STATUS)"
+	theText="$(grep -E -- 'FAIL|\*\*\*|error|differ|did not|DID NOT|No such file|not found' "$OUTPUT" | head -n 25 || true)"
+	theText="$theText
+...
+$(tail -n 15 "$OUTPUT")"
+fi
+
+if [ "$theWarnings" != "0" ]
+then
+	theText="$theText
+$theWarnings line(s) with \"warning:\".  The first of them:
+$(grep 'warning:' "$OUTPUT" | head -n 8)"
+fi
+
+#	Keep the annotation short, without cutting a character of more than one byte in two.
+theText="$(printf '%s' "$theText" | cut -c 1-240 | head -c "$MAX_BYTES" | iconv -c -f UTF-8 -t UTF-8 2>/dev/null || printf '%s' "$theText" | head -c "$MAX_BYTES")"
+
+#	The run's summary, which GitHub shows below the list of jobs.
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]
+then
+	{
+		echo "### $theHeading"
+		echo
+		echo '```text'
+		printf '%s\n' "$theText"
+		echo '```'
+		echo
+	} >> "$GITHUB_STEP_SUMMARY"
+fi
+
+#	The annotation.  A workflow command is one line:  %, carriage return and
+#	line feed are written %25, %0D and %0A, and in the title also : and , .
+escape_text()
+{
+	local s="$1"
+	s="${s//'%'/%25}"
+	s="${s//$'\r'/%0D}"
+	s="${s//$'\n'/%0A}"
+	printf '%s' "$s"
+}
+escape_title()
+{
+	local s
+	s="$(escape_text "$1")"
+	s="${s//:/%3A}"
+	s="${s//,/%2C}"
+	printf '%s' "$s"
+}
+echo "::$theLevel title=$(escape_title "$theHeading")::$(escape_text "$theText")"
+
+if [ "$theLevel" = "warning" ]
+then
+	exit 0
+fi
+exit "$STATUS"
