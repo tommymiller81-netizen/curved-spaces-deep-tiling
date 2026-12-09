@@ -1226,11 +1226,16 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 										  (md->itsSpaceType == SpaceHyperbolic ? -1.0f : 0.0f));
 	switch (EffectiveDistanceLaw(md))	//	added December 2026 (version 6.1.1)
 	{
-		case DistanceLawDeSitter:	theUniformData->itsDistanceLaw = 0.0f;	break;
-		case DistanceLawHubble:		theUniformData->itsDistanceLaw = 1.0f;	break;
-		case DistanceLawElliptical:	theUniformData->itsDistanceLaw = 3.0f;	break;	//	version 6.2
-		default:					theUniformData->itsDistanceLaw = 2.0f;	break;
+		case DistanceLawDeSitter:			theUniformData->itsDistanceLaw = 0.0f;	break;
+		case DistanceLawHubble:				theUniformData->itsDistanceLaw = 1.0f;	break;
+		case DistanceLawElliptical:			theUniformData->itsDistanceLaw = 3.0f;	break;	//	version 6.2
+		case DistanceLawDeSitterMetric:		theUniformData->itsDistanceLaw = 4.0f;	break;	//	version 6.2:  the metric's D_L
+		case DistanceLawEllipticalMetric:	theUniformData->itsDistanceLaw = 5.0f;	break;	//	version 6.2:  the metric's D_L
+		default:							theUniformData->itsDistanceLaw = 2.0f;	break;
 	}
+
+	//	Added December 2026 (version 6.2):  "Black beyond the range", which goes with the redshift colors.
+	theUniformData->itsRedshiftBlack	= ((md->itsBlackBeyondRange && md->itsRedshiftColoring != RedshiftColoringNone) ? 1.0f : 0.0f);
 
 	//	Weeks' fog, below, is used only by the version 2.1 fallback GPU functions.
 	//	(Modified November 2026, version 3:  it scales to the effective drawing depth.)

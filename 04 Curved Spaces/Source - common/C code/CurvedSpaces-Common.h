@@ -286,13 +286,19 @@ typedef enum
 //	(Version 6.2:  DistanceLawElliptical, de Sitter's law in his elliptical space, the default
 //	in spherical spaces while the de Sitter view is on.  The settings store a law by its number,
 //	so new laws go at the end.)
+//	(Version 6.2 also:  two laws to choose, never defaults.  They keep de Sitter's redshift and
+//	take the luminosity distance that his metric gives a source at rest, (z + 1)² times the
+//	distance above:  each photon arrives with 1/(z + 1) of its energy, and the photons arrive
+//	at 1/(z + 1) of the rate at which they left.  See DistanceLawUsesMetricBrightness().)
 typedef enum
 {
 	DistanceLawByGeometry,	//	the default
 	DistanceLawDeSitter,	//	z + 1 = cosh d,  D_L = tanh d
 	DistanceLawHubble,		//	z = d,  D_L = d  (q₀ = 1)
 	DistanceLawNone,		//	no inverse-square dimming and no redshift colors
-	DistanceLawElliptical	//	z + 1 = 1/cos d,  D_L = sin d,  out to the horizon at d = π/2
+	DistanceLawElliptical,	//	z + 1 = 1/cos d,  D_L = sin d,  out to the horizon at d = π/2
+	DistanceLawDeSitterMetric,		//	z + 1 = cosh d,  D_L = sinh d cosh d
+	DistanceLawEllipticalMetric		//	z + 1 = 1/cos d,  D_L = sin d / cos² d,  out to the horizon at d = π/2
 } DistanceLaw;
 
 typedef enum
@@ -682,6 +688,11 @@ typedef struct
 #define DEFAULT_REDSHIFT_RANGE			200.0
 #define MIN_REDSHIFT_RANGE				0.1
 #define MAX_REDSHIFT_RANGE				1.0e6
+//	Added December 2026 (version 6.2):  with "Black beyond the range" on, the color ramp ends
+//	at this value of the color parameter t, and the light fades from there to nothing at t = 1
+//	(see itsBlackBeyondRange).  GPU_REDSHIFT_BLACK_START in CurvedSpacesGPUDefinitions.h
+//	must have the same value.
+#define REDSHIFT_BLACK_START			0.75
 #define MIN_DEPTH_TRIM					0.25	//	the "Draw out to" slider's lower end (version 6.0.1)
 #define START_VIEW_HALF_ANGLE			0.95531661812450927816	//	atan(√2):  a 90° view of any shape (version 6, see ComputeStartingPlacement())
 #define CUSTOM_SPACE_APERTURE			0.9375	//	the thinnest walls that still show (version 6)
@@ -1046,6 +1057,15 @@ struct ModelData
 	DistanceLaw		itsDistanceLaw;			//	version 6.1.1:  replaces the choice by geometry above
 	double			itsBrightness;			//	1.0 = the images' own colors
 
+	//	Added December 2026 (version 6.2):  "Black beyond the range (Olbers)", off by default.
+	//	With the redshift colors on, the color ramp ends at t = REDSHIFT_BLACK_START instead of
+	//	t = 1, and from there the image's light fades away, to nothing at t = 1, that is at
+	//	z = z_max (see RedshiftColorRamp() and RedshiftLightFactor()).  So an image whose light
+	//	has shifted beyond the range is not seen, as light that has shifted from the visible
+	//	into the infrared is not seen by eye.  The image fades towards the background:
+	//	towards black, or towards white on the light background.
+	bool			itsBlackBeyondRange;
+
 	//	Added December 2026 (version 6.2):  the de Sitter view, off by default.
 	//
 	//	With h = d and R = 1, the program's hyperbolic space is the optical geometry of
@@ -1281,6 +1301,10 @@ extern double		RedshiftOfDistance(DistanceLaw aDistanceLaw, double aDistance);	/
 extern double		LuminosityDistance(DistanceLaw aDistanceLaw, double aDistance);	//	version 6
 extern double		RedshiftColorParameter(double aRedshift, double aRedshiftRange);	//	version 6
 extern void			RedshiftColorRGB(RedshiftColoring aRedshiftColoring, double t, double anRGB[3]);
+extern bool			DistanceLawUsesMetricBrightness(DistanceLaw aDistanceLaw);			//	version 6.2
+extern void			SetBlackBeyondRange(ModelData *md, bool aBlackBeyondRange);			//	version 6.2
+extern double		RedshiftColorRamp(double t, bool aBlackBeyondRange);				//	version 6.2
+extern double		RedshiftLightFactor(double t, bool aBlackBeyondRange);				//	version 6.2
 extern void			SetVertexFigureScale(ModelData *md, double aScale);
 extern double		EffectiveVertexFigureScale(ModelData *md);
 extern void			SetFieldOfView(ModelData *md, double aFieldOfView);

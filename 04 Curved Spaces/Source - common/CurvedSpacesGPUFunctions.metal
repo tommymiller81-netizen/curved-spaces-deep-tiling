@@ -96,6 +96,14 @@ struct VertexOutput
 	half	redshift	[[ user(redshift)	]];	//	added November 2026 (version 3):  z/(1+z), or -1 for none
 	half3	tint		[[ user(tint)		]];	//	added December 2026 (version 6.1):  the object's tint (see ObjectVarietyData)
 	uint	slice		[[ user(slice), flat	]];	//	added December 2026 (version 6.1, step 8):  the irregular galaxy's image
+	//	Added December 2026 (version 6.2):  where the vertex is, for the fragment function to work out
+	//	each fragment's own distance from the observer when it needs one (see FragmentDistance()).
+	//	viewPosition is the vertex in the observer's coordinates and modelPosition the same vertex
+	//	in its tile's coordinates, as ViewDistance() takes them.  For an object that keeps its
+	//	proper size in the de Sitter view of a hyperbolic space, viewPosition is the vertex's place
+	//	in the proper geometry, as DeSitterDistance() takes it, and modelPosition is zero.
+	float4	viewPosition	[[ user(viewposition)	]];
+	float4	modelPosition	[[ user(modelposition)	]];
 #if DE_SITTER_CLIPS_AT_HORIZON
 	float	clipDistance	[[ clip_distance	]];	//	added December 2026 (version 6.2):  negative beyond the de Sitter view's horizon
 #endif
@@ -108,6 +116,8 @@ struct FragmentInput
 	half	redshift	[[ user(redshift)	]];	//	added November 2026 (version 3)
 	half3	tint		[[ user(tint)		]];	//	added December 2026 (version 6.1)
 	uint	slice		[[ user(slice), flat	]];	//	added December 2026 (version 6.1, step 8)
+	float4	viewPosition	[[ user(viewposition)	]];	//	added December 2026 (version 6.2), see VertexOutput
+	float4	modelPosition	[[ user(modelposition)	]];
 };
 
 
@@ -131,11 +141,21 @@ struct FragmentInput
 //		de Sitter, elliptical (version 6.2:  spherical spaces
 //			with the de Sitter view)		D_L = R sin(r/R) = sin d
 //
+//	(Version 6.2 also:  two laws to choose on the Light tab, never defaults, with the luminosity
+//	distance that de Sitter's metric gives a source at rest, (z + 1)² times the one above:
+//
+//		de Sitter, the metric's D_L			D_L = sinh d cosh d
+//		elliptical, the metric's D_L		D_L = sin d / cos² d
+//
+//	See DistanceLawUsesMetricBrightness() in CurvedSpacesOptions.c.)
+//
 //	Since version 6 the light-travel distance h is the program's distance d, and R = 1.
 //	Images with D_L ≤ D₀ keep their full brightness.
 //	All lengths are in the program's own units.
 //	(Version 6.2:  in the de Sitter view an object that keeps its proper size gets no
-//	inverse-square factor, because its image's size already carries it;  see "The de Sitter view".)
+//	inverse-square factor, because its image's size already carries it;  see "The de Sitter view".
+//	With one of the metric's two laws its light falls by 1/(z + 1)⁴ instead, the square of
+//	the ratio of the two luminosity distances.)
 
 //	Added November 2026 (version 6.0.1):  a draw's luminosity, 1 unless the draw sets one.
 static float DrawLuminosity(constant ObjectPlacementData &aPlacement)
@@ -196,7 +216,10 @@ static float DepthCueFactor(
 														//		proper size in the de Sitter view (see "The de Sitter view")
 {
 	float	theFactor,
-			theLuminosityDistance;
+			theLuminosityDistance,
+			theDistance,	//	added December 2026 (version 6.2) from here on
+			theCosine,
+			theOnePlusZ;
 
 	//	brightness, times the object's luminosity (version 6.0.1)
 	theFactor = uniforms.itsBrightness * aLuminosity;
@@ -215,14 +238,38 @@ static float DepthCueFactor(
 			theLuminosityDistance = aDistance;
 		else if (uniforms.itsDistanceLaw < 2.5f)	//	none
 			theLuminosityDistance = 0.0f;
-		else										//	version 6.2:  de Sitter's elliptical space, D_L = sin d
+		else if (uniforms.itsDistanceLaw < 3.5f)	//	version 6.2:  de Sitter's elliptical space, D_L = sin d
 			theLuminosityDistance = sin(min(aDistance, 0.5f * M_PI_F));	//		out to the horizon at d = π/2
+		else if (uniforms.itsDistanceLaw < 4.5f)	//	version 6.2:  de Sitter, the metric's D_L = sinh d cosh d
+		{
+			theDistance				= min(aDistance, 20.0f);	//	so that D_L² stays a number
+			theLuminosityDistance	= sinh(theDistance) * cosh(theDistance);
+		}
+		else										//	version 6.2:  elliptical, the metric's D_L = sin d / cos² d
+		{
+			theDistance				= min(aDistance, 0.5f * M_PI_F);
+			theCosine				= max(cos(theDistance), 1.0e-4f);	//	D_L is infinite at the horizon
+			theLuminosityDistance	= sin(theDistance) / (theCosine * theCosine);
+		}
 
 		if (theLuminosityDistance > uniforms.itsDimmingReference)
 		{
 			theFactor *= (uniforms.itsDimmingReference * uniforms.itsDimmingReference)
 					   / (theLuminosityDistance * theLuminosityDistance);
 		}
+	}
+
+	//	Added December 2026 (version 6.2):  an object that keeps its proper size in the de Sitter
+	//	view, with one of the metric's two laws.  Its image has the area that goes with tanh d
+	//	(or sin d), and its light the distance (z + 1)² times that, so its surface brightness
+	//	falls by 1/(z + 1)⁴.
+	if (uniforms.itsDimmingFlag != 0.0f && ! aDimmingFlag && uniforms.itsDistanceLaw > 3.5f)
+	{
+		if (uniforms.itsDistanceLaw < 4.5f)	//	z + 1 = cosh d
+			theOnePlusZ = cosh(min(aDistance, 20.0f));
+		else								//	z + 1 = 1/cos d
+			theOnePlusZ = 1.0f / max(cos(min(aDistance, 0.5f * M_PI_F)), 1.0e-4f);
+		theFactor /= (theOnePlusZ * theOnePlusZ) * (theOnePlusZ * theOnePlusZ);
 	}
 
 	return min(theFactor, 1024.0f);
@@ -246,6 +293,18 @@ static float DepthCueFactor(
 //	The colors depend on t = ln(1+z) / ln(1+z_max), clamped to [0,1] by RedshiftColor();
 //	itsRedshiftLogScale holds 1/ln(1+z_max).  RedshiftColorParameter() and RedshiftColorRGB()
 //	in CurvedSpacesOptions.c draw the panel's color bar with the same rule and ramps.
+//
+//	Added December 2026 (version 6.2):  "Black beyond the range" (itsRedshiftBlack).
+//	The color ramp then ends at t = GPU_REDSHIFT_BLACK_START instead of t = 1, and from there
+//	the image's light fades in a straight line to nothing at t = 1, where z = z_max
+//	(see RedshiftLightFactor()).  An image whose light has shifted beyond the range is
+//	not seen, as light that has shifted from the visible into the infrared is not seen by eye.
+//	The light factor multiplies the depth cue, so the image fades towards the background,
+//	black or white.  With the setting on, the fragment function works out t at each fragment
+//	from the fragment's own distance (see FragmentDistance()), not from the values at
+//	the triangle's corners:  across a large triangle, such as a wall's, t is far from linear,
+//	and the place where the image goes black has to be right.  With the setting off
+//	nothing changes.
 
 static float RedshiftParameter(
 	float								aDistance,
@@ -258,7 +317,9 @@ static float RedshiftParameter(
 		return -1.0f;
 
 	//	Version 6.1.1:  the chosen distance law in every geometry.
-	if (uniforms.itsDistanceLaw < 0.5f)			//	de Sitter:  ln(1+z) = ln(cosh d), written to avoid overflow
+	//	(Version 6.2:  laws 4 and 5 have the redshifts of laws 0 and 3.)
+	if (uniforms.itsDistanceLaw < 0.5f			//	de Sitter:  ln(1+z) = ln(cosh d), written to avoid overflow
+	 || (uniforms.itsDistanceLaw > 3.5f && uniforms.itsDistanceLaw < 4.5f))
 		theLogOnePlusZ = (aDistance < 1.0f ?
 							log(cosh(aDistance)) :
 							aDistance - M_LN2_F + log(1.0f + exp(-2.0f * aDistance)));
@@ -286,6 +347,11 @@ static half3 RedshiftColor(
 			theColorB;
 
 	t = clamp(t, 0.0h, 1.0h);
+
+	//	Added December 2026 (version 6.2):  with "Black beyond the range" the ramp ends
+	//	at t = GPU_REDSHIFT_BLACK_START, and its last color stays from there on.
+	if (uniforms.itsRedshiftBlack != 0.0f)
+		t = min(t * half(1.0f / GPU_REDSHIFT_BLACK_START), 1.0h);
 
 	if (uniforms.itsRedshiftColoring < 1.5f)	//	red/blue
 	{
@@ -322,6 +388,19 @@ static half3 RedshiftColor(
 	}
 
 	return theColorA + s * (theColorB - theColorA);
+}
+
+//	Added December 2026 (version 6.2):  the share of its light that an image keeps,
+//	1 unless "Black beyond the range" is on (see the note above RedshiftParameter()).
+//	RedshiftLightFactor() in CurvedSpacesOptions.c does the same for the panel's color bar.
+static half RedshiftLightFactor(
+	half								t,			//	the redshift's color parameter, negative for none
+	constant CurvedSpacesUniformData	&uniforms)
+{
+	if (uniforms.itsRedshiftBlack == 0.0f || t < 0.0h)
+		return 1.0h;
+
+	return clamp((1.0h - t) * half(1.0f / (1.0f - GPU_REDSHIFT_BLACK_START)), 0.0h, 1.0h);
 }
 
 //	Added November 2026 (version 4):  the elliptical galaxy.
@@ -611,6 +690,21 @@ static float DeSitterDistance(
 				17.0f);
 }
 
+//	Added December 2026 (version 6.2):  a fragment's own distance from the observer, from
+//	the positions that the vertex function passes on (see VertexOutput).  The rasterizer
+//	interpolates them along the straight lines of the four coordinates, and a point's distance
+//	doesn't depend on the scale of its coordinates, so the functions that give a vertex's
+//	distance give the fragment's too, exactly, wherever in its triangle the fragment lies.
+static float FragmentDistance(
+	float4	aViewPosition,
+	float4	aModelPosition)
+{
+	if (dot(aModelPosition, aModelPosition) == 0.0f)	//	an object of the de Sitter view, in the proper geometry
+		return DeSitterDistance(aViewPosition);
+
+	return ViewDistance(aViewPosition, aModelPosition);
+}
+
 //	The elliptical galaxy in the de Sitter view (see EllipticalGalaxyVertex() above):
 //	the disk of radius ρ about the galaxy's center, perpendicular to the line of sight,
 //	in the proper geometry.  There the galaxy is a ball of radius asin(tanh ρ),
@@ -765,6 +859,8 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 		out.redshift	= -1.0h;
 		out.tint		= half3(1.0h);
 		out.slice		= 0u;
+		out.viewPosition	= float4(0.0f, 0.0f, 0.0f, 1.0f);	//	version 6.2
+		out.modelPosition	= float4(0.0f, 0.0f, 0.0f, 1.0f);
 		return out;
 	}
 
@@ -829,6 +925,11 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 		out.clipDistance = theProperPosition.w;
 #endif
 	}
+
+	//	Added December 2026 (version 6.2):  the positions that give each fragment its own distance
+	//	(see VertexOutput and FragmentDistance()).
+	out.viewPosition	= (theDeSitterObject ? theProperPosition : theTransformedPosition);
+	out.modelPosition	= (theDeSitterObject ? float4(0.0f, 0.0f, 0.0f, 0.0f) : theModelPosition);
 
 	//	Typically we render to the full clipping box.
 	//	The only exceptions are spherical spaces that lack antipodal symmetry
@@ -962,7 +1063,9 @@ fragment half4 CurvedSpacesFragmentFunction(
 	half4	tmpTexelColor,
 			tmpFragmentColor;
 	half	theCue,		//	added November 2026 (version 3)
-			theValue;
+			theValue,
+			theRedshift,	//	added December 2026 (version 6.2)
+			theLight;
 
 	if (gUsePlainTextureSample)	//	modified November 2026 (version 4), was gUsePlainTexture
 	{
@@ -1001,13 +1104,21 @@ fragment half4 CurvedSpacesFragmentFunction(
 	{
 		tmpFragmentColor = in.color * tmpTexelColor;
 
+		//	Added December 2026 (version 6.2):  with "Black beyond the range" the redshift is the fragment's
+		//	own, worked out from its own distance, so that the place where an image goes black is right
+		//	at every point of a large triangle (see the note above RedshiftParameter()).
+		//	Otherwise it is the one interpolated from the triangle's corners, as before.
+		theRedshift = in.redshift;
+		if (uniforms.itsRedshiftBlack != 0.0f && in.redshift >= 0.0h)
+			theRedshift = half(RedshiftParameter(FragmentDistance(in.viewPosition, in.modelPosition), uniforms));
+
 		//	Added November 2026 (version 3):  coloring by redshift.
 		//	The image keeps its shading (the largest of its color components)
 		//	but takes its hue from the redshift.
-		if (in.redshift >= 0.0h)
+		if (theRedshift >= 0.0h)
 		{
 			theValue = max(tmpFragmentColor.r, max(tmpFragmentColor.g, tmpFragmentColor.b));
-			tmpFragmentColor.rgb = theValue * RedshiftColor(in.redshift, uniforms);
+			tmpFragmentColor.rgb = theValue * RedshiftColor(theRedshift, uniforms);
 		}
 
 		//	Added December 2026 (version 6.1):  the object's tint (see ObjectVarietyData),
@@ -1018,15 +1129,18 @@ fragment half4 CurvedSpacesFragmentFunction(
 		//	(see DepthCueFactor()), fading towards the background color,
 		//	black or white.  The colors carry premultiplied alpha,
 		//	so the white background enters with weight alpha.
+		//	(Added December 2026, version 6.2:  with "Black beyond the range" the image's light
+		//	also fades as its redshift nears z_max;  theLight is 1 otherwise.)
+		theLight = RedshiftLightFactor(theRedshift, uniforms);
 		if (uniforms.itsLightBackground != 0.0f)
 		{
-			theCue = min(in.depthCue, 1.0h);
+			theCue = min(in.depthCue, 1.0h) * theLight;
 			tmpFragmentColor.rgb = theCue * tmpFragmentColor.rgb
 								 + half3((1.0h - theCue) * tmpFragmentColor.a);
 		}
 		else
 		{
-			tmpFragmentColor.rgb = in.depthCue * tmpFragmentColor.rgb;
+			tmpFragmentColor.rgb = (in.depthCue * theLight) * tmpFragmentColor.rgb;
 		}
 	}
 
@@ -1151,6 +1265,11 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 						ViewDistance(theTransformedPosition, pointPositions[thePoint]));
 		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity, true);	//	version 6.0.1:  the luminosity (version 6.1:  the object's);  version 6.2:  a point source keeps the inverse-square law
 		theRedshift	= RedshiftParameter(theDistance, uniforms);
+
+		//	Added December 2026 (version 6.2):  with "Black beyond the range" the point's light,
+		//	and a star's, fades as its redshift nears z_max (see RedshiftLightFactor()).
+		if (uniforms.itsRedshiftBlack != 0.0f)
+			theDepthCue *= float(RedshiftLightFactor(half(theRedshift), uniforms));
 	}
 	else
 	{

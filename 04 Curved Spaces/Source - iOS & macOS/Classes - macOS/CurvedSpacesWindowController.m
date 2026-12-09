@@ -71,6 +71,7 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define DTP_GRID_MARGIN		 12		//	version 6.0.1:  the All view's outer margin, so it fits a 16-inch MacBook Pro's screen
 #define DTP_TAB_MARGIN		 12
 #define DTP_LABEL_WIDTH		124
+#define DTP_BLACK_BEYOND_ROW_HEIGHT	26	//	version 6.2:  the Light tab's row "Black beyond the range (Olbers)"
 #define DTP_VALUE_WIDTH		 72
 #define MAX_TELESCOPE_DEPTHS 16
 #define TILING_PADDING		1.0			//	HYPERBOLIC_TILING_RADIUS_PADDING in CurvedSpacesFileIO.c
@@ -105,9 +106,14 @@ static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
 //	Modified November 2026 (version 6):  the colors are spread evenly in ln(1+z)
 //	from z = 0 to z_max (see RedshiftColorParameter()), and the ticks mark round
 //	values of z (1, 3, 10, 30, ...) at t = ln(1+z)/ln(1+z_max), and z_max at the end.
+//	Added December 2026 (version 6.2):  with "Black beyond the range" the ramp ends at
+//	t = REDSHIFT_BLACK_START and the bar then fades to black, or to white on the light
+//	background (see RedshiftColorRamp() and RedshiftLightFactor()).
 @interface CurvedSpacesRedshiftColorBar : NSView
 @property (nonatomic) RedshiftColoring	coloring;
 @property (nonatomic) double			redshiftRange;	//	z_max
+@property (nonatomic) BOOL				blackBeyondRange;	//	version 6.2
+@property (nonatomic) BOOL				lightBackground;	//	version 6.2
 @end
 
 @implementation CurvedSpacesRedshiftColorBar
@@ -123,10 +129,13 @@ static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
 	double			theRGB[3],
 					t,
 					z,
-					theRange;
+					theRange,
+					theLight,		//	version 6.2
+					theBackground;
 	NSInteger		i,
 					theNumSteps;
-	unsigned int	k;
+	unsigned int	k,
+					c;				//	version 6.2
 	NSDictionary	*theAttributes;
 	NSString		*theLabel;
 	NSSize			theLabelSize;
@@ -149,7 +158,11 @@ static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
 	for (i = 0; i < theNumSteps; i++)
 	{
 		t = (i + 0.5) / theNumSteps;
-		RedshiftColorRGB(_coloring, t, theRGB);
+		RedshiftColorRGB(_coloring, RedshiftColorRamp(t, _blackBeyondRange), theRGB);	//	version 6.2:  the ramp's place
+		theLight		= RedshiftLightFactor(t, _blackBeyondRange);					//	version 6.2
+		theBackground	= (_lightBackground ? 1.0 : 0.0);
+		for (c = 0; c < 3; c++)
+			theRGB[c] = theLight * theRGB[c] + (1.0 - theLight) * theBackground;
 		[[NSColor colorWithSRGBRed:LinearToSRGB(theRGB[0]) green:LinearToSRGB(theRGB[1]) blue:LinearToSRGB(theRGB[2]) alpha:1.0] set];
 		NSRectFill(NSMakeRect(theBar.origin.x + i, theBar.origin.y, 1.0, theBar.size.height));
 	}
@@ -631,9 +644,10 @@ static NSString * const	kSettingFogLength				= @"FogLength";
 static NSString * const	kSettingDimming					= @"Dimming";
 static NSString * const	kSettingRedshiftColors			= @"RedshiftColors";
 static NSString * const	kSettingDimmingReference		= @"FullBrightnessTo";	//	version 6:  D₀
-static NSString * const	kSettingDistanceLaw				= @"DistanceLaw";		//	version 6.1.1:  by geometry (default), de Sitter, Hubble law or none (version 6.2:  or elliptical)
+static NSString * const	kSettingDistanceLaw				= @"DistanceLaw";		//	version 6.1.1:  by geometry (default), de Sitter, Hubble law or none (version 6.2:  or elliptical, or either de Sitter law with the metric's D_L)
 static NSString * const	kSettingDeSitterView			= @"DeSitterView";		//	version 6.2:  the de Sitter view (off by default)
 static NSString * const	kSettingRedshiftRange			= @"RedshiftRange";		//	version 6:  z_max (replaces version 3's DeSitterRadius)
+static NSString * const	kSettingBlackBeyondRange		= @"BlackBeyondRange";	//	version 6.2:  the redshift colors end in black at z_max (off by default)
 static NSString * const	kSettingBrightness				= @"Brightness";
 static NSString * const	kSettingLightBackground			= @"LightBackground";
 static NSString * const	kSettingAperture				= @"Aperture";
@@ -1451,6 +1465,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		kSettingDeSitterView:		@(md->itsDeSitterView),			//	version 6.2
 		kSettingDimmingReference:	@(md->itsDimmingReference),	//	version 6
 		kSettingRedshiftRange:		@(md->itsRedshiftRange),
+		kSettingBlackBeyondRange:	@(md->itsBlackBeyondRange),	//	version 6.2
 		kSettingBrightness:			@(md->itsBrightness),
 		kSettingLightBackground:	@(md->itsLightBackgroundFlag),
 		kSettingAperture:			@(md->itsAperture),
@@ -1565,12 +1580,13 @@ static void WriteModelSettings(
 	if (SETTING(kSettingDistanceLaw))		//	version 6.1.1;  spaces saved earlier take the default, by geometry
 	{
 		n = [v intValue];
-		if (n >= (int) DistanceLawByGeometry && n <= (int) DistanceLawElliptical)	//	version 6.2:  the elliptical law too
+		if (n >= (int) DistanceLawByGeometry && n <= (int) DistanceLawEllipticalMetric)	//	version 6.2:  the elliptical law and the two metric laws too
 			md->itsDistanceLaw = (DistanceLaw) n;
 	}
 	if (SETTING(kSettingDeSitterView))		md->itsDeSitterView				= [v boolValue];	//	version 6.2;  spaces saved earlier take the default, off
 	if (SETTING(kSettingDimmingReference))	md->itsDimmingReference		= ClampDouble([v doubleValue], MIN_DIMMING_REFERENCE, MAX_DIMMING_REFERENCE);	//	version 6
 	if (SETTING(kSettingRedshiftRange))		md->itsRedshiftRange			= ClampDouble([v doubleValue], MIN_REDSHIFT_RANGE, MAX_REDSHIFT_RANGE);
+	if (SETTING(kSettingBlackBeyondRange))	md->itsBlackBeyondRange			= [v boolValue];	//	version 6.2;  spaces saved earlier take the default, off
 	if (SETTING(kSettingBrightness))		md->itsBrightness				= ClampDouble([v doubleValue], MIN_BRIGHTNESS, MAX_BRIGHTNESS);
 	if (SETTING(kSettingLightBackground))	md->itsLightBackgroundFlag		= [v boolValue];
 	if (SETTING(kSettingAperture))			md->itsAperture					= ClampDouble([v doubleValue], 0.0, 1.0);
@@ -1971,6 +1987,7 @@ static bool HornBuildProgress(
 					*itsLegendCheckbox,				//	version 6.0.1
 					*itsDimmingCheckbox,
 					*itsDeSitterViewCheckbox,		//	version 6.2
+					*itsBlackBeyondRangeCheckbox,	//	version 6.2
 					*itsBrightnessResetButton,
 					*itsLightBackgroundCheckbox,
 					*itsObjectNewPositionsButton,	//	version 5 from here on
@@ -3953,7 +3970,14 @@ CleanUpOpenSpace:
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawHubble];
 	[itsDistanceLawPopUp addItemWithTitle:@"None"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawNone];
-	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  By default de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in spherical spaces;  Restore Default goes back to that.  Elliptical is de Sitter's law in his elliptical space, with the horizon at d = π/2;  it is the default in spherical spaces while the de Sitter view is on."];
+	//	Added December 2026 (version 6.2):  the two de Sitter laws with the luminosity distance
+	//	that the metric gives a source at rest, below a separator.  They are never defaults.
+	[[itsDistanceLawPopUp menu] addItem:[NSMenuItem separatorItem]];
+	[itsDistanceLawPopUp addItemWithTitle:@"de Sitter (z + 1 = cosh d, D_L = sinh d cosh d)"];
+	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawDeSitterMetric];
+	[itsDistanceLawPopUp addItemWithTitle:@"Elliptical (z + 1 = 1/cos d, D_L = sin d / cos² d)"];
+	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawEllipticalMetric];
+	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  By default de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in spherical spaces;  Restore Default goes back to that.  Elliptical is de Sitter's law in his elliptical space, with the horizon at d = π/2;  it is the default in spherical spaces while the de Sitter view is on.  The two laws below the line keep de Sitter's redshift and take the luminosity distance that his metric gives a source at rest, (z + 1)² times the one above them.  With them, inverse-square dimming also dims the objects that keep their size in the de Sitter view, by 1/(z + 1)⁴."];
 
 	//	Added December 2026 (version 6.2):  the de Sitter view, with a note on what it does in this space
 	y -= 30.0;
@@ -4016,6 +4040,14 @@ CleanUpOpenSpace:
 							self, @selector(deepTilingRedshiftRangeChanged:), kSettingRedshiftRange);
 	[itsRedshiftRangeSlider setToolTip:@"The redshift z_max that takes the last color.  The colors are spread evenly in ln(1+z) from z = 0 to z_max.  Double-click to restore the default."];
 	itsRedshiftRangeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+
+	//	Added December 2026 (version 6.2):  "Black beyond the range (Olbers)", below the range's slider
+	y -= DTP_BLACK_BEYOND_ROW_HEIGHT;
+	itsBlackBeyondRangeCheckbox = AddCheckbox(theTab, @"Black beyond the range (Olbers)",
+							NSMakeRect(theControlX, y + 2.0, W - theControlX - DTP_TAB_MARGIN, 20.0),
+							self, @selector(deepTilingBlackBeyondRangeChanged:));
+	[itsBlackBeyondRangeCheckbox setToolTip:@"With the redshift colors on:  the colors reach their last color at three quarters of the range (in ln(1+z)), and from there each image's light fades, to nothing at z_max.  An image beyond z_max is not seen, as light that has shifted from the visible into the infrared is not seen by eye, so the slider above sets where the dark begins.  On the light background the images fade to white.  See \"The dark night sky\" in the Read Me for Olbers' paradox."];
+	AttachRestoreDefaultMenu(itsBlackBeyondRangeCheckbox, kSettingBlackBeyondRange, self);
 
 	y -= 46.0;
 	itsDimmingNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 44.0), true);
@@ -4480,7 +4512,8 @@ CleanUpOpenSpace:
 	unsigned int		theNumRightAngles;		//	version 6.0.1
 	RedshiftColoring	theColoring;
 	DistanceLaw			theLaw;			//	version 6.1.1
-	bool				theDeSitterFlag;	//	version 6.2
+	bool				theDeSitterFlag,	//	version 6.2
+						theBlackFlag;		//	version 6.2
 	ObjectSettings		theObjects[NUM_OBJECT_SLOTS];	//	version 5;  version 6:  by placement
 	const ObjectSettings	*theSeveral;
 	unsigned int		theNumSeveralKinds,				//	version 6.0.1
@@ -4546,6 +4579,7 @@ CleanUpOpenSpace:
 	theColoring						= md->itsRedshiftColoring;
 	theLaw							= EffectiveDistanceLaw(md);	//	version 6.1.1:  the default resolved by geometry
 	theDeSitterFlag					= md->itsDeSitterView;		//	version 6.2
+	theBlackFlag					= md->itsBlackBeyondRange;	//	version 6.2
 	theBrightness					= md->itsBrightness;
 	theLightFlag					= md->itsLightBackgroundFlag;
 	memcpy(theObjects, md->itsObjects, sizeof(theObjects));	//	version 5
@@ -4928,6 +4962,13 @@ CleanUpOpenSpace:
 	[itsRedshiftRangeValue setStringValue:[NSString stringWithFormat:@"z ≤ %@", FormatRedshift(theRedshiftRange)]];
 	[itsRedshiftColorBar setRedshiftRange:theRedshiftRange];
 
+	//	Version 6.2:  "Black beyond the range", which goes with the redshift colors
+	[itsBlackBeyondRangeCheckbox setState:(theBlackFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsBlackBeyondRangeCheckbox setEnabled:(theCuesFlag && theColoring != RedshiftColoringNone && theLaw != DistanceLawNone)];
+	[itsRedshiftColorBar setBlackBeyondRange:(theBlackFlag ? YES : NO)];
+	[itsRedshiftColorBar setLightBackground:(theLightFlag ? YES : NO)];
+	[itsRedshiftColorBar setNeedsDisplay:YES];
+
 	//	Version 6.1.1:  the chosen law, in every geometry.
 	theZ = RedshiftOfDistance(theLaw, theEffectiveDepth);
 	if ( ! theCuesFlag )
@@ -4953,6 +4994,19 @@ CleanUpOpenSpace:
 					theEffectiveDepth, FormatRedshift(theZ), LuminosityDistance(theLaw, theEffectiveDepth)];
 			else
 				theText = @"de Sitter's elliptical space with R\u00A0=\u00A01 and χ\u00A0=\u00A0d, so D_L\u00A0=\u00A0sin\u00A0d and z\u00A0+\u00A01\u00A0=\u00A01/cos\u00A0d. The drawing depth reaches the horizon at d\u00A0=\u00A0π/2, where z is infinite.";
+			break;
+		case DistanceLawDeSitterMetric:	//	version 6.2:  the metric's luminosity distance for a source at rest
+			theText = [NSString stringWithFormat:
+				@"de Sitter with R\u00A0=\u00A01 and h\u00A0=\u00A0d, and the metric's D_L\u00A0=\u00A0sinh\u00A0d\u00A0cosh\u00A0d for a source at rest; z\u00A0+\u00A01\u00A0=\u00A0cosh\u00A0d. At the drawing depth d\u00A0=\u00A0%.3g: z\u00A0=\u00A0%@, D_L\u00A0=\u00A0%.4g.",
+				theEffectiveDepth, FormatRedshift(theZ), LuminosityDistance(theLaw, theEffectiveDepth)];
+			break;
+		case DistanceLawEllipticalMetric:	//	version 6.2;  z and D_L are infinite from the horizon on
+			if (isfinite(theZ))
+				theText = [NSString stringWithFormat:
+					@"de Sitter's elliptical space with R\u00A0=\u00A01 and χ\u00A0=\u00A0d, and the metric's D_L\u00A0=\u00A0sin\u00A0d\u00A0/\u00A0cos²\u00A0d for a source at rest; z\u00A0+\u00A01\u00A0=\u00A01/cos\u00A0d. At the drawing depth d\u00A0=\u00A0%.3g: z\u00A0=\u00A0%@, D_L\u00A0=\u00A0%.4g.",
+					theEffectiveDepth, FormatRedshift(theZ), LuminosityDistance(theLaw, theEffectiveDepth)];
+			else
+				theText = @"de Sitter's elliptical space with R\u00A0=\u00A01 and χ\u00A0=\u00A0d, and the metric's D_L\u00A0=\u00A0sin\u00A0d\u00A0/\u00A0cos²\u00A0d for a source at rest; z\u00A0+\u00A01\u00A0=\u00A01/cos\u00A0d. The drawing depth reaches the horizon at d\u00A0=\u00A0π/2, where z and D_L are infinite.";
 			break;
 		default:
 			theText = @"No distance law: no inverse-square dimming and no redshift colors.";
@@ -5736,6 +5790,7 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingDeSitterView])		SetDeSitterView(md, b);	//	version 6.2
 	else if ([aKey isEqualToString:kSettingDimmingReference])	SetDimmingReference(md, v);	//	version 6
 	else if ([aKey isEqualToString:kSettingRedshiftRange])		SetRedshiftRange(md, v);
+	else if ([aKey isEqualToString:kSettingBlackBeyondRange])	SetBlackBeyondRange(md, b);	//	version 6.2
 	else if ([aKey isEqualToString:kSettingBrightness])			SetBrightness(md, v);
 	else if ([aKey isEqualToString:kSettingLightBackground])	SetLightBackgroundFlag(md, b);
 	else if ([aKey isEqualToString:kSettingAperture])			WriteModelSettings(md, @{kSettingAperture: aValue});
@@ -7512,6 +7567,18 @@ static NSString *FillPopoverTitle(
 
 	[itsModel lockModelData:&md];
 	SetRedshiftRange(md, pow(10.0, [itsRedshiftRangeSlider doubleValue]));
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingBlackBeyondRangeChanged:(id)sender
+{
+	//	Added December 2026 (version 6.2):  "Black beyond the range (Olbers)" (see itsBlackBeyondRange in ModelData).
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetBlackBeyondRange(md, [itsBlackBeyondRangeCheckbox state] == NSControlStateValueOn);
 	[itsModel unlockModelData:&md];
 
 	[self refreshDeepTilingPanel];

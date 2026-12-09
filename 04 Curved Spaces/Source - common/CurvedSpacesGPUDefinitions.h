@@ -177,10 +177,21 @@ typedef struct
 
 	//	Added December 2026 (version 6.1.1), also at the end:  the distance law,
 	//	0 = de Sitter, 1 = Hubble law, 2 = none (see EffectiveDistanceLaw()).
-	//	(Version 6.2:  3 = de Sitter's elliptical space.)
+	//	(Version 6.2:  3 = de Sitter's elliptical space;  4 and 5 = laws 0 and 3 with the luminosity
+	//	distance that the metric gives a source at rest, (z + 1)² times theirs.)
 	float	itsDistanceLaw;
 
+	//	Added December 2026 (version 6.2), also at the end:  "Black beyond the range",
+	//	1 = the redshift colors end in black at z_max, 0 = they end in red as before
+	//	(see RedshiftLightFactor() in CurvedSpacesGPUFunctions.metal).
+	float	itsRedshiftBlack;
+
 } CurvedSpacesUniformData;
+
+//	Added December 2026 (version 6.2):  with "Black beyond the range" the color ramp ends at this value
+//	of the color parameter t, and the light fades from there to nothing at t = 1.
+//	REDSHIFT_BLACK_START in CurvedSpaces-Common.h must have the same value.
+#define GPU_REDSHIFT_BLACK_START	0.75f
 
 //	For the most part the same GPU vertex function works for all three geometries
 //	(spherical, Euclidean and hyperbolic).  The exceptions are

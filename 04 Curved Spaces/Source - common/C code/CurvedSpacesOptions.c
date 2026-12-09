@@ -1714,12 +1714,15 @@ void LegendText(
 	{
 		if (md->itsRedshiftColoring != RedshiftColoringNone && theCuesFlag)
 		{
+			//	Version 6.2:  with "Black beyond the range" the line says so.
 			if (md->itsRedshiftRange < 100.0)
-				AppendLegendLine(aBuffer, aBufferSize, "z_max = %.3g", md->itsRedshiftRange);
+				AppendLegendLine(aBuffer, aBufferSize, "z_max = %.3g%s", md->itsRedshiftRange,
+					md->itsBlackBeyondRange ? ", black beyond" : "");
 			else
 			{
 				FormatWithSeparators((unsigned long long) llround(md->itsRedshiftRange), theCount, sizeof(theCount));
-				AppendLegendLine(aBuffer, aBufferSize, "z_max = %s", theCount);
+				AppendLegendLine(aBuffer, aBufferSize, "z_max = %s%s", theCount,
+					md->itsBlackBeyondRange ? ", black beyond" : "");
 			}
 		}
 		else
@@ -1753,6 +1756,12 @@ void LegendText(
 				break;
 			case DistanceLawElliptical:	//	version 6.2
 				AppendLegendLine(aBuffer, aBufferSize, "de Sitter, elliptical: z + 1 = 1/cos d, D_L = sin d");
+				break;
+			case DistanceLawDeSitterMetric:	//	version 6.2
+				AppendLegendLine(aBuffer, aBufferSize, "de Sitter: z + 1 = cosh d, D_L = sinh d cosh d");
+				break;
+			case DistanceLawEllipticalMetric:	//	version 6.2
+				AppendLegendLine(aBuffer, aBufferSize, "de Sitter, elliptical: z + 1 = 1/cos d, D_L = sin d / cos\u00B2 d");
 				break;
 			default:
 				AppendLegendLine(aBuffer, aBufferSize, "No distance law");
@@ -1969,14 +1978,21 @@ double RedshiftOfDistance(
 	//	(it was de Sitter in hyperbolic spaces, the Hubble law in flat ones, none in spherical ones).
 	//	Version 6.2:  de Sitter's elliptical space, whose redshift is infinite from the horizon
 	//	d = π/2 on.
+	//	(Version 6.2 also:  the laws with the metric's luminosity distance keep these redshifts.)
 	switch (aDistanceLaw)
 	{
-		case DistanceLawDeSitter:	return cosh(aDistance) - 1.0;	//	de Sitter:  z + 1 = cosh d
-		case DistanceLawHubble:		return aDistance;				//	Hubble law:  z = d
-		case DistanceLawElliptical:	return (aDistance < 0.5 * PI && cos(aDistance) > 0.0 ?
-											1.0 / cos(aDistance) - 1.0 :	//	elliptical space:  z + 1 = 1/cos d
-											INFINITY);
-		default:					return -1.0;
+		case DistanceLawDeSitter:
+		case DistanceLawDeSitterMetric:
+			return cosh(aDistance) - 1.0;	//	de Sitter:  z + 1 = cosh d
+		case DistanceLawHubble:
+			return aDistance;				//	Hubble law:  z = d
+		case DistanceLawElliptical:
+		case DistanceLawEllipticalMetric:
+			return (aDistance < 0.5 * PI && cos(aDistance) > 0.0 ?
+						1.0 / cos(aDistance) - 1.0 :	//	elliptical space:  z + 1 = 1/cos d
+						INFINITY);
+		default:
+			return -1.0;
 	}
 }
 
@@ -1989,13 +2005,98 @@ double LuminosityDistance(
 	//	or 0.0 if there is none.  Version 6.1.1:  the law is chosen.
 	//	Version 6.2:  de Sitter's elliptical space, D_L = sin d out to the horizon d = π/2.
 	//	From the horizon on D_L stays 1, as DepthCueFactor() has it.
+	//	Version 6.2 also:  the two laws with the luminosity distance that de Sitter's metric gives
+	//	a source at rest, (z + 1)² times the one above (see DistanceLawUsesMetricBrightness()).
+	//	In the elliptical space that distance is infinite from the horizon on.
 	switch (aDistanceLaw)
 	{
 		case DistanceLawDeSitter:	return tanh(aDistance);	//	de Sitter, R = 1, h = d
 		case DistanceLawHubble:		return aDistance;		//	Hubble law, q₀ = 1
 		case DistanceLawElliptical:	return (aDistance < 0.5 * PI ? sin(aDistance) : 1.0);	//	elliptical space, R = 1, χ = d
+		case DistanceLawDeSitterMetric:
+			return sinh(aDistance) * cosh(aDistance);		//	(z + 1)² tanh d
+		case DistanceLawEllipticalMetric:
+			return (aDistance < 0.5 * PI && cos(aDistance) > 0.0 ?
+						sin(aDistance) / (cos(aDistance) * cos(aDistance)) :	//	(z + 1)² sin d
+						INFINITY);
 		default:					return 0.0;
 	}
+}
+
+bool DistanceLawUsesMetricBrightness(
+	DistanceLaw	aDistanceLaw)
+{
+	//	Added December 2026 (version 6.2):  does the law take the luminosity distance that
+	//	de Sitter's metric gives a source at rest?
+	//
+	//	In the static metric the light of a source at rest at distance d reaches the observer
+	//	at the origin spread over the area 4π sinh² d (with h = d and R = 1;  in the elliptical
+	//	space 4π tan² d).  Each photon arrives with 1/(z + 1) of its energy, and the photons
+	//	arrive at 1/(z + 1) of the rate at which they left, because the observer sees the
+	//	source's clock run slow by the same factor that reddens its light.  So the flux is
+	//	L / (4π D_L²) with D_L = sinh d cosh d = (z + 1)² tanh d (elliptical:  sin d / cos² d
+	//	= (z + 1)² sin d).  The program's first laws, DistanceLawDeSitter and
+	//	DistanceLawElliptical, take D_L = tanh d and D_L = sin d instead, the distance r₁ of
+	//	the paper that the program follows, with neither factor of z + 1.  They stay the defaults.
+	//
+	//	With a metric law, inverse-square dimming also dims the objects that keep their proper
+	//	size in the de Sitter view, by 1/(z + 1)⁴:  such an object's image has the area that
+	//	goes with tanh d (or sin d), so its surface brightness falls by the square of
+	//	D_L / tanh d = (z + 1)².  See DepthCueFactor() in CurvedSpacesGPUFunctions.metal.
+	return aDistanceLaw == DistanceLawDeSitterMetric
+		|| aDistanceLaw == DistanceLawEllipticalMetric;
+}
+
+void SetBlackBeyondRange(
+	ModelData	*md,
+	bool		aBlackBeyondRange)
+{
+	//	Added December 2026 (version 6.2):  see itsBlackBeyondRange.
+	md->itsBlackBeyondRange = aBlackBeyondRange;
+	md->itsChangeCount++;
+}
+
+double RedshiftColorRamp(
+	double	t,					//	the redshift's color parameter (see RedshiftColorParameter())
+	bool	aBlackBeyondRange)	//	itsBlackBeyondRange
+{
+	//	Added December 2026 (version 6.2):  the place along the color ramp, in [0,1], to pass
+	//	to RedshiftColorRGB().  With "Black beyond the range" the ramp ends at
+	//	t = REDSHIFT_BLACK_START, and the last color stays from there on while the light
+	//	fades (see RedshiftLightFactor()).  RedshiftColor() in CurvedSpacesGPUFunctions.metal
+	//	does the same.
+	if ( ! (t > 0.0) )
+		return 0.0;
+	if (t > 1.0)
+		t = 1.0;
+	if (aBlackBeyondRange)
+	{
+		t /= REDSHIFT_BLACK_START;
+		if (t > 1.0)
+			t = 1.0;
+	}
+
+	return t;
+}
+
+double RedshiftLightFactor(
+	double	t,					//	the redshift's color parameter (see RedshiftColorParameter())
+	bool	aBlackBeyondRange)	//	itsBlackBeyondRange
+{
+	//	Added December 2026 (version 6.2):  the share of its light that an image keeps,
+	//	1 unless "Black beyond the range" is on.  Then the light falls in a straight line
+	//	from 1 at t = REDSHIFT_BLACK_START to 0 at t = 1, where z = z_max, and stays 0 beyond.
+	//	RedshiftLightFactor() in CurvedSpacesGPUFunctions.metal does the same.
+	double	theFactor;
+
+	if ( ! aBlackBeyondRange )
+		return 1.0;
+
+	theFactor = (1.0 - t) / (1.0 - REDSHIFT_BLACK_START);
+	if ( ! (theFactor > 0.0) )
+		return 0.0;
+
+	return (theFactor < 1.0 ? theFactor : 1.0);
 }
 
 double RedshiftColorParameter(
