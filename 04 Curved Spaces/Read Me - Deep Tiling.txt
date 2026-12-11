@@ -1,5 +1,5 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.2)
-=====================================================
+Curved Spaces -- deep hyperbolic tiling (version 6.2.1)
+=======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
 GNU General Public License, version 2 or later), modified to tile hyperbolic
@@ -90,6 +90,12 @@ as their redshift nears the end of the Redshift color range, and the part
 full name, Curved Spaces Deep Tiling, in the menu bar and the Finder, and
 the line "deep-field views of tiled universes" in the About panel.  Its
 tests run on GitHub at every push.
+
+Version 6.2.1 changes the program's icon and nothing else in the program.
+The icon is now a part of Webb's First Deep Field, the cluster of galaxies
+SMACS 0723 with its arcs.  Weeks' program and the versions up to 6.2 have a
+spiral galaxy, so the two programs can now be told apart in the Dock (see
+"The program's icon").
 
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
@@ -1533,6 +1539,28 @@ each field's credit below it.  The credits:
         MIDIS collaboration, M. Zamani (ESA/Webb)
 
 
+The program's icon
+------------------
+
+Since version 6.2.1 the icon shows the middle of Webb's First Deep Field, SMACS
+0723 (2022), one of the fields of the Deep Field window:  the bright star with
+its spikes, the cluster's central galaxies and the arcs around them.  It is the
+square of 1850 pixels whose top left corner is pixel (1560, 1330) of the
+released image of 4537 x 4630 pixels, reduced to the icon's sizes, 16 to 1024
+pixels.  The picture is cut and reduced and not changed otherwise.  It has the
+rounded square shape and the soft shadow of the icons of macOS 11 and later,
+and a thin light line along its edge, so that the dark picture keeps its shape
+on a dark background.  At the smallest sizes only the star and the central
+galaxies can be made out.
+
+Credit:  NASA, ESA, CSA, STScI.  The terms are those of the Deep Field window's
+fields from NASA and STScI (see "Credits and terms" there):  the image is in
+the public domain, and the credit is to be shown.
+
+Up to version 6.2 the icon was the spiral galaxy of Weeks' program.  The icon
+set of the iOS version is unchanged and still has the galaxy.
+
+
 Recording video
 ---------------
 
@@ -1929,6 +1957,16 @@ The modifications were made on an Apple M1 Mac.
     this release.  For the Distance law menu, the full name and the About
     panel's line, which were added on a Mac before the view, no record of
     tests on screen was at hand.
+-   Version 6.2.1:  the icon.  Its ten images were made from the field's
+    image as the released version 6.2 holds it, whose checksum (SHA-256) is
+    the one that the program asks of a downloaded copy.  They were looked at
+    beside each other at every size, on a light and on a dark background, as
+    images and not in a running system.  At every push GitHub's Mac builds
+    the program, where iconutil makes the icon file from the ten images, and
+    then unpacks the icon file again and sees that it holds ten images of
+    the right sizes (support/ci/check-icon.sh in the tests' folder).  That
+    check looks at sizes only.  How the icon looks in the Dock and the Finder
+    can be judged only on a Mac's screen.
 
 
 Changes from Weeks' code
@@ -2318,6 +2356,24 @@ Version 6.2:
 -   Tests - de Sitter view (new folder):  the tests of the view (see "What
     was tested before release").  They are not part of the program.
     .github/workflows/tests.yml (new):  has GitHub run them at every push.
+
+Version 6.2.1:
+
+-   The Mac's icon set ("Source - iOS & macOS/Supporting files - macOS/
+    CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset"):  ten images of
+    Webb's First Deep Field, icon_16x16.png to icon_512x512@2x.png (16 to 1024
+    pixels, under the names that iconutil asks for), replace Weeks' six
+    images of a galaxy, Galaxy-16.png to Galaxy-256.png (16 to 256 pixels),
+    and Contents.json names them (see "The program's icon").  The icon set of
+    the iOS version ("Source - common/CurvedSpacesImages.xcassets") is
+    unchanged.
+-   build-mac.sh:  iconutil, which is part of macOS, makes the icon file
+    AppIcon.icns from those ten images.  The prebuilt AppIcon.icns of version
+    2.1 is removed.  Version 6.2.1 (build 21).  The Xcode project's Mac
+    target has version 6.2.1 (21).
+-   Tests - de Sitter view/support/ci/check-icon.sh (new), and a step of
+    .github/workflows/tests.yml that runs it after the build on macOS.  No
+    source file of the program is changed.
 
 
 Timings and memory

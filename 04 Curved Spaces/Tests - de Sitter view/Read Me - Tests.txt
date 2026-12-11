@@ -354,9 +354,11 @@ one of GitHub's computers:
 
 -   Tests on Linux:  the full set.
 -   Tests and build on macOS:  the full set;  then build-mac.sh, which
-    compiles and links the whole program;  then the program's three sets of
-    GPU functions through Metal's own compiler, in the way the program
-    compiles them when it starts.  (The small tool
+    compiles and links the whole program;  then, since version 6.2.1, the
+    built program's icon file, which must unpack to the ten images of the
+    Mac's icon set, each of its size (support/ci/check-icon.sh);  then the
+    program's three sets of GPU functions through Metal's own compiler, in
+    the way the program compiles them when it starts.  (The small tool
     support/mac/compile-gpu-functions.m does that.  It opens no window.)
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
@@ -571,6 +573,8 @@ support/mac/compile-gpu-functions.m
                                 compiler, as the program does when it starts
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
+support/ci/check-icon.sh        checks the built program's icon file (macOS;
+                                since version 6.2.1)
 .github/workflows/tests.yml     (at the top of the repository) has GitHub
                                 run all of this at every push
 

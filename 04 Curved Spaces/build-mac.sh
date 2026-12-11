@@ -27,8 +27,8 @@ set -eo pipefail
 APP_NAME="Curved Spaces Deep Tiling"
 EXECUTABLE_NAME="CurvedSpaces-DeepTiling"
 BUNDLE_ID="org.example.CurvedSpaces-DeepTiling"
-MARKETING_VERSION="6.2"
-BUILD_NUMBER="20"
+MARKETING_VERSION="6.2.1"
+BUILD_NUMBER="21"
 MIN_MACOS="11.0"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"			#	.../04 Curved Spaces
@@ -217,9 +217,16 @@ else
 	echo "  deep fields:  none (no folder $DEEP_FIELDS_DIR);  the program can download them"
 fi
 
-#	Program icon.  The prebuilt AppIcon.icns holds the PNG images
-#	of CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset (16 to 256 pixels).
-cp "$PREBUILT/AppIcon.icns" "$RES/"
+#	Program icon.  iconutil, which is part of macOS, makes AppIcon.icns from
+#	the ten PNG images of CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset
+#	(16 to 1024 pixels), whose files have the names that iconutil asks for.
+#	(Up to version 6.2 the script copied a prebuilt AppIcon.icns.)
+theIconSet="$OBJ/AppIcon.iconset"
+rm -rf "$theIconSet"
+mkdir -p "$theIconSet"
+cp "$MAC_SUPPORT/CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset"/icon_*.png "$theIconSet/"
+iconutil --convert icns --output "$RES/AppIcon.icns" "$theIconSet"
+echo "  icon:  AppIcon.icns from $(ls "$theIconSet" | wc -l | tr -d ' ') images"
 
 #	Info.plist, with the values that Xcode would fill in
 thePlist="$APP/Contents/Info.plist"

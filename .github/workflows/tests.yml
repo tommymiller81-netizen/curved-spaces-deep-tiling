@@ -1,14 +1,16 @@
 #   Has GitHub run the tests of the de Sitter view at every push, on Linux and
-#   on macOS.  On macOS it also builds the program with build-mac.sh and
-#   compiles the GPU functions with Metal's compiler, as the program does when
-#   it starts.  A third job breaks the program on purpose, one change at a
-#   time, and sees that the tests notice.  See "Tests on GitHub" in
+#   on macOS.  On macOS it also builds the program with build-mac.sh, checks
+#   the built program's icon file, and compiles the GPU functions with Metal's
+#   compiler, as the program does when it starts.  A third job breaks the
+#   program on purpose, one change at a time, and sees that the tests notice.
+#   See "Tests on GitHub" in
 #   "04 Curved Spaces/Tests - de Sitter view/Read Me - Tests.txt".
 #
 #   The results show on the repository's Actions page, and as a mark beside
 #   each commit.  The workflow reads the repository and writes nothing to it.
 #
 #   Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
+#   The check of the icon file was added with version 6.2.1.
 
 name: Tests
 
@@ -92,7 +94,16 @@ jobs:
           set +e
           BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
           bash "$TESTS/support/ci/report.sh" "Build on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
-              'Building|compiler:|SDK:|Compiling|deep fields:|Done:'
+              'Building|compiler:|SDK:|Compiling|deep fields:|icon:|Done:'
+
+      - name: Check the built program's icon file
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/check-icon.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$PROGRAM/Source - iOS & macOS/Supporting files - macOS/CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Icon on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" 'icon:'
 
       - name: Compile the GPU functions as the program does when it starts
         if: ${{ !cancelled() }}
