@@ -92,10 +92,10 @@ the line "deep-field views of tiled universes" in the About panel.  Its
 tests run on GitHub at every push.
 
 Version 6.2.1 changes the program's icon and nothing else in the program.
-The icon is now a part of Webb's First Deep Field, the cluster of galaxies
-SMACS 0723 with its arcs.  Weeks' program and the versions up to 6.2 have a
-spiral galaxy, so the two programs can now be told apart in the Dock (see
-"The program's icon").
+The icon is now a part of the Hubble Ultra Deep Field that shows galaxies
+and no star.  Weeks' program and the versions up to 6.2 have a spiral
+galaxy, so the two programs can now be told apart in the Dock (see "The
+program's icon").
 
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
@@ -1542,20 +1542,33 @@ each field's credit below it.  The credits:
 The program's icon
 ------------------
 
-Since version 6.2.1 the icon shows the middle of Webb's First Deep Field, SMACS
-0723 (2022), one of the fields of the Deep Field window:  the bright star with
-its spikes, the cluster's central galaxies and the arcs around them.  It is the
-square of 1850 pixels whose top left corner is pixel (1560, 1330) of the
-released image of 4537 x 4630 pixels, reduced to the icon's sizes, 16 to 1024
-pixels.  The picture is cut and reduced and not changed otherwise.  It has the
+Since version 6.2.1 the icon shows a part of the Hubble Ultra Deep Field,
+ultraviolet to infrared (2014), one of the fields of the Deep Field window:
+galaxies of many shapes and colors, and no star.  It is the square of 746
+pixels whose top left corner is pixel (855, 480) of the released image of
+2300 x 2100 pixels.
+
+The part was chosen so that no star can be recognized in it.  The field's
+bright stars, which show the telescope's spikes, lie outside it.  So do a few
+small round points that looked like faint stars when the part was compared
+with the sharper image of the same field of 2004.  This was judged by eye and
+not with a catalog of stars, so a faint point of the icon may still be a
+star.
+
+The picture is cut and brought to the icon's sizes, 16 to 1024 pixels, and
+its colors are converted from the image's Adobe RGB (1998) to sRGB.  It is
+not changed otherwise.  The largest of the ten images is 10 percent larger
+than the image's own pixels, and the others are reductions.  The icon has the
 rounded square shape and the soft shadow of the icons of macOS 11 and later,
 and a thin light line along its edge, so that the dark picture keeps its shape
-on a dark background.  At the smallest sizes only the star and the central
-galaxies can be made out.
+on a dark background.  At the smallest sizes it is a dark tile with a few
+colored points.
 
-Credit:  NASA, ESA, CSA, STScI.  The terms are those of the Deep Field window's
-fields from NASA and STScI (see "Credits and terms" there):  the image is in
-the public domain, and the credit is to be shown.
+Credit:  NASA, ESA, H. Teplitz and M. Rafelski (IPAC/Caltech), A. Koekemoer
+(STScI), R. Windhorst (Arizona State University), and Z. Levay (STScI).  The
+terms are those of the Deep Field window's fields from NASA and STScI (see
+"Credits and terms" there):  the image is in the public domain, and the
+credit is to be shown.
 
 Up to version 6.2 the icon was the spiral galaxy of Weeks' program.  The icon
 set of the iOS version is unchanged and still has the galaxy.
@@ -1959,9 +1972,13 @@ The modifications were made on an Apple M1 Mac.
     tests on screen was at hand.
 -   Version 6.2.1:  the icon.  Its ten images were made from the field's
     image as the released version 6.2 holds it, whose checksum (SHA-256) is
-    the one that the program asks of a downloaded copy.  They were looked at
-    beside each other at every size, on a light and on a dark background, as
-    images and not in a running system.  At every push GitHub's Mac builds
+    the one that the program asks of a downloaded copy.  The part was looked
+    over enlarged, beside the same part of the field's image of 2004, for
+    stars (see "The program's icon").  The conversion of the colors to sRGB
+    was compared with that of a color library (Little CMS):  no value
+    differed by more than 1 of 255.  The ten images were looked at beside
+    each other at every size, on a light and on a dark background, as images
+    and not in a running system.  At every push GitHub's Mac builds
     the program, where iconutil makes the icon file from the ten images, and
     then unpacks the icon file again and sees that it holds ten images of
     the right sizes (support/ci/check-icon.sh in the tests' folder).  That
@@ -2361,12 +2378,12 @@ Version 6.2.1:
 
 -   The Mac's icon set ("Source - iOS & macOS/Supporting files - macOS/
     CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset"):  ten images of
-    Webb's First Deep Field, icon_16x16.png to icon_512x512@2x.png (16 to 1024
-    pixels, under the names that iconutil asks for), replace Weeks' six
-    images of a galaxy, Galaxy-16.png to Galaxy-256.png (16 to 256 pixels),
-    and Contents.json names them (see "The program's icon").  The icon set of
-    the iOS version ("Source - common/CurvedSpacesImages.xcassets") is
-    unchanged.
+    a part of the Hubble Ultra Deep Field (2014), icon_16x16.png to
+    icon_512x512@2x.png (16 to 1024 pixels, under the names that iconutil
+    asks for), replace Weeks' six images of a galaxy, Galaxy-16.png to
+    Galaxy-256.png (16 to 256 pixels), and Contents.json names them (see
+    "The program's icon").  The icon set of the iOS version ("Source -
+    common/CurvedSpacesImages.xcassets") is unchanged.
 -   build-mac.sh:  iconutil, which is part of macOS, makes the icon file
     AppIcon.icns from those ten images.  The prebuilt AppIcon.icns of version
     2.1 is removed.  Version 6.2.1 (build 21).  The Xcode project's Mac
