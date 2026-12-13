@@ -1,0 +1,556 @@
+//	test-deep-field-files.m
+//
+//	Added December 2026 (step A of the image-viewer plan).  See "Tests on GitHub" in
+//	"Read Me - Tests.txt".
+//
+//	Tests the Deep Field window's images opened from files with the program's own code
+//	(CurvedSpacesDeepField.m), on a Mac:
+//
+//	-	the scale and north read from a file's Astronomy Visualization Metadata (AVM) tags, in
+//		PNG, TIFF and JPEG files that it writes with the tags of three of the program's fields
+//		(SMACS 0723 and JADES GOODS-South and GOODS-North, as their files carry them), at a tenth
+//		of their size, and in mirrored and older forms;  the expected values come from astropy's
+//		WCS of the same tags (see "What the tests check" in "Read Me - Tests.txt");
+//	-	the tags that must not be used:  those of the eXtreme Deep Field's file, which was cropped
+//		after it was tagged, those of CEERS, which give only the position, and none at all;
+//	-	the file's own title, credit and terms;
+//	-	the list of opened images, kept in the settings:  read back, added to, changed, a file
+//		found again after it was renamed, and an image removed;
+//	-	the preparation of an opened image.
+//
+//	It opens no window.  It writes only in a temporary folder, which it removes, and in its own
+//	settings, whose key it removes at the end.
+//
+//	To build and run it, in Terminal, from the folder "04 Curved Spaces":
+//
+//		S="Source - iOS & macOS"
+//		clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+//			-I "Source - common" -I "Source - common/C code" -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+//			-I ../Shared -I "../Shared/Geometry Games Classes - iOS-macOS" -I "../Shared/Geometry Games Classes - macOS" \
+//			-I "../Shared/Geometry Games Utilities" \
+//			"$S/Classes - macOS/CurvedSpacesDeepField.m" "Tests - de Sitter view/support/mac/test-deep-field-files.m" \
+//			-o /tmp/test-deep-field-files
+//		/tmp/test-deep-field-files
+//
+//	exit status:	0	every check passed
+//					1	a check failed (each failure is printed)
+
+#import "CurvedSpacesDeepField.h"
+#import <ImageIO/ImageIO.h>
+#include <stdio.h>
+#include <unistd.h>		//	getpid()
+
+static unsigned int	gChecks		= 0,
+					gFailures	= 0;
+
+static void Check(bool aPassed, NSString *aWhat)
+{
+	gChecks++;
+	if ( ! aPassed )
+	{
+		gFailures++;
+		printf("    FAILED:  %s\n", [aWhat UTF8String]);
+	}
+}
+
+static bool SamePath(NSString *aPath, NSString *anotherPath)
+{
+	//	(A file's path may begin with /private/var or /var:  one is a link to the other.)
+	return aPath != nil && anotherPath != nil
+		&& [[aPath stringByResolvingSymlinksInPath] isEqualToString:[anotherPath stringByResolvingSymlinksInPath]];
+}
+
+static void CheckNear(double aValue, double anExpected, double aTolerance, NSString *aWhat)
+{
+	Check(fabs(aValue - anExpected) <= aTolerance,
+		[NSString stringWithFormat:@"%@:  %.7f, expected %.7f (to %g)", aWhat, aValue, anExpected, aTolerance]);
+}
+
+
+#pragma mark - the test images
+
+static NSString *XMPPacket(NSString *anAVMBody, NSString *anAVMAttributes, NSString *anOtherBody)
+{
+	//	An XMP packet as STScI's files have it (written by ExifTool), with the given AVM tags,
+	//	and other tags in a description of their own.
+	return [NSString stringWithFormat:
+		@"<?xpacket begin='﻿' id='W5M0MpCehiHzreSzNTczkc9d'?>\n"
+		@"<x:xmpmeta xmlns:x='adobe:ns:meta/' x:xmptk='Image::ExifTool 12.40'>\n"
+		@"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n"
+		@" <rdf:Description rdf:about=''\n"
+		@"  xmlns:avm='http://www.communicatingastronomy.org/avm/1.0/'%@>\n"
+		@"  <avm:MetadataVersion>1.2</avm:MetadataVersion>\n"
+		@"%@"
+		@" </rdf:Description>\n"
+		@" <rdf:Description rdf:about=''\n"
+		@"  xmlns:dc='http://purl.org/dc/elements/1.1/'\n"
+		@"  xmlns:photoshop='http://ns.adobe.com/photoshop/1.0/'\n"
+		@"  xmlns:xmpRights='http://ns.adobe.com/xap/1.0/rights/'>\n"
+		@"%@"
+		@" </rdf:Description>\n"
+		@"</rdf:RDF>\n"
+		@"</x:xmpmeta>\n"
+		@"<?xpacket end='r'?>",
+		anAVMAttributes != nil ? anAVMAttributes : @"", anAVMBody != nil ? anAVMBody : @"", anOtherBody != nil ? anOtherBody : @""];
+}
+
+static NSString *Seq(NSArray<NSString *> *anItems)
+{
+	NSMutableString	*theText	= [NSMutableString stringWithString:@"\n   <rdf:Seq>\n"];
+
+	for (NSString *theItem in anItems)
+		[theText appendFormat:@"    <rdf:li>%@</rdf:li>\n", theItem];
+	[theText appendString:@"   </rdf:Seq>\n  "];
+	return theText;
+}
+
+static NSString *Tag(NSString *aName, NSString *aValue)
+{
+	return [NSString stringWithFormat:@"  <avm:%@>%@</avm:%@>\n", aName, aValue, aName];
+}
+
+static CGImageRef CreateTestImage(unsigned int aWidth, unsigned int aHeight)
+{
+	//	A gradient, so that the levels of a prepared image differ.
+	CGColorSpaceRef	theColorSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	CGContextRef	theContext;
+	unsigned char	*p;
+	unsigned int	x,
+					y;
+	CGImageRef		theImage;
+
+	theContext = CGBitmapContextCreate(NULL, aWidth, aHeight, 8, 4 * aWidth, theColorSpace, (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
+	CGColorSpaceRelease(theColorSpace);
+	p = CGBitmapContextGetData(theContext);
+	for (y = 0; y < aHeight; y++)
+		for (x = 0; x < aWidth; x++, p += 4)
+		{
+			p[0] = (unsigned char) (255 * x / aWidth);
+			p[1] = (unsigned char) (255 * y / aHeight);
+			p[2] = (unsigned char) ((x ^ y) & 0xFF);
+			p[3] = 255;
+		}
+	theImage = CGBitmapContextCreateImage(theContext);
+	CGContextRelease(theContext);
+	return theImage;
+}
+
+static uint32_t CRC32(const unsigned char *aBytes, size_t aCount, uint32_t aCRC)
+{
+	//	The PNG format's CRC (ISO 3309), bit by bit.
+	size_t			i;
+	unsigned int	k;
+
+	aCRC = ~aCRC;
+	for (i = 0; i < aCount; i++)
+	{
+		aCRC ^= aBytes[i];
+		for (k = 0; k < 8; k++)
+			aCRC = (aCRC >> 1) ^ (0xEDB88320u & (0u - (aCRC & 1u)));
+	}
+	return ~aCRC;
+}
+
+static void AppendBigEndian32(NSMutableData *aData, uint32_t aValue)
+{
+	unsigned char	b[4]	= {(unsigned char) (aValue >> 24), (unsigned char) (aValue >> 16), (unsigned char) (aValue >> 8), (unsigned char) aValue};
+
+	[aData appendBytes:b length:4];
+}
+
+static bool WriteTestImage(NSString *aPath, const char *aType, unsigned int aWidth, unsigned int aHeight, NSString *anXMP)
+{
+	//	A PNG file gets the packet in an iTXt chunk after its header, as ExifTool writes it in STScI's
+	//	files;  a TIFF or JPEG file gets it through ImageIO.
+	CGImageRef				theImage	= CreateTestImage(aWidth, aHeight);
+	NSMutableData			*theFile	= [NSMutableData data],
+							*theChunk;
+	CGImageDestinationRef	theDestination;
+	CGImageMetadataRef		theMetadata	= NULL;
+	bool					theResult;
+	const char				theHeader[]	= "iTXtXML:com.adobe.xmp\0\0\0\0\0";	//	type, keyword, flag, method, language, translation
+	NSData					*theXMP;
+
+	if (strcmp(aType, "public.png") != 0 && anXMP != nil)
+		theMetadata = CGImageMetadataCreateFromXMPData((__bridge CFDataRef) [anXMP dataUsingEncoding:NSUTF8StringEncoding]);
+	theDestination = CGImageDestinationCreateWithData((__bridge CFMutableDataRef) theFile, (__bridge CFStringRef) @(aType), 1, NULL);
+	if (theDestination == NULL || theImage == NULL)
+		return false;
+	CGImageDestinationAddImageAndMetadata(theDestination, theImage, theMetadata, NULL);
+	theResult = CGImageDestinationFinalize(theDestination);
+	CFRelease(theDestination);
+	CGImageRelease(theImage);
+	if (theMetadata != NULL)
+		CFRelease(theMetadata);
+	if ( ! theResult )
+		return false;
+
+	if (strcmp(aType, "public.png") == 0 && anXMP != nil)
+	{
+		theXMP		= [anXMP dataUsingEncoding:NSUTF8StringEncoding];
+		theChunk	= [NSMutableData dataWithBytes:theHeader length:sizeof(theHeader) - 1];
+		[theChunk appendData:theXMP];
+		{
+			//	after the signature (8 bytes) and the IHDR chunk (25)
+			NSMutableData	*theNew	= [NSMutableData dataWithData:[theFile subdataWithRange:NSMakeRange(0, 33)]];
+
+			AppendBigEndian32(theNew, (uint32_t) ([theChunk length] - 4));
+			[theNew appendData:theChunk];
+			AppendBigEndian32(theNew, CRC32([theChunk bytes], [theChunk length], 0));
+			[theNew appendData:[theFile subdataWithRange:NSMakeRange(33, [theFile length] - 33)]];
+			theFile = theNew;
+		}
+	}
+	return [theFile writeToFile:aPath atomically:NO];
+}
+
+
+#pragma mark - the tags of three fields, and the cases
+
+//	SMACS 0723 (SMACS0723_2022.png), JADES GOODS-South (JADES_GOODS-S_2023.png) and JADES GOODS-North
+//	(JADES_GOODS-N_2026.png), the tags as the program's files carry them.
+
+static NSString *SMACSTags(void)
+{
+	return [NSString stringWithFormat:@"%@%@%@%@%@%@%@%@",
+		Tag(@"Spatial.CoordinateFrame", @"FK5"),
+		Tag(@"Spatial.CoordsystemProjection", @"TAN"),
+		Tag(@"Spatial.Quality", @"Full"),
+		Tag(@"Spatial.ReferenceDimension", Seq(@[@"4537.0000000000000000", @"4630.0000000000000000"])),
+		Tag(@"Spatial.ReferencePixel", Seq(@[@"3164.4508056599997872", @"3546.6071319600000606"])),
+		Tag(@"Spatial.ReferenceValue", Seq(@[@"110.7856779410000030", @"-73.4497732803999952"])),
+		Tag(@"Spatial.Rotation", @"34.9685460086282660"),
+		Tag(@"Spatial.Scale", Seq(@[@"-0.0000083307098715", @"0.0000083307098715"]))];
+}
+
+static NSString *SMACSCredit(void)
+{
+	return	@"  <photoshop:Credit>NASA, ESA, CSA, STScI, Webb ERO Production Team</photoshop:Credit>\n"
+			@"  <xmpRights:UsageTerms>\n   <rdf:Alt>\n    <rdf:li xml:lang='x-default'>https://www.stsci.edu/copyright</rdf:li>\n   </rdf:Alt>\n  </xmpRights:UsageTerms>\n";
+}
+
+static NSString *GOODSSouthTags(bool aScaleFlag, bool aMatrixFlag, bool aMirroredFlag)
+{
+	NSMutableString	*theTags	= [NSMutableString string];
+
+	if (aMatrixFlag)
+		[theTags appendString:Tag(@"Spatial.CDMatrix", aMirroredFlag ?
+			Seq(@[@"0.00000399686", @"-0.00000735561", @"0.00000735561", @"0.00000399686"]) :
+			Seq(@[@"-0.00000399686", @"-0.00000735561", @"-0.00000735561", @"0.00000399686"]))];
+	[theTags appendString:Tag(@"Spatial.CoordinateFrame", @"ICRS")];
+	[theTags appendString:Tag(@"Spatial.CoordsystemProjection", @"TAN")];
+	[theTags appendString:Tag(@"Spatial.Equinox", @"2000.0")];
+	[theTags appendString:Tag(@"Spatial.Quality", @"Full")];
+	[theTags appendString:Tag(@"Spatial.ReferenceDimension", Seq(@[@"12097.00", @"8482.00"]))];
+	[theTags appendString:Tag(@"Spatial.ReferencePixel", Seq(@[@"5515.94463049693", @"9583.79939596728"]))];
+	[theTags appendString:Tag(@"Spatial.ReferenceValue", Seq(@[@"53.12278110762", @"-27.80516045556"]))];
+	if (aScaleFlag)
+	{
+		[theTags appendString:Tag(@"Spatial.Rotation", @"61.48141373789")];
+		[theTags appendString:Tag(@"Spatial.Scale", Seq(@[@"-0.00000837138", @"0.00000837138"]))];
+	}
+	return theTags;
+}
+
+static NSString *GOODSNorthTags(bool aScaleFlag)
+{
+	NSMutableString	*theTags	= [NSMutableString string];
+
+	if ( ! aScaleFlag )
+		[theTags appendString:Tag(@"Spatial.CDMatrix", Seq(@[@"-0.00000400285", @"0.00000731630", @"0.00000731630", @"0.00000400285"]))];
+	[theTags appendString:Tag(@"Spatial.CoordinateFrame", @"ICRS")];
+	[theTags appendString:Tag(@"Spatial.CoordsystemProjection", @"TAN")];
+	[theTags appendString:Tag(@"Spatial.Equinox", @"2000.0")];
+	[theTags appendString:Tag(@"Spatial.Quality", @"Full")];
+	[theTags appendString:Tag(@"Spatial.ReferenceDimension", Seq(@[@"16191.00", @"7844.00"]))];
+	[theTags appendString:Tag(@"Spatial.ReferencePixel", Seq(@[@"11285.35816358170", @"5644.35220500593"]))];
+	[theTags appendString:Tag(@"Spatial.ReferenceValue", Seq(@[@"189.22861342627", @"62.23856752778"]))];
+	if (aScaleFlag)
+	{
+		[theTags appendString:Tag(@"Spatial.Rotation", @"-61.31627366153")];
+		[theTags appendString:Tag(@"Spatial.Scale", Seq(@[@"-0.00000833973", @"0.00000833973"]))];
+	}
+	return theTags;
+}
+
+static NSString *XDFTags(void)
+{
+	//	The eXtreme Deep Field's file (XDF_2012.tif):  tags made for an image of 3,380 x 3,286 pixels.
+	return [NSString stringWithFormat:@"%@%@%@%@%@%@",
+		Tag(@"Spatial.CoordsystemProjection", @"TAN"),
+		Tag(@"Spatial.ReferenceDimension", Seq(@[@"3380", @"3286"])),
+		Tag(@"Spatial.ReferencePixel", Seq(@[@"3657.5", @"384"])),
+		Tag(@"Spatial.ReferenceValue", Seq(@[@"53.122751", @"-27.805089"])),
+		Tag(@"Spatial.Rotation", @"-0"),
+		Tag(@"Spatial.Scale", Seq(@[@"-1.66666666666666e-05", @"1.66666666666667e-05"]))];
+}
+
+static NSString *CEERSTags(void)
+{
+	//	CEERS (CEERS_2023_crop.png):  the position only.
+	return [NSString stringWithFormat:@"%@%@%@%@",
+		Tag(@"Spatial.CoordinateFrame", @"ICRS"),
+		Tag(@"Spatial.CoordsystemProjection", @"TAN"),
+		Tag(@"Spatial.Quality", @"Position"),
+		Tag(@"Spatial.ReferenceValue", Seq(@[@"215.1559529122878", @"52.88797612730819"]))];
+}
+
+typedef struct
+{
+	const char		*itsName,
+					*itsFileName;
+	const char		*itsType;		//	the file's type, for ImageIO
+	unsigned int	itsWidth,
+					itsHeight;
+	int				itsTags;		//	which tags, below
+	double			itsArcsecPerPx,	//	expected, or 0 when the tags must not be used
+					itsNorthDegCCW;
+	bool			itsMirrored;
+	const char		*itsRefusal;	//	a part of the expected reason when refused
+} TestCase;
+
+enum
+{
+	TagsSMACS,
+	TagsSMACSRotationAsAttribute,
+	TagsGOODSSouthScaleAndMatrix,
+	TagsGOODSSouthMatrixMirrored,
+	TagsGOODSNorthScale,
+	TagsGOODSNorthMatrix,
+	TagsXDF,
+	TagsCEERS,
+	TagsNone
+};
+
+//	The expected scales and norths are those of astropy's WCS (version 8.0.3) of the same tags, made by
+//	PyAVM 0.9.10, at the reference pixel, for an image of the tags' size, divided by the factor by which
+//	the test image is smaller (its width over the tags' width).  They don't come from the program's formula.
+static const TestCase	gCases[] =
+{
+	{"SMACS 0723 at a tenth of its size, PNG",		"smacs.png",	"public.png",	 454,  463, TagsSMACS,						0.2997074,  34.9685, false, NULL},
+	{"SMACS 0723 at a tenth of its size, TIFF",		"smacs.tif",	"public.tiff",	 454,  463, TagsSMACS,						0.2997074,  34.9685, false, NULL},
+	{"SMACS 0723 at a tenth of its size, JPEG",		"smacs.jpg",	"public.jpeg",	 454,  463, TagsSMACS,						0.2997074,  34.9685, false, NULL},
+	{"SMACS 0723, the rotation as an attribute",	"smacs-a.png",	"public.png",	 454,  463, TagsSMACSRotationAsAttribute,	0.2997074,  34.9685, false, NULL},
+	{"SMACS 0723 at its full size, PNG",			"smacs-f.png",	"public.png",	4537, 4630, TagsSMACS,						0.0299906,  34.9685, false, NULL},
+	{"GOODS-South, scale and matrix, JPEG",			"goodss.jpg",	"public.jpeg",	1210,  848, TagsGOODSSouthScaleAndMatrix,	0.3012950,  61.4814, false, NULL},
+	{"GOODS-South, mirrored matrix, PNG",			"goodss-m.png",	"public.png",	1210,  848, TagsGOODSSouthMatrixMirrored,	0.3012947, -61.4814, true,  NULL},
+	{"GOODS-North, scale, PNG",						"goodsn.png",	"public.png",	1619,  784, TagsGOODSNorthScale,			0.3002488, -61.3163, false, NULL},
+	{"GOODS-North, matrix only, TIFF",				"goodsn-m.tif",	"public.tiff",	1619,  784, TagsGOODSNorthMatrix,			0.3002487, -61.3163, false, NULL},
+	{"XDF, tags for another image, PNG",			"xdf.png",		"public.png",	 238,  208, TagsXDF,						0.0,        0.0,     false, "3380 × 3286"},
+	{"CEERS, the position only, PNG",				"ceers.png",	"public.png",	 786,  772, TagsCEERS,						0.0,        0.0,     false, "position"},
+	{"no tags, PNG",								"none.png",		"public.png",	 300,  200, TagsNone,						0.0,        0.0,     false, "no tags"}
+};
+
+static NSString *XMPForCase(const TestCase *aCase)
+{
+	switch (aCase->itsTags)
+	{
+		case TagsSMACS:						return XMPPacket(SMACSTags(), nil, SMACSCredit());
+		case TagsSMACSRotationAsAttribute:
+			return XMPPacket([SMACSTags() stringByReplacingOccurrencesOfString:Tag(@"Spatial.Rotation", @"34.9685460086282660") withString:@""],
+							 @"\n  avm:Spatial.Rotation='34.9685460086282660'", SMACSCredit());
+		case TagsGOODSSouthScaleAndMatrix:
+			return XMPPacket(GOODSSouthTags(true, true, false), nil,
+				@"  <dc:title>\n   <rdf:Alt>\n    <rdf:li xml:lang='x-default'>JADES (NIRCam Image)</rdf:li>\n   </rdf:Alt>\n  </dc:title>\n");
+		case TagsGOODSSouthMatrixMirrored:	return XMPPacket(GOODSSouthTags(false, true, true), nil, nil);
+		case TagsGOODSNorthScale:			return XMPPacket(GOODSNorthTags(true), nil, nil);
+		case TagsGOODSNorthMatrix:			return XMPPacket(GOODSNorthTags(false), nil, nil);
+		case TagsXDF:						return XMPPacket(XDFTags(), nil, nil);
+		case TagsCEERS:						return XMPPacket(CEERSTags(), nil, nil);
+		default:							return nil;
+	}
+}
+
+
+#pragma mark - the tests
+
+static void TestTags(NSString *aFolder)
+{
+	unsigned int	i,
+					w,
+					h;
+	const TestCase	*c;
+	NSString		*thePath,
+					*theError,
+					*theTitle,
+					*theCredit,
+					*theTerms;
+	double			theScale,
+					theNorth;
+	bool			theMirroredFlag;
+
+	printf("1.  The scale and north from a file's tags\n");
+	for (i = 0; i < sizeof(gCases) / sizeof(gCases[0]); i++)
+	{
+		c		= &gCases[i];
+		thePath	= [aFolder stringByAppendingPathComponent:@(c->itsFileName)];
+		if ( ! WriteTestImage(thePath, c->itsType, c->itsWidth, c->itsHeight, XMPForCase(c)) )
+		{
+			Check(false, [NSString stringWithFormat:@"%s:  the test file couldn't be written", c->itsName]);
+			continue;
+		}
+		theError = DeepFieldImageSize(thePath, &w, &h);
+		Check(theError == nil && w == c->itsWidth && h == c->itsHeight,
+			[NSString stringWithFormat:@"%s:  the size read is %u x %u (%@)", c->itsName, w, h, theError]);
+
+		theError = DeepFieldReadSpatialTags(thePath, w, h, &theScale, &theNorth, &theMirroredFlag);
+		if (c->itsArcsecPerPx > 0.0)
+		{
+			Check(theError == nil, [NSString stringWithFormat:@"%s:  the tags weren't used:  %@", c->itsName, theError]);
+			CheckNear(theScale / c->itsArcsecPerPx, 1.0, 2e-6, [NSString stringWithFormat:@"%s:  the scale over the expected one", c->itsName]);
+			CheckNear(theNorth, c->itsNorthDegCCW, 0.0005, [NSString stringWithFormat:@"%s:  north (degrees)", c->itsName]);
+			Check(theMirroredFlag == c->itsMirrored, [NSString stringWithFormat:@"%s:  mirrored is %d", c->itsName, (int) theMirroredFlag]);
+			printf("    %-44s %.7f\"/px, %s\n", c->itsName, theScale, [DeepFieldNorthText(theNorth, theMirroredFlag) UTF8String]);
+		}
+		else
+		{
+			Check(theError != nil && [theError rangeOfString:@(c->itsRefusal) options:NSCaseInsensitiveSearch].location != NSNotFound,
+				[NSString stringWithFormat:@"%s:  the tags must not be used, but the answer was \"%@\"", c->itsName, theError]);
+			Check(theScale == 0.0 && isnan(theNorth) && ! theMirroredFlag,
+				[NSString stringWithFormat:@"%s:  a refusal leaves no scale", c->itsName]);
+			printf("    %-44s refused:  %s\n", c->itsName, [theError UTF8String]);
+		}
+	}
+
+	printf("2.  The file's own title, credit and terms\n");
+	DeepFieldReadCredit([aFolder stringByAppendingPathComponent:@"smacs.png"], &theTitle, &theCredit, &theTerms);
+	Check([theCredit isEqualToString:@"NASA, ESA, CSA, STScI, Webb ERO Production Team"], [NSString stringWithFormat:@"the credit read is \"%@\"", theCredit]);
+	Check([theTerms isEqualToString:@"https://www.stsci.edu/copyright"], [NSString stringWithFormat:@"the terms read are \"%@\"", theTerms]);
+	Check(theTitle == nil, [NSString stringWithFormat:@"no title, but \"%@\" was read", theTitle]);
+	DeepFieldReadCredit([aFolder stringByAppendingPathComponent:@"goodss.jpg"], &theTitle, &theCredit, &theTerms);
+	Check([theTitle isEqualToString:@"JADES (NIRCam Image)"], [NSString stringWithFormat:@"the title read is \"%@\"", theTitle]);
+	Check(theCredit == nil && theTerms == nil, @"no credit and no terms");
+	DeepFieldReadCredit([aFolder stringByAppendingPathComponent:@"none.png"], &theTitle, &theCredit, &theTerms);
+	Check(theTitle == nil && theCredit == nil && theTerms == nil, @"a file without tags gives no title, credit or terms");
+
+	printf("3.  A file that isn't an image\n");
+	thePath = [aFolder stringByAppendingPathComponent:@"not an image.png"];
+	[@"This is text." writeToFile:thePath atomically:NO encoding:NSUTF8StringEncoding error:NULL];
+	Check(DeepFieldImageSize(thePath, &w, &h) != nil && w == 0 && h == 0, @"a text file isn't taken for an image");
+	Check(DeepFieldReadSpatialTags(thePath, 100, 100, &theScale, &theNorth, &theMirroredFlag) != nil, @"a text file has no tags");
+
+	printf("4.  North as text\n");
+	Check([DeepFieldNorthText(34.9685, false) isEqualToString:@"north 35.0° counterclockwise from up"], DeepFieldNorthText(34.9685, false));
+	Check([DeepFieldNorthText(-61.3163, false) isEqualToString:@"north 61.3° clockwise from up"], DeepFieldNorthText(-61.3163, false));
+	Check([DeepFieldNorthText(358.0, false) isEqualToString:@"north 2.0° clockwise from up"], DeepFieldNorthText(358.0, false));
+	Check([DeepFieldNorthText(0.01, false) isEqualToString:@"north up"], DeepFieldNorthText(0.01, false));
+	Check([DeepFieldNorthText(NAN, false) isEqualToString:@"north not known"], DeepFieldNorthText(NAN, false));
+	Check([DeepFieldNorthText(-61.4814, true) hasSuffix:@", mirrored (east clockwise from north)"], DeepFieldNorthText(-61.4814, true));
+}
+
+static void TestLibrary(NSString *aFolder)
+{
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSString			*thePath1	= [aFolder stringByAppendingPathComponent:@"smacs.png"],
+						*thePath2	= [aFolder stringByAppendingPathComponent:@"goodsn.png"],
+						*theMoved	= [aFolder stringByAppendingPathComponent:@"GOODS-North, renamed.png"],
+						*theKey2,
+						*theFolder;
+	const DeepFieldInfo	*f1,
+						*f2;
+	NSArray				*theRecords;
+	DeepFieldPyramid	*thePyramid;
+	NSString			*theError;
+
+	printf("5.  The list of opened images, kept in the settings\n");
+
+	//	Records as an earlier run would have left them, before the library first reads them:
+	//	one good, and three that must be skipped.
+	[theDefaults setObject:@[
+		@{@"Key": @"Opened-0000abcd", @"Path": thePath1, @"Name": @"SMACS test", @"Width": @454, @"Height": @463,
+		  @"ArcsecPerPixel": @0.2997074, @"NorthDegCCW": @34.9685, @"FromTags": @YES, @"Mirrored": @NO,
+		  @"Credit": @"NASA, ESA, CSA, STScI, Webb ERO Production Team"},
+		@{@"Key": @"Bad", @"Path": thePath1, @"Width": @454, @"Height": @463, @"ArcsecPerPixel": @0.3},
+		@{@"Key": @"Opened-0000abcd", @"Path": thePath2, @"Width": @1619, @"Height": @784, @"ArcsecPerPixel": @0.3},
+		@{@"Key": @"Opened-0000ef01", @"Path": thePath2, @"Width": @0, @"Height": @784, @"ArcsecPerPixel": @0.3}]
+		forKey:@"DeepField.OpenedImages"];
+	[theLibrary setCacheFolder:[aFolder stringByAppendingPathComponent:@"Prepared"]];
+
+	Check([[theLibrary openedImageKeys] isEqualToArray:@[@"Opened-0000abcd"]],
+		[NSString stringWithFormat:@"the records read back are %@", [theLibrary openedImageKeys]]);
+	f1 = DeepFieldWithKey(@"Opened-0000abcd");
+	Check(f1 != NULL && f1->itsSource == DeepFieldOpened && strcmp(f1->itsName, "SMACS test") == 0
+		&& f1->itsWidthPx == 454 && f1->itsHeightPx == 463 && f1->itsFileWidthPx == 454 && f1->itsFileHeightPx == 463
+		&& fabs(f1->itsArcsecPerPx - 0.2997074) < 1e-12 && fabs(f1->itsNorthDegCCW - 34.9685) < 1e-12
+		&& SamePath(@(f1->itsFile), thePath1)
+		&& strcmp(f1->itsCredit, "NASA, ESA, CSA, STScI, Webb ERO Production Team") == 0,
+		@"the record read back gives the image's DeepFieldInfo");
+	Check(SamePath([theLibrary pathForField:f1], thePath1), @"the library finds the file");
+	Check([theLibrary openedImageIsFromTags:@"Opened-0000abcd"] && ! [theLibrary openedImageIsMirrored:@"Opened-0000abcd"], @"from the tags, not mirrored");
+	Check([[theLibrary keyOfOpenedImageAtPath:thePath1] isEqualToString:@"Opened-0000abcd"], @"the key of a file opened before");
+	Check([theLibrary keyOfOpenedImageAtPath:thePath2] == nil, @"no key for a file not opened");
+	Check(DeepFieldWithKey(@"Opened-0000ef01") == NULL && DeepFieldWithKey(@"Bad") == NULL, @"the records skipped give no field");
+	Check(DeepFieldWithKey(@"HUDF_2004") == &gDeepFields[1], @"the program's own fields are found as before");
+
+	//	a new image
+	theKey2 = [theLibrary addOpenedImageAtPath:thePath2 name:@"GOODS-North test" width:1619 height:784
+								  arcsecPerPx:0.3002488 northDegCCW:-61.3163 mirrored:false fromTags:true credit:nil terms:nil];
+	f2 = DeepFieldWithKey(theKey2);
+	Check([theKey2 hasPrefix:@"Opened-"] && [theKey2 length] == 15, [NSString stringWithFormat:@"the new key is %@", theKey2]);
+	Check([[theLibrary openedImageKeys] isEqualToArray:(@[@"Opened-0000abcd", theKey2 != nil ? theKey2 : @""])], @"the new image is listed after the first");
+	Check(f2 != NULL && strcmp(f2->itsName, "GOODS-North test") == 0 && f2->itsCredit[0] == 0 && f2->itsTerms[0] == 0, @"its DeepFieldInfo");
+	theRecords = [theDefaults arrayForKey:@"DeepField.OpenedImages"];
+	Check([theRecords count] == 2 && [theRecords[1][@"Bookmark"] isKindOfClass:[NSData class]]
+		&& SamePath(theRecords[1][@"Path"], thePath2), @"the settings hold both, the new one with its bookmark");
+
+	//	typed:  a new scale replaces the tags'
+	[theLibrary changeOpenedImage:theKey2 name:@"GOODS-North typed" arcsecPerPx:0.5 northDegCCW:NAN];
+	Check(f2 != NULL && f2->itsArcsecPerPx == 0.5 && isnan(f2->itsNorthDegCCW) && strcmp(f2->itsName, "GOODS-North typed") == 0
+		&& ! [theLibrary openedImageIsFromTags:theKey2], @"the typed scale, name and north");
+	theRecords = [theDefaults arrayForKey:@"DeepField.OpenedImages"];
+	Check([theRecords count] == 2 && [theRecords[1][@"ArcsecPerPixel"] doubleValue] == 0.5 && theRecords[1][@"NorthDegCCW"] == nil
+		&& [theRecords[1][@"FromTags"] boolValue] == NO, @"the settings hold the typed values");
+
+	//	a file renamed is found again by its bookmark
+	Check([[NSFileManager defaultManager] moveItemAtPath:thePath2 toPath:theMoved error:NULL], @"the test file is renamed");
+	Check(SamePath([theLibrary pathForField:f2], theMoved),
+		[NSString stringWithFormat:@"the renamed file is found:  %@", [theLibrary pathForField:f2]]);
+	Check(f2 != NULL && SamePath(@(f2->itsFile), theMoved)
+		&& SamePath([theDefaults arrayForKey:@"DeepField.OpenedImages"][1][@"Path"], theMoved), @"its new place is kept");
+
+	printf("6.  An opened image prepared for display\n");
+	thePyramid	= [[DeepFieldPyramid alloc] initWithField:f2 imagePath:theMoved cacheFolder:[theLibrary cacheFolder]];
+	theError	= [thePyramid prepareWithProgress:NULL cancelled:NULL];
+	theFolder	= [DeepFieldPyramid folderForField:f2 imagePath:theMoved cacheFolder:[theLibrary cacheFolder]];
+	Check(theError == nil && [thePyramid isPrepared], [NSString stringWithFormat:@"prepared (%@)", theError]);
+	Check([thePyramid numLevels] == 2 && [thePyramid widthOfLevel:1] == 810 && [thePyramid heightOfLevel:1] == 392,
+		[NSString stringWithFormat:@"2 levels, the second 810 x 392:  %u levels", [thePyramid numLevels]]);
+	Check([[thePyramid folder] isEqualToString:theFolder] && [theFolder hasPrefix:[theLibrary cacheFolder]], @"the prepared images' folder");
+	Check([[NSFileManager defaultManager] fileExistsAtPath:[theFolder stringByAppendingPathComponent:@"L0/1_0.png"]]
+		&& [[NSFileManager defaultManager] fileExistsAtPath:[theFolder stringByAppendingPathComponent:@"L1/0_0.png"]], @"its tiles");
+
+	printf("7.  An image removed from the menu\n");
+	[theLibrary forgetOpenedImage:theKey2];
+	Check([[theLibrary openedImageKeys] isEqualToArray:@[@"Opened-0000abcd"]], @"only the first is left");
+	Check(DeepFieldWithKey(theKey2) == NULL, @"its key gives no field");
+	Check(f2 != NULL && strcmp(f2->itsKey, [theKey2 UTF8String]) == 0, @"its DeepFieldInfo stays readable for whoever still has it");
+	Check( ! [[NSFileManager defaultManager] fileExistsAtPath:theFolder], @"its prepared images are removed");
+	Check([[NSFileManager defaultManager] fileExistsAtPath:theMoved], @"its file is not");
+	Check([[theDefaults arrayForKey:@"DeepField.OpenedImages"] count] == 1, @"the settings hold one record");
+
+	[theDefaults removeObjectForKey:@"DeepField.OpenedImages"];
+}
+
+int main(int argc, const char *argv[])
+{
+	@autoreleasepool
+	{
+		NSString	*theFolder;
+
+		(void) argc;
+		(void) argv;
+		theFolder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"test-deep-field-files-%d", getpid()]];
+		[[NSFileManager defaultManager] createDirectoryAtPath:theFolder withIntermediateDirectories:YES attributes:nil error:NULL];
+
+		printf("Deep Field window, images opened from files\n");
+		TestTags(theFolder);
+		TestLibrary(theFolder);
+
+		[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];
+		printf("deep field files:  %u checks, %u failed\n", gChecks, gFailures);
+		if (gFailures == 0)
+			printf("ALL OF THE CHECKS PASSED.\n");
+		return gFailures == 0 ? 0 : 1;
+	}
+}

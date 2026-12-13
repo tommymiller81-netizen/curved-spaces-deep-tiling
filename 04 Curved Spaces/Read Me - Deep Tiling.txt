@@ -97,6 +97,12 @@ and no star.  Weeks' program and the versions up to 6.2 have a spiral
 galaxy, so the two programs can now be told apart in the Dock (see "The
 program's icon").
 
+Since version 6.2.1 (not yet released), Window > Open Image in Deep Field...
+shows any image file that macOS reads (JPEG, TIFF, PNG and others) in the
+Deep Field window at the main view's scale, from the scale that the file's
+own tags give or from one typed once (see "Images opened from files" in "The
+Deep Field window").
+
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
 binary files that versions 2.1 and 6.1 added without their contents:  three
@@ -1368,14 +1374,16 @@ DeepTilingLastSpace in the preferences of org.example.CurvedSpaces-DeepTiling,
 with DeepTilingStatesVersion (the one-time reset of version 6),
 DeepTilingPanelMode (the panel's form), DeepTilingMovieSize (see "Recording
 video"), "NSWindow Frame DeepTilingMainWindow" (the main window's size and
-place), and DeepField.Field (the Deep Field window's field).
+place), DeepField.Field (the Deep Field window's field), and
+DeepField.OpenedImages (the images opened from files, with their scales).
 
 
 Windows
 -------
 
 The Window menu has Minimize (Command-M), Zoom, Deep Field, Deep Field
-Downloads... and Bring All to Front, and in macOS 15 and later the items that
+Downloads..., Open Image in Deep Field... and Bring All to Front, and in
+macOS 15 and later the items that
 macOS adds for arranging windows (Fill, Center, Move & Resize).  At the first
 launch the main window takes Weeks' size and place, a square at the left of the
 screen; after that it keeps the size and place you give it.
@@ -1444,6 +1452,38 @@ JADES, GOODS-North (2026) is NASA's image without its annotation:  the program
 keeps NASA's whole file (16,191 x 7,844 pixels) and shows its first 12,600
 columns.
 
+Images opened from files.  Window > Open Image in Deep Field..., or Open
+Image File... at the end of the window's menu of fields, shows any image that
+macOS reads (JPEG, TIFF, PNG and others) at the main view's scale.  The image
+is shown from where its file is; the program keeps no copy of it.  Its scale,
+and its north when known, come from the file's Astronomy Visualization
+Metadata (AVM, version 1.2, https://www.virtualastronomy.org/avm_metadata.php)
+tags:  Spatial.Scale and Spatial.Rotation, or the older Spatial.CDMatrix, for
+an image of Spatial.ReferenceDimension pixels.  STScI's release images of
+Hubble, Webb and Roman carry these tags.  The tags also serve a copy of their
+image resized by the same factor in width and height (to 1%), such as Roman's
+half-size image of the center of the Milky Way.  Tags that fit neither the
+image nor such a copy, as when the image was cropped after it was tagged, and
+tags that give only the image's position on the sky (Spatial.Quality
+"Position"), are not used.  The program then asks for the scale, in
+arcseconds a pixel or as the angle that the image's width spans, and for
+north, which may be left empty.  The scale and north are remembered for the
+file.  The images opened are listed in the menu of fields, under "Opened from
+files".  For the image shown, Scale and North of This Image... changes what
+the program has, and Remove This Image from the Menu removes it with its
+prepared images, but not its file.  Below the image the window shows the
+file's name and place, its size, its scale and where the scale came from, its
+north, and the credit and terms of use that the file gives, if it gives them.
+A file moved or renamed on the same disk is found again.
+
+The tags were checked against the program's own fields.  Three of their
+files have tags that fit the image, and the north from the tags agrees with
+the one measured from the release's figure:  SMACS 0723, 34.97 and 35.0
+degrees; JADES GOODS-South, 61.48 and 61.0; JADES GOODS-North, -61.32 and
+-61.3.  Their scales, 0.0300, 0.0301 and 0.0300 arcseconds a pixel, agree too.
+The file of the eXtreme Deep Field has tags made for an image of 3,380 x
+3,286 pixels, not its own 2,382 x 2,078, and the program does not use them.
+
 Prepared images.  The first time a field is shown, its image is prepared for
 display:  cut into tiles of 1024 x 1024 pixels at full size and at each half
 size (rounded up) down to one tile, and kept as PNG files in
@@ -1455,8 +1495,12 @@ than 2 pixels across.  Meanwhile the window shows the percentage done.  Later
 the window reads the tiles of the level whose pixels are just finer than the
 screen's.  Deep Field Downloads shows the disk space that the prepared images
 take, and Clear Prepared Images removes them; they are prepared again when
-needed.  A field whose image would need more than 60% of the Mac's memory is
-not prepared.
+needed.  An image is not prepared if the program's estimate of the memory
+needed is more than 60% of the Mac's memory.  The estimate is 6 bytes a
+pixel, and twice that for a JPEG image or an image of 16 bits a channel.
+Before the changes after version 6.2.1 it was 4 bytes a pixel.  When macOS's
+own sips tool decoded Roman's TIFF image of Orion on a MacBook Pro, its peak
+memory was 1.4 times 4 bytes a pixel.
 
 On an Apple M1 iMac (16 GB), with each field prepared alone by the program's
 own code in the deep field test, the preparation took the times and the peak
@@ -2391,6 +2435,22 @@ Version 6.2.1:
 -   Tests - de Sitter view/support/ci/check-icon.sh (new), and a step of
     .github/workflows/tests.yml that runs it after the build on macOS.  No
     source file of the program is changed.
+
+Since version 6.2.1 (not yet released):
+
+-   CurvedSpacesDeepField.h and .m:  images opened from files
+    (DeepFieldOpened, DeepFieldImageSize(), DeepFieldReadSpatialTags(),
+    DeepFieldReadCredit(), DeepFieldNorthText(); the library's list of them,
+    kept in the settings; Open Image File..., Scale and North of This
+    Image... and Remove This Image from the Menu in the window's menu of
+    fields).  The prepared images' memory estimate is 6 bytes a pixel, one
+    preparation runs at a time in the whole program, and a cancelled one
+    skips its remaining tiles.
+-   CurvedSpacesAppDelegate-Mac.m and CurvedSpacesWindowController.m:  Open
+    Image in Deep Field... in the Window menu.
+-   Tests - de Sitter view/support/mac/test-deep-field-files.m (new), and a
+    step of .github/workflows/tests.yml that runs it on macOS.  It is not
+    part of the program.
 
 
 Timings and memory

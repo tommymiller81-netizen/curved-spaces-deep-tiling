@@ -9,6 +9,7 @@
 #import "CurvedSpacesDeepField.h"
 #import "CurvedSpaces-Common.h"		//	MIN_FIELD_OF_VIEW and DEFAULT_FIELD_OF_VIEW
 #import <ImageIO/ImageIO.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	the open panel of images opened from files
 #import <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>					//	open()
 
@@ -185,7 +186,7 @@ const DeepFieldInfo *DeepFieldWithKey(
 	for (i = 0; i < NUM_DEEP_FIELDS; i++)
 		if (strcmp(gDeepFields[i].itsKey, [aKey UTF8String]) == 0)
 			return &gDeepFields[i];
-	return NULL;
+	return [[DeepFieldLibrary sharedLibrary] openedImageWithKey:aKey];	//	an image opened from a file, or NULL
 }
 
 double DeepFieldPointsPerDegree(
@@ -328,9 +329,404 @@ NSString *DeepFieldCheckFile(
 }
 
 
+#pragma mark - images opened from files
+
+//	Added December 2026 (step A of the image-viewer plan):  any image file that this Mac reads, with its
+//	scale and orientation from its own tags when it has them.
+
+#define AVM_NAMESPACE	@"http://www.communicatingastronomy.org/avm/1.0/"
+
+NSString *DeepFieldImageSize(
+	NSString		*aPath,
+	unsigned int	*aWidth,	//	output, 0 if the file isn't an image that this Mac reads
+	unsigned int	*aHeight)	//	output
+{
+	CGImageSourceRef	theSource;
+	NSDictionary		*theProperties	= nil;
+	id					theWidth,
+						theHeight;
+
+	theSource = CGImageSourceCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:aPath], NULL);
+	if (theSource != NULL)
+	{
+		if (CGImageSourceGetCount(theSource) >= 1)
+			theProperties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(theSource, 0, NULL));
+		CFRelease(theSource);
+	}
+	theWidth	= theProperties[(__bridge NSString *) kCGImagePropertyPixelWidth ];
+	theHeight	= theProperties[(__bridge NSString *) kCGImagePropertyPixelHeight];
+	*aWidth		= ([theWidth  isKindOfClass:[NSNumber class]] ? [theWidth  unsignedIntValue] : 0);
+	*aHeight	= ([theHeight isKindOfClass:[NSNumber class]] ? [theHeight unsignedIntValue] : 0);
+	if (*aWidth == 0 || *aHeight == 0)
+		return @"The file isn't an image that this Mac can read.";
+	return nil;
+}
+
+static CGImageMetadataRef CopyImageMetadata(NSString *aPath) CF_RETURNS_RETAINED;
+static CGImageMetadataRef CopyImageMetadata(
+	NSString	*aPath)
+{
+	//	The XMP tags of the file's first image, or NULL.  (In Roman's large TIFF files they are at the
+	//	end of the file;  ImageIO looks for them where the format keeps them.)
+	CGImageSourceRef	theSource;
+	CGImageMetadataRef	theMetadata	= NULL;
+
+	theSource = CGImageSourceCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:aPath], NULL);
+	if (theSource != NULL)
+	{
+		if (CGImageSourceGetCount(theSource) >= 1)
+			theMetadata = CGImageSourceCopyMetadataAtIndex(theSource, 0, NULL);
+		CFRelease(theSource);
+	}
+	return theMetadata;
+}
+
+static NSArray<NSNumber *> *AVMNumbers(
+	id			aValue,		//	a tag's value:  a string, or an ordered list (rdf:Seq) of strings or of tags
+	NSUInteger	aCount)
+{
+	//	The value as aCount numbers, or nil.
+	NSMutableArray<NSNumber *>	*theNumbers	= [NSMutableArray array];
+	NSArray						*theItems;
+	id							theText;
+	double						x;
+
+	if (aValue == nil)
+		return nil;
+	theItems = ([aValue isKindOfClass:[NSArray class]] ? aValue : @[aValue]);
+	for (id theItem in theItems)
+	{
+		theText = theItem;
+		if (CFGetTypeID((__bridge CFTypeRef) theItem) == CGImageMetadataTagGetTypeID())
+			theText = CFBridgingRelease(CGImageMetadataTagCopyValue((__bridge CGImageMetadataTagRef) theItem));
+		if ( ! [theText isKindOfClass:[NSString class]]
+		 || ! [[NSScanner scannerWithString:theText] scanDouble:&x]
+		 || ! isfinite(x) )
+			return nil;
+		[theNumbers addObject:@(x)];
+	}
+	return [theNumbers count] == aCount ? theNumbers : nil;
+}
+
+NSString *DeepFieldReadSpatialTags(
+	NSString		*aPath,
+	unsigned int	aWidth,			//	the image's size in pixels
+	unsigned int	aHeight,
+	double			*anArcsecPerPx,	//	output
+	double			*aNorthDegCCW,	//	output, north counterclockwise from up, NAN if not known
+	bool			*aMirroredFlag)	//	output, east clockwise from north
+{
+	//	The scale and orientation that the image's AVM tags give (Astronomy Visualization Metadata,
+	//	version 1.2, https://www.virtualastronomy.org/avm_metadata.php):  Spatial.Scale, in degrees per
+	//	pixel, and Spatial.Rotation, the FITS keyword CROTA2, or else the deprecated Spatial.CDMatrix,
+	//	for an image of Spatial.ReferenceDimension pixels.  Pixel coordinates count from the bottom left,
+	//	so up in them is up on the screen.  As in PyAVM's to_wcs(), the reference program, the scale's
+	//	signs are taken as (-, +), the usual orientation of the sky, and the tags also serve a copy of
+	//	their image resized by the same factor (to 1%) in width and height.  Tags that fit neither the
+	//	image nor such a copy, as when the image was cropped after it was tagged, are not used, nor are
+	//	tags whose Spatial.Quality says that only the position is known.
+	//
+	//	The tags' north agrees with the orientations measured from the releases' own figures for the
+	//	fields whose files have them (SMACS 0723, 35.0 and 34.97 degrees;  JADES GOODS-South, 61.0
+	//	and 61.48;  JADES GOODS-North, -61.3 and -61.32), and the XDF's file, cropped after it was
+	//	tagged, is refused.
+	CGImageMetadataRef	theMetadata;
+	NSMutableDictionary	*theTags	= [NSMutableDictionary dictionary];
+	NSArray<NSNumber *>	*theScale,
+						*theRotation,
+						*theMatrix,
+						*theDimension;
+	id					theQuality;
+	double				a,			//	the CD matrix, in degrees on the sky per pixel:  a b
+						b,			//													c d
+						c,
+						d,
+						theRho,
+						kx,
+						ky,
+						theDeterminant,
+						nx,
+						ny;
+
+	*anArcsecPerPx	= 0.0;
+	*aNorthDegCCW	= NAN;
+	*aMirroredFlag	= false;
+
+	theMetadata = CopyImageMetadata(aPath);
+	if (theMetadata != NULL)
+	{
+		CGImageMetadataEnumerateTagsUsingBlock(theMetadata, NULL, NULL,
+			^bool(CFStringRef aTagPath, CGImageMetadataTagRef aTag)
+			{
+				(void) aTagPath;
+				NSString	*theNamespace	= CFBridgingRelease(CGImageMetadataTagCopyNamespace(aTag)),
+							*thePrefix		= CFBridgingRelease(CGImageMetadataTagCopyPrefix(aTag)),
+							*theName		= CFBridgingRelease(CGImageMetadataTagCopyName(aTag));
+				id			theValue;
+
+				if (([theNamespace isEqualToString:AVM_NAMESPACE] || [thePrefix isEqualToString:@"avm"])
+				 && [theName hasPrefix:@"Spatial."])
+				{
+					theValue = CFBridgingRelease(CGImageMetadataTagCopyValue(aTag));
+					if (theValue != nil)
+						theTags[theName] = theValue;
+				}
+				return true;
+			});
+		CFRelease(theMetadata);
+	}
+
+	theScale		= AVMNumbers(theTags[@"Spatial.Scale"],					2);
+	theRotation		= AVMNumbers(theTags[@"Spatial.Rotation"],				1);
+	theMatrix		= AVMNumbers(theTags[@"Spatial.CDMatrix"],				4);
+	theDimension	= AVMNumbers(theTags[@"Spatial.ReferenceDimension"],	2);
+	theQuality		= theTags[@"Spatial.Quality"];
+
+	if ([theTags count] == 0)
+		return @"The file has no tags for its place on the sky.";
+	if ([theQuality isKindOfClass:[NSString class]] && [theQuality caseInsensitiveCompare:@"Position"] == NSOrderedSame)
+		return @"The file's tags give only the image's position on the sky, not its scale.";
+	if (theScale != nil)
+	{
+		theRho	= (theRotation != nil ? [theRotation[0] doubleValue] : 0.0) * M_PI / 180.0;
+		a		= -fabs([theScale[0] doubleValue]) * cos(theRho);	//	CD1_1 =  CDELT1 cos(CROTA2)
+		b		= -fabs([theScale[1] doubleValue]) * sin(theRho);	//	CD1_2 = -CDELT2 sin(CROTA2)
+		c		= -fabs([theScale[0] doubleValue]) * sin(theRho);	//	CD2_1 =  CDELT1 sin(CROTA2)
+		d		=  fabs([theScale[1] doubleValue]) * cos(theRho);	//	CD2_2 =  CDELT2 cos(CROTA2)
+	}
+	else
+	if (theMatrix != nil)
+	{
+		a = [theMatrix[0] doubleValue];
+		b = [theMatrix[1] doubleValue];
+		c = [theMatrix[2] doubleValue];
+		d = [theMatrix[3] doubleValue];
+	}
+	else
+		return @"The file's tags don't give its scale on the sky.";
+
+	if (theDimension != nil)
+	{
+		if ( ! ([theDimension[0] doubleValue] > 0.0 && [theDimension[1] doubleValue] > 0.0 && aWidth > 0 && aHeight > 0) )
+			return @"The file's tags for its scale couldn't be read.";
+		kx = aWidth  / [theDimension[0] doubleValue];	//	this image's pixels per pixel of the tagged image
+		ky = aHeight / [theDimension[1] doubleValue];
+		if ( ! (fabs(kx - ky) < 0.005 * (kx + ky)) )
+			return [NSString stringWithFormat:@"The file's tags were made for an image of %.0f × %.0f pixels, so they don't fit this one.",
+						[theDimension[0] doubleValue], [theDimension[1] doubleValue]];
+		a /= kx;
+		b /= kx;
+		c /= kx;
+		d /= kx;
+	}
+
+	theDeterminant = a * d - b * c;
+	if ( ! (isfinite(theDeterminant) && theDeterminant != 0.0) )
+		return @"The file's tags for its scale couldn't be read.";
+
+	//	North, where the second sky coordinate grows, is the pixel direction CD^-1 (0, 1) = (-b, a) / det.
+	nx = -b / theDeterminant;
+	ny =  a / theDeterminant;
+	*anArcsecPerPx	= sqrt(fabs(theDeterminant)) * 3600.0;
+	*aNorthDegCCW	= atan2(-nx, ny) * 180.0 / M_PI;
+	*aMirroredFlag	= (theDeterminant > 0.0);
+	return nil;
+}
+
+void DeepFieldReadCredit(
+	NSString	*aPath,
+	NSString	**aTitle,	//	output, nil if the file has none
+	NSString	**aCredit,	//	output, nil if the file has none
+	NSString	**aTerms)	//	output, nil if the file has none
+{
+	CGImageMetadataRef	theMetadata	= CopyImageMetadata(aPath);
+	NSString			*(^theText)(CFStringRef)	=
+	^NSString *(CFStringRef aTagPath)
+	{
+		NSString	*t	= CFBridgingRelease(CGImageMetadataCopyStringValueWithPath(theMetadata, NULL, aTagPath));
+
+		t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+		return [t length] > 0 ? t : nil;
+	};
+
+	*aTitle		= nil;
+	*aCredit	= nil;
+	*aTerms		= nil;
+	if (theMetadata == NULL)
+		return;
+	*aTitle		= theText(CFSTR("dc:title"));
+	*aCredit	= theText(CFSTR("photoshop:Credit"));
+	*aTerms		= theText(CFSTR("xmpRights:UsageTerms"));
+	CFRelease(theMetadata);
+}
+
+NSString *DeepFieldNorthText(
+	double	aNorthDegCCW,
+	bool	aMirroredFlag)
+{
+	double		n;
+	NSString	*theText;
+
+	if ( ! isfinite(aNorthDegCCW) )
+		return @"north not known";
+	n = remainder(aNorthDegCCW, 360.0);	//	from -180 to 180
+	if (fabs(n) < 0.05)
+		theText = @"north up";
+	else
+		theText = [NSString stringWithFormat:@"north %.1f° %@ from up", fabs(n), n > 0.0 ? @"counterclockwise" : @"clockwise"];
+	return aMirroredFlag ? [theText stringByAppendingString:@", mirrored (east clockwise from north)"] : theText;
+}
+
+
+//	An image opened from a file:  its record in the settings, and its DeepFieldInfo, whose texts are its
+//	own copies.  Every one made is kept until the program quits (see itsAllOpened in the library), since
+//	a prepared image or a window may still point to its DeepFieldInfo after it leaves the list.
+@interface DeepFieldOpenedImage : NSObject
+{
+@public
+	DeepFieldInfo	itsInfo;
+}
+- (instancetype)initWithKey:(NSString *)aKey;
+@property (nonatomic, readonly)	NSString	*key;
+@property (nonatomic, copy)		NSString	*path,
+											*name,
+											*credit,
+											*terms;
+@property (nonatomic, copy)		NSData		*bookmark;	//	finds the file if it's moved or renamed
+@property (nonatomic)			bool		fromTags,
+											mirrored;
+- (NSDictionary *)record;
+@end
+
+static const char *CopyOfText(NSString *aText)
+{
+	return strdup(aText != nil ? [aText UTF8String] : "");
+}
+
+@implementation DeepFieldOpenedImage
+
+- (instancetype)initWithKey:(NSString *)aKey
+{
+	self = [super init];
+	if (self != nil)
+	{
+		_key = [aKey copy];
+		memset(&itsInfo, 0, sizeof(itsInfo));
+		itsInfo.itsKey			= CopyOfText(_key);
+		itsInfo.itsName			= CopyOfText(@"");
+		itsInfo.itsLongName		= CopyOfText(@"");
+		itsInfo.itsFile			= CopyOfText(@"");
+		itsInfo.itsCredit		= CopyOfText(@"");
+		itsInfo.itsTerms		= CopyOfText(@"");
+		itsInfo.itsTelescope	= "";
+		itsInfo.itsInstrument	= "";
+		itsInfo.itsReleased		= "";
+		itsInfo.itsURL			= "";
+		itsInfo.itsPage			= "";
+		itsInfo.itsSHA256		= "";
+		itsInfo.itsNorthDegCCW	= NAN;
+		itsInfo.itsSource		= DeepFieldOpened;
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	free((void *) itsInfo.itsKey);
+	free((void *) itsInfo.itsName);
+	free((void *) itsInfo.itsLongName);
+	free((void *) itsInfo.itsFile);
+	free((void *) itsInfo.itsCredit);
+	free((void *) itsInfo.itsTerms);
+}
+
+//	The texts change only on the main thread, where the window reads them.  The key, which preparations
+//	read on other threads, never changes.
+
+- (void)setPath:(NSString *)aPath
+{
+	_path = [aPath copy];
+	free((void *) itsInfo.itsFile);
+	free((void *) itsInfo.itsLongName);
+	itsInfo.itsFile		= CopyOfText(_path);
+	itsInfo.itsLongName	= CopyOfText([_path lastPathComponent]);
+}
+
+- (void)setName:(NSString *)aName
+{
+	_name = [aName copy];
+	free((void *) itsInfo.itsName);
+	itsInfo.itsName = CopyOfText(_name);
+}
+
+- (void)setCredit:(NSString *)aCredit
+{
+	_credit = [aCredit copy];
+	free((void *) itsInfo.itsCredit);
+	itsInfo.itsCredit = CopyOfText(_credit);
+}
+
+- (void)setTerms:(NSString *)aTerms
+{
+	_terms = [aTerms copy];
+	free((void *) itsInfo.itsTerms);
+	itsInfo.itsTerms = CopyOfText(_terms);
+}
+
+- (NSDictionary *)record
+{
+	NSMutableDictionary	*theRecord;
+
+	theRecord = [@{@"Key": _key, @"Path": (_path != nil ? _path : @""), @"Name": (_name != nil ? _name : @""),
+				   @"Width": @(itsInfo.itsWidthPx), @"Height": @(itsInfo.itsHeightPx),
+				   @"ArcsecPerPixel": @(itsInfo.itsArcsecPerPx), @"FromTags": @(_fromTags), @"Mirrored": @(_mirrored)} mutableCopy];
+	if (isfinite(itsInfo.itsNorthDegCCW))
+		theRecord[@"NorthDegCCW"] = @(itsInfo.itsNorthDegCCW);
+	if ([_credit length] > 0)
+		theRecord[@"Credit"] = _credit;
+	if ([_terms length] > 0)
+		theRecord[@"Terms"] = _terms;
+	if (_bookmark != nil)
+		theRecord[@"Bookmark"] = _bookmark;
+	return theRecord;
+}
+
+@end
+
+
 #pragma mark - the library
 
+#define kPrefOpenedImages	@"DeepField.OpenedImages"
+
+static bool FileIsThere(NSString *aPath)
+{
+	NSDictionary	*theAttributes;
+
+	if ([aPath length] == 0)
+		return false;
+	theAttributes = [[NSFileManager defaultManager] attributesOfItemAtPath:[aPath stringByResolvingSymlinksInPath] error:NULL];
+	return theAttributes != nil && [theAttributes fileSize] > 0;
+}
+
+static double NumberIn(NSDictionary *aRecord, NSString *aKey)
+{
+	id	theValue	= aRecord[aKey];
+
+	return [theValue isKindOfClass:[NSNumber class]] ? [theValue doubleValue] : NAN;
+}
+
+static NSString *TextIn(NSDictionary *aRecord, NSString *aKey)
+{
+	id	theValue	= aRecord[aKey];
+
+	return [theValue isKindOfClass:[NSString class]] ? theValue : nil;
+}
+
 @implementation DeepFieldLibrary
+{
+	NSMutableArray<DeepFieldOpenedImage *>	*itsOpened,		//	the images opened from files, in the order opened
+											*itsAllOpened;	//	every one made since the program started
+}
 
 + (DeepFieldLibrary *)sharedLibrary
 {
@@ -368,6 +764,8 @@ NSString *DeepFieldCheckFile(
 
 	if (aField == NULL)
 		return nil;
+	if (aField->itsSource == DeepFieldOpened)
+		return [self pathOfOpenedImage:@(aField->itsKey)];
 	for (NSString *theFolder in @[_bundleFolder != nil ? _bundleFolder : @"", _downloadFolder != nil ? _downloadFolder : @""])
 	{
 		if ([theFolder length] == 0)
@@ -388,11 +786,20 @@ NSString *DeepFieldCheckFile(
 
 - (void)removePreparedImagesOfField:(const DeepFieldInfo *)aField
 {
-	NSString	*thePrefix	= [NSString stringWithFormat:@"%s-", aField->itsKey];
+	[self removePreparedImagesOfField:aField except:nil];
+}
+
+- (void)removePreparedImagesOfField:(const DeepFieldInfo *)aField except:(NSString *)aFolder
+{
+	NSString	*thePrefix	= [NSString stringWithFormat:@"%s-", aField->itsKey],
+				*thePath;
 
 	for (NSString *theName in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:_cacheFolder error:NULL])
-		if ([theName hasPrefix:thePrefix])
-			[[NSFileManager defaultManager] removeItemAtPath:[_cacheFolder stringByAppendingPathComponent:theName] error:NULL];
+	{
+		thePath = [_cacheFolder stringByAppendingPathComponent:theName];
+		if ([theName hasPrefix:thePrefix] && ! [thePath isEqualToString:aFolder])
+			[[NSFileManager defaultManager] removeItemAtPath:thePath error:NULL];
+	}
 }
 
 - (NSString *)removeDownloadedField:(const DeepFieldInfo *)aField
@@ -422,6 +829,216 @@ NSString *DeepFieldCheckFile(
 - (void)clearPreparedImages
 {
 	[[NSFileManager defaultManager] removeItemAtPath:_cacheFolder error:NULL];
+	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldLibraryChangedNotification object:self];
+}
+
+//	The images opened from files (December 2026, step A of the image-viewer plan), used on the main thread.
+
+- (NSMutableArray<DeepFieldOpenedImage *> *)opened
+{
+	//	The list, read from the settings the first time.
+	DeepFieldOpenedImage	*theImage;
+	NSString				*theKey,
+							*thePath;
+	double					theWidth,
+							theHeight,
+							theScale;
+
+	if (itsOpened == nil)
+	{
+		itsOpened		= [NSMutableArray array];
+		itsAllOpened	= [NSMutableArray array];
+		for (id theRecord in [[NSUserDefaults standardUserDefaults] arrayForKey:kPrefOpenedImages])
+		{
+			if ( ! [theRecord isKindOfClass:[NSDictionary class]] )
+				continue;
+			theKey		= TextIn(theRecord, @"Key");
+			thePath		= TextIn(theRecord, @"Path");
+			theWidth	= NumberIn(theRecord, @"Width");
+			theHeight	= NumberIn(theRecord, @"Height");
+			theScale	= NumberIn(theRecord, @"ArcsecPerPixel");
+			if ( ! [theKey hasPrefix:@"Opened-"] || [thePath length] == 0 || [self imageWithKey:theKey] != nil
+			 || ! (theWidth >= 1.0 && theWidth < 4294967296.0 && theHeight >= 1.0 && theHeight < 4294967296.0 && theScale > 0.0 && isfinite(theScale)) )
+				continue;
+			theImage = [[DeepFieldOpenedImage alloc] initWithKey:theKey];
+			[theImage setPath:thePath];
+			[theImage setName:([TextIn(theRecord, @"Name") length] > 0 ? TextIn(theRecord, @"Name") : [[thePath lastPathComponent] stringByDeletingPathExtension])];
+			[theImage setCredit:TextIn(theRecord, @"Credit")];
+			[theImage setTerms:TextIn(theRecord, @"Terms")];
+			[theImage setBookmark:([theRecord[@"Bookmark"] isKindOfClass:[NSData class]] ? theRecord[@"Bookmark"] : nil)];
+			[theImage setFromTags:[theRecord[@"FromTags"] isKindOfClass:[NSNumber class]] && [theRecord[@"FromTags"] boolValue]];
+			[theImage setMirrored:[theRecord[@"Mirrored"] isKindOfClass:[NSNumber class]] && [theRecord[@"Mirrored"] boolValue]];
+			theImage->itsInfo.itsWidthPx		= (unsigned int) theWidth;
+			theImage->itsInfo.itsHeightPx		= (unsigned int) theHeight;
+			theImage->itsInfo.itsFileWidthPx	= (unsigned int) theWidth;
+			theImage->itsInfo.itsFileHeightPx	= (unsigned int) theHeight;
+			theImage->itsInfo.itsArcsecPerPx	= theScale;
+			theImage->itsInfo.itsNorthDegCCW	= NumberIn(theRecord, @"NorthDegCCW");
+			[itsOpened		addObject:theImage];
+			[itsAllOpened	addObject:theImage];
+		}
+	}
+	return itsOpened;
+}
+
+- (DeepFieldOpenedImage *)imageWithKey:(NSString *)aKey
+{
+	for (DeepFieldOpenedImage *theImage in itsOpened)	//	(not [self opened], which calls this)
+		if ([[theImage key] isEqualToString:aKey])
+			return theImage;
+	return nil;
+}
+
+- (void)saveOpened
+{
+	NSMutableArray	*theRecords	= [NSMutableArray array];
+
+	for (DeepFieldOpenedImage *theImage in [self opened])
+		[theRecords addObject:[theImage record]];
+	[[NSUserDefaults standardUserDefaults] setObject:theRecords forKey:kPrefOpenedImages];
+}
+
+- (NSArray<NSString *> *)openedImageKeys
+{
+	NSMutableArray	*theKeys	= [NSMutableArray array];
+
+	for (DeepFieldOpenedImage *theImage in [self opened])
+		[theKeys addObject:[theImage key]];
+	return theKeys;
+}
+
+- (const DeepFieldInfo *)openedImageWithKey:(NSString *)aKey
+{
+	DeepFieldOpenedImage	*theImage;
+
+	[self opened];
+	theImage = [self imageWithKey:aKey];
+	return theImage != nil ? &theImage->itsInfo : NULL;
+}
+
+- (NSString *)keyOfOpenedImageAtPath:(NSString *)aPath
+{
+	NSString	*thePath	= [[aPath stringByStandardizingPath] stringByResolvingSymlinksInPath];
+
+	for (DeepFieldOpenedImage *theImage in [self opened])
+		if ([[[[theImage path] stringByStandardizingPath] stringByResolvingSymlinksInPath] isEqualToString:thePath])
+			return [theImage key];
+	return nil;
+}
+
+- (NSString *)pathOfOpenedImage:(NSString *)aKey
+{
+	//	The file's path, or nil if it isn't there.  A file moved or renamed since it was opened is found
+	//	by its bookmark, as long as it stays on the same disk.
+	DeepFieldOpenedImage	*theImage;
+	NSURL					*theURL;
+	BOOL					theStaleFlag	= NO;
+
+	[self opened];
+	theImage = [self imageWithKey:aKey];
+	if (theImage == nil)
+		return nil;
+	if (FileIsThere([theImage path]))
+		return [theImage path];
+	if ([theImage bookmark] != nil)
+	{
+		theURL = [NSURL URLByResolvingBookmarkData:[theImage bookmark]
+										   options:(NSURLBookmarkResolutionWithoutUI | NSURLBookmarkResolutionWithoutMounting)
+									 relativeToURL:nil bookmarkDataIsStale:&theStaleFlag error:NULL];
+		if (theURL != nil && [theURL isFileURL] && FileIsThere([theURL path]))
+		{
+			[theImage setPath:[theURL path]];
+			[theImage setBookmark:[theURL bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL]];
+			[self saveOpened];
+			return [theImage path];
+		}
+	}
+	return nil;
+}
+
+- (NSString *)addOpenedImageAtPath:(NSString *)aPath name:(NSString *)aName
+							 width:(unsigned int)aWidth height:(unsigned int)aHeight
+					   arcsecPerPx:(double)aScale northDegCCW:(double)aNorth
+						  mirrored:(bool)aMirroredFlag fromTags:(bool)aTagsFlag
+							credit:(NSString *)aCredit terms:(NSString *)aTerms
+{
+	NSString				*theKey;
+	DeepFieldOpenedImage	*theImage;
+
+	[self opened];
+	do
+	{
+		theKey = [NSString stringWithFormat:@"Opened-%08x", arc4random()];
+	} while ([self imageWithKey:theKey] != nil);
+
+	theImage = [[DeepFieldOpenedImage alloc] initWithKey:theKey];
+	[theImage setPath:aPath];
+	[theImage setName:([aName length] > 0 ? aName : [[aPath lastPathComponent] stringByDeletingPathExtension])];
+	[theImage setCredit:aCredit];
+	[theImage setTerms:aTerms];
+	[theImage setFromTags:aTagsFlag];
+	[theImage setMirrored:aMirroredFlag];
+	[theImage setBookmark:[[NSURL fileURLWithPath:aPath] bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL]];
+	theImage->itsInfo.itsWidthPx		= aWidth;
+	theImage->itsInfo.itsHeightPx		= aHeight;
+	theImage->itsInfo.itsFileWidthPx	= aWidth;
+	theImage->itsInfo.itsFileHeightPx	= aHeight;
+	theImage->itsInfo.itsArcsecPerPx	= aScale;
+	theImage->itsInfo.itsNorthDegCCW	= aNorth;
+	theImage->itsInfo.itsMegabytes		= [[[NSFileManager defaultManager] attributesOfItemAtPath:aPath error:NULL] fileSize] / 1e6;
+	[itsOpened		addObject:theImage];
+	[itsAllOpened	addObject:theImage];
+	[self saveOpened];
+	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldLibraryChangedNotification object:self];
+	return theKey;
+}
+
+- (void)changeOpenedImage:(NSString *)aKey name:(NSString *)aName arcsecPerPx:(double)aScale northDegCCW:(double)aNorth
+{
+	//	As typed:  a new scale or north replaces the tags'.
+	DeepFieldOpenedImage	*theImage;
+	bool					theSameNorth;
+
+	[self opened];
+	theImage = [self imageWithKey:aKey];
+	if (theImage == nil)
+		return;
+	theSameNorth = (isfinite(aNorth) ? fabs(aNorth - theImage->itsInfo.itsNorthDegCCW) < 1e-9 : ! isfinite(theImage->itsInfo.itsNorthDegCCW));
+	if ( ! (fabs(aScale - theImage->itsInfo.itsArcsecPerPx) <= 1e-12 * aScale && theSameNorth) )
+	{
+		[theImage setFromTags:false];
+		[theImage setMirrored:false];
+	}
+	if ([aName length] > 0)
+		[theImage setName:aName];
+	theImage->itsInfo.itsArcsecPerPx	= aScale;
+	theImage->itsInfo.itsNorthDegCCW	= aNorth;
+	[self saveOpened];
+}
+
+- (bool)openedImageIsFromTags:(NSString *)aKey
+{
+	[self opened];
+	return [[self imageWithKey:aKey] fromTags];
+}
+
+- (bool)openedImageIsMirrored:(NSString *)aKey
+{
+	[self opened];
+	return [[self imageWithKey:aKey] mirrored];
+}
+
+- (void)forgetOpenedImage:(NSString *)aKey
+{
+	DeepFieldOpenedImage	*theImage;
+
+	[self opened];
+	theImage = [self imageWithKey:aKey];
+	if (theImage == nil)
+		return;
+	[self removePreparedImagesOfField:&theImage->itsInfo];
+	[itsOpened removeObject:theImage];	//	(still in itsAllOpened)
+	[self saveOpened];
 	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldLibraryChangedNotification object:self];
 }
 
@@ -482,6 +1099,15 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 	return CreateScaledImage(anImage, aWidth, aHeight, kCGInterpolationMedium);
 }
 
+static NSLock *PreparationLock(void)
+{
+	static NSLock			*theLock	= nil;
+	static dispatch_once_t	theOnce;
+
+	dispatch_once(&theOnce, ^{ theLock = [[NSLock alloc] init]; });
+	return theLock;
+}
+
 @implementation DeepFieldPyramid
 {
 	const DeepFieldInfo	*itsField;
@@ -490,13 +1116,22 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 						itsLevelHeights[DEEP_FIELD_MAX_LEVELS];
 	NSCache				*itsTiles;
 	bool				itsPreparedFlag;
-	NSLock				*itsPrepareLock;	//	one preparation at a time:  a cancelled one cleans up before the next begins
 	NSObject			*itsProgressLock;	//	for the tiles' writers
+}
+
++ (NSString *)folderForField:(const DeepFieldInfo *)aField imagePath:(NSString *)aPath cacheFolder:(NSString *)aCacheFolder
+{
+	//	The prepared images' folder, named for the field and its file's size and date, so that a file
+	//	that changes gets new ones.
+	NSDictionary	*theAttributes;
+
+	theAttributes = [[NSFileManager defaultManager] attributesOfItemAtPath:[aPath stringByResolvingSymlinksInPath] error:NULL];
+	return [aCacheFolder stringByAppendingPathComponent:[NSString stringWithFormat:@"%s-%llu-%.0f", aField->itsKey,
+				[theAttributes fileSize], [[theAttributes fileModificationDate] timeIntervalSince1970]]];
 }
 
 - (instancetype)initWithField:(const DeepFieldInfo *)aField imagePath:(NSString *)aPath cacheFolder:(NSString *)aCacheFolder
 {
-	NSDictionary	*theAttributes;
 	unsigned int	w,
 					h;
 
@@ -505,9 +1140,7 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 	{
 		itsField		= aField;
 		itsImagePath	= [aPath copy];
-		theAttributes	= [[NSFileManager defaultManager] attributesOfItemAtPath:[aPath stringByResolvingSymlinksInPath] error:NULL];
-		_folder			= [aCacheFolder stringByAppendingPathComponent:[NSString stringWithFormat:@"%s-%llu-%.0f", aField->itsKey,
-								[theAttributes fileSize], [[theAttributes fileModificationDate] timeIntervalSince1970]]];
+		_folder			= [DeepFieldPyramid folderForField:aField imagePath:aPath cacheFolder:aCacheFolder];
 		_width			= aField->itsWidthPx;
 		_height			= aField->itsHeightPx;
 
@@ -526,7 +1159,6 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 			h = (h + 1) / 2;
 		}
 
-		itsPrepareLock	= [[NSLock alloc] init];
 		itsProgressLock	= [[NSObject alloc] init];
 		itsTiles = [[NSCache alloc] init];
 		[itsTiles setTotalCostLimit:(NSUInteger) 768 << 20];	//	768 MB of decoded tiles
@@ -575,9 +1207,15 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 {
 	NSString	*theError;
 
-	[itsPrepareLock lock];
+	//	One preparation at a time in the whole program:  a cancelled one cleans up before the next begins,
+	//	even when the next is the same field's (in another pyramid, made after the library changed), and
+	//	two large images are never decoded at once.  (Until step A of the image-viewer plan, December
+	//	2026, the lock was each pyramid's own.)
+	[PreparationLock() lock];
+	if ( ! itsPreparedFlag )
+		itsPreparedFlag = [self readRecord];	//	(prepared meanwhile by another pyramid)
 	theError = [self prepareLockedWithProgress:aProgress cancelled:aCancelled];
-	[itsPrepareLock unlock];
+	[PreparationLock() unlock];
 	return theError;
 }
 
@@ -595,16 +1233,35 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 						theTotal	= 0;
 	double				theBytes;
 	NSString			*theError	= nil;
-	NSDictionary		*theOptions;
+	NSDictionary		*theOptions,
+						*theProperties;
 	bool				theJPEGFlag;
 
 	if (itsPreparedFlag)
 		return nil;
 
-	theBytes = 4.0 * itsField->itsFileWidthPx * (double) itsField->itsFileHeightPx
-			 * ([[[itsImagePath pathExtension] lowercaseString] hasPrefix:@"jp"] ? 2.0 : 1.0);	//	(a JPEG image is copied, below)
+	//	The memory that the preparation takes, which may be at most 60% of the Mac's:  6 bytes a pixel,
+	//	twice that for a JPEG image (copied, below) and for one of 16 bits a channel.  An image is decoded
+	//	at 4 bytes a pixel, but the peaks measured are higher:  5.3 to 7.7 bytes a pixel for the CEERS
+	//	full mosaic (see the Read Me), and 1.4 times 4 bytes a pixel when macOS's own sips decoded
+	//	Roman's TIFF image of Orion (December 2026, on a MacBook Pro with 64 GB).  Until step A of the
+	//	image-viewer plan (December 2026) the estimate was 4 bytes a pixel.
+	theSource = CGImageSourceCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:itsImagePath], NULL);
+	if (theSource == NULL || CGImageSourceGetCount(theSource) < 1)
+	{
+		if (theSource != NULL)
+			CFRelease(theSource);
+		return @"The image couldn't be read.";
+	}
+	theJPEGFlag		= (CGImageSourceGetType(theSource) != NULL
+					&& CFStringCompare(CGImageSourceGetType(theSource), CFSTR("public.jpeg"), 0) == kCFCompareEqualTo);
+	theProperties	= CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(theSource, 0, NULL));
+	CFRelease(theSource);
+	theBytes = 6.0 * itsField->itsFileWidthPx * (double) itsField->itsFileHeightPx
+			 * (theJPEGFlag ? 2.0 : 1.0)
+			 * ([theProperties[(__bridge NSString *) kCGImagePropertyDepth] intValue] > 8 ? 2.0 : 1.0);
 	if (theBytes > 0.6 * (double) [[NSProcessInfo processInfo] physicalMemory])
-		return [NSString stringWithFormat:@"This image needs %.1f GB of memory to prepare, more than this Mac can spare.", theBytes / 1e9];
+		return [NSString stringWithFormat:@"This image needs about %.1f GB of memory to prepare, more than this Mac can spare.", theBytes / 1e9];
 
 	[theManager removeItemAtPath:_folder error:NULL];
 	for (theLevel = 0; theLevel < _numLevels; theLevel++)
@@ -676,8 +1333,15 @@ static CGImageRef CreateHalfImage(CGImageRef anImage, size_t aWidth, size_t aHei
 			unsigned int	c = (unsigned int) (k % theColumns),
 							r = (unsigned int) (k / theColumns);
 			CGImageRef		theTile;
-			bool			theWrittenFlag;
+			bool			theWrittenFlag,
+							theStopFlag;
 
+			@synchronized (self->itsProgressLock)
+			{
+				theStopFlag = (theLevelError != nil);	//	cancelled, or failed:  the level's other tiles are skipped
+			}
+			if (theStopFlag)
+				return;
 			@autoreleasepool
 			{
 				theTile = CGImageCreateWithImageInRect(theLevelImage, CGRectMake(c * DEEP_FIELD_TILE_SIZE, r * DEEP_FIELD_TILE_SIZE,
@@ -1059,6 +1723,15 @@ static double SnapToPixels(double x, double b)
 #define DEEP_FIELD_BOTTOM_BAR	46.0
 #define kPrefDeepField			@"DeepField.Field"
 
+//	The items of the menu of fields that aren't fields (step A of the image-viewer plan).
+#define kItemOpenImage			@"#OpenImageFile"
+#define kItemScaleAndNorth		@"#ScaleAndNorth"
+#define kItemRemoveImage		@"#RemoveImage"
+
+@interface DeepFieldLibrary (OpenedImages)
+- (void)removePreparedImagesOfField:(const DeepFieldInfo *)aField except:(NSString *)aFolder;
+@end
+
 @implementation DeepFieldWindowController
 {
 	__weak id<DeepFieldHost>	itsHost;
@@ -1146,6 +1819,7 @@ static double SnapToPixels(double x, double b)
 	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
 	NSMenuItem			*theItem;
 	unsigned int		i;
+	const DeepFieldInfo	*f;
 
 	[_fieldPopUp removeAllItems];
 	[_fieldPopUp setAutoenablesItems:NO];
@@ -1171,6 +1845,42 @@ static double SnapToPixels(double x, double b)
 			[[_fieldPopUp menu] addItem:theItem];
 		}
 	}
+
+	//	the images opened from files, and the items to open, change or remove one
+	if ([[theLibrary openedImageKeys] count] > 0)
+	{
+		[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
+		theItem = [[NSMenuItem alloc] initWithTitle:@"Opened from files" action:NULL keyEquivalent:@""];
+		[theItem setEnabled:NO];
+		[[_fieldPopUp menu] addItem:theItem];
+		for (NSString *theKey in [theLibrary openedImageKeys])
+		{
+			f = [theLibrary openedImageWithKey:theKey];
+			theItem = [[NSMenuItem alloc] initWithTitle:([theLibrary pathForField:f] != nil ?
+									@(f->itsName) :
+									[NSString stringWithFormat:@"%s (file not found)", f->itsName])
+								 action:NULL keyEquivalent:@""];
+			[theItem setRepresentedObject:theKey];
+			[theItem setIndentationLevel:1];
+			[theItem setToolTip:[NSString stringWithFormat:@"%s.  %@, %.4g\u2033 per pixel.", f->itsFile, DeepFieldSizeText(f), f->itsArcsecPerPx]];
+			[[_fieldPopUp menu] addItem:theItem];
+		}
+	}
+	[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
+	theItem = [[NSMenuItem alloc] initWithTitle:@"Open Image File\u2026" action:NULL keyEquivalent:@""];
+	[theItem setRepresentedObject:kItemOpenImage];
+	[theItem setToolTip:@"Shows an image of your own (JPEG, TIFF, PNG or other) at the main view's scale."];
+	[[_fieldPopUp menu] addItem:theItem];
+	if (_field != NULL && _field->itsSource == DeepFieldOpened)
+	{
+		theItem = [[NSMenuItem alloc] initWithTitle:@"Scale and North of This Image\u2026" action:NULL keyEquivalent:@""];
+		[theItem setRepresentedObject:kItemScaleAndNorth];
+		[[_fieldPopUp menu] addItem:theItem];
+		theItem = [[NSMenuItem alloc] initWithTitle:@"Remove This Image from the Menu" action:NULL keyEquivalent:@""];
+		[theItem setRepresentedObject:kItemRemoveImage];
+		[theItem setToolTip:@"The file itself stays where it is;  only its prepared images are removed."];
+		[[_fieldPopUp menu] addItem:theItem];
+	}
 	[self selectFieldItem];
 }
 
@@ -1185,6 +1895,19 @@ static double SnapToPixels(double x, double b)
 {
 	NSString	*theKey	= [[_fieldPopUp selectedItem] representedObject];
 
+	if ([theKey hasPrefix:@"#"])	//	an item that isn't a field
+	{
+		[self selectFieldItem];
+		if ([theKey isEqualToString:kItemOpenImage])
+			[self openImageFile:sender];
+		else
+		if ([theKey isEqualToString:kItemScaleAndNorth])
+			[self changeScaleAndNorth];
+		else
+		if ([theKey isEqualToString:kItemRemoveImage])
+			[self removeOpenedImage];
+	}
+	else
 	if (theKey != nil)
 		[self chooseFieldWithKey:theKey];
 }
@@ -1192,8 +1915,12 @@ static double SnapToPixels(double x, double b)
 - (void)chooseFieldWithKey:(NSString *)aKey
 {
 	const DeepFieldInfo	*theField	= DeepFieldWithKey(aKey);
-	NSString			*thePath;
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	NSString			*thePath,
+						*theFolder;
 	DeepFieldPyramid	*thePyramid;
+	unsigned int		theWidth,
+						theHeight;
 
 	if (theField == NULL)
 		return;
@@ -1201,27 +1928,47 @@ static double SnapToPixels(double x, double b)
 		[(DeepFieldPyramid *) itsPyramids[@(_field->itsKey)] forgetTiles];	//	the memory goes to the new field
 	_field = theField;
 	[[NSUserDefaults standardUserDefaults] setObject:aKey forKey:kPrefDeepField];
-	[self selectFieldItem];
+	[self rebuildPopUp];	//	(the items for an image opened from a file come and go with it)
 	[_window setTitle:[NSString stringWithFormat:@"Deep Field:  %s", theField->itsName]];
 	[_fieldView setArcsecPerPixel:theField->itsArcsecPerPx];
 	[self refreshInfo];
 	itsPreparation++;	//	any preparation under way is for another field
 
-	thePath = [[DeepFieldLibrary sharedLibrary] pathForField:theField];
+	thePath = [theLibrary pathForField:theField];
 	if (thePath == nil)
 	{
 		[_fieldView setPyramid:nil];
-		[_fieldView setMessage:[NSString stringWithFormat:@"%s isn't in this copy of the program.\n\nChoose Downloads\u2026 to %@ it.",
-								theField->itsName, theField->itsSource == DeepFieldManual ? @"add" : @"download"]];
+		if (theField->itsSource == DeepFieldOpened)
+			[_fieldView setMessage:[NSString stringWithFormat:@"The file of %s isn't where it was:\n%s\n\nChoose Open Image File\u2026 to open it again.",
+									theField->itsName, theField->itsFile]];
+		else
+			[_fieldView setMessage:[NSString stringWithFormat:@"%s isn't in this copy of the program.\n\nChoose Downloads\u2026 to %@ it.",
+									theField->itsName, theField->itsSource == DeepFieldManual ? @"add" : @"download"]];
 		[self followMainView];
 		return;
 	}
 
-	thePyramid = itsPyramids[aKey];
-	if (thePyramid == nil || ! [[thePyramid folder] hasPrefix:[[DeepFieldLibrary sharedLibrary] cacheFolder]])
+	thePyramid	= itsPyramids[aKey];
+	theFolder	= [DeepFieldPyramid folderForField:theField imagePath:thePath cacheFolder:[theLibrary cacheFolder]];
+	if (thePyramid == nil || ! [[thePyramid folder] isEqualToString:theFolder])	//	(a new file, or a new cache folder)
 	{
-		thePyramid = [[DeepFieldPyramid alloc] initWithField:theField imagePath:thePath cacheFolder:[[DeepFieldLibrary sharedLibrary] cacheFolder]];
+		thePyramid = [[DeepFieldPyramid alloc] initWithField:theField imagePath:thePath cacheFolder:[theLibrary cacheFolder]];
 		itsPyramids[aKey] = thePyramid;
+	}
+	if (theField->itsSource == DeepFieldOpened && ! [thePyramid isPrepared])
+	{
+		//	An image opened from a file may have changed since:  the prepared images of its earlier
+		//	versions go, and an image of another size must be opened again, to give its scale.
+		[theLibrary removePreparedImagesOfField:theField except:theFolder];
+		if (DeepFieldImageSize(thePath, &theWidth, &theHeight) != nil
+		 || theWidth != theField->itsWidthPx || theHeight != theField->itsHeightPx)
+		{
+			[_fieldView setPyramid:nil];
+			[_fieldView setMessage:[NSString stringWithFormat:@"The file of %s has changed since it was opened:\n%s\n\nChoose Open Image File\u2026 to open it again.",
+									theField->itsName, theField->itsFile]];
+			[self followMainView];
+			return;
+		}
 	}
 	if ([thePyramid isPrepared])
 	{
@@ -1294,11 +2041,30 @@ static double SnapToPixels(double x, double b)
 
 - (void)refreshInfo
 {
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	NSString			*theKey,
+						*theCredit;
+
 	if (_field == NULL)
 		return;
-	[_infoText setStringValue:[NSString stringWithFormat:@"%s.  %s %s, released %s.  %.3f\u2033 per pixel, %@.\nCredit:  %s.  %s",
-		_field->itsLongName, _field->itsTelescope, _field->itsInstrument, _field->itsReleased,
-		_field->itsArcsecPerPx, DeepFieldSizeText(_field), _field->itsCredit, _field->itsTerms]];
+	if (_field->itsSource == DeepFieldOpened)
+	{
+		//	An image opened from a file:  the file, its size, scale and north, and its own credit and terms.
+		theKey		= @(_field->itsKey);
+		theCredit	= (_field->itsCredit[0] != 0 ?
+						[NSString stringWithFormat:@"\nCredit, as the file gives it:  %s.%@", _field->itsCredit,
+							_field->itsTerms[0] != 0 ? [NSString stringWithFormat:@"  Terms:  %s", _field->itsTerms] : @""] :
+						@"\nThe file gives no credit;  credit the image as its source asks.");
+		[_infoText setStringValue:[NSString stringWithFormat:@"%s:  %s, %u \u00D7 %u pixels.  %.4g\u2033 per pixel (%@), %@;  %@.%@",
+			_field->itsName, _field->itsFile, _field->itsWidthPx, _field->itsHeightPx,
+			_field->itsArcsecPerPx, [theLibrary openedImageIsFromTags:theKey] ? @"from the file's tags" : @"as typed",
+			DeepFieldSizeText(_field), DeepFieldNorthText(_field->itsNorthDegCCW, [theLibrary openedImageIsMirrored:theKey]),
+			theCredit]];
+	}
+	else
+		[_infoText setStringValue:[NSString stringWithFormat:@"%s.  %s %s, released %s.  %.3f\u2033 per pixel, %@.\nCredit:  %s.  %s",
+			_field->itsLongName, _field->itsTelescope, _field->itsInstrument, _field->itsReleased,
+			_field->itsArcsecPerPx, DeepFieldSizeText(_field), _field->itsCredit, _field->itsTerms]];
 	[_infoText setToolTip:[_infoText stringValue]];
 	[self layOutBars];
 }
@@ -1358,10 +2124,235 @@ static double SnapToPixels(double x, double b)
 	[[DeepFieldDownloadsController sharedController] showWindow];
 }
 
+
+#pragma mark images opened from files
+
+//	Added December 2026 (step A of the image-viewer plan):  any image file, shown at the main view's scale
+//	like the fields, from its tags' scale or from one typed once.
+
+- (void)openImageFile:(id)sender
+{
+	NSOpenPanel	*theOpen	= [NSOpenPanel openPanel];
+
+	[theOpen setAllowedContentTypes:@[UTTypeImage]];
+	[theOpen setAllowsMultipleSelection:NO];
+	[theOpen setCanChooseDirectories:NO];
+	[theOpen setMessage:@"Choose an image (JPEG, TIFF, PNG or another kind that this Mac reads) to show at the main view's scale."];
+	[theOpen setPrompt:@"Open"];
+	[theOpen beginSheetModalForWindow:_window completionHandler:^(NSModalResponse aResponse)
+	{
+		NSString	*thePath,
+					*theError;
+		NSAlert		*theAlert;
+
+		if (aResponse != NSModalResponseOK || [[theOpen URLs] count] == 0)
+			return;
+		thePath		= [[[theOpen URLs] firstObject] path];
+		theError	= [self openImageAtPath:thePath];
+		if (theError != nil && [theError length] > 0)
+		{
+			theAlert = [[NSAlert alloc] init];
+			[theAlert setMessageText:[NSString stringWithFormat:@"%@ can't be shown.", [thePath lastPathComponent]]];
+			[theAlert setInformativeText:theError];
+			[theAlert beginSheetModalForWindow:self->_window completionHandler:nil];
+		}
+	}];
+}
+
+- (NSString *)openImageAtPath:(NSString *)aPath
+{
+	//	Shows the image, at the scale that its tags give, or that was typed for it before, or that is
+	//	asked for now.  Returns nil when it's shown (or being prepared), "" when the question was
+	//	cancelled, or the reason it can't be shown.
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	NSString			*theKey,
+						*theError,
+						*theTagsError,
+						*theName,
+						*theTitle,
+						*theCredit,
+						*theTerms;
+	const DeepFieldInfo	*theField;
+	unsigned int		theWidth,
+						theHeight;
+	double				theScale,
+						theNorth;
+	bool				theMirroredFlag;
+
+	theError = DeepFieldImageSize(aPath, &theWidth, &theHeight);
+	if (theError != nil)
+		return theError;
+
+	//	opened before, with the same size:  as it was
+	theKey		= [theLibrary keyOfOpenedImageAtPath:aPath];
+	theField	= (theKey != nil ? [theLibrary openedImageWithKey:theKey] : NULL);
+	if (theField != NULL && theField->itsWidthPx == theWidth && theField->itsHeightPx == theHeight)
+	{
+		[self chooseFieldWithKey:theKey];
+		return nil;
+	}
+
+	//	new, or changed:  the scale from the file's tags, or asked for
+	theTagsError = DeepFieldReadSpatialTags(aPath, theWidth, theHeight, &theScale, &theNorth, &theMirroredFlag);
+	DeepFieldReadCredit(aPath, &theTitle, &theCredit, &theTerms);
+	theName = ([theTitle length] > 0 && [theTitle length] <= 80 ? theTitle : [[aPath lastPathComponent] stringByDeletingPathExtension]);
+	if (theTagsError != nil)
+	{
+		theScale		= 0.0;
+		theNorth		= NAN;
+		theMirroredFlag	= false;
+		if ( ! [self askForScaleOfImage:aPath width:theWidth reason:theTagsError name:&theName arcsecPerPx:&theScale northDegCCW:&theNorth] )
+			return @"";
+	}
+	if (theKey != nil)
+		[theLibrary forgetOpenedImage:theKey];	//	the file has changed since it was opened
+	theKey = [theLibrary addOpenedImageAtPath:aPath name:theName width:theWidth height:theHeight
+								 arcsecPerPx:theScale northDegCCW:theNorth mirrored:theMirroredFlag
+									fromTags:(theTagsError == nil) credit:theCredit terms:theTerms];
+	[self chooseFieldWithKey:theKey];
+	return nil;
+}
+
+static bool ReadNumber(NSString *aText, double *aValue)
+{
+	//	A number typed with a decimal point or a decimal comma, and nothing after it.
+	NSScanner	*theScanner;
+
+	theScanner = [NSScanner scannerWithString:[[aText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]
+								stringByReplacingOccurrencesOfString:@"," withString:@"."]];
+	return [theScanner scanDouble:aValue] && [theScanner isAtEnd] && isfinite(*aValue);
+}
+
+- (bool)askForScaleOfImage:(NSString *)aPath
+					 width:(unsigned int)aWidth		//	pixels
+					reason:(NSString *)aReason		//	why the tags don't serve, or nil when changing what's there
+					  name:(NSString **)aName		//	in and out
+			   arcsecPerPx:(double *)aScale			//	in (0 when not known) and out
+			   northDegCCW:(double *)aNorth			//	in (NAN when not known) and out
+{
+	//	Asks for the image's scale, and its north if known, until they are numbers or the question is cancelled.
+	NSAlert			*theAlert	= [[NSAlert alloc] init];
+	NSView			*theView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 420.0, 100.0)];
+	NSTextField		*theNameField,
+					*theScaleField,
+					*theNorthField,
+					*theLabel;
+	NSPopUpButton	*theUnits;
+	NSString		*theText;
+	double			theValue	= 0.0,
+					theNorth,
+					theAngle	= 0.0;
+	unsigned int	i;
+
+	theText = (aReason != nil ?
+		[NSString stringWithFormat:@"%@  Type the image's scale, from its release page or from its scale bar (the bar's length "
+								   @"in arcseconds divided by its length in pixels), or the angle that its width spans.  "
+								   @"It's remembered for this file.", aReason] :
+		@"A scale or north typed here replaces the one that the program has for this image.");
+	[theAlert setMessageText:[NSString stringWithFormat:@"The scale of %@", [aPath lastPathComponent]]];
+	[theAlert setInformativeText:theText];
+	[theAlert addButtonWithTitle:(aReason != nil ? @"Open" : @"OK")];
+	[theAlert addButtonWithTitle:@"Cancel"];
+
+	for (i = 0; i < 3; i++)
+	{
+		theLabel = [NSTextField labelWithString:@[@"Name:", @"Scale:", @"North:"][i]];
+		[theLabel setAlignment:NSTextAlignmentRight];
+		[theLabel setFrame:NSMakeRect(0.0, 72.0 - 34.0 * i, 56.0, 22.0)];
+		[theView addSubview:theLabel];
+	}
+	theNameField = [NSTextField textFieldWithString:(*aName != nil ? *aName : @"")];
+	[theNameField setFrame:NSMakeRect(62.0, 74.0, 350.0, 22.0)];
+	[theView addSubview:theNameField];
+
+	theScaleField = [NSTextField textFieldWithString:(*aScale > 0.0 ? [NSString stringWithFormat:@"%.6g", *aScale] : @"")];
+	[theScaleField setFrame:NSMakeRect(62.0, 40.0, 110.0, 22.0)];
+	[theScaleField setPlaceholderString:@"0.03"];
+	[theView addSubview:theScaleField];
+	theUnits = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(178.0, 37.0, 236.0, 28.0) pullsDown:NO];
+	[theUnits addItemsWithTitles:@[@"arcseconds a pixel", @"arcminutes across its width", @"degrees across its width"]];
+	[theView addSubview:theUnits];
+
+	theNorthField = [NSTextField textFieldWithString:(isfinite(*aNorth) ? [NSString stringWithFormat:@"%.2f", *aNorth] : @"")];
+	[theNorthField setFrame:NSMakeRect(62.0, 6.0, 110.0, 22.0)];
+	[theNorthField setPlaceholderString:@"not known"];
+	[theView addSubview:theNorthField];
+	theLabel = [NSTextField labelWithString:@"degrees counterclockwise from up"];
+	[theLabel setFrame:NSMakeRect(180.0, 6.0, 236.0, 22.0)];
+	[theView addSubview:theLabel];
+
+	[theAlert setAccessoryView:theView];
+	[[theAlert window] setInitialFirstResponder:theScaleField];
+
+	while (true)
+	{
+		if ([theAlert runModal] != NSAlertFirstButtonReturn)
+			return false;
+
+		theNorth = NAN;
+		if ( ! ReadNumber([theScaleField stringValue], &theValue) || ! (theValue > 0.0) )
+			theText = @"The scale must be a number above zero.";
+		else
+		if ([[theNorthField stringValue] length] > 0 && ! ReadNumber([theNorthField stringValue], &theNorth))
+			theText = @"North must be a number of degrees, or left empty.";
+		else
+		if ([theUnits indexOfSelectedItem] > 0
+		 && ! ((theAngle = theValue * ([theUnits indexOfSelectedItem] == 1 ? 1.0 / 60.0 : 1.0)) < 180.0))
+			theText = @"The image's width must span less than 180 degrees.";
+		else
+		{
+			if ([theUnits indexOfSelectedItem] == 0)
+				*aScale = theValue;
+			else
+			{
+				//	The image is a gnomonic (perspective) projection, like the main view:  a width W pixels
+				//	that spans the angle A has, at its center, 2 tan(A/2) / W radians a pixel.
+				*aScale = 2.0 * tan(0.5 * theAngle * M_PI / 180.0) / aWidth * (180.0 / M_PI) * 3600.0;
+			}
+			*aNorth	= theNorth;
+			*aName	= [[theNameField stringValue] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+			return true;
+		}
+		[theAlert setInformativeText:[NSString stringWithFormat:@"%@\n\n%@", theText,
+										aReason != nil ? aReason : @"A scale or north typed here replaces the one that the program has for this image."]];
+	}
+}
+
+- (void)changeScaleAndNorth
+{
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	NSString			*theKey,
+						*theName;
+	double				theScale,
+						theNorth;
+
+	if (_field == NULL || _field->itsSource != DeepFieldOpened)
+		return;
+	theKey		= @(_field->itsKey);
+	theName		= @(_field->itsName);
+	theScale	= _field->itsArcsecPerPx;
+	theNorth	= _field->itsNorthDegCCW;
+	if ( ! [self askForScaleOfImage:@(_field->itsFile) width:_field->itsWidthPx reason:nil
+							   name:&theName arcsecPerPx:&theScale northDegCCW:&theNorth] )
+		return;
+	[theLibrary changeOpenedImage:theKey name:theName arcsecPerPx:theScale northDegCCW:theNorth];
+	[self chooseFieldWithKey:theKey];	//	the menu, the title, the scale and the information line
+}
+
+- (void)removeOpenedImage
+{
+	if (_field == NULL || _field->itsSource != DeepFieldOpened)
+		return;
+	[[DeepFieldLibrary sharedLibrary] forgetOpenedImage:@(_field->itsKey)];	//	(then libraryChanged: shows another field)
+}
+
 - (void)libraryChanged:(NSNotification *)aNotification
 {
 	[itsPyramids removeAllObjects];		//	a field's file may have come, gone or changed
 	[self rebuildPopUp];
+	if (_field != NULL && DeepFieldWithKey(@(_field->itsKey)) == NULL)
+		[self chooseFieldWithKey:@"HUDF_2004"];			//	an image opened from a file, removed from the menu
+	else
 	if (_field != NULL && [_fieldView pyramid] == nil)
 		[self chooseFieldWithKey:@(_field->itsKey)];	//	it may have arrived
 	else

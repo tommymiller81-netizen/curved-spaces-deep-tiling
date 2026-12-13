@@ -2435,6 +2435,8 @@ static bool HornBuildProgress(
 	}
 	if (theAction == @selector(commandDeepFieldDownloads:))
 		return YES;
+	if (theAction == @selector(commandOpenImageInDeepField:))	//	December 2026, step A of the image-viewer plan
+		return YES;
 	if (theAction == @selector(commandDimming:))	//	version 3
 	{
 		[itsModel lockModelData:&md];
@@ -3309,6 +3311,17 @@ CleanUpOpenSpace:
 {
 	//	Added December 2026 (version 6.1, step 9)
 	[[DeepFieldDownloadsController sharedController] showWindow];
+}
+
+- (void)commandOpenImageInDeepField:(id)sender
+{
+	//	Added December 2026 (step A of the image-viewer plan):  opens the Deep Field window if need be,
+	//	then asks for an image file to show in it at the main view's scale.
+	if (itsDeepField == nil)
+		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
+	if ( ! [itsDeepField isVisible] )
+		[itsDeepField showWindow];
+	[itsDeepField openImageFile:sender];
 }
 
 //	Added December 2026 (version 6.1, step 9):  what the Deep Field window asks of the main window.

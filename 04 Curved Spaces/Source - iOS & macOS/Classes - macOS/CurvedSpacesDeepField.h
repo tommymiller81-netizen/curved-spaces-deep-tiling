@@ -14,7 +14,9 @@ typedef enum
 {
 	DeepFieldBundled,	//	in the program, or downloadable from its source if this copy lacks it
 	DeepFieldDownload,	//	downloaded on request
-	DeepFieldManual		//	downloaded in a web browser and added from its file
+	DeepFieldManual,	//	downloaded in a web browser and added from its file
+	DeepFieldOpened		//	any image opened from a file, shown where it is (December 2026, step A of the
+						//		image-viewer plan);  its itsFile is the file's whole path
 } DeepFieldSource;
 
 typedef struct
@@ -57,6 +59,17 @@ extern NSString				*DeepFieldAngleText(double anArcseconds);
 extern NSString				*DeepFieldSHA256OfFile(NSString *aPath);
 extern NSString				*DeepFieldCheckFile(const DeepFieldInfo *aField, NSString *aPath, NSString **aSHA256);
 
+//	Images opened from files (December 2026, step A of the image-viewer plan):  any JPEG, TIFF or PNG that
+//	this Mac reads.  The image's scale and orientation come from its Astronomy Visualization Metadata (AVM)
+//	tags when they fit the image, or else are typed once;  both are remembered.  The first two return nil,
+//	or the reason they couldn't.  An unknown north is NAN.  "Mirrored" means east is clockwise from north.
+//	DeepFieldReadCredit() gives the file's own title, credit and terms of use, or nil for each it lacks.
+extern NSString				*DeepFieldImageSize(NSString *aPath, unsigned int *aWidth, unsigned int *aHeight);
+extern NSString				*DeepFieldReadSpatialTags(NSString *aPath, unsigned int aWidth, unsigned int aHeight,
+								double *anArcsecPerPx, double *aNorthDegCCW, bool *aMirroredFlag);
+extern void					DeepFieldReadCredit(NSString *aPath, NSString **aTitle, NSString **aCredit, NSString **aTerms);
+extern NSString				*DeepFieldNorthText(double aNorthDegCCW, bool aMirroredFlag);
+
 #define DeepFieldLibraryChangedNotification	@"DeepFieldLibraryChanged"
 
 //	What the Deep Field window needs from the main window's controller.
@@ -79,12 +92,27 @@ extern NSString				*DeepFieldCheckFile(const DeepFieldInfo *aField, NSString *aP
 - (NSString *)removeDownloadedField:(const DeepFieldInfo *)aField;	//	error text, or nil
 - (unsigned long long)preparedBytes;
 - (void)clearPreparedImages;
+//	The images opened from files, remembered in the settings (DeepField.OpenedImages), in the order opened.
+- (NSArray<NSString *> *)openedImageKeys;
+- (const DeepFieldInfo *)openedImageWithKey:(NSString *)aKey;		//	NULL if there's none
+- (NSString *)keyOfOpenedImageAtPath:(NSString *)aPath;				//	nil if the file hasn't been opened
+- (NSString *)addOpenedImageAtPath:(NSString *)aPath name:(NSString *)aName
+							 width:(unsigned int)aWidth height:(unsigned int)aHeight
+					   arcsecPerPx:(double)aScale northDegCCW:(double)aNorth
+						  mirrored:(bool)aMirroredFlag fromTags:(bool)aTagsFlag
+							credit:(NSString *)aCredit terms:(NSString *)aTerms;	//	its key
+- (void)changeOpenedImage:(NSString *)aKey name:(NSString *)aName
+			  arcsecPerPx:(double)aScale northDegCCW:(double)aNorth;	//	as typed
+- (bool)openedImageIsFromTags:(NSString *)aKey;
+- (bool)openedImageIsMirrored:(NSString *)aKey;
+- (void)forgetOpenedImage:(NSString *)aKey;							//	and its prepared images
 @end
 
 //	A field's image prepared for display:  tiles of DEEP_FIELD_TILE_SIZE pixels at each level,
 //	the full resolution at level 0 and half as many pixels across at each level after it.
 @interface DeepFieldPyramid : NSObject
 - (instancetype)initWithField:(const DeepFieldInfo *)aField imagePath:(NSString *)aPath cacheFolder:(NSString *)aCacheFolder;
++ (NSString *)folderForField:(const DeepFieldInfo *)aField imagePath:(NSString *)aPath cacheFolder:(NSString *)aCacheFolder;
 - (bool)isPrepared;
 - (NSString *)prepareWithProgress:(void (^)(double aFraction))aProgress cancelled:(bool (^)(void))aCancelled;	//	error text or nil
 @property (nonatomic, readonly)	unsigned int	width,
@@ -123,6 +151,8 @@ extern NSString				*DeepFieldCheckFile(const DeepFieldInfo *aField, NSString *aP
 - (void)chooseFieldWithKey:(NSString *)aKey;
 - (void)matchFieldOfView:(id)sender;
 - (void)followMainView;
+- (void)openImageFile:(id)sender;					//	asks for an image file, then shows it
+- (NSString *)openImageAtPath:(NSString *)aPath;	//	nil when shown (asking for its scale if need be), or the reason not
 @end
 
 //	One download:  from aURL into the downloads folder, checked, with its progress and its end.

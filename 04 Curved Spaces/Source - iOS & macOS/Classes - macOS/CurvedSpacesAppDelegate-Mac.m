@@ -386,6 +386,9 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 			action:@selector(commandDeepField:) keyEquivalent:@""];
 		[theMenu addItemWithTitle:@"Deep Field Downloads\u2026"
 			action:@selector(commandDeepFieldDownloads:) keyEquivalent:@""];
+		//	Added December 2026 (step A of the image-viewer plan):  any image file, in the Deep Field window.
+		[theMenu addItemWithTitle:@"Open Image in Deep Field\u2026"
+			action:@selector(commandOpenImageInDeepField:) keyEquivalent:@""];
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Bring All to Front"
 			action:@selector(arrangeInFront:) keyEquivalent:@""];
