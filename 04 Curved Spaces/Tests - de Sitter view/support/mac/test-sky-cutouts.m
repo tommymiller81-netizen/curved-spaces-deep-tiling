@@ -397,8 +397,9 @@ static void TestLibrary(NSString *aFolder)
 										map:@"CDS/P/DSS2/color" place:@"M 51" credit:@"STScI" terms:@"This research made use of hips2fits, a service provided by CDS."];
 	f = DeepFieldWithKey(theKey);
 	Check(f != NULL && f->itsSource == DeepFieldOpened && f->itsWidthPx == 96 && f->itsHeightPx == 64
-		&& fabs(f->itsArcsecPerPx - 9.375) < 1e-5 && f->itsNorthDegCCW == 0.0 && strcmp(f->itsCredit, "STScI") == 0,
-		@"the cutout's DeepFieldInfo:  96 x 64, 9.375\"/px, north up, its credit");
+		&& fabs(f->itsArcsecPerPx - DeepFieldCutoutArcsecPerPixel(0.25, 96, 64)) < 1e-12 && fabs(f->itsArcsecPerPx - 9.375) < 1e-4
+		&& f->itsNorthDegCCW == 0.0 && strcmp(f->itsCredit, "STScI") == 0,
+		@"the cutout's DeepFieldInfo:  96 x 64, 9.37501\"/px (2 tan 0.125\u00B0 / 96), north up, its credit");
 	Check([[theLibrary cutoutMapOfOpenedImage:theKey] isEqualToString:@"CDS/P/DSS2/color"]
 		&& [[theLibrary cutoutPlaceOfOpenedImage:theKey] isEqualToString:@"M 51"]
 		&& [theLibrary openedImage:theKey centerRA:&theRA centerDec:&theDec] && theRA == 202.46963 && theDec == 47.19519,
