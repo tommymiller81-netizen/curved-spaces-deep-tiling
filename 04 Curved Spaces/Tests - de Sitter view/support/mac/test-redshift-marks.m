@@ -10,6 +10,7 @@
 //	-	NED's answers:  the objects with their redshifts and flags, stars and other Milky Way objects
 //		left out, rows that aren't numbers skipped, and the answers that are errors;
 //	-	NED's redshift flags:  which are spectroscopic, and the flags in words;
+//	-	the farthest objects by spectroscopic redshift, which the Marks menu lists (step F);
 //	-	the addresses asked of NED, for the spectroscopic redshifts and for all of them;
 //	-	a sky cutout's places on the sky, against astropy's WCS of the FITS header that hips2fits gives
 //		(the tagged images' places are checked in test-deep-field-files.m);
@@ -178,6 +179,22 @@ static void TestAnswers(void)
 		for (NSString *f in theWords)
 			Check([DeepFieldRedshiftFlagText(f) isEqualToString:theWords[f]],
 				[NSString stringWithFormat:@"the flag \"%@\" in words:  %@", f, DeepFieldRedshiftFlagText(f)]);
+	}
+
+	//	step F:  places worth a look, the farthest by spectroscopic redshift
+	{
+		NSArray<DeepFieldMark *>	*a	= DeepFieldReadRedshiftTable(Text(kAnswer), &theStars, &theError),
+									*b	= DeepFieldReadRedshiftTable(Text(@"prefname,ra,dec,prefphytype,z,zflag\n"
+																			@"B,1,2,G,3.0,SLS\nA,1,2,G,3.0,S1L\nC,1,2,G,4.5,PUN\n"), &theStars, &theError),
+									*f	= DeepFieldFarthestMarks(a, 8),
+									*g	= DeepFieldFarthestMarks(a, 1),
+									*e	= DeepFieldFarthestMarks(b, 8);
+
+		Check([f count] == 2 && [[f[0] name] isEqualToString:@"QSO A"] && [[f[1] name] isEqualToString:@"HUDF 1234"]
+			&& [g count] == 1 && g[0] == f[0] && [DeepFieldFarthestMarks(nil, 8) count] == 0,
+			@"the farthest, by spectroscopic redshift:  QSO A (5.81), then HUDF 1234 (1.234), and not the uncertain, photometric or unflagged ones");
+		Check([e count] == 2 && [[e[0] name] isEqualToString:@"A"] && [[e[1] name] isEqualToString:@"B"],
+			@"equal redshifts in the order of their names");
 	}
 
 	printf("3.  The addresses asked of NED, and the redshifts written\n");

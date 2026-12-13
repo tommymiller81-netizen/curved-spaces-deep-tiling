@@ -178,6 +178,7 @@ extern NSString							*DeepFieldRedshiftFlagText(NSString *aFlag);
 extern NSURL							*DeepFieldRedshiftQueryURL(double aRA, double aDec, double aRadius, bool anAllFlag);
 extern NSArray<DeepFieldMark *>			*DeepFieldReadRedshiftTable(NSData *anAnswer, NSUInteger *aStarCount, NSString **anError);
 extern NSString							*DeepFieldRedshiftText(double aRedshift);
+extern NSArray<DeepFieldMark *>			*DeepFieldFarthestMarks(NSArray<DeepFieldMark *> *aMarks, NSUInteger aCount);	//	step F
 
 //	One request to NED for the redshifts within a circle.  The completion comes on the main queue;  its
 //	error is nil when the marks are here.  A request cancelled doesn't call it.
@@ -295,6 +296,9 @@ extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint
 @property (nonatomic)			bool				markNumbers;
 @property (nonatomic, copy)		NSString			*markStatus;
 @property (nonatomic, readonly)	DeepFieldMark		*markUnderPointer;
+//	Since step F:  a mark chosen from the Marks menu, shown as the one under the pointer is until a click
+//	in the field (nil for none).
+@property (nonatomic, strong)	DeepFieldMark		*chosenMark;
 //	Since step E:  log2 of the gain (0 for none, see DeepFieldStretchTable()), and the log stretch, from 0 (none) to 1.
 @property (nonatomic)			double				brightness,
 														logStretch;

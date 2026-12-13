@@ -403,7 +403,9 @@ What the tests check
     redshifts) must be named.  NED's flags (technique, method, "?"):  SLS,
     S1L, SUN, SSN and the older SPEC must count as spectroscopic, and SLS?,
     PUN, PSE, UUN, IUN, the older SED and PHOT, no flag and others must not;
-    eleven flags must read in words as written in the test.  The addresses
+    eleven flags must read in words as written in the test.  The farthest
+    objects, which the Marks menu lists (since step F), must be the
+    spectroscopic ones in order of redshift, then of name.  The addresses
     asked of NED, for the spectroscopic redshifts and for all of them, are
     checked as text.
     A sky cutout's places must agree with those of astropy's WCS (version

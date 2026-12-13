@@ -1429,7 +1429,8 @@ wide.
     the main view:  0.0517 degree for the Hubble Ultra Deep Field.
 -   Downloads... opens the Deep Field Downloads window (below).
 -   Marks (since step C of the image-viewer plan) marks the objects whose
-    redshifts NED gives (see "Redshift marks" below).
+    redshifts NED gives, and lists the farthest of them (since step F;  see
+    "Redshift marks" below).
 -   Brightness and Faint parts (log), under the top bar (since step E of the
     image-viewer plan), change how the field is shown, not its file.
     Brightness multiplies the red, green and blue values of the image's
@@ -1592,18 +1593,22 @@ photometric ones outnumber the spectroscopic ones about nine to one:  within
 whose NED type has a "*" (stars, star clusters and the like) and objects in
 the Milky Way (types that NED starts with "!") are left out.  Write Each
 Redshift beside Its Mark writes the redshifts beside up to 400 marks in sight.
-A ring goes where the image's tags, or a cutout's request, put the object, so
-it is only as good as they are:  tags that are off put the rings off as much.
-(The program computes those places as astropy's world coordinate system does;
-tests 6 and 8 check them against astropy's to a thousandth of a pixel, and
-test 8 checks where hips2fits puts a cutout's center.)  NED's answers are kept
-until the program quits;  Ask NED Again asks again.  This needs the network:
-the program sends NED the circle's center and radius, and nothing else.  Below
-the field the window says how many objects are marked, and gives the line that
-NED asks for:  "This research has made use of the NASA/IPAC Extragalactic
-Database (NED), which is operated by the Jet Propulsion Laboratory, California
-Institute of Technology, under contract with the National Aeronautics and
-Space Administration."
+Below those items the menu lists up to eight of the marked objects with the
+highest spectroscopic redshifts, places worth a look (since step F):  choosing
+one brings it to the middle of the window, at the same scale, and shows what
+NED says of it until the next click in the field.  A ring goes where the
+image's tags, or a cutout's request, put the object, so it is only as good as
+they are:  tags that are off put the rings off as much.  (The program computes
+those places as astropy's world coordinate system does;  tests 6 and 8 check
+them against astropy's to a thousandth of a pixel, and test 8 checks where
+hips2fits puts a cutout's center.)  NED's answers are kept until the program
+quits;  Ask NED Again asks again.  This needs the network:  the program sends
+NED the circle's center and radius, and nothing else.  Below the field the
+window says how many objects are marked, and gives the line that NED asks for:
+"This research has made use of the NASA/IPAC Extragalactic Database (NED),
+which is operated by the Jet Propulsion Laboratory, California Institute of
+Technology, under contract with the National Aeronautics and Space
+Administration."
 
 The tags were checked against the program's own fields.  Three of their
 files have tags that fit the image, and the north from the tags agrees with
@@ -2599,7 +2604,9 @@ Since version 6.2.1 (not yet released):
     (-imagePointOfViewPoint:, -pointerTextAtViewPoint:, -navigatorRect,
     -keyDown:), and the field's place on the sky given to the view;
     blinking with a sky map (DeepFieldTransformBetween();  the view's
-    -setBlinkImage:transform:labels:;  the window's Blink menu).
+    -setBlinkImage:transform:labels:;  the window's Blink menu);  the
+    farthest marked objects in the Marks menu (DeepFieldFarthestMarks(), the
+    view's chosenMark).
 -   CurvedSpacesDeepField.h and .m, step E of the image-viewer plan:  the
     brightness and the log stretch (DeepFieldHeldBrightness(),
     DeepFieldHeldLogStretch(), DeepFieldStretchTable(),

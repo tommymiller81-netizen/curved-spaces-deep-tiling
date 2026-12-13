@@ -2059,6 +2059,27 @@ NSString *DeepFieldRedshiftText(
 	return [NSString stringWithFormat:(a < 1.0 ? @"%.3f" : a < 10.0 ? @"%.2f" : @"%.1f"), aRedshift];
 }
 
+NSArray<DeepFieldMark *> *DeepFieldFarthestMarks(
+	NSArray<DeepFieldMark *>	*aMarks,
+	NSUInteger					aCount)
+{
+	//	Added December 2026 (step F of the image-viewer plan):  places worth a look, the marks with the
+	//	highest spectroscopic redshifts (see DeepFieldMark's spectroscopic), farthest first, at most aCount;
+	//	equal redshifts by name.
+	NSMutableArray<DeepFieldMark *>	*theMarks	= [NSMutableArray array];
+
+	for (DeepFieldMark *m in aMarks)
+		if ([m spectroscopic] && isfinite([m z]))
+			[theMarks addObject:m];
+	[theMarks sortUsingComparator:^NSComparisonResult(DeepFieldMark *a, DeepFieldMark *b)
+	{
+		if ([a z] != [b z])
+			return [a z] > [b z] ? NSOrderedAscending : NSOrderedDescending;
+		return [[a name] compare:[b name]];
+	}];
+	return [theMarks count] > aCount ? [theMarks subarrayWithRange:NSMakeRange(0, aCount)] : theMarks;
+}
+
 @implementation DeepFieldRedshiftRequest
 {
 	NSURLSession			*itsSession;
@@ -3577,6 +3598,13 @@ static double SnapToPixels(double x, double b)
 {
 	_marks				= [aMarks copy];
 	_markUnderPointer	= nil;
+	_chosenMark			= nil;
+	[self setNeedsDisplay:YES];
+}
+
+- (void)setChosenMark:(DeepFieldMark *)aMark
+{
+	_chosenMark = aMark;
 	[self setNeedsDisplay:YES];
 }
 
@@ -3668,6 +3696,7 @@ static double SnapToPixels(double x, double b)
 	static const CGFloat	theDashes[2]	= {3.0, 2.0};
 	NSDictionary		*theAttributes;
 	NSShadow			*theShadow;
+	DeepFieldMark		*theShownMark;
 
 	for (DeepFieldMark *m in _marks)
 	{
@@ -3738,9 +3767,10 @@ static double SnapToPixels(double x, double b)
 		}
 	}
 
-	//	the mark under the pointer, and what NED says of it
-	if (_markUnderPointer != nil && [theVisible indexOfObjectIdenticalTo:_markUnderPointer] != NSNotFound)
-		[self drawMarkInformation:_markUnderPointer radius:r];
+	//	the mark under the pointer, or else the one chosen from the Marks menu (step F), and what NED says of it
+	theShownMark = (_markUnderPointer != nil ? _markUnderPointer : _chosenMark);
+	if (theShownMark != nil && [theVisible indexOfObjectIdenticalTo:theShownMark] != NSNotFound)
+		[self drawMarkInformation:theShownMark radius:r];
 }
 
 static NSString *ObjectTypeText(NSString *aType)
@@ -4180,6 +4210,8 @@ static NSString *ObjectTypeText(NSString *aType)
 {
 	itsLastDragPoint = [self convertPoint:[anEvent locationInWindow] fromView:nil];
 	[[self window] makeFirstResponder:self];	//	step F:  for the keyboard
+	if (_chosenMark != nil)						//	step F:  and lets go of the mark chosen from the menu
+		[self setChosenMark:nil];
 	itsNavigatorDragFlag = NSPointInRect(itsLastDragPoint, [self navigatorRect]);
 	if (itsNavigatorDragFlag)	//	step F:  a click in the navigator moves there
 		[self moveToNavigatorPoint:itsLastDragPoint];
@@ -5587,7 +5619,11 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	for (NSArray *theEntry in theItems)
 	{
 		if ([theEntry[1] isEqualToString:kItemMarksAgain])
+		{
+			if (theOnFlag)
+				[self addFarthestMarksTo:theMenu];	//	step F
 			[theMenu addItem:[NSMenuItem separatorItem]];
+		}
 		theItem = [[NSMenuItem alloc] initWithTitle:theEntry[0] action:@selector(marksChosen:) keyEquivalent:@""];
 		[theItem setTarget:self];
 		[theItem setRepresentedObject:theEntry[1]];
@@ -5601,6 +5637,45 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	}
 	[_marksButton setMenu:theMenu];
 	[_marksButton setAutoenablesItems:NO];
+}
+
+#define FARTHEST_MARKS	8	//	step F:  places worth a look, listed in the Marks menu
+
+- (void)addFarthestMarksTo:(NSMenu *)aMenu
+{
+	//	Added December 2026 (step F of the image-viewer plan):  places worth a look, the marked objects with
+	//	the highest spectroscopic redshifts.  Choosing one brings it to the middle of the view, at the same
+	//	scale, and shows what NED says of it.
+	NSArray<DeepFieldMark *>	*theMarks	= DeepFieldFarthestMarks([_fieldView marks], FARTHEST_MARKS);
+	NSMenuItem					*theItem;
+
+	if ([theMarks count] == 0)
+		return;
+	[aMenu addItem:[NSMenuItem separatorItem]];
+	theItem = [[NSMenuItem alloc] initWithTitle:@"The farthest, by spectroscopic redshift:" action:NULL keyEquivalent:@""];
+	[theItem setEnabled:NO];
+	[aMenu addItem:theItem];
+	for (DeepFieldMark *m in theMarks)
+	{
+		theItem = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"z = %@   %@", DeepFieldRedshiftText([m z]),
+															[[m name] length] > 0 ? [m name] : @"(no name)"]
+											 action:@selector(goToMark:) keyEquivalent:@""];
+		[theItem setTarget:self];
+		[theItem setRepresentedObject:m];
+		[theItem setIndentationLevel:1];
+		[theItem setToolTip:@"Brings this object to the middle of the window, at the same scale, and shows what NED says of it."];
+		[aMenu addItem:theItem];
+	}
+}
+
+- (void)goToMark:(NSMenuItem *)sender
+{
+	DeepFieldMark	*m	= [sender representedObject];
+
+	if ( ! [m isKindOfClass:[DeepFieldMark class]] || [[_fieldView marks] indexOfObjectIdenticalTo:m] == NSNotFound )
+		return;
+	[_fieldView setCenter:NSMakePoint([m x], [m y])];
+	[_fieldView setChosenMark:m];
 }
 
 - (void)marksChosen:(NSMenuItem *)sender
@@ -5677,6 +5752,13 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 }
 
 - (void)refreshMarks
+{
+	//	The marks, and the Marks menu, whose list of the farthest objects (step F) depends on them.
+	[self refreshMarksAndNote];
+	[self rebuildMarksMenu];
+}
+
+- (void)refreshMarksAndNote
 {
 	//	The marks for the field shown, and the information line:  NED asked if need be, and its answer
 	//	placed on the field.
