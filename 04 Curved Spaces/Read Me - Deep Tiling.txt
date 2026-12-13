@@ -2452,8 +2452,10 @@ Since version 6.2.1 (not yet released):
 -   CurvedSpacesAppDelegate-Mac.m and CurvedSpacesWindowController.m:  Open
     Image in Deep Field... in the Window menu.
 -   Tests - de Sitter view/support/mac/test-deep-field-files.m (new), and a
-    step of .github/workflows/tests.yml that runs it on macOS.  It is not
-    part of the program.
+    step of .github/workflows/tests.yml that runs it on macOS, and
+    Tests - de Sitter view/support/mac/read-image-tags.m (new), which prints
+    what the window reads from image files.  They are not part of the
+    program.
 
 
 Timings and memory

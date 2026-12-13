@@ -137,10 +137,18 @@ jobs:
                 -I "Shared/Geometry Games Utilities" \
                 "$S/Classes - macOS/CurvedSpacesDeepField.m" "$TESTS/support/mac/test-deep-field-files.m" \
                 -o "$RUNNER_TEMP/test-deep-field-files" \
-            && "$RUNNER_TEMP/test-deep-field-files"
+            && "$RUNNER_TEMP/test-deep-field-files" \
+            && clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$TESTS/support/mac/read-image-tags.m" \
+                -o "$RUNNER_TEMP/read-image-tags" \
+            && "$RUNNER_TEMP/read-image-tags" "$PROGRAM/Source - common/CurvedSpacesImages.xcassets/AppIcon.appiconset/Galaxy-120.png"
           } 2>&1 | tee "$RUNNER_TEMP/output.txt"
           bash "$TESTS/support/ci/report.sh" "Deep Field files on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
-              'deep field files:|ALL OF THE CHECKS PASSED|"/px|refused:'
+              'deep field files:|ALL OF THE CHECKS PASSED|"/px|refused:|XMP parser|Galaxy-120|pixels|tags not used'
 
   breakages:
     name: Deliberate breakages

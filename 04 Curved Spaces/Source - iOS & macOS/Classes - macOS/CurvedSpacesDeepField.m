@@ -449,36 +449,177 @@ static NSData *TIFFXMPPacket(
 	return [theData length] > 0 ? theData : nil;
 }
 
-static bool HasAVMTags(
-	CGImageMetadataRef	aMetadata)
+#define XMP_RDF_NAMESPACE		@"http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+#define XMP_DC_NAMESPACE		@"http://purl.org/dc/elements/1.1/"
+#define XMP_PHOTOSHOP_NAMESPACE	@"http://ns.adobe.com/photoshop/1.0/"
+#define XMP_RIGHTS_NAMESPACE	@"http://ns.adobe.com/xap/1.0/rights/"
+
+//	The properties of an XMP packet that the program reads from a file itself (see TIFFXMPPacket()).
+//	ImageIO's own parser, CGImageMetadataCreateFromXMPData(), returned NULL for a packet in the form
+//	of STScI's files (test 6 on GitHub's Mac, December 2026), so the packet is read with NSXMLParser.
+//	A property's key is its namespace and name, with a space between;  its value is its text, the
+//	items of an rdf:Seq or rdf:Bag as an array of texts, or the default item of an rdf:Alt.
+//	A property written as an attribute of rdf:Description is read too.
+@interface DeepFieldXMPReader : NSObject <NSXMLParserDelegate>
+- (NSDictionary<NSString *, id> *)propertiesOfPacket:(NSData *)aPacket;
+@end
+
+@implementation DeepFieldXMPReader
 {
-	__block bool	theFlag	= false;
-
-	if (aMetadata != NULL)
-		CGImageMetadataEnumerateTagsUsingBlock(aMetadata, NULL, NULL,
-			^bool(CFStringRef aTagPath, CGImageMetadataTagRef aTag)
-			{
-				(void) aTagPath;
-				NSString	*theNamespace	= CFBridgingRelease(CGImageMetadataTagCopyNamespace(aTag)),
-							*thePrefix		= CFBridgingRelease(CGImageMetadataTagCopyPrefix(aTag));
-
-				if ([theNamespace isEqualToString:AVM_NAMESPACE] || [thePrefix isEqualToString:@"avm"])
-					theFlag = true;
-				return ! theFlag;	//	on to the next tag until one is found
-			});
-	return theFlag;
+	NSMutableDictionary<NSString *, id>			*itsProperties;
+	NSMutableDictionary<NSString *, NSString *>	*itsPrefixes;		//	namespaces by prefix
+	NSUInteger									itsDepth,
+												itsDescriptionDepth;	//	0 outside an rdf:Description
+	NSString									*itsProperty,			//	the property being read, or nil
+												*itsItemLanguage;
+	NSMutableString								*itsText,
+												*itsItem;				//	nil outside an rdf:li
+	NSMutableArray<NSString *>					*itsItems;
+	NSString									*itsDefaultItem;
+	bool										itsAltFlag;
 }
 
-static CGImageMetadataRef CopyImageMetadata(NSString *aPath) CF_RETURNS_RETAINED;
-static CGImageMetadataRef CopyImageMetadata(
+- (NSDictionary<NSString *, id> *)propertiesOfPacket:(NSData *)aPacket
+{
+	NSXMLParser	*theParser	= [[NSXMLParser alloc] initWithData:aPacket];
+
+	itsProperties		= [NSMutableDictionary dictionary];
+	itsPrefixes			= [NSMutableDictionary dictionary];
+	itsDepth			= 0;
+	itsDescriptionDepth	= 0;
+	itsProperty			= nil;
+	itsItem				= nil;
+	[theParser setDelegate:self];
+	[theParser setShouldProcessNamespaces:YES];
+	[theParser setShouldReportNamespacePrefixes:YES];
+	[theParser setShouldResolveExternalEntities:NO];
+	[theParser parse];	//	what was read before an error, if there is one, is kept
+	return itsProperties;
+}
+
+- (void)parser:(NSXMLParser *)aParser didStartMappingPrefix:(NSString *)aPrefix toURI:(NSString *)aNamespace
+{
+	(void) aParser;
+	if (aPrefix != nil && aNamespace != nil)
+		itsPrefixes[aPrefix] = aNamespace;
+}
+
+- (void)parser:(NSXMLParser *)aParser didStartElement:(NSString *)anElement namespaceURI:(NSString *)aNamespace
+	qualifiedName:(NSString *)aQualifiedName attributes:(NSDictionary<NSString *, NSString *> *)anAttributes
+{
+	NSRange		r;
+	NSString	*theNamespace;
+
+	(void) aParser;
+	(void) aQualifiedName;
+	itsDepth++;
+	if (itsProperty == nil
+	 && [aNamespace isEqualToString:XMP_RDF_NAMESPACE] && [anElement isEqualToString:@"Description"])
+	{
+		itsDescriptionDepth = itsDepth;
+		for (NSString *theName in anAttributes)		//	properties written as attributes
+		{
+			r = [theName rangeOfString:@":"];
+			if (r.location == NSNotFound)
+				continue;
+			theNamespace = itsPrefixes[[theName substringToIndex:r.location]];
+			if (theNamespace != nil && ! [theNamespace isEqualToString:XMP_RDF_NAMESPACE])
+				itsProperties[[NSString stringWithFormat:@"%@ %@", theNamespace, [theName substringFromIndex:r.location + 1]]]
+					= anAttributes[theName];
+		}
+	}
+	else
+	if (itsProperty == nil && itsDescriptionDepth > 0 && itsDepth == itsDescriptionDepth + 1)
+	{
+		itsProperty		= [NSString stringWithFormat:@"%@ %@", aNamespace, anElement];
+		itsText			= [NSMutableString string];
+		itsItems		= [NSMutableArray array];
+		itsDefaultItem	= nil;
+		itsAltFlag		= false;
+		itsItem			= nil;
+	}
+	else
+	if (itsProperty != nil && [aNamespace isEqualToString:XMP_RDF_NAMESPACE])
+	{
+		if ([anElement isEqualToString:@"Alt"])
+			itsAltFlag = true;
+		else
+		if ([anElement isEqualToString:@"li"])
+		{
+			itsItem			= [NSMutableString string];
+			itsItemLanguage	= (anAttributes[@"xml:lang"] != nil ? anAttributes[@"xml:lang"] : anAttributes[@"lang"]);
+		}
+	}
+}
+
+- (void)parser:(NSXMLParser *)aParser foundCharacters:(NSString *)aText
+{
+	(void) aParser;
+	if (itsItem != nil)
+		[itsItem appendString:aText];
+	else
+	if (itsProperty != nil && itsDepth == itsDescriptionDepth + 1)
+		[itsText appendString:aText];
+}
+
+- (void)parser:(NSXMLParser *)aParser didEndElement:(NSString *)anElement namespaceURI:(NSString *)aNamespace
+	qualifiedName:(NSString *)aQualifiedName
+{
+	NSCharacterSet	*theSpaces	= [NSCharacterSet whitespaceAndNewlineCharacterSet];
+	id				theValue;
+
+	(void) aParser;
+	(void) aQualifiedName;
+	if (itsItem != nil && [aNamespace isEqualToString:XMP_RDF_NAMESPACE] && [anElement isEqualToString:@"li"])
+	{
+		[itsItems addObject:[itsItem stringByTrimmingCharactersInSet:theSpaces]];
+		if ([itsItemLanguage isEqualToString:@"x-default"])
+			itsDefaultItem = [itsItems lastObject];
+		itsItem = nil;
+	}
+	else
+	if (itsProperty != nil && itsDepth == itsDescriptionDepth + 1)
+	{
+		if (itsAltFlag)
+			theValue = (itsDefaultItem != nil ? itsDefaultItem : [itsItems firstObject]);
+		else
+		if ([itsItems count] > 0)
+			theValue = [itsItems copy];
+		else
+			theValue = [itsText stringByTrimmingCharactersInSet:theSpaces];
+		if (theValue != nil && ! ([theValue isKindOfClass:[NSString class]] && [theValue length] == 0))
+			itsProperties[itsProperty] = theValue;
+		itsProperty = nil;
+	}
+	else
+	if (itsProperty == nil && itsDepth == itsDescriptionDepth)
+		itsDescriptionDepth = 0;
+	if (itsDepth > 0)
+		itsDepth--;
+}
+
+@end
+
+static NSDictionary<NSString *, id> *ImageTags(
 	NSString	*aPath)
 {
-	//	The XMP tags of the file's first image, or NULL.  ImageIO finds them where the format keeps
-	//	them, except in a BigTIFF file, whose packet the program reads itself.
-	CGImageSourceRef	theSource;
-	CGImageMetadataRef	theMetadata	= NULL,
-						theOwn;
-	NSData				*thePacket;
+	//	The AVM tags of the file's first image, by name ("Spatial.Scale" and so on), and its title,
+	//	credit and terms (keys "dc:title", "photoshop:Credit" and "xmpRights:UsageTerms").  ImageIO finds
+	//	them where each format keeps them, except in a BigTIFF file, whose packet the program reads itself.
+	NSMutableDictionary<NSString *, id>	*theTags	= [NSMutableDictionary dictionary];
+	__block bool						theAVMFlag	= false;
+	CGImageSourceRef					theSource;
+	CGImageMetadataRef					theMetadata	= NULL;
+	NSData								*thePacket;
+	NSDictionary<NSString *, id>		*theProperties;
+	NSString							*theText,
+										*theSpatial	= AVM_NAMESPACE @" Spatial.";
+	NSArray<NSArray<NSString *> *>		*theTexts	=
+	@[
+		@[@"dc:title",				XMP_DC_NAMESPACE		@" title"		],
+		@[@"photoshop:Credit",		XMP_PHOTOSHOP_NAMESPACE	@" Credit"		],
+		@[@"xmpRights:UsageTerms",	XMP_RIGHTS_NAMESPACE	@" UsageTerms"	]
+	];
 
 	theSource = CGImageSourceCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:aPath], NULL);
 	if (theSource != NULL)
@@ -487,16 +628,51 @@ static CGImageMetadataRef CopyImageMetadata(
 			theMetadata = CGImageSourceCopyMetadataAtIndex(theSource, 0, NULL);
 		CFRelease(theSource);
 	}
-
-	if ( ! HasAVMTags(theMetadata)
-	 && (thePacket = TIFFXMPPacket(aPath)) != nil
-	 && (theOwn = CGImageMetadataCreateFromXMPData((__bridge CFDataRef) thePacket)) != NULL)
+	if (theMetadata != NULL)
 	{
-		if (theMetadata != NULL)
-			CFRelease(theMetadata);
-		theMetadata = theOwn;
+		CGImageMetadataEnumerateTagsUsingBlock(theMetadata, NULL, NULL,
+			^bool(CFStringRef aTagPath, CGImageMetadataTagRef aTag)
+			{
+				(void) aTagPath;
+				NSString	*theNamespace	= CFBridgingRelease(CGImageMetadataTagCopyNamespace(aTag)),
+							*thePrefix		= CFBridgingRelease(CGImageMetadataTagCopyPrefix(aTag)),
+							*theName		= CFBridgingRelease(CGImageMetadataTagCopyName(aTag));
+				id			theValue;
+
+				if (([theNamespace isEqualToString:AVM_NAMESPACE] || [thePrefix isEqualToString:@"avm"])
+				 && [theName hasPrefix:@"Spatial."])
+				{
+					theValue = CFBridgingRelease(CGImageMetadataTagCopyValue(aTag));
+					if (theValue != nil)
+					{
+						theTags[theName]	= theValue;
+						theAVMFlag			= true;
+					}
+				}
+				return true;
+			});
+		for (NSArray<NSString *> *thePair in theTexts)
+		{
+			theText = CFBridgingRelease(CGImageMetadataCopyStringValueWithPath(theMetadata, NULL, (__bridge CFStringRef) thePair[0]));
+			theText = [theText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+			if ([theText length] > 0)
+				theTags[thePair[0]] = theText;
+		}
+		CFRelease(theMetadata);
 	}
-	return theMetadata;
+
+	if ( ! theAVMFlag
+	 && (thePacket = TIFFXMPPacket(aPath)) != nil)
+	{
+		theProperties = [[[DeepFieldXMPReader alloc] init] propertiesOfPacket:thePacket];
+		for (NSString *theKey in theProperties)
+			if ([theKey hasPrefix:theSpatial])
+				theTags[[theKey substringFromIndex:[AVM_NAMESPACE length] + 1]] = theProperties[theKey];
+		for (NSArray<NSString *> *thePair in theTexts)
+			if (theTags[thePair[0]] == nil && [theProperties[thePair[1]] isKindOfClass:[NSString class]])
+				theTags[thePair[0]] = theProperties[thePair[1]];
+	}
+	return theTags;
 }
 
 static NSArray<NSNumber *> *AVMNumbers(
@@ -548,8 +724,8 @@ NSString *DeepFieldReadSpatialTags(
 	//	fields whose files have them (SMACS 0723, 35.0 and 34.97 degrees;  JADES GOODS-South, 61.0
 	//	and 61.48;  JADES GOODS-North, -61.3 and -61.32), and the XDF's file, cropped after it was
 	//	tagged, is refused.
-	CGImageMetadataRef	theMetadata;
-	NSMutableDictionary	*theTags	= [NSMutableDictionary dictionary];
+	NSDictionary		*theTags	= ImageTags(aPath);
+	unsigned int		theCount;
 	NSArray<NSNumber *>	*theScale,
 						*theRotation,
 						*theMatrix,
@@ -570,37 +746,17 @@ NSString *DeepFieldReadSpatialTags(
 	*aNorthDegCCW	= NAN;
 	*aMirroredFlag	= false;
 
-	theMetadata = CopyImageMetadata(aPath);
-	if (theMetadata != NULL)
-	{
-		CGImageMetadataEnumerateTagsUsingBlock(theMetadata, NULL, NULL,
-			^bool(CFStringRef aTagPath, CGImageMetadataTagRef aTag)
-			{
-				(void) aTagPath;
-				NSString	*theNamespace	= CFBridgingRelease(CGImageMetadataTagCopyNamespace(aTag)),
-							*thePrefix		= CFBridgingRelease(CGImageMetadataTagCopyPrefix(aTag)),
-							*theName		= CFBridgingRelease(CGImageMetadataTagCopyName(aTag));
-				id			theValue;
-
-				if (([theNamespace isEqualToString:AVM_NAMESPACE] || [thePrefix isEqualToString:@"avm"])
-				 && [theName hasPrefix:@"Spatial."])
-				{
-					theValue = CFBridgingRelease(CGImageMetadataTagCopyValue(aTag));
-					if (theValue != nil)
-						theTags[theName] = theValue;
-				}
-				return true;
-			});
-		CFRelease(theMetadata);
-	}
-
 	theScale		= AVMNumbers(theTags[@"Spatial.Scale"],					2);
 	theRotation		= AVMNumbers(theTags[@"Spatial.Rotation"],				1);
 	theMatrix		= AVMNumbers(theTags[@"Spatial.CDMatrix"],				4);
 	theDimension	= AVMNumbers(theTags[@"Spatial.ReferenceDimension"],	2);
 	theQuality		= theTags[@"Spatial.Quality"];
 
-	if ([theTags count] == 0)
+	theCount = 0;
+	for (NSString *theKey in theTags)
+		if ([theKey hasPrefix:@"Spatial."])
+			theCount++;
+	if (theCount == 0)
 		return @"The file has no tags for its place on the sky.";
 	if ([theQuality isKindOfClass:[NSString class]] && [theQuality caseInsensitiveCompare:@"Position"] == NSOrderedSame)
 		return @"The file's tags give only the image's position on the sky, not its scale.";
@@ -657,25 +813,11 @@ void DeepFieldReadCredit(
 	NSString	**aCredit,	//	output, nil if the file has none
 	NSString	**aTerms)	//	output, nil if the file has none
 {
-	CGImageMetadataRef	theMetadata	= CopyImageMetadata(aPath);
-	NSString			*(^theText)(CFStringRef)	=
-	^NSString *(CFStringRef aTagPath)
-	{
-		NSString	*t	= CFBridgingRelease(CGImageMetadataCopyStringValueWithPath(theMetadata, NULL, aTagPath));
+	NSDictionary	*theTags	= ImageTags(aPath);
 
-		t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-		return [t length] > 0 ? t : nil;
-	};
-
-	*aTitle		= nil;
-	*aCredit	= nil;
-	*aTerms		= nil;
-	if (theMetadata == NULL)
-		return;
-	*aTitle		= theText(CFSTR("dc:title"));
-	*aCredit	= theText(CFSTR("photoshop:Credit"));
-	*aTerms		= theText(CFSTR("xmpRights:UsageTerms"));
-	CFRelease(theMetadata);
+	*aTitle		= theTags[@"dc:title"];
+	*aCredit	= theTags[@"photoshop:Credit"];
+	*aTerms		= theTags[@"xmpRights:UsageTerms"];
 }
 
 NSString *DeepFieldNorthText(

@@ -7,7 +7,7 @@
 //	(CurvedSpacesDeepField.m), on a Mac:
 //
 //	-	the scale and north read from a file's Astronomy Visualization Metadata (AVM) tags, in
-//		PNG, TIFF and JPEG files that it writes with the tags of three of the program's fields
+//		PNG, JPEG, TIFF and BigTIFF files that it writes with the tags of three of the program's fields
 //		(SMACS 0723 and JADES GOODS-South and GOODS-North, as their files carry them), at a tenth
 //		of their size, and in mirrored and older forms;  the expected values come from astropy's
 //		WCS of the same tags (see "What the tests check" in "Read Me - Tests.txt");
@@ -519,19 +519,14 @@ static void TestTags(NSString *aFolder)
 
 	printf("1.  The scale and north from a file's tags\n");
 	{
-		//	The program reads a BigTIFF file's packet itself and gives it to ImageIO's parser.
+		//	Not a check:  whether ImageIO's own XMP parser takes the packet.  It didn't on GitHub's Mac
+		//	(December 2026), so the program reads a BigTIFF file's packet with NSXMLParser.
 		CGImageMetadataRef	theParsed	= CGImageMetadataCreateFromXMPData((__bridge CFDataRef)
 											[XMPPacket(SMACSTags(), nil, SMACSCredit()) dataUsingEncoding:NSUTF8StringEncoding]);
-		NSString			*theRotation;
 
-		Check(theParsed != NULL, @"ImageIO's parser doesn't take the test's XMP packet");
+		printf("    (ImageIO's XMP parser %s the test's packet;  the program doesn't use it.)\n", theParsed != NULL ? "takes" : "refuses");
 		if (theParsed != NULL)
-		{
-			theRotation = CFBridgingRelease(CGImageMetadataCopyStringValueWithPath(theParsed, NULL, CFSTR("avm:Spatial.Rotation")));
-			Check([theRotation isEqualToString:@"34.9685460086282660"],
-				[NSString stringWithFormat:@"the packet parsed by ImageIO gives the rotation \"%@\"", theRotation]);
 			CFRelease(theParsed);
-		}
 	}
 	for (i = 0; i < sizeof(gCases) / sizeof(gCases[0]); i++)
 	{

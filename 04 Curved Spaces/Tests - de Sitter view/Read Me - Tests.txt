@@ -602,6 +602,11 @@ support/mac/compile-gpu-functions.m
 support/mac/test-deep-field-files.m
                                 test 6 (macOS;  since the changes after
                                 version 6.2.1)
+support/mac/read-image-tags.m   prints what the Deep Field window reads from
+                                image files:  size, scale and north from the
+                                files' tags, credit (macOS;  since the changes
+                                after version 6.2.1;  built and tried on one
+                                of the icon's images on GitHub with test 6)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;
