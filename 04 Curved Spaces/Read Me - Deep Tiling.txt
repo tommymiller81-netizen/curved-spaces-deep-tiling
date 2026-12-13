@@ -1761,11 +1761,12 @@ asks NASA's server for the rest of the file, if the server's file is still the
 one whose beginning the part holds (an HTTP range request with If-Range, RFC
 9110, which names the file by the ETag or else the date that the server gave
 it).  If the server's file has changed, the whole file comes again.  The
-server of Roman's deep field gave its file neither (test 10, 13 December
-2026), so the rest of that file is asked for without the condition;  a file
-that changed in between then fails the check at the end, and the next download
-starts again.  A cancelled download, and one whose file fails the check, is
-removed.
+server of Roman's deep field gives no ETag for its file, and on 13 December
+2026 its date came with some answers and not with others (test 10);  when
+neither came, the rest of the file is asked for without the condition, and a
+file that changed in between then fails the check at the end, and the next
+download starts again.  A cancelled download, and one whose file fails the
+check, is removed.
 
 Credits and terms.  The fields released by NASA and STScI are in the public
 domain unless stated otherwise (https://www.stsci.edu/copyright), and their
