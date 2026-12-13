@@ -1538,15 +1538,23 @@ the circle around the field (at most 2 degrees from its center, and at most
 the main view gives redshifts, spread from z = 0 to z_max as on its color bar
 (the spectrum's colors when the main view's redshift colors are off).  A key
 at the bottom right shows the colors.  The pointer on a ring shows the
-object's name, redshift, NED's flag for the redshift, type and position.  NED
-adopts a spectroscopic redshift when there is one and flags the others
-(":", "::" and "?" for uncertain ones, PHOT for photometric ones, EST for
-estimates, and others);  it also warns that a photometric redshift can slip
-in without a flag.  The program takes a redshift without a flag, or with
-SPEC, as spectroscopic, and marks only those, with solid rings, unless
-Include Uncertain and Photometric Redshifts is on, which adds the others with
-dashed rings.  Stars are left out.  Write Each Redshift beside Its Mark
-writes the redshifts beside up to 400 marks in sight.  A ring goes where the
+object's name, redshift, NED's flag for the redshift in words, type and
+position.  NED's flag gives the technique (S spectroscopic, P photometric, M
+modeled, L several techniques, I inferred, U not stated), then the method in
+two characters (1L one spectral line, LS several lines, SE the spectral
+energy distribution, ST statistical, UN not stated, and others), and a "?"
+when the authors call the value uncertain (NED's guide to its database, read
+13 December 2026).  The program marks only the spectroscopic redshifts
+without a "?", with solid rings, and asks NED only for spectroscopic ones,
+unless Include Uncertain and Photometric Redshifts is on, which asks for all
+of them and adds the others with dashed rings.  (In the Hubble Ultra Deep
+Field the photometric ones outnumber the spectroscopic ones about nine to
+one:  within 72 arcseconds of its center NED gave 17,549 redshifts on 13
+December 2026, 15,725 of them photometric and 1,714 spectroscopic without a
+"?".)  Stars, and the other
+objects in the Milky Way (types that NED starts with "!"), are left out.
+Write Each Redshift beside Its Mark writes the redshifts beside up to 400
+marks in sight.  A ring goes where the
 image's tags, or a cutout's request, put the object, so it is only as good as
 they are:  tags that are off put the rings off as much.  (The program
 computes those places as astropy's world coordinate system does;  tests 6 and
@@ -2541,6 +2549,7 @@ Since version 6.2.1 (not yet released):
     DeepFieldSkyFromPlane()).
 -   CurvedSpacesDeepField.h and .m, step C of the image-viewer plan:
     redshift marks (DeepFieldMark, DeepFieldReadCSV(),
+    DeepFieldRedshiftIsSpectroscopic(), DeepFieldRedshiftFlagText(),
     DeepFieldRedshiftQueryURL(), DeepFieldReadRedshiftTable(),
     DeepFieldRedshiftRequest;  the Marks menu;  the rings, their key and the
     mark under the pointer in the view), and where an image's pixels are on

@@ -394,13 +394,18 @@ What the tests check
 
     It runs the program's own CurvedSpacesDeepField.m.  Comma-separated
     values must read as written (quotes, doubled quotes, line breaks in
-    quotes, empty fields, blank lines).  An answer like NED's must give its
-    objects with their names, types, redshifts and flags, leave its star
-    out, skip a row whose redshift isn't a number, take a redshift without a
-    flag or with SPEC as spectroscopic and one with PHOT or ":" as not, and
+    quotes, empty fields, blank lines).  An answer like NED's, with the
+    columns that the program asks for, must give its objects with their
+    names, types, redshifts and flags, leave out its star and its object in
+    the Milky Way (type !HII), skip a row whose redshift isn't a number, and
     take a right ascension below zero from 0 to 360;  answers that are
     errors (an error in a VOTable, an empty answer, an answer without
-    redshifts) must be named.  The address asked of NED is checked as text.
+    redshifts) must be named.  NED's flags (technique, method, "?"):  SLS,
+    S1L, SUN, SSN and the older SPEC must count as spectroscopic, and SLS?,
+    PUN, PSE, UUN, IUN, the older SED and PHOT, no flag and others must not;
+    eleven flags must read in words as written in the test.  The addresses
+    asked of NED, for the spectroscopic redshifts and for all of them, are
+    checked as text.
     A sky cutout's places must agree with those of astropy's WCS (version
     8.0.3) of a header like hips2fits's, to 0.0001 pixel and 1e-8 degree,
     both ways;  north and east must be up and to the left, the far side of
@@ -411,10 +416,14 @@ What the tests check
     cancelled, which must not complete.
 
     With --live, as on GitHub, it also asks NED's table service for the
-    columns of its object table (NEDTAP.objdir), which it prints, and for
-    the redshifts within 72 arcseconds of the Hubble Ultra Deep Field's
-    center, as the program asks for them:  the program must read the answer,
-    find at least 10 objects and find NED's name and type columns.  It also
+    columns of its object table (NEDTAP.objdir), which it prints and which
+    must hold the six that the program asks for, and, as the program asks
+    for them, for the spectroscopic redshifts within 72 arcseconds of the
+    Hubble Ultra Deep Field's center (every flag must start with S), every
+    redshift within 36 arcseconds of it (photometric ones must come too) and
+    every redshift within 0.1 degree of M 87, whose flags it prints:  the
+    program must read the answers and, in the Ultra Deep Field, find at
+    least 10 spectroscopic redshifts and NED's name and type columns.  It also
     asks hips2fits for the FITS headers of cutouts of 200 x 100 and 201 x 101
     pixels:  the tangent point must be at pixel (width / 2, height / 2), as
     the program takes it.  If NED can't be reached, those checks are

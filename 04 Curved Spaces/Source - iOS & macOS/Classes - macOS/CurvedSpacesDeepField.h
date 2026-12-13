@@ -143,9 +143,11 @@ typedef void (^DeepFieldLoader)(NSURL *aURL, void (^aDone)(NSData *aData, NSInte
 
 //	Redshift marks (since step C):  the objects that NED, the NASA/IPAC Extragalactic Database, gives a
 //	redshift, within a circle on the sky, from NED's table service (TAP), read from its comma-separated
-//	answer.  Stars are left out.  A redshift is taken as spectroscopic when NED gives it no flag or the
-//	flag SPEC;  NED flags uncertain (":", "::", "?"), photometric (PHOT) and estimated values (EST and
-//	others).  A request asks for at most DEEP_FIELD_MAX_MARKS + 1 rows, to know when there were more.
+//	answer.  Stars and other objects in the Milky Way are left out.  NED's redshift flag gives the
+//	technique (S spectroscopic, P photometric, M modeled, L several, I inferred, U not stated), then the
+//	method (two characters) and "?" when the authors call the value uncertain (DeepFieldRedshiftFlagText()).
+//	A request asks for at most DEEP_FIELD_MAX_MARKS + 1 rows, to know when there were more, and only for
+//	spectroscopic redshifts unless the others are asked for too.
 #define DEEP_FIELD_MAX_MARKS	50000
 #define DEEP_FIELD_MAX_MARKS_RADIUS	2.0	//	degrees, the largest circle asked of NED
 extern NSString	*gDeepFieldRedshiftServer;	//	https://ned.ipac.caltech.edu
@@ -159,25 +161,28 @@ extern NSString	*gDeepFieldRedshiftCredit;	//	NED's acknowledgment
 @property (nonatomic, readonly)	NSString	*name,			//	NED's preferred name, type and redshift flag, "" if none
 											*type,
 											*flag;
-@property (nonatomic, readonly)	bool		spectroscopic;	//	no flag, or SPEC
+@property (nonatomic, readonly)	bool		spectroscopic;	//	a spectroscopic redshift its authors don't call uncertain
 @property (nonatomic)			double		x,				//	where it is in the image shown (see DeepFieldSkyMapping)
 											y;
 @end
 extern NSArray<NSArray<NSString *> *>	*DeepFieldReadCSV(NSString *aText);
-extern NSURL							*DeepFieldRedshiftQueryURL(double aRA, double aDec, double aRadius);
+extern bool								DeepFieldRedshiftIsSpectroscopic(NSString *aFlag);
+extern NSString							*DeepFieldRedshiftFlagText(NSString *aFlag);
+extern NSURL							*DeepFieldRedshiftQueryURL(double aRA, double aDec, double aRadius, bool anAllFlag);
 extern NSArray<DeepFieldMark *>			*DeepFieldReadRedshiftTable(NSData *anAnswer, NSUInteger *aStarCount, NSString **anError);
 extern NSString							*DeepFieldRedshiftText(double aRedshift);
 
 //	One request to NED for the redshifts within a circle.  The completion comes on the main queue;  its
 //	error is nil when the marks are here.  A request cancelled doesn't call it.
 @interface DeepFieldRedshiftRequest : NSObject
-- (instancetype)initWithRA:(double)aRA dec:(double)aDec radius:(double)aRadius;
+- (instancetype)initWithRA:(double)aRA dec:(double)aDec radius:(double)aRadius all:(bool)anAllFlag;
 @property (nonatomic, copy)		DeepFieldLoader				loader;		//	for the tests;  the network when nil
 @property (nonatomic, readonly)	double						ra,			//	the circle's center and radius, degrees
 															dec,
 															radius;
+@property (nonatomic, readonly)	bool						all;		//	the photometric and other redshifts too
 @property (nonatomic, readonly)	NSArray<DeepFieldMark *>	*marks;		//	once had
-@property (nonatomic, readonly)	NSUInteger					starCount;	//	the stars left out
+@property (nonatomic, readonly)	NSUInteger					starCount;	//	the stars and other Milky Way objects left out
 @property (nonatomic, readonly)	bool						limitReached;	//	NED had more than DEEP_FIELD_MAX_MARKS
 @property (nonatomic, readonly)	NSMutableArray<NSURL *>		*requested;
 - (void)startWithCompletion:(void (^)(NSString *anError))aCompletion;
@@ -254,6 +259,15 @@ extern NSString							*DeepFieldRedshiftText(double aRedshift);
 - (void)forgetTiles;	//	the decoded tiles in memory, when another field is shown
 @end
 
+//	Since step E of the image-viewer plan:  the brightness and the log stretch of the image shown, for its
+//	faint parts.  The table takes each 8-bit value v of a tile's red, green and blue to 255 f(min(1, g v / 255)),
+//	with the gain g = 2^brightness and f(x) = ln(1 + a x) / ln(1 + a), a = 1000^stretch - 1 (f(x) = x when the
+//	stretch is 0).  DeepFieldCreateStretchedImage() applies it to an image.  Only the display changes.
+#define DEEP_FIELD_MIN_BRIGHTNESS	-2.0	//	log2 of the gain:  a quarter
+#define DEEP_FIELD_MAX_BRIGHTNESS	 4.0	//		to 16 times
+extern void					DeepFieldStretchTable(double aBrightness, double aLogStretch, uint8_t aTable[256]);
+extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint8_t aTable[256]) CF_RETURNS_RETAINED;
+
 @interface DeepFieldView : NSView
 @property (nonatomic, strong)	DeepFieldPyramid	*pyramid;
 @property (nonatomic)			double				pointsPerPixel,		//	points per image pixel
@@ -272,6 +286,10 @@ extern NSString							*DeepFieldRedshiftText(double aRedshift);
 @property (nonatomic)			bool				markNumbers;
 @property (nonatomic, copy)		NSString			*markStatus;
 @property (nonatomic, readonly)	DeepFieldMark		*markUnderPointer;
+//	Since step E:  log2 of the gain (0 for none, see DeepFieldStretchTable()), and the log stretch, from 0 (none) to 1.
+@property (nonatomic)			double				brightness,
+														logStretch;
+@property (nonatomic, readonly)	bool				adjusted;			//	either one isn't none
 - (double)scaleBarArcseconds;
 - (NSPoint)viewPointOfImagePoint:(NSPoint)anImagePoint;
 - (DeepFieldMark *)markNearViewPoint:(NSPoint)aViewPoint;	//	nil if none is within the marks' reach

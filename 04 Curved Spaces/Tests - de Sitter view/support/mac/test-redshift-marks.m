@@ -7,17 +7,19 @@
 //	on a Mac:
 //
 //	-	comma-separated values, as NED's table service sends them;
-//	-	NED's answers:  the objects with their redshifts and flags, stars left out, rows that aren't
-//		numbers skipped, and the answers that are errors;
-//	-	the address asked of NED;
+//	-	NED's answers:  the objects with their redshifts and flags, stars and other Milky Way objects
+//		left out, rows that aren't numbers skipped, and the answers that are errors;
+//	-	NED's redshift flags:  which are spectroscopic, and the flags in words;
+//	-	the addresses asked of NED, for the spectroscopic redshifts and for all of them;
 //	-	a sky cutout's places on the sky, against astropy's WCS of the FITS header that hips2fits gives
 //		(the tagged images' places are checked in test-deep-field-files.m);
 //	-	whole requests, with answers made up by the test instead of the network, among them one with
 //		more rows than the program marks.
 //
 //	With --live it also asks the services themselves, a few small requests:  NED for the columns of its
-//	object table and for the redshifts in a small circle in the Hubble Ultra Deep Field, and CDS's
-//	hips2fits for two FITS headers, of an even and an odd size, to see where it puts the tangent point.
+//	object table, for the redshifts in small circles in the Hubble Ultra Deep Field (the spectroscopic
+//	ones, and all of them) and around M 87 (whose redshifts are older), and CDS's hips2fits for two FITS
+//	headers, of an even and an odd size, to see where it puts the tangent point.
 //	Those checks say what the services do today, so a failure there is a finding to look at, not
 //	necessarily a mistake in the program.
 //
@@ -90,17 +92,18 @@ static void TestCSV(void)
 
 #pragma mark - NED's answers
 
-//	An answer as NED's table service might give it (its columns as the program looks for them;
-//	the live test prints NED's own).
+//	An answer as NED's table service might give it:  the columns that the program asks for, as NED
+//	names them (the live test prints NED's list), and its flags (NED's guide to its database).
 static NSString *const	kAnswer	=
-	@"prefname,ra,dec,pretype,z,zunc,zflag\n"
-	@"\"HUDF 1234\",53.162500,-27.791400,G,1.234,0.001,\n"
-	@"\"[XY2020] J033239.0-274728, a \"\"knot\"\"\",53.1625,-27.7911,G,0.734,,PHOT\n"
-	@"\"Star 1\",53.16,-27.79,*,0.00002,,\n"
-	@"\"QSO A\",53.17,-27.80,QSO,5.81,,SPEC\n"
-	@"\"Faint\",53.165,-27.795,G,2.1,,:\n"
-	@"\"Bad\",53.165,-27.795,G,n/a,,\n"
-	@"\"Far\",-6.84,-27.795,G,0.1,,\n";
+	@"prefname,ra,dec,prefphytype,z,zflag\n"
+	@"\"HUDF 1234\",53.162500,-27.791400,G,1.234,SLS\n"
+	@"\"[XY2020] J033239.0-274728, a \"\"knot\"\"\",53.1625,-27.7911,G,0.734,PUN\n"
+	@"\"Star 1\",53.16,-27.79,*,0.00002,SUN\n"
+	@"\"QSO A\",53.17,-27.80,QSO,5.81,S1L\n"
+	@"\"Faint\",53.165,-27.795,G,2.1,SLS?\n"
+	@"\"Bad\",53.165,-27.795,G,n/a,SLS\n"
+	@"\"Far\",-6.84,-27.795,G,0.1,\n"
+	@"\"Nebula\",53.161,-27.792,!HII,0.0001,SUN\n";
 
 static void TestAnswers(void)
 {
@@ -110,24 +113,25 @@ static void TestAnswers(void)
 
 	printf("2.  NED's answers\n");
 	m = DeepFieldReadRedshiftTable(Text(kAnswer), &theStars, &theError);
-	Check(theError == nil && [m count] == 5 && theStars == 1,
-		[NSString stringWithFormat:@"five objects and a star left out (the row without a number skipped):  %lu, %lu, %@",
+	Check(theError == nil && [m count] == 5 && theStars == 2,
+		[NSString stringWithFormat:@"five objects, and a star and a Milky Way object (!HII) left out (the row without a number skipped):  %lu, %lu, %@",
 			(unsigned long) [m count], (unsigned long) theStars, theError]);
 	if ([m count] == 5)
 	{
-		Check([[m[0] name] isEqualToString:@"HUDF 1234"] && [[m[0] type] isEqualToString:@"G"] && [[m[0] flag] isEqualToString:@""]
+		Check([[m[0] name] isEqualToString:@"HUDF 1234"] && [[m[0] type] isEqualToString:@"G"] && [[m[0] flag] isEqualToString:@"SLS"]
 			&& [m[0] spectroscopic] && fabs([m[0] ra] - 53.1625) < 1e-12 && fabs([m[0] dec] + 27.7914) < 1e-12 && fabs([m[0] z] - 1.234) < 1e-12,
-			@"the first object:  its name, type, no flag (spectroscopic), position and redshift");
-		Check([[m[1] name] isEqualToString:@"[XY2020] J033239.0-274728, a \"knot\""] && [[m[1] flag] isEqualToString:@"PHOT"] && ! [m[1] spectroscopic],
-			[NSString stringWithFormat:@"a quoted name, and the flag PHOT isn't spectroscopic:  %@", [m[1] name]]);
-		Check([[m[2] type] isEqualToString:@"QSO"] && [m[2] spectroscopic], @"the flag SPEC is spectroscopic");
-		Check([[m[3] flag] isEqualToString:@":"] && ! [m[3] spectroscopic], @"the flag \":\" (uncertain) isn't");
+			@"the first object:  its name, type, flag SLS (spectroscopic), position and redshift");
+		Check([[m[1] name] isEqualToString:@"[XY2020] J033239.0-274728, a \"knot\""] && [[m[1] flag] isEqualToString:@"PUN"] && ! [m[1] spectroscopic],
+			[NSString stringWithFormat:@"a quoted name, and the flag PUN isn't spectroscopic:  %@", [m[1] name]]);
+		Check([[m[2] type] isEqualToString:@"QSO"] && [m[2] spectroscopic], @"the flag S1L is spectroscopic");
+		Check([[m[3] flag] isEqualToString:@"SLS?"] && ! [m[3] spectroscopic], @"the flag SLS? (uncertain) isn't");
+		Check([[m[4] flag] isEqualToString:@""] && ! [m[4] spectroscopic], @"nor is no flag");
 		Check(fabs([m[4] ra] - 353.16) < 1e-9, [NSString stringWithFormat:@"a right ascension below zero taken from 0 to 360:  %.6f", [m[4] ra]]);
 		Check(isnan([m[0] x]) && isnan([m[0] y]), @"not yet placed in an image");
 	}
 
-	m = DeepFieldReadRedshiftTable(Text(@"RA,DEC,Z,PRETYPE\n10,20,0.3,G\n"), &theStars, &theError);
-	Check([m count] == 1 && theError == nil && [[m[0] name] isEqualToString:@""] && [m[0] spectroscopic],
+	m = DeepFieldReadRedshiftTable(Text(@"RA,DEC,Z,PREFPHYTYPE\n10,20,0.3,G\n"), &theStars, &theError);
+	Check([m count] == 1 && theError == nil && [[m[0] name] isEqualToString:@""] && [[m[0] type] isEqualToString:@"G"] && ! [m[0] spectroscopic],
 		@"columns in capitals, and none for the name or the flag");
 	m = DeepFieldReadRedshiftTable(Text(@"prefname,ra,dec\nA,1,2\n"), &theStars, &theError);
 	Check(m == nil && [theError rangeOfString:@"no column z"].location != NSNotFound,
@@ -139,20 +143,55 @@ static void TestAnswers(void)
 		[NSString stringWithFormat:@"an error in a VOTable:  %@", theError]);
 	m = DeepFieldReadRedshiftTable(Text(@"  \n"), &theStars, &theError);
 	Check(m == nil && [theError isEqualToString:@"NED's answer was empty."], [NSString stringWithFormat:@"an empty answer:  %@", theError]);
-	m = DeepFieldReadRedshiftTable(Text(@"prefname,ra,dec,pretype,z\n"), &theStars, &theError);
+	m = DeepFieldReadRedshiftTable(Text(@"prefname,ra,dec,prefphytype,z,zflag\n"), &theStars, &theError);
 	Check(m != nil && [m count] == 0 && theError == nil, @"no objects in the circle:  none, and no error");
 
-	printf("3.  The address asked of NED, and the redshifts written\n");
+	//	NED's flags:  the technique, the method and "?" (NED's guide to its database)
 	{
-		NSURL		*theURL		= DeepFieldRedshiftQueryURL(53.1625, -27.7914, 0.05);
+		NSArray<NSString *>	*theYes	= @[@"SLS", @"S1L", @"SUN", @"SSN", @" SLS ", @"sls", @"SPEC"],
+							*theNo	= @[@"SLS?", @"PUN", @"PSE", @"UUN", @"IUN", @"MUN", @"LUN", @"SED", @"S", @"SL", @"", @":", @"PHOT"];
+		bool				theRightFlag	= true;
+
+		for (NSString *f in theYes)
+			if ( ! DeepFieldRedshiftIsSpectroscopic(f) )
+				theRightFlag = false;
+		for (NSString *f in theNo)
+			if (DeepFieldRedshiftIsSpectroscopic(f))
+				theRightFlag = false;
+		Check(theRightFlag, @"spectroscopic:  the flags SLS, S1L, SUN, SSN and SPEC, but not SLS?, PUN, PSE, UUN, SED, none and others");
+	}
+	{
+		NSDictionary<NSString *, NSString *>	*theWords	= @{
+			@"SLS":		@"NED's flag SLS:  spectroscopic, several spectral lines",
+			@"S1L":		@"NED's flag S1L:  spectroscopic, one spectral line",
+			@"SLS?":	@"NED's flag SLS?:  spectroscopic, several spectral lines, uncertain",
+			@"SSN":		@"NED's flag SSN:  spectroscopic",
+			@"PUN":		@"NED's flag PUN:  photometric",
+			@"PSE":		@"NED's flag PSE:  photometric, spectral energy distribution",
+			@"PST":		@"NED's flag PST:  photometric, statistical",
+			@"UUN?":	@"NED's flag UUN?:  technique not stated, uncertain",
+			@"IUN":		@"NED's flag IUN:  inferred",
+			@"PHOT":	@"NED's flag PHOT",
+			@"":		@"no flag"	};
+
+		for (NSString *f in theWords)
+			Check([DeepFieldRedshiftFlagText(f) isEqualToString:theWords[f]],
+				[NSString stringWithFormat:@"the flag \"%@\" in words:  %@", f, DeepFieldRedshiftFlagText(f)]);
+	}
+
+	printf("3.  The addresses asked of NED, and the redshifts written\n");
+	for (unsigned int k = 0; k < 2; k++)
+	{
+		NSURL		*theURL		= DeepFieldRedshiftQueryURL(53.1625, -27.7914, 0.05, k == 1);
 		NSString	*theText	= [theURL absoluteString],
 					*theQuery	= [[theText substringFromIndex:[theText rangeOfString:@"QUERY="].location + 6] stringByRemovingPercentEncoding];
 
 		Check([theText hasPrefix:@"https://ned.ipac.caltech.edu/tap/sync?REQUEST=doQuery&LANG=ADQL&FORMAT=CSV&MAXREC=50001&QUERY="],
 			[NSString stringWithFormat:@"the address:  %@", theText]);
-		Check([theQuery isEqualToString:@"SELECT * FROM NEDTAP.objdir WHERE CONTAINS(POINT('J2000', ra, dec), "
-										@"CIRCLE('J2000', 53.16250000, -27.79140000, 0.05000000)) = 1 AND z IS NOT NULL"],
-			[NSString stringWithFormat:@"the query:  %@", theQuery]);
+		Check([theQuery isEqualToString:[NSString stringWithFormat:
+				@"SELECT prefname, ra, dec, prefphytype, z, zflag FROM NEDTAP.objdir WHERE CONTAINS(POINT('J2000', ra, dec), "
+				@"CIRCLE('J2000', 53.16250000, -27.79140000, 0.05000000)) = 1 AND z IS NOT NULL%@", k == 1 ? @"" : @" AND zflag LIKE 'S%'"]],
+			[NSString stringWithFormat:@"the query for %@:  %@", k == 1 ? @"every redshift" : @"the spectroscopic redshifts", theQuery]);
 		Check([theText rangeOfString:@" "].location == NSNotFound && [theText rangeOfString:@"'"].location == NSNotFound,
 			@"no spaces or quotes left in the address");
 	}
@@ -241,38 +280,42 @@ static void TestRequests(void)
 	__block bool				theCalledFlag	= false;
 
 	printf("5.  Whole requests, with made-up answers\n");
-	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05];
+	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05 all:true];
 	theError = RunRequest(r, 200, Text(kAnswer));
-	Check([theError isEqualToString:@""] && [[r marks] count] == 5 && [r starCount] == 1 && ! [r limitReached],
-		[NSString stringWithFormat:@"an answer:  %lu objects, %lu star, %@", (unsigned long) [[r marks] count], (unsigned long) [r starCount], theError]);
-	Check([[r requested] count] == 1 && [[[r requested][0] absoluteString] isEqualToString:[DeepFieldRedshiftQueryURL(53.1625, -27.7914, 0.05) absoluteString]],
-		@"one address asked, the one for the circle");
+	Check([theError isEqualToString:@""] && [[r marks] count] == 5 && [r starCount] == 2 && ! [r limitReached],
+		[NSString stringWithFormat:@"an answer:  %lu objects, %lu left out, %@", (unsigned long) [[r marks] count], (unsigned long) [r starCount], theError]);
+	Check([[r requested] count] == 1 && [[[r requested][0] absoluteString] isEqualToString:[DeepFieldRedshiftQueryURL(53.1625, -27.7914, 0.05, true) absoluteString]],
+		@"one address asked, the one for the circle and every redshift");
+	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05 all:false];
+	theError = RunRequest(r, 200, Text(kAnswer));
+	Check([[r requested] count] == 1 && [[[r requested][0] absoluteString] isEqualToString:[DeepFieldRedshiftQueryURL(53.1625, -27.7914, 0.05, false) absoluteString]],
+		@"and without all:  the one for the spectroscopic redshifts");
 
-	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05];
+	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05 all:false];
 	theError = RunRequest(r, -1, nil);
 	Check([theError hasPrefix:@"NED, the NASA/IPAC Extragalactic Database, couldn't be reached (The Internet connection appears to be offline.)"]
 		&& [r marks] == nil, [NSString stringWithFormat:@"no connection:  %@", theError]);
 
-	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05];
+	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05 all:false];
 	theError = RunRequest(r, 400, Text(@"<VOTABLE><INFO name=\"QUERY_STATUS\" value=\"ERROR\">Syntax error at CIRCLE</INFO></VOTABLE>"));
 	Check([theError isEqualToString:@"NED couldn't answer (HTTP status 400).  Syntax error at CIRCLE"],
 		[NSString stringWithFormat:@"a refusal:  %@", theError]);
 
-	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05];
+	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05 all:false];
 	theError = RunRequest(r, 200, Text(@"<VOTABLE><INFO name=\"QUERY_STATUS\" value=\"ERROR\">Query timed out</INFO></VOTABLE>"));
 	Check([theError isEqualToString:@"NED couldn't answer:  Query timed out"], [NSString stringWithFormat:@"an error with status 200:  %@", theError]);
 
 	//	more rows than the program marks:  DEEP_FIELD_MAX_MARKS + 1, as asked
-	theMany = [NSMutableString stringWithString:@"prefname,ra,dec,pretype,z,zflag\n"];
+	theMany = [NSMutableString stringWithString:@"prefname,ra,dec,prefphytype,z,zflag\n"];
 	for (i = 0; i < DEEP_FIELD_MAX_MARKS + 1; i++)
-		[theMany appendFormat:@"\"G %u\",%.6f,-27.7914,G,%.4f,\n", i, 53.1 + 1e-6 * i, 0.01 * (i % 700)];
-	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05];
+		[theMany appendFormat:@"\"G %u\",%.6f,-27.7914,G,%.4f,SLS\n", i, 53.1 + 1e-6 * i, 0.01 * (i % 700)];
+	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05 all:false];
 	theError = RunRequest(r, 200, Text(theMany));
 	Check([theError isEqualToString:@""] && [r limitReached] && [[r marks] count] == DEEP_FIELD_MAX_MARKS,
 		[NSString stringWithFormat:@"%u rows:  the limit reached, %lu marked", DEEP_FIELD_MAX_MARKS + 1, (unsigned long) [[r marks] count]]);
 
 	//	cancelled:  no completion
-	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05];
+	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05 all:false];
 	[r setLoader:^(NSURL *aURL, void (^aDone)(NSData *, NSInteger, NSString *))
 	{
 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(),
@@ -343,7 +386,7 @@ static int TestLive(void)
 	NSArray<NSArray<NSString *> *>	*theRows;
 	NSArray<DeepFieldMark *>	*theMarks;
 	NSUInteger					theStars,
-								theSpectroscopic	= 0,
+								theSpectroscopic,
 								i;
 	NSCountedSet				*theFlags			= [NSCountedSet set],
 								*theTypes			= [NSCountedSet set];
@@ -352,7 +395,8 @@ static int TestLive(void)
 								h,
 								k;
 	double						theScale;
-	bool						theNamesFlag		= false;
+	bool						theNamesFlag,
+								theOthersFlag;
 
 	printf("6.  Live:  NED and hips2fits\n");
 
@@ -376,13 +420,32 @@ static int TestLive(void)
 		printf("        column  %s\n", [[[theRows[i] componentsJoinedByString:@" | "] substringToIndex:MIN((NSUInteger) 150,
 					[[theRows[i] componentsJoinedByString:@" | "] length])] UTF8String]);
 
-	//	the redshifts in a small circle in the Hubble Ultra Deep Field, as the program asks for them
-	theURL	= DeepFieldRedshiftQueryURL(53.1625, -27.7914, 0.02);
-	theData	= Fetch(theURL, &theStatus, &theError);
-	theText	= (theData != nil ? [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding] : nil);
-	Check(theStatus == 200 && theData != nil, [NSString stringWithFormat:@"NED answers the program's query (status %ld, %@)", (long) theStatus, theError]);
-	if (theText != nil)
 	{
+		NSMutableSet<NSString *>	*theNames	= [NSMutableSet set];
+
+		for (i = 1; i < [theRows count]; i++)
+			[theNames addObject:[[theRows[i][0] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] lowercaseString]];
+		Check([[NSSet setWithArray:@[@"prefname", @"ra", @"dec", @"prefphytype", @"z", @"zflag"]] isSubsetOfSet:theNames],
+			@"NED's object table has the columns that the program asks for:  prefname, ra, dec, prefphytype, z, zflag");
+	}
+
+	//	the program's own queries:  the spectroscopic redshifts within 72 arcseconds of the center of the
+	//	Hubble Ultra Deep Field, every redshift within 36, and every redshift within 0.1 degree of M 87,
+	//	whose redshifts are older
+	for (k = 0; k < 3; k++)
+	{
+		bool	theAllFlag	= (k > 0);
+
+		theURL	= (k == 0 ? DeepFieldRedshiftQueryURL(53.1625, -27.7914, 0.02, false) :
+				   k == 1 ? DeepFieldRedshiftQueryURL(53.1625, -27.7914, 0.01, true) :
+							DeepFieldRedshiftQueryURL(187.70593, 12.39112, 0.1, true));
+		theData	= Fetch(theURL, &theStatus, &theError);
+		theText	= (theData != nil ? [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding] : nil);
+		printf("    NED, %s:\n", k == 0 ? "the HUDF's spectroscopic redshifts within 0.02 degree" :
+								   k == 1 ? "every redshift in the HUDF within 0.01 degree" : "every redshift within 0.1 degree of M 87");
+		Check(theStatus == 200 && theData != nil, [NSString stringWithFormat:@"NED answers the program's query (status %ld, %@)", (long) theStatus, theError]);
+		if (theText == nil)
+			continue;
 		theRows = DeepFieldReadCSV(theText);
 		if ([theRows count] > 0)
 			printf("    NED's answer, %lu bytes;  its header:  %s\n", (unsigned long) [theData length], [[theRows[0] componentsJoinedByString:@", "] UTF8String]);
@@ -390,19 +453,23 @@ static int TestLive(void)
 			printf("        row %lu:  %s\n", (unsigned long) i, [[theRows[i] componentsJoinedByString:@", "] UTF8String]);
 		theMarks = DeepFieldReadRedshiftTable(theData, &theStars, &theError);
 		Check(theMarks != nil && theError == nil, [NSString stringWithFormat:@"the program reads NED's answer:  %@", theError]);
-		Check([theMarks count] >= 10, [NSString stringWithFormat:@"NED gives at least 10 redshifts within 72 arcseconds of the HUDF's center:  %lu",
-				(unsigned long) [theMarks count]]);
+		theSpectroscopic	= 0;
+		theOthersFlag		= false;
+		theNamesFlag		= false;
+		[theFlags removeAllObjects];
+		[theTypes removeAllObjects];
 		for (DeepFieldMark *m in theMarks)
 		{
 			if ([m spectroscopic])
 				theSpectroscopic++;
+			if ( ! [[[m flag] uppercaseString] hasPrefix:@"S"] )
+				theOthersFlag = true;
 			[theFlags addObject:([[m flag] length] > 0 ? [m flag] : @"(none)")];
 			[theTypes addObject:([[m type] length] > 0 ? [m type] : @"(none)")];
 			if ([[m name] length] > 0 && [[m type] length] > 0)
 				theNamesFlag = true;
 		}
-		Check(theNamesFlag, @"the program finds NED's name and type columns");
-		printf("    marks:  %lu objects with redshifts (%lu spectroscopic), %lu stars left out\n",
+		printf("    marks:  %lu objects with redshifts (%lu spectroscopic), %lu stars and Milky Way objects left out\n",
 			(unsigned long) [theMarks count], (unsigned long) theSpectroscopic, (unsigned long) theStars);
 		printf("    marks:  flags");
 		for (NSString *f in theFlags)
@@ -411,9 +478,15 @@ static int TestLive(void)
 		for (NSString *t in theTypes)
 			printf("  %s %lu", [t UTF8String], (unsigned long) [theTypes countForObject:t]);
 		printf("\n");
-		for (i = 0; i < [theMarks count] && i < 3; i++)
-			printf("    marks:  %s, %s, z = %.6g, flag \"%s\", %.6f %+.6f\n", [[theMarks[i] name] UTF8String], [[theMarks[i] type] UTF8String],
-				[theMarks[i] z], [[theMarks[i] flag] UTF8String], [theMarks[i] ra], [theMarks[i] dec]);
+		for (i = 0; i < [theMarks count] && i < 2; i++)
+			printf("    marks:  %s, %s, z = %.6g, %s, %.6f %+.6f\n", [[theMarks[i] name] UTF8String], [[theMarks[i] type] UTF8String],
+				[theMarks[i] z], [DeepFieldRedshiftFlagText([theMarks[i] flag]) UTF8String], [theMarks[i] ra], [theMarks[i] dec]);
+		if (k == 2)
+			continue;	//	M 87:  what NED gives, for the record
+		Check(theSpectroscopic >= 10, [NSString stringWithFormat:@"at least 10 spectroscopic redshifts:  %lu", (unsigned long) theSpectroscopic]);
+		Check(theNamesFlag, @"the program finds NED's name and type columns");
+		Check(theAllFlag == theOthersFlag, theAllFlag ?
+			@"every redshift:  photometric ones and others too" : @"the spectroscopic ones:  every flag has the technique S");
 	}
 
 	//	where hips2fits puts the tangent point:  FITS headers for 200 x 100 and 201 x 101 pixels

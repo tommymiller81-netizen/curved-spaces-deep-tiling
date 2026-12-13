@@ -191,7 +191,7 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/output.txt"
           #   Status 3:  NED couldn't be reached, so only the checks without the network were made.
           WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Redshift marks on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
-              'redshift marks:|ALL OF THE CHECKS PASSED|NED:|column  |header:|row [0-9]|marks:|hips2fits, |warning:'
+              'redshift marks:|ALL OF THE CHECKS PASSED|NED:|NED, |header:|row [0-9]|marks:|hips2fits, |warning:'
 
   breakages:
     name: Deliberate breakages

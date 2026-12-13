@@ -1706,10 +1706,9 @@ static NSString *AnswerExcerpt(NSData *aData)
 //	Added December 2026 (step C of the image-viewer plan):  marks on a field for the objects that NED, the
 //	NASA/IPAC Extragalactic Database, gives a redshift, fetched on request from its table service (TAP,
 //	https://ned.ipac.caltech.edu/Documents/Guides/Interface/TAP), whose table NEDTAP.objdir has every
-//	object's position (ra, dec, degrees J2000), preferred redshift z, type and the redshift's flag.  NED
-//	adopts a spectroscopic redshift when there is one;  its flags mark the others (":", "::" and "?"
-//	uncertain, PHOT photometric, EST estimated, and more) and SPEC an explicitly spectroscopic one
-//	(NED's FAQ on its database, read 13 December 2026).
+//	object's position (ra, dec, degrees J2000), preferred redshift z, type (prefphytype) and the redshift's
+//	flag (zflag):  the technique, the method and "?" for an uncertain value (NED's guide to its database,
+//	read 13 December 2026;  the columns as its table service lists them, seen in test 8 on GitHub's Mac).
 
 NSString	*gDeepFieldRedshiftServer	= @"https://ned.ipac.caltech.edu",
 			*gDeepFieldRedshiftCredit	= @"This research has made use of the NASA/IPAC Extragalactic Database (NED), "
@@ -1730,7 +1729,7 @@ NSString	*gDeepFieldRedshiftServer	= @"https://ned.ipac.caltech.edu",
 		_name			= (aName != nil ? [aName copy] : @"");
 		_type			= (aType != nil ? [aType copy] : @"");
 		_flag			= (aFlag != nil ? [aFlag copy] : @"");
-		_spectroscopic	= ([_flag length] == 0 || [_flag caseInsensitiveCompare:@"SPEC"] == NSOrderedSame);
+		_spectroscopic	= DeepFieldRedshiftIsSpectroscopic(_flag);
 		_x				= NAN;
 		_y				= NAN;
 	}
@@ -1738,6 +1737,46 @@ NSString	*gDeepFieldRedshiftServer	= @"https://ned.ipac.caltech.edu",
 }
 
 @end
+
+bool DeepFieldRedshiftIsSpectroscopic(
+	NSString	*aFlag)
+{
+	//	NED's flag for a spectroscopic redshift that its authors don't call uncertain:  the technique S and
+	//	a method, without "?".  (Of NED's older flags, SPEC was spectroscopic and SED a fit to the spectral
+	//	energy distribution.)
+	NSString	*f	= [[aFlag stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] uppercaseString];
+
+	return [f isEqualToString:@"SPEC"] || ([f length] == 3 && [f hasPrefix:@"S"] && ! [f isEqualToString:@"SED"]);
+}
+
+NSString *DeepFieldRedshiftFlagText(
+	NSString	*aFlag)
+{
+	//	NED's redshift flag in words (NED's guide to its database, read 13 December 2026):  the technique,
+	//	the method where the guide names it, and "uncertain" for a value that its authors call uncertain.
+	NSDictionary<NSString *, NSString *>	*theTechniques	= @{
+		@"S":	@"spectroscopic",		@"P":	@"photometric",		@"M":	@"modeled",
+		@"L":	@"several techniques",	@"I":	@"inferred",		@"U":	@"technique not stated"	},
+											*theMethods		= @{
+		@"1L":	@"one spectral line",	@"LS":	@"several spectral lines",
+		@"SE":	@"spectral energy distribution",	@"ST":	@"statistical"	};
+	NSString	*theFlag	= [aFlag stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]],
+				*f			= [theFlag uppercaseString],
+				*theTechnique,
+				*theMethod;
+	bool		theUncertainFlag	= [f hasSuffix:@"?"];
+
+	if ([f length] == 0)
+		return @"no flag";
+	if (theUncertainFlag)
+		f = [f substringToIndex:[f length] - 1];
+	theTechnique	= ([f length] == 3 ? theTechniques[[f substringToIndex:1]] : nil);
+	theMethod		= ([f length] == 3 ? theMethods[[f substringFromIndex:1]] : nil);
+	if (theTechnique == nil)
+		return [NSString stringWithFormat:@"NED's flag %@", theFlag];
+	return [NSString stringWithFormat:@"NED's flag %@:  %@%@%@", theFlag, theTechnique,
+				theMethod != nil ? [@", " stringByAppendingString:theMethod] : @"", theUncertainFlag ? @", uncertain" : @""];
+}
 
 NSArray<NSArray<NSString *> *> *DeepFieldReadCSV(
 	NSString	*aText)
@@ -1824,13 +1863,17 @@ NSArray<NSArray<NSString *> *> *DeepFieldReadCSV(
 NSURL *DeepFieldRedshiftQueryURL(
 	double	aRA,		//	the circle's center, degrees
 	double	aDec,
-	double	aRadius)	//	degrees
+	double	aRadius,	//	degrees
+	bool	anAllFlag)	//	every redshift, not only the spectroscopic ones
 {
-	//	Every column, for the objects with a redshift in the circle, as comma-separated values, at most
-	//	DEEP_FIELD_MAX_MARKS + 1 rows.  (The example in NED's guide has the same CONTAINS and CIRCLE.)
+	//	The columns that the marks use, for the objects with a redshift in the circle, as comma-separated
+	//	values, at most DEEP_FIELD_MAX_MARKS + 1 rows.  (The example in NED's guide has the same CONTAINS
+	//	and CIRCLE.)  Without anAllFlag, only the redshifts whose flag gives the technique S:  in the Hubble
+	//	Ultra Deep Field the photometric ones outnumber them about nine to one.
 	NSString	*theQuery	= [NSString stringWithFormat:
-		@"SELECT * FROM NEDTAP.objdir WHERE CONTAINS(POINT('J2000', ra, dec), CIRCLE('J2000', %.8f, %.8f, %.8f)) = 1 AND z IS NOT NULL",
-		aRA, aDec, aRadius];
+		@"SELECT prefname, ra, dec, prefphytype, z, zflag FROM NEDTAP.objdir "
+		@"WHERE CONTAINS(POINT('J2000', ra, dec), CIRCLE('J2000', %.8f, %.8f, %.8f)) = 1 AND z IS NOT NULL%@",
+		aRA, aDec, aRadius, anAllFlag ? @"" : @" AND zflag LIKE 'S%'"];
 
 	return [NSURL URLWithString:[NSString stringWithFormat:@"%@/tap/sync?REQUEST=doQuery&LANG=ADQL&FORMAT=CSV&MAXREC=%u&QUERY=%@",
 									gDeepFieldRedshiftServer, DEEP_FIELD_MAX_MARKS + 1, QueryText(theQuery)]];
@@ -1866,9 +1909,10 @@ NSArray<DeepFieldMark *> *DeepFieldReadRedshiftTable(
 	NSUInteger	*aStarCount,	//	output, the stars left out
 	NSString	**anError)		//	output, nil unless the answer couldn't be read
 {
-	//	The objects in NED's answer, without its stars (types with a "*"):  each with its position and
-	//	redshift, and its name, type and redshift flag when the answer has those columns.  A row whose
-	//	position or redshift isn't a number is skipped.
+	//	The objects in NED's answer, without its stars (types with a "*") and the other objects in the Milky
+	//	Way (types that start with "!", as NED writes them):  each with its position and redshift, and its
+	//	name, type and redshift flag when the answer has those columns.  A row whose position or redshift
+	//	isn't a number is skipped.
 	NSString			*theText	= [[NSString alloc] initWithData:anAnswer encoding:NSUTF8StringEncoding];
 	NSArray<NSArray<NSString *> *>	*theRows;
 	NSMutableArray<NSString *>		*theHeader	= [NSMutableArray array];
@@ -1925,7 +1969,7 @@ NSArray<DeepFieldMark *> *DeepFieldReadRedshiftTable(
 	theDec	= Column(@[@"dec"]);
 	theZ	= Column(@[@"z", @"redshift"]);
 	theName	= Column(@[@"prefname", @"objname", @"name"]);
-	theType	= Column(@[@"pretype", @"objtype", @"type"]);
+	theType	= Column(@[@"prefphytype", @"pretype", @"objtype", @"type"]);
 	theFlag	= Column(@[@"zflag", @"z_flag", @"zqual", @"z_qual", @"zquality", @"z_quality", @"zqualifier", @"z_qualifier"]);
 	if (theRA < 0 || theDec < 0 || theZ < 0)
 	{
@@ -1942,7 +1986,7 @@ NSArray<DeepFieldMark *> *DeepFieldReadRedshiftTable(
 		 || ! (fabs(dec) <= 90.0) )
 			continue;
 		theTypeText = Field(theRows[i], theType);
-		if ([theTypeText rangeOfString:@"*"].location != NSNotFound)
+		if ([theTypeText rangeOfString:@"*"].location != NSNotFound || [theTypeText hasPrefix:@"!"])
 		{
 			(*aStarCount)++;
 			continue;
@@ -1970,7 +2014,7 @@ NSString *DeepFieldRedshiftText(
 	void					(^itsCompletion)(NSString *anError);
 }
 
-- (instancetype)initWithRA:(double)aRA dec:(double)aDec radius:(double)aRadius
+- (instancetype)initWithRA:(double)aRA dec:(double)aDec radius:(double)aRadius all:(bool)anAllFlag
 {
 	self = [super init];
 	if (self != nil)
@@ -1978,6 +2022,7 @@ NSString *DeepFieldRedshiftText(
 		_ra			= aRA;
 		_dec		= aDec;
 		_radius		= aRadius;
+		_all		= anAllFlag;
 		_requested	= [NSMutableArray array];
 	}
 	return self;
@@ -1985,7 +2030,7 @@ NSString *DeepFieldRedshiftText(
 
 - (void)startWithCompletion:(void (^)(NSString *anError))aCompletion
 {
-	NSURL						*theURL		= DeepFieldRedshiftQueryURL(_ra, _dec, _radius);
+	NSURL						*theURL		= DeepFieldRedshiftQueryURL(_ra, _dec, _radius, _all);
 	__weak DeepFieldRedshiftRequest	*theRequest	= self;
 	void						(^theDone)(NSData *, NSInteger, NSString *) =
 	^(NSData *aData, NSInteger aStatus, NSString *anError)
@@ -3018,6 +3063,67 @@ static NSLock *PreparationLock(void)
 @end
 
 
+#pragma mark - brightness and stretch
+
+void DeepFieldStretchTable(
+	double	aBrightness,	//	log2 of the gain
+	double	aLogStretch,	//	from 0 to 1
+	uint8_t	aTable[256])	//	output
+{
+	//	Added December 2026 (step E of the image-viewer plan):  see CurvedSpacesDeepField.h.
+	double			g	= exp2(fmin(fmax(aBrightness, DEEP_FIELD_MIN_BRIGHTNESS), DEEP_FIELD_MAX_BRIGHTNESS)),
+					a	= pow(1000.0, fmin(fmax(aLogStretch, 0.0), 1.0)) - 1.0,
+					x,
+					y;
+	unsigned int	i;
+
+	for (i = 0; i < 256; i++)
+	{
+		x = fmin(1.0, g * i / 255.0);
+		y = (a > 1e-9 ? log1p(a * x) / log1p(a) : x);
+		aTable[i] = (uint8_t) lround(255.0 * fmin(fmax(y, 0.0), 1.0));
+	}
+}
+
+CGImageRef DeepFieldCreateStretchedImage(
+	CGImageRef		anImage,
+	const uint8_t	aTable[256])
+{
+	//	anImage with aTable applied to its red, green and blue, 8 bits a channel, in its own color space
+	//	if RGB (over black, if it has transparent parts), or NULL if it couldn't be made.
+	size_t			w	= CGImageGetWidth(anImage),
+					h	= CGImageGetHeight(anImage),
+					i;
+	CGColorSpaceRef	theColorSpace	= CGImageGetColorSpace(anImage);
+	CGContextRef	theContext;
+	uint8_t			*p;
+	CGImageRef		theResult;
+
+	if (theColorSpace != NULL && CGColorSpaceGetModel(theColorSpace) == kCGColorSpaceModelRGB)
+		CGColorSpaceRetain(theColorSpace);
+	else
+		theColorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	theContext = CGBitmapContextCreate(NULL, w, h, 8, 4 * w, theColorSpace, (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
+	CGColorSpaceRelease(theColorSpace);
+	if (theContext == NULL)
+		return NULL;
+	CGContextSetRGBFillColor(theContext, 0.0, 0.0, 0.0, 1.0);
+	CGContextFillRect(theContext, CGRectMake(0.0, 0.0, w, h));
+	CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, w, h), anImage);
+	p = CGBitmapContextGetData(theContext);
+	if (p != NULL)
+		for (i = 0; i < w * h; i++, p += 4)
+		{
+			p[0] = aTable[p[0]];
+			p[1] = aTable[p[1]];
+			p[2] = aTable[p[2]];
+		}
+	theResult = CGBitmapContextCreateImage(theContext);
+	CGContextRelease(theContext);
+	return theResult;
+}
+
+
 #pragma mark - the view
 
 static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 60.0, 120.0, 300.0,
@@ -3036,6 +3142,8 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 	NSMutableSet		*itsPending;	//	tiles being loaded (touched only on the main thread)
 	NSPoint				itsLastDragPoint;
 	NSTrackingArea		*itsTrackingArea;	//	step C:  for the mark under the pointer
+	uint8_t				itsStretchTable[256];	//	step E:  see DeepFieldStretchTable()
+	NSCache				*itsStretchedTiles;	//	the tiles with it applied, by level, column and row
 }
 
 - (instancetype)initWithFrame:(NSRect)aFrame
@@ -3046,6 +3154,9 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 		_pointsPerPixel	= 1.0;
 		itsLoadQueue	= dispatch_queue_create("Deep field tiles", DISPATCH_QUEUE_SERIAL);
 		itsPending		= [NSMutableSet set];
+		itsStretchedTiles = [[NSCache alloc] init];	//	step E
+		[itsStretchedTiles setTotalCostLimit:256 << 20];
+		DeepFieldStretchTable(0.0, 0.0, itsStretchTable);
 	}
 	return self;
 }
@@ -3057,6 +3168,7 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 {
 	_pyramid = aPyramid;
 	[itsPending removeAllObjects];
+	[itsStretchedTiles removeAllObjects];	//	step E
 	if (aPyramid != nil)
 		_center = NSMakePoint(0.5 * [aPyramid width], 0.5 * [aPyramid height]);
 	[self setNeedsDisplay:YES];
@@ -3081,6 +3193,50 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 {
 	_message = [aMessage copy];
 	[self setNeedsDisplay:YES];
+}
+
+- (void)setBrightness:(double)aBrightness
+{
+	//	Step E.
+	_brightness = fmin(fmax(aBrightness, DEEP_FIELD_MIN_BRIGHTNESS), DEEP_FIELD_MAX_BRIGHTNESS);
+	[self stretchChanged];
+}
+
+- (void)setLogStretch:(double)aLogStretch
+{
+	_logStretch = fmin(fmax(aLogStretch, 0.0), 1.0);
+	[self stretchChanged];
+}
+
+- (void)stretchChanged
+{
+	unsigned int	i;
+
+	DeepFieldStretchTable(_brightness, _logStretch, itsStretchTable);
+	_adjusted = false;
+	for (i = 0; i < 256; i++)
+		if (itsStretchTable[i] != i)
+			_adjusted = true;
+	[itsStretchedTiles removeAllObjects];
+	[self setNeedsDisplay:YES];
+}
+
+- (CGImageRef)copyShownTile:(CGImageRef)aTile key:(NSString *)aKey CF_RETURNS_RETAINED
+{
+	//	The tile as shown, retained:  with the brightness and the stretch applied when they aren't none (step E).
+	id			theStretched;
+	CGImageRef	theImage;
+
+	if ( ! _adjusted )
+		return CGImageRetain(aTile);
+	theStretched = [itsStretchedTiles objectForKey:aKey];
+	if (theStretched != nil)
+		return CGImageRetain((__bridge CGImageRef) theStretched);
+	theImage = DeepFieldCreateStretchedImage(aTile, itsStretchTable);
+	if (theImage == NULL)
+		return CGImageRetain(aTile);
+	[itsStretchedTiles setObject:(__bridge id) theImage forKey:aKey cost:CGImageGetBytesPerRow(theImage) * CGImageGetHeight(theImage)];
+	return theImage;
 }
 
 - (double)backingScale
@@ -3159,7 +3315,8 @@ static double SnapToPixels(double x, double b)
 					x1,
 					y0,
 					y1;
-	CGImageRef		theTile;
+	CGImageRef		theTile,
+					theShown;	//	step E:  the tile as shown
 
 	//	The image and its tiles reach beyond the view, which since macOS 14 doesn't clip by itself.
 	CGContextClipToRect(theContext, NSRectToCGRect(NSIntersectionRect(aDirtyRect, theBounds)));
@@ -3177,9 +3334,11 @@ static double SnapToPixels(double x, double b)
 	theTile = [p copyTileAtLevel:theTop column:0 row:0 load:true];
 	if (theTile != NULL)
 	{
-		CGContextSetInterpolationQuality(theContext, kCGInterpolationHigh);
-		CGContextDrawImage(theContext, [self viewRectOfImageRectX0:0.0 y0:0.0 x1:[p width] y1:[p height]], theTile);
+		theShown = [self copyShownTile:theTile key:[NSString stringWithFormat:@"%u/0/0", theTop]];	//	step E
 		CGImageRelease(theTile);
+		CGContextSetInterpolationQuality(theContext, kCGInterpolationHigh);
+		CGContextDrawImage(theContext, [self viewRectOfImageRectX0:0.0 y0:0.0 x1:[p width] y1:[p height]], theShown);
+		CGImageRelease(theShown);
 	}
 
 	//	the level whose pixels are just finer than the screen's
@@ -3213,12 +3372,14 @@ static double SnapToPixels(double x, double b)
 						[self requestTileAtLevel:theLevel column:c row:r];
 						continue;
 					}
+					theShown = [self copyShownTile:theTile key:[NSString stringWithFormat:@"%u/%u/%u", theLevel, c, r]];	//	step E
 					CGContextDrawImage(theContext,
 						[self viewRectOfImageRectX0:(c * DEEP_FIELD_TILE_SIZE) / sx
 												 y0:(r * DEEP_FIELD_TILE_SIZE) / sy
 												 x1:(c * DEEP_FIELD_TILE_SIZE + CGImageGetWidth (theTile)) / sx
 												 y1:(r * DEEP_FIELD_TILE_SIZE + CGImageGetHeight(theTile)) / sy],
-						theTile);
+						theShown);
+					CGImageRelease(theShown);
 					CGImageRelease(theTile);
 				}
 			}
@@ -3472,21 +3633,6 @@ static double SnapToPixels(double x, double b)
 		[self drawMarkInformation:_markUnderPointer radius:r];
 }
 
-static NSString *RedshiftFlagText(NSString *aFlag)
-{
-	//	NED's redshift flags, in words (NED's FAQ on its database, read 13 December 2026).
-	NSDictionary<NSString *, NSString *>	*theWords	= @{
-		@"SPEC":	@"spectroscopic",			@":":		@"uncertain",
-		@"::":		@"highly uncertain",		@"?":		@"questionable",
-		@"PHOT":	@"photometric",				@"EST":		@"estimated",
-		@"MFA":		@"from a matched filter"	};
-	NSString	*theWord	= theWords[[aFlag uppercaseString]];
-
-	if ([aFlag length] == 0)
-		return @"no flag:  spectroscopic, as a rule";
-	return theWord != nil ? [NSString stringWithFormat:@"NED's flag %@:  %@", aFlag, theWord] : [NSString stringWithFormat:@"NED's flag %@", aFlag];
-}
-
 static NSString *ObjectTypeText(NSString *aType)
 {
 	//	A few of NED's object types, in words;  the others as NED gives them.
@@ -3511,7 +3657,7 @@ static NSString *ObjectTypeText(NSString *aType)
 	NSPoint			p			= [self viewPointOfImagePoint:NSMakePoint([aMark x], [aMark y])];
 	NSString		*theText	= [NSString stringWithFormat:@"%@\nz = %.6g  (%@)\n%@\n%@",
 									[[aMark name] length] > 0 ? [aMark name] : @"(no name)",
-									[aMark z], RedshiftFlagText([aMark flag]), ObjectTypeText([aMark type]),
+									[aMark z], DeepFieldRedshiftFlagText([aMark flag]), ObjectTypeText([aMark type]),
 									DeepFieldPositionText([aMark ra], [aMark dec])];
 	NSDictionary	*theAttributes	= @{NSFontAttributeName:			[NSFont systemFontOfSize:11.0],
 										NSForegroundColorAttributeName:	[NSColor whiteColor]};
@@ -3701,7 +3847,7 @@ static NSString *ObjectTypeText(NSString *aType)
 
 #pragma mark - the window
 
-#define DEEP_FIELD_TOP_BAR		40.0
+#define DEEP_FIELD_TOP_BAR		66.0	//	(40 before step E added its row of sliders)
 #define DEEP_FIELD_BOTTOM_BAR	46.0
 #define kPrefDeepField			@"DeepField.Field"
 
@@ -3725,6 +3871,10 @@ static NSString *ObjectTypeText(NSString *aType)
 #define kItemMarksAll			@"#MarksAll"
 #define kItemMarksNumbers		@"#MarksNumbers"
 #define kItemMarksAgain			@"#MarksAgain"
+
+//	The brightness and the log stretch (step E).
+#define kPrefBrightness			@"DeepField.Brightness"		//	log2 of the gain
+#define kPrefLogStretch			@"DeepField.LogStretch"
 
 @interface DeepFieldLibrary (OpenedImages)
 - (void)removePreparedImagesOfField:(const DeepFieldInfo *)aField except:(NSString *)aFolder;
@@ -3800,9 +3950,11 @@ static NSString *ObjectTypeText(NSString *aType)
 	DeepFieldCutoutDialog		*itsCutoutDialog;
 	NSMutableDictionary<NSString *, DeepFieldRedshiftList *>	*itsRedshiftLists;	//	step C:  NED's answers, by field
 	DeepFieldRedshiftRequest	*itsRedshiftRequest;	//	the request under way, or nil
-	NSString					*itsRedshiftRequestKey;	//	the field it's for
+	NSString					*itsRedshiftRequestKey;	//	the field it's for (RedshiftListKey())
 	NSArray<NSColor *>			*itsMarkColors;		//	the main view's redshift colors, as last asked
 	double						itsMarkRange;
+	NSSlider					*itsBrightnessSlider,	//	step E
+								*itsStretchSlider;
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -3858,6 +4010,8 @@ static NSString *ObjectTypeText(NSString *aType)
 		[_fieldView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 		[_fieldView setHost:aHost];
 		[theContent addSubview:_fieldView];
+
+		[self addStretchControlsTo:theContent top:NSHeight(theFrame) - 38.0];	//	step E (after the view, which it sets)
 
 		_infoText = [NSTextField wrappingLabelWithString:@""];
 		[_infoText setFrame:NSMakeRect(12.0, 4.0, NSWidth(theFrame) - 24.0, DEEP_FIELD_BOTTOM_BAR - 8.0)];
@@ -4175,6 +4329,9 @@ static NSString *ObjectTypeText(NSString *aType)
 		[_infoText setStringValue:[NSString stringWithFormat:@"%s.  %s %s, released %s.  %.3f\u2033 per pixel, %@.\nCredit:  %s.  %s",
 			_field->itsLongName, _field->itsTelescope, _field->itsInstrument, _field->itsReleased,
 			_field->itsArcsecPerPx, DeepFieldSizeText(_field), _field->itsCredit, _field->itsTerms]];
+	if ([_fieldView adjusted])	//	step E
+		[_infoText setStringValue:[NSString stringWithFormat:@"%@\nShown with its values \u00D7%.2g and a log stretch of %.2f (the file is unchanged).",
+			[_infoText stringValue], exp2([_fieldView brightness]), [_fieldView logStretch]]];
 	if (_marksNote != nil)	//	step C
 		[_infoText setStringValue:[NSString stringWithFormat:@"%@\n%@", [_infoText stringValue], _marksNote]];
 	[_infoText setToolTip:[_infoText stringValue]];
@@ -4743,7 +4900,84 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		credit:theCredit terms:@"This research made use of hips2fits, a service provided by CDS."]];
 }
 
+#pragma mark brightness and stretch
+
+//	Added December 2026 (step E of the image-viewer plan):  a row of two sliders under the top bar, for the
+//	faint parts of the image shown (see DeepFieldStretchTable()).  They change only the display, and stay
+//	from field to field and from launch to launch.
+
+- (void)addStretchControlsTo:(NSView *)aView top:(double)aTop
+{
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSTextField		*theLabel;
+	NSButton		*theButton;
+	NSSlider		*theSlider;
+	unsigned int	i;
+
+	for (i = 0; i < 2; i++)
+	{
+		theLabel = [NSTextField labelWithString:(i == 0 ? @"Brightness:" : @"Faint parts (log):")];
+		[theLabel setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+		[theLabel setAlignment:NSTextAlignmentRight];
+		[theLabel setFrame:NSMakeRect(i == 0 ? 8.0 : 262.0, aTop - 20.0, i == 0 ? 74.0 : 104.0, 16.0)];
+		[theLabel setAutoresizingMask:NSViewMinYMargin];
+		[aView addSubview:theLabel];
+
+		theSlider = [NSSlider sliderWithValue:0.0 minValue:(i == 0 ? DEEP_FIELD_MIN_BRIGHTNESS : 0.0)
+									 maxValue:(i == 0 ? DEEP_FIELD_MAX_BRIGHTNESS : 1.0)
+									   target:self action:@selector(stretchChanged:)];
+		[theSlider setControlSize:NSControlSizeSmall];
+		[theSlider setFrame:NSMakeRect(i == 0 ? 86.0 : 370.0, aTop - 22.0, 160.0, 20.0)];
+		[theSlider setContinuous:YES];
+		[theSlider setAutoresizingMask:NSViewMinYMargin];
+		[theSlider setDoubleValue:[theDefaults doubleForKey:(i == 0 ? kPrefBrightness : kPrefLogStretch)]];
+		[theSlider setToolTip:(i == 0 ?
+			@"Multiplies the image's values, from a quarter to 16 times;  the brightest parts turn white.  Only the display changes." :
+			@"A logarithmic stretch, which lifts the faint parts and keeps the bright ones below white.  At the left, none.  Only the display changes.")];
+		[aView addSubview:theSlider];
+		if (i == 0)
+			itsBrightnessSlider = theSlider;
+		else
+			itsStretchSlider = theSlider;
+	}
+
+	theButton = [NSButton buttonWithTitle:@"As in the File" target:self action:@selector(resetStretch:)];
+	[theButton setControlSize:NSControlSizeSmall];
+	[theButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+	[theButton setFrame:NSMakeRect(540.0, aTop - 23.0, 110.0, 22.0)];
+	[theButton setAutoresizingMask:NSViewMinYMargin];
+	[theButton setToolTip:@"Shows the image as its file has it:  no brightness and no stretch."];
+	[aView addSubview:theButton];
+
+	[_fieldView setBrightness:[itsBrightnessSlider doubleValue]];
+	[_fieldView setLogStretch:[itsStretchSlider doubleValue]];
+}
+
+- (void)stretchChanged:(id)sender
+{
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+
+	[theDefaults setDouble:[itsBrightnessSlider doubleValue] forKey:kPrefBrightness];
+	[theDefaults setDouble:[itsStretchSlider doubleValue] forKey:kPrefLogStretch];
+	[_fieldView setBrightness:[itsBrightnessSlider doubleValue]];
+	[_fieldView setLogStretch:[itsStretchSlider doubleValue]];
+	[self refreshInfo];
+}
+
+- (void)resetStretch:(id)sender
+{
+	[itsBrightnessSlider setDoubleValue:0.0];
+	[itsStretchSlider setDoubleValue:0.0];
+	[self stretchChanged:sender];
+}
+
 #pragma mark redshift marks
+
+static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
+{
+	//	NED's answer for a field is kept by this key:  the spectroscopic redshifts, or all of them.
+	return [NSString stringWithFormat:@"%@%@", aField, anAllFlag ? @" (all)" : @""];
+}
 
 //	Added December 2026 (step C of the image-viewer plan):  marks on the field for the objects whose
 //	redshifts NED gives, asked for once a field while the marks are on (see DeepFieldRedshiftRequest),
@@ -4776,7 +5010,8 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		[theItem setRepresentedObject:theEntry[1]];
 		[theItem setState:([theEntry[2] boolValue] ? NSControlStateValueOn : NSControlStateValueOff)];
 		[theItem setEnabled:([theEntry[1] isEqualToString:kItemMarksOnOff] ? YES :
-							 [theEntry[1] isEqualToString:kItemMarksAgain] ? (theOnFlag && _field != NULL && itsRedshiftLists[@(_field->itsKey)] != nil) :
+							 [theEntry[1] isEqualToString:kItemMarksAgain] ? (theOnFlag && _field != NULL
+								&& (itsRedshiftLists[RedshiftListKey(@(_field->itsKey), false)] != nil || itsRedshiftLists[RedshiftListKey(@(_field->itsKey), true)] != nil)) :
 							 theOnFlag)];
 		[theItem setToolTip:theEntry[3]];
 		[theMenu addItem:theItem];
@@ -4802,7 +5037,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		[theDefaults setBool: ! [theDefaults boolForKey:kPrefMarksNumbers] forKey:kPrefMarksNumbers];
 	else
 	if ([theItem isEqualToString:kItemMarksAgain] && _field != NULL)
-		[itsRedshiftLists removeObjectForKey:@(_field->itsKey)];
+		[itsRedshiftLists removeObjectsForKeys:@[RedshiftListKey(@(_field->itsKey), false), RedshiftListKey(@(_field->itsKey), true)]];
 	[self refreshMarks];
 	[self rebuildMarksMenu];
 }
@@ -4909,7 +5144,11 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		return;
 	}
 
-	theList = itsRedshiftLists[theKey];
+	//	NED's answer for the field:  the spectroscopic redshifts, or all of them, which hold the
+	//	spectroscopic ones too unless NED had more than DEEP_FIELD_MAX_MARKS.
+	theList = itsRedshiftLists[RedshiftListKey(theKey, true)];
+	if ( ! theAllFlag && ! ([theList marks] != nil && ! [theList limitReached]) )
+		theList = itsRedshiftLists[RedshiftListKey(theKey, false)];
 	if (theList == nil)
 	{
 		//	NED is asked for the circle around the field.
@@ -4928,8 +5167,8 @@ static bool ReadNumber(NSString *aText, double *aValue)
 			[self refreshInfo];
 			return;
 		}
-		if ( ! [itsRedshiftRequestKey isEqualToString:theKey] )
-			[self askNEDForField:theKey ra:theRA dec:theDec radius:theRadius];
+		if ( ! [itsRedshiftRequestKey isEqualToString:RedshiftListKey(theKey, theAllFlag)] )
+			[self askNEDForField:RedshiftListKey(theKey, theAllFlag) ra:theRA dec:theDec radius:theRadius all:theAllFlag];
 		_marksNote = @"Redshift marks:  asking NED for the redshifts in this field…";
 		[_fieldView setMarkStatus:@"Asking NED for the redshifts in this field…"];
 		[self refreshInfo];
@@ -4961,15 +5200,15 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		[theShown addObject:m];
 	}
 	[_fieldView setMarks:theShown];
-	if (theSpectroscopic + theOthers == 0)
-		_marksNote = [NSString stringWithFormat:@"Redshift marks:  NED gives no redshifts in this field.  %@", gDeepFieldRedshiftCredit];
+	if (theSpectroscopic + (theAllFlag ? theOthers : 0) == 0)
+		_marksNote = [NSString stringWithFormat:@"Redshift marks:  NED gives no %@redshifts in this field%@.  %@",
+			theAllFlag ? @"" : @"spectroscopic ", theAllFlag ? @"" : @" (Marks > Include Uncertain and Photometric Redshifts asks for the others)",
+			gDeepFieldRedshiftCredit];
 	else
 		_marksNote = [NSString stringWithFormat:@"Redshift marks:  %lu %@ with spectroscopic redshifts from NED%@%@.  %@",
 			(unsigned long) theSpectroscopic, theSpectroscopic == 1 ? @"object" : @"objects",
-			theOthers == 0 ? @"" : [NSString stringWithFormat:(theAllFlag ?
-										@", and %lu with uncertain, photometric or estimated ones (dashed)" :
-										@";  %lu with uncertain, photometric or estimated ones aren't marked (see the Marks menu)"),
-										(unsigned long) theOthers],
+			theAllFlag ? [NSString stringWithFormat:@" (solid rings), and %lu with uncertain, photometric or other ones (dashed)", (unsigned long) theOthers] :
+						 @" (Marks > Include Uncertain and Photometric Redshifts adds the others)",
 			[theList limitReached] ? [NSString stringWithFormat:@".  NED has more than %u in the circle around the field;  "
 										@"only %u of them are marked", DEEP_FIELD_MAX_MARKS, DEEP_FIELD_MAX_MARKS] : @"",
 			gDeepFieldRedshiftCredit];
@@ -4992,13 +5231,13 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[_fieldView setMarkRedshiftRange:theRange];
 }
 
-- (void)askNEDForField:(NSString *)aKey ra:(double)aRA dec:(double)aDec radius:(double)aRadius
+- (void)askNEDForField:(NSString *)aKey ra:(double)aRA dec:(double)aDec radius:(double)aRadius all:(bool)anAllFlag
 {
 	__weak DeepFieldWindowController	*theController	= self;
 	DeepFieldRedshiftRequest			*theRequest;
 
 	[self cancelRedshiftRequest];	//	(one at a time:  it was for another field)
-	theRequest = [[DeepFieldRedshiftRequest alloc] initWithRA:aRA dec:aDec radius:aRadius];
+	theRequest = [[DeepFieldRedshiftRequest alloc] initWithRA:aRA dec:aDec radius:aRadius all:anAllFlag];
 	itsRedshiftRequest		= theRequest;
 	itsRedshiftRequestKey	= [aKey copy];
 	[theRequest startWithCompletion:^(NSString *anError)
