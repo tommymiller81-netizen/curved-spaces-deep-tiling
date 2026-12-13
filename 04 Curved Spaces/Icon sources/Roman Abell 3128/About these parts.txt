@@ -1,0 +1,106 @@
+Two square parts of Roman's deep field of Abell 3128, for the program's icon
+===========================================================================
+
+Made on 13 December 2026, on the MacBook Pro (Mac17,12, macOS 27.2), for
+Curved Spaces Deep Tiling 6.2.2 (not yet released).  Nothing here is used by
+the program or its build;  the icon set itself is made elsewhere.
+
+
+The source file
+---------------
+
+    Name:      Abell 3128 deep field, full size.jpg
+               (the program's field "Abell3128_Roman_2026", whose record asks
+               the same checksum of a downloaded copy)
+    From:      NASA's page https://science.nasa.gov/asset/roman/abell-3128/,
+               downloaded on 13 December 2026
+    Size:      31000 x 21000 pixels, 645,330,402 bytes
+    SHA-256:   8421cb559f60c7d34c75d0738d9c071416c1be184a39b6872adca4aced7468ff
+    Profile:   sRGB IEC61966-2.1 (embedded in the file), 8 bits a channel
+
+
+The parts
+---------
+
+Each part is the square of 1500 x 1500 pixels whose top left corner is the
+pixel given, counted from 0 at the image's top left corner.  The pixels are
+the decoded pixels of the JPEG file, cut and not scaled, resampled or
+converted:  the file is in sRGB already, and the PNG files carry the same
+profile (sRGB IEC61966-2.1), 8 bits a channel, no alpha.  The square is 2.7
+arcminutes wide (0.10875 arcseconds a pixel).
+
+Part K (first choice):  top left corner (17300, 11860), side 1500
+    File:     Abell 3128, Roman, part K (17300, 11860, 1500).png
+    SHA-256:  38bf4abada9935783555d2a7c8aaa1fd30308c0d793ff6d3bef89ed485fc4da9
+    Shows:    an elliptical galaxy above the middle, a spiral galaxy to its
+              upper left, and many smaller galaxies.
+    Stars:    no star with diffraction spikes was seen inside it, with these
+              exceptions at its edges:  a star about 8 pixels inside the left
+              edge near the bottom left corner, near (8, 1430) in the part,
+              whose spikes show (the icon's rounded corner cuts it off);  a
+              small faint star near (253, 1430) with very short spikes;  and
+              the spikes of a star about 60 pixels outside the right edge,
+              near (1560, 1208), which reach in at that edge.
+
+Part J (second choice):  top left corner (17120, 13940), side 1500
+    File:     Abell 3128, Roman, part J (17120, 13940, 1500).png
+    SHA-256:  717d824c4b4e4662fac92bd4e4a45ceba545bb178a548574f56d203b7c703acd
+    Shows:    a large elliptical galaxy, an edge-on spiral galaxy at the top
+              right, and many smaller galaxies.
+    Stars:    several small stars with short spikes are inside it, near
+              (647, 162), (1222, 142), (113, 658), (967, 437), (780, 342)
+              and (520, 3) in the part.  A bright star about 160 pixels
+              outside the right edge, near (1663, 1253), was kept out;  its
+              spikes were not seen inside.
+
+
+How the stars were looked for
+-----------------------------
+
+By eye only, not with a catalog of stars, so a faint point may still be a
+star.  A view of the whole image at 1/10 scale, a scan of the region below the
+cluster's center (6000 x 4000 pixels at 1/4 scale), and each candidate at 0.6
+scale (900 pixels for 1500) were looked at for points with spikes.  The field
+has many stars:  every square of 1500 pixels tried around the cluster's large
+galaxies near the image's center had several stars with spikes (five in the
+square centered on the largest elliptical galaxy there), and part K was the
+cleanest found.  A trial icon made from part K with make-icon.swift (this
+folder) showed no spikes at 256 pixels.
+
+
+Credit and terms
+----------------
+
+Credit, as NASA's page gives it in its "Credit" field
+(https://science.nasa.gov/asset/roman/abell-3128/, read on 13 December 2026):
+
+    Image: NASA, Caltech/IPAC, STScI; Image Processing: Robert Hurt
+    (Caltech/IPAC), Alyssa Pagan (STScI), Joseph DePasquale (STScI), Dario
+    Fadda (STScI), Vihang Mehta (Caltech/IPAC), Maxime Rizzo (NASA-GSFC)
+
+The page was read through a tool that returned the field's beginning, "Image:
+NASA, Caltech/IPAC, STScI; Image Processing:", word for word, and said that six
+people from Caltech/IPAC, STScI and NASA-GSFC follow, but did not return their
+names word for word.  The six names and their order are those of the file's own
+tags and of the program's record for the field.  Compare the line with the page
+before a release.
+
+The file's own tag (photoshop:Credit) gives:  "NASA, STScI, Caltech/IPAC;
+Image Processing: Robert Hurt (Caltech/IPAC), Alyssa Pagan (STScI), Joseph
+DePasquale (STScI), Dario Fadda (STScI), Vihang Mehta (Caltech/IPAC), Maxime
+Rizzo (NASA Goddard)".  Its title tag is "Abell 3128";  the page's release date
+is December 7, 2026.
+
+Terms:  the page gives no usage or copyright statement for the image.  The
+file's tag xmpRights:UsageTerms is http://stsci.edu/copyright/, which has not
+been read for this note.  The program's record for the field says "Public
+domain (NASA/STScI release); show the credit as given."
+
+
+Tools
+-----
+
+The parts were cut with CGImage's cropping and written with ImageIO as PNG,
+with no scaling.  make-icon.swift (optional) makes the ten images of a Mac
+AppIcon set from a part, in the shape of version 6.2.1's icon;  for a part,
+give 0 0 1500 as its square.
