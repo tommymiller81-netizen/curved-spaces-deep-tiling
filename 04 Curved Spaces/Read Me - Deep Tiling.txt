@@ -109,7 +109,9 @@ Survey's (see "Sky cutouts" in the same section).  The window's Marks menu
 marks the objects whose redshifts NED, the NASA/IPAC Extragalactic Database,
 gives, in the colors that the main view gives redshifts (see "Redshift marks"
 in the same section).  Its Brightness and Faint parts (log) sliders bring out
-the faint parts of a field without changing its file.
+the faint parts of a field without changing its file, and its Blink menu
+shows a field in turn with a picture of the same place from one of those sky
+maps.
 
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
@@ -1453,6 +1455,18 @@ wide.
     right ascension and declination where the program knows where the field
     is on the sky (as for the redshift marks below), or else the pixel,
     counted from 1 at the top left.
+-   Blink (since step F), to the right of the sliders, on a field whose place
+    on the sky the program knows.  Blink with one of the five sky maps of
+    "Sky cutouts" below asks CDS for a square picture of the same place from
+    that map, north up, holding the whole field, at most 2,048 pixels on a
+    side.  The window then shows that picture and the field in turn, three
+    quarters of a second each, with the name of the one in sight at the top.
+    The picture is placed on the field by where the two pictures' pixels are
+    on the sky;  the line below the field says how far that placing is off at
+    the field's corners, in the field's pixels, and gives the map's credit and
+    the line that CDS asks for.  Stop Blinking, or choosing another field,
+    stops it.  A field more than 10 degrees across isn't blinked, and a map
+    with nothing at that place gives no picture.
 -   A scale bar, at most 160 points long, and below the field a line with its
     name, telescope and instrument, release date, scale and size, and its
     credit and terms.
@@ -1565,33 +1579,31 @@ at the bottom right shows the colors.  The pointer on a ring shows the
 object's name, redshift, NED's flag for the redshift in words, type and
 position.  NED's flag gives the technique (S spectroscopic, P photometric, M
 modeled, L several techniques, I inferred, U not stated), then the method in
-two characters (1L one spectral line, LS several lines, SE the spectral
-energy distribution, ST statistical, UN not stated, and others), and a "?"
-when the authors call the value uncertain (NED's guide to its database, read
-13 December 2026).  The program marks only the spectroscopic redshifts
-without a "?", with solid rings, and asks NED only for spectroscopic ones,
-unless Include Uncertain and Photometric Redshifts is on, which asks for all
-of them and adds the others with dashed rings.  (In the Hubble Ultra Deep
-Field the photometric ones outnumber the spectroscopic ones about nine to
-one:  within 72 arcseconds of its center NED gave 17,549 redshifts on 13
-December 2026, 15,725 of them photometric and 1,714 spectroscopic without a
-"?".)  Objects whose NED type has a "*" (stars, star clusters and the
-like) and objects in the Milky Way (types that NED starts with "!") are left
-out.
-Write Each Redshift beside Its Mark writes the redshifts beside up to 400
-marks in sight.  A ring goes where the
-image's tags, or a cutout's request, put the object, so it is only as good as
-they are:  tags that are off put the rings off as much.  (The program
-computes those places as astropy's world coordinate system does;  tests 6 and
-8 check them against astropy's to a thousandth of a pixel, and test 8 checks
-where hips2fits puts a cutout's center.)  NED's answers are kept until the
-program quits;  Ask NED Again asks again.  This needs the network:  the
-program sends NED the circle's center and radius, and nothing else.  Below the
-field the window says how many objects are marked, and gives the line that
+two characters (1L one spectral line, LS several lines, SE the spectral energy
+distribution, ST statistical, UN not stated, and others), and a "?" when the
+authors call the value uncertain (NED's guide to its database, read 13
+December 2026).  The program marks only the spectroscopic redshifts without a
+"?", with solid rings, and asks NED only for spectroscopic ones, unless
+Include Uncertain and Photometric Redshifts is on, which asks for all of them
+and adds the others with dashed rings.  (In the Hubble Ultra Deep Field the
+photometric ones outnumber the spectroscopic ones about nine to one:  within
+72 arcseconds of its center NED gave 17,549 redshifts on 13 December 2026,
+15,725 of them photometric and 1,714 spectroscopic without a "?".)  Objects
+whose NED type has a "*" (stars, star clusters and the like) and objects in
+the Milky Way (types that NED starts with "!") are left out.  Write Each
+Redshift beside Its Mark writes the redshifts beside up to 400 marks in sight.
+A ring goes where the image's tags, or a cutout's request, put the object, so
+it is only as good as they are:  tags that are off put the rings off as much.
+(The program computes those places as astropy's world coordinate system does;
+tests 6 and 8 check them against astropy's to a thousandth of a pixel, and
+test 8 checks where hips2fits puts a cutout's center.)  NED's answers are kept
+until the program quits;  Ask NED Again asks again.  This needs the network:
+the program sends NED the circle's center and radius, and nothing else.  Below
+the field the window says how many objects are marked, and gives the line that
 NED asks for:  "This research has made use of the NASA/IPAC Extragalactic
-Database (NED), which is operated by the Jet Propulsion Laboratory,
-California Institute of Technology, under contract with the National
-Aeronautics and Space Administration."
+Database (NED), which is operated by the Jet Propulsion Laboratory, California
+Institute of Technology, under contract with the National Aeronautics and
+Space Administration."
 
 The tags were checked against the program's own fields.  Three of their
 files have tags that fit the image, and the north from the tags agrees with
@@ -2585,7 +2597,9 @@ Since version 6.2.1 (not yet released):
 -   CurvedSpacesDeepField.h and .m, step F of the image-viewer plan:  the
     position under the pointer, the navigator and the keyboard in the view
     (-imagePointOfViewPoint:, -pointerTextAtViewPoint:, -navigatorRect,
-    -keyDown:), and the field's place on the sky given to the view.
+    -keyDown:), and the field's place on the sky given to the view;
+    blinking with a sky map (DeepFieldTransformBetween();  the view's
+    -setBlinkImage:transform:labels:;  the window's Blink menu).
 -   CurvedSpacesDeepField.h and .m, step E of the image-viewer plan:  the
     brightness and the log stretch (DeepFieldHeldBrightness(),
     DeepFieldHeldLogStretch(), DeepFieldStretchTable(),

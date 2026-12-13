@@ -94,6 +94,13 @@ extern bool					DeepFieldPlaneFromSky(double aRA0, double aDec0, double aRA, dou
 extern bool					DeepFieldPixelOfSky(const DeepFieldSkyMapping *aMapping, double aRA, double aDec, double *anX, double *aY);
 extern void					DeepFieldSkyOfPixel(const DeepFieldSkyMapping *aMapping, double anX, double aY, double *aRA, double *aDec);
 extern double				DeepFieldAngleBetween(double aRA1, double aDec1, double aRA2, double aDec2);	//	degrees
+//	Since step F:  the affine transform that takes the pixels of one image (aFrom) to those of another of the
+//	same place (aTo), fitted at the point (aX, aY) of the first and at aStep pixels from it along each axis;
+//	*aMisfit is the largest distance, in the second image's pixels, between where it puts a corner of the
+//	second image and where the corner is.  False if a point isn't on both images' planes.
+extern bool					DeepFieldTransformBetween(const DeepFieldSkyMapping *aFrom, const DeepFieldSkyMapping *aTo,
+								double aX, double aY, double aStep, double aToWidth, double aToHeight,
+								CGAffineTransform *aTransform, double *aMisfit);
 
 //	Sky cutouts (since the changes after version 6.2.1, step B):  a picture of any place, cut from one
 //	of CDS's sky maps by its hips2fits service.
@@ -301,6 +308,12 @@ extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint
 //	the field doesn't fit in the view (NSZeroRect when it isn't shown).
 @property (nonatomic)			bool				hasSkyMapping;
 @property (nonatomic)			DeepFieldSkyMapping	skyMapping;
+//	Since step F:  another picture of the same place to blink with, its pixels' transform to the field's
+//	(DeepFieldTransformBetween()) and the labels of the field and of it (NULL to stop);  and which of the two
+//	is shown.
+- (void)setBlinkImage:(CGImageRef)anImage transform:(CGAffineTransform)aTransform labels:(NSArray<NSString *> *)aLabels;
+@property (nonatomic)			bool				blinkShown;
+@property (nonatomic, readonly)	bool				blinking;
 - (NSPoint)imagePointOfViewPoint:(NSPoint)aViewPoint;
 - (NSString *)pointerTextAtViewPoint:(NSPoint)aViewPoint;
 - (NSRect)navigatorRect;

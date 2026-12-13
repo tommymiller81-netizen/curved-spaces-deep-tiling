@@ -1042,6 +1042,59 @@ double DeepFieldAngleBetween(
 	return 2.0 * asin(sqrt(fmin(fmax(h, 0.0), 1.0))) * 180.0 / M_PI;
 }
 
+bool DeepFieldTransformBetween(
+	const DeepFieldSkyMapping	*aFrom,
+	const DeepFieldSkyMapping	*aTo,
+	double						aX,			//	a point of the first image, in its pixels
+	double						aY,
+	double						aStep,		//	pixels of the first image
+	double						aToWidth,	//	the second image's size, for the misfit at its corners
+	double						aToHeight,
+	CGAffineTransform			*aTransform,	//	output:  (x, y) of aFrom to (a x + c y + tx, b x + d y + ty) of aTo
+	double						*aMisfit)		//	output
+{
+	//	Added December 2026 (step F of the image-viewer plan), for blinking.  Two gnomonic projections with
+	//	different tangent points aren't related by an affine transform exactly:  for a field a degree across
+	//	whose tangent point is half a degree from its center, the difference at its corners is about a
+	//	quarter of a second of arc (test 8).  *aMisfit measures it.
+	double			ra,
+					dec,
+					x[3],
+					y[3],
+					u,
+					v,
+					p,
+					q;
+	unsigned int	i;
+
+	*aTransform	= CGAffineTransformIdentity;
+	*aMisfit	= INFINITY;
+	for (i = 0; i < 3; i++)
+	{
+		DeepFieldSkyOfPixel(aFrom, aX + (i == 1 ? aStep : 0.0), aY + (i == 2 ? aStep : 0.0), &ra, &dec);
+		if ( ! DeepFieldPixelOfSky(aTo, ra, dec, &x[i], &y[i]) )
+			return false;
+	}
+	*aTransform = CGAffineTransformMake((x[1] - x[0]) / aStep, (y[1] - y[0]) / aStep,
+										(x[2] - x[0]) / aStep, (y[2] - y[0]) / aStep, 0.0, 0.0);
+	aTransform->tx = x[0] - (aTransform->a * aX + aTransform->c * aY);
+	aTransform->ty = y[0] - (aTransform->b * aX + aTransform->d * aY);
+
+	//	the misfit at the second image's corners
+	*aMisfit = 0.0;
+	for (i = 0; i < 4; i++)
+	{
+		p = (i & 1) ? aToWidth  : 0.0;
+		q = (i & 2) ? aToHeight : 0.0;
+		DeepFieldSkyOfPixel(aTo, p, q, &ra, &dec);
+		if ( ! DeepFieldPixelOfSky(aFrom, ra, dec, &u, &v) )
+			return false;
+		*aMisfit = fmax(*aMisfit, hypot(aTransform->a * u + aTransform->c * v + aTransform->tx - p,
+										aTransform->b * u + aTransform->d * v + aTransform->ty - q));
+	}
+	return true;
+}
+
 void DeepFieldReadCredit(
 	NSString	*aPath,
 	NSString	**aTitle,	//	output, nil if the file has none
@@ -3167,6 +3220,9 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 	bool				itsPointerFlag,		//	step F:  the pointer is over the view, at itsPointer
 						itsNavigatorDragFlag;	//	a drag that began in the navigator
 	NSPoint				itsPointer;
+	CGImageRef			itsBlinkImage;		//	step F:  the picture to blink with, or NULL
+	CGAffineTransform	itsBlinkTransform;	//	its pixels to the field's
+	NSArray<NSString *>	*itsBlinkLabels;	//	the field's and its
 }
 
 - (instancetype)initWithFrame:(NSRect)aFrame
@@ -3182,6 +3238,12 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 		DeepFieldStretchTable(0.0, 0.0, itsStretchTable);
 	}
 	return self;
+}
+
+- (void)dealloc
+{
+	if (itsBlinkImage != NULL)	//	step F
+		CGImageRelease(itsBlinkImage);
 }
 
 - (BOOL)isOpaque					{ return YES; }
@@ -3359,6 +3421,13 @@ static double SnapToPixels(double x, double b)
 		return;
 	}
 
+	if (_blinkShown && itsBlinkImage != NULL)	//	step F:  the other picture, in place of the field
+	{
+		[self drawBlinkImage];
+		[self drawOverlays];
+		return;
+	}
+
 	//	the whole image at the coarsest level, under the finer tiles until they've loaded
 	theTop = [p numLevels] - 1;
 	theTile = [p copyTileAtLevel:theTop column:0 row:0 load:true];
@@ -3416,6 +3485,13 @@ static double SnapToPixels(double x, double b)
 		}
 	}
 
+	[self drawOverlays];
+}
+
+- (void)drawOverlays
+{
+	//	What goes over the image:  the marks, the scale bar, the marks' key and status, the navigator, the
+	//	position under the pointer and, while blinking, which picture is shown.
 	if (_marks != nil)	//	step C
 		[self drawMarks];
 	[self drawScaleBar];
@@ -3425,6 +3501,8 @@ static double SnapToPixels(double x, double b)
 		[self drawMarkStatus];
 	[self drawNavigator];		//	step F
 	[self drawPointerText];
+	if (itsBlinkImage != NULL)
+		[self drawBlinkLabel];
 }
 
 - (void)requestTileAtLevel:(unsigned int)aLevel column:(unsigned int)aColumn row:(unsigned int)aRow
@@ -3992,6 +4070,68 @@ static NSString *ObjectTypeText(NSString *aType)
 	[self setNeedsDisplayInRect:POINTER_TEXT_BOX];
 }
 
+- (void)setBlinkImage:(CGImageRef)anImage transform:(CGAffineTransform)aTransform labels:(NSArray<NSString *> *)aLabels
+{
+	if (anImage != NULL)
+		CGImageRetain(anImage);
+	if (itsBlinkImage != NULL)
+		CGImageRelease(itsBlinkImage);
+	itsBlinkImage		= anImage;
+	itsBlinkTransform	= aTransform;
+	itsBlinkLabels		= [aLabels copy];
+	if (anImage == NULL)
+		_blinkShown = false;
+	[self setNeedsDisplay:YES];
+}
+
+- (bool)blinking
+{
+	return itsBlinkImage != NULL;
+}
+
+- (void)setBlinkShown:(bool)aFlag
+{
+	_blinkShown = aFlag;
+	[self setNeedsDisplay:YES];
+}
+
+- (void)drawBlinkImage
+{
+	//	The picture's pixels (y down from its top) taken to the field's, and those to the view's.
+	CGContextRef		theContext	= [[NSGraphicsContext currentContext] CGContext];
+	NSRect				theBounds	= [self bounds];
+	double				s			= _pointsPerPixel,
+						w			= CGImageGetWidth (itsBlinkImage),
+						h			= CGImageGetHeight(itsBlinkImage);
+	CGAffineTransform	theFlip		= CGAffineTransformMake(1.0, 0.0, 0.0, -1.0, 0.0, h),
+						theView		= CGAffineTransformMake(s, 0.0, 0.0, -s, NSMidX(theBounds) - _center.x * s, NSMidY(theBounds) + _center.y * s);
+
+	CGContextSaveGState(theContext);
+	CGContextConcatCTM(theContext, CGAffineTransformConcat(CGAffineTransformConcat(theFlip, itsBlinkTransform), theView));
+	CGContextSetInterpolationQuality(theContext, kCGInterpolationHigh);
+	CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, w, h), itsBlinkImage);
+	CGContextRestoreGState(theContext);
+}
+
+- (void)drawBlinkLabel
+{
+	NSString		*theLabel	= ([itsBlinkLabels count] == 2 ? itsBlinkLabels[_blinkShown ? 1 : 0] : nil);
+	NSDictionary	*theAttributes	= @{NSFontAttributeName:			[NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
+										NSForegroundColorAttributeName:	[NSColor whiteColor]};
+	NSSize			theSize;
+	NSRect			theBounds	= [self bounds],
+					theBox;
+
+	if (theLabel == nil)
+		return;
+	theSize	= [theLabel sizeWithAttributes:theAttributes];
+	theBox	= NSMakeRect(round(NSMidX(theBounds) - 0.5 * theSize.width - 8.0), NSMaxY(theBounds) - 8.0 - theSize.height - 8.0,
+						 theSize.width + 16.0, theSize.height + 8.0);
+	[[NSColor colorWithWhite:0.0 alpha:0.65] setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:theBox xRadius:5.0 yRadius:5.0] fill];
+	[theLabel drawAtPoint:NSMakePoint(NSMinX(theBox) + 8.0, NSMinY(theBox) + 4.0) withAttributes:theAttributes];
+}
+
 - (void)keyDown:(NSEvent *)anEvent
 {
 	//	The arrow keys move the field a quarter of the view;  + and - zoom the main view, and the field with
@@ -4186,6 +4326,10 @@ static NSString *ObjectTypeText(NSString *aType)
 	double						itsMarkRange;
 	NSSlider					*itsBrightnessSlider,	//	step E
 								*itsStretchSlider;
+	NSPopUpButton				*itsBlinkButton;		//	step F
+	DeepFieldCutoutRequest		*itsBlinkRequest;
+	NSTimer						*itsBlinkTimer;
+	NSString					*itsBlinkNote;			//	for the information line
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -4266,6 +4410,8 @@ static NSString *ObjectTypeText(NSString *aType)
 {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	[itsTimer invalidate];
+	[itsBlinkTimer invalidate];
+	[itsBlinkRequest cancel];
 }
 
 - (void)rebuildPopUp
@@ -4407,7 +4553,8 @@ static NSString *ObjectTypeText(NSString *aType)
 	[self rebuildPopUp];	//	(the items for an image opened from a file come and go with it)
 	[_window setTitle:[NSString stringWithFormat:@"Deep Field:  %s", theField->itsName]];
 	[_fieldView setArcsecPerPixel:theField->itsArcsecPerPx];
-	[self refreshSkyMapping];	//	step F
+	[self stopBlinking];		//	step F
+	[self refreshSkyMapping];
 	[self refreshMarks];	//	(and the information line)
 	itsPreparation++;	//	any preparation under way is for another field
 
@@ -4567,6 +4714,8 @@ static NSString *ObjectTypeText(NSString *aType)
 			[_infoText stringValue], exp2([_fieldView brightness]), [_fieldView logStretch]]];
 	if (_marksNote != nil)	//	step C
 		[_infoText setStringValue:[NSString stringWithFormat:@"%@\n%@", [_infoText stringValue], _marksNote]];
+	if (itsBlinkNote != nil)	//	step F
+		[_infoText setStringValue:[NSString stringWithFormat:@"%@\n%@", [_infoText stringValue], itsBlinkNote]];
 	[_infoText setToolTip:[_infoText stringValue]];
 	[self layOutBars];
 }
@@ -5152,7 +5301,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		theLabel = [NSTextField labelWithString:(i == 0 ? @"Brightness:" : @"Faint parts (log):")];
 		[theLabel setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
 		[theLabel setAlignment:NSTextAlignmentRight];
-		[theLabel setFrame:NSMakeRect(i == 0 ? 8.0 : 262.0, aTop - 20.0, i == 0 ? 74.0 : 104.0, 16.0)];
+		[theLabel setFrame:NSMakeRect(i == 0 ? 8.0 : 222.0, aTop - 20.0, i == 0 ? 74.0 : 104.0, 16.0)];
 		[theLabel setAutoresizingMask:NSViewMinYMargin];
 		[aView addSubview:theLabel];
 
@@ -5160,7 +5309,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 									 maxValue:(i == 0 ? DEEP_FIELD_MAX_BRIGHTNESS : 1.0)
 									   target:self action:@selector(stretchChanged:)];
 		[theSlider setControlSize:NSControlSizeSmall];
-		[theSlider setFrame:NSMakeRect(i == 0 ? 86.0 : 370.0, aTop - 22.0, 160.0, 20.0)];
+		[theSlider setFrame:NSMakeRect(i == 0 ? 86.0 : 330.0, aTop - 22.0, 130.0, 20.0)];
 		[theSlider setContinuous:YES];
 		[theSlider setAutoresizingMask:NSViewMinYMargin];
 		[theSlider setDoubleValue:[theDefaults doubleForKey:(i == 0 ? kPrefBrightness : kPrefLogStretch)]];
@@ -5177,13 +5326,23 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	theButton = [NSButton buttonWithTitle:@"As in the File" target:self action:@selector(resetStretch:)];
 	[theButton setControlSize:NSControlSizeSmall];
 	[theButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-	[theButton setFrame:NSMakeRect(540.0, aTop - 23.0, 110.0, 22.0)];
+	[theButton setFrame:NSMakeRect(466.0, aTop - 23.0, 104.0, 22.0)];
 	[theButton setAutoresizingMask:NSViewMinYMargin];
 	[theButton setToolTip:@"Shows the image as its file has it:  no brightness and no stretch."];
 	[aView addSubview:theButton];
 
 	[_fieldView setBrightness:[itsBrightnessSlider doubleValue]];
 	[_fieldView setLogStretch:[itsStretchSlider doubleValue]];
+
+	//	step F:  blinking with a sky map's picture of the same place
+	itsBlinkButton = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(580.0, aTop - 25.0, 134.0, 26.0) pullsDown:YES];
+	[itsBlinkButton setControlSize:NSControlSizeSmall];
+	[itsBlinkButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+	[itsBlinkButton setAutoresizingMask:NSViewMinYMargin];
+	[itsBlinkButton setToolTip:@"Shows the field and a picture of the same place from one of CDS's sky maps in turn, "
+							   @"to compare the telescopes.  The picture is asked of CDS's hips2fits;  only the field's place is sent."];
+	[aView addSubview:itsBlinkButton];
+	[self rebuildBlinkMenu];
 }
 
 - (void)stretchChanged:(id)sender
@@ -5207,6 +5366,185 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	if (theKnownFlag)
 		[_fieldView setSkyMapping:theMapping];
 	[_fieldView setHasSkyMapping:theKnownFlag];
+	[self rebuildBlinkMenu];
+}
+
+#define BLINK_INTERVAL		0.75	//	seconds that each picture is shown
+#define BLINK_MAX_SIZE		2048.0	//	pixels on a side of the picture asked of CDS
+#define BLINK_MAX_FIELD		10.0	//	degrees across, the largest picture asked
+
+- (void)rebuildBlinkMenu
+{
+	//	Step F:  Blink with each sky map, and Stop Blinking.
+	NSMenu			*theMenu		= [[NSMenu alloc] initWithTitle:@"Blink"];
+	NSMenuItem		*theItem;
+	bool			theKnownFlag	= [_fieldView hasSkyMapping];
+	unsigned int	i;
+
+	[theMenu setAutoenablesItems:NO];
+	[theMenu addItemWithTitle:@"Blink" action:NULL keyEquivalent:@""];	//	the pull-down's own title
+	for (i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
+	{
+		theItem = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"Blink with %s", gDeepFieldSkyMaps[i].itsName]
+											 action:@selector(blinkChosen:) keyEquivalent:@""];
+		[theItem setTarget:self];
+		[theItem setTag:(NSInteger) i];
+		[theItem setEnabled:theKnownFlag];
+		[theMenu addItem:theItem];
+	}
+	if ( ! theKnownFlag )
+	{
+		theItem = [[NSMenuItem alloc] initWithTitle:@"(the program doesn't know where this field is on the sky)" action:NULL keyEquivalent:@""];
+		[theItem setEnabled:NO];
+		[theMenu addItem:theItem];
+	}
+	[theMenu addItem:[NSMenuItem separatorItem]];
+	theItem = [[NSMenuItem alloc] initWithTitle:@"Stop Blinking" action:@selector(blinkChosen:) keyEquivalent:@""];
+	[theItem setTarget:self];
+	[theItem setTag:-1];
+	[theItem setEnabled:([_fieldView blinking] || itsBlinkRequest != nil)];
+	[theMenu addItem:theItem];
+	[itsBlinkButton setMenu:theMenu];
+	[itsBlinkButton setAutoenablesItems:NO];
+}
+
+- (void)blinkChosen:(NSMenuItem *)sender
+{
+	if ([sender tag] >= 0 && [sender tag] < NUM_DEEP_FIELD_SKY_MAPS)
+		[self startBlinkingWithMap:(unsigned int) [sender tag]];
+	else
+	{
+		[self stopBlinking];
+		[self refreshInfo];
+	}
+	[self rebuildBlinkMenu];
+}
+
+- (void)startBlinkingWithMap:(unsigned int)aMap
+{
+	//	Asks CDS for a square picture, north up, centered on the field and holding the whole of it however
+	//	it's turned, at about the field's own scale (at most BLINK_MAX_SIZE pixels on a side).
+	const DeepFieldInfo				*theField		= _field;
+	DeepFieldSkyMapping				theMapping;
+	NSString						*theError;
+	double							w,
+									h,
+									theRA,
+									theDec,
+									ra,
+									dec,
+									theRadius		= 0.0,
+									theFieldOfView;
+	unsigned int					i,
+									n;
+	DeepFieldCutoutRequest			*theRequest;
+	__weak DeepFieldWindowController	*theController	= self;
+
+	[self stopBlinking];
+	if (theField == NULL)
+		return;
+	theError = [self skyMapping:&theMapping ofField:theField];
+	if (theError == nil && ! (theField->itsArcsecPerPx > 0.0))
+		theError = @"its scale isn't known.";
+	if (theError != nil)
+	{
+		itsBlinkNote = [NSString stringWithFormat:@"No blinking:  %@", theError];
+		[self refreshInfo];
+		return;
+	}
+	w = theField->itsWidthPx;
+	h = theField->itsHeightPx;
+	DeepFieldSkyOfPixel(&theMapping, 0.5 * w, 0.5 * h, &theRA, &theDec);
+	for (i = 0; i < 4; i++)
+	{
+		DeepFieldSkyOfPixel(&theMapping, (i & 1) ? w : 0.0, (i & 2) ? h : 0.0, &ra, &dec);
+		theRadius = fmax(theRadius, DeepFieldAngleBetween(theRA, theDec, ra, dec));
+	}
+	theFieldOfView = 2.0 * theRadius;
+	if ( ! (theFieldOfView > 0.0 && theFieldOfView <= BLINK_MAX_FIELD) )
+	{
+		itsBlinkNote = [NSString stringWithFormat:@"No blinking:  the field is more than %g degrees across.", BLINK_MAX_FIELD];
+		[self refreshInfo];
+		return;
+	}
+	n = (unsigned int) fmin(fmax(ceil(3600.0 * theFieldOfView / theField->itsArcsecPerPx), 256.0), BLINK_MAX_SIZE);
+
+	theRequest = [[DeepFieldCutoutRequest alloc] initWithMap:@(gDeepFieldSkyMaps[aMap].itsID)
+													   place:[NSString stringWithFormat:@"%.8f %+.8f", theRA, theDec]
+												 fieldOfView:theFieldOfView width:n height:n];
+	itsBlinkRequest	= theRequest;
+	itsBlinkNote	= [NSString stringWithFormat:@"Blink:  asking CDS for %s's picture of this place\u2026", gDeepFieldSkyMaps[aMap].itsShortName];
+	[self refreshInfo];
+	[theRequest startWithStatus:^(NSString *aStatus){}
+					 completion:^(NSString *anError)
+	{
+		DeepFieldWindowController	*c	= theController;
+
+		if (c == nil || c->itsBlinkRequest != theRequest)
+			return;
+		c->itsBlinkRequest = nil;
+		[c finishBlinkRequest:theRequest map:aMap field:theField mapping:theMapping error:anError];
+	}];
+}
+
+- (void)finishBlinkRequest:(DeepFieldCutoutRequest *)aRequest map:(unsigned int)aMap field:(const DeepFieldInfo *)aField
+				   mapping:(DeepFieldSkyMapping)aMapping error:(NSString *)anError
+{
+	CGImageSourceRef	theSource;
+	CGImageRef			theImage	= NULL;
+	DeepFieldSkyMapping	theCutout;
+	CGAffineTransform	theTransform;
+	double				theMisfit;
+	unsigned int		w			= [aRequest width],
+						h			= [aRequest height];
+
+	if (anError == nil && [aRequest picture] != nil)
+	{
+		theSource = CGImageSourceCreateWithData((__bridge CFDataRef) [aRequest picture], NULL);
+		if (theSource != NULL)
+		{
+			theImage = CGImageSourceCreateImageAtIndex(theSource, 0, NULL);
+			CFRelease(theSource);
+		}
+	}
+	DeepFieldCutoutSkyMapping([aRequest ra], [aRequest dec], DeepFieldCutoutArcsecPerPixel([aRequest fieldOfView], w, h), w, h, &theCutout);
+	if (theImage == NULL
+	 || ! DeepFieldTransformBetween(&theCutout, &aMapping, 0.5 * w, 0.5 * h, 0.25 * w, aField->itsWidthPx, aField->itsHeightPx,
+									&theTransform, &theMisfit))
+	{
+		if (theImage != NULL)
+			CGImageRelease(theImage);
+		itsBlinkNote = [NSString stringWithFormat:@"No blinking:  %@", anError != nil ? anError : @"CDS's picture couldn't be read or placed."];
+		[self refreshInfo];
+		[self rebuildBlinkMenu];
+		return;
+	}
+	[_fieldView setBlinkImage:theImage transform:theTransform labels:@[@(aField->itsName), @(gDeepFieldSkyMaps[aMap].itsShortName)]];
+	CGImageRelease(theImage);
+	itsBlinkTimer = [NSTimer scheduledTimerWithTimeInterval:BLINK_INTERVAL target:self selector:@selector(blinkTimerFired:)
+												   userInfo:nil repeats:YES];
+	itsBlinkNote = [NSString stringWithFormat:@"Blinking with %s:  a picture of the same place, %u \u00D7 %u pixels, made by CDS's hips2fits "
+											  @"and placed on the field to within %.2g of its pixels at its corners.  %@  "
+											  @"This research made use of hips2fits, a service provided by CDS.",
+					gDeepFieldSkyMaps[aMap].itsShortName, w, h, theMisfit,
+					[aRequest credit] != nil ? [aRequest credit] : @(gDeepFieldSkyMaps[aMap].itsCredit)];
+	[self refreshInfo];
+	[self rebuildBlinkMenu];
+}
+
+- (void)blinkTimerFired:(NSTimer *)aTimer
+{
+	[_fieldView setBlinkShown: ! [_fieldView blinkShown]];
+}
+
+- (void)stopBlinking
+{
+	[itsBlinkTimer invalidate];
+	itsBlinkTimer	= nil;
+	[itsBlinkRequest cancel];
+	itsBlinkRequest	= nil;
+	itsBlinkNote	= nil;
+	[_fieldView setBlinkImage:NULL transform:CGAffineTransformIdentity labels:nil];
 }
 
 - (void)resetStretch:(id)sender
@@ -5574,6 +5912,8 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 {
 	[itsTimer invalidate];
 	itsTimer = nil;
+	[self stopBlinking];		//	step F:  its timer and request end with the window
+	[self rebuildBlinkMenu];
 }
 
 @end

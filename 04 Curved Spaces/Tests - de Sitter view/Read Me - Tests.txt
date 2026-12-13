@@ -414,6 +414,16 @@ What the tests check
     up:  one with objects, no connection, a refusal, an error with status
     200, one with 50,001 rows (the limit reached, 50,000 marked), and one
     cancelled, which must not complete.
+    Blinking (since step F) places one picture's pixels on another's of the
+    same place, with the cutout centered on the field.  Two cutouts of one
+    place at two scales must be related exactly (x' = 2x + 0.5,
+    y' = 2y - 0.5).  For a field of 2 arcminutes turned 30 degrees whose
+    tangent point is a tenth of a degree from its center, the placing must be
+    off by less than 0.01 pixel at its corners and 0.03 over the cutout;  for
+    a field a degree across whose tangent point is half a degree from its
+    center, by 0.5 to 10 pixels at its corners (a model of these functions in
+    Python gave about 0.003 and 2.7, 13 December 2026;  the test prints
+    both).  A picture of the far side of the sky must not be placed.
 
     With --live, as on GitHub, it also asks NED's table service for the
     columns of its object table (NEDTAP.objdir), which it prints and which

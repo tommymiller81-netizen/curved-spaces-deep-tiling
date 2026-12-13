@@ -13,6 +13,7 @@
 //	-	the addresses asked of NED, for the spectroscopic redshifts and for all of them;
 //	-	a sky cutout's places on the sky, against astropy's WCS of the FITS header that hips2fits gives
 //		(the tagged images' places are checked in test-deep-field-files.m);
+//	-	one picture's pixels on another's of the same place, as step F's blinking places them;
 //	-	whole requests, with answers made up by the test instead of the network, among them one with
 //		more rows than the program marks.
 //
@@ -204,6 +205,118 @@ static void TestAnswers(void)
 
 #pragma mark - places on the sky
 
+static double TransformError(const DeepFieldSkyMapping *aFrom, const DeepFieldSkyMapping *aTo, CGAffineTransform t,
+	double aWidth, double aHeight)
+{
+	//	The largest distance, in aTo's pixels, between where t puts a point of aFrom and where the point is,
+	//	over a grid of 11 x 11 points of aFrom covering aWidth x aHeight.
+	double			theWorst	= 0.0,
+					u,
+					v,
+					ra,
+					dec,
+					x,
+					y;
+	unsigned int	i,
+					j;
+
+	for (i = 0; i <= 10; i++)
+		for (j = 0; j <= 10; j++)
+		{
+			u = aWidth * i / 10.0;
+			v = aHeight * j / 10.0;
+			DeepFieldSkyOfPixel(aFrom, u, v, &ra, &dec);
+			if ( ! DeepFieldPixelOfSky(aTo, ra, dec, &x, &y) )
+				return INFINITY;
+			theWorst = fmax(theWorst, hypot(t.a * u + t.c * v + t.tx - x, t.b * u + t.d * v + t.ty - y));
+		}
+	return theWorst;
+}
+
+static void CenterField(DeepFieldSkyMapping *aField, double aWidth, double aHeight, double aRA, double aDec)
+{
+	//	Moves the field's tangent point in its pixels so that the field's center, (width/2, height/2), is
+	//	at (aRA, aDec), as a blink's cutout is centered.
+	double	x,
+			y;
+
+	aField->itsX0 = 0.0;
+	aField->itsY0 = 0.0;
+	DeepFieldPixelOfSky(aField, aRA, aDec, &x, &y);
+	aField->itsX0 = 0.5 * aWidth  - x;
+	aField->itsY0 = 0.5 * aHeight - y;
+}
+
+static void TestTransforms(void)
+{
+	//	Step F's blinking:  one picture's pixels on another's.  The cutout is centered on the field's
+	//	center, as the window asks for it.
+	DeepFieldSkyMapping	a,
+						b;
+	CGAffineTransform	t;
+	double				theMisfit,
+						theError,
+						c	= cos(30.0 * M_PI / 180.0),
+						s,
+						ra,
+						dec;
+	bool				theFlag;
+
+	//	two cutouts of the same place, one at half the other's scale:  x' = 2x + 0.5, y' = 2y - 0.5
+	//	(the tangent points at (499.5, 500.5) and (999.5, 1000.5), see DeepFieldCutoutSkyMapping())
+	s = DeepFieldCutoutArcsecPerPixel(0.1, 1000, 1000);
+	DeepFieldCutoutSkyMapping(53.1625, -27.7914, s, 1000, 1000, &a);
+	DeepFieldCutoutSkyMapping(53.1625, -27.7914, 0.5 * s, 2000, 2000, &b);
+	theFlag = DeepFieldTransformBetween(&a, &b, 500.0, 500.0, 250.0, 2000.0, 2000.0, &t, &theMisfit);
+	Check(theFlag && fabs(t.a - 2.0) < 1e-9 && fabs(t.d - 2.0) < 1e-9 && fabs(t.b) < 1e-9 && fabs(t.c) < 1e-9
+		&& fabs(t.tx - 0.5) < 1e-6 && fabs(t.ty + 0.5) < 1e-6 && theMisfit < 1e-6,
+		[NSString stringWithFormat:@"two cutouts of one place, at two scales:  (%.9g %.9g %.9g %.9g %.9g %.9g), misfit %.3g",
+			t.a, t.b, t.c, t.d, t.tx, t.ty, theMisfit]);
+
+	//	a field of 4000 x 3000 pixels at 0.03 arcsecond a pixel, turned 30 degrees, whose tangent point is
+	//	a tenth of a degree east of its center, and a north-up cutout of 0.08 degree on its center:  the
+	//	misfit at the field's corners is about 0.003 pixel, and the error over the whole cutout, which
+	//	reaches beyond the field, about 0.01 (as a model of these functions in Python gave, 13 December 2026)
+	s = DeepFieldCutoutArcsecPerPixel(0.08, 2048, 2048);
+	DeepFieldCutoutSkyMapping(53.1625, -27.7914, s, 2048, 2048, &a);
+	DeepFieldCutoutSkyMapping(53.1625 + 0.1 / cos(27.7914 * M_PI / 180.0), -27.7914, 0.03, 4000, 3000, &b);
+	b.itsMatrix[0] = -0.03 / 3600.0 * c;	b.itsMatrix[1] = +0.03 / 3600.0 * 0.5;
+	b.itsMatrix[2] = -0.03 / 3600.0 * 0.5;	b.itsMatrix[3] = -0.03 / 3600.0 * c;
+	CenterField(&b, 4000.0, 3000.0, 53.1625, -27.7914);
+	DeepFieldSkyOfPixel(&b, 2000.0, 1500.0, &ra, &dec);
+	theFlag		= DeepFieldTransformBetween(&a, &b, 1024.0, 1024.0, 512.0, 4000.0, 3000.0, &t, &theMisfit);
+	theError	= TransformError(&a, &b, t, 2048.0, 2048.0);
+	Check(DeepFieldAngleBetween(ra, dec, 53.1625, -27.7914) < 1e-9
+		&& fabs(DeepFieldAngleBetween(b.itsRA0, b.itsDec0, 53.1625, -27.7914) - 0.1) < 1e-6,
+		@"a field centered on the cutout, its tangent point 0.1 degree from its center");
+	Check(theFlag && theMisfit < 0.01 && theError < 0.03,
+		[NSString stringWithFormat:@"a field of 2 arcminutes turned 30 degrees:  misfit %.3g pixel at its corners, %.3g over the cutout",
+			theMisfit, theError]);
+	printf("    blink:  a field of 2 arcminutes turned 30 degrees, tangent point 0.1 degree from its center:  "
+		"misfit %.3g pixel at its corners, %.3g over the cutout\n", theMisfit, theError);
+
+	//	a field a degree across at 0.1 arcsecond a pixel, its tangent point half a degree east of its center,
+	//	and a cutout of 2048 pixels holding it, as the window asks:  about 2.7 pixels (0.27") at its corners
+	DeepFieldCutoutSkyMapping(150.5, 2.2, 0.1, 36000, 36000, &b);
+	CenterField(&b, 36000.0, 36000.0, 150.0, 2.2);
+	s = DeepFieldCutoutArcsecPerPixel(1.415, 2048, 2048);
+	DeepFieldCutoutSkyMapping(150.0, 2.2, s, 2048, 2048, &a);
+	theFlag		= DeepFieldTransformBetween(&a, &b, 1024.0, 1024.0, 512.0, 36000.0, 36000.0, &t, &theMisfit);
+	theError	= TransformError(&a, &b, t, 2048.0, 2048.0);
+	Check(theFlag && theMisfit > 0.5 && theMisfit < 10.0 && theError < 20.0,
+		[NSString stringWithFormat:@"a field of a degree, its tangent point half a degree from its center:  misfit %.3g pixels at its corners",
+			theMisfit]);
+	printf("    blink:  a field of a degree at 0.1\"/px, tangent point 0.5 degree from its center:  misfit %.3g pixels (%.3g\") at its corners\n",
+		theMisfit, 0.1 * theMisfit);
+	Check(TransformError(&b, &b, CGAffineTransformIdentity, 36000.0, 36000.0) < 1e-6, @"a picture placed on itself is placed exactly");
+
+	//	the far side of the sky
+	DeepFieldCutoutSkyMapping(330.0, -2.2, s, 2048, 2048, &b);
+	Check( ! DeepFieldTransformBetween(&a, &b, 1024.0, 1024.0, 512.0, 2048.0, 2048.0, &t, &theMisfit),
+		@"a picture of the far side of the sky isn't placed");
+}
+
+
 static void TestPlaces(void)
 {
 	DeepFieldSkyMapping	theMapping;
@@ -246,6 +359,8 @@ static void TestPlaces(void)
 	CheckNear(DeepFieldAngleBetween(10.0, 20.0, 11.0, 21.0), 1.3701534390589423, 1e-12, @"the angle from (10, 20) to (11, 21), degrees (astropy)");
 	CheckNear(DeepFieldAngleBetween(359.9, -89.9, 0.2, -89.95), 0.05000137075576857, 1e-12, @"across 0 hours, near the pole (astropy)");
 	CheckNear(DeepFieldAngleBetween(53.1625, -27.7914, 53.1625, -27.7914), 0.0, 0.0, @"no angle from a place to itself");
+
+	TestTransforms();
 }
 
 
