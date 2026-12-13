@@ -105,7 +105,10 @@ Deep Field window").  Window > Sky Cutout in Deep Field... shows a picture of
 any place on the sky, given by name or by coordinates, cut from one of the
 sky maps of CDS (the Strasbourg astronomical Data Center):  Euclid's, Webb's
 COSMOS-Web, Rubin's First Look, the Legacy Surveys' or the Digitized Sky
-Survey's (see "Sky cutouts" in the same section).
+Survey's (see "Sky cutouts" in the same section).  The window's Marks menu
+marks the objects whose redshifts NED, the NASA/IPAC Extragalactic Database,
+gives, in the colors that the main view gives redshifts (see "Redshift marks"
+in the same section).
 
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
@@ -1422,6 +1425,8 @@ wide.
     (to its height when the view is taller than wide), so that the field spans
     the main view:  0.0517 degree for the Hubble Ultra Deep Field.
 -   Downloads... opens the Deep Field Downloads window (below).
+-   Marks (since step C of the image-viewer plan) marks the objects whose
+    redshifts NED gives (see "Redshift marks" below).
 -   Drag to move the field in the window, double-click to bring its center back
     to the middle, and scroll to zoom the main view, and the field with it.
 -   A scale bar, at most 160 points long, and below the field a line with its
@@ -1519,6 +1524,41 @@ first sentence, as DSS2's is;  the five maps' texts as their records gave
 them on 13 December 2026 are kept in the program for when the record can't be
 read), and the line that CDS asks for, "This research made use of hips2fits,
 a service provided by CDS."
+
+Redshift marks.  The Marks menu at the top right of the Deep Field window
+marks the objects that NED, the NASA/IPAC Extragalactic Database
+(https://ned.ipac.caltech.edu), gives a redshift, on any field whose place on
+the sky the program knows:  a sky cutout, an image opened from a file whose
+tags give its place (Roman's files do), and the program's own fields whose
+files have tags that fit them (SMACS 0723 and JADES GOODS-South and
+GOODS-North;  see below).  With Redshifts from NED on, the program asks NED's
+table service once for each field shown, for the objects with a redshift in
+the circle around the field (at most 2 degrees from its center, and at most
+50,000 of them), and marks those in the field with rings in the colors that
+the main view gives redshifts, spread from z = 0 to z_max as on its color bar
+(the spectrum's colors when the main view's redshift colors are off).  A key
+at the bottom right shows the colors.  The pointer on a ring shows the
+object's name, redshift, NED's flag for the redshift, type and position.  NED
+adopts a spectroscopic redshift when there is one and flags the others
+(":", "::" and "?" for uncertain ones, PHOT for photometric ones, EST for
+estimates, and others);  it also warns that a photometric redshift can slip
+in without a flag.  The program takes a redshift without a flag, or with
+SPEC, as spectroscopic, and marks only those, with solid rings, unless
+Include Uncertain and Photometric Redshifts is on, which adds the others with
+dashed rings.  Stars are left out.  Write Each Redshift beside Its Mark
+writes the redshifts beside up to 400 marks in sight.  A ring goes where the
+image's tags, or a cutout's request, put the object, so it is only as good as
+they are:  tags that are off put the rings off as much.  (The program
+computes those places as astropy's world coordinate system does;  tests 6 and
+8 check them against astropy's to a thousandth of a pixel, and test 8 checks
+where hips2fits puts a cutout's center.)  NED's answers are kept until the
+program quits;  Ask NED Again asks again.  This needs the network:  the
+program sends NED the circle's center and radius, and nothing else.  Below the
+field the window says how many objects are marked, and gives the line that
+NED asks for:  "This research has made use of the NASA/IPAC Extragalactic
+Database (NED), which is operated by the Jet Propulsion Laboratory,
+California Institute of Technology, under contract with the National
+Aeronautics and Space Administration."
 
 The tags were checked against the program's own fields.  Three of their
 files have tags that fit the image, and the north from the tags agrees with
@@ -2499,9 +2539,19 @@ Since version 6.2.1 (not yet released):
     fields, its question, and the sheet shown while CDS makes the picture),
     and an image's center on the sky from its tags (DeepFieldReadSkyCenter(),
     DeepFieldSkyFromPlane()).
+-   CurvedSpacesDeepField.h and .m, step C of the image-viewer plan:
+    redshift marks (DeepFieldMark, DeepFieldReadCSV(),
+    DeepFieldRedshiftQueryURL(), DeepFieldReadRedshiftTable(),
+    DeepFieldRedshiftRequest;  the Marks menu;  the rings, their key and the
+    mark under the pointer in the view), and where an image's pixels are on
+    the sky (DeepFieldSkyMapping, DeepFieldReadSkyMapping(), which
+    DeepFieldReadSkyCenter() now uses, DeepFieldCutoutSkyMapping(),
+    DeepFieldPlaneFromSky(), DeepFieldPixelOfSky(), DeepFieldSkyOfPixel(),
+    DeepFieldAngleBetween()).
 -   CurvedSpacesAppDelegate-Mac.m and CurvedSpacesWindowController.m:  Open
     Image in Deep Field... and Sky Cutout in Deep Field... in the Window
-    menu.
+    menu;  since step C, the main view's redshift colors for the marks
+    (-deepFieldRedshiftColors:).
 -   Tests - de Sitter view/support/mac/test-deep-field-files.m (new), and a
     step of .github/workflows/tests.yml that runs it on macOS, and
     Tests - de Sitter view/support/mac/read-image-tags.m (new), which prints
@@ -2510,6 +2560,11 @@ Since version 6.2.1 (not yet released):
 -   Tests - de Sitter view/support/mac/test-sky-cutouts.m (new), and a step
     of .github/workflows/tests.yml that runs it on macOS, with a few small
     requests to CDS's services.  It is not part of the program.
+-   Tests - de Sitter view/support/mac/test-redshift-marks.m (new, step C),
+    and a step of .github/workflows/tests.yml that runs it on macOS, with a
+    few small requests to NED's table service and hips2fits;
+    test-deep-field-files.m also checks other places in the tagged images
+    against astropy's.  They are not part of the program.
 
 
 Timings and memory

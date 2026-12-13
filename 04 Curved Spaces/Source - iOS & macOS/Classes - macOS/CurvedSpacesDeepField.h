@@ -74,6 +74,27 @@ extern NSString				*DeepFieldNorthText(double aNorthDegCCW, bool aMirroredFlag);
 extern NSString				*DeepFieldReadSkyCenter(NSString *aPath, unsigned int aWidth, unsigned int aHeight, double *aRA, double *aDec);
 extern void					DeepFieldSkyFromPlane(double aRA0, double aDec0, double aXi, double anEta, double *aRA, double *aDec);
 
+//	Since step C of the image-viewer plan:  where an image's pixels are on the sky, as a gnomonic (TAN)
+//	projection:  its tangent point, where that point is in the image, and the matrix that takes steps in
+//	the image to steps on the projection plane.  Pixel coordinates here are the Deep Field view's:  from
+//	the image's top left corner, x to the right and y down, pixel (i, j) covering [i, i+1) x [j, j+1).
+typedef struct
+{
+	double	itsRA0,			//	the tangent point, degrees (ICRS)
+			itsDec0,
+			itsX0,			//	where the tangent point is in the image, in pixels
+			itsY0,
+			itsMatrix[4];	//	degrees on the plane (east, north) per pixel (right, down):  0 1
+							//																   2 3
+} DeepFieldSkyMapping;
+extern NSString				*DeepFieldReadSkyMapping(NSString *aPath, unsigned int aWidth, unsigned int aHeight, DeepFieldSkyMapping *aMapping);
+extern void					DeepFieldCutoutSkyMapping(double aRA, double aDec, double anArcsecPerPx, unsigned int aWidth, unsigned int aHeight,
+								DeepFieldSkyMapping *aMapping);
+extern bool					DeepFieldPlaneFromSky(double aRA0, double aDec0, double aRA, double aDec, double *aXi, double *anEta);
+extern bool					DeepFieldPixelOfSky(const DeepFieldSkyMapping *aMapping, double aRA, double aDec, double *anX, double *aY);
+extern void					DeepFieldSkyOfPixel(const DeepFieldSkyMapping *aMapping, double anX, double aY, double *aRA, double *aDec);
+extern double				DeepFieldAngleBetween(double aRA1, double aDec1, double aRA2, double aDec2);	//	degrees
+
 //	Sky cutouts (since the changes after version 6.2.1, step B):  a picture of any place, cut from one
 //	of CDS's sky maps by its hips2fits service.
 typedef struct
@@ -120,6 +141,49 @@ typedef void (^DeepFieldLoader)(NSURL *aURL, void (^aDone)(NSData *aData, NSInte
 - (void)cancel;
 @end
 
+//	Redshift marks (since step C):  the objects that NED, the NASA/IPAC Extragalactic Database, gives a
+//	redshift, within a circle on the sky, from NED's table service (TAP), read from its comma-separated
+//	answer.  Stars are left out.  A redshift is taken as spectroscopic when NED gives it no flag or the
+//	flag SPEC;  NED flags uncertain (":", "::", "?"), photometric (PHOT) and estimated values (EST and
+//	others).  A request asks for at most DEEP_FIELD_MAX_MARKS + 1 rows, to know when there were more.
+#define DEEP_FIELD_MAX_MARKS	50000
+#define DEEP_FIELD_MAX_MARKS_RADIUS	2.0	//	degrees, the largest circle asked of NED
+extern NSString	*gDeepFieldRedshiftServer;	//	https://ned.ipac.caltech.edu
+extern NSString	*gDeepFieldRedshiftCredit;	//	NED's acknowledgment
+@interface DeepFieldMark : NSObject
+- (instancetype)initWithRA:(double)aRA dec:(double)aDec redshift:(double)aRedshift
+					  name:(NSString *)aName type:(NSString *)aType flag:(NSString *)aFlag;
+@property (nonatomic, readonly)	double		ra,				//	degrees
+											dec,
+											z;
+@property (nonatomic, readonly)	NSString	*name,			//	NED's preferred name, type and redshift flag, "" if none
+											*type,
+											*flag;
+@property (nonatomic, readonly)	bool		spectroscopic;	//	no flag, or SPEC
+@property (nonatomic)			double		x,				//	where it is in the image shown (see DeepFieldSkyMapping)
+											y;
+@end
+extern NSArray<NSArray<NSString *> *>	*DeepFieldReadCSV(NSString *aText);
+extern NSURL							*DeepFieldRedshiftQueryURL(double aRA, double aDec, double aRadius);
+extern NSArray<DeepFieldMark *>			*DeepFieldReadRedshiftTable(NSData *anAnswer, NSUInteger *aStarCount, NSString **anError);
+extern NSString							*DeepFieldRedshiftText(double aRedshift);
+
+//	One request to NED for the redshifts within a circle.  The completion comes on the main queue;  its
+//	error is nil when the marks are here.  A request cancelled doesn't call it.
+@interface DeepFieldRedshiftRequest : NSObject
+- (instancetype)initWithRA:(double)aRA dec:(double)aDec radius:(double)aRadius;
+@property (nonatomic, copy)		DeepFieldLoader				loader;		//	for the tests;  the network when nil
+@property (nonatomic, readonly)	double						ra,			//	the circle's center and radius, degrees
+															dec,
+															radius;
+@property (nonatomic, readonly)	NSArray<DeepFieldMark *>	*marks;		//	once had
+@property (nonatomic, readonly)	NSUInteger					starCount;	//	the stars left out
+@property (nonatomic, readonly)	bool						limitReached;	//	NED had more than DEEP_FIELD_MAX_MARKS
+@property (nonatomic, readonly)	NSMutableArray<NSURL *>		*requested;
+- (void)startWithCompletion:(void (^)(NSString *anError))aCompletion;
+- (void)cancel;
+@end
+
 #define DeepFieldLibraryChangedNotification	@"DeepFieldLibraryChanged"
 
 //	What the Deep Field window needs from the main window's controller.
@@ -129,6 +193,10 @@ typedef void (^DeepFieldLoader)(NSURL *aURL, void (^aDone)(NSData *aData, NSInte
 - (void)deepFieldSetMainFieldOfView:(double)aFieldOfView;
 - (void)deepFieldPlaceWindow:(NSWindow *)aWindow;
 - (void)deepFieldScrollWheel:(NSEvent *)anEvent;
+@optional
+//	Since step C:  the main view's redshift colors, for the marks:  colors evenly spaced along its color
+//	bar, from z = 0 to z_max (t = ln(1+z) / ln(1+z_max)).
+- (NSArray<NSColor *> *)deepFieldRedshiftColors:(double *)aRedshiftRange;
 @end
 
 //	Where the fields' files and their prepared images are.
@@ -195,7 +263,18 @@ typedef void (^DeepFieldLoader)(NSURL *aURL, void (^aDone)(NSData *aData, NSInte
 @property (nonatomic, copy)		NSString			*message;			//	shown when there's no image
 @property (nonatomic, weak)		id<DeepFieldHost>	host;
 @property (nonatomic, readonly)	unsigned int		levelDrawn;
+//	Since step C:  the redshift marks drawn on the image (nil for none), their colors (see the host's
+//	-deepFieldRedshiftColors:;  white when nil), whether their redshifts are written beside them, a line
+//	shown at the top left while NED is asked, and the mark under the pointer.
+@property (nonatomic, copy)		NSArray<DeepFieldMark *>	*marks;
+@property (nonatomic, copy)		NSArray<NSColor *>	*markColors;
+@property (nonatomic)			double				markRedshiftRange;	//	z_max
+@property (nonatomic)			bool				markNumbers;
+@property (nonatomic, copy)		NSString			*markStatus;
+@property (nonatomic, readonly)	DeepFieldMark		*markUnderPointer;
 - (double)scaleBarArcseconds;
+- (NSPoint)viewPointOfImagePoint:(NSPoint)anImagePoint;
+- (DeepFieldMark *)markNearViewPoint:(NSPoint)aViewPoint;	//	nil if none is within the marks' reach
 @end
 
 @interface DeepFieldWindowController : NSObject <NSWindowDelegate>
@@ -215,6 +294,11 @@ typedef void (^DeepFieldLoader)(NSURL *aURL, void (^aDone)(NSData *aData, NSInte
 - (void)openImageFile:(id)sender;					//	asks for an image file, then shows it
 - (NSString *)openImageAtPath:(NSString *)aPath;	//	nil when shown (asking for its scale if need be), or the reason not
 - (void)askForSkyCutout:(id)sender;					//	asks for a map, place and size, then makes and shows the cutout (step B)
+//	Since step C:  the redshift marks, and where the field's pixels are on the sky.
+@property (nonatomic, readonly)	NSPopUpButton		*marksButton;
+@property (nonatomic, readonly)	NSString			*marksNote;		//	what the information line says of them
+- (void)setRedshiftMarks:(bool)anOnFlag;
+- (NSString *)skyMapping:(DeepFieldSkyMapping *)aMapping ofField:(const DeepFieldInfo *)aField;	//	nil, or why it isn't known
 @end
 
 //	One download:  from aURL into the downloads folder, checked, with its progress and its end.

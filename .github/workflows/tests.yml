@@ -2,7 +2,8 @@
 #   on macOS.  On macOS it also builds the program with build-mac.sh, checks
 #   the built program's icon file, compiles the GPU functions with Metal's
 #   compiler, as the program does when it starts, and tests the Deep Field
-#   window's images opened from files and its sky cutouts (tests 6 and 7).
+#   window's images opened from files, its sky cutouts and its redshift
+#   marks (tests 6, 7 and 8).
 #   A third job breaks the program on purpose, one change at a time, and
 #   sees that the tests notice.
 #   See "Tests on GitHub" in
@@ -14,7 +15,9 @@
 #   Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 #   The check of the icon file was added with version 6.2.1, and tests 6
 #   and 7 with the changes after it.  Test 7 also asks CDS's services
-#   (Sesame, the MocServer and hips2fits) for a few small answers.
+#   (Sesame, the MocServer and hips2fits) for a few small answers.  Test 8
+#   (step C of the image-viewer plan) asks NED's table service and hips2fits
+#   for a few more.
 
 name: Tests
 
@@ -170,6 +173,25 @@ jobs:
           #   Status 3:  CDS's services couldn't be reached, so only the checks without the network were made.
           WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Sky cutouts on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'sky cutouts:|ALL OF THE CHECKS PASSED|Sesame:|CDS/P/|obs_|hips_|moc_|prov_|bib_|cutout:|moved|scale is|FITS header|warning:'
+
+      - name: Test the Deep Field window's redshift marks (test 8)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$TESTS/support/mac/test-redshift-marks.m" \
+                -o "$RUNNER_TEMP/test-redshift-marks" \
+            && "$RUNNER_TEMP/test-redshift-marks" --live
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          #   Status 3:  NED couldn't be reached, so only the checks without the network were made.
+          WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Redshift marks on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'redshift marks:|ALL OF THE CHECKS PASSED|NED:|column  |header:|row [0-9]|marks:|hips2fits, |warning:'
 
   breakages:
     name: Deliberate breakages

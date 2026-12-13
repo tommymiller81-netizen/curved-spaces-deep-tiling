@@ -6,8 +6,8 @@
 //	Tests the Deep Field window's images opened from files with the program's own code
 //	(CurvedSpacesDeepField.m), on a Mac:
 //
-//	-	the scale, north and (since step B) center on the sky read from a file's Astronomy
-//		Visualization Metadata (AVM) tags, in
+//	-	the scale, north, (since step B) center on the sky and (since step C) the places of other
+//		pixels read from a file's Astronomy Visualization Metadata (AVM) tags, in
 //		PNG, JPEG, TIFF and BigTIFF files that it writes with the tags of three of the program's fields
 //		(SMACS 0723 and JADES GOODS-South and GOODS-North, as their files carry them), at a tenth
 //		of their size, and in mirrored and older forms;  the expected values come from astropy's
@@ -496,6 +496,71 @@ static bool ExpectedCenter(int aTags, double *aRA, double *aDec)
 	}
 }
 
+//	Since step C:  where a tagged image's pixels are on the sky.  Two places in each, where astropy's WCS
+//	(version 8.0.3) of the same tags puts FITS pixels (0.2 W, 0.8 H) and (0.9 W, 0.15 H) of the tagged image
+//	(W x H pixels, counted from 1 at the bottom left), and where those pixels are in the test image (w x h),
+//	as the Deep Field view counts from its top left corner:  x = kx (P1 - 0.5), y = h - ky (P2 - 0.5), with
+//	kx = w / W and ky = h / H.
+typedef struct
+{
+	int				itsTags;
+	unsigned int	itsWidth,
+					itsHeight;
+	double			itsRA,
+					itsDec,
+					itsX,
+					itsY;
+} MappingCase;
+static const MappingCase	gMappingCases[] =
+{
+	{TagsSMACS,						 454,  463, 110.837095615, -73.437916090,   90.749967,   92.650000},
+	{TagsSMACS,						 454,  463, 110.811498358, -73.473629380,  408.549967,  393.600000},
+	{TagsSMACS,						4537, 4630, 110.837095615, -73.437916090,  906.900000,  926.500000},
+	{TagsSMACS,						4537, 4630, 110.811498358, -73.473629380, 4082.800000, 3936.000000},
+	{TagsGOODSSouthScaleAndMatrix,	1210,  848,  53.160038285, -27.793562488,  241.949988,  169.649988},
+	{TagsGOODSSouthScaleAndMatrix,	1210,  848,  53.167656672, -27.877882709, 1088.949988,  720.849988},
+	{TagsGOODSSouthMatrixMirrored,	1210,  848,  53.132061167, -27.839121127,  241.949988,  169.649988},
+	{TagsGOODSSouthMatrixMirrored,	1210,  848,  53.216162916, -27.798839366, 1088.949988,  720.849988},
+	{TagsGOODSNorthScale,			1619,  784, 189.307529462,  62.182194890,  323.750003,  156.849975},
+	{TagsGOODSNorthScale,			1619,  784, 189.130173824,  62.244694231, 1457.050003,  666.449975},
+	{TagsGOODSNorthMatrix,			1619,  784, 189.307529352,  62.182194881,  323.750003,  156.849975},
+	{TagsGOODSNorthMatrix,			1619,  784, 189.130173863,  62.244694262, 1457.050003,  666.449975}
+};
+
+static void CheckMapping(const TestCase *aCase, NSString *aPath, unsigned int aWidth, unsigned int aHeight)
+{
+	//	The image's places on the sky (to 0.001 pixel and 0.0004 arcsecond;  astropy's values are given
+	//	to 1e-6 pixel and 1e-9 degree), both ways.
+	DeepFieldSkyMapping	theMapping;
+	NSString			*theError	= DeepFieldReadSkyMapping(aPath, aWidth, aHeight, &theMapping);
+	int					theTags		= (aCase->itsTags == TagsSMACSRotationAsAttribute ? TagsSMACS : aCase->itsTags);
+	unsigned int		i,
+						n			= 0;
+	const MappingCase	*m;
+	double				x,
+						y,
+						ra,
+						dec;
+
+	Check(theError == nil, [NSString stringWithFormat:@"%s:  no sky mapping:  %@", aCase->itsName, theError]);
+	for (i = 0; i < sizeof(gMappingCases) / sizeof(gMappingCases[0]); i++)
+	{
+		m = &gMappingCases[i];
+		if (m->itsTags != theTags || m->itsWidth != aWidth || m->itsHeight != aHeight)
+			continue;
+		n++;
+		Check(DeepFieldPixelOfSky(&theMapping, m->itsRA, m->itsDec, &x, &y),
+			[NSString stringWithFormat:@"%s:  place %u is on the image's plane", aCase->itsName, n]);
+		CheckNear(x, m->itsX, 1e-3, [NSString stringWithFormat:@"%s:  place %u's x (pixels)", aCase->itsName, n]);
+		CheckNear(y, m->itsY, 1e-3, [NSString stringWithFormat:@"%s:  place %u's y (pixels)", aCase->itsName, n]);
+		DeepFieldSkyOfPixel(&theMapping, m->itsX, m->itsY, &ra, &dec);
+		CheckNear(ra,  m->itsRA,  1e-7, [NSString stringWithFormat:@"%s:  place %u's right ascension (degrees)", aCase->itsName, n]);
+		CheckNear(dec, m->itsDec, 1e-7, [NSString stringWithFormat:@"%s:  place %u's declination (degrees)", aCase->itsName, n]);
+		printf("    %-44s %.9f %+.9f at x %.4f, y %.4f (astropy:  %.4f, %.4f)\n", "", m->itsRA, m->itsDec, x, y, m->itsX, m->itsY);
+	}
+	Check(n == 2, [NSString stringWithFormat:@"%s:  two places checked, not %u", aCase->itsName, n]);
+}
+
 static NSString *XMPForCase(const TestCase *aCase)
 {
 	switch (aCase->itsTags)
@@ -537,8 +602,9 @@ static void TestTags(NSString *aFolder)
 					theExpectedRA,
 					theExpectedDec;
 	bool			theMirroredFlag;
+	DeepFieldSkyMapping	theMapping;
 
-	printf("1.  The scale and north from a file's tags, and the center on the sky\n");
+	printf("1.  The scale and north from a file's tags, the center on the sky, and (step C) other places\n");
 	{
 		//	Not a check:  whether ImageIO's own XMP parser takes the packet.  It didn't on GitHub's Mac
 		//	(December 2026), so the program reads a BigTIFF file's packet with NSXMLParser.
@@ -579,6 +645,7 @@ static void TestTags(NSString *aFolder)
 				CheckNear(theRA,  theExpectedRA,  3e-7, [NSString stringWithFormat:@"%s:  the center's right ascension (degrees)", c->itsName]);
 				CheckNear(theDec, theExpectedDec, 3e-7, [NSString stringWithFormat:@"%s:  the center's declination (degrees)", c->itsName]);
 				printf("    %-44s center %.7f %+.7f, %s\n", "", theRA, theDec, [DeepFieldPositionText(theRA, theDec) UTF8String]);
+				CheckMapping(c, thePath, w, h);	//	step C
 			}
 		}
 		else
@@ -589,6 +656,8 @@ static void TestTags(NSString *aFolder)
 				[NSString stringWithFormat:@"%s:  a refusal leaves no scale", c->itsName]);
 			Check(DeepFieldReadSkyCenter(thePath, w, h, &theRA, &theDec) != nil && isnan(theRA) && isnan(theDec),
 				[NSString stringWithFormat:@"%s:  no center either", c->itsName]);
+			Check(DeepFieldReadSkyMapping(thePath, w, h, &theMapping) != nil && isnan(theMapping.itsRA0),
+				[NSString stringWithFormat:@"%s:  and no sky mapping (step C)", c->itsName]);
 			printf("    %-44s refused:  %s\n", c->itsName, [theError UTF8String]);
 		}
 	}

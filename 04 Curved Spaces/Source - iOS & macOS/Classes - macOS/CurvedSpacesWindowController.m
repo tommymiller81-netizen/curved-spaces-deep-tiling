@@ -3378,6 +3378,39 @@ CleanUpOpenSpace:
 	[itsCurvedSpacesView scrollWheel:anEvent];	//	zooms the main view, which the Deep Field window follows
 }
 
+- (NSArray<NSColor *> *)deepFieldRedshiftColors:(double *)aRedshiftRange
+{
+	//	Added December 2026 (step C of the image-viewer plan):  the main view's redshift colors, for the
+	//	Deep Field window's marks:  33 colors evenly spaced along the color bar, from z = 0 to z_max
+	//	(t = ln(1+z) / ln(1+z_max), see RedshiftColorParameter()), as RedshiftColorRamp() and
+	//	RedshiftColorRGB() give them, but without the fading of "Black beyond the range", which would
+	//	hide the farthest marks.  With the main view's redshift colors off, the spectrum's.
+	ModelData					*md	= NULL;
+	RedshiftColoring			theColoring;
+	double						theRange,
+								theRGB[3];
+	bool						theBlackFlag;
+	unsigned int				i;
+	NSMutableArray<NSColor *>	*theColors	= [NSMutableArray arrayWithCapacity:33];
+
+	[itsModel lockModelData:&md];
+	theColoring		= md->itsRedshiftColoring;
+	theRange		= md->itsRedshiftRange;
+	theBlackFlag	= md->itsBlackBeyondRange;
+	[itsModel unlockModelData:&md];
+
+	if (theColoring == RedshiftColoringNone)
+		theColoring = RedshiftColoringSpectrum;
+	*aRedshiftRange = (theRange > 0.0 ? theRange : DEFAULT_REDSHIFT_RANGE);
+	for (i = 0; i < 33; i++)
+	{
+		RedshiftColorRGB(theColoring, RedshiftColorRamp(i / 32.0, theBlackFlag), theRGB);
+		[theColors addObject:[NSColor colorWithSRGBRed:LinearToSRGB(theRGB[0]) green:LinearToSRGB(theRGB[1])
+												  blue:LinearToSRGB(theRGB[2]) alpha:1.0]];
+	}
+	return theColors;
+}
+
 - (BOOL)restoreSavedFrame
 {
 	//	Added November 2026 (version 6):  the main window keeps its place and size

@@ -348,7 +348,10 @@ What the tests check
     an image removed with its prepared images), and the preparation of an
     opened image.  Since step B it also checks each image's center on the
     sky against astropy's, to 0.001 arcsecond, and that a typed scale drops
-    the center that came with the tags.
+    the center that came with the tags.  Since step C it also checks two
+    other places in each tagged image, both ways:  where astropy puts two
+    pixels of the tagged image on the sky, the program must put them in the
+    test image to 0.001 pixel, and back.
 
 7.  The Deep Field window's sky cutouts (support/mac/test-sky-cutouts.m;
     since the changes after version 6.2.1, and on a Mac only).
@@ -385,6 +388,37 @@ What the tests check
     1.000), and 0.10102792 degree a pixel for 20 degrees over 200 pixels,
     not the 0.1 that fov / width would give, so the program's first formula
     was changed.
+
+8.  The Deep Field window's redshift marks (support/mac/test-redshift-marks.m;
+    since step C of the image-viewer plan, and on a Mac only).
+
+    It runs the program's own CurvedSpacesDeepField.m.  Comma-separated
+    values must read as written (quotes, doubled quotes, line breaks in
+    quotes, empty fields, blank lines).  An answer like NED's must give its
+    objects with their names, types, redshifts and flags, leave its star
+    out, skip a row whose redshift isn't a number, take a redshift without a
+    flag or with SPEC as spectroscopic and one with PHOT or ":" as not, and
+    take a right ascension below zero from 0 to 360;  answers that are
+    errors (an error in a VOTable, an empty answer, an answer without
+    redshifts) must be named.  The address asked of NED is checked as text.
+    A sky cutout's places must agree with those of astropy's WCS (version
+    8.0.3) of a header like hips2fits's, to 0.0001 pixel and 1e-8 degree,
+    both ways;  north and east must be up and to the left, the far side of
+    the sky must not be on the plane, and angles between places must agree
+    with astropy's.  Whole requests run with answers that the test makes
+    up:  one with objects, no connection, a refusal, an error with status
+    200, one with 50,001 rows (the limit reached, 50,000 marked), and one
+    cancelled, which must not complete.
+
+    With --live, as on GitHub, it also asks NED's table service for the
+    columns of its object table (NEDTAP.objdir), which it prints, and for
+    the redshifts within 72 arcseconds of the Hubble Ultra Deep Field's
+    center, as the program asks for them:  the program must read the answer,
+    find at least 10 objects and find NED's name and type columns.  It also
+    asks hips2fits for the FITS headers of cutouts of 200 x 100 and 201 x 101
+    pixels:  the tangent point must be at pixel (width / 2, height / 2), as
+    the program takes it.  If NED can't be reached, those checks are
+    skipped with a warning.
 
 
 What the tests cannot check
@@ -426,7 +460,8 @@ one of GitHub's computers:
     support/mac/compile-gpu-functions.m does that.  It opens no window.)
     Then, since the changes after version 6.2.1, test 6, the Deep Field
     window's images opened from files, and test 7, its sky cutouts, with a
-    few small requests to CDS's services.
+    few small requests to CDS's services, and since step C test 8, its
+    redshift marks, with a few small requests to NED and hips2fits.
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
 The results show on the repository's Actions page, and as a green check mark
@@ -648,6 +683,9 @@ support/mac/read-image-tags.m   prints what the Deep Field window reads from
                                 of the icon's images on GitHub with test 6)
 support/mac/test-sky-cutouts.m  test 7 (macOS;  since the changes after
                                 version 6.2.1)
+support/mac/test-redshift-marks.m
+                                test 8 (macOS;  since step C of the
+                                image-viewer plan)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;

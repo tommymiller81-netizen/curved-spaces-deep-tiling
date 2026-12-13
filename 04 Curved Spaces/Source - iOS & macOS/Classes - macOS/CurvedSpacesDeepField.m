@@ -849,17 +849,17 @@ void DeepFieldSkyFromPlane(
 	*aDec	= atan2(sin(d0) + y * cos(d0), sqrt(x * x + q * q)) * 180.0 / M_PI;
 }
 
-NSString *DeepFieldReadSkyCenter(
-	NSString		*aPath,
-	unsigned int	aWidth,		//	the image's size in pixels
-	unsigned int	aHeight,
-	double			*aRA,		//	output, the image's center, degrees (ICRS or J2000), NAN if not known
-	double			*aDec)		//	output
+NSString *DeepFieldReadSkyMapping(
+	NSString			*aPath,
+	unsigned int		aWidth,		//	the image's size in pixels
+	unsigned int		aHeight,
+	DeepFieldSkyMapping	*aMapping)	//	output
 {
-	//	Where the image's center is on the sky, from its AVM tags:  Spatial.ReferenceValue at
-	//	Spatial.ReferencePixel, and the CD matrix (see SpatialMatrix()).  Pixel coordinates are FITS's,
-	//	from (1, 1) at the center of the bottom left pixel, in the tagged image;  the image's center is
-	//	the tagged image's center also in a resized copy.
+	//	Since step C of the image-viewer plan:  where the image's pixels are on the sky, from its AVM tags:
+	//	Spatial.ReferenceValue, the projection's tangent point, at Spatial.ReferencePixel, and the CD matrix
+	//	(see SpatialMatrix()).  The tags' pixel coordinates are FITS's, from (1, 1) at the center of the
+	//	bottom left pixel of the tagged image.  In a resized copy, a length kx = width / ReferenceDimension
+	//	times as many pixels across (and ky up) spans the same angle.
 	NSDictionary		*theTags	= ImageTags(aPath);
 	NSString			*theError;
 	NSArray<NSNumber *>	*theValue,
@@ -869,13 +869,15 @@ NSString *DeepFieldReadSkyCenter(
 						theProjection;
 	double				m[4],
 						k,
-						w,
-						h,
-						dx,
-						dy;
+						kx,
+						ky;
 
-	*aRA	= NAN;
-	*aDec	= NAN;
+	aMapping->itsRA0		= NAN;
+	aMapping->itsDec0		= NAN;
+	aMapping->itsX0			= 0.0;
+	aMapping->itsY0			= 0.0;
+	aMapping->itsMatrix[0]	= aMapping->itsMatrix[1] = aMapping->itsMatrix[2] = aMapping->itsMatrix[3] = 0.0;
+
 	theError = SpatialMatrix(theTags, aWidth, aHeight, m, &k);
 	if (theError != nil)
 		return theError;
@@ -892,12 +894,42 @@ NSString *DeepFieldReadSkyCenter(
 	if ([theProjection isKindOfClass:[NSString class]] && [theProjection caseInsensitiveCompare:@"TAN"] != NSOrderedSame)
 		return [NSString stringWithFormat:@"The file's tags give the %@ projection, which the program doesn't read.", theProjection];
 
-	w	= (theDimension != nil ? [theDimension[0] doubleValue] : aWidth);
-	h	= (theDimension != nil ? [theDimension[1] doubleValue] : aHeight);
-	dx	= 0.5 * (w + 1.0) - [thePixel[0] doubleValue];
-	dy	= 0.5 * (h + 1.0) - [thePixel[1] doubleValue];
-	DeepFieldSkyFromPlane([theValue[0] doubleValue], [theValue[1] doubleValue],
-		m[0] * dx + m[1] * dy, m[2] * dx + m[3] * dy, aRA, aDec);
+	kx = (theDimension != nil ? aWidth  / [theDimension[0] doubleValue] : 1.0);	//	(SpatialMatrix() checked them)
+	ky = (theDimension != nil ? aHeight / [theDimension[1] doubleValue] : 1.0);
+	aMapping->itsRA0		= [theValue[0] doubleValue];
+	aMapping->itsDec0		= [theValue[1] doubleValue];
+	aMapping->itsX0			= kx * ([thePixel[0] doubleValue] - 0.5);
+	aMapping->itsY0			= aHeight - ky * ([thePixel[1] doubleValue] - 0.5);
+	aMapping->itsMatrix[0]	=  m[0] / kx;	//	(FITS's y counts up, the view's down)
+	aMapping->itsMatrix[1]	= -m[1] / ky;
+	aMapping->itsMatrix[2]	=  m[2] / kx;
+	aMapping->itsMatrix[3]	= -m[3] / ky;
+	if ( ! (isfinite(aMapping->itsRA0) && fabs(aMapping->itsDec0) <= 90.0 && isfinite(aMapping->itsX0) && isfinite(aMapping->itsY0)) )
+	{
+		aMapping->itsRA0	= NAN;
+		aMapping->itsDec0	= NAN;
+		return @"The file's tags for its place on the sky couldn't be read.";
+	}
+	return nil;
+}
+
+NSString *DeepFieldReadSkyCenter(
+	NSString		*aPath,
+	unsigned int	aWidth,		//	the image's size in pixels
+	unsigned int	aHeight,
+	double			*aRA,		//	output, the image's center, degrees (ICRS or J2000), NAN if not known
+	double			*aDec)		//	output
+{
+	//	Where the image's center is on the sky, from its AVM tags (see DeepFieldReadSkyMapping()).
+	DeepFieldSkyMapping	theMapping;
+	NSString			*theError;
+
+	*aRA	= NAN;
+	*aDec	= NAN;
+	theError = DeepFieldReadSkyMapping(aPath, aWidth, aHeight, &theMapping);
+	if (theError != nil)
+		return theError;
+	DeepFieldSkyOfPixel(&theMapping, 0.5 * aWidth, 0.5 * aHeight, aRA, aDec);
 	if ( ! (isfinite(*aRA) && isfinite(*aDec)) )
 	{
 		*aRA	= NAN;
@@ -905,6 +937,109 @@ NSString *DeepFieldReadSkyCenter(
 		return @"The file's tags for its place on the sky couldn't be read.";
 	}
 	return nil;
+}
+
+void DeepFieldCutoutSkyMapping(
+	double				aRA,			//	the place asked for, degrees
+	double				aDec,
+	double				anArcsecPerPx,	//	see DeepFieldCutoutArcsecPerPixel()
+	unsigned int		aWidth,
+	unsigned int		aHeight,
+	DeepFieldSkyMapping	*aMapping)		//	output
+{
+	//	A sky cutout's (see DeepFieldCutoutURL()):  hips2fits puts the tangent point, the place asked for,
+	//	at FITS's pixel (width/2, height/2), north up and east to the left (its header for 200 x 100 pixels
+	//	gave CRPIX 100, 50 and CDELT -s, +s;  test 8 checks other sizes), and its JPEG picture is its FITS
+	//	image with the top row first.
+	double	s	= anArcsecPerPx / 3600.0;
+
+	aMapping->itsRA0		= aRA;
+	aMapping->itsDec0		= aDec;
+	aMapping->itsX0			= 0.5 * aWidth - 0.5;
+	aMapping->itsY0			= aHeight - (0.5 * aHeight - 0.5);
+	aMapping->itsMatrix[0]	= -s;
+	aMapping->itsMatrix[1]	= 0.0;
+	aMapping->itsMatrix[2]	= 0.0;
+	aMapping->itsMatrix[3]	= -s;
+}
+
+bool DeepFieldPlaneFromSky(
+	double	aRA0,		//	the tangent point, degrees
+	double	aDec0,
+	double	aRA,		//	a place on the sky, degrees
+	double	aDec,
+	double	*aXi,		//	output, gnomonic (TAN) plane coordinates, in degrees:  east,
+	double	*anEta)		//		and north;  NAN if the place is 89 degrees or more from the tangent point
+{
+	//	The gnomonic projection (FITS WCS paper II, TAN), the inverse of DeepFieldSkyFromPlane().
+	double	a	= (aRA - aRA0) * M_PI / 180.0,
+			d	= aDec  * M_PI / 180.0,
+			d0	= aDec0 * M_PI / 180.0,
+			c	= sin(d0) * sin(d) + cos(d0) * cos(d) * cos(a);	//	the cosine of the place's angle from the tangent point
+
+	if ( ! (c > 0.0175) )
+	{
+		*aXi	= NAN;
+		*anEta	= NAN;
+		return false;
+	}
+	*aXi	= cos(d) * sin(a) / c * 180.0 / M_PI;
+	*anEta	= (cos(d0) * sin(d) - sin(d0) * cos(d) * cos(a)) / c * 180.0 / M_PI;
+	return true;
+}
+
+bool DeepFieldPixelOfSky(
+	const DeepFieldSkyMapping	*aMapping,
+	double						aRA,	//	degrees
+	double						aDec,
+	double						*anX,	//	output, in the image (see DeepFieldSkyMapping), NAN if not on its plane
+	double						*aY)
+{
+	const double	*m	= aMapping->itsMatrix;
+	double			theXi,
+					theEta,
+					theDeterminant	= m[0] * m[3] - m[1] * m[2];
+
+	if ( ! DeepFieldPlaneFromSky(aMapping->itsRA0, aMapping->itsDec0, aRA, aDec, &theXi, &theEta)
+	 || ! (theDeterminant != 0.0 && isfinite(theDeterminant)) )
+	{
+		*anX	= NAN;
+		*aY		= NAN;
+		return false;
+	}
+	*anX	= aMapping->itsX0 + ( m[3] * theXi - m[1] * theEta) / theDeterminant;
+	*aY		= aMapping->itsY0 + (-m[2] * theXi + m[0] * theEta) / theDeterminant;
+	return true;
+}
+
+void DeepFieldSkyOfPixel(
+	const DeepFieldSkyMapping	*aMapping,
+	double						anX,	//	in the image (see DeepFieldSkyMapping)
+	double						aY,
+	double						*aRA,	//	output, degrees
+	double						*aDec)
+{
+	const double	*m	= aMapping->itsMatrix;
+	double			dx	= anX - aMapping->itsX0,
+					dy	= aY  - aMapping->itsY0;
+
+	DeepFieldSkyFromPlane(aMapping->itsRA0, aMapping->itsDec0, m[0] * dx + m[1] * dy, m[2] * dx + m[3] * dy, aRA, aDec);
+}
+
+double DeepFieldAngleBetween(
+	double	aRA1,	//	degrees
+	double	aDec1,
+	double	aRA2,
+	double	aDec2)
+{
+	//	The angle between two places on the sky, in degrees (the haversine formula, good at small angles).
+	double	d1	= aDec1 * M_PI / 180.0,
+			d2	= aDec2 * M_PI / 180.0,
+			sd	= sin(0.5 * (d2 - d1)),
+			sa	= sin(0.5 * (aRA2 - aRA1) * M_PI / 180.0),
+			h	= sd * sd + cos(d1) * cos(d2) * sa * sa;
+
+	return 2.0 * asin(sqrt(fmin(fmax(h, 0.0), 1.0))) * 180.0 / M_PI;
 }
 
 void DeepFieldReadCredit(
@@ -1558,6 +1693,372 @@ static NSString *AnswerExcerpt(NSData *aData)
 	itsCancelledFlag	= true;
 	itsCompletion		= nil;
 	itsStatus			= nil;
+	[itsTask cancel];
+	[itsSession invalidateAndCancel];
+	itsSession			= nil;
+}
+
+@end
+
+
+#pragma mark - redshift marks
+
+//	Added December 2026 (step C of the image-viewer plan):  marks on a field for the objects that NED, the
+//	NASA/IPAC Extragalactic Database, gives a redshift, fetched on request from its table service (TAP,
+//	https://ned.ipac.caltech.edu/Documents/Guides/Interface/TAP), whose table NEDTAP.objdir has every
+//	object's position (ra, dec, degrees J2000), preferred redshift z, type and the redshift's flag.  NED
+//	adopts a spectroscopic redshift when there is one;  its flags mark the others (":", "::" and "?"
+//	uncertain, PHOT photometric, EST estimated, and more) and SPEC an explicitly spectroscopic one
+//	(NED's FAQ on its database, read 13 December 2026).
+
+NSString	*gDeepFieldRedshiftServer	= @"https://ned.ipac.caltech.edu",
+			*gDeepFieldRedshiftCredit	= @"This research has made use of the NASA/IPAC Extragalactic Database (NED), "
+										  @"which is operated by the Jet Propulsion Laboratory, California Institute of Technology, "
+										  @"under contract with the National Aeronautics and Space Administration.";
+
+@implementation DeepFieldMark
+
+- (instancetype)initWithRA:(double)aRA dec:(double)aDec redshift:(double)aRedshift
+					  name:(NSString *)aName type:(NSString *)aType flag:(NSString *)aFlag
+{
+	self = [super init];
+	if (self != nil)
+	{
+		_ra				= aRA;
+		_dec			= aDec;
+		_z				= aRedshift;
+		_name			= (aName != nil ? [aName copy] : @"");
+		_type			= (aType != nil ? [aType copy] : @"");
+		_flag			= (aFlag != nil ? [aFlag copy] : @"");
+		_spectroscopic	= ([_flag length] == 0 || [_flag caseInsensitiveCompare:@"SPEC"] == NSOrderedSame);
+		_x				= NAN;
+		_y				= NAN;
+	}
+	return self;
+}
+
+@end
+
+NSArray<NSArray<NSString *> *> *DeepFieldReadCSV(
+	NSString	*aText)
+{
+	//	The rows of comma-separated values (RFC 4180):  a field in double quotes may hold commas, line
+	//	breaks and doubled quotes;  lines end in LF or CR LF;  blank lines are skipped.
+	NSMutableArray<NSArray<NSString *> *>	*theRows	= [NSMutableArray array];
+	NSMutableArray<NSString *>				*theRow		= [NSMutableArray array];
+	NSMutableString							*theField;
+	NSUInteger								n			= [aText length],
+											i			= 0,
+											theStart;
+	unichar									*c;
+	bool									theRowDone;
+
+	if (n == 0)
+		return theRows;
+	c = malloc(n * sizeof(unichar));
+	if (c == NULL)
+		return theRows;
+	[aText getCharacters:c range:NSMakeRange(0, n)];
+	while (i < n)
+	{
+		if (c[i] == '"')
+		{
+			theField = [NSMutableString string];
+			i++;
+			for ( ; ; )
+			{
+				theStart = i;
+				while (i < n && c[i] != '"')
+					i++;
+				[theField appendString:[NSString stringWithCharacters:c + theStart length:i - theStart]];
+				if (i + 1 < n && c[i + 1] == '"')	//	a doubled quote
+				{
+					[theField appendString:@"\""];
+					i += 2;
+					continue;
+				}
+				if (i < n)	//	the closing quote
+					i++;
+				break;
+			}
+			theStart = i;	//	(anything between the closing quote and the comma is kept)
+			while (i < n && c[i] != ',' && c[i] != '\n' && c[i] != '\r')
+				i++;
+			[theField appendString:[NSString stringWithCharacters:c + theStart length:i - theStart]];
+			[theRow addObject:theField];
+		}
+		else
+		{
+			theStart = i;
+			while (i < n && c[i] != ',' && c[i] != '\n' && c[i] != '\r')
+				i++;
+			[theRow addObject:[NSString stringWithCharacters:c + theStart length:i - theStart]];
+		}
+
+		theRowDone = true;
+		if (i < n && c[i] == ',')
+		{
+			i++;
+			theRowDone = (i == n);
+			if (theRowDone)
+				[theRow addObject:@""];
+		}
+		else
+		if (i < n)
+		{
+			if (c[i] == '\r' && i + 1 < n && c[i + 1] == '\n')
+				i++;
+			i++;
+		}
+		if (theRowDone)
+		{
+			if ( ! ([theRow count] == 1 && [theRow[0] length] == 0) )
+				[theRows addObject:theRow];
+			theRow = [NSMutableArray array];
+		}
+	}
+	free(c);
+	return theRows;
+}
+
+NSURL *DeepFieldRedshiftQueryURL(
+	double	aRA,		//	the circle's center, degrees
+	double	aDec,
+	double	aRadius)	//	degrees
+{
+	//	Every column, for the objects with a redshift in the circle, as comma-separated values, at most
+	//	DEEP_FIELD_MAX_MARKS + 1 rows.  (The example in NED's guide has the same CONTAINS and CIRCLE.)
+	NSString	*theQuery	= [NSString stringWithFormat:
+		@"SELECT * FROM NEDTAP.objdir WHERE CONTAINS(POINT('J2000', ra, dec), CIRCLE('J2000', %.8f, %.8f, %.8f)) = 1 AND z IS NOT NULL",
+		aRA, aDec, aRadius];
+
+	return [NSURL URLWithString:[NSString stringWithFormat:@"%@/tap/sync?REQUEST=doQuery&LANG=ADQL&FORMAT=CSV&MAXREC=%u&QUERY=%@",
+									gDeepFieldRedshiftServer, DEEP_FIELD_MAX_MARKS + 1, QueryText(theQuery)]];
+}
+
+static NSString *TAPErrorText(NSString *anAnswer)
+{
+	//	A table service's error, as it gives it in a VOTable:  <INFO name="QUERY_STATUS" value="ERROR">...</INFO>.
+	NSRegularExpression	*theInfo	= [NSRegularExpression regularExpressionWithPattern:
+										@"<INFO[^>]*QUERY_STATUS[^>]*>([^<]*)</INFO>" options:NSRegularExpressionCaseInsensitive error:NULL];
+	NSTextCheckingResult	*theMatch	= [theInfo firstMatchInString:anAnswer options:0 range:NSMakeRange(0, [anAnswer length])];
+	NSString			*theText;
+
+	if (theMatch == nil)
+		return AnswerExcerpt([anAnswer dataUsingEncoding:NSUTF8StringEncoding]);
+	theText = [[anAnswer substringWithRange:[theMatch rangeAtIndex:1]] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	theText = [[[theText stringByReplacingOccurrencesOfString:@"&lt;" withString:@"<"]
+						 stringByReplacingOccurrencesOfString:@"&gt;" withString:@">"]
+						 stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+	return [theText length] > 300 ? [[theText substringToIndex:300] stringByAppendingString:@"…"] : theText;
+}
+
+static bool ReadStrictNumber(NSString *aText, double *aNumber)
+{
+	NSScanner	*theScanner	= [NSScanner scannerWithString:aText];
+
+	[theScanner setCharactersToBeSkipped:[NSCharacterSet whitespaceCharacterSet]];
+	return [theScanner scanDouble:aNumber] && [theScanner isAtEnd] && isfinite(*aNumber);
+}
+
+NSArray<DeepFieldMark *> *DeepFieldReadRedshiftTable(
+	NSData		*anAnswer,		//	NED's comma-separated answer
+	NSUInteger	*aStarCount,	//	output, the stars left out
+	NSString	**anError)		//	output, nil unless the answer couldn't be read
+{
+	//	The objects in NED's answer, without its stars (types with a "*"):  each with its position and
+	//	redshift, and its name, type and redshift flag when the answer has those columns.  A row whose
+	//	position or redshift isn't a number is skipped.
+	NSString			*theText	= [[NSString alloc] initWithData:anAnswer encoding:NSUTF8StringEncoding];
+	NSArray<NSArray<NSString *> *>	*theRows;
+	NSMutableArray<NSString *>		*theHeader	= [NSMutableArray array];
+	NSMutableArray<DeepFieldMark *>	*theMarks	= [NSMutableArray array];
+	NSInteger			theRA, theDec, theZ, theName, theType, theFlag;
+	NSInteger			(^Column)(NSArray<NSString *> *) =
+	^NSInteger(NSArray<NSString *> *aNames)
+	{
+		for (NSString *theCandidate in aNames)
+		{
+			NSUInteger	k	= [theHeader indexOfObject:theCandidate];
+
+			if (k != NSNotFound)
+				return (NSInteger) k;
+		}
+		return -1;
+	};
+	NSString			*(^Field)(NSArray<NSString *> *, NSInteger) =
+	^NSString *(NSArray<NSString *> *aRow, NSInteger k)
+	{
+		return (k >= 0 && (NSUInteger) k < [aRow count] ?
+					[aRow[(NSUInteger) k] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"");
+	};
+	double				ra,
+						dec,
+						z;
+	NSString			*theTypeText;
+	NSUInteger			i;
+
+	*aStarCount	= 0;
+	*anError	= nil;
+	if (theText == nil)
+		theText = [[NSString alloc] initWithData:anAnswer encoding:NSISOLatin1StringEncoding];
+	if (theText == nil || [[theText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] length] == 0)
+	{
+		*anError = @"NED's answer was empty.";
+		return nil;
+	}
+	if ([[theText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] hasPrefix:@"<"])
+	{
+		*anError = [NSString stringWithFormat:@"NED couldn't answer:  %@", TAPErrorText(theText)];
+		return nil;
+	}
+
+	theRows = DeepFieldReadCSV(theText);
+	if ([theRows count] == 0)
+	{
+		*anError = @"NED's answer was empty.";
+		return nil;
+	}
+	for (NSString *theColumn in theRows[0])
+		[theHeader addObject:[[theColumn stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString]];
+	theRA	= Column(@[@"ra"]);
+	theDec	= Column(@[@"dec"]);
+	theZ	= Column(@[@"z", @"redshift"]);
+	theName	= Column(@[@"prefname", @"objname", @"name"]);
+	theType	= Column(@[@"pretype", @"objtype", @"type"]);
+	theFlag	= Column(@[@"zflag", @"z_flag", @"zqual", @"z_qual", @"zquality", @"z_quality", @"zqualifier", @"z_qualifier"]);
+	if (theRA < 0 || theDec < 0 || theZ < 0)
+	{
+		*anError = [NSString stringWithFormat:@"NED's answer couldn't be read:  it has no column %@ (its columns:  %@).",
+						theRA < 0 ? @"ra" : theDec < 0 ? @"dec" : @"z", [theHeader componentsJoinedByString:@", "]];
+		return nil;
+	}
+
+	for (i = 1; i < [theRows count]; i++)
+	{
+		if ( ! ReadStrictNumber(Field(theRows[i], theRA), &ra)
+		 || ! ReadStrictNumber(Field(theRows[i], theDec), &dec)
+		 || ! ReadStrictNumber(Field(theRows[i], theZ), &z)
+		 || ! (fabs(dec) <= 90.0) )
+			continue;
+		theTypeText = Field(theRows[i], theType);
+		if ([theTypeText rangeOfString:@"*"].location != NSNotFound)
+		{
+			(*aStarCount)++;
+			continue;
+		}
+		[theMarks addObject:[[DeepFieldMark alloc] initWithRA:fmod(fmod(ra, 360.0) + 360.0, 360.0) dec:dec redshift:z
+						name:Field(theRows[i], theName) type:theTypeText flag:Field(theRows[i], theFlag)]];
+	}
+	return theMarks;
+}
+
+NSString *DeepFieldRedshiftText(
+	double	aRedshift)
+{
+	//	A redshift as a mark's label:  three digits after the point below 1, two below 10, one above.
+	double	a	= fabs(aRedshift);
+
+	return [NSString stringWithFormat:(a < 1.0 ? @"%.3f" : a < 10.0 ? @"%.2f" : @"%.1f"), aRedshift];
+}
+
+@implementation DeepFieldRedshiftRequest
+{
+	NSURLSession			*itsSession;
+	NSURLSessionDataTask	*itsTask;
+	bool					itsCancelledFlag;
+	void					(^itsCompletion)(NSString *anError);
+}
+
+- (instancetype)initWithRA:(double)aRA dec:(double)aDec radius:(double)aRadius
+{
+	self = [super init];
+	if (self != nil)
+	{
+		_ra			= aRA;
+		_dec		= aDec;
+		_radius		= aRadius;
+		_requested	= [NSMutableArray array];
+	}
+	return self;
+}
+
+- (void)startWithCompletion:(void (^)(NSString *anError))aCompletion
+{
+	NSURL						*theURL		= DeepFieldRedshiftQueryURL(_ra, _dec, _radius);
+	__weak DeepFieldRedshiftRequest	*theRequest	= self;
+	void						(^theDone)(NSData *, NSInteger, NSString *) =
+	^(NSData *aData, NSInteger aStatus, NSString *anError)
+	{
+		dispatch_async(dispatch_get_main_queue(),
+		^{
+			DeepFieldRedshiftRequest	*r	= theRequest;
+
+			if (r != nil && ! r->itsCancelledFlag)
+				[r answer:aData status:aStatus error:anError];
+		});
+	};
+	NSURLSessionConfiguration	*theConfiguration;
+
+	itsCompletion = [aCompletion copy];
+	[_requested addObject:theURL];
+	if (_loader != nil)
+	{
+		_loader(theURL, theDone);
+		return;
+	}
+	theConfiguration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+	[theConfiguration setTimeoutIntervalForRequest:300.0];	//	NED stops a query after 300 seconds
+	itsSession	= [NSURLSession sessionWithConfiguration:theConfiguration];
+	itsTask		= [itsSession dataTaskWithURL:theURL completionHandler:^(NSData *aData, NSURLResponse *aResponse, NSError *anError)
+	{
+		theDone(aData, [aResponse isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *) aResponse statusCode] : 200,
+				anError != nil ? [anError localizedDescription] : nil);
+	}];
+	[itsTask resume];
+}
+
+- (void)answer:(NSData *)aData status:(NSInteger)aStatus error:(NSString *)anError
+{
+	NSString					*theError	= nil;
+	NSArray<DeepFieldMark *>	*theMarks;
+	NSUInteger					theStars;
+
+	if (anError != nil)
+		theError = [NSString stringWithFormat:@"NED, the NASA/IPAC Extragalactic Database, couldn't be reached (%@).  Try again later.", anError];
+	else
+	if (aStatus != 200)
+		theError = [NSString stringWithFormat:@"NED couldn't answer (HTTP status %ld).  %@", (long) aStatus,
+						TAPErrorText([[NSString alloc] initWithData:(aData != nil ? aData : [NSData data]) encoding:NSUTF8StringEncoding] ?: @"")];
+	else
+	{
+		theMarks = DeepFieldReadRedshiftTable(aData, &theStars, &theError);
+		if (theMarks != nil)
+		{
+			_limitReached	= ([theMarks count] + theStars > DEEP_FIELD_MAX_MARKS);
+			_marks			= (_limitReached && [theMarks count] > DEEP_FIELD_MAX_MARKS ?
+								[theMarks subarrayWithRange:NSMakeRange(0, DEEP_FIELD_MAX_MARKS)] : theMarks);
+			_starCount		= theStars;
+		}
+	}
+	[self finish:theError];
+}
+
+- (void)finish:(NSString *)anError
+{
+	void	(^theCompletion)(NSString *)	= itsCompletion;
+
+	itsCompletion = nil;
+	[itsSession finishTasksAndInvalidate];
+	itsSession = nil;
+	if (theCompletion != nil)
+		theCompletion(anError);
+}
+
+- (void)cancel
+{
+	itsCancelledFlag	= true;
+	itsCompletion		= nil;
 	[itsTask cancel];
 	[itsSession invalidateAndCancel];
 	itsSession			= nil;
@@ -2522,11 +3023,19 @@ static NSLock *PreparationLock(void)
 static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 60.0, 120.0, 300.0,
 										  600.0, 900.0, 1200.0, 1800.0, 3600.0, 7200.0, 18000.0, 36000.0};	//	arcseconds
 
+//	Since step C:  the redshift marks' rings, in points, and how near the pointer must come to one.
+#define MARK_RADIUS			7.0
+#define MARK_RADIUS_CROWDED	4.0		//	with more than MARKS_CROWDED marks in sight
+#define MARKS_CROWDED		2000
+#define MARK_REACH			10.0
+#define MARK_NUMBERS_MAX	400		//	the most marks in sight that get their redshifts written
+
 @implementation DeepFieldView
 {
 	dispatch_queue_t	itsLoadQueue;
 	NSMutableSet		*itsPending;	//	tiles being loaded (touched only on the main thread)
 	NSPoint				itsLastDragPoint;
+	NSTrackingArea		*itsTrackingArea;	//	step C:  for the mark under the pointer
 }
 
 - (instancetype)initWithFrame:(NSRect)aFrame
@@ -2716,7 +3225,13 @@ static double SnapToPixels(double x, double b)
 		}
 	}
 
+	if (_marks != nil)	//	step C
+		[self drawMarks];
 	[self drawScaleBar];
+	if (_marks != nil)
+		[self drawMarkKey];
+	if (_markStatus != nil)
+		[self drawMarkStatus];
 }
 
 - (void)requestTileAtLevel:(unsigned int)aLevel column:(unsigned int)aColumn row:(unsigned int)aRow
@@ -2785,6 +3300,379 @@ static double SnapToPixels(double x, double b)
 	[theLabel drawAtPoint:NSMakePoint(x + 0.5 * (theLength - theLabelSize.width), y + 8.0) withAttributes:theAttributes];
 }
 
+#pragma mark redshift marks
+
+- (void)setMarks:(NSArray<DeepFieldMark *> *)aMarks
+{
+	_marks				= [aMarks copy];
+	_markUnderPointer	= nil;
+	[self setNeedsDisplay:YES];
+}
+
+- (void)setMarkColors:(NSArray<NSColor *> *)aColors
+{
+	_markColors = [aColors copy];
+	[self setNeedsDisplay:YES];
+}
+
+- (void)setMarkRedshiftRange:(double)aRange
+{
+	_markRedshiftRange = aRange;
+	[self setNeedsDisplay:YES];
+}
+
+- (void)setMarkNumbers:(bool)aFlag
+{
+	_markNumbers = aFlag;
+	[self setNeedsDisplay:YES];
+}
+
+- (void)setMarkStatus:(NSString *)aStatus
+{
+	_markStatus = [aStatus copy];
+	[self setNeedsDisplay:YES];
+}
+
+- (NSPoint)viewPointOfImagePoint:(NSPoint)anImagePoint
+{
+	//	Where an image point (x to the right, y down, in image pixels) is in the view.
+	NSRect	theBounds	= [self bounds];
+
+	return NSMakePoint(NSMidX(theBounds) + (anImagePoint.x - _center.x) * _pointsPerPixel,
+					   NSMidY(theBounds) - (anImagePoint.y - _center.y) * _pointsPerPixel);
+}
+
+- (NSColor *)colorOfRedshift:(double)aRedshift
+{
+	//	The main view's color for z, from the colors spaced evenly in t = ln(1+z) / ln(1+z_max),
+	//	as RedshiftColorParameter() places them.
+	NSUInteger	n	= [_markColors count];
+	double		t;
+
+	if (n == 0)
+		return [NSColor whiteColor];
+	t = (aRedshift > 0.0 && _markRedshiftRange > 0.0 ? log1p(aRedshift) / log1p(_markRedshiftRange) : 0.0);
+	return _markColors[(NSUInteger) lround(fmin(fmax(t, 0.0), 1.0) * (n - 1))];
+}
+
+- (DeepFieldMark *)markNearViewPoint:(NSPoint)aViewPoint
+{
+	DeepFieldMark	*theNearest	= nil;
+	double			theBest		= MARK_REACH * MARK_REACH,
+					d2;
+	NSPoint			p;
+
+	if (_pyramid == nil || ! [_pyramid isPrepared])
+		return nil;
+	for (DeepFieldMark *m in _marks)
+	{
+		p	= [self viewPointOfImagePoint:NSMakePoint([m x], [m y])];
+		d2	= (p.x - aViewPoint.x) * (p.x - aViewPoint.x) + (p.y - aViewPoint.y) * (p.y - aViewPoint.y);
+		if (d2 <= theBest)
+		{
+			theBest		= d2;
+			theNearest	= m;
+		}
+	}
+	return theNearest;
+}
+
+- (void)drawMarks
+{
+	//	A ring for each mark in sight, in the main view's color for its redshift:  solid for a
+	//	spectroscopic redshift, dashed for the others.  Each ring has a dark edge, to show on bright parts.
+	CGContextRef		theContext	= [[NSGraphicsContext currentContext] CGContext];
+	NSRect				theSight	= NSInsetRect([self bounds], -2.0 * MARK_RADIUS, -2.0 * MARK_RADIUS);
+	NSMutableArray<DeepFieldMark *>	*theVisible	= [NSMutableArray array];
+	NSMutableArray<NSValue *>		*thePoints	= [NSMutableArray array];
+	NSUInteger			n			= ([_markColors count] > 0 ? [_markColors count] : 1),
+						i,
+						k,
+						theStyle;
+	CGMutablePathRef	theEdges,
+						*thePaths;
+	double				r,
+						t;
+	NSPoint				p;
+	static const CGFloat	theDashes[2]	= {3.0, 2.0};
+	NSDictionary		*theAttributes;
+	NSShadow			*theShadow;
+
+	for (DeepFieldMark *m in _marks)
+	{
+		p = [self viewPointOfImagePoint:NSMakePoint([m x], [m y])];
+		if (NSPointInRect(p, theSight))
+		{
+			[theVisible addObject:m];
+			[thePoints addObject:[NSValue valueWithPoint:p]];
+		}
+	}
+	if ([theVisible count] == 0)
+		return;
+	r = ([theVisible count] > MARKS_CROWDED ? MARK_RADIUS_CROWDED : MARK_RADIUS);
+
+	thePaths = calloc(2 * n, sizeof(CGMutablePathRef));
+	if (thePaths == NULL)
+		return;
+	theEdges = CGPathCreateMutable();
+	for (i = 0; i < [theVisible count]; i++)
+	{
+		p	= [thePoints[i] pointValue];
+		t	= ([theVisible[i] z] > 0.0 && _markRedshiftRange > 0.0 ? log1p([theVisible[i] z]) / log1p(_markRedshiftRange) : 0.0);
+		k	= (NSUInteger) lround(fmin(fmax(t, 0.0), 1.0) * (n - 1));
+		theStyle = ([theVisible[i] spectroscopic] ? 0 : 1);
+		if (thePaths[theStyle * n + k] == NULL)
+			thePaths[theStyle * n + k] = CGPathCreateMutable();
+		CGPathAddEllipseInRect(thePaths[theStyle * n + k], NULL, CGRectMake(p.x - r, p.y - r, 2.0 * r, 2.0 * r));
+		CGPathAddEllipseInRect(theEdges, NULL, CGRectMake(p.x - r, p.y - r, 2.0 * r, 2.0 * r));
+	}
+	CGContextSaveGState(theContext);
+	CGContextSetRGBStrokeColor(theContext, 0.0, 0.0, 0.0, 0.6);
+	CGContextSetLineWidth(theContext, r > MARK_RADIUS_CROWDED ? 3.5 : 2.5);
+	CGContextAddPath(theContext, theEdges);
+	CGContextStrokePath(theContext);
+	CGPathRelease(theEdges);
+	CGContextSetLineWidth(theContext, r > MARK_RADIUS_CROWDED ? 1.5 : 1.0);
+	for (theStyle = 0; theStyle < 2; theStyle++)
+	{
+		CGContextSetLineDash(theContext, 0.0, theStyle == 0 ? NULL : theDashes, theStyle == 0 ? 0 : 2);
+		for (k = 0; k < n; k++)
+		{
+			if (thePaths[theStyle * n + k] == NULL)
+				continue;
+			CGContextSetStrokeColorWithColor(theContext,
+				[([_markColors count] > 0 ? _markColors[k] : [NSColor whiteColor]) CGColor]);
+			CGContextAddPath(theContext, thePaths[theStyle * n + k]);
+			CGContextStrokePath(theContext);
+			CGPathRelease(thePaths[theStyle * n + k]);
+		}
+	}
+	free(thePaths);
+	CGContextRestoreGState(theContext);
+
+	//	the redshifts beside the marks, when asked for and not too many
+	if (_markNumbers && [theVisible count] <= MARK_NUMBERS_MAX)
+	{
+		theShadow = [[NSShadow alloc] init];
+		[theShadow setShadowColor:[NSColor blackColor]];
+		[theShadow setShadowBlurRadius:2.0];
+		[theShadow setShadowOffset:NSMakeSize(0.0, 0.0)];
+		for (i = 0; i < [theVisible count]; i++)
+		{
+			p = [thePoints[i] pointValue];
+			theAttributes = @{	NSFontAttributeName:			[NSFont systemFontOfSize:10.0 weight:NSFontWeightMedium],
+								NSForegroundColorAttributeName:	[self colorOfRedshift:[theVisible[i] z]],
+								NSShadowAttributeName:			theShadow	};
+			[DeepFieldRedshiftText([theVisible[i] z]) drawAtPoint:NSMakePoint(p.x + r + 2.0, p.y - 6.0) withAttributes:theAttributes];
+		}
+	}
+
+	//	the mark under the pointer, and what NED says of it
+	if (_markUnderPointer != nil && [theVisible indexOfObjectIdenticalTo:_markUnderPointer] != NSNotFound)
+		[self drawMarkInformation:_markUnderPointer radius:r];
+}
+
+static NSString *RedshiftFlagText(NSString *aFlag)
+{
+	//	NED's redshift flags, in words (NED's FAQ on its database, read 13 December 2026).
+	NSDictionary<NSString *, NSString *>	*theWords	= @{
+		@"SPEC":	@"spectroscopic",			@":":		@"uncertain",
+		@"::":		@"highly uncertain",		@"?":		@"questionable",
+		@"PHOT":	@"photometric",				@"EST":		@"estimated",
+		@"MFA":		@"from a matched filter"	};
+	NSString	*theWord	= theWords[[aFlag uppercaseString]];
+
+	if ([aFlag length] == 0)
+		return @"no flag:  spectroscopic, as a rule";
+	return theWord != nil ? [NSString stringWithFormat:@"NED's flag %@:  %@", aFlag, theWord] : [NSString stringWithFormat:@"NED's flag %@", aFlag];
+}
+
+static NSString *ObjectTypeText(NSString *aType)
+{
+	//	A few of NED's object types, in words;  the others as NED gives them.
+	NSDictionary<NSString *, NSString *>	*theWords	= @{
+		@"G":		@"galaxy",				@"QSO":		@"quasar",
+		@"GPair":	@"pair of galaxies",	@"GTrpl":	@"triple galaxy",
+		@"GGroup":	@"group of galaxies",	@"GClstr":	@"cluster of galaxies",
+		@"Q_Lens":	@"lensed quasar",		@"G_Lens":	@"lensed galaxy",
+		@"RadioS":	@"radio source",		@"IrS":		@"infrared source",
+		@"UvS":		@"ultraviolet source",	@"XrayS":	@"X-ray source",
+		@"VisS":	@"visible source",		@"EmLS":	@"emission-line source",
+		@"AbLS":	@"absorption-line system",	@"SN":	@"supernova"	};
+	NSString	*theWord	= theWords[aType];
+
+	if ([aType length] == 0)
+		return @"type not given";
+	return theWord != nil ? [NSString stringWithFormat:@"%@ (%@)", theWord, aType] : aType;
+}
+
+- (void)drawMarkInformation:(DeepFieldMark *)aMark radius:(double)aRadius
+{
+	NSPoint			p			= [self viewPointOfImagePoint:NSMakePoint([aMark x], [aMark y])];
+	NSString		*theText	= [NSString stringWithFormat:@"%@\nz = %.6g  (%@)\n%@\n%@",
+									[[aMark name] length] > 0 ? [aMark name] : @"(no name)",
+									[aMark z], RedshiftFlagText([aMark flag]), ObjectTypeText([aMark type]),
+									DeepFieldPositionText([aMark ra], [aMark dec])];
+	NSDictionary	*theAttributes	= @{NSFontAttributeName:			[NSFont systemFontOfSize:11.0],
+										NSForegroundColorAttributeName:	[NSColor whiteColor]};
+	NSRect			theBounds	= [self bounds],
+					theBox;
+	NSBezierPath	*theRing;
+
+	theRing = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(p.x - aRadius - 3.0, p.y - aRadius - 3.0, 2.0 * aRadius + 6.0, 2.0 * aRadius + 6.0)];
+	[theRing setLineWidth:2.0];
+	[[NSColor whiteColor] setStroke];
+	[theRing stroke];
+
+	theBox			= [theText boundingRectWithSize:NSMakeSize(360.0, 200.0) options:NSStringDrawingUsesLineFragmentOrigin attributes:theAttributes];
+	theBox.size		= NSMakeSize(ceil(NSWidth(theBox)) + 16.0, ceil(NSHeight(theBox)) + 10.0);
+	theBox.origin	= NSMakePoint(p.x + aRadius + 8.0, p.y - aRadius - 8.0 - NSHeight(theBox));
+	if (NSMaxX(theBox) > NSMaxX(theBounds) - 4.0)
+		theBox.origin.x = p.x - aRadius - 8.0 - NSWidth(theBox);
+	if (NSMinY(theBox) < NSMinY(theBounds) + 4.0)
+		theBox.origin.y = p.y + aRadius + 8.0;
+	theBox.origin.x = fmax(theBox.origin.x, NSMinX(theBounds) + 4.0);
+	theBox.origin.y = fmin(theBox.origin.y, NSMaxY(theBounds) - 4.0 - NSHeight(theBox));
+	[[NSColor colorWithWhite:0.0 alpha:0.78] setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:theBox xRadius:5.0 yRadius:5.0] fill];
+	[theText drawWithRect:NSInsetRect(theBox, 8.0, 5.0) options:NSStringDrawingUsesLineFragmentOrigin attributes:theAttributes];
+}
+
+- (void)drawMarkKey
+{
+	//	At the bottom right:  the colors from z = 0 to z_max, as the main view's color bar has them,
+	//	and what solid and dashed rings mean.
+	NSRect			theBounds	= [self bounds],
+					theBar,
+					theBox;
+	NSDictionary	*theAttributes	= @{NSFontAttributeName:			[NSFont systemFontOfSize:10.0],
+										NSForegroundColorAttributeName:	[NSColor colorWithWhite:0.92 alpha:1.0]};
+	double			theWidth	= 150.0,
+					theRange	= (_markRedshiftRange > 0.0 ? _markRedshiftRange : 1.0),
+					t,
+					x,
+					theLastRight;
+	NSUInteger		i,
+					n			= [_markColors count];
+	bool			theDashedFlag	= false;
+	NSString		*theLabel,
+					*theKey;
+	NSSize			theSize;
+	NSBezierPath	*theRing;
+	static const double	theRoundValues[] = {0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0};
+	static const CGFloat	theDashes[2]	= {3.0, 2.0};
+
+	for (DeepFieldMark *m in _marks)
+		if ( ! [m spectroscopic] )
+			theDashedFlag = true;
+	theKey	= (theDashedFlag ? @"spectroscopic" : @"spectroscopic redshift z");
+	theSize	= [theKey sizeWithAttributes:theAttributes];
+	if (theDashedFlag)
+		theSize.width += 24.0 + [@"other" sizeWithAttributes:theAttributes].width + 10.0;
+	theBox	= NSMakeRect(NSMaxX(theBounds) - 16.0 - fmax(theWidth, theSize.width + 18.0) - 8.0, 8.0,
+						 fmax(theWidth, theSize.width + 18.0) + 16.0, 8.0 + 14.0 + 13.0 + theSize.height + 8.0);
+	[[NSColor colorWithWhite:0.0 alpha:0.55] setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:theBox xRadius:5.0 yRadius:5.0] fill];
+
+	//	the bar
+	theBar = NSMakeRect(NSMaxX(theBox) - 8.0 - theWidth, NSMaxY(theBox) - 8.0 - 8.0, theWidth, 8.0);
+	for (i = 0; i < (NSUInteger) theWidth; i++)
+	{
+		t = (i + 0.5) / theWidth;
+		[(n > 0 ? _markColors[(NSUInteger) lround(t * (n - 1))] : [NSColor whiteColor]) setFill];
+		NSRectFill(NSMakeRect(NSMinX(theBar) + i, NSMinY(theBar), 1.0, NSHeight(theBar)));
+	}
+
+	//	its labels:  z = 0, round values that leave room, and z_max
+	theLabel	= [NSString stringWithFormat:@"%g", theRange];
+	theSize		= [theLabel sizeWithAttributes:theAttributes];
+	[theLabel drawAtPoint:NSMakePoint(NSMaxX(theBar) - theSize.width, NSMinY(theBar) - 2.0 - theSize.height) withAttributes:theAttributes];
+	x = NSMaxX(theBar) - theSize.width;
+	[@"z = 0" drawAtPoint:NSMakePoint(NSMinX(theBar), NSMinY(theBar) - 2.0 - theSize.height) withAttributes:theAttributes];
+	theLastRight = NSMinX(theBar) + [@"z = 0" sizeWithAttributes:theAttributes].width;
+	for (i = 0; i < sizeof(theRoundValues) / sizeof(theRoundValues[0]); i++)
+	{
+		if ( ! (theRoundValues[i] < 0.8 * theRange) )
+			break;
+		theLabel	= [NSString stringWithFormat:@"%g", theRoundValues[i]];
+		theSize		= [theLabel sizeWithAttributes:theAttributes];
+		t			= log1p(theRoundValues[i]) / log1p(theRange);
+		if (NSMinX(theBar) + t * theWidth - 0.5 * theSize.width < theLastRight + 5.0
+		 || NSMinX(theBar) + t * theWidth + 0.5 * theSize.width > x - 5.0)
+			continue;
+		[theLabel drawAtPoint:NSMakePoint(NSMinX(theBar) + t * theWidth - 0.5 * theSize.width, NSMinY(theBar) - 2.0 - theSize.height)
+			   withAttributes:theAttributes];
+		theLastRight = NSMinX(theBar) + t * theWidth + 0.5 * theSize.width;
+	}
+
+	//	the rings' key:  a solid ring for a spectroscopic redshift, and a dashed one for the others when they're shown
+	theSize = [theKey sizeWithAttributes:theAttributes];
+	[[NSColor colorWithWhite:0.92 alpha:1.0] setStroke];
+	theRing = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(NSMinX(theBox) + 8.0, NSMinY(theBox) + 6.0 + 0.5 * theSize.height - 5.0, 10.0, 10.0)];
+	[theRing setLineWidth:1.5];
+	[theRing stroke];
+	[theKey drawAtPoint:NSMakePoint(NSMinX(theBox) + 24.0, NSMinY(theBox) + 6.0) withAttributes:theAttributes];
+	if (theDashedFlag)
+	{
+		x = NSMinX(theBox) + 24.0 + [theKey sizeWithAttributes:theAttributes].width + 10.0;
+		theRing = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x, NSMinY(theBox) + 6.0 + 0.5 * theSize.height - 5.0, 10.0, 10.0)];
+		[theRing setLineWidth:1.5];
+		[theRing setLineDash:theDashes count:2 phase:0.0];
+		[theRing stroke];
+		[@"other" drawAtPoint:NSMakePoint(x + 16.0, NSMinY(theBox) + 6.0) withAttributes:theAttributes];
+	}
+}
+
+- (void)drawMarkStatus
+{
+	NSDictionary	*theAttributes	= @{NSFontAttributeName:			[NSFont systemFontOfSize:12.0],
+										NSForegroundColorAttributeName:	[NSColor whiteColor]};
+	NSSize			theSize			= [_markStatus sizeWithAttributes:theAttributes];
+	NSRect			theBounds		= [self bounds],
+					theBox			= NSMakeRect(NSMinX(theBounds) + 8.0, NSMaxY(theBounds) - 8.0 - theSize.height - 10.0,
+												 theSize.width + 16.0, theSize.height + 10.0);
+
+	[[NSColor colorWithWhite:0.0 alpha:0.65] setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:theBox xRadius:5.0 yRadius:5.0] fill];
+	[_markStatus drawAtPoint:NSMakePoint(NSMinX(theBox) + 8.0, NSMinY(theBox) + 5.0) withAttributes:theAttributes];
+}
+
+- (void)updateTrackingAreas
+{
+	[super updateTrackingAreas];
+	if (itsTrackingArea != nil)
+		[self removeTrackingArea:itsTrackingArea];
+	itsTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+						options:(NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect)
+						owner:self userInfo:nil];
+	[self addTrackingArea:itsTrackingArea];
+}
+
+- (void)mouseMoved:(NSEvent *)anEvent
+{
+	DeepFieldMark	*theMark;
+
+	if (_marks == nil)
+		return;
+	theMark = [self markNearViewPoint:[self convertPoint:[anEvent locationInWindow] fromView:nil]];
+	if (theMark != _markUnderPointer)
+	{
+		_markUnderPointer = theMark;
+		[self setNeedsDisplay:YES];
+	}
+}
+
+- (void)mouseExited:(NSEvent *)anEvent
+{
+	if (_markUnderPointer != nil)
+	{
+		_markUnderPointer = nil;
+		[self setNeedsDisplay:YES];
+	}
+}
+
+#pragma mark dragging
+
 - (void)mouseDown:(NSEvent *)anEvent
 {
 	itsLastDragPoint = [self convertPoint:[anEvent locationInWindow] fromView:nil];
@@ -2828,6 +3716,15 @@ static double SnapToPixels(double x, double b)
 #define kPrefCutoutPlace		@"DeepField.CutoutPlace"
 #define kPrefCutoutDegrees		@"DeepField.CutoutDegrees"	//	across the larger side
 #define kPrefCutoutPixels		@"DeepField.CutoutPixels"	//	along the larger side
+
+//	The redshift marks (step C):  the settings, and the items of the Marks menu.
+#define kPrefMarks				@"DeepField.RedshiftMarks"			//	on or off
+#define kPrefMarksAll			@"DeepField.RedshiftMarksAll"		//	the uncertain and photometric ones too
+#define kPrefMarksNumbers		@"DeepField.RedshiftMarksNumbers"	//	each redshift written beside its mark
+#define kItemMarksOnOff			@"#MarksOnOff"
+#define kItemMarksAll			@"#MarksAll"
+#define kItemMarksNumbers		@"#MarksNumbers"
+#define kItemMarksAgain			@"#MarksAgain"
 
 @interface DeepFieldLibrary (OpenedImages)
 - (void)removePreparedImagesOfField:(const DeepFieldInfo *)aField except:(NSString *)aFolder;
@@ -2878,6 +3775,16 @@ static double SnapToPixels(double x, double b)
 
 @end
 
+//	NED's answer for one field (step C), kept until the program quits or NED is asked again.
+@interface DeepFieldRedshiftList : NSObject
+@property (nonatomic, copy)		NSArray<DeepFieldMark *>	*marks;		//	nil if NED couldn't be asked
+@property (nonatomic, copy)		NSString					*error;
+@property (nonatomic)			bool						limitReached;
+@end
+
+@implementation DeepFieldRedshiftList
+@end
+
 @implementation DeepFieldWindowController
 {
 	__weak id<DeepFieldHost>	itsHost;
@@ -2891,6 +3798,11 @@ static double SnapToPixels(double x, double b)
 	NSSize						itsLastViewSize;
 	DeepFieldCutoutRequest		*itsCutoutRequest;	//	the sky cutout being made (step B), or nil
 	DeepFieldCutoutDialog		*itsCutoutDialog;
+	NSMutableDictionary<NSString *, DeepFieldRedshiftList *>	*itsRedshiftLists;	//	step C:  NED's answers, by field
+	DeepFieldRedshiftRequest	*itsRedshiftRequest;	//	the request under way, or nil
+	NSString					*itsRedshiftRequestKey;	//	the field it's for
+	NSArray<NSColor *>			*itsMarkColors;		//	the main view's redshift colors, as last asked
+	double						itsMarkRange;
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -2932,6 +3844,14 @@ static double SnapToPixels(double x, double b)
 		[itsDownloadsButton setAutoresizingMask:NSViewMinYMargin];
 		[itsDownloadsButton setToolTip:@"Fields that aren't in this copy of the program:  download them, or add them from files."];
 		[theContent addSubview:itsDownloadsButton];
+
+		itsRedshiftLists = [NSMutableDictionary dictionary];	//	step C
+		_marksButton = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(638.0, NSHeight(theFrame) - 34.0, 76.0, 28.0) pullsDown:YES];
+		[_marksButton setAutoresizingMask:NSViewMinYMargin];
+		[_marksButton setToolTip:@"Marks on the field for the objects whose redshifts NED, the NASA/IPAC Extragalactic Database, "
+								 @"gives, in the colors that the main view gives redshifts.  The pointer on a mark shows what NED says of it."];
+		[theContent addSubview:_marksButton];
+		[self rebuildMarksMenu];
 
 		_fieldView = [[DeepFieldView alloc] initWithFrame:NSMakeRect(0.0, DEEP_FIELD_BOTTOM_BAR, NSWidth(theFrame),
 												NSHeight(theFrame) - DEEP_FIELD_TOP_BAR - DEEP_FIELD_BOTTOM_BAR)];
@@ -3101,7 +4021,7 @@ static double SnapToPixels(double x, double b)
 	[self rebuildPopUp];	//	(the items for an image opened from a file come and go with it)
 	[_window setTitle:[NSString stringWithFormat:@"Deep Field:  %s", theField->itsName]];
 	[_fieldView setArcsecPerPixel:theField->itsArcsecPerPx];
-	[self refreshInfo];
+	[self refreshMarks];	//	(and the information line)
 	itsPreparation++;	//	any preparation under way is for another field
 
 	thePath = [theLibrary pathForField:theField];
@@ -3255,6 +4175,8 @@ static double SnapToPixels(double x, double b)
 		[_infoText setStringValue:[NSString stringWithFormat:@"%s.  %s %s, released %s.  %.3f\u2033 per pixel, %@.\nCredit:  %s.  %s",
 			_field->itsLongName, _field->itsTelescope, _field->itsInstrument, _field->itsReleased,
 			_field->itsArcsecPerPx, DeepFieldSizeText(_field), _field->itsCredit, _field->itsTerms]];
+	if (_marksNote != nil)	//	step C
+		[_infoText setStringValue:[NSString stringWithFormat:@"%@\n%@", [_infoText stringValue], _marksNote]];
 	[_infoText setToolTip:[_infoText stringValue]];
 	[self layOutBars];
 }
@@ -3821,6 +4743,292 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		credit:theCredit terms:@"This research made use of hips2fits, a service provided by CDS."]];
 }
 
+#pragma mark redshift marks
+
+//	Added December 2026 (step C of the image-viewer plan):  marks on the field for the objects whose
+//	redshifts NED gives, asked for once a field while the marks are on (see DeepFieldRedshiftRequest),
+//	placed by the field's place on the sky (see -skyMapping:ofField:), in the main view's redshift colors.
+
+- (void)rebuildMarksMenu
+{
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+	bool			theOnFlag		= [theDefaults boolForKey:kPrefMarks];
+	NSMenu			*theMenu		= [[NSMenu alloc] initWithTitle:@"Marks"];
+	NSMenuItem		*theItem;
+	NSArray			*theItems		= @[
+		@[@"Redshifts from NED",							kItemMarksOnOff,	@(theOnFlag),
+		  @"Asks NED once for each field shown while this is on:  only the field's place on the sky is sent."],
+		@[@"Include Uncertain and Photometric Redshifts",	kItemMarksAll,		@([theDefaults boolForKey:kPrefMarksAll]),
+		  @"Also marks, with dashed rings, the redshifts that NED flags as uncertain, photometric or estimated."],
+		@[@"Write Each Redshift beside Its Mark",			kItemMarksNumbers,	@([theDefaults boolForKey:kPrefMarksNumbers]),
+		  @"Up to 400 marks in sight;  the pointer on a mark always shows what NED says of it."],
+		@[@"Ask NED Again",									kItemMarksAgain,	@NO,
+		  @"Forgets NED's answer for this field, and asks again."]];
+
+	[theMenu setAutoenablesItems:NO];
+	[theMenu addItemWithTitle:@"Marks" action:NULL keyEquivalent:@""];	//	the pull-down's own title
+	for (NSArray *theEntry in theItems)
+	{
+		if ([theEntry[1] isEqualToString:kItemMarksAgain])
+			[theMenu addItem:[NSMenuItem separatorItem]];
+		theItem = [[NSMenuItem alloc] initWithTitle:theEntry[0] action:@selector(marksChosen:) keyEquivalent:@""];
+		[theItem setTarget:self];
+		[theItem setRepresentedObject:theEntry[1]];
+		[theItem setState:([theEntry[2] boolValue] ? NSControlStateValueOn : NSControlStateValueOff)];
+		[theItem setEnabled:([theEntry[1] isEqualToString:kItemMarksOnOff] ? YES :
+							 [theEntry[1] isEqualToString:kItemMarksAgain] ? (theOnFlag && _field != NULL && itsRedshiftLists[@(_field->itsKey)] != nil) :
+							 theOnFlag)];
+		[theItem setToolTip:theEntry[3]];
+		[theMenu addItem:theItem];
+	}
+	[_marksButton setMenu:theMenu];
+	[_marksButton setAutoenablesItems:NO];
+}
+
+- (void)marksChosen:(NSMenuItem *)sender
+{
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSString		*theItem		= [sender representedObject];
+
+	if ([theItem isEqualToString:kItemMarksOnOff])
+	{
+		[self setRedshiftMarks: ! [theDefaults boolForKey:kPrefMarks]];
+		return;
+	}
+	if ([theItem isEqualToString:kItemMarksAll])
+		[theDefaults setBool: ! [theDefaults boolForKey:kPrefMarksAll] forKey:kPrefMarksAll];
+	else
+	if ([theItem isEqualToString:kItemMarksNumbers])
+		[theDefaults setBool: ! [theDefaults boolForKey:kPrefMarksNumbers] forKey:kPrefMarksNumbers];
+	else
+	if ([theItem isEqualToString:kItemMarksAgain] && _field != NULL)
+		[itsRedshiftLists removeObjectForKey:@(_field->itsKey)];
+	[self refreshMarks];
+	[self rebuildMarksMenu];
+}
+
+- (void)setRedshiftMarks:(bool)anOnFlag
+{
+	[[NSUserDefaults standardUserDefaults] setBool:anOnFlag forKey:kPrefMarks];
+	[self refreshMarks];
+	[self rebuildMarksMenu];
+}
+
+- (NSString *)skyMapping:(DeepFieldSkyMapping *)aMapping ofField:(const DeepFieldInfo *)aField
+{
+	//	Where the field's pixels are on the sky:  a sky cutout's from its request, an image opened from a file
+	//	from its tags (unless its scale was typed), and a field of the program's from its file's tags, which
+	//	give the whole published image (the field may be a part of it).
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	NSString			*theKey		= @(aField->itsKey),
+						*thePath	= [theLibrary pathForField:aField],
+						*theError;
+	double				theRA,
+						theDec;
+
+	aMapping->itsRA0 = aMapping->itsDec0 = NAN;
+	if (thePath == nil)
+		return @"the field's file isn't here.";
+	if (aField->itsSource == DeepFieldOpened)
+	{
+		if ( ! [theLibrary openedImage:theKey centerRA:&theRA centerDec:&theDec] )
+			return ([theLibrary openedImageIsFromTags:theKey] ?
+						@"the file's tags don't give its place on the sky." :
+						@"its scale was typed, so its place on the sky isn't known.");
+		if ([theLibrary cutoutMapOfOpenedImage:theKey] != nil)
+		{
+			DeepFieldCutoutSkyMapping(theRA, theDec, aField->itsArcsecPerPx, aField->itsWidthPx, aField->itsHeightPx, aMapping);
+			return nil;
+		}
+		theError = DeepFieldReadSkyMapping(thePath, aField->itsWidthPx, aField->itsHeightPx, aMapping);
+	}
+	else
+	{
+		theError = DeepFieldReadSkyMapping(thePath,
+						aField->itsFileWidthPx  > 0 ? aField->itsFileWidthPx  : aField->itsWidthPx,
+						aField->itsFileHeightPx > 0 ? aField->itsFileHeightPx : aField->itsHeightPx, aMapping);
+		if (theError == nil)
+		{
+			aMapping->itsX0 -= aField->itsCropX;
+			aMapping->itsY0 -= aField->itsCropY;
+		}
+	}
+	if (theError != nil)	//	("The file's tags ..." in a sentence of its own)
+		theError = [[[theError substringToIndex:1] lowercaseString] stringByAppendingString:[theError substringFromIndex:1]];
+	return theError;
+}
+
+- (void)refreshMarks
+{
+	//	The marks for the field shown, and the information line:  NED asked if need be, and its answer
+	//	placed on the field.
+	NSUserDefaults				*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSString					*theKey,
+								*theError;
+	DeepFieldSkyMapping			theMapping;
+	DeepFieldRedshiftList		*theList;
+	NSMutableArray<DeepFieldMark *>	*theShown;
+	double						w,
+								h,
+								theRA,
+								theDec,
+								theRadius,
+								ra,
+								dec,
+								x,
+								y;
+	unsigned int				i;
+	NSUInteger					theSpectroscopic	= 0,
+								theOthers			= 0;
+	bool						theAllFlag			= [theDefaults boolForKey:kPrefMarksAll];
+
+	if (_field == NULL)
+		return;
+	theKey = @(_field->itsKey);
+	if ( ! [theDefaults boolForKey:kPrefMarks] )
+	{
+		[self cancelRedshiftRequest];
+		_marksNote = nil;
+		[_fieldView setMarks:nil];
+		[_fieldView setMarkStatus:nil];
+		[self refreshInfo];
+		return;
+	}
+	[self refreshMarkColors];
+	[_fieldView setMarkNumbers:[theDefaults boolForKey:kPrefMarksNumbers]];
+	[_fieldView setMarks:nil];
+	[_fieldView setMarkStatus:nil];
+	w = _field->itsWidthPx;
+	h = _field->itsHeightPx;
+
+	theError = [self skyMapping:&theMapping ofField:_field];
+	if (theError != nil)
+	{
+		_marksNote = [NSString stringWithFormat:@"No redshift marks:  %@", theError];
+		[self refreshInfo];
+		return;
+	}
+
+	theList = itsRedshiftLists[theKey];
+	if (theList == nil)
+	{
+		//	NED is asked for the circle around the field.
+		DeepFieldSkyOfPixel(&theMapping, 0.5 * w, 0.5 * h, &theRA, &theDec);
+		theRadius = 0.0;
+		for (i = 0; i < 4; i++)
+		{
+			DeepFieldSkyOfPixel(&theMapping, (i & 1) ? w : 0.0, (i & 2) ? h : 0.0, &ra, &dec);
+			theRadius = fmax(theRadius, DeepFieldAngleBetween(theRA, theDec, ra, dec));
+		}
+		theRadius = 1.01 * theRadius + 1.0 / 3600.0;
+		if ( ! (theRadius <= DEEP_FIELD_MAX_MARKS_RADIUS) )
+		{
+			_marksNote = [NSString stringWithFormat:@"No redshift marks:  the field reaches more than %g degrees from its center, "
+													@"more of the sky than NED is asked for at once.", DEEP_FIELD_MAX_MARKS_RADIUS];
+			[self refreshInfo];
+			return;
+		}
+		if ( ! [itsRedshiftRequestKey isEqualToString:theKey] )
+			[self askNEDForField:theKey ra:theRA dec:theDec radius:theRadius];
+		_marksNote = @"Redshift marks:  asking NED for the redshifts in this field…";
+		[_fieldView setMarkStatus:@"Asking NED for the redshifts in this field…"];
+		[self refreshInfo];
+		return;
+	}
+	if ([theList marks] == nil)
+	{
+		_marksNote = [NSString stringWithFormat:@"No redshift marks:  %@  (Marks > Ask NED Again tries again.)", [theList error]];
+		[self refreshInfo];
+		return;
+	}
+
+	//	the marks in the field
+	theShown = [NSMutableArray array];
+	for (DeepFieldMark *m in [theList marks])
+	{
+		if ( ! DeepFieldPixelOfSky(&theMapping, [m ra], [m dec], &x, &y) || ! (x >= 0.0 && x <= w && y >= 0.0 && y <= h) )
+			continue;
+		if ([m spectroscopic])
+			theSpectroscopic++;
+		else
+		{
+			theOthers++;
+			if ( ! theAllFlag )
+				continue;
+		}
+		[m setX:x];
+		[m setY:y];
+		[theShown addObject:m];
+	}
+	[_fieldView setMarks:theShown];
+	if (theSpectroscopic + theOthers == 0)
+		_marksNote = [NSString stringWithFormat:@"Redshift marks:  NED gives no redshifts in this field.  %@", gDeepFieldRedshiftCredit];
+	else
+		_marksNote = [NSString stringWithFormat:@"Redshift marks:  %lu %@ with spectroscopic redshifts from NED%@%@.  %@",
+			(unsigned long) theSpectroscopic, theSpectroscopic == 1 ? @"object" : @"objects",
+			theOthers == 0 ? @"" : [NSString stringWithFormat:(theAllFlag ?
+										@", and %lu with uncertain, photometric or estimated ones (dashed)" :
+										@";  %lu with uncertain, photometric or estimated ones aren't marked (see the Marks menu)"),
+										(unsigned long) theOthers],
+			[theList limitReached] ? [NSString stringWithFormat:@".  NED has more than %u in the circle around the field;  "
+										@"only %u of them are marked", DEEP_FIELD_MAX_MARKS, DEEP_FIELD_MAX_MARKS] : @"",
+			gDeepFieldRedshiftCredit];
+	[self refreshInfo];
+}
+
+- (void)refreshMarkColors
+{
+	id<DeepFieldHost>	theHost		= itsHost;
+	NSArray<NSColor *>	*theColors	= nil;
+	double				theRange	= 0.0;
+
+	if ([theHost respondsToSelector:@selector(deepFieldRedshiftColors:)])
+		theColors = [theHost deepFieldRedshiftColors:&theRange];
+	if ((theColors == itsMarkColors || [theColors isEqualToArray:itsMarkColors]) && theRange == itsMarkRange)
+		return;
+	itsMarkColors	= theColors;
+	itsMarkRange	= theRange;
+	[_fieldView setMarkColors:theColors];
+	[_fieldView setMarkRedshiftRange:theRange];
+}
+
+- (void)askNEDForField:(NSString *)aKey ra:(double)aRA dec:(double)aDec radius:(double)aRadius
+{
+	__weak DeepFieldWindowController	*theController	= self;
+	DeepFieldRedshiftRequest			*theRequest;
+
+	[self cancelRedshiftRequest];	//	(one at a time:  it was for another field)
+	theRequest = [[DeepFieldRedshiftRequest alloc] initWithRA:aRA dec:aDec radius:aRadius];
+	itsRedshiftRequest		= theRequest;
+	itsRedshiftRequestKey	= [aKey copy];
+	[theRequest startWithCompletion:^(NSString *anError)
+	{
+		DeepFieldWindowController	*c			= theController;
+		DeepFieldRedshiftList		*theList	= [[DeepFieldRedshiftList alloc] init];
+
+		if (c == nil)
+			return;
+		[theList setMarks:(anError == nil ? [theRequest marks] : nil)];
+		[theList setError:anError];
+		[theList setLimitReached:[theRequest limitReached]];
+		c->itsRedshiftLists[aKey] = theList;
+		if (c->itsRedshiftRequest == theRequest)
+		{
+			c->itsRedshiftRequest		= nil;
+			c->itsRedshiftRequestKey	= nil;
+		}
+		[c refreshMarks];
+		[c rebuildMarksMenu];
+	}];
+}
+
+- (void)cancelRedshiftRequest
+{
+	[itsRedshiftRequest cancel];
+	itsRedshiftRequest		= nil;
+	itsRedshiftRequestKey	= nil;
+}
+
 - (void)libraryChanged:(NSNotification *)aNotification
 {
 	[itsPyramids removeAllObjects];		//	a field's file may have come, gone or changed
@@ -3864,6 +5072,8 @@ static bool ReadNumber(NSString *aText, double *aValue)
 - (void)timerFired:(NSTimer *)aTimer
 {
 	[self followMainView];
+	if ([_fieldView marks] != nil)	//	step C:  the main view's redshift colors may have changed
+		[self refreshMarkColors];
 }
 
 - (void)closeWindow
