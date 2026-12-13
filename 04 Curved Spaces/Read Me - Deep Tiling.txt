@@ -1575,8 +1575,9 @@ of them and adds the others with dashed rings.  (In the Hubble Ultra Deep
 Field the photometric ones outnumber the spectroscopic ones about nine to
 one:  within 72 arcseconds of its center NED gave 17,549 redshifts on 13
 December 2026, 15,725 of them photometric and 1,714 spectroscopic without a
-"?".)  Stars, and the other
-objects in the Milky Way (types that NED starts with "!"), are left out.
+"?".)  Objects whose NED type has a "*" (stars, star clusters and the
+like) and objects in the Milky Way (types that NED starts with "!") are left
+out.
 Write Each Redshift beside Its Mark writes the redshifts beside up to 400
 marks in sight.  A ring goes where the
 image's tags, or a cutout's request, put the object, so it is only as good as
