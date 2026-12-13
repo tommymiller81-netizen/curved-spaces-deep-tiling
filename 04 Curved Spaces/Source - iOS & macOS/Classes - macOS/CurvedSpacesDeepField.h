@@ -278,6 +278,25 @@ extern double				DeepFieldHeldLogStretch(double aLogStretch);	//	from 0 to 1;  0
 extern void					DeepFieldStretchTable(double aBrightness, double aLogStretch, uint8_t aTable[256]);
 extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint8_t aTable[256]) CF_RETURNS_RETAINED;
 
+//	Since version 6.2.2:  the viewer mode, in which the Deep Field window zooms on its own, apart from the
+//	main view.  Its scale goes from half the scale at which the whole image fits the view to
+//	DEEP_FIELD_MAX_SCREEN_PIXELS screen pixels per image pixel (or to the whole image's fit, if that is
+//	closer still);  DeepFieldZoomLimits() gives the two, in points per image pixel, or false for an image
+//	or a view of no size.  It zooms continuously at a speed in doublings of the scale per second, above 0
+//	in and below 0 out, from DEEP_FIELD_MIN_ZOOM_SPEED to DEEP_FIELD_MAX_ZOOM_SPEED either way;
+//	DeepFieldZoomStep() is one step of it, which stops at the limit it zooms toward (and sets
+//	*aLimitReached).  DeepFieldCenterKeeping() is the image point to put at the view's middle so that an
+//	image point stays at a point of the view at a new scale (see -viewPointOfImagePoint:).
+#define DEEP_FIELD_MAX_SCREEN_PIXELS		16.0	//	screen pixels per image pixel, the closest view
+#define DEEP_FIELD_MIN_ZOOM_SPEED			0.05	//	doublings per second
+#define DEEP_FIELD_MAX_ZOOM_SPEED			2.0
+#define DEEP_FIELD_DEFAULT_ZOOM_SPEED		0.5
+#define DEEP_FIELD_ZOOM_SPEED_STEP			1.5		//	the factor of [ and ]
+extern bool		DeepFieldZoomLimits(double anImageWidth, double anImageHeight, double aViewWidth, double aViewHeight,
+									double aBackingScale, double *aMinPointsPerPixel, double *aMaxPointsPerPixel);
+extern double	DeepFieldZoomStep(double aPointsPerPixel, double aSpeed, double aSeconds, double aMin, double aMax, bool *aLimitReached);
+extern NSPoint	DeepFieldCenterKeeping(NSPoint anImagePoint, NSPoint aViewPoint, NSPoint aViewMiddle, double aPointsPerPixel);
+
 @interface DeepFieldView : NSView
 @property (nonatomic, strong)	DeepFieldPyramid	*pyramid;
 @property (nonatomic)			double				pointsPerPixel,		//	points per image pixel
@@ -321,6 +340,22 @@ extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint
 - (NSPoint)imagePointOfViewPoint:(NSPoint)aViewPoint;
 - (NSString *)pointerTextAtViewPoint:(NSPoint)aViewPoint;
 - (NSRect)navigatorRect;
+//	Since version 6.2.2:  the viewer mode.  In it the scroll wheel and a pinch zoom the field about the
+//	pointer, + and - zoom it by a factor of 1.25, 0 shows the whole field and 1 one image pixel to a screen
+//	pixel;  and the field zooms continuously about the view's middle at zoomSpeed (doublings per second,
+//	0 for none, held to the limits above), until it reaches a limit of its scale.  Space stops the zoom and
+//	starts it again at lastZoomSpeed, R reverses it, and ] and [ make it faster and slower by
+//	DEEP_FIELD_ZOOM_SPEED_STEP.  Out of the viewer mode the zoom stops, and the scroll wheel zooms the
+//	main view as before.  lastZoomSpeed is the last speed other than 0 (DEEP_FIELD_DEFAULT_ZOOM_SPEED at
+//	first), which the zoom goes on at.
+@property (nonatomic)			bool				viewerMode;
+@property (nonatomic)			double				zoomSpeed,
+														lastZoomSpeed;
+- (bool)zoomLimitsMin:(double *)aMin max:(double *)aMax;	//	false with no image or a view of no size
+- (void)zoomBy:(double)aFactor aboutViewPoint:(NSPoint)aViewPoint;	//	held to the limits
+- (void)changeZoomSpeedBy:(double)aFactor;	//	the speed's size, or the last speed's while the zoom is stopped
+- (void)showWholeField;
+- (void)showActualPixels;
 @end
 
 @interface DeepFieldWindowController : NSObject <NSWindowDelegate>
@@ -331,6 +366,10 @@ extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint
 @property (nonatomic, readonly)	NSPopUpButton		*fieldPopUp;
 @property (nonatomic, readonly)	NSTextField			*infoText;
 @property (nonatomic)			bool				synchronousPreparation;	//	for tests
+//	Since version 6.2.2:  the viewer mode (see DeepFieldView), with its checkbox and controls in the
+//	window's third row, kept in the settings.  In it the field doesn't follow the main view's scale, and
+//	a field newly shown fits the view.
+@property (nonatomic)			bool				viewerMode;
 - (void)showWindow;
 - (void)closeWindow;
 - (bool)isVisible;

@@ -17,7 +17,7 @@ A modified version of [Curved Spaces](https://www.geometrygames.org/CurvedSpaces
 
 After that the program opens like any other.
 
-If the release offers two zip files, the one whose name ends in `.program.only.zip` holds the program alone (about 13 MB). It downloads the Deep Field window's images that you choose, one at a time or in sets, from Window > Deep Field Downloads..., which shows each one's size and how long it would take. The other zip file holds the program with the window's 11 images (about 834 MB).
+If the release offers two zip files, the one whose name ends in `.program.only.zip` holds the program alone (about 17 MB). It downloads the Deep Field window's images that you choose, one at a time or in sets, from Window > Deep Field Downloads..., which shows each one's size and how long it would take. The other zip file holds the program with the window's 11 images (about 838 MB).
 
 Instead of steps 2 and 3, this command in Terminal removes the mark that macOS puts on a downloaded file:
 

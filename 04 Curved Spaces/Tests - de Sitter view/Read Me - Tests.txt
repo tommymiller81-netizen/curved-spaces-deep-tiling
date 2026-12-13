@@ -552,6 +552,45 @@ What the tests check
     the items of Webb's and Roman's pictures must be dimmed.  It needs no
     network, and puts the setting back as it was.
 
+12. The Deep Field window's viewer mode (support/mac/test-viewer-mode.m;  since
+    version 6.2.2, and on a Mac only).
+
+    It runs the program's own CurvedSpacesDeepField.m.  The limits of the
+    field's scale must be half the scale at which the whole image fits the
+    view, and 16 pixels of the screen to a pixel of the image, or the fit where
+    that is closer.  A step of the continuous zoom must multiply the scale by 2
+    to the power of the speed times the time, stop at the limit it reaches, and
+    leave a scale already beyond a limit where it is, though it may zoom back;
+    60 steps of a sixtieth of a second must make one step of a second.  The
+    image point that a zoom keeps in place is checked against values worked out
+    by hand.
+
+    A field view is given Roman's deep field (31,000 x 21,000 pixels, without
+    its image) in a view of 800 x 600 points.  Out of the viewer mode its zoom
+    must not start.  In it the speed must be held to 0.05 to 2 doublings a
+    second either way, anything but a number must stop the zoom and keep the
+    last speed, and ] must make a stopped zoom's next speed faster.  A zoom by
+    2 about a point must keep the image point under it in place, a zoom in must
+    stop at the closest scale and a zoom out at the farthest, the whole field
+    must fit, centered, and showing the pixels one to a pixel of the screen
+    must give a scale of 1.  The keys Space, R, ], [, +, -, 0 and 1 must do
+    what the main Read Me says, and the arrow keys must still move the field.
+    Run for half a second at one doubling a second, the zoom must take the
+    scale from 1 to between 2 to the power 0.3 and 0.7 (the margin is for the
+    timer);  run at two doublings a second, it must stop at the closest scale
+    and keep its speed, and likewise at the farthest;  with no image it must
+    stop.
+
+    A window is made, with a stand-in for the main view and its fields' folders
+    set to an empty temporary folder, and not shown.  It must open out of the
+    viewer mode, on a field that isn't there, and be able to fill the screen.
+    Out of the viewer mode the field must follow the main view's scale;  in it,
+    not, and Match Field of View must leave the main view as it is;  a field
+    newly shown must fit the view and then keep its zoom.  Back out of the
+    viewer mode, the zoom must stop and the field follow the main view at once.
+    The setting must be kept.  It needs no network, and puts the settings back
+    as they were.
+
 
 What the tests cannot check
 ---------------------------
@@ -598,11 +637,12 @@ one of GitHub's computers:
     its brightness and log stretch.
     Since the download choices, test 10, its downloads, with a request for one
     byte of each file that the program downloads from NASA;  since version
-    6.2.2, test 11, the window's opening field and the program's icon;  then
-    make-release-files.sh, from a second build with stand-ins for the 11
-    fields' images, and support/ci/check-release-files.sh, which unzips the two
-    files:  each must hold the program, signed, the one with the fields 11
-    images and the other none, with the same executable but for its signature.
+    6.2.2, test 11, the window's opening field and the program's icon, and test
+    12, its viewer mode;  then make-release-files.sh, from a second build with
+    stand-ins for the 11 fields' images, and support/ci/check-release-files.sh,
+    which unzips the two files:  each must hold the program, signed, the one
+    with the fields 11 images and the other none, with the same executable but
+    for its signature.
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
 The results show on the repository's Actions page, and as a green check mark
@@ -779,8 +819,8 @@ until it is fixed.
     between two processors can change the numbers of a few tiles.  The times
     will differ.
 
-8.  The program's icon and the Deep Field window's opening field (since version
-    6.2.2).
+8.  The program's icon, and the Deep Field window's opening field and viewer
+    mode (since version 6.2.2).
 
     -   Window > Program Icon:  each item changes the icon in the Dock at once,
         and the choice is kept after quitting and opening the program again.
@@ -796,6 +836,20 @@ until it is fixed.
         Field, and on another it names the field set.
     -   A copy of the program with settings of its own (another bundle
         identifier) opens the Deep Field window on Webb's First Deep Field.
+    -   The viewer mode, on Roman's deep field or the Hubble Ultra Deep Field:
+        check Viewer mode.  The field fits the window, and zooming the main
+        view no longer changes it.  The scroll wheel and a pinch zoom the field
+        about the pointer.  Zoom In and Zoom Out zoom smoothly about the
+        middle, without jumps or a stutter of the tiles, and stop by themselves
+        at the closest and the farthest scales;  Stop, Space, R, ] and [ do
+        what the main Read Me says, and the Speed slider changes the speed as
+        the zoom goes on.  Whole Field and 0 show the whole field, 1 its pixels
+        one to a pixel of the screen, and the zoom's text then reads 100%.  The
+        arrow keys and dragging move the field.  Match Field of View is dimmed.
+        Unchecked, the field follows the main view again at once.  The green
+        button fills the screen with the window, in either mode, and the rows
+        stay at the top.  The mode and the speed are kept after quitting and
+        opening the program again.
 
 Put the results in "What was tested before release" in the main Read Me.
 
@@ -858,6 +912,7 @@ support/mac/test-deep-field-downloads-Info.plist
                                 HTTP (built into its executable)
 support/mac/test-program-icon.m
                                 test 11 (macOS;  since version 6.2.2)
+support/mac/test-viewer-mode.m  test 12 (macOS;  since version 6.2.2)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;

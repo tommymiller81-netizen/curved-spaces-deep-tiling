@@ -3270,6 +3270,8 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 	CGImageRef			itsBlinkImage;		//	step F:  the picture to blink with, or NULL
 	CGAffineTransform	itsBlinkTransform;	//	its pixels to the field's
 	NSArray<NSString *>	*itsBlinkLabels;	//	the field's and its
+	NSTimer				*itsZoomTimer;		//	since version 6.2.2:  the viewer mode's continuous zoom, while it runs
+	NSTimeInterval		itsZoomTime;		//	and the time of its last step (the system's uptime)
 }
 
 - (instancetype)initWithFrame:(NSRect)aFrame
@@ -3283,6 +3285,7 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 		itsStretchedTiles = [[NSCache alloc] init];	//	step E
 		[itsStretchedTiles setTotalCostLimit:256 << 20];
 		DeepFieldStretchTable(0.0, 0.0, itsStretchTable);
+		_lastZoomSpeed	= DEEP_FIELD_DEFAULT_ZOOM_SPEED;	//	since version 6.2.2
 	}
 	return self;
 }
@@ -4192,13 +4195,36 @@ static NSString *ObjectTypeText(NSString *aType)
 {
 	//	The arrow keys move the field a quarter of the view;  + and - zoom the main view, and the field with
 	//	it, as scrolling does;  0 brings the field's center back to the middle, as a double-click does.
+	//	Since version 6.2.2, in the viewer mode, + and - zoom the field itself, 0 shows the whole field, 1 its
+	//	pixels one to a screen pixel, and Space, R, ] and [ stop and start the continuous zoom, reverse it,
+	//	and make it faster and slower.
 	NSString	*theKeys	= [anEvent charactersIgnoringModifiers];
 	unichar		k			= ([theKeys length] > 0 ? [theKeys characterAtIndex:0] : 0);
 	NSRect		theBounds	= [self bounds];
+	NSPoint		theMiddle	= NSMakePoint(NSMidX(theBounds), NSMidY(theBounds));
 	double		dx			= 0.0,
 				dy			= 0.0,
 				s			= _pointsPerPixel,
 				theFieldOfView;
+
+	if (_viewerMode)
+	{
+		switch (k)
+		{
+			case '+':
+			case '=':	[self zoomBy:KEY_ZOOM_FACTOR aboutViewPoint:theMiddle];			return;
+			case '-':
+			case '_':	[self zoomBy:1.0 / KEY_ZOOM_FACTOR aboutViewPoint:theMiddle];	return;
+			case '0':	[self showWholeField];											return;
+			case '1':	[self showActualPixels];										return;
+			case ' ':	[self setZoomSpeed:(_zoomSpeed != 0.0 ? 0.0 : _lastZoomSpeed)];	return;
+			case 'r':
+			case 'R':	[self setZoomSpeed:-(_zoomSpeed != 0.0 ? _zoomSpeed : _lastZoomSpeed)];	return;
+			case ']':	[self changeZoomSpeedBy:DEEP_FIELD_ZOOM_SPEED_STEP];				return;
+			case '[':	[self changeZoomSpeedBy:1.0 / DEEP_FIELD_ZOOM_SPEED_STEP];			return;
+			default:	break;	//	the arrow keys, as always
+		}
+	}
 
 	switch (k)
 	{
@@ -4267,8 +4293,154 @@ static NSString *ObjectTypeText(NSString *aType)
 
 - (void)scrollWheel:(NSEvent *)anEvent
 {
-	//	Zooming here zooms the main view, so that both keep the same scale.
-	[_host deepFieldScrollWheel:anEvent];
+	//	Zooming here zooms the main view, so that both keep the same scale.  Since version 6.2.2, in the
+	//	viewer mode, it zooms the field itself, about the pointer, as much as the main view zooms for the
+	//	same turn of the wheel (see CurvedSpacesGraphicsViewMac.m).
+	double	theDelta;
+
+	if ( ! _viewerMode )
+	{
+		[_host deepFieldScrollWheel:anEvent];
+		return;
+	}
+	theDelta = [anEvent scrollingDeltaY];
+	if (theDelta != 0.0)
+		[self zoomBy:exp(([anEvent hasPreciseScrollingDeltas] ? 0.01 : 0.1) * theDelta)
+		  aboutViewPoint:[self convertPoint:[anEvent locationInWindow] fromView:nil]];
+}
+
+- (void)magnifyWithEvent:(NSEvent *)anEvent
+{
+	//	Since version 6.2.2:  a pinch on the trackpad zooms the field about the pointer, in the viewer mode.
+	if (_viewerMode)
+		[self zoomBy:1.0 + [anEvent magnification] aboutViewPoint:[self convertPoint:[anEvent locationInWindow] fromView:nil]];
+	else
+		[super magnifyWithEvent:anEvent];
+}
+
+#pragma mark the viewer mode (since version 6.2.2)
+
+- (void)setViewerMode:(bool)aFlag
+{
+	_viewerMode = aFlag;
+	if ( ! aFlag )
+		[self setZoomSpeed:0.0];
+}
+
+- (void)setZoomSpeed:(double)aSpeed
+{
+	//	Doublings of the scale per second, at least DEEP_FIELD_MIN_ZOOM_SPEED and at most
+	//	DEEP_FIELD_MAX_ZOOM_SPEED either way;  0 (or anything but a number) stops.  Only in the viewer mode.
+	double	v	= (_viewerMode && isfinite(aSpeed) ? fmax(fmin(aSpeed, DEEP_FIELD_MAX_ZOOM_SPEED), -DEEP_FIELD_MAX_ZOOM_SPEED) : 0.0);
+
+	if (v != 0.0 && fabs(v) < DEEP_FIELD_MIN_ZOOM_SPEED)
+		v = copysign(DEEP_FIELD_MIN_ZOOM_SPEED, v);
+	_zoomSpeed = v;
+	if (v != 0.0)
+		_lastZoomSpeed = v;
+
+	if (v != 0.0 && itsZoomTimer == nil)
+	{
+		itsZoomTime		= [[NSProcessInfo processInfo] systemUptime];
+		itsZoomTimer	= [NSTimer timerWithTimeInterval:(1.0 / 60.0) target:self selector:@selector(zoomTimerFired:)
+												userInfo:nil repeats:YES];
+		[[NSRunLoop currentRunLoop] addTimer:itsZoomTimer forMode:NSRunLoopCommonModes];
+	}
+	if (v == 0.0 && itsZoomTimer != nil)
+	{
+		[itsZoomTimer invalidate];	//	(it keeps the view until then)
+		itsZoomTimer = nil;
+	}
+}
+
+- (void)setLastZoomSpeed:(double)aSpeed
+{
+	//	The speed the zoom goes on at, held as the zoom's speed is;  anything but a number leaves it.
+	if (isfinite(aSpeed) && aSpeed != 0.0)
+		_lastZoomSpeed = copysign(fmax(fmin(fabs(aSpeed), DEEP_FIELD_MAX_ZOOM_SPEED), DEEP_FIELD_MIN_ZOOM_SPEED), aSpeed);
+}
+
+- (void)changeZoomSpeedBy:(double)aFactor
+{
+	if ( ! (aFactor > 0.0) )
+		return;
+	if (_zoomSpeed != 0.0)
+		[self setZoomSpeed:_zoomSpeed * aFactor];
+	else
+		[self setLastZoomSpeed:_lastZoomSpeed * aFactor];
+}
+
+- (void)zoomTimerFired:(NSTimer *)aTimer
+{
+	//	A step for the time since the last, but at most a tenth of a second, so that the field doesn't
+	//	jump after a pause.  The zoom stops at the limit it reaches, and keeps its speed for Space and R.
+	NSTimeInterval	theTime	= [[NSProcessInfo processInfo] systemUptime];
+	double			theMin,
+					theMax,
+					s;
+	bool			theLimitFlag;
+
+	if ( ! [self zoomLimitsMin:&theMin max:&theMax] )
+	{
+		[self setZoomSpeed:0.0];	//	no field shown
+		return;
+	}
+	s = DeepFieldZoomStep(_pointsPerPixel, _zoomSpeed, fmin(theTime - itsZoomTime, 0.1), theMin, theMax, &theLimitFlag);
+	itsZoomTime = theTime;
+	[self setPointsPerPixel:s];
+	if (theLimitFlag)
+		[self setZoomSpeed:0.0];
+}
+
+- (bool)zoomLimitsMin:(double *)aMin max:(double *)aMax
+{
+	NSRect	theBounds	= [self bounds];
+
+	return _pyramid != nil
+		&& DeepFieldZoomLimits([_pyramid width], [_pyramid height], NSWidth(theBounds), NSHeight(theBounds), [self backingScale], aMin, aMax);
+}
+
+- (void)zoomBy:(double)aFactor aboutViewPoint:(NSPoint)aViewPoint
+{
+	//	The image point under aViewPoint stays there, unless the field's center would leave the image.
+	//	The scale is held to the limits, but a scale already beyond one isn't pulled back.
+	NSRect	theBounds	= [self bounds];
+	NSPoint	theImagePoint,
+			theCenter;
+	double	theMin,
+			theMax,
+			s;
+
+	if ( ! (aFactor > 0.0 && isfinite(aFactor)) || ! [self zoomLimitsMin:&theMin max:&theMax] || ! (_pointsPerPixel > 0.0) )
+		return;
+	s = _pointsPerPixel * aFactor;
+	s = (aFactor >= 1.0 ? fmin(s, fmax(theMax, _pointsPerPixel)) : fmax(s, fmin(theMin, _pointsPerPixel)));
+	theImagePoint	= [self imagePointOfViewPoint:aViewPoint];
+	theCenter		= DeepFieldCenterKeeping(theImagePoint, aViewPoint, NSMakePoint(NSMidX(theBounds), NSMidY(theBounds)), s);
+	_center			= NSMakePoint(fmin(fmax(theCenter.x, 0.0), [_pyramid width]),
+								  fmin(fmax(theCenter.y, 0.0), [_pyramid height]));
+	[self setPointsPerPixel:s];
+	[self setNeedsDisplay:YES];
+}
+
+- (void)showWholeField
+{
+	NSRect	theBounds	= [self bounds];
+
+	if (_pyramid == nil || ! (NSWidth(theBounds) > 0.0 && NSHeight(theBounds) > 0.0))
+		return;
+	_center = NSMakePoint(0.5 * [_pyramid width], 0.5 * [_pyramid height]);
+	[self setPointsPerPixel:fmin(NSWidth(theBounds) / [_pyramid width], NSHeight(theBounds) / [_pyramid height])];
+	[self setNeedsDisplay:YES];
+}
+
+- (void)showActualPixels
+{
+	//	one image pixel to a pixel of the screen, about the view's middle
+	NSRect	theBounds	= [self bounds];
+
+	if (_pointsPerPixel > 0.0)
+		[self zoomBy:(1.0 / [self backingScale]) / _pointsPerPixel aboutViewPoint:NSMakePoint(NSMidX(theBounds), NSMidY(theBounds))];
 }
 
 @end
@@ -4278,7 +4450,7 @@ static NSString *ObjectTypeText(NSString *aType)
 
 static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.2.2, below
 
-#define DEEP_FIELD_TOP_BAR		66.0	//	(40 before step E added its row of sliders)
+#define DEEP_FIELD_TOP_BAR		94.0	//	(40 before step E added its row of sliders, 66 before version 6.2.2 added the viewer mode's)
 #define DEEP_FIELD_BOTTOM_BAR	46.0
 #define kPrefDeepField			@"DeepField.Field"
 #define kPrefOpeningField		@"DeepField.OpeningField"	//	since version 6.2.2:  the field pinned, or none
@@ -4308,6 +4480,10 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 //	The brightness and the log stretch (step E).
 #define kPrefBrightness			@"DeepField.Brightness"		//	log2 of the gain
 #define kPrefLogStretch			@"DeepField.LogStretch"
+
+//	The viewer mode (since version 6.2.2):  on or off, and the zoom's speed, in doublings per second.
+#define kPrefViewerMode			@"DeepField.ViewerMode"
+#define kPrefZoomSpeed			@"DeepField.ZoomSpeed"
 
 @interface DeepFieldLibrary (OpenedImages)
 - (void)removePreparedImagesOfField:(const DeepFieldInfo *)aField except:(NSString *)aFolder;
@@ -4418,6 +4594,13 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 	DeepFieldCutoutRequest		*itsBlinkRequest;
 	NSTimer						*itsBlinkTimer;
 	NSString					*itsBlinkNote;			//	for the information line
+	NSButton					*itsViewerCheckbox,		//	since version 6.2.2:  the viewer mode's row
+								*itsWholeFieldButton;
+	NSArray<NSButton *>			*itsZoomButtons;		//	Zoom Out, Stop and Zoom In
+	NSSlider					*itsSpeedSlider;
+	NSTextField					*itsZoomText;
+	DeepFieldPyramid			*itsViewerPyramid;		//	the image fitted to the view, or kept, in the viewer mode
+	double						itsSavedZoomSpeed;
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -4474,7 +4657,9 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 		[theContent addSubview:_fieldView];
 
 		[self addStretchControlsTo:theContent top:NSHeight(theFrame) - 38.0];	//	step E (after the view, which it sets)
+		[self addViewerControlsTo:theContent top:NSHeight(theFrame) - 66.0];	//	since version 6.2.2
 		[_window setInitialFirstResponder:_fieldView];	//	step F:  the keyboard
+		[_window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];	//	since version 6.2.2:  it may fill the screen
 
 		_infoText = [NSTextField wrappingLabelWithString:@""];
 		[_infoText setFrame:NSMakeRect(12.0, 4.0, NSWidth(theFrame) - 24.0, DEEP_FIELD_BOTTOM_BAR - 8.0)];
@@ -4487,6 +4672,7 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
 													 name:DeepFieldLibraryChangedNotification object:nil];
 		[self rebuildPopUp];
+		[self setViewerMode:[[NSUserDefaults standardUserDefaults] boolForKey:kPrefViewerMode]];	//	(before the field, which then fits)
 		[self chooseFieldWithKey:[self openingKey]];	//	(HUDF_2004 at first, up to version 6.2.1)
 	}
 	return self;
@@ -4889,6 +5075,17 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 
 	if (itsHost == nil || _field == NULL)
 		return;
+	if ([_fieldView viewerMode])
+	{
+		//	Since version 6.2.2:  in the viewer mode the field zooms on its own, and a field newly shown
+		//	fits the view.
+		if ([_fieldView pyramid] != nil && [_fieldView pyramid] != itsViewerPyramid)
+		{
+			itsViewerPyramid = [_fieldView pyramid];
+			[_fieldView showWholeField];
+		}
+		return;
+	}
 	theFieldOfView	= [itsHost deepFieldMainFieldOfView];
 	theSize			= [itsHost deepFieldMainViewSize];
 	if (theFieldOfView == itsLastFieldOfView && NSEqualSizes(theSize, itsLastViewSize)
@@ -4903,7 +5100,7 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 {
 	NSSize	theSize;
 
-	if (itsHost == nil || _field == NULL)
+	if (itsHost == nil || _field == NULL || [_fieldView viewerMode])	//	(it sets the main view)
 		return;
 	theSize = [itsHost deepFieldMainViewSize];
 	[itsHost deepFieldSetMainFieldOfView:DeepFieldMatchingFieldOfView(_field, theSize.width, theSize.height)];
@@ -5524,6 +5721,194 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[self rebuildBlinkMenu];
 }
 
+#pragma mark the viewer mode (since version 6.2.2)
+
+static double ZoomSliderValue(double aSpeed)
+{
+	//	The speed slider runs from 0 to 1, evenly in the logarithm of the speed's size.
+	return log(fmax(fabs(aSpeed), DEEP_FIELD_MIN_ZOOM_SPEED) / DEEP_FIELD_MIN_ZOOM_SPEED)
+		 / log(DEEP_FIELD_MAX_ZOOM_SPEED / DEEP_FIELD_MIN_ZOOM_SPEED);
+}
+
+static double ZoomSpeedOfSlider(double aValue)
+{
+	return DEEP_FIELD_MIN_ZOOM_SPEED * pow(DEEP_FIELD_MAX_ZOOM_SPEED / DEEP_FIELD_MIN_ZOOM_SPEED, fmin(fmax(aValue, 0.0), 1.0));
+}
+
+static NSString *ZoomPercentText(double aPercent)
+{
+	return [NSString stringWithFormat:(aPercent >= 10.0 ? @"%.0f%%" : aPercent >= 1.0 ? @"%.1f%%" : @"%.2g%%"), aPercent];
+}
+
+- (void)addViewerControlsTo:(NSView *)aView top:(double)aTop
+{
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSFont			*theFont		= [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
+	NSString		*theOutTip		= @"Zooms out continuously at the speed set, until the whole field is half the size of the view.  "
+									  @"Space or Stop stops it, and R reverses it.",
+					*theStopTip		= @"Stops the zoom.  Space starts it again.",
+					*theInTip		= @"Zooms in continuously at the speed set, up to 16 pixels of the screen for each pixel of the image.  "
+									  @"Space or Stop stops it, and R reverses it.";
+	NSArray			*theTitles		= @[@"Zoom Out", @"Stop", @"Zoom In"],
+					*theTips		= @[theOutTip, theStopTip, theInTip];
+	const double	theLefts[3]		= {112.0, 186.0, 234.0},
+					theWidths[3]	= {72.0, 46.0, 66.0};
+	NSMutableArray	*theButtons		= [NSMutableArray arrayWithCapacity:3];
+	NSTextField		*theLabel;
+	NSButton		*theButton;
+	unsigned int	i;
+	double			theSpeed;
+
+	itsViewerCheckbox = [NSButton checkboxWithTitle:@"Viewer mode" target:self action:@selector(viewerModeChanged:)];
+	[itsViewerCheckbox setControlSize:NSControlSizeSmall];
+	[itsViewerCheckbox setFont:theFont];
+	[itsViewerCheckbox setFrame:NSMakeRect(10.0, aTop - 22.0, 98.0, 18.0)];
+	[itsViewerCheckbox setAutoresizingMask:NSViewMinYMargin];
+	[itsViewerCheckbox setToolTip:@"The field zooms on its own, apart from the main view:  scroll or pinch to zoom about the pointer, "
+								  @"drag to move it, and zoom continuously with the buttons.  Keys:  Space stops and goes on, R reverses, "
+								  @"] and [ speed up and slow down, + and - zoom a step, 0 shows the whole field, and 1 one pixel of the "
+								  @"image to a pixel of the screen."];
+	[aView addSubview:itsViewerCheckbox];
+
+	for (i = 0; i < 3; i++)
+	{
+		theButton = [NSButton buttonWithTitle:theTitles[i] target:self action:@selector(zoomButtonPressed:)];
+		[theButton setControlSize:NSControlSizeSmall];
+		[theButton setFont:theFont];
+		[theButton setFrame:NSMakeRect(theLefts[i], aTop - 23.0, theWidths[i], 22.0)];
+		[theButton setAutoresizingMask:NSViewMinYMargin];
+		[theButton setTag:i];	//	0 out, 1 stop, 2 in
+		[theButton setToolTip:theTips[i]];
+		[aView addSubview:theButton];
+		[theButtons addObject:theButton];
+	}
+	itsZoomButtons = theButtons;
+
+	theLabel = [NSTextField labelWithString:@"Speed:"];
+	[theLabel setFont:theFont];
+	[theLabel setAlignment:NSTextAlignmentRight];
+	[theLabel setFrame:NSMakeRect(302.0, aTop - 20.0, 44.0, 16.0)];
+	[theLabel setAutoresizingMask:NSViewMinYMargin];
+	[aView addSubview:theLabel];
+
+	theSpeed = ([theDefaults objectForKey:kPrefZoomSpeed] != nil ? [theDefaults doubleForKey:kPrefZoomSpeed] : DEEP_FIELD_DEFAULT_ZOOM_SPEED);
+	[_fieldView setLastZoomSpeed:fabs(theSpeed)];
+	itsSavedZoomSpeed = fabs([_fieldView lastZoomSpeed]);
+	itsSpeedSlider = [NSSlider sliderWithValue:ZoomSliderValue([_fieldView lastZoomSpeed]) minValue:0.0 maxValue:1.0
+										target:self action:@selector(zoomSpeedChanged:)];
+	[itsSpeedSlider setControlSize:NSControlSizeSmall];
+	[itsSpeedSlider setFrame:NSMakeRect(350.0, aTop - 22.0, 100.0, 20.0)];
+	[itsSpeedSlider setContinuous:YES];
+	[itsSpeedSlider setAutoresizingMask:NSViewMinYMargin];
+	[itsSpeedSlider setToolTip:@"How fast the field zooms:  from a doubling of its size every 20 seconds to two doublings a second.  "
+							   @"] and [ change it too."];
+	[aView addSubview:itsSpeedSlider];
+
+	itsWholeFieldButton = [NSButton buttonWithTitle:@"Whole Field" target:self action:@selector(showWholeField:)];
+	[itsWholeFieldButton setControlSize:NSControlSizeSmall];
+	[itsWholeFieldButton setFont:theFont];
+	[itsWholeFieldButton setFrame:NSMakeRect(456.0, aTop - 23.0, 92.0, 22.0)];
+	[itsWholeFieldButton setAutoresizingMask:NSViewMinYMargin];
+	[itsWholeFieldButton setToolTip:@"Shows the whole field in the view (the key 0)."];
+	[aView addSubview:itsWholeFieldButton];
+
+	itsZoomText = [NSTextField labelWithString:@""];
+	[itsZoomText setFont:theFont];
+	[itsZoomText setTextColor:[NSColor secondaryLabelColor]];
+	[itsZoomText setFrame:NSMakeRect(554.0, aTop - 20.0, 160.0, 16.0)];
+	[itsZoomText setAutoresizingMask:NSViewMinYMargin];
+	[itsZoomText setToolTip:@"The field's scale:  at 100%, one pixel of the image to one pixel of the screen."];
+	[aView addSubview:itsZoomText];
+}
+
+- (bool)viewerMode
+{
+	return [_fieldView viewerMode];
+}
+
+- (void)setViewerMode:(bool)aFlag
+{
+	[[NSUserDefaults standardUserDefaults] setBool:aFlag forKey:kPrefViewerMode];
+	[_fieldView setViewerMode:aFlag];
+	itsViewerPyramid	= [_fieldView pyramid];	//	the field shown keeps its scale and place
+	itsLastFieldOfView	= -1.0;					//	and out of the viewer mode follows the main view again at once
+	[self followMainView];
+	[self refreshViewerControls];
+}
+
+- (void)viewerModeChanged:(id)sender
+{
+	[self setViewerMode:([itsViewerCheckbox state] == NSControlStateValueOn)];
+	[_window makeFirstResponder:_fieldView];	//	for the keys
+}
+
+- (void)zoomButtonPressed:(id)sender
+{
+	double	theSize	= fabs([_fieldView lastZoomSpeed]);
+
+	switch ([sender tag])
+	{
+		case 0:		[_fieldView setZoomSpeed:-theSize];	break;
+		case 2:		[_fieldView setZoomSpeed:+theSize];	break;
+		default:	[_fieldView setZoomSpeed:0.0];		break;
+	}
+	[self refreshViewerControls];
+	[_window makeFirstResponder:_fieldView];
+}
+
+- (void)zoomSpeedChanged:(id)sender
+{
+	double	theSize	= ZoomSpeedOfSlider([itsSpeedSlider doubleValue]);
+
+	if ([_fieldView zoomSpeed] != 0.0)
+		[_fieldView setZoomSpeed:copysign(theSize, [_fieldView zoomSpeed])];
+	else
+		[_fieldView setLastZoomSpeed:copysign(theSize, [_fieldView lastZoomSpeed])];
+	[self refreshViewerControls];
+}
+
+- (void)showWholeField:(id)sender
+{
+	[_fieldView showWholeField];
+	[self refreshViewerControls];
+	[_window makeFirstResponder:_fieldView];
+}
+
+- (void)refreshViewerControls
+{
+	//	The controls' states, the scale shown, and the speed kept in the settings.  The slider follows
+	//	the speed that the keys set, but not while it is being dragged.
+	bool		theViewerFlag	= [_fieldView viewerMode];
+	double		theSpeed		= [_fieldView zoomSpeed],
+				theSize			= fabs([_fieldView lastZoomSpeed]),
+				thePercent		= 100.0 * [_fieldView pointsPerPixel] * ([_window backingScaleFactor] > 0.0 ? [_window backingScaleFactor] : 1.0),
+				theValue		= ZoomSliderValue(theSize);
+	NSString	*theText;
+
+	[itsViewerCheckbox setState:(theViewerFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	for (NSButton *theButton in itsZoomButtons)
+		[theButton setEnabled:theViewerFlag];
+	[itsSpeedSlider setEnabled:theViewerFlag];
+	[itsWholeFieldButton setEnabled:theViewerFlag];
+	[itsMatchButton setEnabled: ! theViewerFlag];
+	if (fabs([itsSpeedSlider doubleValue] - theValue) > 1e-6 && ([NSEvent pressedMouseButtons] & 1) == 0)
+		[itsSpeedSlider setDoubleValue:theValue];
+
+	if ([_fieldView pyramid] == nil || ! (thePercent > 0.0))
+		theText = @"";
+	else
+		theText = [NSString stringWithFormat:@"Zoom %@%@", ZoomPercentText(thePercent),
+					(theSpeed > 0.0 ? @", zooming in" : theSpeed < 0.0 ? @", zooming out" : @"")];
+	if ( ! [theText isEqualToString:[itsZoomText stringValue]] )
+		[itsZoomText setStringValue:theText];
+
+	if (theSize != itsSavedZoomSpeed)
+	{
+		[[NSUserDefaults standardUserDefaults] setDouble:theSize forKey:kPrefZoomSpeed];
+		itsSavedZoomSpeed = theSize;
+	}
+}
+
 - (void)stretchChanged:(id)sender
 {
 	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
@@ -6110,6 +6495,8 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		[self layOutBars];
 		[itsHost deepFieldPlaceWindow:_window];
 		itsPlacedFlag = true;
+		if ([_fieldView viewerMode])	//	since version 6.2.2:  the field fits the view at its first size
+			[_fieldView showWholeField];
 	}
 	[_window makeKeyAndOrderFront:nil];
 	[self followMainView];
@@ -6125,6 +6512,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	[self followMainView];
 	if ([_fieldView marks] != nil)	//	step C:  the main view's redshift colors may have changed
 		[self refreshMarkColors];
+	[self refreshViewerControls];	//	since version 6.2.2
 }
 
 - (void)closeWindow
@@ -6143,6 +6531,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	itsTimer = nil;
 	[self stopBlinking];		//	step F:  its timer and request end with the window
 	[self rebuildBlinkMenu];
+	[_fieldView setZoomSpeed:0.0];	//	since version 6.2.2:  and the viewer mode's zoom
 }
 
 @end
@@ -7884,3 +8273,66 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField)
 }
 
 @end
+
+
+#pragma mark - the viewer mode (since version 6.2.2)
+
+bool DeepFieldZoomLimits(
+	double	anImageWidth,		//	pixels
+	double	anImageHeight,
+	double	aViewWidth,			//	points
+	double	aViewHeight,
+	double	aBackingScale,		//	screen pixels per point
+	double	*aMinPointsPerPixel,
+	double	*aMaxPointsPerPixel)
+{
+	//	From half the scale at which the whole image fits the view, so that a zoom out can show it small,
+	//	to DEEP_FIELD_MAX_SCREEN_PIXELS screen pixels per image pixel, or to the whole image's fit if that is
+	//	closer still (a small image in a large view).
+	double	b	= (aBackingScale > 0.0 && isfinite(aBackingScale) ? aBackingScale : 1.0),
+			theFit;
+
+	if ( ! (anImageWidth > 0.0 && anImageHeight > 0.0 && aViewWidth > 0.0 && aViewHeight > 0.0) )
+		return false;
+	theFit = fmin(aViewWidth / anImageWidth, aViewHeight / anImageHeight);
+	*aMinPointsPerPixel	= 0.5 * theFit;
+	*aMaxPointsPerPixel	= fmax(DEEP_FIELD_MAX_SCREEN_PIXELS / b, theFit);
+	return true;
+}
+
+double DeepFieldZoomStep(
+	double	aPointsPerPixel,
+	double	aSpeed,				//	doublings per second:  above 0 in, below 0 out
+	double	aSeconds,
+	double	aMin,
+	double	aMax,
+	bool	*aLimitReached)		//	the step reached the limit it zooms toward, or began beyond it
+{
+	double	s	= aPointsPerPixel * exp2(aSpeed * fmax(aSeconds, 0.0));
+
+	*aLimitReached = false;
+	if (aSpeed > 0.0 && s >= aMax)
+	{
+		s = fmax(aMax, aPointsPerPixel);	//	(a scale already beyond the limit stays as it is)
+		*aLimitReached = true;
+	}
+	else
+	if (aSpeed < 0.0 && s <= aMin)
+	{
+		s = fmin(aMin, aPointsPerPixel);
+		*aLimitReached = true;
+	}
+	return s;
+}
+
+NSPoint DeepFieldCenterKeeping(
+	NSPoint	anImagePoint,		//	image pixels, x to the right and y down
+	NSPoint	aViewPoint,			//	where it is to stay, in the view's points
+	NSPoint	aViewMiddle,
+	double	aPointsPerPixel)	//	the new scale
+{
+	//	The inverse of -viewPointOfImagePoint: for the center:  x_view = x_mid + (x - c_x) s and
+	//	y_view = y_mid - (y - c_y) s.
+	return NSMakePoint(anImagePoint.x - (aViewPoint.x - aViewMiddle.x) / aPointsPerPixel,
+					   anImagePoint.y + (aViewPoint.y - aViewMiddle.y) / aPointsPerPixel);
+}

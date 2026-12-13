@@ -129,7 +129,11 @@ make-release-files.sh makes a release's two zip files:  the program with the 11
 fields, and the program alone.  The Deep Field window opens the first time on
 Webb's First Deep Field, where it opened on the Hubble Ultra Deep Field of 2004
 before, and the item Always Open on This Field in its menu of fields has it
-open on one field each time, whatever field was shown last.
+open on one field each time, whatever field was shown last.  Its viewer mode, a
+checkbox in the window's third row, has the field zoom on its own, apart from
+the main view:  about the pointer with the scroll wheel or a pinch, and
+continuously, at a speed that can be changed or reversed as it goes (see "The
+Deep Field window").
 
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
@@ -170,7 +174,7 @@ NASA.
 
 make-release-files.sh (since version 6.2.2, not yet released) makes the two
 zip files of a release from a build with the images:  the program with the 11
-fields (about 834 MB), and the same program without them (about 13 MB), which
+fields (about 838 MB), and the same program without them (about 17 MB), which
 downloads the fields chosen in its Deep Field Downloads window.  It checks
 that the build holds the 11 images, signs the second copy again (ad hoc), puts
 both files in "Build (without Xcode)/Release files", and uploads nothing:
@@ -1478,11 +1482,32 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
     act on the values as stored, which in these files are not proportional to
     the light, so they show more or less, and don't measure it.
 -   Drag to move the field in the window, double-click to bring its center back
-    to the middle, and scroll to zoom the main view, and the field with it.
+    to the middle, and scroll to zoom the main view, and the field with it (in
+    the viewer mode, below, the field alone).
 -   The keyboard (since step F of the image-viewer plan), after a click in the
     field:  the arrow keys move it a quarter of the view, + and - zoom the main
     view and the field with it by a factor of 1.25, and 0 brings the field's
-    center back to the middle.
+    center back to the middle (in the viewer mode, other keys below).
+-   The viewer mode (since version 6.2.2), the checkbox at the left of the
+    window's third row, for looking at a field on its own.  In it the field
+    keeps a scale of its own, which the main view no longer sets, and a field
+    newly chosen fits the window.  Scrolling, or a pinch on the trackpad, zooms
+    the field about the pointer.  Zoom In and Zoom Out zoom it continuously
+    about the middle, at the speed that Speed sets, from one doubling of the
+    scale in 20 seconds to two doublings a second, and Stop stops it;  the
+    speed can be changed while the zoom goes on.  Whole Field shows the whole
+    field, and the text at the right of the row gives the zoom:  at 100 percent
+    one pixel of the image fills one pixel of the screen.  The keys, after a
+    click in the field:  Space stops the zoom and starts it again, R reverses
+    it, ] and [ make it faster and slower by a factor of 1.5, + and - zoom by a
+    factor of 1.25, 0 shows the whole field and 1 its pixels one to a pixel of
+    the screen;  the arrow keys move the field as before.  The zoom stops by
+    itself at 16 pixels of the screen to a pixel of the image (closer for an
+    image smaller than the window) and at half the scale of the whole field.
+    Match Field of View is dimmed.  The mode and the speed are kept from launch
+    to launch.  Out of the viewer mode the field follows the main view again.
+    In either mode the green button at the top left has the window fill the
+    screen.
 -   The navigator (since step F), at the top right while the field doesn't
     fit in the view:  the whole field, small, with the part in sight outlined
     in yellow.  Click or drag in it to go there.
@@ -2792,6 +2817,16 @@ Version 6.2.2 (not yet released):
     the Hubble Ultra Deep Field of 2004), and Always Open on This Field in the
     window's menu of fields.  CurvedSpacesAppDelegate-Mac.m:  the Program Icon
     submenu of the Window menu, and the icon chosen shown at launch.
+-   CurvedSpacesDeepField.h and .m, the viewer mode:  the view's viewerMode,
+    zoomSpeed and lastZoomSpeed, its continuous zoom (a timer of a sixtieth of
+    a second), -zoomBy:aboutViewPoint:, -zoomLimitsMin:max:,
+    -changeZoomSpeedBy:, -showWholeField and -showActualPixels, and its scroll
+    wheel, pinch and keys in the viewer mode;  DeepFieldZoomLimits(),
+    DeepFieldZoomStep() and DeepFieldCenterKeeping();  the window's third row
+    (the Viewer mode checkbox, Zoom Out, Stop, Zoom In, Speed, Whole Field and
+    the zoom's text;  DEEP_FIELD_TOP_BAR is 94 points, was 66), the settings
+    DeepField.ViewerMode and DeepField.ZoomSpeed, and the window able to fill
+    the screen.
 -   CurvedSpacesDeepField.h and .m:  images opened from files
     (DeepFieldOpened, DeepFieldImageSize(), DeepFieldReadSpatialTags(),
     DeepFieldReadCredit(), DeepFieldNorthText(); the library's list of them,
@@ -2888,6 +2923,9 @@ Version 6.2.2 (not yet released):
     .github/workflows/tests.yml that runs it on macOS;  Tests - de Sitter
     view/support/ci/check-icon.sh also checks the folder Program Icons.  They
     are not part of the program.
+-   Tests - de Sitter view/support/mac/test-viewer-mode.m (new), and a step of
+    .github/workflows/tests.yml that runs it on macOS.  It is not part of the
+    program.
 
 
 Timings and memory
