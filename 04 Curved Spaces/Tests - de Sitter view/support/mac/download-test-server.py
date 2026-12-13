@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+#
+#	download-test-server.py
+#
+#	Added December 2026, with the Deep Field Downloads window's sets of fields and its resumed
+#	downloads.  See "Tests on GitHub" in "Read Me - Tests.txt".
+#
+#	A web server on this Mac alone (127.0.0.1), for test 10 (test-deep-field-downloads.m).  It
+#	serves one file at /file as NASA's server does, with an ETag, a Last-Modified date and byte
+#	ranges (Range, If-Range), so that the program's downloads can be tested without the network.
+#	Requests to /control change how it answers the next requests for the file:
+#
+#		/control?break=N		the next answer ends after N bytes of the file, as when the network fails
+#		/control?stall=N		the next answer sends N bytes, then nothing for 20 seconds
+#		/control?etag=X			the file's ETag becomes "X" (the file itself is the same)
+#		/control?ranges=0		ranges are no longer served:  every answer is the whole file (1:  again)
+#		/control?rate=N			the answers are sent at about N bytes a second (0:  as fast as it can)
+#
+#	/log answers with a line for each request for the file since the last /log:  its Range and
+#	If-Range, and the status of the answer.
+#
+#	Usage:	python3 -I download-test-server.py <file>
+#	It prints "port <n>" when it is ready, and stops when its standard input is closed.
+
+import email.utils
+import http.server
+import os
+import socket
+import sys
+import threading
+import time
+import urllib.parse
+
+CHUNK = 65536
+
+theLock = threading.Lock()
+theState = {"break": None, "stall": None, "etag": "v1", "ranges": True, "rate": 0.0}
+theLog = []
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+	protocol_version = "HTTP/1.1"
+
+	def log_message(self, aFormat, *someArguments):
+		pass	#	(quiet:  the test prints what it needs)
+
+	def send_text(self, aText):
+		theBody = aText.encode("utf-8")
+		self.send_response(200)
+		self.send_header("Content-Type", "text/plain; charset=utf-8")
+		self.send_header("Content-Length", str(len(theBody)))
+		self.send_header("Cache-Control", "no-store")
+		self.end_headers()
+		self.wfile.write(theBody)
+
+	def do_GET(self):
+		theURL = urllib.parse.urlsplit(self.path)
+		if theURL.path == "/control":
+			with theLock:
+				for theKey, theValue in urllib.parse.parse_qsl(theURL.query):
+					if theKey in ("break", "stall"):
+						theState[theKey] = int(theValue)
+					elif theKey == "etag":
+						theState["etag"] = theValue
+					elif theKey == "ranges":
+						theState["ranges"] = (theValue != "0")
+					elif theKey == "rate":
+						theState["rate"] = float(theValue)
+			self.send_text("ok\n")
+		elif theURL.path == "/log":
+			with theLock:
+				theText = "".join(theLine + "\n" for theLine in theLog)
+				theLog.clear()
+			self.send_text(theText)
+		elif theURL.path == "/file":
+			self.send_file()
+		else:
+			self.send_error(404)
+
+	def send_file(self):
+		with open(sys.argv[1], "rb") as theFile:
+			theData = theFile.read()
+		theLength = len(theData)
+		with theLock:
+			theETag = '"' + theState["etag"] + '"'
+			theRanges = theState["ranges"]
+			theBreak, theState["break"] = theState["break"], None
+			theStall, theState["stall"] = theState["stall"], None
+			theRate = theState["rate"]
+		theRange = self.headers.get("Range")
+		theIfRange = self.headers.get("If-Range")
+		theFirst = 0
+		theStatus = 200
+		if theRange is not None and theRanges and (theIfRange is None or theIfRange == theETag):
+			#	only the form the program sends, "bytes=<first>-"
+			if theRange.startswith("bytes=") and theRange.endswith("-") and theRange[6:-1].isdigit():
+				theFirst = int(theRange[6:-1])
+				theStatus = 206 if theFirst < theLength else 416
+		with theLock:
+			theLog.append("range=%s if-range=%s status=%d" % (theRange, theIfRange, theStatus))
+
+		if theStatus == 416:
+			self.send_response(416)
+			self.send_header("Content-Range", "bytes */%d" % theLength)
+			self.send_header("Content-Length", "0")
+			self.end_headers()
+			return
+		self.send_response(theStatus)
+		self.send_header("Content-Type", "image/png")
+		self.send_header("Accept-Ranges", "bytes" if theRanges else "none")
+		self.send_header("ETag", theETag)
+		self.send_header("Last-Modified", email.utils.formatdate(1765584000, usegmt=True))
+		self.send_header("Cache-Control", "no-store")
+		if theStatus == 206:
+			self.send_header("Content-Range", "bytes %d-%d/%d" % (theFirst, theLength - 1, theLength))
+		self.send_header("Content-Length", str(theLength - theFirst))
+		self.end_headers()
+
+		theBody = theData[theFirst:]
+		theLimit = len(theBody)
+		if theBreak is not None:
+			theLimit = min(theLimit, theBreak)
+		if theStall is not None:
+			theLimit = min(theLimit, theStall)
+		theStart = time.monotonic()
+		theSent = 0
+		try:
+			while theSent < theLimit:
+				theCount = min(CHUNK, theLimit - theSent)
+				self.wfile.write(theBody[theSent:theSent + theCount])
+				theSent += theCount
+				if theRate > 0.0:
+					theWait = theStart + theSent / theRate - time.monotonic()
+					if theWait > 0.0:
+						time.sleep(theWait)
+			self.wfile.flush()
+			if theStall is not None:
+				time.sleep(20.0)
+			if theSent < len(theBody):
+				#	the connection ends before the answer's length:  as when the network fails
+				self.close_connection = True
+				self.connection.shutdown(socket.SHUT_RDWR)
+		except (BrokenPipeError, ConnectionResetError, OSError):
+			self.close_connection = True
+
+
+def main():
+	if len(sys.argv) != 2 or not os.path.isfile(sys.argv[1]):
+		sys.stderr.write("usage:  python3 -I download-test-server.py <file>\n")
+		return 2
+	theServer = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+	theServer.daemon_threads = True
+	threading.Thread(target=theServer.serve_forever, daemon=True).start()
+	print("port %d" % theServer.server_address[1], flush=True)
+	sys.stdin.read()	#	until the test closes it
+	theServer.shutdown()
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

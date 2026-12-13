@@ -113,6 +113,15 @@ the faint parts of a field without changing its file, and its Blink menu
 shows a field in turn with a picture of the same place from one of those sky
 maps.
 
+Also since version 6.2.1 (not yet released), Deep Field Downloads offers the
+fields in four sets, A few, Some, Most and All, each with its size, the time
+it would take at the speed last measured, and the space free on the disk;  a
+download broken by the network goes on from where it stopped;  and Roman's
+deep field, of the galaxy cluster Abell 3128, is among the fields downloaded
+on request (see "Deep Field Downloads" in "The Deep Field window").
+make-release-files.sh makes a release's two zip files:  the program with the
+11 fields, and the program alone.
+
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
 binary files that versions 2.1 and 6.1 added without their contents:  three
@@ -149,6 +158,15 @@ folder named by DEEP_FIELDS_DIR:
 The program built for this release includes them.  Without them the program is
 built as usual, and Window > Deep Field Downloads... downloads each field from
 NASA.
+
+make-release-files.sh (since version 6.2.1, not yet released) makes the two
+zip files of a release from a build with the images:  the program with the 11
+fields (about 831 MB), and the same program without them (about 10 MB), which
+downloads the fields chosen in its Deep Field Downloads window.  It checks
+that the build holds the 11 images, signs the second copy again (ad hoc), puts
+both files in "Build (without Xcode)/Release files", and uploads nothing:
+
+    DEEP_FIELDS_DIR="<folder>" bash make-release-files.sh
 
 A program built this way compiles its GPU functions when it starts, from the
 .metal files in its Resources/Shaders folder, and reads its textures from the
@@ -1413,17 +1431,17 @@ The Deep Field window
 ---------------------
 
 Window > Deep Field opens a window, beside the main window, that shows one of
-14 Hubble and Webb deep fields at the main view's scale:  the same number of
-points per degree as at the center of the main view, which the window follows
-as you zoom.  The view and the fields' images are both gnomonic (perspective)
-projections, so their scales agree all across them, to a part in a million at
-0.1 degree.  The main view's field of view goes down to 0.01 degree (36
-arcseconds), narrower than every field:  the Hubble Deep Field is 0.0196 degree
-wide.
+15 Hubble, Webb and Roman deep fields at the main view's scale:  the same
+number of points per degree as at the center of the main view, which the
+window follows as you zoom.  The view and the fields' images are both gnomonic
+(perspective) projections, so their scales agree all across them, to a part in
+a million at 0.1 degree.  The main view's field of view goes down to 0.01
+degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
+0.0196 degree wide.
 
--   The menu of fields, under Hubble and Webb.  A field that this copy of the
-    program does not have is marked "(not downloaded)", and the window says how
-    to get it.
+-   The menu of fields, under Hubble, Webb and Roman.  A field that this copy
+    of the program does not have is marked "(not downloaded)", and the window
+    says how to get it.
 -   Match Field of View sets the main view's field of view to the field's width
     (to its height when the view is taller than wide), so that the field spans
     the main view:  0.0517 degree for the Hubble Ultra Deep Field.
@@ -1492,6 +1510,7 @@ arcseconds per pixel, and files in MB (10^6 bytes):
     Abell S1063, GLIMPSE (2026)                    2.18 x 2.18   0.031    22
   Downloaded on request (Window > Deep Field Downloads...):
     CEERS, the full mosaic (2023)                  23.10 x 7.70  0.030   535
+    Abell 3128, Roman's deep field (2026)          56.19 x 38.06 0.109   645
   Added by hand, from ESA's pages:
     COSMOS-Web, a massive galaxy group (2025)      6.44 x 6.44   0.030    67
     MIDIS, in the Hubble Ultra Deep Field (2025)   2.11 x 1.78   0.060    22
@@ -1499,6 +1518,17 @@ arcseconds per pixel, and files in MB (10^6 bytes):
 JADES, GOODS-North (2026) is NASA's image without its annotation:  the program
 keeps NASA's whole file (16,191 x 7,844 pixels) and shows its first 12,600
 columns.
+
+Abell 3128, Roman's deep field (2026), since version 6.2.1 (not yet released),
+is NASA's full-size JPEG image of the galaxy cluster Abell 3128, one of the
+first images of the Nancy Grace Roman Space Telescope, released December 7,
+2026 (Wide Field Instrument;
+https://science.nasa.gov/asset/roman/abell-3128/).  Its scale and north are
+those that its file's Astronomy Visualization Metadata (AVM) tags give, as the
+program reads them (see "Images opened from files"):  0.1088 arcsecond per
+pixel, and north 75.5 degrees counterclockwise from up.  At 31,000 x 21,000
+pixels it is prepared only on a Mac with 16 GB of memory or more:  the
+program's estimate for it is 7.8 GB (see below).
 
 Images opened from files.  Window > Open Image in Deep Field..., or Open
 Image File... at the end of the window's menu of fields, shows any image that
@@ -1664,14 +1694,38 @@ run the CEERS full mosaic took 167 s and 5.5 GB.
 Deep Field Downloads (Window > Deep Field Downloads..., or Downloads... in the
 Deep Field window) lists the fields that are not in the program, and any field
 of the program whose file is missing.  For each:  Download, from NASA, with a
-progress bar, and Cancel; Remove, for a downloaded file; Add File..., for a
-file downloaded in a web browser; and Open Page, the field's page.  A file is
-kept only if it is the field's image:  its size in pixels is checked, and its
-checksum (SHA-256) for every field but the two from ESA.  ESA's site does not
-let programs download its files, so those two are downloaded in a web browser
-(Open Page) and then added with Add File... in this window.  Downloaded files
-are kept in ~/Library/Application Support/Curved Spaces Deep Tiling/Deep
-Fields.
+progress bar, the time left, and Cancel;  Remove, for a downloaded file;  Add
+File..., for a file downloaded before, in a web browser or by this program on
+another Mac;  and Open Page, the field's page.  A file is kept only if it is
+the field's image:  its size in pixels is checked, and its checksum (SHA-256)
+for every field but the two from ESA.  ESA's site does not let programs
+download its files, so those two are downloaded in a web browser (Open Page)
+and then added with Add File... in this window.  Downloaded files are kept in
+~/Library/Application Support/Curved Spaces Deep Tiling/Deep Fields.
+
+Since version 6.2.1 (not yet released) the window also offers four sets of
+fields, each holding the one before:  A few (Hubble's first deep field and its
+eXtreme Deep Field, Webb's First Deep Field and GLIMPSE;  73 MB), Some (with
+Hubble's two Ultra Deep Fields and COSMOS around MoM-z14;  265 MB), Most (the
+11 fields of the program's full download;  851 MB) and All (with the CEERS
+full mosaic, Roman's deep field and the two from ESA;  2.1 GB).  Each set's
+line gives its number of fields and their size, and what of it is still to
+download, with the time that would take;  its Download button downloads those
+fields one after another, and Cancel stops.  The two fields from ESA are added
+by hand, as above.  The times come from the speed of the last download of 2 MB
+or more, or from Measure Speed, which downloads up to 16 MB of a field from
+NASA, for at most 10 seconds, and keeps none of it.  The window shows the
+space free on the disk of the downloads folder, and a download that would
+leave less than 1 GB free is not started.  The fields' rows scroll when there
+are more than six.
+
+A download broken by the network (since version 6.2.1, not yet released) keeps
+what has come, as the file "<file>.part" in the downloads folder.  Its row
+then offers Resume, and the next download of the field, alone or in a set,
+asks NASA's server for the rest of the file, if the server's file is still the
+one whose beginning the part holds (an HTTP range request with If-Range, RFC
+9110).  If the server's file has changed, the whole file comes again.  A
+cancelled download, and one whose file fails the check, is removed.
 
 Credits and terms.  The fields released by NASA and STScI are in the public
 domain unless stated otherwise (https://www.stsci.edu/copyright), and their
@@ -1710,6 +1764,10 @@ each field's credit below it.  The credits:
         Image Processing: Joseph DePasquale (STScI)
     Abell S1063, GLIMPSE (2026):  NASA, ESA, CSA, Vasily Kokorev (UT Austin);
         Image Processing: Alyssa Pagan (STScI)
+    Abell 3128, Roman's deep field (2026):  NASA, Caltech/IPAC, STScI; Image
+        Processing: Robert Hurt (Caltech/IPAC), Alyssa Pagan (STScI), Joseph
+        DePasquale (STScI), Dario Fadda (STScI), Vihang Mehta (Caltech/IPAC),
+        Maxime Rizzo (NASA-GSFC)
     COSMOS-Web, a massive galaxy group (2025):  ESA/Webb, NASA & CSA, G.
         Gozaliasl, A. Koekemoer, M. Franco, and the COSMOS-Web team
     MIDIS, in the Hubble Ultra Deep Field (2025):  ESA/Webb, NASA & CSA, G.
@@ -2612,6 +2670,17 @@ Since version 6.2.1 (not yet released):
     DeepFieldHeldLogStretch(), DeepFieldStretchTable(),
     DeepFieldCreateStretchedImage();  the view's tiles as shown, kept up to
     256 MB;  the window's row of two sliders and As in the File).
+-   CurvedSpacesDeepField.h and .m, the download choices:  the table's 15th
+    field, Roman's deep field (Abell3128_Roman_2026, under Roman in the
+    window's menu of fields);  the sets of fields (gDeepFieldSets,
+    DeepFieldSetFields(), DeepFieldSetMegabytes());  DeepFieldBytesText(),
+    DeepFieldDurationText() and DeepFieldFreeBytes();  resumed downloads and
+    the speed noted (DeepFieldDownloader's +partialBytesOfField:url:inFolder:,
+    +forgetPartOfField:inFolder:, +noteSpeed:, +measuredSpeed: and
+    -bytesPerSecond);  DeepFieldSpeedTest;  and in the Deep Field Downloads
+    window the sets, the speed, the free space, Resume, Add File... for each
+    field not here, and rows that scroll.
+-   make-release-files.sh (new):  the two zip files of a release.
 -   CurvedSpacesAppDelegate-Mac.m and CurvedSpacesWindowController.m:  Open
     Image in Deep Field... and Sky Cutout in Deep Field... in the Window
     menu;  since step C, the main view's redshift colors for the marks
@@ -2632,6 +2701,15 @@ Since version 6.2.1 (not yet released):
 -   Tests - de Sitter view/support/mac/test-deep-field-brightness.m (new,
     step E), and a step of .github/workflows/tests.yml that runs it on
     macOS.  It is not part of the program.
+-   Tests - de Sitter view/support/mac/test-deep-field-downloads.m,
+    download-test-server.py and test-deep-field-downloads-Info.plist (new, the
+    download choices), and a step of .github/workflows/tests.yml that runs the
+    test on macOS, with a request for one byte of each file that the program
+    downloads from NASA;  test-deep-field-files.m also reads Roman's deep
+    field's tags;  Tests - de Sitter view/support/ci/check-release-files.sh
+    (new), and a step that makes the two release files from a build with
+    stand-ins for the images and checks them.  They are not part of the
+    program.
 
 
 Timings and memory

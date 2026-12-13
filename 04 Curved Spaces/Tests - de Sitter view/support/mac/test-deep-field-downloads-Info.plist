@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+	test-deep-field-downloads-Info.plist
+
+	Added December 2026, for test 10 (test-deep-field-downloads.m), which is built into its
+	executable (see there):  it lets the test load from its own web server on this Mac by plain
+	HTTP.  The program itself downloads only by HTTPS.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

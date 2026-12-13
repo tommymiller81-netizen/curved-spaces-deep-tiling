@@ -17,6 +17,8 @@ A modified version of [Curved Spaces](https://www.geometrygames.org/CurvedSpaces
 
 After that the program opens like any other.
 
+If the release offers two zip files, the one whose name ends in `.program.only.zip` holds the program alone (about 10 MB). It downloads the Deep Field window's images that you choose, one at a time or in sets, from Window > Deep Field Downloads..., which shows each one's size and how long it would take. The other zip file holds the program with the window's 11 images (about 831 MB).
+
 Instead of steps 2 and 3, this command in Terminal removes the mark that macOS puts on a downloaded file:
 
     xattr -dr com.apple.quarantine "<folder>/Curved Spaces Deep Tiling.app"
@@ -30,7 +32,7 @@ A program built from the source, as below, opens without these steps on the Mac 
 
 This needs only clang, from Apple's Command Line Tools or Xcode, and makes `04 Curved Spaces/Build (without Xcode)/Curved Spaces Deep Tiling.app`.
 
-The Deep Field window's images (851 MB) are not in the repository. `build-mac.sh` copies them into the program from a folder named `Deep Fields` beside `04 Curved Spaces`, or from the folder named by `DEEP_FIELDS_DIR`; without them, the program downloads each field from NASA (Window > Deep Field Downloads...). The build attached to the release includes them.
+The Deep Field window's images (851 MB) are not in the repository. `build-mac.sh` copies them into the program from a folder named `Deep Fields` beside `04 Curved Spaces`, or from the folder named by `DEEP_FIELDS_DIR`; without them, the program downloads each field from NASA (Window > Deep Field Downloads...). The build attached to the release includes them. `make-release-files.sh` makes both zip files of a release, with and without the images, from such a build.
 
 ## License
 

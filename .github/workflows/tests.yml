@@ -211,6 +211,44 @@ jobs:
           bash "$TESTS/support/ci/report.sh" "Brightness on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'brightness:|ALL OF THE CHECKS PASSED|warning:'
 
+      - name: Test the Deep Field window's downloads (test 10)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          T="$TESTS/support/mac"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                -Wl,-sectcreate,__TEXT,__info_plist,"$T/test-deep-field-downloads-Info.plist" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$T/test-deep-field-downloads.m" \
+                -o "$RUNNER_TEMP/test-deep-field-downloads" \
+            && "$RUNNER_TEMP/test-deep-field-downloads" --server "$T/download-test-server.py" --live
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          #   Status 3:  NASA's server couldn't be reached, so only the checks without the network were made.
+          WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Downloads on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'deep field downloads:|ALL OF THE CHECKS PASSED|fields, |free on|Roman|test server|a whole download|broken:|resumed:|changed on the server|a whole part|a wrong byte|a second|_20[0-9][0-9]|not reached|warning:'
+
+      - name: Make the two release files, with stand-ins for the fields' images
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          {
+            mkdir -p "$RUNNER_TEMP/stand-ins"
+            for i in 01 02 03 04 05 06 07 08 09 10 11; do
+              cp "$PROGRAM/Source - common/CurvedSpacesImages.xcassets/AppIcon.appiconset/Galaxy-120.png" \
+                 "$RUNNER_TEMP/stand-ins/stand-in-$i.png"
+            done
+            DEEP_FIELDS_DIR="$RUNNER_TEMP/stand-ins" BUILD_DIR="$RUNNER_TEMP/release-build" \
+                bash "$PROGRAM/make-release-files.sh" \
+            && bash "$TESTS/support/ci/check-release-files.sh" "$RUNNER_TEMP/release-build/Release files"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Release files on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building version|deep fields:|MB  |release files:'
+
   breakages:
     name: Deliberate breakages
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository

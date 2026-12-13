@@ -10,7 +10,8 @@
 //		pixels read from a file's Astronomy Visualization Metadata (AVM) tags, in
 //		PNG, JPEG, TIFF and BigTIFF files that it writes with the tags of three of the program's fields
 //		(SMACS 0723 and JADES GOODS-South and GOODS-North, as their files carry them), at a tenth
-//		of their size, and in mirrored and older forms;  the expected values come from astropy's
+//		of their size, and in mirrored and older forms, and (since December 2026) the tags of Roman's
+//		deep field, at a hundredth of its size;  the expected values come from astropy's
 //		WCS of the same tags (see "What the tests check" in "Read Me - Tests.txt");
 //	-	the tags that must not be used:  those of the eXtreme Deep Field's file, which was cropped
 //		after it was tagged, those of CEERS, which give only the position, and none at all;
@@ -411,6 +412,21 @@ static NSString *GOODSNorthTags(bool aScaleFlag)
 	return theTags;
 }
 
+static NSString *RomanTags(void)
+{
+	//	Roman's deep field, Abell 3128 (Abell3128_Roman_2026.jpg, since December 2026), as NASA's file of
+	//	31,000 x 21,000 pixels carries them (read on 13 December 2026).
+	return [NSString stringWithFormat:@"%@%@%@%@%@%@%@%@",
+		Tag(@"Spatial.CoordinateFrame", @"ICRS"),
+		Tag(@"Spatial.CoordsystemProjection", @"TAN"),
+		Tag(@"Spatial.Quality", @"Full"),
+		Tag(@"Spatial.ReferenceDimension", Seq(@[@"31000", @"21000"])),
+		Tag(@"Spatial.ReferencePixel", Seq(@[@"15501.92392665285", @"10499.362564832925"])),
+		Tag(@"Spatial.ReferenceValue", Seq(@[@"52.649679092104215", @"-52.591604721498385"])),
+		Tag(@"Spatial.Rotation", @"75.48144740963062"),
+		Tag(@"Spatial.Scale", Seq(@[@"-3.0211405771072354e-05", @"3.020555569838125e-05"]))];
+}
+
 static NSString *XDFTags(void)
 {
 	//	The eXtreme Deep Field's file (XDF_2012.tif):  tags made for an image of 3,380 x 3,286 pixels.
@@ -457,6 +473,7 @@ enum
 	TagsGOODSNorthMatrix,
 	TagsXDF,
 	TagsCEERS,
+	TagsRoman,		//	(since December 2026)
 	TagsNone
 };
 
@@ -475,6 +492,7 @@ static const TestCase	gCases[] =
 	{"GOODS-North, scale, PNG",						"goodsn.png",	"public.png",	1619,  784, TagsGOODSNorthScale,			0.3002488, -61.3163, false, NULL},
 	{"GOODS-North, matrix only, TIFF",				"goodsn-m.tif",	"public.tiff",	1619,  784, TagsGOODSNorthMatrix,			0.3002487, -61.3163, false, NULL},
 	{"SMACS 0723 at a tenth of its size, BigTIFF",	"smacs-b.tif",	"bigtiff",		 454,  463, TagsSMACS,						0.2997074,  34.9685, false, NULL},
+	{"Roman's deep field at a hundredth, JPEG",		"roman.jpg",	"public.jpeg",	 310,  210, TagsRoman,						10.8750530, 75.4788, false, NULL},
 	{"XDF, tags for another image, PNG",			"xdf.png",		"public.png",	 238,  208, TagsXDF,						0.0,        0.0,     false, "3380 × 3286"},
 	{"CEERS, the position only, PNG",				"ceers.png",	"public.png",	 786,  772, TagsCEERS,						0.0,        0.0,     false, "position"},
 	{"no tags, PNG",								"none.png",		"public.png",	 300,  200, TagsNone,						0.0,        0.0,     false, "no tags"}
@@ -492,6 +510,7 @@ static bool ExpectedCenter(int aTags, double *aRA, double *aDec)
 		case TagsGOODSSouthMatrixMirrored:	*aRA =  53.1696225;	*aDec = -27.8225840;	return true;
 		case TagsGOODSNorthScale:			*aRA = 189.2289758;	*aDec =  62.2083409;	return true;
 		case TagsGOODSNorthMatrix:			*aRA = 189.2289757;	*aDec =  62.2083409;	return true;
+		case TagsRoman:						*aRA =  52.6496421;	*aDec = -52.5915545;	return true;
 		default:							*aRA = NAN;			*aDec = NAN;			return false;
 	}
 }
@@ -524,7 +543,9 @@ static const MappingCase	gMappingCases[] =
 	{TagsGOODSNorthScale,			1619,  784, 189.307529462,  62.182194890,  323.750003,  156.849975},
 	{TagsGOODSNorthScale,			1619,  784, 189.130173824,  62.244694231, 1457.050003,  666.449975},
 	{TagsGOODSNorthMatrix,			1619,  784, 189.307529352,  62.182194881,  323.750003,  156.849975},
-	{TagsGOODSNorthMatrix,			1619,  784, 189.130173863,  62.244694262, 1457.050003,  666.449975}
+	{TagsGOODSNorthMatrix,			1619,  784, 189.130173863,  62.244694262, 1457.050003,  666.449975},
+	{TagsRoman,						 310,  210,  52.463732327, -52.271701349,   61.995000,   42.005000},
+	{TagsRoman,						 310,  210,  52.850780639, -53.009681721,  278.995000,  178.505000}
 };
 
 static void CheckMapping(const TestCase *aCase, NSString *aPath, unsigned int aWidth, unsigned int aHeight)
@@ -577,6 +598,7 @@ static NSString *XMPForCase(const TestCase *aCase)
 		case TagsGOODSNorthMatrix:			return XMPPacket(GOODSNorthTags(false), nil, nil);
 		case TagsXDF:						return XMPPacket(XDFTags(), nil, nil);
 		case TagsCEERS:						return XMPPacket(CEERSTags(), nil, nil);
+		case TagsRoman:						return XMPPacket(RomanTags(), nil, nil);
 		default:							return nil;
 	}
 }

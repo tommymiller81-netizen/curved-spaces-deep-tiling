@@ -353,6 +353,14 @@ What the tests check
     pixels of the tagged image on the sky, the program must put them in the
     test image to 0.001 pixel, and back.
 
+    Since the download choices (December 2026) it also reads the tags of
+    Roman's deep field, Abell 3128, as NASA's file of 31,000 x 21,000 pixels
+    carries them, in a JPEG file at a hundredth of that size:  10.8750530
+    arcseconds per pixel at that size and north 75.4788 degrees, from astropy
+    and PyAVM in the same way (13 December 2026), with its center and two
+    other places.  The program's table gives the field 0.10875 arcsecond per
+    pixel and north 75.48, and test 10 checks those against these values.
+
 7.  The Deep Field window's sky cutouts (support/mac/test-sky-cutouts.m;
     since the changes after version 6.2.1, and on a Mac only).
 
@@ -459,6 +467,47 @@ What the tests check
     view must start with none, hold its settings to the limits, and say
     whether the image shown is adjusted.  It needs no network.
 
+10. The Deep Field window's downloads
+    (support/mac/test-deep-field-downloads.m, with
+    support/mac/download-test-server.py;  since the download choices,
+    December 2026, and on a Mac only).
+
+    It runs the program's own CurvedSpacesDeepField.m.  The four sets of
+    fields must each hold the one before, "Most" must be the 11 fields in the
+    program and "All" every field of the table, and their sizes must be the
+    sums of the table's:  73.30, 264.83, 851.32 and 2,120.85 MB.  The texts of
+    sizes and times are checked against values worked out by hand, and Roman's
+    deep field's entry in the table against its file's facts (645,330,402
+    bytes, 31,000 x 21,000 pixels) and the values of test 6.
+
+    The downloads are tested against a small web server that the test starts
+    on the Mac itself (download-test-server.py, on 127.0.0.1 only).  It serves
+    a test image of noise (1,100 x 900 pixels, about 3 MB) as NASA's server
+    serves the fields, with an ETag, a Last-Modified date and byte ranges, and
+    on request breaks an answer after some bytes, as the network does, or
+    changes the file's ETag.  It logs each request's Range and If-Range, and
+    the test compares the log with what the program must ask.  A whole
+    download must give the server's file, and leave no part.  A download
+    broken after 1,000,000 bytes must keep its part of exactly that size, with
+    its record (address, ETag, length);  the next download must ask for
+    "bytes=1000000-" with If-Range, get the rest (206), and give the whole
+    file.  After the file's ETag changes, the next download must get the whole
+    file again (200).  So must a server that serves no ranges.  A cancelled
+    download must leave no part.  A part that already holds the whole file
+    must be checked and put in place when the server says there's nothing
+    after it (416).  A part with one wrong byte must make the whole file fail
+    its checksum, and nothing of it is kept.  A download sent at about 4 MB a
+    second must note a speed between 1 and 8 MB a second, and the speed test,
+    sent at about 2 MB a second, must measure between 0.5 and 4.
+
+    With --live, it also asks NASA's server for the first byte of each file
+    that the program downloads (the 11 fields in the program, the CEERS full
+    mosaic and Roman's deep field):  each answer must be a part (206) whose
+    Content-Range gives the file's size in the table, to 0.005 MB, which is
+    what resuming needs.  It prints whether the server gives an ETag, strong
+    or weak, and a Last-Modified date.  If NASA's server can't be reached,
+    those checks are skipped with a warning.
+
 
 What the tests cannot check
 ---------------------------
@@ -502,6 +551,12 @@ one of GitHub's computers:
     few small requests to CDS's services, and since step C test 8, its
     redshift marks, with a few small requests to NED and hips2fits, and
     since step E test 9, its brightness and log stretch.
+    Since the download choices, test 10, its downloads, with a request for one
+    byte of each file that the program downloads from NASA;  then
+    make-release-files.sh, from a second build with stand-ins for the 11
+    fields' images, and support/ci/check-release-files.sh, which unzips the
+    two files:  each must hold the program, signed, the one with the fields 11
+    images and the other none, with the same executable but for its signature.
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
 The results show on the repository's Actions page, and as a green check mark
@@ -729,10 +784,20 @@ support/mac/test-redshift-marks.m
 support/mac/test-deep-field-brightness.m
                                 test 9 (macOS;  since step E of the
                                 image-viewer plan)
+support/mac/test-deep-field-downloads.m
+                                test 10 (macOS;  since the download choices)
+support/mac/download-test-server.py
+                                the web server on the Mac itself for test 10
+support/mac/test-deep-field-downloads-Info.plist
+                                lets test 10 load from that server by plain
+                                HTTP (built into its executable)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;
                                 since version 6.2.1)
+support/ci/check-release-files.sh
+                                checks the two zip files of a release (macOS;
+                                since the download choices)
 .github/workflows/tests.yml     (at the top of the repository) has GitHub
                                 run all of this at every push
 

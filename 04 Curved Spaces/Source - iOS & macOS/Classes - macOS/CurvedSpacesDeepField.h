@@ -45,7 +45,7 @@ typedef struct
 					itsCropY;
 } DeepFieldInfo;
 
-#define NUM_DEEP_FIELDS			14
+#define NUM_DEEP_FIELDS			15		//	(14 before Roman's deep field was added, December 2026)
 #define DEEP_FIELD_TILE_SIZE	1024	//	pixels, the prepared images' tiles
 
 extern const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS];
@@ -348,6 +348,15 @@ extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint
 @end
 
 //	One download:  from aURL into the downloads folder, checked, with its progress and its end.
+//	Since December 2026 (the download choices) a download broken by the network keeps its part
+//	("<file>.part"), and the next download of the field goes on from where it stopped, if the
+//	server still has the same file (an HTTP range request, with If-Range);  a cancelled download,
+//	or one whose file fails the check, is removed.  Each download of 2 MB or more notes the speed
+//	of the connection, for the times that the Downloads window estimates.
+#define kPrefDownloadSpeed		@"DeepField.DownloadSpeed"		//	bytes a second, the last measured
+#define kPrefDownloadSpeedDate	@"DeepField.DownloadSpeedDate"	//	when
+#define kPrefPartialDownloads	@"DeepField.PartialDownloads"	//	by field key:  the address, the
+																//		server's validator and the length
 @interface DeepFieldDownloader : NSObject <NSURLSessionDataDelegate>
 - (instancetype)initWithField:(const DeepFieldInfo *)aField
 						  url:(NSURL *)aURL
@@ -356,7 +365,41 @@ extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint
 				   completion:(void (^)(NSString *anError))aCompletion;	//	nil when the file is in place
 - (void)start;
 - (void)cancel;
+- (double)bytesPerSecond;	//	this download's speed so far, 0 before its first second
++ (int64_t)partialBytesOfField:(const DeepFieldInfo *)aField url:(NSURL *)aURL inFolder:(NSString *)aFolder;	//	what a download would go on from
++ (void)forgetPartOfField:(const DeepFieldInfo *)aField inFolder:(NSString *)aFolder;	//	removes the part and its record
++ (void)noteSpeed:(double)aBytesPerSecond;
++ (double)measuredSpeed:(NSDate **)aDate;	//	bytes a second, 0 if none was measured
 @end
+
+//	A short download of the first bytes of a file, to measure the speed of the connection
+//	(the Downloads window's Measure Speed, since December 2026).  It notes the speed as a
+//	download does.
+@interface DeepFieldSpeedTest : NSObject <NSURLSessionDataDelegate>
+- (instancetype)initWithURL:(NSURL *)aURL
+					  bytes:(int64_t)aBytes			//	at most this many, and for at most aSeconds
+					seconds:(double)aSeconds
+				 completion:(void (^)(double aBytesPerSecond, NSString *anError))aCompletion;
+- (void)start;
+- (void)cancel;
+@end
+
+//	Since December 2026 (the download choices):  four sets of the program's fields, for the
+//	Downloads window, each holding the one before.  "Most" is the fields in the program, and
+//	"All" every field.
+#define NUM_DEEP_FIELD_SETS	4
+typedef struct
+{
+	const char	*itsName,
+				*itsDescription,
+				*itsKeys[NUM_DEEP_FIELDS + 1];	//	NULL after the last
+} DeepFieldSet;
+extern const DeepFieldSet	gDeepFieldSets[NUM_DEEP_FIELD_SETS];
+extern NSArray<NSValue *>	*DeepFieldSetFields(const DeepFieldSet *aSet);	//	pointers to its fields, in the table's order
+extern double				DeepFieldSetMegabytes(const DeepFieldSet *aSet);
+extern NSString				*DeepFieldBytesText(double aBytes);			//	"73 MB", "2.1 GB"
+extern NSString				*DeepFieldDurationText(double aSeconds);		//	"about 4 minutes"
+extern double				DeepFieldFreeBytes(NSString *aFolder);			//	on the folder's disk, NAN if not known
 
 extern NSString *DeepFieldAddFile(const DeepFieldInfo *aField, NSString *aPath, NSString *aFolder);	//	error text, or nil
 

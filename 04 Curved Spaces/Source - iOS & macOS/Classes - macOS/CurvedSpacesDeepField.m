@@ -17,7 +17,8 @@
 
 //	The fields, from deep_fields_v61.csv (version 6.1, step 5):  their sizes in pixels, their scales in
 //	arcseconds per pixel, their credits and their terms of use.  The images' scales and orientations
-//	come from the releases' own figures (see the Read Me).
+//	come from the releases' own figures (see the Read Me), and Roman's deep field's (December 2026)
+//	from its file's AVM tags, as DeepFieldReadSpatialTags() reads them.
 const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 {
 	{"HDF_1995",
@@ -152,6 +153,17 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"Public domain (NASA/STScI release); show the credit as given.",
 		4199, 4199, 0.0312, 62.9, 21.67, DeepFieldBundled,
 		4199, 4199, 0, 0},
+	{"Abell3128_Roman_2026",	//	(December 2026, with the download choices:  its scale and north from its file's AVM tags)
+		"Abell 3128, Roman's deep field (2026)",
+		"Abell 3128, a galaxy cluster (deep field, one of Roman's first images)",
+		"Roman", "Wide Field Instrument", "December 7, 2026", "Abell3128_Roman_2026.jpg",
+		"https://assets.science.nasa.gov/content/dam/science/missions/rst/releases/2026/12/STScI-01M8YEM6DKGDVYNZAXYC0F3DBX.jpg/jcr:content/renditions/100.jpg",
+		"https://science.nasa.gov/asset/roman/abell-3128/",
+		"8421cb559f60c7d34c75d0738d9c071416c1be184a39b6872adca4aced7468ff",
+		"NASA, Caltech/IPAC, STScI; Image Processing: Robert Hurt (Caltech/IPAC), Alyssa Pagan (STScI), Joseph DePasquale (STScI), Dario Fadda (STScI), Vihang Mehta (Caltech/IPAC), Maxime Rizzo (NASA-GSFC)",
+		"Public domain (NASA/STScI release); show the credit as given.",
+		31000, 21000, 0.10875, 75.48, 645.33, DeepFieldDownload,
+		31000, 21000, 0, 0},
 	{"COSMOS-Web_2025",
 		"COSMOS-Web, a massive galaxy group (2025)",
 		"COSMOS-Web field, most massive galaxy group (Picture of the Month)",
@@ -4457,7 +4469,7 @@ static NSString *ObjectTypeText(NSString *aType)
 
 	[_fieldPopUp removeAllItems];
 	[_fieldPopUp setAutoenablesItems:NO];
-	for (NSString *theTelescope in @[@"Hubble", @"Webb"])
+	for (NSString *theTelescope in @[@"Hubble", @"Webb", @"Roman"])
 	{
 		if ([[_fieldPopUp menu] numberOfItems] > 0)
 			[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
@@ -6026,6 +6038,168 @@ NSString *DeepFieldAddFile(
 	return nil;
 }
 
+//	Since December 2026 (the download choices):  the sets of
+//	fields that the Downloads window offers, each holding the one before.
+const DeepFieldSet	gDeepFieldSets[NUM_DEEP_FIELD_SETS] =
+{
+	{"A few",	"two of Hubble's fields and two of Webb's",
+		{"HDF_1995", "XDF_2012", "SMACS0723_2022", "AbellS1063_GLIMPSE_2026", NULL}},
+	{"Some",	"Hubble's four fields and three of Webb's",
+		{"HDF_1995", "HUDF_2004", "XDF_2012", "HUDF_2014_UV", "SMACS0723_2022", "COSMOS_MoM-z14_2026",
+		 "AbellS1063_GLIMPSE_2026", NULL}},
+	{"Most",	"the 11 fields of the program's full download",
+		{"HDF_1995", "HUDF_2004", "XDF_2012", "HUDF_2014_UV", "SMACS0723_2022", "Pandora_UNCOVER_2023",
+		 "JADES_GOODS-S_2023", "CEERS_2023_crop", "JADES_GOODS-N_2026crop", "COSMOS_MoM-z14_2026",
+		 "AbellS1063_GLIMPSE_2026", NULL}},
+	{"All",		"every field:  the 11, the CEERS full mosaic and Roman's deep field from NASA, and the two from ESA",
+		{"HDF_1995", "HUDF_2004", "XDF_2012", "HUDF_2014_UV", "SMACS0723_2022", "Pandora_UNCOVER_2023",
+		 "JADES_GOODS-S_2023", "CEERS_2023_crop", "CEERS_2023_full", "JADES_GOODS-N_2026crop",
+		 "COSMOS_MoM-z14_2026", "AbellS1063_GLIMPSE_2026", "Abell3128_Roman_2026", "COSMOS-Web_2025",
+		 "MIDIS_HUDF_2025", NULL}}
+};
+
+NSArray<NSValue *> *DeepFieldSetFields(
+	const DeepFieldSet	*aSet)
+{
+	NSMutableArray<NSValue *>	*theFields	= [NSMutableArray array];
+	unsigned int				i,
+								j;
+
+	if (aSet == NULL)
+		return theFields;
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+		for (j = 0; j < NUM_DEEP_FIELDS && aSet->itsKeys[j] != NULL; j++)
+			if (strcmp(aSet->itsKeys[j], gDeepFields[i].itsKey) == 0)
+			{
+				[theFields addObject:[NSValue valueWithPointer:&gDeepFields[i]]];
+				break;
+			}
+	return theFields;
+}
+
+double DeepFieldSetMegabytes(
+	const DeepFieldSet	*aSet)
+{
+	double	theTotal	= 0.0;
+
+	for (NSValue *theValue in DeepFieldSetFields(aSet))
+		theTotal += ((const DeepFieldInfo *) [theValue pointerValue])->itsMegabytes;
+	return theTotal;
+}
+
+NSString *DeepFieldBytesText(
+	double	aBytes)
+{
+	//	In decimal units, as the Finder gives sizes:  "0.4 MB", "73 MB", "851 MB", "2.1 GB".
+	if ( ! (aBytes >= 0.0 && isfinite(aBytes)) )
+		return @"?";
+	if (aBytes < 0.95e6)
+		return [NSString stringWithFormat:@"%.1f MB", aBytes / 1e6];
+	if (aBytes < 999.5e6)
+		return [NSString stringWithFormat:@"%.0f MB", aBytes / 1e6];
+	return [NSString stringWithFormat:@"%.1f GB", aBytes / 1e9];
+}
+
+NSString *DeepFieldDurationText(
+	double	aSeconds)
+{
+	double	theMinutes;
+
+	if ( ! (aSeconds >= 0.0 && isfinite(aSeconds)) )
+		return @"a time not known";
+	if (aSeconds < 45.0)
+		return @"under a minute";
+	theMinutes = floor(aSeconds / 60.0 + 0.5);
+	if (theMinutes <= 1.0)
+		return @"about a minute";
+	if (theMinutes < 90.0)
+		return [NSString stringWithFormat:@"about %.0f minutes", theMinutes];
+	return [NSString stringWithFormat:@"about %.1f hours", aSeconds / 3600.0];
+}
+
+double DeepFieldFreeBytes(
+	NSString	*aFolder)
+{
+	//	The space free for files on the disk of aFolder, or of the nearest folder above it that exists.
+	NSString	*thePath	= aFolder;
+	NSNumber	*theFree	= nil;
+	NSURL		*theURL;
+
+	while ([thePath length] > 1 && ! [[NSFileManager defaultManager] fileExistsAtPath:thePath])
+		thePath = [thePath stringByDeletingLastPathComponent];
+	if ([thePath length] == 0)
+		return NAN;
+	theURL = [NSURL fileURLWithPath:thePath];
+	if ( ! [theURL getResourceValue:&theFree forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:NULL]
+	 || theFree == nil || [theFree longLongValue] <= 0 )	//	(0 on some disks;  then the plain figure)
+	{
+		theFree = nil;
+		if ( ! [theURL getResourceValue:&theFree forKey:NSURLVolumeAvailableCapacityKey error:NULL] )
+			theFree = nil;
+	}
+	return (theFree != nil ? [theFree doubleValue] : NAN);
+}
+
+static NSString *PartPath(const DeepFieldInfo *aField, NSString *aFolder)
+{
+	return [aFolder stringByAppendingPathComponent:[NSString stringWithFormat:@"%s.part", aField->itsFile]];
+}
+
+static NSDictionary *PartRecord(const DeepFieldInfo *aField)
+{
+	//	What a broken download of the field noted:  its address ("URL"), the server's validator of the
+	//	file ("Validator", its ETag or else its Last-Modified date, "" if it gave neither) and the
+	//	file's length in bytes ("Length", -1 if not known).
+	id	theRecord	= [[[NSUserDefaults standardUserDefaults] dictionaryForKey:kPrefPartialDownloads] objectForKey:@(aField->itsKey)];
+
+	return ([theRecord isKindOfClass:[NSDictionary class]] ? theRecord : nil);
+}
+
+static void SetPartRecord(const DeepFieldInfo *aField, NSDictionary *aRecord)	//	nil removes it
+{
+	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSMutableDictionary	*theRecords;
+
+	@synchronized ([DeepFieldDownloader class])
+	{
+		theRecords = [NSMutableDictionary dictionaryWithDictionary:([theDefaults dictionaryForKey:kPrefPartialDownloads] != nil ?
+							[theDefaults dictionaryForKey:kPrefPartialDownloads] : @{})];
+		if (aRecord != nil)
+			theRecords[@(aField->itsKey)] = aRecord;
+		else
+			[theRecords removeObjectForKey:@(aField->itsKey)];
+		if ([theRecords count] > 0)
+			[theDefaults setObject:theRecords forKey:kPrefPartialDownloads];
+		else
+			[theDefaults removeObjectForKey:kPrefPartialDownloads];
+	}
+}
+
+static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
+{
+	//	An answer's Content-Range, "bytes <first>-<last>/<length>", with "*" for a length not known
+	//	(RFC 9110, section 14.4).
+	NSScanner	*theScanner;
+	long long	theFirst	= -1,
+				theLast		= -1,
+				theLength	= -1;
+
+	if (aText == nil)
+		return false;
+	theScanner = [NSScanner scannerWithString:aText];
+	if ( ! ([theScanner scanString:@"bytes" intoString:NULL]
+		 && [theScanner scanLongLong:&theFirst]
+		 && [theScanner scanString:@"-" intoString:NULL]
+		 && [theScanner scanLongLong:&theLast]
+		 && [theScanner scanString:@"/" intoString:NULL]
+		 && ([theScanner scanString:@"*" intoString:NULL] || [theScanner scanLongLong:&theLength])
+		 && theFirst >= 0 && theLast >= theFirst) )
+		return false;
+	*aFirst		= theFirst;
+	*aLength	= theLength;
+	return true;
+}
+
 @implementation DeepFieldDownloader
 {
 	//	A data task writes the file straight into the downloads folder (as "<file>.part" until it has
@@ -6034,17 +6208,23 @@ NSString *DeepFieldAddFile(
 	NSURL					*itsURL;
 	NSString				*itsFolder,
 							*itsPartPath,
-							*itsWriteError;
+							*itsWriteError,
+							*itsRangeError;
 	void					(^itsProgress)(double);
 	void					(^itsCompletion)(NSString *);
 	NSURLSession			*itsSession;
 	NSURLSessionDataTask	*itsTask;
 	NSFileHandle			*itsFile;
-	int64_t					itsReceived,
-							itsExpected;
+	int64_t					itsOffset,			//	where this download asked to go on from:  the part's size when it began
+							itsReceived,		//	the part's size now
+							itsExpected,		//	the whole file's, -1 if not known
+							itsBytesThisTime;	//	received by this download
+	NSDate					*itsFirstData;
+	double					itsSpeed;			//	bytes a second, so far
 	NSInteger				itsStatus;
 	bool					itsCancelledFlag,
-							itsFinishedFlag;
+							itsFinishedFlag,
+							itsWholePartFlag;	//	the server said there's nothing after the part (416)
 }
 
 - (instancetype)initWithField:(const DeepFieldInfo *)aField url:(NSURL *)aURL toFolder:(NSString *)aFolder
@@ -6056,22 +6236,75 @@ NSString *DeepFieldAddFile(
 		itsField		= aField;
 		itsURL			= aURL;
 		itsFolder		= [aFolder copy];
-		itsPartPath		= [aFolder stringByAppendingPathComponent:[NSString stringWithFormat:@"%s.part", aField->itsFile]];
+		itsPartPath		= PartPath(aField, aFolder);
 		itsProgress		= [aProgress copy];
 		itsCompletion	= [aCompletion copy];
 		itsStatus		= 200;
+		itsExpected		= -1;
 	}
 	return self;
+}
+
++ (int64_t)partialBytesOfField:(const DeepFieldInfo *)aField url:(NSURL *)aURL inFolder:(NSString *)aFolder
+{
+	//	The size of the field's part, if a download can go on from it:  a download from the same address
+	//	left it, and it isn't larger than the file.
+	NSDictionary	*theRecord	= (aField != NULL ? PartRecord(aField) : nil);
+	NSDictionary	*theAttributes;
+	int64_t			theSize,
+					theLength;
+
+	if (theRecord == nil || aURL == nil || ! [theRecord[@"URL"] isEqual:[aURL absoluteString]])
+		return 0;
+	theAttributes	= [[NSFileManager defaultManager] attributesOfItemAtPath:PartPath(aField, aFolder) error:NULL];
+	theSize			= (theAttributes != nil ? (int64_t) [theAttributes fileSize] : 0);
+	theLength		= ([theRecord[@"Length"] isKindOfClass:[NSNumber class]] ? [theRecord[@"Length"] longLongValue] : -1);
+	return (theSize > 0 && (theLength <= 0 || theSize <= theLength) ? theSize : 0);
+}
+
++ (void)forgetPartOfField:(const DeepFieldInfo *)aField inFolder:(NSString *)aFolder
+{
+	if (aField == NULL)
+		return;
+	[[NSFileManager defaultManager] removeItemAtPath:PartPath(aField, aFolder) error:NULL];
+	SetPartRecord(aField, nil);
+}
+
++ (void)noteSpeed:(double)aBytesPerSecond
+{
+	if ( ! (aBytesPerSecond > 0.0 && isfinite(aBytesPerSecond)) )
+		return;
+	[[NSUserDefaults standardUserDefaults] setDouble:aBytesPerSecond forKey:kPrefDownloadSpeed];
+	[[NSUserDefaults standardUserDefaults] setObject:[NSDate date] forKey:kPrefDownloadSpeedDate];
+}
+
++ (double)measuredSpeed:(NSDate **)aDate
+{
+	double	theSpeed	= [[NSUserDefaults standardUserDefaults] doubleForKey:kPrefDownloadSpeed];
+	id		theDate		= [[NSUserDefaults standardUserDefaults] objectForKey:kPrefDownloadSpeedDate];
+
+	if (aDate != NULL)
+		*aDate = ([theDate isKindOfClass:[NSDate class]] ? theDate : nil);
+	return (theSpeed > 0.0 && isfinite(theSpeed) ? theSpeed : 0.0);
+}
+
+- (double)bytesPerSecond
+{
+	return itsSpeed;
 }
 
 - (void)start
 {
 	NSOperationQueue	*theQueue	= [[NSOperationQueue alloc] init];
+	NSMutableURLRequest	*theRequest;
+	id					theValidator;
 	int					theDescriptor;
 
 	[[NSFileManager defaultManager] createDirectoryAtPath:itsFolder withIntermediateDirectories:YES attributes:nil error:NULL];
-	[[NSFileManager defaultManager] removeItemAtPath:itsPartPath error:NULL];
-	theDescriptor = open([itsPartPath fileSystemRepresentation], O_WRONLY | O_CREAT | O_TRUNC, 0644);	//	(not atomically, through a temporary folder)
+	itsOffset = [DeepFieldDownloader partialBytesOfField:itsField url:itsURL inFolder:itsFolder];
+	if (itsOffset == 0)
+		[DeepFieldDownloader forgetPartOfField:itsField inFolder:itsFolder];
+	theDescriptor = open([itsPartPath fileSystemRepresentation], O_WRONLY | O_CREAT | (itsOffset > 0 ? O_APPEND : O_TRUNC), 0644);	//	(not atomically, through a temporary folder)
 	if (theDescriptor >= 0)
 		itsFile = [[NSFileHandle alloc] initWithFileDescriptor:theDescriptor closeOnDealloc:YES];
 	if (itsFile == nil)
@@ -6079,10 +6312,23 @@ NSString *DeepFieldAddFile(
 		dispatch_async(dispatch_get_main_queue(), ^{ [self finish:@"The downloads folder couldn't be written."]; });
 		return;
 	}
+	itsReceived = itsOffset;
+
+	theRequest = [NSMutableURLRequest requestWithURL:itsURL];
+	[theRequest setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];		//	from the server, never from a cache
+	[theRequest setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];	//	the file's own bytes, which ranges count
+	if (itsOffset > 0)
+	{
+		//	the rest of the file, if the server's file is still the one whose beginning the part holds
+		[theRequest setValue:[NSString stringWithFormat:@"bytes=%lld-", (long long) itsOffset] forHTTPHeaderField:@"Range"];
+		theValidator = PartRecord(itsField)[@"Validator"];
+		if ([theValidator isKindOfClass:[NSString class]] && [theValidator length] > 0)
+			[theRequest setValue:theValidator forHTTPHeaderField:@"If-Range"];
+	}
 	[theQueue setMaxConcurrentOperationCount:1];	//	the delegate's calls one at a time, in order
 	itsSession	= [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration]
 												delegate:self delegateQueue:theQueue];
-	itsTask		= [itsSession dataTaskWithURL:itsURL];
+	itsTask		= [itsSession dataTaskWithRequest:theRequest];
 	[itsTask resume];
 }
 
@@ -6107,16 +6353,63 @@ NSString *DeepFieldAddFile(
 - (void)URLSession:(NSURLSession *)aSession dataTask:(NSURLSessionDataTask *)aTask didReceiveResponse:(NSURLResponse *)aResponse
 	completionHandler:(void (^)(NSURLSessionResponseDisposition))aHandler
 {
-	itsStatus	= ([aResponse isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *) aResponse statusCode] : 200);
-	itsExpected	= [aResponse expectedContentLength];
-	aHandler(itsStatus == 200 ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
+	NSHTTPURLResponse	*theResponse	= ([aResponse isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *) aResponse : nil);
+	NSString			*theValidator;
+	int64_t				theFirst		= -1,
+						theLength		= -1;
+	NSError				*theError		= nil;
+	bool				theGoOnFlag		= false;
+
+	itsStatus = (theResponse != nil ? [theResponse statusCode] : 200);
+	if (itsStatus == 206)
+	{
+		//	the rest of the file, after the part
+		if (itsOffset > 0
+		 && ReadContentRange([theResponse valueForHTTPHeaderField:@"Content-Range"], &theFirst, &theLength)
+		 && theFirst == itsOffset)
+		{
+			itsExpected	= theLength;
+			theGoOnFlag	= true;
+		}
+		else
+			itsRangeError = @"The server sent another part of the file than the one asked for.";
+	}
+	else
+	if (itsStatus == 200)
+	{
+		//	the whole file, from its beginning:  the server's file has changed since the part was
+		//	downloaded, or it doesn't send parts of files
+		if (itsOffset > 0)
+		{
+			if ( ! [itsFile truncateAtOffset:0 error:&theError] )
+				itsWriteError = [theError localizedDescription];
+			itsOffset = itsReceived = 0;
+		}
+		itsExpected	= [aResponse expectedContentLength];
+		theGoOnFlag	= (itsWriteError == nil);
+	}
+	else
+	if (itsStatus == 416 && itsOffset > 0)
+		itsWholePartFlag = true;	//	nothing after the part:  it may be the whole file, which the check will tell
+
+	if (theGoOnFlag)
+	{
+		theValidator = [theResponse valueForHTTPHeaderField:@"ETag"];
+		if (theValidator == nil || [theValidator hasPrefix:@"W/"])	//	(a weak ETag can't be used in If-Range)
+			theValidator = [theResponse valueForHTTPHeaderField:@"Last-Modified"];
+		SetPartRecord(itsField, @{	@"URL"			: [itsURL absoluteString],
+									@"Validator"	: (theValidator != nil ? theValidator : @""),
+									@"Length"		: @(itsExpected)});
+	}
+	aHandler(theGoOnFlag ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
 }
 
 - (void)URLSession:(NSURLSession *)aSession dataTask:(NSURLSessionDataTask *)aTask didReceiveData:(NSData *)aData
 {
 	NSError	*theError	= nil;
 	double	theExpected,
-			theFraction;
+			theFraction,
+			theSeconds;
 	void	(^theProgress)(double)	= itsProgress;
 
 	if (itsWriteError != nil)
@@ -6127,7 +6420,13 @@ NSString *DeepFieldAddFile(
 		[aTask cancel];
 		return;
 	}
-	itsReceived += (int64_t) [aData length];
+	if (itsFirstData == nil)
+		itsFirstData = [NSDate date];
+	itsReceived			+= (int64_t) [aData length];
+	itsBytesThisTime	+= (int64_t) [aData length];
+	theSeconds = -[itsFirstData timeIntervalSinceNow];
+	if (theSeconds >= 1.0)
+		itsSpeed = (double) itsBytesThisTime / theSeconds;
 	theExpected = (itsExpected > 0 ? (double) itsExpected : 1e6 * itsField->itsMegabytes);
 	theFraction = fmin((double) itsReceived / theExpected, 1.0);
 	if (theProgress != NULL)
@@ -6138,18 +6437,38 @@ NSString *DeepFieldAddFile(
 {
 	NSString			*thePart	= itsPartPath,
 						*theFinal	= [itsFolder stringByAppendingPathComponent:@(itsField->itsFile)],
+						*theFolder	= itsFolder,
 						*theProblem	= nil;
 	const DeepFieldInfo	*theField	= itsField;
+	double				theSeconds	= (itsFirstData != nil ? -[itsFirstData timeIntervalSinceNow] : 0.0);
+	bool				theKeepFlag	= false;
 
 	[itsFile closeFile];
 	itsFile = nil;
+	if (itsBytesThisTime >= 2000000 && theSeconds >= 0.5)	//	enough to measure the connection's speed
+		[DeepFieldDownloader noteSpeed:(double) itsBytesThisTime / theSeconds];
+
 	if (itsCancelledFlag)			theProblem = @"Cancelled.";
 	else if (itsWriteError != nil)	theProblem = itsWriteError;
-	else if (itsStatus != 200)		theProblem = [NSString stringWithFormat:@"The server answered %ld.", (long) itsStatus];
-	else if (anError != nil)		theProblem = [anError localizedDescription];
+	else if (itsRangeError != nil)	theProblem = itsRangeError;
+	else if (itsWholePartFlag)		theProblem = nil;		//	(the part is checked below)
+	else if (itsStatus != 200 && itsStatus != 206)
+	{
+		theProblem	= [NSString stringWithFormat:@"The server answered %ld.", (long) itsStatus];
+		theKeepFlag	= (itsStatus >= 500);	//	a trouble of the server's, which may pass
+	}
+	else if (anError != nil)
+	{
+		//	broken by the network:  the part is kept, and the next download goes on from it
+		theProblem	= [NSString stringWithFormat:@"%@  Stopped at %@ of %@;  the next download goes on from there.",
+						[anError localizedDescription], DeepFieldBytesText((double) itsReceived),
+						DeepFieldBytesText(itsExpected > 0 ? (double) itsExpected : 1e6 * itsField->itsMegabytes)];
+		theKeepFlag	= (itsReceived > 0);
+	}
 	if (theProblem != nil)
 	{
-		[[NSFileManager defaultManager] removeItemAtPath:thePart error:NULL];
+		if ( ! theKeepFlag )
+			[DeepFieldDownloader forgetPartOfField:theField inFolder:theFolder];
 		dispatch_async(dispatch_get_main_queue(), ^{ [self finish:theProblem]; });
 		return;
 	}
@@ -6167,9 +6486,8 @@ NSString *DeepFieldAddFile(
 				if ( ! [[NSFileManager defaultManager] moveItemAtPath:thePart toPath:theFinal error:NULL] )
 					theResult = @"The downloaded file couldn't be put in place.";
 			}
-			if (theResult != nil)
-				[[NSFileManager defaultManager] removeItemAtPath:thePart error:NULL];
-			else
+			[DeepFieldDownloader forgetPartOfField:theField inFolder:theFolder];	//	the part, if it's still there, and its record
+			if (theResult == nil)
 				[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldLibraryChangedNotification object:nil];
 			[self finish:theResult];
 		});
@@ -6179,18 +6497,148 @@ NSString *DeepFieldAddFile(
 @end
 
 
+@implementation DeepFieldSpeedTest
+{
+	NSURL					*itsURL;
+	int64_t					itsLimit,
+							itsReceived;
+	double					itsSeconds;
+	void					(^itsCompletion)(double, NSString *);
+	NSURLSession			*itsSession;
+	NSURLSessionDataTask	*itsTask;
+	NSDate					*itsFirstData;
+	NSInteger				itsStatus;
+	bool					itsCancelledFlag,
+							itsEnoughFlag,
+							itsFinishedFlag;
+}
+
+- (instancetype)initWithURL:(NSURL *)aURL bytes:(int64_t)aBytes seconds:(double)aSeconds
+				 completion:(void (^)(double aBytesPerSecond, NSString *anError))aCompletion
+{
+	self = [super init];
+	if (self != nil)
+	{
+		itsURL			= aURL;
+		itsLimit		= aBytes;
+		itsSeconds		= aSeconds;
+		itsCompletion	= [aCompletion copy];
+		itsStatus		= 200;
+	}
+	return self;
+}
+
+- (void)start
+{
+	NSOperationQueue	*theQueue	= [[NSOperationQueue alloc] init];
+	NSMutableURLRequest	*theRequest	= [NSMutableURLRequest requestWithURL:itsURL];
+
+	[theRequest setValue:[NSString stringWithFormat:@"bytes=0-%lld", (long long) itsLimit - 1] forHTTPHeaderField:@"Range"];
+	[theRequest setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+	[theRequest setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+	[theQueue setMaxConcurrentOperationCount:1];
+	itsSession	= [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
+												delegate:self delegateQueue:theQueue];
+	itsTask		= [itsSession dataTaskWithRequest:theRequest];
+	[itsTask resume];
+}
+
+- (void)cancel
+{
+	itsCancelledFlag = true;
+	[itsTask cancel];
+}
+
+- (void)URLSession:(NSURLSession *)aSession dataTask:(NSURLSessionDataTask *)aTask didReceiveResponse:(NSURLResponse *)aResponse
+	completionHandler:(void (^)(NSURLSessionResponseDisposition))aHandler
+{
+	itsStatus = ([aResponse isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *) aResponse statusCode] : 200);
+	aHandler(itsStatus == 200 || itsStatus == 206 ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
+}
+
+- (void)URLSession:(NSURLSession *)aSession dataTask:(NSURLSessionDataTask *)aTask didReceiveData:(NSData *)aData
+{
+	if (itsEnoughFlag)
+		return;
+	if (itsFirstData == nil)
+		itsFirstData = [NSDate date];
+	itsReceived += (int64_t) [aData length];
+	if (itsReceived >= itsLimit || -[itsFirstData timeIntervalSinceNow] >= itsSeconds)
+	{
+		itsEnoughFlag = true;	//	(the time is taken when the task ends, just after)
+		[aTask cancel];
+	}
+}
+
+- (void)URLSession:(NSURLSession *)aSession task:(NSURLSessionTask *)aTask didCompleteWithError:(NSError *)anError
+{
+	double		theSeconds	= (itsFirstData != nil ? -[itsFirstData timeIntervalSinceNow] : 0.0),
+				theSpeed	= 0.0;
+	NSString	*theProblem	= nil;
+
+	if (itsCancelledFlag)
+		theProblem = @"Cancelled.";
+	else if (itsStatus != 200 && itsStatus != 206)
+		theProblem = [NSString stringWithFormat:@"The server answered %ld.", (long) itsStatus];
+	else if (anError != nil && ! itsEnoughFlag)
+		theProblem = [anError localizedDescription];
+	else if (itsReceived < 500000 || ! (theSeconds > 0.0))
+		theProblem = @"Too little came to measure the speed.";
+	else
+	{
+		theSpeed = (double) itsReceived / theSeconds;
+		[DeepFieldDownloader noteSpeed:theSpeed];
+	}
+	dispatch_async(dispatch_get_main_queue(),
+	^{
+		if (self->itsFinishedFlag)
+			return;
+		self->itsFinishedFlag = true;
+		[self->itsSession finishTasksAndInvalidate];
+		if (self->itsCompletion != NULL)
+			self->itsCompletion(theSpeed, theProblem);
+	});
+}
+
+@end
+
+
 #pragma mark - the Downloads window
 
-#define DL_ROW_HEIGHT	58.0
-#define DL_WIDTH		660.0
+#define DL_ROW_HEIGHT		58.0
+#define DL_WIDTH			660.0
+#define DL_SET_HEIGHT		24.0	//	since December 2026:  the sets of fields, the speed and the free space
+#define DL_SETS_TOP			190.0	//	their part of the window
+#define DL_ROWS_SHOWN		6		//	the fields' rows shown at once;  the others scroll into view
+#define DL_FOOTER			78.0
+#define DL_KEEP_FREE		1e9		//	bytes that a download must leave free on the disk
+#define DL_SPEED_BYTES		16000000	//	the speed test's download:  at most 16 MB,
+#define DL_SPEED_SECONDS	10.0		//		for at most 10 seconds
+
+@interface DeepFieldFlippedView : NSView	//	(rows laid out from the top)
+@end
+@implementation DeepFieldFlippedView
+- (BOOL)isFlipped
+{
+	return YES;
+}
+@end
 
 @implementation DeepFieldDownloadsController
 {
-	NSMutableDictionary	*itsDownloaders,	//	by key
-						*itsProgress,		//	by key, NSNumber fraction
-						*itsMessages;		//	by key, the last result
-	NSView				*itsRows;
-	NSTextField			*itsFooter;
+	NSMutableDictionary			*itsDownloaders,	//	by key
+								*itsProgress,		//	by key, NSNumber fraction
+								*itsMessages;		//	by key, the last result
+	NSView						*itsRows;
+	NSTextField					*itsFooter;
+	NSScrollView				*itsScroll;			//	the fields' rows (since December 2026)
+	double						itsScrolledDown;	//	how far, in points, kept from one refresh to the next
+	NSMutableArray<NSString *>	*itsQueue;			//	the fields of a set still to download, by key, in order
+	NSString					*itsSetName,		//	the set being downloaded, nil when none
+								*itsSetKey,			//	its field being downloaded
+								*itsSetMessage;		//	how the last set's download ended, or why it didn't start
+	DeepFieldSpeedTest			*itsSpeedTest;
+	NSString					*itsSpeedMessage;
 }
 
 + (DeepFieldDownloadsController *)sharedController
@@ -6210,6 +6658,7 @@ NSString *DeepFieldAddFile(
 		itsDownloaders	= [NSMutableDictionary dictionary];
 		itsProgress		= [NSMutableDictionary dictionary];
 		itsMessages		= [NSMutableDictionary dictionary];
+		itsQueue		= [NSMutableArray array];
 		_panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, DL_WIDTH, 300.0)
 							styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskUtilityWindow)
 							backing:NSBackingStoreBuffered defer:YES];
@@ -6261,51 +6710,240 @@ static NSTextField *Label(NSString *aText, NSRect aFrame, CGFloat aSize, bool aB
 	return theLabel;
 }
 
+static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its address, by this program
+{
+	return aField->itsSource != DeepFieldManual && aField->itsSource != DeepFieldOpened && aField->itsURL[0] != 0;
+}
+
+- (double)bytesLeftOfField:(const DeepFieldInfo *)aField
+{
+	//	What a download of the field would still bring:  its file, less a part it would go on from.
+	return fmax(1e6 * aField->itsMegabytes
+			- (double) [DeepFieldDownloader partialBytesOfField:aField url:[NSURL URLWithString:@(aField->itsURL)]
+													   inFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder]], 0.0);
+}
+
+- (NSString *)timeText:(double)aBytes
+{
+	double	theSpeed	= [DeepFieldDownloader measuredSpeed:NULL];
+
+	return (theSpeed > 0.0 ? DeepFieldDurationText(aBytes / theSpeed) : nil);
+}
+
+- (NSString *)textOfSet:(const DeepFieldSet *)aSet toDownload:(NSMutableArray<NSString *> *)aKeys bytes:(double *)aBytes
+{
+	//	What the set holds and what of it is here, and in aKeys and *aBytes the fields that the program
+	//	can download and the bytes they would bring.
+	DeepFieldLibrary	*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	NSArray<NSValue *>	*theFields		= DeepFieldSetFields(aSet);
+	NSMutableString		*theText;
+	NSString			*theTime;
+	unsigned int		theByHand		= 0;
+	double				theTotal		= 0.0,
+						theHandBytes	= 0.0;
+	const DeepFieldInfo	*f;
+
+	*aBytes = 0.0;
+	for (NSValue *theValue in theFields)
+	{
+		f = (const DeepFieldInfo *) [theValue pointerValue];
+		theTotal += 1e6 * f->itsMegabytes;
+		if ([theLibrary pathForField:f] != nil)
+			continue;
+		if (FieldComesByDownload(f))
+		{
+			[aKeys addObject:@(f->itsKey)];
+			*aBytes += [self bytesLeftOfField:f];
+		}
+		else
+		{
+			theByHand++;
+			theHandBytes += 1e6 * f->itsMegabytes;
+		}
+	}
+	theText = [NSMutableString stringWithFormat:@"%lu fields, %@:  ", (unsigned long) [theFields count], DeepFieldBytesText(theTotal)];
+	if ([aKeys count] == 0 && theByHand == 0)
+		[theText appendString:@"all here."];
+	else
+	{
+		if ([aKeys count] > 0)
+		{
+			theTime = [self timeText:*aBytes];
+			[theText appendFormat:@"%lu to download, %@%@", (unsigned long) [aKeys count], DeepFieldBytesText(*aBytes),
+								theTime != nil ? [@", " stringByAppendingString:theTime] : @""];
+		}
+		if (theByHand > 0)
+			[theText appendFormat:@"%@%u by hand from ESA (%@)", [aKeys count] > 0 ? @";  " : @"",
+								theByHand, DeepFieldBytesText(theHandBytes)];
+		[theText appendString:@"."];
+	}
+	return theText;
+}
+
+- (NSString *)spaceProblemForBytes:(double)aBytes
+{
+	//	Why a download of aBytes shouldn't start, or nil.
+	double	theFree	= DeepFieldFreeBytes([[DeepFieldLibrary sharedLibrary] downloadFolder]);
+
+	if (isfinite(theFree) && aBytes + DL_KEEP_FREE > theFree)
+		return [NSString stringWithFormat:@"it needs %@, and the disk has %@ free, of which %@ is to be left free.",
+					DeepFieldBytesText(aBytes), DeepFieldBytesText(theFree), DeepFieldBytesText(DL_KEEP_FREE)];
+	return nil;
+}
+
 - (void)refresh
 {
 	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
 	NSArray<NSValue *>	*theFields	= [self fieldsListed];
-	NSView				*theContent;
-	double				theHeight,
+	NSView				*theContent,
+						*theDocument;
+	NSScrollView		*theScroll;
+	NSBox				*theLine;
+	double				theRowsHeight,
+						theShownHeight,
+						theHeight,
+						theFree,
+						theSpeed,
+						theBytes,
 						y;
 	NSButton			*theButton;
 	NSProgressIndicator	*theBar;
 	NSString			*theStatus,
-						*theKey;
+						*theKey,
+						*theTime,
+						*theTip;
+	NSDate				*theSpeedDate;
+	NSMutableArray<NSString *>	*theKeys;
 	const DeepFieldInfo	*f;
+	unsigned int		i;
+	int64_t				thePart;
 	bool				theHereFlag,
 						theDownloadingFlag;
 
-	theHeight	= 20.0 + DL_ROW_HEIGHT * [theFields count] + 78.0;
-	[_panel setContentSize:NSMakeSize(DL_WIDTH, theHeight)];
-	theContent	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, theHeight)];
-	y = theHeight - 12.0;
+	//	how far the fields' rows were scrolled down
+	if (itsScroll != nil)
+		itsScrolledDown = NSMinY([[itsScroll contentView] bounds]);
 
+	theRowsHeight	= DL_ROW_HEIGHT * [theFields count];
+	theShownHeight	= DL_ROW_HEIGHT * fmin((double) [theFields count], (double) DL_ROWS_SHOWN);
+	theHeight		= DL_SETS_TOP + theShownHeight + DL_FOOTER;
+	[_panel setContentSize:NSMakeSize(DL_WIDTH, theHeight)];
+	theContent		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, theHeight)];
+
+	//	the sets of fields (since December 2026), each with what it holds, what of it is here and
+	//	the time to download the rest
+	y = theHeight - 12.0 - 18.0;
+	[theContent addSubview:Label(@"Sets of fields", NSMakeRect(16.0, y, 300.0, 18.0), 13.0, true)];
+	theFree = DeepFieldFreeBytes([theLibrary downloadFolder]);
+	theStatus = (isfinite(theFree) ? [NSString stringWithFormat:@"Free on this disk:  %@", DeepFieldBytesText(theFree)] : @"");
+	[theContent addSubview:Label(theStatus, NSMakeRect(DL_WIDTH - 236.0, y, 220.0, 16.0), 11.0, false)];
+	[[[theContent subviews] lastObject] setAlignment:NSTextAlignmentRight];
+	for (i = 0; i < NUM_DEEP_FIELD_SETS; i++)
+	{
+		y -= DL_SET_HEIGHT;
+		theKeys		= [NSMutableArray array];
+		theStatus	= [self textOfSet:&gDeepFieldSets[i] toDownload:theKeys bytes:&theBytes];
+		theTip		= [NSString stringWithFormat:@"%s:  %s.\n%@\n", gDeepFieldSets[i].itsName, gDeepFieldSets[i].itsDescription, theStatus];
+		for (NSValue *theValue in DeepFieldSetFields(&gDeepFieldSets[i]))
+			theTip = [theTip stringByAppendingFormat:@"\n%s, %@", ((const DeepFieldInfo *) [theValue pointerValue])->itsName,
+							DeepFieldBytesText(1e6 * ((const DeepFieldInfo *) [theValue pointerValue])->itsMegabytes)];
+		[theContent addSubview:Label(@(gDeepFieldSets[i].itsName), NSMakeRect(16.0, y + 4.0, 50.0, 16.0), 12.0, true)];
+		[[[theContent subviews] lastObject] setToolTip:theTip];
+		[theContent addSubview:Label(theStatus, NSMakeRect(70.0, y + 4.0, 474.0, 16.0), 11.0, false)];
+		[[[theContent subviews] lastObject] setToolTip:theTip];
+		if (itsSetName != nil && [itsSetName isEqualToString:@(gDeepFieldSets[i].itsName)])
+			theButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelSet:)];
+		else
+		{
+			theButton = [NSButton buttonWithTitle:@"Download" target:self action:@selector(downloadSet:)];
+			[theButton setEnabled:([theKeys count] > 0 && itsSetName == nil)];
+		}
+		[theButton setFrame:NSMakeRect(548.0, y, 100.0, 24.0)];
+		[theButton setControlSize:NSControlSizeSmall];
+		[theButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+		[theButton setTag:(NSInteger) i];
+		[theButton setToolTip:theTip];
+		[theContent addSubview:theButton];
+	}
+
+	//	the speed of the connection, and how the last set's download ended
+	y -= DL_SET_HEIGHT + 6.0;
+	theSpeed = [DeepFieldDownloader measuredSpeed:&theSpeedDate];
+	theStatus = (itsSpeedTest != nil ? @"Speed:  measuring, with the first 16 MB of a field…" :
+				 itsSpeedMessage != nil ? [NSString stringWithFormat:@"Speed:  %@", itsSpeedMessage] :
+				 theSpeed > 0.0 ? [NSString stringWithFormat:@"Speed:  %@ a second, measured %@.  Times are estimated from it.",
+										DeepFieldBytesText(theSpeed),
+										theSpeedDate != nil ? [NSDateFormatter localizedStringFromDate:theSpeedDate
+																dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle] : @"before"] :
+				 @"Speed:  not measured yet, so no times are given.");
+	[theContent addSubview:Label(theStatus, NSMakeRect(16.0, y + 4.0, 500.0, 16.0), 11.0, false)];
+	theButton = [NSButton buttonWithTitle:(itsSpeedTest != nil ? @"Stop" : @"Measure Speed") target:self action:@selector(measureSpeed:)];
+	[theButton setFrame:NSMakeRect(528.0, y, 120.0, 24.0)];
+	[theButton setControlSize:NSControlSizeSmall];
+	[theButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+	[theButton setToolTip:@"Downloads up to 16 MB of a field from NASA, for at most 10 seconds, and keeps nothing of it."];
+	[theContent addSubview:theButton];
+	y -= 20.0;
+	if (itsSetMessage != nil)
+	{
+		[theContent addSubview:Label(itsSetMessage, NSMakeRect(16.0, y, DL_WIDTH - 32.0, 16.0), 11.0, false)];
+		[[[theContent subviews] lastObject] setToolTip:itsSetMessage];
+	}
+	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(16.0, theShownHeight + DL_FOOTER + 6.0, DL_WIDTH - 32.0, 1.0)];
+	[theLine setBoxType:NSBoxSeparator];
+	[theContent addSubview:theLine];
+
+	//	the fields, one to a row, in a view that scrolls when there are more than DL_ROWS_SHOWN
+	theDocument = [[DeepFieldFlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, theRowsHeight)];
+	y = 0.0;	//	(down from the top)
 	for (NSValue *theValue in theFields)
 	{
 		f					= (const DeepFieldInfo *) [theValue pointerValue];
 		theKey				= @(f->itsKey);
 		theHereFlag			= ([theLibrary pathForField:f] != nil);
 		theDownloadingFlag	= (itsDownloaders[theKey] != nil);
-		y -= DL_ROW_HEIGHT;
+		thePart				= (theHereFlag || theDownloadingFlag || ! FieldComesByDownload(f) ? 0 :
+								[DeepFieldDownloader partialBytesOfField:f url:[NSURL URLWithString:@(f->itsURL)] inFolder:[theLibrary downloadFolder]]);
 
-		[theContent addSubview:Label([NSString stringWithFormat:@"%s", f->itsName], NSMakeRect(16.0, y + 30.0, 380.0, 18.0), 13.0, true)];
-		theStatus = (theDownloadingFlag ? [NSString stringWithFormat:@"Downloading:  %.0f%% of %.0f MB", 100.0 * [itsProgress[theKey] doubleValue], f->itsMegabytes] :
-					 itsMessages[theKey] != nil ? itsMessages[theKey] :
-					 theHereFlag ? ([theLibrary fieldIsDownloaded:f] ? @"Downloaded." : @"In this copy of the program.") :
-					 f->itsSource == DeepFieldManual ? [NSString stringWithFormat:@"%.0f MB.  Download it from its page in a web browser, then add its file here.", f->itsMegabytes] :
-					 [NSString stringWithFormat:@"%.0f MB, not downloaded.", f->itsMegabytes]);
-		[theContent addSubview:Label(theStatus, NSMakeRect(16.0, y + 10.0, 400.0, 16.0), 11.0, false)];
+		[theDocument addSubview:Label([NSString stringWithFormat:@"%s", f->itsName], NSMakeRect(16.0, y + 10.0, 380.0, 18.0), 13.0, true)];
+		if (theDownloadingFlag)
+		{
+			theSpeed	= [(DeepFieldDownloader *) itsDownloaders[theKey] bytesPerSecond];
+			theTime		= (theSpeed > 0.0 ? DeepFieldDurationText((1.0 - [itsProgress[theKey] doubleValue]) * 1e6 * f->itsMegabytes / theSpeed) : nil);
+			theStatus	= [NSString stringWithFormat:@"Downloading:  %.0f%% of %@%@", 100.0 * [itsProgress[theKey] doubleValue],
+								DeepFieldBytesText(1e6 * f->itsMegabytes), theTime != nil ? [NSString stringWithFormat:@", %@ left", theTime] : @""];
+		}
+		else
+		if (itsMessages[theKey] != nil)
+			theStatus = itsMessages[theKey];
+		else
+		if (theHereFlag)
+			theStatus = ([theLibrary fieldIsDownloaded:f] ? @"Downloaded." : @"In this copy of the program.");
+		else
+		if (f->itsSource == DeepFieldManual)
+			theStatus = [NSString stringWithFormat:@"%@.  Download it from its page in a web browser, then add its file here.",
+							DeepFieldBytesText(1e6 * f->itsMegabytes)];
+		else
+		{
+			theTime		= [self timeText:[self bytesLeftOfField:f]];
+			theStatus	= (thePart > 0 ? [NSString stringWithFormat:@"%@, %@ of it downloaded before it stopped%@.",
+											DeepFieldBytesText(1e6 * f->itsMegabytes), DeepFieldBytesText((double) thePart),
+											theTime != nil ? [NSString stringWithFormat:@";  the rest in %@", theTime] : @""] :
+						   [NSString stringWithFormat:@"%@, not downloaded%@.", DeepFieldBytesText(1e6 * f->itsMegabytes),
+											theTime != nil ? [NSString stringWithFormat:@":  %@", theTime] : @""]);
+		}
+		[theDocument addSubview:Label(theStatus, NSMakeRect(16.0, y + 32.0, 410.0, 16.0), 11.0, false)];
+		[[[theDocument subviews] lastObject] setToolTip:theStatus];
 
 		if (theDownloadingFlag)
 		{
-			theBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(420.0, y + 14.0, 120.0, 16.0)];
+			theBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(430.0, y + 28.0, 110.0, 16.0)];
 			[theBar setStyle:NSProgressIndicatorStyleBar];
 			[theBar setIndeterminate:NO];
 			[theBar setMinValue:0.0];
 			[theBar setMaxValue:1.0];
 			[theBar setDoubleValue:[itsProgress[theKey] doubleValue]];
-			[theContent addSubview:theBar];
+			[theDocument addSubview:theBar];
 			theButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelDownload:)];
 		}
 		else
@@ -6316,23 +6954,37 @@ static NSTextField *Label(NSString *aText, NSRect aFrame, CGFloat aSize, bool aB
 			theButton = nil;
 		else
 		if (f->itsSource == DeepFieldManual)
-			theButton = [NSButton buttonWithTitle:@"Add File\u2026" target:self action:@selector(addFile:)];
+			theButton = [NSButton buttonWithTitle:@"Add File…" target:self action:@selector(addFile:)];
 		else
-			theButton = [NSButton buttonWithTitle:@"Download" target:self action:@selector(download:)];
+			theButton = [NSButton buttonWithTitle:(thePart > 0 ? @"Resume" : @"Download") target:self action:@selector(download:)];
 		if (theButton != nil)
 		{
-			[theButton setFrame:NSMakeRect(548.0, y + 14.0, 100.0, 28.0)];
+			[theButton setFrame:NSMakeRect(548.0, y + 16.0, 100.0, 28.0)];
 			[theButton setIdentifier:theKey];
-			[theContent addSubview:theButton];
+			[theDocument addSubview:theButton];
 		}
-		if (f->itsSource == DeepFieldManual && ! theHereFlag)
+		if ( ! theHereFlag && ! theDownloadingFlag )
 		{
-			theButton = [NSButton buttonWithTitle:@"Open Page" target:self action:@selector(openPage:)];
-			[theButton setFrame:NSMakeRect(440.0, y + 14.0, 100.0, 28.0)];
+			//	a manual field's page, or the file of a field that comes by download, downloaded before
+			theButton = (f->itsSource == DeepFieldManual ?
+							[NSButton buttonWithTitle:@"Open Page" target:self action:@selector(openPage:)] :
+							[NSButton buttonWithTitle:@"Add File…" target:self action:@selector(addFile:)]);
+			[theButton setFrame:NSMakeRect(440.0, y + 16.0, 100.0, 28.0)];
 			[theButton setIdentifier:theKey];
-			[theContent addSubview:theButton];
+			if (f->itsSource != DeepFieldManual)
+				[theButton setToolTip:@"Adds the field's file from this Mac, if it was downloaded before.  The file is checked, and copied."];
+			[theDocument addSubview:theButton];
 		}
+		y += DL_ROW_HEIGHT;
 	}
+	theScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, DL_FOOTER, DL_WIDTH, theShownHeight)];
+	[theScroll setHasVerticalScroller:([theFields count] > DL_ROWS_SHOWN)];
+	[theScroll setDrawsBackground:NO];
+	[theScroll setBorderType:NSNoBorder];
+	[theScroll setDocumentView:theDocument];
+	[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, fmax(fmin(itsScrolledDown, theRowsHeight - theShownHeight), 0.0))];
+	[theScroll reflectScrolledClipView:[theScroll contentView]];
+	[theContent addSubview:theScroll];
 
 	itsFooter = [NSTextField wrappingLabelWithString:[NSString stringWithFormat:
 		@"Downloaded and added fields are kept in %@.  Prepared images, for display, take %.0f MB in the caches folder.",
@@ -6347,18 +6999,25 @@ static NSTextField *Label(NSString *aText, NSRect aFrame, CGFloat aSize, bool aB
 	[theContent addSubview:theButton];
 
 	[_panel setContentView:theContent];
-	itsRows = theContent;
+	itsRows		= theContent;
+	itsScroll	= theScroll;
 }
 
-- (void)download:(id)sender
+- (NSString *)startDownloadOfField:(const DeepFieldInfo *)f
 {
-	const DeepFieldInfo	*f		= DeepFieldWithKey([sender identifier]);
-	NSString			*theKey	= [sender identifier];
+	//	Starts the field's download, or says why not.
+	NSString			*theKey	= @(f->itsKey),
+						*theProblem;
 	DeepFieldDownloader	*theDownloader;
 	__weak DeepFieldDownloadsController	*theController	= self;
 
-	if (f == NULL || f->itsURL[0] == 0 || itsDownloaders[theKey] != nil)
-		return;
+	if ( ! FieldComesByDownload(f) )
+		return @"The program doesn't download this field.";
+	if (itsDownloaders[theKey] != nil)
+		return nil;
+	theProblem = [self spaceProblemForBytes:[self bytesLeftOfField:f]];
+	if (theProblem != nil)
+		return [@"Not downloaded:  " stringByAppendingString:theProblem];
 	[itsMessages removeObjectForKey:theKey];
 	theDownloader = [[DeepFieldDownloader alloc] initWithField:f url:[NSURL URLWithString:@(f->itsURL)]
 								toFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder]
@@ -6379,17 +7038,156 @@ static NSTextField *Label(NSString *aText, NSRect aFrame, CGFloat aSize, bool aB
 									[c->itsProgress removeObjectForKey:theKey];
 									if (anError != nil)
 										c->itsMessages[theKey] = [NSString stringWithFormat:@"Not downloaded:  %@", anError];
+									[c fieldDownloadEnded:theKey error:anError];
 									[c refresh];
 								}];
 	itsDownloaders[theKey]	= theDownloader;
 	itsProgress[theKey]		= @0.0;
 	[theDownloader start];
+	return nil;
+}
+
+- (void)download:(id)sender
+{
+	const DeepFieldInfo	*f	= DeepFieldWithKey([sender identifier]);
+	NSString			*theProblem;
+
+	if (f == NULL)
+		return;
+	theProblem = [self startDownloadOfField:f];
+	if (theProblem != nil)
+		itsMessages[@(f->itsKey)] = theProblem;
 	[self refresh];
 }
 
 - (void)cancelDownload:(id)sender
 {
 	[(DeepFieldDownloader *) itsDownloaders[[sender identifier]] cancel];
+}
+
+- (void)downloadSet:(id)sender
+{
+	//	Downloads the set's fields that aren't here, one after another.
+	NSInteger				theIndex	= [sender tag];
+	NSMutableArray<NSString *>	*theKeys	= [NSMutableArray array];
+	NSString				*theProblem;
+	double					theBytes;
+
+	if (theIndex < 0 || theIndex >= NUM_DEEP_FIELD_SETS || itsSetName != nil)
+		return;
+	(void) [self textOfSet:&gDeepFieldSets[theIndex] toDownload:theKeys bytes:&theBytes];
+	theProblem = [self spaceProblemForBytes:theBytes];
+	if (theProblem != nil)
+		itsSetMessage = [NSString stringWithFormat:@"“%s” wasn't downloaded:  %@", gDeepFieldSets[theIndex].itsName, theProblem];
+	else
+	if ([theKeys count] > 0)
+	{
+		itsSetMessage	= nil;
+		itsSetName		= @(gDeepFieldSets[theIndex].itsName);
+		[itsQueue setArray:theKeys];
+		[self downloadNextOfSet];
+	}
+	[self refresh];
+}
+
+- (void)downloadNextOfSet
+{
+	const DeepFieldInfo	*f;
+	NSString			*theKey,
+						*theProblem;
+
+	while ([itsQueue count] > 0)
+	{
+		theKey = [itsQueue firstObject];
+		[itsQueue removeObjectAtIndex:0];
+		f = DeepFieldWithKey(theKey);
+		if (f == NULL || [[DeepFieldLibrary sharedLibrary] pathForField:f] != nil)
+			continue;	//	here by now
+		if (itsDownloaders[theKey] != nil)
+		{
+			itsSetKey = theKey;	//	being downloaded by its own row's Download:  the set waits for it
+			return;
+		}
+		theProblem = [self startDownloadOfField:f];
+		if (theProblem != nil)
+		{
+			itsSetMessage = [NSString stringWithFormat:@"“%@” stopped at %s.  %@", itsSetName, f->itsName, theProblem];
+			[itsQueue removeAllObjects];
+			itsSetName = nil;
+			return;
+		}
+		itsSetKey = theKey;
+		return;
+	}
+	if (itsSetName != nil)
+		itsSetMessage = [NSString stringWithFormat:@"“%@” is downloaded.", itsSetName];
+	itsSetName	= nil;
+	itsSetKey	= nil;
+}
+
+- (void)fieldDownloadEnded:(NSString *)aKey error:(NSString *)anError
+{
+	const DeepFieldInfo	*f	= DeepFieldWithKey(aKey);
+
+	if (itsSetName == nil || itsSetKey == nil || ! [aKey isEqualToString:itsSetKey])
+		return;
+	itsSetKey = nil;
+	if (anError == nil)
+		[self downloadNextOfSet];
+	else
+	{
+		itsSetMessage = [NSString stringWithFormat:@"“%@” stopped at %s:  %@  Download the set again to go on.",
+							itsSetName, f != NULL ? f->itsName : "a field", anError];
+		[itsQueue removeAllObjects];
+		itsSetName = nil;
+	}
+}
+
+- (void)cancelSet:(id)sender
+{
+	NSString	*theKey	= itsSetKey;
+
+	if (itsSetName == nil)
+		return;
+	itsSetMessage = [NSString stringWithFormat:@"“%@”:  cancelled.", itsSetName];
+	[itsQueue removeAllObjects];
+	itsSetName	= nil;
+	itsSetKey	= nil;
+	if (theKey != nil)
+		[(DeepFieldDownloader *) itsDownloaders[theKey] cancel];
+	[self refresh];
+}
+
+- (void)measureSpeed:(id)sender
+{
+	//	Downloads the beginning of the largest field that the program downloads, and notes the speed.
+	const DeepFieldInfo	*theSample	= NULL;
+	unsigned int		i;
+	__weak DeepFieldDownloadsController	*theController	= self;
+
+	if (itsSpeedTest != nil)
+	{
+		[itsSpeedTest cancel];
+		return;
+	}
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+		if (FieldComesByDownload(&gDeepFields[i]) && (theSample == NULL || gDeepFields[i].itsMegabytes > theSample->itsMegabytes))
+			theSample = &gDeepFields[i];
+	if (theSample == NULL)
+		return;
+	itsSpeedMessage	= nil;
+	itsSpeedTest	= [[DeepFieldSpeedTest alloc] initWithURL:[NSURL URLWithString:@(theSample->itsURL)]
+								bytes:DL_SPEED_BYTES seconds:DL_SPEED_SECONDS
+								completion:^(double aBytesPerSecond, NSString *anError)
+								{
+									DeepFieldDownloadsController	*c	= theController;
+
+									c->itsSpeedTest		= nil;
+									c->itsSpeedMessage	= (anError != nil ? [NSString stringWithFormat:@"not measured:  %@", anError] : nil);
+									[c refresh];
+								}];
+	[itsSpeedTest start];
+	[self refresh];
 }
 
 - (void)removeField:(id)sender
@@ -6420,7 +7218,7 @@ static NSTextField *Label(NSString *aText, NSRect aFrame, CGFloat aSize, bool aB
 
 	if (f == NULL)
 		return;
-	[theOpen setMessage:[NSString stringWithFormat:@"Choose the file of %s (%u \u00D7 %u pixels), as downloaded from its page.",
+	[theOpen setMessage:[NSString stringWithFormat:@"Choose the file of %s (%u × %u pixels), as downloaded from its page.",
 							f->itsName, f->itsFileWidthPx, f->itsFileHeightPx]];
 	[theOpen setPrompt:@"Add"];
 	[theOpen beginSheetModalForWindow:_panel completionHandler:^(NSModalResponse aResponse)
@@ -6433,7 +7231,10 @@ static NSTextField *Label(NSString *aText, NSRect aFrame, CGFloat aSize, bool aB
 		if (theError != nil)
 			self->itsMessages[theKey] = [NSString stringWithFormat:@"Not added:  %@", theError];
 		else
+		{
 			[self->itsMessages removeObjectForKey:theKey];
+			[DeepFieldDownloader forgetPartOfField:f inFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder]];
+		}
 		[self refresh];
 	}];
 }
