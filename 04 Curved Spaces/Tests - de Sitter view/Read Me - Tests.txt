@@ -326,11 +326,15 @@ What the tests check
     (support/mac/test-deep-field-files.m;  since the changes after version
     6.2.1, and on a Mac only, since it uses macOS's ImageIO).
 
-    It runs the program's own CurvedSpacesDeepField.m.  It writes PNG, TIFF
-    and JPEG files with the Astronomy Visualization Metadata (AVM) tags that
-    the files of three of the program's fields carry (SMACS 0723, JADES
-    GOODS-South and JADES GOODS-North), most at a tenth of the fields' size,
-    and in a mirrored form and an older form (Spatial.CDMatrix).  The scale
+    It runs the program's own CurvedSpacesDeepField.m.  It writes PNG, JPEG,
+    TIFF and BigTIFF files with the Astronomy Visualization Metadata (AVM)
+    tags that the files of three of the program's fields carry (SMACS 0723,
+    JADES GOODS-South and JADES GOODS-North), most at a tenth of the fields'
+    size, and in a mirrored form and an older form (Spatial.CDMatrix).  The
+    tags go where other programs put them, written byte by byte:  in an iTXt
+    chunk of a PNG file, an APP1 segment of a JPEG file, and tag 700 at the
+    end of a TIFF or BigTIFF file, as in Roman's large files.  (ImageIO's own
+    writer left the tags out of TIFF and JPEG files.)  The scale
     and north that the program reads from each must agree with those of
     astropy's world coordinate system (WCS), version 8.0.3, made from the
     same tags by PyAVM 0.9.10:  the scale to 2 parts in a million and north

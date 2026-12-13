@@ -158,50 +158,187 @@ static void AppendBigEndian32(NSMutableData *aData, uint32_t aValue)
 	[aData appendBytes:b length:4];
 }
 
+static void AppendLittleEndian(NSMutableData *aData, uint64_t aValue, unsigned int aByteCount)
+{
+	unsigned char	b[8];
+	unsigned int	i;
+
+	for (i = 0; i < aByteCount; i++)
+		b[i] = (unsigned char) (aValue >> (8 * i));
+	[aData appendBytes:b length:aByteCount];
+}
+
+static NSData *TIFFWithXMPAtTheEnd(unsigned int aWidth, unsigned int aHeight, NSData *anXMP, bool aBigTIFFFlag)
+{
+	//	An uncompressed RGB TIFF file, written byte by byte, with the XMP packet (tag 700) after the
+	//	pixels and the directory, at the end of the file, as in Roman's BigTIFF files.
+	//	A classic TIFF file has 4-byte offsets and 12-byte entries;  a BigTIFF file has 8-byte offsets
+	//	and 20-byte entries.
+	NSMutableData	*theFile		= [NSMutableData data];
+	unsigned int	theOffsetSize	= aBigTIFFFlag ? 8 : 4,
+					theEntryCount	= (anXMP != nil) ? 11 : 10,
+					x,
+					y;
+	uint64_t		thePixelsOffset,
+					thePixelsSize	= 3ull * aWidth * aHeight,
+					theBitsOffset,
+					theDirectoryOffset,
+					theDirectorySize,
+					theXMPOffset;
+	unsigned char	thePixel[3];
+
+	//	the header
+	[theFile appendBytes:"II" length:2];
+	if (aBigTIFFFlag)
+	{
+		AppendLittleEndian(theFile, 43, 2);
+		AppendLittleEndian(theFile,  8, 2);
+		AppendLittleEndian(theFile,  0, 2);
+	}
+	else
+		AppendLittleEndian(theFile, 42, 2);
+	theBitsOffset		= [theFile length] + theOffsetSize;					//	after the directory's offset
+	thePixelsOffset		= theBitsOffset + 6;								//	after the three bits per sample
+	theDirectoryOffset	= thePixelsOffset + thePixelsSize;
+	theDirectoryOffset	+= theDirectoryOffset & 1;							//	on a word boundary
+	theDirectorySize	= (aBigTIFFFlag ? 8 + 20 * theEntryCount + 8 : 2 + 12 * theEntryCount + 4);
+	theXMPOffset		= theDirectoryOffset + theDirectorySize;
+	AppendLittleEndian(theFile, theDirectoryOffset, theOffsetSize);
+
+	//	the bits per sample, then the pixels (the gradient of CreateTestImage)
+	AppendLittleEndian(theFile, 8, 2);
+	AppendLittleEndian(theFile, 8, 2);
+	AppendLittleEndian(theFile, 8, 2);
+	for (y = 0; y < aHeight; y++)
+		for (x = 0; x < aWidth; x++)
+		{
+			thePixel[0] = (unsigned char) (255 * x / aWidth);
+			thePixel[1] = (unsigned char) (255 * y / aHeight);
+			thePixel[2] = (unsigned char) ((x ^ y) & 0xFF);
+			[theFile appendBytes:thePixel length:3];
+		}
+	if ([theFile length] < theDirectoryOffset)
+		[theFile appendBytes:"\0" length:1];
+
+	//	the directory:  tag, type, count, value or offset, in the order of the tags
+	{
+		const uint64_t	theEntries[11][4] =
+		{
+			//	tag	type							count				value or offset
+			{256,	4,								1,					aWidth},				//	image width
+			{257,	4,								1,					aHeight},				//	image length
+			{258,	3,								3,					aBigTIFFFlag ? 0x0000000800080008ull : theBitsOffset},
+																								//	bits per sample:  8, 8, 8, which fit
+																								//		in a BigTIFF entry
+			{259,	3,								1,					1},						//	no compression
+			{262,	3,								1,					2},						//	RGB
+			{273,	aBigTIFFFlag ? 16 : 4,			1,					thePixelsOffset},		//	the strip's offset
+			{277,	3,								1,					3},						//	samples per pixel
+			{278,	4,								1,					aHeight},				//	rows per strip
+			{279,	aBigTIFFFlag ? 16 : 4,			1,					thePixelsSize},			//	the strip's size
+			{284,	3,								1,					1},						//	chunky
+			{700,	1,								[anXMP length],		theXMPOffset}			//	XMP
+		};
+		unsigned int	i;
+
+		AppendLittleEndian(theFile, theEntryCount, aBigTIFFFlag ? 8 : 2);
+		for (i = 0; i < theEntryCount; i++)
+		{
+			AppendLittleEndian(theFile, theEntries[i][0], 2);
+			AppendLittleEndian(theFile, theEntries[i][1], 2);
+			AppendLittleEndian(theFile, theEntries[i][2], theOffsetSize);
+			AppendLittleEndian(theFile, theEntries[i][3], theOffsetSize);	//	a value that fits is left-justified,
+																			//		which little-endian order gives
+		}
+		AppendLittleEndian(theFile, 0, theOffsetSize);				//	no next directory
+	}
+	if (anXMP != nil)
+		[theFile appendData:anXMP];
+	return theFile;
+}
+
+static NSData *JPEGWithXMP(NSData *aJPEG, NSData *anXMP)
+{
+	//	The packet in an APP1 segment, after the start of the image and the JFIF segment if there is one.
+	const unsigned char	*b			= [aJPEG bytes];
+	NSUInteger			theInsert	= 2;
+	NSMutableData		*theNew;
+	const char			theName[]	= "http://ns.adobe.com/xap/1.0/";	//	with its zero byte
+
+	if ([aJPEG length] < 4 || b[0] != 0xFF || b[1] != 0xD8)
+		return nil;
+	if (b[2] == 0xFF && b[3] == 0xE0)
+		theInsert = 4 + (((NSUInteger) b[4] << 8) | b[5]);
+	theNew = [NSMutableData dataWithBytes:b length:theInsert];
+	[theNew appendBytes:"\xFF\xE1" length:2];
+	[theNew appendBytes:(unsigned char[]){(unsigned char) ((2 + sizeof(theName) + [anXMP length]) >> 8),
+										  (unsigned char)  (2 + sizeof(theName) + [anXMP length])} length:2];
+	[theNew appendBytes:theName length:sizeof(theName)];
+	[theNew appendData:anXMP];
+	[theNew appendData:[aJPEG subdataWithRange:NSMakeRange(theInsert, [aJPEG length] - theInsert)]];
+	return theNew;
+}
+
+static NSData *PNGWithXMP(NSData *aPNG, NSData *anXMP)
+{
+	//	The packet in an iTXt chunk after the header, as ExifTool writes it in STScI's files.
+	const char		theHeader[]	= "iTXtXML:com.adobe.xmp\0\0\0\0\0";	//	type, keyword, flag, method, language, translation
+	NSMutableData	*theChunk	= [NSMutableData dataWithBytes:theHeader length:sizeof(theHeader) - 1],
+					*theNew;
+
+	if ([aPNG length] < 33)
+		return nil;
+	[theChunk appendData:anXMP];
+	theNew = [NSMutableData dataWithData:[aPNG subdataWithRange:NSMakeRange(0, 33)]];		//	the signature (8 bytes) and IHDR (25)
+	AppendBigEndian32(theNew, (uint32_t) ([theChunk length] - 4));
+	[theNew appendData:theChunk];
+	AppendBigEndian32(theNew, CRC32([theChunk bytes], [theChunk length], 0));
+	[theNew appendData:[aPNG subdataWithRange:NSMakeRange(33, [aPNG length] - 33)]];
+	return theNew;
+}
+
 static bool WriteTestImage(NSString *aPath, const char *aType, unsigned int aWidth, unsigned int aHeight, NSString *anXMP)
 {
-	//	A PNG file gets the packet in an iTXt chunk after its header, as ExifTool writes it in STScI's
-	//	files;  a TIFF or JPEG file gets it through ImageIO.
-	CGImageRef				theImage	= CreateTestImage(aWidth, aHeight);
-	NSMutableData			*theFile	= [NSMutableData data],
-							*theChunk;
+	//	Each file gets the XMP packet where files made by other programs carry it, written byte by
+	//	byte, so that the test is of the reading alone.  (ImageIO's own writer, given the packet,
+	//	left the tags out of TIFF and JPEG files on GitHub's Mac, December 2026.)
+	//	aType is "public.png", "public.jpeg", "public.tiff" or "bigtiff".
+	NSData					*theXMP		= [anXMP dataUsingEncoding:NSUTF8StringEncoding],
+							*theResult;
+	CGImageRef				theImage;
+	NSMutableData			*theFile;
 	CGImageDestinationRef	theDestination;
-	CGImageMetadataRef		theMetadata	= NULL;
-	bool					theResult;
-	const char				theHeader[]	= "iTXtXML:com.adobe.xmp\0\0\0\0\0";	//	type, keyword, flag, method, language, translation
-	NSData					*theXMP;
+	bool					theOK;
 
-	if (strcmp(aType, "public.png") != 0 && anXMP != nil)
-		theMetadata = CGImageMetadataCreateFromXMPData((__bridge CFDataRef) [anXMP dataUsingEncoding:NSUTF8StringEncoding]);
-	theDestination = CGImageDestinationCreateWithData((__bridge CFMutableDataRef) theFile, (__bridge CFStringRef) @(aType), 1, NULL);
-	if (theDestination == NULL || theImage == NULL)
-		return false;
-	CGImageDestinationAddImageAndMetadata(theDestination, theImage, theMetadata, NULL);
-	theResult = CGImageDestinationFinalize(theDestination);
-	CFRelease(theDestination);
-	CGImageRelease(theImage);
-	if (theMetadata != NULL)
-		CFRelease(theMetadata);
-	if ( ! theResult )
-		return false;
-
-	if (strcmp(aType, "public.png") == 0 && anXMP != nil)
+	if (strcmp(aType, "public.tiff") == 0 || strcmp(aType, "bigtiff") == 0)
+		theResult = TIFFWithXMPAtTheEnd(aWidth, aHeight, theXMP, strcmp(aType, "bigtiff") == 0);
+	else
 	{
-		theXMP		= [anXMP dataUsingEncoding:NSUTF8StringEncoding];
-		theChunk	= [NSMutableData dataWithBytes:theHeader length:sizeof(theHeader) - 1];
-		[theChunk appendData:theXMP];
-		{
-			//	after the signature (8 bytes) and the IHDR chunk (25)
-			NSMutableData	*theNew	= [NSMutableData dataWithData:[theFile subdataWithRange:NSMakeRange(0, 33)]];
-
-			AppendBigEndian32(theNew, (uint32_t) ([theChunk length] - 4));
-			[theNew appendData:theChunk];
-			AppendBigEndian32(theNew, CRC32([theChunk bytes], [theChunk length], 0));
-			[theNew appendData:[theFile subdataWithRange:NSMakeRange(33, [theFile length] - 33)]];
-			theFile = theNew;
-		}
+		theImage		= CreateTestImage(aWidth, aHeight);
+		theFile			= [NSMutableData data];
+		theDestination	= CGImageDestinationCreateWithData((__bridge CFMutableDataRef) theFile, (__bridge CFStringRef) @(aType), 1, NULL);
+		if (theDestination == NULL || theImage == NULL)
+			return false;
+		CGImageDestinationAddImage(theDestination, theImage, NULL);
+		theOK = CGImageDestinationFinalize(theDestination);
+		CFRelease(theDestination);
+		CGImageRelease(theImage);
+		if ( ! theOK )
+			return false;
+		if (theXMP == nil)
+			theResult = theFile;
+		else if (strcmp(aType, "public.png") == 0)
+			theResult = PNGWithXMP(theFile, theXMP);
+		else
+			theResult = JPEGWithXMP(theFile, theXMP);
 	}
-	return [theFile writeToFile:aPath atomically:NO];
+	if (theResult == nil)
+		return false;
+	if (theXMP != nil)		//	the packet is in the file
+		Check([theResult rangeOfData:[@"communicatingastronomy" dataUsingEncoding:NSUTF8StringEncoding] options:0
+			range:NSMakeRange(0, [theResult length])].location != NSNotFound,
+			[NSString stringWithFormat:@"%@:  the test file doesn't hold the packet", [aPath lastPathComponent]]);
+	return [theResult writeToFile:aPath atomically:NO];
 }
 
 
@@ -299,7 +436,7 @@ typedef struct
 {
 	const char		*itsName,
 					*itsFileName;
-	const char		*itsType;		//	the file's type, for ImageIO
+	const char		*itsType;		//	the file's type:  "public.png", "public.jpeg", "public.tiff" or "bigtiff"
 	unsigned int	itsWidth,
 					itsHeight;
 	int				itsTags;		//	which tags, below
@@ -336,6 +473,7 @@ static const TestCase	gCases[] =
 	{"GOODS-South, mirrored matrix, PNG",			"goodss-m.png",	"public.png",	1210,  848, TagsGOODSSouthMatrixMirrored,	0.3012947, -61.4814, true,  NULL},
 	{"GOODS-North, scale, PNG",						"goodsn.png",	"public.png",	1619,  784, TagsGOODSNorthScale,			0.3002488, -61.3163, false, NULL},
 	{"GOODS-North, matrix only, TIFF",				"goodsn-m.tif",	"public.tiff",	1619,  784, TagsGOODSNorthMatrix,			0.3002487, -61.3163, false, NULL},
+	{"SMACS 0723 at a tenth of its size, BigTIFF",	"smacs-b.tif",	"bigtiff",		 454,  463, TagsSMACS,						0.2997074,  34.9685, false, NULL},
 	{"XDF, tags for another image, PNG",			"xdf.png",		"public.png",	 238,  208, TagsXDF,						0.0,        0.0,     false, "3380 × 3286"},
 	{"CEERS, the position only, PNG",				"ceers.png",	"public.png",	 786,  772, TagsCEERS,						0.0,        0.0,     false, "position"},
 	{"no tags, PNG",								"none.png",		"public.png",	 300,  200, TagsNone,						0.0,        0.0,     false, "no tags"}
