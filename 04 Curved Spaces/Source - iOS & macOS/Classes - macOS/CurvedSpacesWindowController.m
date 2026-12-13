@@ -7250,8 +7250,9 @@ static NSString *FillPopoverTitle(
 				theItem = [theMenu addItemWithTitle:@(gIrregularGalaxies[g].itsName) action:NULL keyEquivalent:@""];
 				[theItem setTag:IRREGULAR_IMAGES_GALAXY(g)];
 				[theItem setIndentationLevel:1];
-				[theItem setToolTip:[NSString stringWithFormat:@"%s:  %s.  Credit:  %s.",
-					gIrregularGalaxies[g].itsName, gIrregularGalaxies[g].itsDescription, gIrregularGalaxies[g].itsCredit]];
+				//	(%@ and UTF-8, not %s, which reads Mac Roman:  one credit has a dash.)
+				[theItem setToolTip:[NSString stringWithFormat:@"%@:  %@.  Credit:  %@.",
+					@(gIrregularGalaxies[g].itsName), @(gIrregularGalaxies[g].itsDescription), @(gIrregularGalaxies[g].itsCredit)]];
 			}
 		}
 		[itsVarietyImagesPopUp setToolTip:@"For irregular galaxies:  real Hubble and Webb images of peculiar galaxies, "

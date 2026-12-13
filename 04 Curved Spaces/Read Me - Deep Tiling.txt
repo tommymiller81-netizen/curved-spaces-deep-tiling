@@ -1581,20 +1581,21 @@ name that SIMBAD, NED or VizieR knows, found with CDS's Sesame service, or
 right ascension and declination (ICRS), as two numbers in degrees, or in
 hours, minutes and seconds and degrees, minutes and seconds.  The question
 offers the center of the image shown when it is known (from its tags, or as a
-cutout's), and that image's width and shape.  A picture of up to 50 million
-pixels can be asked for, the most that hips2fits makes;  a cutout where the
-map has nothing comes back black and is refused.  This needs the network:  the
-program sends CDS the name or the coordinates, the map's identifier and the
-size, and nothing else.  The cutouts are saved in Application Support/Curved
-Spaces Deep Tiling/Sky Cutouts and listed in the menu of fields under "Sky
-cutouts";  Remove This Cutout from the Menu moves its file to the Trash.
-Below a cutout the window shows its map, center, size and scale, and two
-credits:  the map's copyright and acknowledgment, from its record at CDS (an
-acknowledgment longer than 300 characters is cut after its first sentence, as
-DSS2's is;  the five maps' texts as their records gave them on 13 December
-2026 are kept in the program for when the record can't be read), and the line
-that CDS asks for, "This research made use of hips2fits, a service provided by
-CDS."
+cutout's), and that image's width and shape;  pixels typed one way change
+those the other way to keep that shape, until both have been typed.  A picture
+of up to 50 million pixels can be asked for, the most that hips2fits makes;  a
+cutout where the map has nothing comes back black and is refused.  This needs
+the network:  the program sends CDS the name or the coordinates, the map's
+identifier and the size, and nothing else.  The cutouts are saved in
+Application Support/Curved Spaces Deep Tiling/Sky Cutouts and listed in the
+menu of fields under "Sky cutouts";  Remove This Cutout from the Menu moves
+its file to the Trash.  Below a cutout the window shows its map, center, size
+and scale, and two credits:  the map's copyright and acknowledgment, from its
+record at CDS (an acknowledgment longer than 300 characters is cut after its
+first sentence, as DSS2's is;  the five maps' texts as their records gave them
+on 13 December 2026 are kept in the program for when the record can't be
+read), and the line that CDS asks for, "This research made use of hips2fits, a
+service provided by CDS."
 
 Redshift marks.  The Marks menu at the top right of the Deep Field window
 marks the objects that NED, the NASA/IPAC Extragalactic Database
@@ -2726,6 +2727,18 @@ Since version 6.2.1 (not yet released):
     Image in Deep Field... and Sky Cutout in Deep Field... in the Window
     menu;  since step C, the main view's redshift colors for the marks
     (-deepFieldRedshiftColors:).
+-   CurvedSpacesDeepField.m, after the try on a Mac on 13 December 2026:
+    the names, credits and other text of the fields' records are shown as
+    UTF-8 (DeepFieldText()), so that a sky cutout's “10′” no longer comes
+    out as “10‚Ä≤” in its window's title;  the Window menu's Deep Field
+    items work while the Deep Field window is in front (the window's
+    controller answers them too);  the line below an opened image gives its
+    file's name without the folders above it, which hold the Mac's account
+    name;  and in the sky cutout's question the pixels one way follow those
+    typed the other way, in the shape offered, until both are typed.
+-   CurvedSpacesWindowController.m:  the tooltip of each irregular galaxy's
+    image shows the dash in its credit.  CurvedSpaces-en.txt:  Hide and Quit
+    in the program's menu give its full name, Curved Spaces Deep Tiling.
 -   Tests - de Sitter view/support/mac/test-deep-field-files.m (new), and a
     step of .github/workflows/tests.yml that runs it on macOS, and
     Tests - de Sitter view/support/mac/read-image-tags.m (new), which prints

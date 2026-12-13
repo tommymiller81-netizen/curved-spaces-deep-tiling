@@ -21,10 +21,10 @@
 "Curved Spaces"			= "Curved Spaces"
 "About Curved Spaces"	= "About Curved Spaces"		//	with no '…' on macOS
 "About Curved Spaces…"	= "About Curved Spaces…"	//	with '…' on Windows
-"Hide Curved Spaces"	= "Hide Curved Spaces"
+"Hide Curved Spaces"	= "Hide Curved Spaces Deep Tiling"	//	the program's full name since December 2026
 "Hide Others"			= "Hide Others"
 "Show All"				= "Show All"
-"Quit Curved Spaces"	= "Quit Curved Spaces"	//	macOS
+"Quit Curved Spaces"	= "Quit Curved Spaces Deep Tiling"	//	macOS;  the full name since December 2026
 
 //	File menu
 "File"					= "File"

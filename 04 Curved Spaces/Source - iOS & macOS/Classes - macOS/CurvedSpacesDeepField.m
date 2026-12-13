@@ -249,6 +249,20 @@ double DeepFieldMatchingFieldOfView(
 	return fmin(fmax(2.0 * theHalfAngle * 180.0 / M_PI, MIN_FIELD_OF_VIEW), DEFAULT_FIELD_OF_VIEW);
 }
 
+static NSString *DeepFieldText(
+	const char	*aText)
+{
+	//	Added December 2026, after the try on a Mac:  a C string of the tables or of a field's record
+	//	(UTF-8) as text.  A format's %s reads it in the system's encoding, Mac Roman, which turned
+	//	a sky cutout's "10′" into "10‚Ä≤" in its window's title.
+	NSString	*theText;
+
+	if (aText == NULL)
+		return @"";
+	theText = [NSString stringWithUTF8String:aText];
+	return theText != nil ? theText : [NSString stringWithCString:aText encoding:NSMacOSRomanStringEncoding];
+}
+
 NSString *DeepFieldAngleText(
 	double	anArcseconds)
 {
@@ -329,8 +343,8 @@ NSString *DeepFieldCheckFile(
 	theWidth		= [theProperties[(__bridge NSString *) kCGImagePropertyPixelWidth ] unsignedIntValue];
 	theHeight		= [theProperties[(__bridge NSString *) kCGImagePropertyPixelHeight] unsignedIntValue];
 	if (theWidth != aField->itsFileWidthPx || theHeight != aField->itsFileHeightPx)
-		return [NSString stringWithFormat:@"The image is %u \u00D7 %u pixels, but %s is %u \u00D7 %u.",
-					theWidth, theHeight, aField->itsName, aField->itsFileWidthPx, aField->itsFileHeightPx];
+		return [NSString stringWithFormat:@"The image is %u \u00D7 %u pixels, but %@ is %u \u00D7 %u.",
+					theWidth, theHeight, DeepFieldText(aField->itsName), aField->itsFileWidthPx, aField->itsFileHeightPx];
 
 	theSHA256 = DeepFieldSHA256OfFile(aPath);
 	if (aSHA256 != NULL)
@@ -4296,7 +4310,7 @@ static NSString *ObjectTypeText(NSString *aType)
 @end
 
 //	The controls of the sky cutout's question and of the sheet shown while CDS makes it (step B).
-@interface DeepFieldCutoutDialog : NSObject
+@interface DeepFieldCutoutDialog : NSObject <NSTextFieldDelegate>
 @property (nonatomic, strong)	NSPopUpButton	*mapPopUp,
 												*unitsPopUp;
 @property (nonatomic, strong)	NSTextField		*identifierField,
@@ -4307,11 +4321,16 @@ static NSString *ObjectTypeText(NSString *aType)
 												*statusText;
 @property (nonatomic, strong)	NSWindow		*sheet;
 @property (nonatomic, copy)		void			(^cancelAction)(void);
+@property (nonatomic)			double			aspect;		//	the shape offered, height over width
 - (void)mapChosen:(id)sender;
 - (void)cancel:(id)sender;
 @end
 
 @implementation DeepFieldCutoutDialog
+{
+	bool	itsWidthTyped,		//	since step F's try:  typed in by hand in this dialog
+		itsHeightTyped;
+}
 
 - (void)mapChosen:(id)sender
 {
@@ -4336,6 +4355,27 @@ static NSString *ObjectTypeText(NSString *aType)
 
 	if (theAction != nil)
 		theAction();
+}
+
+- (void)controlTextDidChange:(NSNotification *)aNotification
+{
+	//	Added December 2026, after the try on a Mac:  the pixels one way follow those typed the other
+	//	way, in the shape offered, until they are typed too;  then the two may make any shape.
+	id		theField	= [aNotification object];
+	double	theNumber	= [[theField stringValue] doubleValue];
+
+	if (theField == _widthField)
+	{
+		itsWidthTyped = true;
+		if ( ! itsHeightTyped && theNumber > 0.0 && _aspect > 0.0 )
+			[_heightField setStringValue:[NSString stringWithFormat:@"%.0f", fmax(1.0, round(theNumber * _aspect))]];
+	}
+	if (theField == _heightField)
+	{
+		itsHeightTyped = true;
+		if ( ! itsWidthTyped && theNumber > 0.0 && _aspect > 0.0 )
+			[_widthField setStringValue:[NSString stringWithFormat:@"%.0f", fmax(1.0, round(theNumber / _aspect))]];
+	}
 }
 
 @end
@@ -4482,11 +4522,11 @@ static NSString *ObjectTypeText(NSString *aType)
 				continue;
 			theItem = [[NSMenuItem alloc] initWithTitle:([theLibrary pathForField:&gDeepFields[i]] != nil ?
 									@(gDeepFields[i].itsName) :
-									[NSString stringWithFormat:@"%s (not downloaded)", gDeepFields[i].itsName])
+									[NSString stringWithFormat:@"%@ (not downloaded)", DeepFieldText(gDeepFields[i].itsName)])
 								 action:NULL keyEquivalent:@""];
 			[theItem setRepresentedObject:@(gDeepFields[i].itsKey)];
 			[theItem setIndentationLevel:1];
-			[theItem setToolTip:[NSString stringWithFormat:@"%s.  %@, %.3f\u2033 per pixel.", gDeepFields[i].itsLongName,
+			[theItem setToolTip:[NSString stringWithFormat:@"%@.  %@, %.3f\u2033 per pixel.", DeepFieldText(gDeepFields[i].itsLongName),
 									DeepFieldSizeText(&gDeepFields[i]), gDeepFields[i].itsArcsecPerPx]];
 			[[_fieldPopUp menu] addItem:theItem];
 		}
@@ -4511,11 +4551,11 @@ static NSString *ObjectTypeText(NSString *aType)
 			f = [theLibrary openedImageWithKey:theKey];
 			theItem = [[NSMenuItem alloc] initWithTitle:([theLibrary pathForField:f] != nil ?
 									@(f->itsName) :
-									[NSString stringWithFormat:@"%s (file not found)", f->itsName])
+									[NSString stringWithFormat:@"%@ (file not found)", DeepFieldText(f->itsName)])
 								 action:NULL keyEquivalent:@""];
 			[theItem setRepresentedObject:theKey];
 			[theItem setIndentationLevel:1];
-			[theItem setToolTip:[NSString stringWithFormat:@"%s.  %@, %.4g\u2033 per pixel.", f->itsFile, DeepFieldSizeText(f), f->itsArcsecPerPx]];
+			[theItem setToolTip:[NSString stringWithFormat:@"%@.  %@, %.4g\u2033 per pixel.", DeepFieldText(f->itsFile), DeepFieldSizeText(f), f->itsArcsecPerPx]];
 			[[_fieldPopUp menu] addItem:theItem];
 		}
 	}
@@ -4595,7 +4635,7 @@ static NSString *ObjectTypeText(NSString *aType)
 	_field = theField;
 	[[NSUserDefaults standardUserDefaults] setObject:aKey forKey:kPrefDeepField];
 	[self rebuildPopUp];	//	(the items for an image opened from a file come and go with it)
-	[_window setTitle:[NSString stringWithFormat:@"Deep Field:  %s", theField->itsName]];
+	[_window setTitle:[NSString stringWithFormat:@"Deep Field:  %@", DeepFieldText(theField->itsName)]];
 	[_fieldView setArcsecPerPixel:theField->itsArcsecPerPx];
 	[self stopBlinking];		//	step F
 	[self refreshSkyMapping];
@@ -4607,11 +4647,11 @@ static NSString *ObjectTypeText(NSString *aType)
 	{
 		[_fieldView setPyramid:nil];
 		if (theField->itsSource == DeepFieldOpened)
-			[_fieldView setMessage:[NSString stringWithFormat:@"The file of %s isn't where it was:\n%s\n\nChoose Open Image File\u2026 to open it again.",
-									theField->itsName, theField->itsFile]];
+			[_fieldView setMessage:[NSString stringWithFormat:@"The file of %@ isn't where it was:\n%@\n\nChoose Open Image File\u2026 to open it again.",
+									DeepFieldText(theField->itsName), DeepFieldText(theField->itsFile)]];
 		else
-			[_fieldView setMessage:[NSString stringWithFormat:@"%s isn't in this copy of the program.\n\nChoose Downloads\u2026 to %@ it.",
-									theField->itsName, theField->itsSource == DeepFieldManual ? @"add" : @"download"]];
+			[_fieldView setMessage:[NSString stringWithFormat:@"%@ isn't in this copy of the program.\n\nChoose Downloads\u2026 to %@ it.",
+									DeepFieldText(theField->itsName), theField->itsSource == DeepFieldManual ? @"add" : @"download"]];
 		[self followMainView];
 		return;
 	}
@@ -4632,8 +4672,8 @@ static NSString *ObjectTypeText(NSString *aType)
 		 || theWidth != theField->itsWidthPx || theHeight != theField->itsHeightPx)
 		{
 			[_fieldView setPyramid:nil];
-			[_fieldView setMessage:[NSString stringWithFormat:@"The file of %s has changed since it was opened:\n%s\n\nChoose Open Image File\u2026 to open it again.",
-									theField->itsName, theField->itsFile]];
+			[_fieldView setMessage:[NSString stringWithFormat:@"The file of %@ has changed since it was opened:\n%@\n\nChoose Open Image File\u2026 to open it again.",
+									DeepFieldText(theField->itsName), DeepFieldText(theField->itsFile)]];
 			[self followMainView];
 			return;
 		}
@@ -4728,10 +4768,10 @@ static NSString *ObjectTypeText(NSString *aType)
 		//	A sky cutout (step B):  its map and place, size and scale, and the credits that the map and CDS ask for.
 		for (unsigned int i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
 			if ([theMap isEqualToString:@(gDeepFieldSkyMaps[i].itsID)])
-				theMap = [NSString stringWithFormat:@"%s (%@)", gDeepFieldSkyMaps[i].itsName, theMap];
-		[_infoText setStringValue:[NSString stringWithFormat:@"%s:  cut from the sky map %@ at %@, %u \u00D7 %u pixels.  %.4g\u2033 per pixel, %@, north up.\nCredit:  %s.  %s",
-			_field->itsName, theMap, theCenter != nil ? theCenter : @"(place not known)", _field->itsWidthPx, _field->itsHeightPx,
-			_field->itsArcsecPerPx, DeepFieldSizeText(_field), _field->itsCredit, _field->itsTerms]];
+				theMap = [NSString stringWithFormat:@"%@ (%@)", DeepFieldText(gDeepFieldSkyMaps[i].itsName), theMap];
+		[_infoText setStringValue:[NSString stringWithFormat:@"%@:  cut from the sky map %@ at %@, %u \u00D7 %u pixels.  %.4g\u2033 per pixel, %@, north up.\nCredit:  %@.  %@",
+			DeepFieldText(_field->itsName), theMap, theCenter != nil ? theCenter : @"(place not known)", _field->itsWidthPx, _field->itsHeightPx,
+			_field->itsArcsecPerPx, DeepFieldSizeText(_field), DeepFieldText(_field->itsCredit), DeepFieldText(_field->itsTerms)]];
 	}
 	else
 	if (_field->itsSource == DeepFieldOpened)
@@ -4739,20 +4779,20 @@ static NSString *ObjectTypeText(NSString *aType)
 		//	An image opened from a file:  the file, its size, scale and north (and center, when its tags give
 		//	them), and its own credit and terms.
 		theCredit	= (_field->itsCredit[0] != 0 ?
-						[NSString stringWithFormat:@"\nCredit, as the file gives it:  %s.%@", _field->itsCredit,
-							_field->itsTerms[0] != 0 ? [NSString stringWithFormat:@"  Terms:  %s", _field->itsTerms] : @""] :
+						[NSString stringWithFormat:@"\nCredit, as the file gives it:  %@.%@", DeepFieldText(_field->itsCredit),
+							_field->itsTerms[0] != 0 ? [NSString stringWithFormat:@"  Terms:  %@", DeepFieldText(_field->itsTerms)] : @""] :
 						@"\nThe file gives no credit;  credit the image as its source asks.");
-		[_infoText setStringValue:[NSString stringWithFormat:@"%s:  %s, %u \u00D7 %u pixels.  %.4g\u2033 per pixel (%@), %@;  %@%@.%@",
-			_field->itsName, _field->itsFile, _field->itsWidthPx, _field->itsHeightPx,
+		[_infoText setStringValue:[NSString stringWithFormat:@"%@:  %@, %u \u00D7 %u pixels.  %.4g\u2033 per pixel (%@), %@;  %@%@.%@",
+			DeepFieldText(_field->itsName), [DeepFieldText(_field->itsFile) lastPathComponent], _field->itsWidthPx, _field->itsHeightPx,
 			_field->itsArcsecPerPx, [theLibrary openedImageIsFromTags:theKey] ? @"from the file's tags" : @"as typed",
 			DeepFieldSizeText(_field), DeepFieldNorthText(_field->itsNorthDegCCW, [theLibrary openedImageIsMirrored:theKey]),
 			theCenter != nil ? [NSString stringWithFormat:@";  center %@", theCenter] : @"",
 			theCredit]];
 	}
 	else
-		[_infoText setStringValue:[NSString stringWithFormat:@"%s.  %s %s, released %s.  %.3f\u2033 per pixel, %@.\nCredit:  %s.  %s",
-			_field->itsLongName, _field->itsTelescope, _field->itsInstrument, _field->itsReleased,
-			_field->itsArcsecPerPx, DeepFieldSizeText(_field), _field->itsCredit, _field->itsTerms]];
+		[_infoText setStringValue:[NSString stringWithFormat:@"%@.  %@ %@, released %@.  %.3f\u2033 per pixel, %@.\nCredit:  %@.  %@",
+			DeepFieldText(_field->itsLongName), DeepFieldText(_field->itsTelescope), DeepFieldText(_field->itsInstrument), DeepFieldText(_field->itsReleased),
+			_field->itsArcsecPerPx, DeepFieldSizeText(_field), DeepFieldText(_field->itsCredit), DeepFieldText(_field->itsTerms)]];
 	if ([_fieldView adjusted])	//	step E
 		[_infoText setStringValue:[NSString stringWithFormat:@"%@\nShown with its values \u00D7%.2g and a log stretch of %.2f (the file is unchanged).",
 			[_infoText stringValue], exp2([_fieldView brightness]), [_fieldView logStretch]]];
@@ -4817,6 +4857,39 @@ static NSString *ObjectTypeText(NSString *aType)
 - (void)showDownloads:(id)sender
 {
 	[[DeepFieldDownloadsController sharedController] showWindow];
+}
+
+//	Added December 2026, after the try on a Mac:  the Window menu's Deep Field items go to the main
+//	window's controller, which isn't among the responders while this window is in front, so they
+//	were dimmed then.  This object, its window's delegate, answers them too.
+
+- (void)commandDeepField:(id)sender
+{
+	[self closeWindow];	//	as the item does from the main window while this window shows
+}
+
+- (void)commandDeepFieldDownloads:(id)sender
+{
+	[self showDownloads:sender];
+}
+
+- (void)commandOpenImageInDeepField:(id)sender
+{
+	[self openImageFile:sender];
+}
+
+- (void)commandSkyCutoutInDeepField:(id)sender
+{
+	[self askForSkyCutout:sender];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)aMenuItem
+{
+	//	Every item that comes here is enabled, as it was before this method was written;
+	//	the Deep Field item is checked, since this window shows.
+	if ([aMenuItem action] == @selector(commandDeepField:))
+		[aMenuItem setState:NSControlStateValueOn];
+	return YES;
 }
 
 
@@ -5159,17 +5232,22 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[[d unitsPopUp] selectItemAtIndex:(theDegrees >= 1.0 ? 1 : 0)];
 	[theView addSubview:[d unitsPopUp]];
 
+	//	(Since step F's try:  narrower fields, so that the note fits, and each follows the other in the
+	//	shape offered until both are typed.)
+	[d setAspect:theHeight / theWidth];
 	[d setWidthField:[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.0f", round(theWidth)]]];
-	[[d widthField] setFrame:NSMakeRect(78.0, 6.0, 90.0, 22.0)];
+	[[d widthField] setFrame:NSMakeRect(78.0, 6.0, 64.0, 22.0)];
+	[[d widthField] setDelegate:d];
 	[theView addSubview:[d widthField]];
 	theLabel = [NSTextField labelWithString:@"×"];
-	[theLabel setFrame:NSMakeRect(172.0, 6.0, 14.0, 22.0)];
+	[theLabel setFrame:NSMakeRect(146.0, 6.0, 14.0, 22.0)];
 	[theView addSubview:theLabel];
 	[d setHeightField:[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.0f", round(theHeight)]]];
-	[[d heightField] setFrame:NSMakeRect(188.0, 6.0, 90.0, 22.0)];
+	[[d heightField] setFrame:NSMakeRect(162.0, 6.0, 64.0, 22.0)];
+	[[d heightField] setDelegate:d];
 	[theView addSubview:[d heightField]];
 	theLabel = [NSTextField labelWithString:@"wide by high, at most 50 million"];
-	[theLabel setFrame:NSMakeRect(284.0, 6.0, 186.0, 22.0)];
+	[theLabel setFrame:NSMakeRect(232.0, 6.0, 238.0, 22.0)];
 	[theView addSubview:theLabel];
 
 	[theAlert setAccessoryView:theView];
@@ -5429,7 +5507,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[theMenu addItemWithTitle:@"Blink" action:NULL keyEquivalent:@""];	//	the pull-down's own title
 	for (i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
 	{
-		theItem = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"Blink with %s", gDeepFieldSkyMaps[i].itsName]
+		theItem = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"Blink with %@", DeepFieldText(gDeepFieldSkyMaps[i].itsName)]
 											 action:@selector(blinkChosen:) keyEquivalent:@""];
 		[theItem setTarget:self];
 		[theItem setTag:(NSInteger) i];
@@ -5517,7 +5595,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 													   place:[NSString stringWithFormat:@"%.8f %+.8f", theRA, theDec]
 												 fieldOfView:theFieldOfView width:n height:n];
 	itsBlinkRequest	= theRequest;
-	itsBlinkNote	= [NSString stringWithFormat:@"Blink:  asking CDS for %s's picture of this place\u2026", gDeepFieldSkyMaps[aMap].itsShortName];
+	itsBlinkNote	= [NSString stringWithFormat:@"Blink:  asking CDS for %@'s picture of this place\u2026", DeepFieldText(gDeepFieldSkyMaps[aMap].itsShortName)];
 	[self refreshInfo];
 	[theRequest startWithStatus:^(NSString *aStatus){}
 					 completion:^(NSString *anError)
@@ -5567,10 +5645,10 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	CGImageRelease(theImage);
 	itsBlinkTimer = [NSTimer scheduledTimerWithTimeInterval:BLINK_INTERVAL target:self selector:@selector(blinkTimerFired:)
 												   userInfo:nil repeats:YES];
-	itsBlinkNote = [NSString stringWithFormat:@"Blinking with %s:  a picture of the same place, %u \u00D7 %u pixels, made by CDS's hips2fits "
+	itsBlinkNote = [NSString stringWithFormat:@"Blinking with %@:  a picture of the same place, %u \u00D7 %u pixels, made by CDS's hips2fits "
 											  @"and placed on the field to within %.2g of its pixels at its corners.  %@  "
 											  @"This research made use of hips2fits, a service provided by CDS.",
-					gDeepFieldSkyMaps[aMap].itsShortName, w, h, theMisfit,
+					DeepFieldText(gDeepFieldSkyMaps[aMap].itsShortName), w, h, theMisfit,
 					[aRequest credit] != nil ? [aRequest credit] : @(gDeepFieldSkyMaps[aMap].itsCredit)];
 	[self refreshInfo];
 	[self rebuildBlinkMenu];
@@ -6843,9 +6921,9 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		y -= DL_SET_HEIGHT;
 		theKeys		= [NSMutableArray array];
 		theStatus	= [self textOfSet:&gDeepFieldSets[i] toDownload:theKeys bytes:&theBytes];
-		theTip		= [NSString stringWithFormat:@"%s:  %s.\n%@\n", gDeepFieldSets[i].itsName, gDeepFieldSets[i].itsDescription, theStatus];
+		theTip		= [NSString stringWithFormat:@"%@:  %@.\n%@\n", DeepFieldText(gDeepFieldSets[i].itsName), DeepFieldText(gDeepFieldSets[i].itsDescription), theStatus];
 		for (NSValue *theValue in DeepFieldSetFields(&gDeepFieldSets[i]))
-			theTip = [theTip stringByAppendingFormat:@"\n%s, %@", ((const DeepFieldInfo *) [theValue pointerValue])->itsName,
+			theTip = [theTip stringByAppendingFormat:@"\n%@, %@", DeepFieldText(((const DeepFieldInfo *) [theValue pointerValue])->itsName),
 							DeepFieldBytesText(1e6 * ((const DeepFieldInfo *) [theValue pointerValue])->itsMegabytes)];
 		[theContent addSubview:Label(@(gDeepFieldSets[i].itsName), NSMakeRect(16.0, y + 4.0, 50.0, 16.0), 12.0, true)];
 		[[[theContent subviews] lastObject] setToolTip:theTip];
@@ -6905,7 +6983,7 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		thePart				= (theHereFlag || theDownloadingFlag || ! FieldComesByDownload(f) ? 0 :
 								[DeepFieldDownloader partialBytesOfField:f url:[NSURL URLWithString:@(f->itsURL)] inFolder:[theLibrary downloadFolder]]);
 
-		[theDocument addSubview:Label([NSString stringWithFormat:@"%s", f->itsName], NSMakeRect(16.0, y + 10.0, 380.0, 18.0), 13.0, true)];
+		[theDocument addSubview:Label(DeepFieldText(f->itsName), NSMakeRect(16.0, y + 10.0, 380.0, 18.0), 13.0, true)];
 		if (theDownloadingFlag)
 		{
 			theSpeed	= [(DeepFieldDownloader *) itsDownloaders[theKey] bytesPerSecond];
@@ -7078,7 +7156,7 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 	(void) [self textOfSet:&gDeepFieldSets[theIndex] toDownload:theKeys bytes:&theBytes];
 	theProblem = [self spaceProblemForBytes:theBytes];
 	if (theProblem != nil)
-		itsSetMessage = [NSString stringWithFormat:@"“%s” wasn't downloaded:  %@", gDeepFieldSets[theIndex].itsName, theProblem];
+		itsSetMessage = [NSString stringWithFormat:@"“%@” wasn't downloaded:  %@", DeepFieldText(gDeepFieldSets[theIndex].itsName), theProblem];
 	else
 	if ([theKeys count] > 0)
 	{
@@ -7111,7 +7189,7 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		theProblem = [self startDownloadOfField:f];
 		if (theProblem != nil)
 		{
-			itsSetMessage = [NSString stringWithFormat:@"“%@” stopped at %s.  %@", itsSetName, f->itsName, theProblem];
+			itsSetMessage = [NSString stringWithFormat:@"“%@” stopped at %@.  %@", itsSetName, DeepFieldText(f->itsName), theProblem];
 			[itsQueue removeAllObjects];
 			itsSetName = nil;
 			return;
@@ -7136,8 +7214,8 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		[self downloadNextOfSet];
 	else
 	{
-		itsSetMessage = [NSString stringWithFormat:@"“%@” stopped at %s:  %@  Download the set again to go on.",
-							itsSetName, f != NULL ? f->itsName : "a field", anError];
+		itsSetMessage = [NSString stringWithFormat:@"“%@” stopped at %@:  %@  Download the set again to go on.",
+							itsSetName, DeepFieldText(f != NULL ? f->itsName : "a field"), anError];
 		[itsQueue removeAllObjects];
 		itsSetName = nil;
 	}
@@ -7218,8 +7296,8 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 
 	if (f == NULL)
 		return;
-	[theOpen setMessage:[NSString stringWithFormat:@"Choose the file of %s (%u × %u pixels), as downloaded from its page.",
-							f->itsName, f->itsFileWidthPx, f->itsFileHeightPx]];
+	[theOpen setMessage:[NSString stringWithFormat:@"Choose the file of %@ (%u × %u pixels), as downloaded from its page.",
+							DeepFieldText(f->itsName), f->itsFileWidthPx, f->itsFileHeightPx]];
 	[theOpen setPrompt:@"Add"];
 	[theOpen beginSheetModalForWindow:_panel completionHandler:^(NSModalResponse aResponse)
 	{
