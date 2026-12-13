@@ -1442,6 +1442,17 @@ wide.
     the light, so they show more or less, and don't measure it.
 -   Drag to move the field in the window, double-click to bring its center back
     to the middle, and scroll to zoom the main view, and the field with it.
+-   The keyboard (since step F of the image-viewer plan), after a click in the
+    field:  the arrow keys move it a quarter of the view, + and - zoom the main
+    view and the field with it by a factor of 1.25, and 0 brings the field's
+    center back to the middle.
+-   The navigator (since step F), at the top right while the field doesn't
+    fit in the view:  the whole field, small, with the part in sight outlined
+    in yellow.  Click or drag in it to go there.
+-   The position under the pointer (since step F), above the scale bar:  the
+    right ascension and declination where the program knows where the field
+    is on the sky (as for the redshift marks below), or else the pixel,
+    counted from 1 at the top left.
 -   A scale bar, at most 160 points long, and below the field a line with its
     name, telescope and instrument, release date, scale and size, and its
     credit and terms.
@@ -2570,6 +2581,10 @@ Since version 6.2.1 (not yet released):
     DeepFieldReadSkyCenter() now uses, DeepFieldCutoutSkyMapping(),
     DeepFieldPlaneFromSky(), DeepFieldPixelOfSky(), DeepFieldSkyOfPixel(),
     DeepFieldAngleBetween()).
+-   CurvedSpacesDeepField.h and .m, step F of the image-viewer plan:  the
+    position under the pointer, the navigator and the keyboard in the view
+    (-imagePointOfViewPoint:, -pointerTextAtViewPoint:, -navigatorRect,
+    -keyDown:), and the field's place on the sky given to the view.
 -   CurvedSpacesDeepField.h and .m, step E of the image-viewer plan:  the
     brightness and the log stretch (DeepFieldHeldBrightness(),
     DeepFieldHeldLogStretch(), DeepFieldStretchTable(),

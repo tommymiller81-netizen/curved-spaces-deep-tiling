@@ -295,6 +295,15 @@ extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint
 - (double)scaleBarArcseconds;
 - (NSPoint)viewPointOfImagePoint:(NSPoint)anImagePoint;
 - (DeepFieldMark *)markNearViewPoint:(NSPoint)aViewPoint;	//	nil if none is within the marks' reach
+//	Since step F:  where the image's pixels are on the sky, when the window knows it, for the position under
+//	the pointer;  the image point under a point of the view;  the text shown for the pointer there (nil
+//	outside the image);  and the navigator, the small picture of the whole field at the top right while
+//	the field doesn't fit in the view (NSZeroRect when it isn't shown).
+@property (nonatomic)			bool				hasSkyMapping;
+@property (nonatomic)			DeepFieldSkyMapping	skyMapping;
+- (NSPoint)imagePointOfViewPoint:(NSPoint)aViewPoint;
+- (NSString *)pointerTextAtViewPoint:(NSPoint)aViewPoint;
+- (NSRect)navigatorRect;
 @end
 
 @interface DeepFieldWindowController : NSObject <NSWindowDelegate>

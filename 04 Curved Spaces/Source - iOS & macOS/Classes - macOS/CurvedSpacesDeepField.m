@@ -3149,6 +3149,13 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 #define MARK_REACH			10.0
 #define MARK_NUMBERS_MAX	400		//	the most marks in sight that get their redshifts written
 
+//	Since step F:  the box of the position under the pointer, above the scale bar, which alone is drawn
+//	again as the pointer moves;  the navigator's larger side;  and what a key press does.
+#define POINTER_TEXT_BOX	NSMakeRect(8.0, 50.0, 420.0, 26.0)
+#define NAVIGATOR_SIZE		150.0	//	points
+#define KEY_PAN_FRACTION	0.25	//	of the view, for each press of an arrow key
+#define KEY_ZOOM_FACTOR		1.25
+
 @implementation DeepFieldView
 {
 	dispatch_queue_t	itsLoadQueue;
@@ -3157,6 +3164,9 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 	NSTrackingArea		*itsTrackingArea;	//	step C:  for the mark under the pointer
 	uint8_t				itsStretchTable[256];	//	step E:  see DeepFieldStretchTable()
 	NSCache				*itsStretchedTiles;	//	the tiles with it applied, by level, column and row
+	bool				itsPointerFlag,		//	step F:  the pointer is over the view, at itsPointer
+						itsNavigatorDragFlag;	//	a drag that began in the navigator
+	NSPoint				itsPointer;
 }
 
 - (instancetype)initWithFrame:(NSRect)aFrame
@@ -3176,6 +3186,7 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 
 - (BOOL)isOpaque					{ return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)anEvent	{ return YES; }
+- (BOOL)acceptsFirstResponder		{ return YES; }	//	step F:  the keyboard
 
 - (void)setPyramid:(DeepFieldPyramid *)aPyramid
 {
@@ -3206,6 +3217,12 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 {
 	_message = [aMessage copy];
 	[self setNeedsDisplay:YES];
+}
+
+- (void)setHasSkyMapping:(bool)aFlag
+{
+	_hasSkyMapping = aFlag;
+	[self setNeedsDisplayInRect:POINTER_TEXT_BOX];
 }
 
 - (void)setBrightness:(double)aBrightness
@@ -3406,6 +3423,8 @@ static double SnapToPixels(double x, double b)
 		[self drawMarkKey];
 	if (_markStatus != nil)
 		[self drawMarkStatus];
+	[self drawNavigator];		//	step F
+	[self drawPointerText];
 }
 
 - (void)requestTileAtLevel:(unsigned int)aLevel column:(unsigned int)aColumn row:(unsigned int)aRow
@@ -3809,11 +3828,13 @@ static NSString *ObjectTypeText(NSString *aType)
 
 - (void)mouseMoved:(NSEvent *)anEvent
 {
+	NSPoint			p	= [self convertPoint:[anEvent locationInWindow] fromView:nil];
 	DeepFieldMark	*theMark;
 
+	[self setPointer:p inView:true];	//	step F
 	if (_marks == nil)
 		return;
-	theMark = [self markNearViewPoint:[self convertPoint:[anEvent locationInWindow] fromView:nil]];
+	theMark = (NSPointInRect(p, [self navigatorRect]) ? nil : [self markNearViewPoint:p]);
 	if (theMark != _markUnderPointer)
 	{
 		_markUnderPointer = theMark;
@@ -3823,6 +3844,7 @@ static NSString *ObjectTypeText(NSString *aType)
 
 - (void)mouseExited:(NSEvent *)anEvent
 {
+	[self setPointer:NSZeroPoint inView:false];	//	step F
 	if (_markUnderPointer != nil)
 	{
 		_markUnderPointer = nil;
@@ -3830,11 +3852,198 @@ static NSString *ObjectTypeText(NSString *aType)
 	}
 }
 
+#pragma mark position, navigator and keyboard
+
+//	Added December 2026 (step F of the image-viewer plan).
+
+- (NSPoint)imagePointOfViewPoint:(NSPoint)aViewPoint
+{
+	NSRect	theBounds	= [self bounds];
+	double	s			= (_pointsPerPixel > 0.0 ? _pointsPerPixel : 1.0);
+
+	return NSMakePoint(_center.x + (aViewPoint.x - NSMidX(theBounds)) / s,
+					   _center.y - (aViewPoint.y - NSMidY(theBounds)) / s);
+}
+
+- (NSString *)pointerTextAtViewPoint:(NSPoint)aViewPoint
+{
+	//	The position on the sky under the point when the window knows where the image is, or else the
+	//	pixel, counted from 1 at the top left as image programs count them.
+	NSPoint	p	= [self imagePointOfViewPoint:aViewPoint];
+	double	ra,
+			dec;
+
+	if (_pyramid == nil || ! (p.x >= 0.0 && p.x < [_pyramid width] && p.y >= 0.0 && p.y < [_pyramid height]))
+		return nil;
+	if (_hasSkyMapping)
+	{
+		DeepFieldSkyOfPixel(&_skyMapping, p.x, p.y, &ra, &dec);
+		if (isfinite(ra) && isfinite(dec))
+			return DeepFieldPositionText(ra, dec);
+	}
+	return [NSString stringWithFormat:@"pixel %ld, %ld from the top left", (long) floor(p.x) + 1, (long) floor(p.y) + 1];
+}
+
+- (void)drawPointerText
+{
+	NSString		*theText	= (itsPointerFlag && ! NSPointInRect(itsPointer, [self navigatorRect]) ?
+									[self pointerTextAtViewPoint:itsPointer] : nil);
+	NSDictionary	*theAttributes	= @{NSFontAttributeName:			[NSFont monospacedDigitSystemFontOfSize:12.0 weight:NSFontWeightRegular],
+										NSForegroundColorAttributeName:	[NSColor whiteColor]};
+	NSSize			theSize;
+	NSRect			theBox;
+
+	if (theText == nil)
+		return;
+	theSize	= [theText sizeWithAttributes:theAttributes];
+	theBox	= NSMakeRect(NSMinX(POINTER_TEXT_BOX), NSMinY(POINTER_TEXT_BOX), fmin(theSize.width + 16.0, NSWidth(POINTER_TEXT_BOX)), theSize.height + 8.0);
+	[[NSColor colorWithWhite:0.0 alpha:0.55] setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:theBox xRadius:5.0 yRadius:5.0] fill];
+	[theText drawAtPoint:NSMakePoint(NSMinX(theBox) + 8.0, NSMinY(theBox) + 4.0) withAttributes:theAttributes];
+}
+
+- (NSRect)navigatorRect
+{
+	NSRect	theBounds	= [self bounds];
+	double	w,
+			h,
+			s			= _pointsPerPixel;
+
+	if (_pyramid == nil || ! (s > 0.0) || [_pyramid width] == 0 || [_pyramid height] == 0
+	 || ([_pyramid width] * s <= NSWidth(theBounds) && [_pyramid height] * s <= NSHeight(theBounds))
+	 || NSWidth(theBounds) < 3.0 * NAVIGATOR_SIZE || NSHeight(theBounds) < 2.0 * NAVIGATOR_SIZE)
+		return NSZeroRect;
+	w = NAVIGATOR_SIZE * fmin(1.0, (double) [_pyramid width]  / [_pyramid height]);
+	h = NAVIGATOR_SIZE * fmin(1.0, (double) [_pyramid height] / [_pyramid width]);
+	return NSMakeRect(round(NSMaxX(theBounds) - 12.0 - w), round(NSMaxY(theBounds) - 12.0 - h), round(w), round(h));
+}
+
+- (void)drawNavigator
+{
+	//	The whole field, small, with the part in sight outlined.
+	NSRect			n			= [self navigatorRect],
+					theBounds	= [self bounds],
+					v;
+	DeepFieldPyramid	*p		= _pyramid;
+	unsigned int	theTop;
+	CGImageRef		theTile,
+					theShown;
+	CGContextRef	theContext	= [[NSGraphicsContext currentContext] CGContext];
+	double			w,
+					h,
+					s			= _pointsPerPixel,
+					x0,
+					x1,
+					y0,
+					y1;
+	NSBezierPath	*thePath;
+
+	if (NSIsEmptyRect(n))
+		return;
+	w		= [p width];
+	h		= [p height];
+	theTop	= [p numLevels] - 1;
+	[[NSColor colorWithWhite:0.0 alpha:0.7] setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(n, -4.0, -4.0) xRadius:5.0 yRadius:5.0] fill];
+	theTile = [p copyTileAtLevel:theTop column:0 row:0 load:false];
+	if (theTile != NULL)
+	{
+		theShown = [self copyShownTile:theTile key:[NSString stringWithFormat:@"%u/0/0", theTop]];
+		CGImageRelease(theTile);
+		CGContextSaveGState(theContext);
+		CGContextSetInterpolationQuality(theContext, kCGInterpolationHigh);
+		CGContextDrawImage(theContext, NSRectToCGRect(n), theShown);
+		CGContextRestoreGState(theContext);
+		CGImageRelease(theShown);
+	}
+	[[NSColor colorWithWhite:1.0 alpha:0.6] setStroke];
+	[NSBezierPath strokeRect:NSInsetRect(n, -0.5, -0.5)];
+
+	//	the part in sight
+	x0 = fmax(_center.x - 0.5 * NSWidth (theBounds) / s, 0.0);
+	x1 = fmin(_center.x + 0.5 * NSWidth (theBounds) / s, w);
+	y0 = fmax(_center.y - 0.5 * NSHeight(theBounds) / s, 0.0);
+	y1 = fmin(_center.y + 0.5 * NSHeight(theBounds) / s, h);
+	if ( ! (x0 < x1 && y0 < y1) )
+		return;
+	v = NSMakeRect(NSMinX(n) + NSWidth(n) * x0 / w, NSMaxY(n) - NSHeight(n) * y1 / h,
+				   fmax(NSWidth(n) * (x1 - x0) / w, 2.0), fmax(NSHeight(n) * (y1 - y0) / h, 2.0));
+	thePath = [NSBezierPath bezierPathWithRect:v];
+	[thePath setLineWidth:1.5];
+	[[NSColor systemYellowColor] setStroke];
+	[thePath stroke];
+}
+
+- (void)moveToNavigatorPoint:(NSPoint)aViewPoint
+{
+	NSRect	n	= [self navigatorRect];
+
+	if (NSIsEmptyRect(n))
+		return;
+	[self setCenter:NSMakePoint(fmin(fmax((aViewPoint.x - NSMinX(n)) / NSWidth (n), 0.0), 1.0) * [_pyramid width],
+								fmin(fmax((NSMaxY(n) - aViewPoint.y) / NSHeight(n), 0.0), 1.0) * [_pyramid height])];
+}
+
+- (void)setPointer:(NSPoint)aViewPoint inView:(bool)anInViewFlag
+{
+	//	Only the box of the position is drawn again.
+	itsPointerFlag	= anInViewFlag;
+	itsPointer		= aViewPoint;
+	[self setNeedsDisplayInRect:POINTER_TEXT_BOX];
+}
+
+- (void)keyDown:(NSEvent *)anEvent
+{
+	//	The arrow keys move the field a quarter of the view;  + and - zoom the main view, and the field with
+	//	it, as scrolling does;  0 brings the field's center back to the middle, as a double-click does.
+	NSString	*theKeys	= [anEvent charactersIgnoringModifiers];
+	unichar		k			= ([theKeys length] > 0 ? [theKeys characterAtIndex:0] : 0);
+	NSRect		theBounds	= [self bounds];
+	double		dx			= 0.0,
+				dy			= 0.0,
+				s			= _pointsPerPixel,
+				theFieldOfView;
+
+	switch (k)
+	{
+		case NSLeftArrowFunctionKey:	dx = -KEY_PAN_FRACTION * NSWidth (theBounds);	break;
+		case NSRightArrowFunctionKey:	dx = +KEY_PAN_FRACTION * NSWidth (theBounds);	break;
+		case NSUpArrowFunctionKey:		dy = -KEY_PAN_FRACTION * NSHeight(theBounds);	break;
+		case NSDownArrowFunctionKey:	dy = +KEY_PAN_FRACTION * NSHeight(theBounds);	break;
+
+		case '+':
+		case '=':
+		case '-':
+		case '_':
+			theFieldOfView = [_host deepFieldMainFieldOfView];
+			if (theFieldOfView > 0.0)
+				[_host deepFieldSetMainFieldOfView:(k == '+' || k == '=' ? theFieldOfView / KEY_ZOOM_FACTOR : theFieldOfView * KEY_ZOOM_FACTOR)];
+			return;
+
+		case '0':
+			if (_pyramid != nil)
+				[self setCenter:NSMakePoint(0.5 * [_pyramid width], 0.5 * [_pyramid height])];
+			return;
+
+		default:
+			[super keyDown:anEvent];
+			return;
+	}
+	if (_pyramid != nil && s > 0.0)
+		[self setCenter:NSMakePoint(fmin(fmax(_center.x + dx / s, 0.0), [_pyramid width]),
+									fmin(fmax(_center.y + dy / s, 0.0), [_pyramid height]))];
+}
+
 #pragma mark dragging
 
 - (void)mouseDown:(NSEvent *)anEvent
 {
 	itsLastDragPoint = [self convertPoint:[anEvent locationInWindow] fromView:nil];
+	[[self window] makeFirstResponder:self];	//	step F:  for the keyboard
+	itsNavigatorDragFlag = NSPointInRect(itsLastDragPoint, [self navigatorRect]);
+	if (itsNavigatorDragFlag)	//	step F:  a click in the navigator moves there
+		[self moveToNavigatorPoint:itsLastDragPoint];
+	else
 	if ([anEvent clickCount] == 2 && _pyramid != nil)	//	double-click:  the field's center back in the middle
 		[self setCenter:NSMakePoint(0.5 * [_pyramid width], 0.5 * [_pyramid height])];
 }
@@ -3843,10 +4052,19 @@ static NSString *ObjectTypeText(NSString *aType)
 {
 	NSPoint	p	= [self convertPoint:[anEvent locationInWindow] fromView:nil];
 
+	if (itsNavigatorDragFlag)
+		[self moveToNavigatorPoint:p];
+	else
 	if (_pyramid != nil && _pointsPerPixel > 0.0)
 		[self setCenter:NSMakePoint(fmin(fmax(_center.x - (p.x - itsLastDragPoint.x) / _pointsPerPixel, 0.0), [_pyramid width]),
 									fmin(fmax(_center.y + (p.y - itsLastDragPoint.y) / _pointsPerPixel, 0.0), [_pyramid height]))];
 	itsLastDragPoint = p;
+	[self setPointer:p inView:NSPointInRect(p, [self bounds])];
+}
+
+- (void)mouseUp:(NSEvent *)anEvent
+{
+	itsNavigatorDragFlag = false;
 }
 
 - (void)scrollWheel:(NSEvent *)anEvent
@@ -4025,6 +4243,7 @@ static NSString *ObjectTypeText(NSString *aType)
 		[theContent addSubview:_fieldView];
 
 		[self addStretchControlsTo:theContent top:NSHeight(theFrame) - 38.0];	//	step E (after the view, which it sets)
+		[_window setInitialFirstResponder:_fieldView];	//	step F:  the keyboard
 
 		_infoText = [NSTextField wrappingLabelWithString:@""];
 		[_infoText setFrame:NSMakeRect(12.0, 4.0, NSWidth(theFrame) - 24.0, DEEP_FIELD_BOTTOM_BAR - 8.0)];
@@ -4188,6 +4407,7 @@ static NSString *ObjectTypeText(NSString *aType)
 	[self rebuildPopUp];	//	(the items for an image opened from a file come and go with it)
 	[_window setTitle:[NSString stringWithFormat:@"Deep Field:  %s", theField->itsName]];
 	[_fieldView setArcsecPerPixel:theField->itsArcsecPerPx];
+	[self refreshSkyMapping];	//	step F
 	[self refreshMarks];	//	(and the information line)
 	itsPreparation++;	//	any preparation under way is for another field
 
@@ -4975,6 +5195,18 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[_fieldView setBrightness:[itsBrightnessSlider doubleValue]];
 	[_fieldView setLogStretch:[itsStretchSlider doubleValue]];
 	[self refreshInfo];
+}
+
+- (void)refreshSkyMapping
+{
+	//	Step F:  where the field's pixels are on the sky, when the program knows it, for the position under
+	//	the pointer.
+	DeepFieldSkyMapping	theMapping;
+	bool				theKnownFlag	= (_field != NULL && [self skyMapping:&theMapping ofField:_field] == nil);
+
+	if (theKnownFlag)
+		[_fieldView setSkyMapping:theMapping];
+	[_fieldView setHasSkyMapping:theKnownFlag];
 }
 
 - (void)resetStretch:(id)sender
