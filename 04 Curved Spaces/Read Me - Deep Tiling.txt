@@ -1460,7 +1460,10 @@ and its north when known, come from the file's Astronomy Visualization
 Metadata (AVM, version 1.2, https://www.virtualastronomy.org/avm_metadata.php)
 tags:  Spatial.Scale and Spatial.Rotation, or the older Spatial.CDMatrix, for
 an image of Spatial.ReferenceDimension pixels.  STScI's release images of
-Hubble, Webb and Roman carry these tags.  The tags also serve a copy of their
+Hubble, Webb and Roman carry these tags.  macOS reads the tags of PNG, JPEG
+and TIFF files, but not those of BigTIFF files, the format of TIFF files over
+4 GB, such as Roman's four largest; the program reads those itself (tag 700,
+where the XMP packet is kept).  The tags also serve a copy of their
 image resized by the same factor in width and height (to 1%), such as Roman's
 half-size image of the center of the Milky Way.  Tags that fit neither the
 image nor such a copy, as when the image was cropped after it was tagged, and

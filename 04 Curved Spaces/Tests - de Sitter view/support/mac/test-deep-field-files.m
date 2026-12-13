@@ -518,6 +518,21 @@ static void TestTags(NSString *aFolder)
 	bool			theMirroredFlag;
 
 	printf("1.  The scale and north from a file's tags\n");
+	{
+		//	The program reads a BigTIFF file's packet itself and gives it to ImageIO's parser.
+		CGImageMetadataRef	theParsed	= CGImageMetadataCreateFromXMPData((__bridge CFDataRef)
+											[XMPPacket(SMACSTags(), nil, SMACSCredit()) dataUsingEncoding:NSUTF8StringEncoding]);
+		NSString			*theRotation;
+
+		Check(theParsed != NULL, @"ImageIO's parser doesn't take the test's XMP packet");
+		if (theParsed != NULL)
+		{
+			theRotation = CFBridgingRelease(CGImageMetadataCopyStringValueWithPath(theParsed, NULL, CFSTR("avm:Spatial.Rotation")));
+			Check([theRotation isEqualToString:@"34.9685460086282660"],
+				[NSString stringWithFormat:@"the packet parsed by ImageIO gives the rotation \"%@\"", theRotation]);
+			CFRelease(theParsed);
+		}
+	}
 	for (i = 0; i < sizeof(gCases) / sizeof(gCases[0]); i++)
 	{
 		c		= &gCases[i];
@@ -555,6 +570,8 @@ static void TestTags(NSString *aFolder)
 	Check([theCredit isEqualToString:@"NASA, ESA, CSA, STScI, Webb ERO Production Team"], [NSString stringWithFormat:@"the credit read is \"%@\"", theCredit]);
 	Check([theTerms isEqualToString:@"https://www.stsci.edu/copyright"], [NSString stringWithFormat:@"the terms read are \"%@\"", theTerms]);
 	Check(theTitle == nil, [NSString stringWithFormat:@"no title, but \"%@\" was read", theTitle]);
+	DeepFieldReadCredit([aFolder stringByAppendingPathComponent:@"smacs-b.tif"], &theTitle, &theCredit, &theTerms);
+	Check([theCredit isEqualToString:@"NASA, ESA, CSA, STScI, Webb ERO Production Team"], [NSString stringWithFormat:@"the BigTIFF file's credit read is \"%@\"", theCredit]);
 	DeepFieldReadCredit([aFolder stringByAppendingPathComponent:@"goodss.jpg"], &theTitle, &theCredit, &theTerms);
 	Check([theTitle isEqualToString:@"JADES (NIRCam Image)"], [NSString stringWithFormat:@"the title read is \"%@\"", theTitle]);
 	Check(theCredit == nil && theTerms == nil, @"no credit and no terms");

@@ -12,6 +12,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	the open panel of images opened from files
 #import <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>					//	open()
+#include <unistd.h>					//	pread() and close()
 
 
 //	The fields, from deep_fields_v61.csv (version 6.1, step 5):  their sizes in pixels, their scales in
@@ -362,14 +363,122 @@ NSString *DeepFieldImageSize(
 	return nil;
 }
 
+static uint64_t TIFFNumber(
+	const unsigned char	*aBytes,
+	unsigned int		aSize,		//	1 to 8 bytes
+	bool				aBigEndianFlag)
+{
+	uint64_t		x	= 0;
+	unsigned int	i;
+
+	for (i = 0; i < aSize; i++)
+		x |= (uint64_t) aBytes[aBigEndianFlag ? i : aSize - 1 - i] << (8 * (aSize - 1 - i));
+	return x;
+}
+
+static NSData *TIFFXMPPacket(
+	NSString	*aPath)
+{
+	//	The XMP packet of a TIFF or BigTIFF file, tag 700 of its first directory, read from the file
+	//	itself, or nil.  ImageIO doesn't return the XMP of a BigTIFF file (test 6 on GitHub's Mac,
+	//	December 2026), and Roman's four largest images are BigTIFF files.  A classic TIFF file has
+	//	4-byte counts and offsets in 12-byte entries;  a BigTIFF file has 8-byte ones in 20-byte entries.
+	int				fd;
+	unsigned char	h[16],
+					e[20];
+	bool			theBigEndianFlag,
+					theBigTIFFFlag;
+	unsigned int	theNumberSize,		//	of a count or an offset
+					theEntrySize;
+	uint64_t		theMagic,
+					theDirectory,
+					theCount,
+					i,
+					theType,
+					theSize,
+					theOffset;
+	NSMutableData	*theData	= nil;
+
+	fd = open([aPath fileSystemRepresentation], O_RDONLY);
+	if (fd < 0)
+		return nil;
+	if (pread(fd, h, sizeof(h), 0) == (ssize_t) sizeof(h)
+	 && (memcmp(h, "II", 2) == 0 || memcmp(h, "MM", 2) == 0))
+	{
+		theBigEndianFlag	= (h[0] == 'M');
+		theMagic			= TIFFNumber(h + 2, 2, theBigEndianFlag);
+		theBigTIFFFlag		= (theMagic == 43);
+		theNumberSize		= theBigTIFFFlag ? 8 : 4;
+		theEntrySize		= theBigTIFFFlag ? 20 : 12;
+		if (theMagic == 42
+		 || (theBigTIFFFlag && TIFFNumber(h + 4, 2, theBigEndianFlag) == 8 && TIFFNumber(h + 6, 2, theBigEndianFlag) == 0))
+		{
+			theDirectory = TIFFNumber(h + (theBigTIFFFlag ? 8 : 4), theNumberSize, theBigEndianFlag);
+			if (pread(fd, e, theBigTIFFFlag ? 8 : 2, (off_t) theDirectory) == (theBigTIFFFlag ? 8 : 2))
+			{
+				theCount = TIFFNumber(e, theBigTIFFFlag ? 8 : 2, theBigEndianFlag);
+				for (i = 0; i < theCount && i < 4096; i++)
+				{
+					if (pread(fd, e, theEntrySize, (off_t) (theDirectory + (theBigTIFFFlag ? 8 : 2) + i * theEntrySize)) != (ssize_t) theEntrySize)
+						break;
+					if (TIFFNumber(e, 2, theBigEndianFlag) != 700)
+						continue;
+					theType	= TIFFNumber(e + 2, 2, theBigEndianFlag);		//	bytes, text or undefined:  one byte each
+					theSize	= TIFFNumber(e + 4, theNumberSize, theBigEndianFlag);
+					if ((theType == 1 || theType == 2 || theType == 7) && theSize > 0 && theSize <= 16000000)
+					{
+						theData = [NSMutableData dataWithLength:(NSUInteger) theSize];
+						if (theSize <= theNumberSize)		//	in the entry itself
+							memcpy([theData mutableBytes], e + 4 + theNumberSize, (size_t) theSize);
+						else
+						{
+							theOffset = TIFFNumber(e + 4 + theNumberSize, theNumberSize, theBigEndianFlag);
+							if (pread(fd, [theData mutableBytes], (size_t) theSize, (off_t) theOffset) != (ssize_t) theSize)
+								theData = nil;
+						}
+					}
+					break;
+				}
+			}
+		}
+	}
+	close(fd);
+
+	while ([theData length] > 0 && ((const unsigned char *) [theData bytes])[[theData length] - 1] == 0)	//	a final zero byte or two
+		[theData setLength:[theData length] - 1];
+	return [theData length] > 0 ? theData : nil;
+}
+
+static bool HasAVMTags(
+	CGImageMetadataRef	aMetadata)
+{
+	__block bool	theFlag	= false;
+
+	if (aMetadata != NULL)
+		CGImageMetadataEnumerateTagsUsingBlock(aMetadata, NULL, NULL,
+			^bool(CFStringRef aTagPath, CGImageMetadataTagRef aTag)
+			{
+				(void) aTagPath;
+				NSString	*theNamespace	= CFBridgingRelease(CGImageMetadataTagCopyNamespace(aTag)),
+							*thePrefix		= CFBridgingRelease(CGImageMetadataTagCopyPrefix(aTag));
+
+				if ([theNamespace isEqualToString:AVM_NAMESPACE] || [thePrefix isEqualToString:@"avm"])
+					theFlag = true;
+				return ! theFlag;	//	on to the next tag until one is found
+			});
+	return theFlag;
+}
+
 static CGImageMetadataRef CopyImageMetadata(NSString *aPath) CF_RETURNS_RETAINED;
 static CGImageMetadataRef CopyImageMetadata(
 	NSString	*aPath)
 {
-	//	The XMP tags of the file's first image, or NULL.  (In Roman's large TIFF files they are at the
-	//	end of the file;  ImageIO looks for them where the format keeps them.)
+	//	The XMP tags of the file's first image, or NULL.  ImageIO finds them where the format keeps
+	//	them, except in a BigTIFF file, whose packet the program reads itself.
 	CGImageSourceRef	theSource;
-	CGImageMetadataRef	theMetadata	= NULL;
+	CGImageMetadataRef	theMetadata	= NULL,
+						theOwn;
+	NSData				*thePacket;
 
 	theSource = CGImageSourceCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:aPath], NULL);
 	if (theSource != NULL)
@@ -377,6 +486,15 @@ static CGImageMetadataRef CopyImageMetadata(
 		if (CGImageSourceGetCount(theSource) >= 1)
 			theMetadata = CGImageSourceCopyMetadataAtIndex(theSource, 0, NULL);
 		CFRelease(theSource);
+	}
+
+	if ( ! HasAVMTags(theMetadata)
+	 && (thePacket = TIFFXMPPacket(aPath)) != nil
+	 && (theOwn = CGImageMetadataCreateFromXMPData((__bridge CFDataRef) thePacket)) != NULL)
+	{
+		if (theMetadata != NULL)
+			CFRelease(theMetadata);
+		theMetadata = theOwn;
 	}
 	return theMetadata;
 }
