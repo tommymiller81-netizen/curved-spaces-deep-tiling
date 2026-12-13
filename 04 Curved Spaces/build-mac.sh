@@ -228,6 +228,13 @@ cp "$MAC_SUPPORT/CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset"/icon_*.png 
 iconutil --convert icns --output "$RES/AppIcon.icns" "$theIconSet"
 echo "  icon:  AppIcon.icns from $(ls "$theIconSet" | wc -l | tr -d ' ') images"
 
+#	Added December 2026 (version 6.2.2):  the three pictures that Window > Program Icon offers
+#	for the Dock (see DeepFieldProgramIcon in CurvedSpacesDeepField.m), 1024 pixels each.
+#	Hubble.png is the AppIcon set's largest image, the icon built into the program.
+mkdir -p "$RES/Program Icons"
+cp "$MAC_SUPPORT/Program Icons/"*.png "$RES/Program Icons/"
+echo "  program icons:  $(ls "$RES/Program Icons" | wc -l | tr -d ' ') pictures for the Dock"
+
 #	Info.plist, with the values that Xcode would fill in
 thePlist="$APP/Contents/Info.plist"
 cp "$MAC_SUPPORT/CurvedSpaces-forMac-Info.plist" "$thePlist"

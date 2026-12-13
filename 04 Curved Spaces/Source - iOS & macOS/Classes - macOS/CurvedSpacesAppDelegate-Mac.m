@@ -7,6 +7,7 @@
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
+#import "CurvedSpacesDeepField.h"		//	the program's icon (version 6.2.2)
 #import "GeometryGamesUtilities-Mac.h"
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -80,6 +81,9 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	but if ALLOW_MULTIPLE_WINDOWS is defined,
 	//	the user may choose File : New Window to create additional windows.
 	[itsWindowControllers addObject:[[CurvedSpacesWindowController alloc] initWithDelegate:self]];
+
+	//	Added December 2026 (version 6.2.2):  the icon in the Dock, as chosen in Window : Program Icon.
+	[[DeepFieldProgramIcon sharedIcon] applySavedChoice];
 	
 	//	Modified November 2026 (version 6):  How to Fly opens at every launch,
 	//	just after the Deep Tiling panel, beside it.
@@ -165,9 +169,11 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 {
 	NSMenu			*theMenuBar,
 					*theMenu,
-					*theSubmenu;
+					*theSubmenu,
+					*theIconMenu;	//	version 6.2.2
 	NSMenuItem		*theItemWithKeyModifier,
-					*theWindowItem;	//	version 6
+					*theWindowItem,	//	version 6
+					*theIconItem;	//	version 6.2.2
 	unsigned int	i;
 	
 	static const struct
@@ -392,6 +398,12 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		//	Added after version 6.2.1 (step B of the image-viewer plan):  a picture of any place on the sky.
 		[theMenu addItemWithTitle:@"Sky Cutout in Deep Field\u2026"
 			action:@selector(commandSkyCutoutInDeepField:) keyEquivalent:@""];
+		//	Added December 2026 (version 6.2.2):  which deep field the Dock shows as the program's icon.
+		theIconMenu = [[NSMenu alloc] initWithTitle:@"Program Icon"];
+		[[DeepFieldProgramIcon sharedIcon] addItemsToMenu:theIconMenu];
+		theIconItem = [[NSMenuItem alloc] initWithTitle:@"Program Icon" action:NULL keyEquivalent:@""];
+		[theIconItem setSubmenu:theIconMenu];
+		[theMenu addItem:theIconItem];
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Bring All to Front"
 			action:@selector(arrangeInFront:) keyEquivalent:@""];

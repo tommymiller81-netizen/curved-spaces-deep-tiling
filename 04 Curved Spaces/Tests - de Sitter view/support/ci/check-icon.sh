@@ -7,10 +7,14 @@
 #	makes the program's icon file, AppIcon.icns, from the ten PNG images of the
 #	Mac AppIcon set.  This script unpacks the built program's icon file again
 #	and sees that it holds ten images, each of the size that its name gives,
-#	and that the images of the set have those sizes too.
+#	and that the images of the set have those sizes too.  Since version 6.2.2
+#	it also sees that the program's folder Program Icons holds the three
+#	pictures of Window > Program Icon, 1024 pixels each, and that Hubble's is
+#	the same file as the set's largest image.
 #
-#	It needs macOS:  iconutil and sips are parts of it.  It looks at sizes
-#	only.  How the icon looks must be judged on a Mac's screen.
+#	It needs macOS:  iconutil and sips are parts of it.  It looks at sizes,
+#	and compares that one file.  How the icon looks must be judged on a Mac's
+#	screen.
 #
 #	Usage:
 #
@@ -83,10 +87,30 @@ fi
 
 rm -rf "$theTemp"
 
+#	Added December 2026 (version 6.2.2):  the three pictures of Window > Program Icon, 1024 pixels
+#	each, Hubble's being the AppIcon set's largest image (the icon built into the program, which
+#	DEEP_FIELD_BUILT_IN_ICON in CurvedSpacesDeepField.h names).
+thePictures="$1/Contents/Resources/Program Icons"
+for theName in Hubble GLIMPSE Roman
+do
+	theFound="$(size_of "$thePictures/$theName.png")"
+	if [ "$theFound" != "1024 x 1024" ]
+	then
+		echo "*** $thePictures/$theName.png:  $theFound, not 1024 x 1024 pixels"
+		theFailures=$((theFailures + 1))
+	fi
+done
+if ! cmp -s "$thePictures/Hubble.png" "$theSet/icon_512x512@2x.png"
+then
+	echo "*** Program Icons/Hubble.png isn't the AppIcon set's icon_512x512@2x.png, the icon built in."
+	theFailures=$((theFailures + 1))
+fi
+
 if [ "$theFailures" != "0" ]
 then
 	echo "*** THE ICON CHECK FAILED ($theFailures)"
 	exit 1
 fi
 echo "icon:  AppIcon.icns holds the 10 images of the AppIcon set, 16 to 1024 pixels"
+echo "icon:  Program Icons holds Hubble's (the one built in), GLIMPSE's and Roman's pictures, 1024 pixels each"
 exit 0

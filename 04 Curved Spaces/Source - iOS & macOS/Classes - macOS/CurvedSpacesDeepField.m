@@ -4276,15 +4276,19 @@ static NSString *ObjectTypeText(NSString *aType)
 
 #pragma mark - the window
 
+static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.2.2, below
+
 #define DEEP_FIELD_TOP_BAR		66.0	//	(40 before step E added its row of sliders)
 #define DEEP_FIELD_BOTTOM_BAR	46.0
 #define kPrefDeepField			@"DeepField.Field"
+#define kPrefOpeningField		@"DeepField.OpeningField"	//	since version 6.2.2:  the field pinned, or none
 
 //	The items of the menu of fields that aren't fields (step A of the image-viewer plan).
 #define kItemOpenImage			@"#OpenImageFile"
 #define kItemScaleAndNorth		@"#ScaleAndNorth"
 #define kItemRemoveImage		@"#RemoveImage"
 #define kItemSkyCutout			@"#SkyCutout"		//	step B
+#define kItemPinField			@"#PinField"		//	since version 6.2.2
 
 //	What was asked for the last sky cutout.
 #define kPrefCutoutMap			@"DeepField.CutoutMap"		//	the map's identifier
@@ -4420,7 +4424,6 @@ static NSString *ObjectTypeText(NSString *aType)
 {
 	NSView		*theContent;
 	NSRect		theFrame	= NSMakeRect(0.0, 0.0, 720.0, 560.0);
-	NSString	*theKey;
 
 	self = [super init];
 	if (self != nil)
@@ -4484,8 +4487,7 @@ static NSString *ObjectTypeText(NSString *aType)
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
 													 name:DeepFieldLibraryChangedNotification object:nil];
 		[self rebuildPopUp];
-		theKey = [[NSUserDefaults standardUserDefaults] stringForKey:kPrefDeepField];
-		[self chooseFieldWithKey:(DeepFieldWithKey(theKey) != NULL ? theKey : @"HUDF_2004")];
+		[self chooseFieldWithKey:[self openingKey]];	//	(HUDF_2004 at first, up to version 6.2.1)
 	}
 	return self;
 }
@@ -4504,7 +4506,8 @@ static NSString *ObjectTypeText(NSString *aType)
 	NSMenuItem			*theItem;
 	unsigned int		i;
 	const DeepFieldInfo	*f;
-	NSString			*theHeading;
+	NSString			*theHeading,
+						*thePinned;
 	bool				theCutoutFlag;
 
 	[_fieldPopUp removeAllItems];
@@ -4559,6 +4562,30 @@ static NSString *ObjectTypeText(NSString *aType)
 			[[_fieldPopUp menu] addItem:theItem];
 		}
 	}
+	//	Since version 6.2.2:  the field the window opens on.  The item's words say what it does, since a
+	//	pop-up menu's check mark is the field shown.
+	[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
+	thePinned = [[NSUserDefaults standardUserDefaults] stringForKey:kPrefOpeningField];
+	if (thePinned != nil && DeepFieldWithKey(thePinned) == NULL)
+		thePinned = nil;
+	if (_field != NULL && thePinned != nil && [thePinned isEqualToString:@(_field->itsKey)])
+	{
+		theItem = [[NSMenuItem alloc] initWithTitle:@"Stop Always Opening on This Field" action:NULL keyEquivalent:@""];
+		[theItem setToolTip:@"The window opens on this field each time.  Choose this to have it open on the field shown last instead."];
+	}
+	else
+	{
+		theItem = [[NSMenuItem alloc] initWithTitle:(thePinned != nil ?
+									[NSString stringWithFormat:@"Always Open on This Field (Not %@)", DeepFieldText(DeepFieldWithKey(thePinned)->itsName)] :
+									@"Always Open on This Field")
+							action:NULL keyEquivalent:@""];
+		[theItem setToolTip:(thePinned != nil ?
+			@"The window opens on the field named here each time.  Choose this to have it open on the field shown now instead." :
+			@"The window opens on the field shown last.  Choose this to have it open on the field shown now each time.")];
+	}
+	[theItem setRepresentedObject:kItemPinField];
+	[[_fieldPopUp menu] addItem:theItem];
+
 	[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
 	theItem = [[NSMenuItem alloc] initWithTitle:@"Open Image File\u2026" action:NULL keyEquivalent:@""];
 	[theItem setRepresentedObject:kItemOpenImage];
@@ -4594,6 +4621,30 @@ static NSString *ObjectTypeText(NSString *aType)
 			[_fieldPopUp selectItem:theItem];
 }
 
+- (NSString *)openingKey
+{
+	//	Since version 6.2.2:  see DeepFieldOpeningKey().
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+
+	return DeepFieldOpeningKey([theDefaults stringForKey:kPrefOpeningField], [theDefaults stringForKey:kPrefDeepField],
+							   ^bool(const DeepFieldInfo *aField) { return DeepFieldIsPresent(aField); });
+}
+
+- (void)pinField
+{
+	//	Since version 6.2.2:  "Always Open on This Field", or "Stop Always Opening on This Field".
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSString		*thePinned		= [theDefaults stringForKey:kPrefOpeningField];
+
+	if (_field == NULL)
+		return;
+	if (thePinned != nil && [thePinned isEqualToString:@(_field->itsKey)])
+		[theDefaults removeObjectForKey:kPrefOpeningField];
+	else
+		[theDefaults setObject:@(_field->itsKey) forKey:kPrefOpeningField];
+	[self rebuildPopUp];
+}
+
 - (void)fieldChosen:(id)sender
 {
 	NSString	*theKey	= [[_fieldPopUp selectedItem] representedObject];
@@ -4612,6 +4663,9 @@ static NSString *ObjectTypeText(NSString *aType)
 		else
 		if ([theKey isEqualToString:kItemSkyCutout])
 			[self askForSkyCutout:sender];
+		else
+		if ([theKey isEqualToString:kItemPinField])
+			[self pinField];
 	}
 	else
 	if (theKey != nil)
@@ -4690,6 +4744,7 @@ static NSString *ObjectTypeText(NSString *aType)
 		[self prepare:thePyramid];
 	}
 	[self followMainView];
+	[[DeepFieldProgramIcon sharedIcon] fieldShown:theField pyramid:thePyramid];	//	since version 6.2.2
 }
 
 - (void)prepare:(DeepFieldPyramid *)aPyramid
@@ -4712,6 +4767,8 @@ static NSString *ObjectTypeText(NSString *aType)
 			[c->_fieldView setMessage:nil];
 			[c->_fieldView setPyramid:aPyramid];
 			[c followMainView];
+			if (c->_field != NULL)	//	since version 6.2.2:  an icon made from the field can now be made
+				[[DeepFieldProgramIcon sharedIcon] fieldShown:c->_field pyramid:aPyramid];
 		}
 	};
 
@@ -6028,7 +6085,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	[itsPyramids removeAllObjects];		//	a field's file may have come, gone or changed
 	[self rebuildPopUp];
 	if (_field != NULL && DeepFieldWithKey(@(_field->itsKey)) == NULL)
-		[self chooseFieldWithKey:@"HUDF_2004"];			//	an image opened from a file, removed from the menu
+		[self chooseFieldWithKey:[self openingKey]];	//	an image opened from a file, removed from the menu
 	else
 	if (_field != NULL && [_fieldView pyramid] == nil)
 		[self chooseFieldWithKey:@(_field->itsKey)];	//	it may have arrived
@@ -7321,6 +7378,509 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 {
 	[[DeepFieldLibrary sharedLibrary] clearPreparedImages];
 	[self refresh];
+}
+
+@end
+
+
+#pragma mark - the opening field and the program's icon (since version 6.2.2)
+
+NSString *DeepFieldOpeningKey(
+	NSString	*aPinnedKey,
+	NSString	*aLastKey,
+	bool		(^anIsPresent)(const DeepFieldInfo *aField))
+{
+	//	Added December 2026 (version 6.2.2), when the first field changed from Hubble's 2004 field to Webb's
+	//	First Deep Field and a field could be pinned.  A pinned or last field that is no longer known (an
+	//	image opened from a file and removed from the menu) counts as none;  one that is known but not on
+	//	the Mac is kept, and the window says how to get it.
+	const DeepFieldInfo	*theFirst			= DeepFieldWithKey(@DEEP_FIELD_FIRST_FIELD);
+	const char			*theTelescopes[3]	= {"Hubble", "Webb", "Roman"};	//	the order of the window's menu
+	unsigned int		i,
+						j;
+
+	if (aPinnedKey != nil && DeepFieldWithKey(aPinnedKey) != NULL)
+		return aPinnedKey;
+	if (aLastKey != nil && DeepFieldWithKey(aLastKey) != NULL)
+		return aLastKey;
+	if (theFirst != NULL && (anIsPresent == nil || anIsPresent(theFirst)))
+		return @DEEP_FIELD_FIRST_FIELD;
+	if (anIsPresent != nil)	//	the menu's first field that is on the Mac
+		for (j = 0; j < 3; j++)
+			for (i = 0; i < NUM_DEEP_FIELDS; i++)
+				if (strcmp(gDeepFields[i].itsTelescope, theTelescopes[j]) == 0 && anIsPresent(&gDeepFields[i]))
+					return @(gDeepFields[i].itsKey);
+	return @DEEP_FIELD_FIRST_FIELD;	//	(the window offers to download it)
+}
+
+NSString *const	DeepFieldIconHubble		= @"Hubble",
+				*const DeepFieldIconGLIMPSE	= @"GLIMPSE",
+				*const DeepFieldIconRoman	= @"Roman",
+				*const DeepFieldIconMatch	= @"Match";
+
+#define kPrefProgramIcon		@"ProgramIcon"
+#define ICON_PART_FRACTION		0.4		//	of the image's smaller side
+#define ICON_MIN_PART			512		//	pixels, the least part of an image that an icon shows
+#define ICON_RADIUS				185.4	//	pixels, the corners' radius on the canvas of 1024
+#define ICON_SHADOW_OFFSET		10.0	//	pixels downward
+#define ICON_SHADOW_BLUR		10.0	//	Core Graphics' blur, about twice the Gaussian's sigma (5 pixels)
+#define ICON_SHADOW_ALPHA		0.30
+#define ICON_EDGE_WIDTH			2.0		//	pixels, the light line just inside the edge
+#define ICON_EDGE_ALPHA			0.25
+
+NSString *DeepFieldIconOfField(
+	const char	*aFieldKey)
+{
+	//	The fields whose images the three icons that come with the program were made from (see "The
+	//	program's icon" in "Read Me - Deep Tiling.txt").
+	if (aFieldKey == NULL)
+		return nil;
+	if (strcmp(aFieldKey, "HUDF_2014_UV") == 0)
+		return DeepFieldIconHubble;
+	if (strcmp(aFieldKey, "AbellS1063_GLIMPSE_2026") == 0)
+		return DeepFieldIconGLIMPSE;
+	if (strcmp(aFieldKey, "Abell3128_Roman_2026") == 0)
+		return DeepFieldIconRoman;
+	return nil;
+}
+
+void DeepFieldIconPart(
+	unsigned int	aWidth,
+	unsigned int	aHeight,
+	unsigned int	*aLeft,
+	unsigned int	*aTop,
+	unsigned int	*aSide)
+{
+	unsigned int	theSmaller	= MIN(aWidth, aHeight),
+					theSide		= (unsigned int) floor(ICON_PART_FRACTION * theSmaller);
+
+	if (theSide < ICON_MIN_PART)
+		theSide = MIN(theSmaller, ICON_MIN_PART);
+	*aSide	= theSide;
+	*aLeft	= (aWidth  - theSide) / 2;
+	*aTop	= (aHeight - theSide) / 2;
+}
+
+CGImageRef DeepFieldCreatePyramidPart(
+	DeepFieldPyramid	*aPyramid,
+	unsigned int		aLeft,
+	unsigned int		aTop,
+	unsigned int		aSide,
+	unsigned int		aMinPixels)
+{
+	unsigned int	theLevel,
+					n,
+					c,
+					r,
+					c0,
+					c1,
+					r0,
+					r1,
+					theColumns,
+					theRows;
+	double			f,
+					x0,
+					y0,
+					w,
+					h;
+	CGColorSpaceRef	theSpace;
+	CGContextRef	theContext;
+	CGImageRef		theTile,
+					thePart;
+
+	if (aPyramid == nil || ! [aPyramid isPrepared] || aSide == 0
+	 || aLeft + aSide > [aPyramid width] || aTop + aSide > [aPyramid height])
+		return NULL;
+
+	//	the coarsest level at which the part still has aMinPixels pixels across
+	theLevel = 0;
+	while (theLevel + 1 < [aPyramid numLevels]
+		&& aSide * ((double) [aPyramid widthOfLevel:theLevel + 1] / [aPyramid width]) >= aMinPixels)
+		theLevel++;
+	f	= (double) [aPyramid widthOfLevel:theLevel] / [aPyramid width];	//	the level's pixels per image pixel
+	n	= (unsigned int) fmax(ceil(aSide * f), 1.0);
+	x0	= aLeft * f;
+	y0	= aTop  * f;
+
+	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	theContext	= CGBitmapContextCreate(NULL, n, n, 8, 0, theSpace, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
+	CGColorSpaceRelease(theSpace);
+	if (theContext == NULL)
+		return NULL;
+	CGContextSetRGBFillColor(theContext, 0.0, 0.0, 0.0, 1.0);
+	CGContextFillRect(theContext, CGRectMake(0.0, 0.0, n, n));
+
+	theColumns	= ([aPyramid widthOfLevel:theLevel]  + DEEP_FIELD_TILE_SIZE - 1) / DEEP_FIELD_TILE_SIZE;
+	theRows		= ([aPyramid heightOfLevel:theLevel] + DEEP_FIELD_TILE_SIZE - 1) / DEEP_FIELD_TILE_SIZE;
+	c0 = (unsigned int) fmin(floor(x0 / DEEP_FIELD_TILE_SIZE), theColumns - 1);
+	c1 = (unsigned int) fmin(floor((x0 + n - 1.0) / DEEP_FIELD_TILE_SIZE), theColumns - 1);
+	r0 = (unsigned int) fmin(floor(y0 / DEEP_FIELD_TILE_SIZE), theRows - 1);
+	r1 = (unsigned int) fmin(floor((y0 + n - 1.0) / DEEP_FIELD_TILE_SIZE), theRows - 1);
+	for (r = r0; r <= r1; r++)
+	{
+		for (c = c0; c <= c1; c++)
+		{
+			theTile = [aPyramid copyTileAtLevel:theLevel column:c row:r load:true];
+			if (theTile == NULL)
+				continue;	//	(left black)
+			w = CGImageGetWidth (theTile);
+			h = CGImageGetHeight(theTile);
+			//	the tile's top left corner, in the part's pixels counted down from its top, and the context's y up
+			CGContextDrawImage(theContext,
+				CGRectMake(c * (double) DEEP_FIELD_TILE_SIZE - x0, n - (r * (double) DEEP_FIELD_TILE_SIZE - y0) - h, w, h),
+				theTile);
+			CGImageRelease(theTile);
+		}
+	}
+	thePart = CGBitmapContextCreateImage(theContext);
+	CGContextRelease(theContext);
+	return thePart;
+}
+
+static CGPoint IconCornerPoint(
+	int		aCorner,	//	0 top right, 1 bottom right, 2 bottom left, 3 top left
+	double	u,			//	in units of the radius:  the distance from the edge that follows the corner,
+	double	v,			//		and from the edge that comes before it
+	double	x0,
+	double	y0,
+	double	x1,
+	double	y1,
+	double	r)
+{
+	//	(y counted down, as in make_icon.py)
+	switch (aCorner)
+	{
+		case 0:		return CGPointMake(x1 - u * r, y0 + v * r);
+		case 1:		return CGPointMake(x1 - v * r, y1 - u * r);
+		case 2:		return CGPointMake(x0 + u * r, y1 - v * r);
+		default:	return CGPointMake(x0 + v * r, y0 + u * r);
+	}
+}
+
+static CGMutablePathRef CreateIconShape(
+	double	x0,
+	double	y0,
+	double	x1,
+	double	y1,
+	double	r)
+{
+	//	A rounded square with continuous corners, as macOS draws its icons since version 11:  each corner is
+	//	the curves that make_icon.py samples (Apple's continuous corner, as published for UIBezierPath's
+	//	rounded rectangle, made symmetric about the diagonal), here drawn as the curves themselves.
+	static const double	a[4][2]	= {{1.52866483, 0.0}, {1.08849323, 0.0}, {0.86840689, 0.0}, {0.66993427, 0.06549600}},
+						b[4][2]	= {{0.63149399, 0.07491100}, {0.37282392, 0.16905899}, {0.16905899, 0.37282392}, {0.07491100, 0.63149399}};
+	CGMutablePathRef	thePath	= CGPathCreateMutable();
+	CGPoint				p,
+						q,
+						s;
+	int					k;
+
+	for (k = 0; k < 4; k++)
+	{
+		p = IconCornerPoint(k, a[0][0], a[0][1], x0, y0, x1, y1, r);
+		if (k == 0)
+			CGPathMoveToPoint(thePath, NULL, p.x, p.y);
+		else
+			CGPathAddLineToPoint(thePath, NULL, p.x, p.y);
+		p = IconCornerPoint(k, a[1][0], a[1][1], x0, y0, x1, y1, r);
+		q = IconCornerPoint(k, a[2][0], a[2][1], x0, y0, x1, y1, r);
+		s = IconCornerPoint(k, a[3][0], a[3][1], x0, y0, x1, y1, r);
+		CGPathAddCurveToPoint(thePath, NULL, p.x, p.y, q.x, q.y, s.x, s.y);
+		s = IconCornerPoint(k, b[0][0], b[0][1], x0, y0, x1, y1, r);
+		CGPathAddLineToPoint(thePath, NULL, s.x, s.y);
+		p = IconCornerPoint(k, b[1][0], b[1][1], x0, y0, x1, y1, r);
+		q = IconCornerPoint(k, b[2][0], b[2][1], x0, y0, x1, y1, r);
+		s = IconCornerPoint(k, b[3][0], b[3][1], x0, y0, x1, y1, r);
+		CGPathAddCurveToPoint(thePath, NULL, p.x, p.y, q.x, q.y, s.x, s.y);
+		//	the first curve again, mirrored about the diagonal and run backward
+		s = IconCornerPoint(k, a[3][1], a[3][0], x0, y0, x1, y1, r);
+		CGPathAddLineToPoint(thePath, NULL, s.x, s.y);
+		p = IconCornerPoint(k, a[2][1], a[2][0], x0, y0, x1, y1, r);
+		q = IconCornerPoint(k, a[1][1], a[1][0], x0, y0, x1, y1, r);
+		s = IconCornerPoint(k, a[0][1], a[0][0], x0, y0, x1, y1, r);
+		CGPathAddCurveToPoint(thePath, NULL, p.x, p.y, q.x, q.y, s.x, s.y);
+	}
+	CGPathCloseSubpath(thePath);
+	return thePath;
+}
+
+CGImageRef DeepFieldCreateIconImage(
+	CGImageRef	aPicture)
+{
+	double				n	= DEEP_FIELD_ICON_CANVAS,
+						m	= 0.5 * (DEEP_FIELD_ICON_CANVAS - DEEP_FIELD_ICON_BODY);
+	CGColorSpaceRef		theSpace;
+	CGContextRef		c;
+	CGMutablePathRef	theShape;
+	CGColorRef			theShadowColor;
+	CGImageRef			theIcon;
+
+	if (aPicture == NULL)
+		return NULL;
+	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	c			= CGBitmapContextCreate(NULL, DEEP_FIELD_ICON_CANVAS, DEEP_FIELD_ICON_CANVAS, 8, 0, theSpace,
+										(CGBitmapInfo) kCGImageAlphaPremultipliedLast);
+	if (c == NULL)
+	{
+		CGColorSpaceRelease(theSpace);
+		return NULL;
+	}
+	CGContextClearRect(c, CGRectMake(0.0, 0.0, n, n));
+	CGContextTranslateCTM(c, 0.0, n);	//	y down, as in make_icon.py
+	CGContextScaleCTM(c, 1.0, -1.0);
+	theShape = CreateIconShape(m, m, n - m, n - m, ICON_RADIUS);
+
+	//	the shadow:  the shape's, moved down and blurred, under the shape filled with black
+	//	(a shadow's offset is in the context's own space, whose y goes up, whatever the transform)
+	CGFloat	theShadowComponents[4]	= {0.0, 0.0, 0.0, ICON_SHADOW_ALPHA};
+	theShadowColor = CGColorCreate(theSpace, theShadowComponents);
+	CGContextSaveGState(c);
+	CGContextSetShadowWithColor(c, CGSizeMake(0.0, -ICON_SHADOW_OFFSET), ICON_SHADOW_BLUR, theShadowColor);
+	CGContextAddPath(c, theShape);
+	CGContextSetRGBFillColor(c, 0.0, 0.0, 0.0, 1.0);
+	CGContextFillPath(c);
+	CGContextRestoreGState(c);
+	CGColorRelease(theShadowColor);
+	CGColorSpaceRelease(theSpace);
+
+	//	the picture, in the shape (drawn upright:  the image's own y goes up)
+	CGContextSaveGState(c);
+	CGContextAddPath(c, theShape);
+	CGContextClip(c);
+	CGContextTranslateCTM(c, m, m + DEEP_FIELD_ICON_BODY);
+	CGContextScaleCTM(c, 1.0, -1.0);
+	CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+	CGContextDrawImage(c, CGRectMake(0.0, 0.0, DEEP_FIELD_ICON_BODY, DEEP_FIELD_ICON_BODY), aPicture);
+	CGContextRestoreGState(c);
+
+	//	a thin light line just inside the edge, so that a dark icon keeps its shape on a dark background
+	CGContextSaveGState(c);
+	CGContextAddPath(c, theShape);
+	CGContextClip(c);
+	CGContextAddPath(c, theShape);
+	CGContextSetRGBStrokeColor(c, 1.0, 1.0, 1.0, ICON_EDGE_ALPHA);
+	CGContextSetLineWidth(c, 2.0 * ICON_EDGE_WIDTH);	//	(the half outside the shape is clipped away)
+	CGContextStrokePath(c);
+	CGContextRestoreGState(c);
+
+	theIcon = CGBitmapContextCreateImage(c);
+	CGContextRelease(c);
+	CGPathRelease(theShape);
+	return theIcon;
+}
+
+static bool DeepFieldIsPresent(const DeepFieldInfo *aField)
+{
+	return [[DeepFieldLibrary sharedLibrary] pathForField:aField] != nil;
+}
+
+@implementation DeepFieldProgramIcon
+{
+	NSString			*itsShownFieldKey;	//	the field that the Deep Field window shows (nil before it opens)
+	DeepFieldPyramid	*itsShownPyramid;	//	and its prepared image, when the window has one
+	NSUInteger			itsRequest;			//	the latest icon asked for, so that a stale one is dropped
+	BOOL				itsFieldPictureShown;	//	the Dock shows a field's picture (Same as the Deep Field Window)
+}
+
++ (DeepFieldProgramIcon *)sharedIcon
+{
+	static DeepFieldProgramIcon	*theIcon	= nil;
+	static dispatch_once_t		theOnce;
+
+	dispatch_once(&theOnce, ^{ theIcon = [[DeepFieldProgramIcon alloc] init]; });
+	return theIcon;
+}
+
+- (NSString *)choice
+{
+	NSString	*theChoice	= [[NSUserDefaults standardUserDefaults] stringForKey:kPrefProgramIcon];
+
+	return [@[DeepFieldIconHubble, DeepFieldIconGLIMPSE, DeepFieldIconRoman, DeepFieldIconMatch] containsObject:theChoice] ?
+				theChoice : DEEP_FIELD_BUILT_IN_ICON;
+}
+
+- (void)addItemsToMenu:(NSMenu *)aMenu
+{
+	NSString	*theHubbleTip	= @"A part of the Hubble Ultra Deep Field (2014) without stars.  "
+								  @"Credit:  NASA, ESA, H. Teplitz and M. Rafelski (IPAC/Caltech), A. Koekemoer (STScI), "
+								  @"R. Windhorst (Arizona State University), and Z. Levay (STScI).",
+				*theGLIMPSETip	= @"The center of Webb\u2019s GLIMPSE field (Abell S1063, 2026), the deepest of the program\u2019s fields.  "
+								  @"Credit:  NASA, ESA, CSA, Vasily Kokorev (UT Austin); Image Processing:  Alyssa Pagan (STScI).",
+				*theRomanTip	= @"A part of Roman\u2019s deep field of Abell 3128 (2026), one of the Roman Space Telescope\u2019s first images.  "
+								  @"Credit:  NASA, Caltech/IPAC, STScI; Image Processing:  Robert Hurt (Caltech/IPAC), Alyssa Pagan (STScI), "
+								  @"Joseph DePasquale (STScI), Dario Fadda (STScI), Vihang Mehta (Caltech/IPAC), Maxime Rizzo (NASA-GSFC).";
+	NSArray<NSArray<NSString *> *>	*theChoices	=
+	@[
+		@[DeepFieldIconHubble,	@"Hubble Ultra Deep Field",		theHubbleTip],
+		@[DeepFieldIconGLIMPSE,	@"Webb\u2019s GLIMPSE Field",	theGLIMPSETip],
+		@[DeepFieldIconRoman,	@"Roman\u2019s Deep Field",		theRomanTip],
+	];
+	NSMenuItem	*theItem;
+
+	for (NSArray<NSString *> *theChoice in theChoices)
+	{
+		theItem = [[NSMenuItem alloc] initWithTitle:([theChoice[0] isEqualToString:DEEP_FIELD_BUILT_IN_ICON] ?
+									[theChoice[1] stringByAppendingString:@" (Built In)"] : theChoice[1])
+							action:@selector(chooseIcon:) keyEquivalent:@""];
+		[theItem setTarget:self];
+		[theItem setRepresentedObject:theChoice[0]];
+		[theItem setToolTip:theChoice[2]];
+		[aMenu addItem:theItem];
+	}
+	[aMenu addItem:[NSMenuItem separatorItem]];
+	theItem = [[NSMenuItem alloc] initWithTitle:@"Same as the Deep Field Window" action:@selector(chooseIcon:) keyEquivalent:@""];
+	[theItem setTarget:self];
+	[theItem setRepresentedObject:DeepFieldIconMatch];
+	[theItem setToolTip:@"A picture of the field that the Deep Field window shows, or opens on:  the part above for "
+						@"the three fields those come from, and the middle of the image for the others, where a star may show.  "
+						@"A field\u2019s picture comes once the window has prepared its image."];
+	[aMenu addItem:theItem];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)anItem
+{
+	NSString	*theChoice;
+
+	if ([anItem action] == @selector(chooseIcon:))
+	{
+		theChoice = [anItem representedObject];
+		[anItem setState:([theChoice isEqual:[self choice]] ? NSControlStateValueOn : NSControlStateValueOff)];
+		//	A program built with Xcode lacks the folder Program Icons (build-mac.sh copies it):  its pictures' items are dimmed.
+		if ([theChoice isEqual:DeepFieldIconGLIMPSE] || [theChoice isEqual:DeepFieldIconRoman])
+			return [[NSBundle mainBundle] pathForResource:theChoice ofType:@"png" inDirectory:@"Program Icons"] != nil;
+	}
+	return YES;
+}
+
+- (void)chooseIcon:(id)sender
+{
+	NSString	*theChoice	= ([sender respondsToSelector:@selector(representedObject)] ? [sender representedObject] : nil);
+
+	if ( ! [theChoice isKindOfClass:[NSString class]] )
+		return;
+	[[NSUserDefaults standardUserDefaults] setObject:theChoice forKey:kPrefProgramIcon];
+	[self applySavedChoice];
+}
+
+- (void)applySavedChoice
+{
+	NSString	*theChoice	= [self choice];
+
+	itsRequest++;	//	a field's picture still being made is no longer wanted
+	if ([theChoice isEqualToString:DeepFieldIconMatch])
+		[self showFieldPicture];
+	else
+	{
+		itsFieldPictureShown = NO;
+		[self showIcon:theChoice];
+	}
+}
+
+- (void)fieldShown:(const DeepFieldInfo *)aField pyramid:(DeepFieldPyramid *)aPyramid
+{
+	itsShownFieldKey	= (aField != NULL ? @(aField->itsKey) : nil);
+	itsShownPyramid		= aPyramid;
+	if ([[self choice] isEqualToString:DeepFieldIconMatch])
+		[self applySavedChoice];
+}
+
+- (void)setIconImage:(NSImage *)anImage
+{
+	[NSApp setApplicationIconImage:anImage];	//	nil:  the icon built into the program
+	_iconsShown++;
+}
+
+- (void)showIcon:(NSString *)aName
+{
+	NSString	*thePath;
+
+	if ([aName isEqualToString:DEEP_FIELD_BUILT_IN_ICON])
+	{
+		[self setIconImage:nil];	//	the program's own AppIcon.icns, with all its sizes
+		return;
+	}
+	thePath = [[NSBundle mainBundle] pathForResource:aName ofType:@"png" inDirectory:@"Program Icons"];
+	[self setIconImage:(thePath != nil ? [[NSImage alloc] initWithContentsOfFile:thePath] : nil)];
+}
+
+- (void)showFieldPicture
+{
+	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSString			*theKey,
+						*theIcon,
+						*thePath;
+	const DeepFieldInfo	*theField;
+	DeepFieldPyramid	*thePyramid;
+	NSUInteger			theRequest		= itsRequest;
+	__weak DeepFieldProgramIcon	*theSelf	= self;
+
+	//	the field shown, or, before the Deep Field window opens, the field it will open on
+	theKey = itsShownFieldKey;
+	if (theKey == nil)
+		theKey = DeepFieldOpeningKey([theDefaults stringForKey:kPrefOpeningField],
+									 [theDefaults stringForKey:kPrefDeepField],
+									 ^bool(const DeepFieldInfo *aField) { return DeepFieldIsPresent(aField); });
+	theField = DeepFieldWithKey(theKey);
+	if (theField == NULL)
+	{
+		itsFieldPictureShown = NO;
+		[self setIconImage:nil];
+		return;
+	}
+	theIcon = DeepFieldIconOfField(theField->itsKey);
+	if (theIcon != nil)
+	{
+		itsFieldPictureShown = YES;
+		[self showIcon:theIcon];
+		return;
+	}
+
+	if (itsShownPyramid != nil && [theKey isEqualToString:itsShownFieldKey])
+		thePyramid = itsShownPyramid;
+	else
+	{
+		thePath		= [[DeepFieldLibrary sharedLibrary] pathForField:theField];
+		thePyramid	= (thePath != nil ? [[DeepFieldPyramid alloc] initWithField:theField imagePath:thePath
+														cacheFolder:[[DeepFieldLibrary sharedLibrary] cacheFolder]] : nil);
+	}
+	if (thePyramid == nil || ! [thePyramid isPrepared])
+	{
+		//	Until the window has prepared the field's image, the Dock keeps the picture of the field shown
+		//	before, or shows the built-in icon in place of an icon chosen from the menu.
+		if ( ! itsFieldPictureShown )
+			[self setIconImage:nil];
+		return;
+	}
+
+	//	the picture from the prepared tiles, away from the main thread
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+	^{
+		unsigned int	x,
+						y,
+						s;
+		CGImageRef		thePart,
+						theImage;
+		NSImage			*theIconImage	= nil;
+
+		DeepFieldIconPart([thePyramid width], [thePyramid height], &x, &y, &s);
+		thePart = DeepFieldCreatePyramidPart(thePyramid, x, y, s, DEEP_FIELD_ICON_BODY);
+		theImage = DeepFieldCreateIconImage(thePart);
+		if (theImage != NULL)
+			theIconImage = [[NSImage alloc] initWithCGImage:theImage size:NSMakeSize(DEEP_FIELD_ICON_CANVAS / 2, DEEP_FIELD_ICON_CANVAS / 2)];
+		if (thePart != NULL)
+			CGImageRelease(thePart);
+		if (theImage != NULL)
+			CGImageRelease(theImage);
+		dispatch_async(dispatch_get_main_queue(),
+		^{
+			DeepFieldProgramIcon	*theIconObject	= theSelf;
+
+			if (theIconObject == nil || theIconObject->itsRequest != theRequest || theIconImage == nil)
+				return;
+			theIconObject->itsFieldPictureShown = YES;
+			[theIconObject setIconImage:theIconImage];
+		});
+	});
 }
 
 @end

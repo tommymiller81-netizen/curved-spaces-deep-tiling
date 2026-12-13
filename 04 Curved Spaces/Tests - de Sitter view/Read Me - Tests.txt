@@ -512,6 +512,46 @@ What the tests check
     or weak, and a Last-Modified date.  If NASA's server can't be reached,
     those checks are skipped with a warning.
 
+11. The Deep Field window's opening field and the program's icon
+    (support/mac/test-program-icon.m;  since version 6.2.2, and on a Mac only).
+
+    It runs the program's own CurvedSpacesDeepField.m.  The window must open
+    the first time on Webb's First Deep Field;  without that field's image, on
+    the menu's first field whose image is there (Hubble's first, and Webb's
+    before Roman's, though the program's table lists Roman's deep field before
+    two of Webb's fields);  with no field at all, on Webb's First Deep Field,
+    to download.  The field shown last must come before those even when its
+    image isn't there, a pinned field before the field shown last, and a pinned
+    or last field that is no longer known (an image opened from a file and
+    removed from the menu) must be passed over.
+
+    The three icons that come with the program must be tied to the Hubble Ultra
+    Deep Field 2014, Abell S1063 (GLIMPSE) and Abell 3128 (Roman), and no other
+    field;  Hubble's must be the one built in.  The part of any other field
+    that an icon shows must be the middle square 0.4 as wide as the image's
+    smaller side, at least 512 pixels or the whole of a smaller side, checked
+    on four sizes of image worked out by hand.  An icon made from a picture of
+    one color must be 1024 pixels, that color inside its shape, clear at the
+    canvas's corner and at the square's rounded corner, with the light line one
+    pixel inside its edge and the picture four pixels inside, and a shadow
+    below it, dark and faint, that ends before the canvas's bottom.
+
+    A picture of 2,600 x 1,800 pixels in which each pixel's red and green give
+    its column and row is written and prepared as the window prepares a field,
+    in tiles at three levels.  A part of 300 pixels read from the finest level
+    across four tiles must be the picture's own pixels, the right way up, to
+    within 1;  a part of 1,200 pixels asked at 300 must come from the level of
+    a quarter, its pixels the averages of the picture's to within 2.
+
+    The Program Icon submenu must hold its three pictures, a line and Same as
+    the Deep Field Window, with their titles, choices and credits.  With no
+    setting, or one not known, the icon must be the one built in;  choosing
+    Roman's must keep it in the setting, show an icon at once and check only
+    its item, and choosing Hubble's must go back to the icon built in.  Without
+    the folder Program Icons, as in the test and in a program built with Xcode,
+    the items of Webb's and Roman's pictures must be dimmed.  It needs no
+    network, and puts the setting back as it was.
+
 
 What the tests cannot check
 ---------------------------
@@ -543,23 +583,25 @@ request from another copy of the repository.  It runs three jobs, each on
 one of GitHub's computers:
 
 -   Tests on Linux:  the full set.
--   Tests and build on macOS:  the full set;  then build-mac.sh, which
-    compiles and links the whole program;  then, since version 6.2.1, the
-    built program's icon file, which must unpack to the ten images of the
-    Mac's icon set, each of its size (support/ci/check-icon.sh);  then the
-    program's three sets of GPU functions through Metal's own compiler, in
-    the way the program compiles them when it starts.  (The small tool
-    support/mac/compile-gpu-functions.m does that.  It opens no window.)
-    Then, since the changes after version 6.2.1, test 6, the Deep Field
-    window's images opened from files, and test 7, its sky cutouts, with a
-    few small requests to CDS's services, and since step C test 8, its
-    redshift marks, with a few small requests to NED and hips2fits, and
-    since step E test 9, its brightness and log stretch.
+-   Tests and build on macOS:  the full set;  then build-mac.sh, which compiles
+    and links the whole program;  then, since version 6.2.1, the built
+    program's icon file, which must unpack to the ten images of the Mac's icon
+    set, each of its size, and since version 6.2.2 the folder Program Icons,
+    its three pictures of 1024 pixels (support/ci/check-icon.sh);  then the
+    program's three sets of GPU functions through Metal's own compiler, in the
+    way the program compiles them when it starts.  (The small tool
+    support/mac/compile-gpu-functions.m does that.  It opens no window.)  Then,
+    since the changes after version 6.2.1, test 6, the Deep Field window's
+    images opened from files, and test 7, its sky cutouts, with a few small
+    requests to CDS's services, and since step C test 8, its redshift marks,
+    with a few small requests to NED and hips2fits, and since step E test 9,
+    its brightness and log stretch.
     Since the download choices, test 10, its downloads, with a request for one
-    byte of each file that the program downloads from NASA;  then
+    byte of each file that the program downloads from NASA;  since version
+    6.2.2, test 11, the window's opening field and the program's icon;  then
     make-release-files.sh, from a second build with stand-ins for the 11
-    fields' images, and support/ci/check-release-files.sh, which unzips the
-    two files:  each must hold the program, signed, the one with the fields 11
+    fields' images, and support/ci/check-release-files.sh, which unzips the two
+    files:  each must hold the program, signed, the one with the fields 11
     images and the other none, with the same executable but for its signature.
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
@@ -610,7 +652,8 @@ Checks to make on a Mac
 
 Since 9 December 2026 GitHub makes check 1, the compiling in check 2, and
 check 7 at every push (see "Tests on GitHub").  What remains for a person at
-a Mac is to look at the program:  the alert of check 2, and checks 3 to 6.
+a Mac is to look at the program:  the alert of check 2, checks 3 to 6, and
+check 8 (since version 6.2.2).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -736,6 +779,24 @@ until it is fixed.
     between two processors can change the numbers of a few tiles.  The times
     will differ.
 
+8.  The program's icon and the Deep Field window's opening field (since version
+    6.2.2).
+
+    -   Window > Program Icon:  each item changes the icon in the Dock at once,
+        and the choice is kept after quitting and opening the program again.
+        The Finder and the Applications folder keep the built-in icon,
+        Hubble's.
+    -   With Same as the Deep Field Window, the icon follows the field chosen
+        in the Deep Field window once the window has prepared it;  Webb's
+        GLIMPSE field and Roman's deep field give their own icons.  The icon
+        looks right on a light and on a dark Dock.
+    -   Always Open on This Field, in the window's menu of fields:  choose it,
+        then another field, and quit;  the program opens the window on the
+        field set.  On that field the item reads Stop Always Opening on This
+        Field, and on another it names the field set.
+    -   A copy of the program with settings of its own (another bundle
+        identifier) opens the Deep Field window on Webb's First Deep Field.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -795,10 +856,13 @@ support/mac/download-test-server.py
 support/mac/test-deep-field-downloads-Info.plist
                                 lets test 10 load from that server by plain
                                 HTTP (built into its executable)
+support/mac/test-program-icon.m
+                                test 11 (macOS;  since version 6.2.2)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;
-                                since version 6.2.1)
+                                since version 6.2.1) and its folder Program
+                                Icons (since version 6.2.2)
 support/ci/check-release-files.sh
                                 checks the two zip files of a release (macOS;
                                 since the download choices)

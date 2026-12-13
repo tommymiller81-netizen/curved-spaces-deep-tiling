@@ -95,9 +95,11 @@ Version 6.2.1 changed the program's icon and nothing else in the program:  a
 part of the Hubble Ultra Deep Field, with galaxies and no star, took the place
 of the spiral galaxy of Weeks' program and of the versions up to 6.2, so that
 the two programs can be told apart in the Dock.  Version 6.2.2 (not yet
-released) shows instead the center of Webb's GLIMPSE field, the deepest of the
-Deep Field window's fields, with no star's diffraction spikes (see "The
-program's icon"), and adds what the next paragraphs describe.
+released) keeps that icon in the Finder, and its Window > Program Icon can show
+instead, in the Dock, the center of Webb's GLIMPSE field (the deepest of the
+Deep Field window's fields), a part of Roman's deep field, or a part of the
+field that the Deep Field window shows (see "The program's icon").  It adds
+what the next paragraphs describe.
 
 Since version 6.2.2 (not yet released), Window > Open Image in Deep Field...
 shows any image file that macOS reads (JPEG, TIFF, PNG and others) in the
@@ -118,13 +120,16 @@ around the clusters in four of the fields with the circles that the main view
 shows in hyperbolic spaces.
 
 Also since version 6.2.2 (not yet released), Deep Field Downloads offers the
-fields in four sets, A few, Some, Most and All, each with its size, the time
-it would take at the speed last measured, and the space free on the disk;  a
-download broken by the network goes on from where it stopped;  and Roman's
-deep field, of the galaxy cluster Abell 3128, is among the fields downloaded
-on request (see "Deep Field Downloads" in "The Deep Field window").
-make-release-files.sh makes a release's two zip files:  the program with the
-11 fields, and the program alone.
+fields in four sets, A few, Some, Most and All, each with its size, the time it
+would take at the speed last measured, and the space free on the disk;  a
+download broken by the network goes on from where it stopped;  and Roman's deep
+field, of the galaxy cluster Abell 3128, is among the fields downloaded on
+request (see "Deep Field Downloads" in "The Deep Field window").
+make-release-files.sh makes a release's two zip files:  the program with the 11
+fields, and the program alone.  The Deep Field window opens the first time on
+Webb's First Deep Field, where it opened on the Hubble Ultra Deep Field of 2004
+before, and the item Always Open on This Field in its menu of fields has it
+open on one field each time, whatever field was shown last.
 
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
@@ -208,7 +213,10 @@ Building with Xcode (free from the Mac App Store)
 
 The Xcode project does not include the deep fields' images, so a program built
 with Xcode starts without them; Window > Deep Field Downloads... downloads each
-one from NASA (see "The Deep Field window").
+one from NASA (see "The Deep Field window").  Nor does it include the folder
+Program Icons (since version 6.2.2), whose pictures Window > Program Icon
+offers:  in a program built with Xcode, Webb's and Roman's items there are
+dimmed.
 
 In either version, Space > Change Space... (Command-O) opens the list of
 spaces; the hyperbolic ones are in the Hyperbolic folder and in
@@ -1445,7 +1453,11 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
 
 -   The menu of fields, under Hubble, Webb and Roman.  A field that this copy
     of the program does not have is marked "(not downloaded)", and the window
-    says how to get it.
+    says how to get it.  Always Open on This Field, below the fields (since
+    version 6.2.2), has the window open on the field shown each time, rather
+    than on the field shown last.  On that field the item reads Stop Always
+    Opening on This Field;  on another it names, in parentheses, the field that
+    the window opens on.
 -   Match Field of View sets the main view's field of view to the field's width
     (to its height when the view is taller than wide), so that the field spans
     the main view:  0.0517 degree for the Hubble Ultra Deep Field.
@@ -1495,8 +1507,13 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
     credit and terms.
 
 The fields are shown as their release images are, not turned to put north up.
-The window keeps the field chosen.  Sizes below are in arcminutes, scales in
-arcseconds per pixel, and files in MB (10^6 bytes):
+The window opens on the field shown last, or on the field set with Always Open
+on This Field.  The first time, it opens on Webb's First Deep Field (since
+version 6.2.2;  up to version 6.2.1, on the Hubble Ultra Deep Field of 2004).
+A copy of the program without that field opens on the first field of the menu
+that it has, and a copy with none on Webb's First Deep Field, with the window
+saying how to download it.  Sizes below are in arcminutes, scales in arcseconds
+per pixel, and files in MB (10^6 bytes):
 
     field                                          arcmin         "/px    MB
   In the program:
@@ -1822,48 +1839,93 @@ each field's credit below it.  The credits:
 The program's icon
 ------------------
 
-Since version 6.2.2 (not yet released) the icon shows the center of the galaxy
-cluster Abell S1063 in Webb's GLIMPSE field (2026), one of the fields of the
-Deep Field window:  the cluster's central galaxy and its glow, its other
+The icon built into the program, which the Finder shows, is a part of the
+Hubble Ultra Deep Field, ultraviolet to infrared (2014), as in version 6.2.1.
+Since version 6.2.2 (not yet released), Window > Program Icon sets the icon
+that the Dock shows while the program runs:
+
+-   Hubble Ultra Deep Field (Built In):  the same icon.
+-   Webb's GLIMPSE Field:  the center of the galaxy cluster Abell S1063 in
+    Webb's GLIMPSE field (2026), the deepest of the Deep Field window's fields.
+-   Roman's Deep Field:  a part of Roman's deep field of the galaxy cluster
+    Abell 3128 (2026), one of the first images of the Nancy Grace Roman Space
+    Telescope.
+-   Same as the Deep Field Window:  a picture of the field that the Deep Field
+    window shows, or opens on when it is closed.  For the three fields above it
+    is their icon.  For the others it is the middle of the field's image, a
+    square 0.4 times as wide as the image's smaller side (at least 512 pixels,
+    or the whole of a smaller side), drawn in the shape described below, with
+    the image's colors in sRGB.  It is made from the pieces that the window
+    prepares when it first shows a field, so until the window has prepared a
+    field the Dock keeps the picture of the field shown before, or shows the
+    built-in icon.  The diffraction spikes of a star may show in it.
+
+The choice is kept from launch to launch.  macOS lets a running program change
+its icon in the Dock, not in its files:  the Finder and the Applications folder
+always show the built-in icon, and so does the Dock when the program isn't
+running.
+
+The Hubble picture is the square of 746 pixels whose top left corner is pixel
+(855, 480) of the released image of 2300 x 2100 pixels, counted from 0 at the
+top left:  galaxies of many shapes and colors, and no star.  The field's bright
+stars, which show the telescope's spikes, lie outside it.  So do a few small
+round points that looked like faint stars when the part was compared with the
+sharper image of the same field of 2004.  Its colors are converted from the
+image's Adobe RGB (1998) to sRGB.  The largest of the icon's ten images is 10
+percent larger than the image's own pixels, and the others are reductions.  At
+the smallest sizes it is a dark tile with a few colored points.  Credit:  NASA,
+ESA, H. Teplitz and M. Rafelski (IPAC/Caltech), A. Koekemoer (STScI), R.
+Windhorst (Arizona State University), and Z. Levay (STScI).
+
+The GLIMPSE picture shows the cluster's central galaxy and its glow, its other
 galaxies, and the thin arcs of far more distant galaxies that the cluster
 magnifies.  It is the square of 1460 pixels whose top left corner is pixel
-(1500, 1260) of the released image of 4199 x 4199 pixels.
-
-It was chosen as the deepest of the window's fields.  Webb observed it for 20
-to 40 hours in each filter, to magnitude 30.9 (AB, 5 sigma, in an aperture 0.2
-arcseconds across), and where the cluster magnifies, the field shows galaxies
-of magnitude 33 and fainter, as they would be without the magnification (Atek
-et al. 2025, arXiv:2511.07542, from its abstract).
+(1500, 1260) of the released image of 4199 x 4199 pixels.  The field was chosen
+as the deepest of the window's fields.  Webb observed it for 20 to 40 hours in
+each filter, to magnitude 30.9 (AB, 5 sigma, in an aperture 0.2 arcseconds
+across), and where the cluster magnifies, the field shows galaxies of magnitude
+33 and fainter, as they would be without the magnification (Atek et al. 2025,
+arXiv:2511.07542, from its abstract).
 
 The part was chosen so that no star's diffraction spikes are in it.  The
-field's bright blue star near (300, 1215), whose horizontal spike runs to
-about x = 1700 at y = 1215 (the square begins at y = 1260), two points with
-six spikes below the square, and two edge-on galaxies to its left whose bright
+field's bright blue star near (300, 1215), whose horizontal spike runs to about
+x = 1700 at y = 1215 (the square begins at y = 1260), two points with six
+spikes below the square, and two edge-on galaxies to its left whose bright
 centers show faint spikes, all lie outside it.  One compact galaxy inside it,
 near (1645, 1480), shows faint rays at full size, too faint to show at the
-icon's sizes.  This was judged by eye and not with a catalog of stars, so a
-faint point of the icon may still be a star.
+icon's sizes.  The image is in sRGB already, so its colors are not converted,
+and the picture is a reduction of the image's own pixels.  At the smallest
+sizes it is a dark tile with a bright center.  Credit:  NASA, ESA, CSA, Vasily
+Kokorev (UT Austin);  Image Processing:  Alyssa Pagan (STScI).
 
-The picture is cut and brought to the icon's sizes, 16 to 1024 pixels.  The
-image is in sRGB already, so its colors are not converted, and it is not
-changed otherwise;  all ten images are reductions of the image's own pixels.
-The icon has the rounded square shape and the soft shadow of the icons of
-macOS 11 and later, and a thin light line along its edge.  At the smallest
-sizes it is a dark tile with a bright center.
+Roman's picture is the square of 740 pixels whose top left corner is pixel
+(18000, 12490) of the released image of 31000 x 21000 pixels, the field that
+Deep Field Downloads offers from NASA (see "Deep Field Downloads" in "The Deep
+Field window"):  two spiral galaxies, one of them face on, and many smaller
+galaxies, below one of the cluster's large elliptical galaxies.  The field has
+many stars with spikes:  every square of 1500 pixels tried around the cluster's
+large galaxies near the image's center had several.  A star with spikes stands
+beside that elliptical galaxy, near (18236, 12225), so the galaxy is left out,
+and so is a small star with spikes just below the square, near (18614, 13265).
+No spikes were seen inside the square at full size.  The image is in sRGB
+already;  the picture of 1024 pixels is 11 percent larger than the image's own
+pixels.  At the smallest sizes it is a dark tile with a few pale points.
+Credit:  NASA, Caltech/IPAC, STScI;  Image Processing:  Robert Hurt
+(Caltech/IPAC), Alyssa Pagan (STScI), Joseph DePasquale (STScI), Dario Fadda
+(STScI), Vihang Mehta (Caltech/IPAC), Maxime Rizzo (NASA-GSFC).
 
-Credit:  NASA, ESA, CSA, Vasily Kokorev (UT Austin);  Image Processing:
-Alyssa Pagan (STScI).  The terms are those of the Deep Field window's fields
-from NASA and STScI (see "Credits and terms" there):  the image is in the
-public domain, and the credit is to be shown.
+The stars were judged by eye and not with a catalog of stars, so a faint point
+of an icon may still be a star.  Each picture is cut from its image and not
+changed otherwise.  The icons have the rounded square shape and the soft shadow
+of the icons of macOS 11 and later, and a thin light line along their edge, so
+that a dark picture keeps its shape on a dark background.  The program holds
+the GLIMPSE and Roman pictures, and a copy of the Hubble picture, at 1024
+pixels in its folder Program Icons.  The terms are those of the Deep Field
+window's fields from NASA and STScI (see "Credits and terms" there):  the
+images are in the public domain, and the credit is to be shown.
 
-Version 6.2.1 had a part of the Hubble Ultra Deep Field, ultraviolet to
-infrared (2014):  the square of 746 pixels whose top left corner is pixel
-(855, 480) of the image of 2300 x 2100 pixels, its colors converted from the
-image's Adobe RGB (1998) to sRGB (credit:  NASA, ESA, H. Teplitz and M.
-Rafelski (IPAC/Caltech), A. Koekemoer (STScI), R. Windhorst (Arizona State
-University), and Z. Levay (STScI)).  Up to version 6.2 the icon was the spiral
-galaxy of Weeks' program.  The icon set of the iOS version is unchanged and
-still has the galaxy.
+Up to version 6.2 the icon was the spiral galaxy of Weeks' program.  The icon
+set of the iOS version is unchanged and still has the galaxy.
 
 
 Recording video
@@ -2276,14 +2338,21 @@ The modifications were made on an Apple M1 Mac.
     the right sizes (support/ci/check-icon.sh in the tests' folder).  That
     check looks at sizes only.  How the icon looks in the Dock and the Finder
     can be judged only on a Mac's screen.
--   Version 6.2.2:  the icon.  Its ten images were made from the field's
-    image as the released version 6.2 holds it, whose checksum (SHA-256) is
-    the one that the program asks of a downloaded copy, and made again from
-    it to the same bytes.  The field was looked over at full size for
-    diffraction spikes (see "The program's icon").  The ten images were
-    looked at beside the icon of version 6.2.1 at every size, on a light and
-    on a dark background, as images and not in a running system.  GitHub's
-    Mac checks the icon file as for version 6.2.1.
+-   Version 6.2.2:  the icons.  The GLIMPSE picture was made from the field's
+    image as the released version 6.2 holds it, whose checksum (SHA-256) is the
+    one that the program asks of a downloaded copy, and made again from it to
+    the same bytes.  Roman's was made from a square of 1500 pixels cut on a
+    Mac, on 13 December 2026, from the full-size JPEG of NASA's page, whose
+    checksum is the one that the program asks of a downloaded copy.  Both
+    squares were looked over at full size for diffraction spikes (see "The
+    program's icon");  a first Roman square, around the elliptical galaxy, was
+    given up when the look at full size found the star with spikes beside it.
+    The three icons were looked at side by side at 256, 64, 32 and 16 pixels,
+    on a light and on a dark background, as images and not in a running system.
+    At every push GitHub's Mac checks the icon file as for version 6.2.1, and
+    that the folder Program Icons in the program holds the three pictures at
+    1024 pixels, the Hubble picture the same as the set's largest image
+    (support/ci/check-icon.sh).
 -   The changes after version 6.2.1 (steps A, B, C, E and F of the
     image-viewer plan), tried on a Mac (Apple M5 Pro, macOS 27.2) on 13
     December 2026, in a separate copy built at step F:  Webb's First Deep
@@ -2706,10 +2775,23 @@ Version 6.2.1:
 
 Version 6.2.2 (not yet released):
 
--   The Mac's icon set:  its ten images show the center of Webb's GLIMPSE
-    field (2026) in place of the part of the Hubble Ultra Deep Field (see
-    "The program's icon").  build-mac.sh:  version 6.2.2 (build 22).  The
+-   The Mac's icon set is version 6.2.1's, the part of the Hubble Ultra Deep
+    Field (for a time on the work branch it showed the center of Webb's GLIMPSE
+    field).  The folder Program Icons (new, beside the icon set):  Hubble.png,
+    a copy of the set's largest image, and GLIMPSE.png and Roman.png, 1024
+    pixels each (see "The program's icon").  build-mac.sh:  version 6.2.2
+    (build 22), and the folder Program Icons copied into the program.  The
     Xcode project's Mac target has version 6.2.2 (22).
+-   CurvedSpacesDeepField.h and .m, the program's icon and the opening field:
+    DeepFieldProgramIcon (Window > Program Icon's items, the setting, the icon
+    in the Dock, and the picture of the Deep Field window's field, made away
+    from the main thread from its prepared tiles), DeepFieldIconOfField(),
+    DeepFieldIconPart(), DeepFieldCreatePyramidPart() and
+    DeepFieldCreateIconImage();  DeepFieldOpeningKey() and
+    DEEP_FIELD_FIRST_FIELD (Webb's First Deep Field, where the window opened on
+    the Hubble Ultra Deep Field of 2004), and Always Open on This Field in the
+    window's menu of fields.  CurvedSpacesAppDelegate-Mac.m:  the Program Icon
+    submenu of the Window menu, and the icon chosen shown at launch.
 -   CurvedSpacesDeepField.h and .m:  images opened from files
     (DeepFieldOpened, DeepFieldImageSize(), DeepFieldReadSpatialTags(),
     DeepFieldReadCredit(), DeepFieldNorthText(); the library's list of them,
@@ -2802,6 +2884,10 @@ Version 6.2.2 (not yet released):
     (new), and a step that makes the two release files from a build with
     stand-ins for the images and checks them.  They are not part of the
     program.
+-   Tests - de Sitter view/support/mac/test-program-icon.m (new), and a step of
+    .github/workflows/tests.yml that runs it on macOS;  Tests - de Sitter
+    view/support/ci/check-icon.sh also checks the folder Program Icons.  They
+    are not part of the program.
 
 
 Timings and memory

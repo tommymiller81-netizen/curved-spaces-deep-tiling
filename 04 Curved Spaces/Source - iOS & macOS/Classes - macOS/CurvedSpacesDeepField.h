@@ -410,3 +410,49 @@ extern NSString *DeepFieldAddFile(const DeepFieldInfo *aField, NSString *aPath, 
 - (void)showWindow;
 - (void)refresh;
 @end
+
+//	Since version 6.2.2:  the field the Deep Field window opens on.  It is the field pinned with "Always Open
+//	on This Field" in the window's menu of fields;  or else the field shown last;  or else, the first time,
+//	DEEP_FIELD_FIRST_FIELD;  or, when this copy of the program lacks that field's image, the first field of
+//	the window's menu (Hubble's, then Webb's, then Roman's) whose image it has.  anIsPresent says whether a
+//	field's image is on the Mac.
+#define DEEP_FIELD_FIRST_FIELD	"SMACS0723_2022"	//	Webb's First Deep Field (HUDF_2004 up to version 6.2.1)
+extern NSString	*DeepFieldOpeningKey(NSString *aPinnedKey, NSString *aLastKey, bool (^anIsPresent)(const DeepFieldInfo *aField));
+
+//	Since version 6.2.2:  the program's icon in the Dock, chosen in the Window menu's Program Icon submenu:
+//	one of three pictures that come with the program (Hubble.png, GLIMPSE.png and Roman.png in its folder
+//	Resources/Program Icons), or a picture made from the field that the Deep Field window shows.  A setting
+//	changes the icon only while the program runs;  Finder shows the icon built into the program
+//	(AppIcon.icns, made from AppIcon.appiconset, which is DEEP_FIELD_BUILT_IN_ICON's picture).
+extern NSString *const	DeepFieldIconHubble;	//	the choices, as the setting ProgramIcon keeps them
+extern NSString *const	DeepFieldIconGLIMPSE;
+extern NSString *const	DeepFieldIconRoman;
+extern NSString *const	DeepFieldIconMatch;		//	a picture of the field that the Deep Field window shows
+#define DEEP_FIELD_BUILT_IN_ICON	DeepFieldIconHubble
+#define DEEP_FIELD_ICON_CANVAS		1024	//	pixels:  the icon's image
+#define DEEP_FIELD_ICON_BODY		824		//	pixels:  the rounded square on it
+//	The icon that comes with the program for a field, when it was made from that field's image (nil if none).
+extern NSString		*DeepFieldIconOfField(const char *aFieldKey);
+//	The square part of a field's image (in its pixels, from the top left) that an icon made at run time
+//	shows:  the middle 0.4 of the image's smaller side, or more for a small image.
+extern void			DeepFieldIconPart(unsigned int aWidth, unsigned int aHeight,
+									  unsigned int *aLeft, unsigned int *aTop, unsigned int *aSide);
+//	A square part of a prepared image, read from its tiles at the coarsest level that still gives the part
+//	at least aMinPixels pixels across (NULL if it can't be read).
+extern CGImageRef	DeepFieldCreatePyramidPart(DeepFieldPyramid *aPyramid, unsigned int aLeft, unsigned int aTop,
+											   unsigned int aSide, unsigned int aMinPixels) CF_RETURNS_RETAINED;
+//	A picture as a Mac icon:  DEEP_FIELD_ICON_BODY pixels square with round corners, on a transparent
+//	canvas of DEEP_FIELD_ICON_CANVAS pixels, with a soft shadow below it and a thin light line inside its
+//	edge, as make_icon.py makes the icons that come with the program.
+extern CGImageRef	DeepFieldCreateIconImage(CGImageRef aPicture) CF_RETURNS_RETAINED;
+
+@interface DeepFieldProgramIcon : NSObject
++ (DeepFieldProgramIcon *)sharedIcon;
+@property (nonatomic, readonly)	NSString	*choice;		//	one of the four
+@property (nonatomic, readonly)	NSUInteger	iconsShown;		//	for tests:  how many times the icon has been set
+- (void)addItemsToMenu:(NSMenu *)aMenu;						//	the Program Icon submenu's items
+- (void)chooseIcon:(id)sender;								//	their action
+- (BOOL)validateMenuItem:(NSMenuItem *)anItem;				//	checks the item chosen
+- (void)applySavedChoice;									//	at launch, and on each choice
+- (void)fieldShown:(const DeepFieldInfo *)aField pyramid:(DeepFieldPyramid *)aPyramid;	//	from the Deep Field window
+@end
