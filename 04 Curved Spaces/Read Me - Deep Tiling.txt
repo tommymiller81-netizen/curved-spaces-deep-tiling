@@ -108,7 +108,8 @@ COSMOS-Web, Rubin's First Look, the Legacy Surveys' or the Digitized Sky
 Survey's (see "Sky cutouts" in the same section).  The window's Marks menu
 marks the objects whose redshifts NED, the NASA/IPAC Extragalactic Database,
 gives, in the colors that the main view gives redshifts (see "Redshift marks"
-in the same section).
+in the same section).  Its Brightness and Faint parts (log) sliders bring out
+the faint parts of a field without changing its file.
 
 The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
 line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
@@ -1427,6 +1428,18 @@ wide.
 -   Downloads... opens the Deep Field Downloads window (below).
 -   Marks (since step C of the image-viewer plan) marks the objects whose
     redshifts NED gives (see "Redshift marks" below).
+-   Brightness and Faint parts (log), under the top bar (since step E of the
+    image-viewer plan), change how the field is shown, not its file.
+    Brightness multiplies the red, green and blue values of the image's
+    pixels, 0 to 255 as its file stores them, from a quarter to 16 times;
+    values past 255 show as 255.  Faint parts (log) then lifts the faint
+    values on a logarithmic curve, 255 ln(1 + a x) / ln(1 + a) for a value x
+    from 0 to 1, with a from 0 at the left of the slider to 999 at the right:
+    at the right, 10 percent of white shows at 67 percent.  As in the File
+    sets both back.  The two settings stay from field to field and from launch
+    to launch, and the line below the field gives them when they are on.  They
+    act on the values as stored, which in these files are not proportional to
+    the light, so they show more or less, and don't measure it.
 -   Drag to move the field in the window, double-click to bring its center back
     to the middle, and scroll to zoom the main view, and the field with it.
 -   A scale bar, at most 160 points long, and below the field a line with its
@@ -2557,6 +2570,11 @@ Since version 6.2.1 (not yet released):
     DeepFieldReadSkyCenter() now uses, DeepFieldCutoutSkyMapping(),
     DeepFieldPlaneFromSky(), DeepFieldPixelOfSky(), DeepFieldSkyOfPixel(),
     DeepFieldAngleBetween()).
+-   CurvedSpacesDeepField.h and .m, step E of the image-viewer plan:  the
+    brightness and the log stretch (DeepFieldHeldBrightness(),
+    DeepFieldHeldLogStretch(), DeepFieldStretchTable(),
+    DeepFieldCreateStretchedImage();  the view's tiles as shown, kept up to
+    256 MB;  the window's row of two sliders and As in the File).
 -   CurvedSpacesAppDelegate-Mac.m and CurvedSpacesWindowController.m:  Open
     Image in Deep Field... and Sky Cutout in Deep Field... in the Window
     menu;  since step C, the main view's redshift colors for the marks
@@ -2574,6 +2592,9 @@ Since version 6.2.1 (not yet released):
     few small requests to NED's table service and hips2fits;
     test-deep-field-files.m also checks other places in the tagged images
     against astropy's.  They are not part of the program.
+-   Tests - de Sitter view/support/mac/test-deep-field-brightness.m (new,
+    step E), and a step of .github/workflows/tests.yml that runs it on
+    macOS.  It is not part of the program.
 
 
 Timings and memory

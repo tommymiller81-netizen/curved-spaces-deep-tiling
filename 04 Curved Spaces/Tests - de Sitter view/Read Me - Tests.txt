@@ -429,6 +429,24 @@ What the tests check
     the program takes it.  If NED can't be reached, those checks are
     skipped with a warning.
 
+9.  The Deep Field window's brightness and log stretch
+    (support/mac/test-deep-field-brightness.m;  since step E of the
+    image-viewer plan, and on a Mac only).
+
+    It runs the program's own CurvedSpacesDeepField.m.  With no brightness
+    and no stretch, the table must leave each of the 256 values as it is.
+    Its values must be those worked out by hand from the formula (in
+    CurvedSpacesDeepField.h) at twice, a quarter and 16 times the values,
+    at the full and half log stretch, and at twice the values with the full
+    stretch;  the full stretch must never fall and must lift every value or
+    leave it;  settings beyond the limits must act as the limits, and a
+    setting that isn't a number as none.  An image of 3 x 2 pixels, one of
+    them transparent, made with twice its values, must keep its size, 8 bits
+    a channel and RGB, and each pixel's red, green and blue must be the
+    table's values, the transparent one black, read back to within 1.  A
+    view must start with none, hold its settings to the limits, and say
+    whether the image shown is adjusted.  It needs no network.
+
 
 What the tests cannot check
 ---------------------------
@@ -470,7 +488,8 @@ one of GitHub's computers:
     Then, since the changes after version 6.2.1, test 6, the Deep Field
     window's images opened from files, and test 7, its sky cutouts, with a
     few small requests to CDS's services, and since step C test 8, its
-    redshift marks, with a few small requests to NED and hips2fits.
+    redshift marks, with a few small requests to NED and hips2fits, and
+    since step E test 9, its brightness and log stretch.
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
 The results show on the repository's Actions page, and as a green check mark
@@ -694,6 +713,9 @@ support/mac/test-sky-cutouts.m  test 7 (macOS;  since the changes after
                                 version 6.2.1)
 support/mac/test-redshift-marks.m
                                 test 8 (macOS;  since step C of the
+                                image-viewer plan)
+support/mac/test-deep-field-brightness.m
+                                test 9 (macOS;  since step E of the
                                 image-viewer plan)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub

@@ -265,6 +265,8 @@ extern NSString							*DeepFieldRedshiftText(double aRedshift);
 //	stretch is 0).  DeepFieldCreateStretchedImage() applies it to an image.  Only the display changes.
 #define DEEP_FIELD_MIN_BRIGHTNESS	-2.0	//	log2 of the gain:  a quarter
 #define DEEP_FIELD_MAX_BRIGHTNESS	 4.0	//		to 16 times
+extern double				DeepFieldHeldBrightness(double aBrightness);	//	within the limits;  0 if not a number
+extern double				DeepFieldHeldLogStretch(double aLogStretch);	//	from 0 to 1;  0 if not a number
 extern void					DeepFieldStretchTable(double aBrightness, double aLogStretch, uint8_t aTable[256]);
 extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint8_t aTable[256]) CF_RETURNS_RETAINED;
 

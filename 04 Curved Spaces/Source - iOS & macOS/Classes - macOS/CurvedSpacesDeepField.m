@@ -3065,14 +3065,27 @@ static NSLock *PreparationLock(void)
 
 #pragma mark - brightness and stretch
 
+double DeepFieldHeldBrightness(
+	double	aBrightness)
+{
+	//	The brightness within its limits;  none for a value that isn't a number.
+	return isnan(aBrightness) ? 0.0 : fmin(fmax(aBrightness, DEEP_FIELD_MIN_BRIGHTNESS), DEEP_FIELD_MAX_BRIGHTNESS);
+}
+
+double DeepFieldHeldLogStretch(
+	double	aLogStretch)
+{
+	return isnan(aLogStretch) ? 0.0 : fmin(fmax(aLogStretch, 0.0), 1.0);
+}
+
 void DeepFieldStretchTable(
 	double	aBrightness,	//	log2 of the gain
 	double	aLogStretch,	//	from 0 to 1
 	uint8_t	aTable[256])	//	output
 {
 	//	Added December 2026 (step E of the image-viewer plan):  see CurvedSpacesDeepField.h.
-	double			g	= exp2(fmin(fmax(aBrightness, DEEP_FIELD_MIN_BRIGHTNESS), DEEP_FIELD_MAX_BRIGHTNESS)),
-					a	= pow(1000.0, fmin(fmax(aLogStretch, 0.0), 1.0)) - 1.0,
+	double			g	= exp2(DeepFieldHeldBrightness(aBrightness)),
+					a	= pow(1000.0, DeepFieldHeldLogStretch(aLogStretch)) - 1.0,
 					x,
 					y;
 	unsigned int	i;
@@ -3198,13 +3211,13 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 - (void)setBrightness:(double)aBrightness
 {
 	//	Step E.
-	_brightness = fmin(fmax(aBrightness, DEEP_FIELD_MIN_BRIGHTNESS), DEEP_FIELD_MAX_BRIGHTNESS);
+	_brightness = DeepFieldHeldBrightness(aBrightness);
 	[self stretchChanged];
 }
 
 - (void)setLogStretch:(double)aLogStretch
 {
-	_logStretch = fmin(fmax(aLogStretch, 0.0), 1.0);
+	_logStretch = DeepFieldHeldLogStretch(aLogStretch);
 	[self stretchChanged];
 }
 
