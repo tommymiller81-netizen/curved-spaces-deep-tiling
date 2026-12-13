@@ -1491,8 +1491,10 @@ pixels, and has CDS (the Strasbourg astronomical Data Center,
 https://cds.unistra.fr) cut the picture from that map with its hips2fits
 service (https://alasky.cds.unistra.fr/hips-image-services/hips2fits).  The
 picture is a gnomonic (TAN) projection, like the main view, with north up
-and east to the left, as the sky is seen;  its scale at the center is the
-width over the number of pixels along the larger side.  The maps listed are
+and east to the left, as the sky is seen;  its larger side spans the width
+asked for as an angle, so its scale at the center is 2 tan(width/2) over the
+number of pixels along that side (as hips2fits's own FITS headers give it,
+and as test 7 checked on 13 December 2026, with the orientation).  The maps listed are
 Euclid's quick release Q1 (three deep fields, about 65 square degrees),
 Webb's COSMOS-Web data release 1 (NIRCam, the COSMOS field), Rubin's First
 Look (the Virgo cluster and the Trifid and Lagoon Nebulae), the DESI Legacy
@@ -1511,10 +1513,12 @@ the size, and nothing else.  The cutouts are saved in Application
 Support/Curved Spaces Deep Tiling/Sky Cutouts and listed in the menu of
 fields under "Sky cutouts";  Remove This Cutout from the Menu moves its file
 to the Trash.  Below a cutout the window shows its map, center, size and
-scale, and two credits:  the map's, from its record at CDS when the record
-gives one (otherwise the acknowledgment that the map's makers ask for, or a
-pointer to their pages), and the line that CDS asks for, "This research made
-use of hips2fits, a service provided by CDS."
+scale, and two credits:  the map's copyright and acknowledgment, from its
+record at CDS (an acknowledgment longer than 300 characters is cut after its
+first sentence, as DSS2's is;  the five maps' texts as their records gave
+them on 13 December 2026 are kept in the program for when the record can't be
+read), and the line that CDS asks for, "This research made use of hips2fits,
+a service provided by CDS."
 
 The tags were checked against the program's own fields.  Three of their
 files have tags that fit the image, and the north from the tags agrees with

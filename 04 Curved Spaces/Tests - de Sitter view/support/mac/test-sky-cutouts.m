@@ -15,7 +15,8 @@
 //
 //	With --live it also asks CDS's services themselves, a few small requests:  Sesame for M 51, the
 //	records of the program's five sky maps, a small cutout of each, and three cutouts and a FITS file
-//	that show how hips2fits orients and scales its pictures.  Those checks say what CDS does today,
+//	that show how hips2fits orients and scales its pictures (on 13 December 2026:  north up, east to the
+//	left, and the larger side spanning the fov as an angle).  Those checks say what CDS does today,
 //	so a failure there is a finding to look at, not necessarily a mistake in the program.
 //
 //	It opens no window.  It writes only in a temporary folder, which it removes, and in its own
@@ -224,8 +225,11 @@ static void TestAnswersAndAddresses(void)
 	Check([theURL isEqualToString:@"https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FDSS2%2Fcolor"
 									@"&width=2048&height=1536&fov=0.25&projection=TAN&coordsys=icrs&rotation_angle=0"
 									@"&ra=202.46957500&dec=47.19525800&format=jpg"], theURL);
-	CheckNear(DeepFieldCutoutArcsecPerPixel(0.25, 2048, 1536), 0.25 * 3600.0 / 2048.0, 1e-12, @"a cutout's scale, wider than high");
-	CheckNear(DeepFieldCutoutArcsecPerPixel(0.25, 1000, 2000), 0.25 * 3600.0 / 2000.0, 1e-12, @"a cutout's scale, higher than wide");
+	//	hips2fits's scale (checked against its FITS header below, with --live):  the larger side spans the
+	//	fov as an angle, so the pixels are 2 tan(fov/2) / pixels apart at the center.
+	CheckNear(DeepFieldCutoutArcsecPerPixel(20.0, 200, 100), 0.10102792 * 3600.0, 0.00000001 * 3600.0, @"a cutout's scale, 20 degrees over 200 pixels");
+	CheckNear(DeepFieldCutoutArcsecPerPixel(0.25, 1000, 2000), 2.0 * tan(0.125 * M_PI / 180.0) / 2000.0 * 206264.80624709636, 1e-9,
+		@"a cutout's scale, higher than wide");
 
 	theError = DeepFieldReadSkyMapRecord([@"[{\"ID\":\"CDS/P/DSS2/color\",\"obs_title\":\"DSS colored\",\"obs_copyright\":\"STScI\","
 											@"\"obs_ack\":\"The DSS were produced at STScI\",\"hips_pixel_scale\":\"2.236e-4\"}]"
@@ -234,7 +238,15 @@ static void TestAnswersAndAddresses(void)
 		[NSString stringWithFormat:@"a record as JSON:  %@ / %@ / %@", theError, theTitle, theCredit]);
 	theError = DeepFieldReadSkyMapRecord([@"[{\"ID\":\"CDS/P/X\",\"obs_title\":\"X\",\"obs_ack\":[\"one\",\"two\"]}]"
 											dataUsingEncoding:NSUTF8StringEncoding], @"CDS/P/X", &theTitle, &theCredit);
-	Check(theError == nil && [theCredit isEqualToString:@"one  two"], [NSString stringWithFormat:@"a record's list of values:  %@", theCredit]);
+	Check(theError == nil && [theCredit isEqualToString:@"one two"], [NSString stringWithFormat:@"a record's list of values:  %@", theCredit]);
+	theError = DeepFieldReadSkyMapRecord([@"[{\"ID\":\"CDS/P/DSS2/color\",\"obs_copyright\":\"Digitized Sky Survey - STScI/NASA, Colored & Healpixed by CDS\","
+											@"\"obs_ack\":\"The Digitized Sky Surveys were produced at the Space Telescope Science Institute under U.S. Government grant NAG W-2166. "
+											@"The images of these surveys are based on photographic data obtained using the Oschin Schmidt Telescope on Palomar Mountain "
+											@"and the UK Schmidt Telescope. The plates were processed into the present compressed digital form with the permission of "
+											@"these institutions.\"}]" dataUsingEncoding:NSUTF8StringEncoding], @"CDS/P/DSS2/color", &theTitle, &theCredit);
+	Check(theError == nil && [theCredit isEqualToString:@"Digitized Sky Survey - STScI/NASA, Colored & Healpixed by CDS;  "
+										@"The Digitized Sky Surveys were produced at the Space Telescope Science Institute under U.S. Government grant NAG W-2166."],
+		[NSString stringWithFormat:@"a long acknowledgment is cut after its first sentence, not after \"U.S.\":  %@", theCredit]);
 	theError = DeepFieldReadSkyMapRecord([@"[]" dataUsingEncoding:NSUTF8StringEncoding], @"CDS/P/Nothing", &theTitle, &theCredit);
 	Check(theError != nil && [theError rangeOfString:@"no sky map"].location != NSNotFound && theTitle == nil && theCredit == nil,
 		[NSString stringWithFormat:@"no record:  %@", theError]);
@@ -385,7 +397,7 @@ static void TestLibrary(NSString *aFolder)
 										map:@"CDS/P/DSS2/color" place:@"M 51" credit:@"STScI" terms:@"This research made use of hips2fits, a service provided by CDS."];
 	f = DeepFieldWithKey(theKey);
 	Check(f != NULL && f->itsSource == DeepFieldOpened && f->itsWidthPx == 96 && f->itsHeightPx == 64
-		&& fabs(f->itsArcsecPerPx - 9.375) < 1e-12 && f->itsNorthDegCCW == 0.0 && strcmp(f->itsCredit, "STScI") == 0,
+		&& fabs(f->itsArcsecPerPx - 9.375) < 1e-5 && f->itsNorthDegCCW == 0.0 && strcmp(f->itsCredit, "STScI") == 0,
 		@"the cutout's DeepFieldInfo:  96 x 64, 9.375\"/px, north up, its credit");
 	Check([[theLibrary cutoutMapOfOpenedImage:theKey] isEqualToString:@"CDS/P/DSS2/color"]
 		&& [[theLibrary cutoutPlaceOfOpenedImage:theKey] isEqualToString:@"M 51"]
@@ -679,8 +691,9 @@ static int TestLive(void)
 	}
 
 	//	How hips2fits scales them:  a FITS file 200 x 100 pixels with a fov of 20 degrees.  Pixels
-	//	fov / width apart in the tangent plane give 0.1 degree;  pixels that split the angle evenly
-	//	at the center, 2 tan(fov/2) / width, give 0.10103 degree.
+	//	fov / width apart in the tangent plane would give 0.1 degree;  a width that spans the fov as an
+	//	angle gives 2 tan(fov/2) / width at the center, 0.10102792 degree, which is what hips2fits
+	//	gave on 13 December 2026.
 	theURL = [NSURL URLWithString:[[DeepFieldCutoutURL(@"CDS/P/DSS2/red", 180.0, 0.0, 20.0, 200, 100) absoluteString]
 				stringByReplacingOccurrencesOfString:@"&format=jpg" withString:@"&format=fits"]];
 	theData = Fetch(theURL, &theStatus, &theError);
@@ -700,8 +713,8 @@ static int TestLive(void)
 			HeaderNumber(theHeader, @"CRPIX1"), HeaderNumber(theHeader, @"CRPIX2"));
 		printf("        the scale is %.8g degree a pixel:  fov / width would be %.8g, 2 tan(fov/2) / width %.8g\n",
 			fabs(theScale), theTangent, theAngular);
-		Check(fabs(fabs(theScale) - theTangent) < 1e-6,
-			[NSString stringWithFormat:@"hips2fits's pixels are fov / width apart, as the program takes them:  %.8g", fabs(theScale)]);
+		Check(fabs(fabs(theScale) - theAngular) < 1e-7 && fabs(fabs(theScale) - DeepFieldCutoutArcsecPerPixel(20.0, 200, 100) / 3600.0) < 1e-9,
+			[NSString stringWithFormat:@"hips2fits's pixels are 2 tan(fov/2) / width apart, as the program takes them:  %.8g", fabs(theScale)]);
 		Check(theScale < 0.0, @"east to the left in the FITS file too (CDELT1 below zero)");
 	}
 	return 0;

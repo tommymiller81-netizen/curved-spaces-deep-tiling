@@ -377,9 +377,14 @@ What the tests check
     to the north and the third an eighth to the east, whose shifts (measured
     by cross-correlation) show that north is up and east to the left;  and
     the header of a FITS cutout, whose scale shows how hips2fits spaces the
-    pixels (fov / width in the tangent plane, as the program takes it).
+    pixels:  the larger side spans the fov as an angle, so the pixels are
+    2 tan(fov/2) / width apart at the center, as the program takes them.
     Those checks say what CDS does on the day;  if CDS can't be reached,
-    they are skipped with a warning.
+    they are skipped with a warning.  On 13 December 2026 they found north
+    up, east to the left (each shift 32 pixels, as expected, correlation
+    1.000), and 0.10102792 degree a pixel for 20 degrees over 200 pixels,
+    not the 0.1 that fov / width would give, so the program's first formula
+    was changed.
 
 
 What the tests cannot check

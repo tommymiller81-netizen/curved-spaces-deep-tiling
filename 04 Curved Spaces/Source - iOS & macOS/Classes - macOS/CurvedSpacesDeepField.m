@@ -949,39 +949,44 @@ NSString *DeepFieldNorthText(
 NSString	*gDeepFieldSkyMapServer	= @"https://alasky.cds.unistra.fr",
 			*gDeepFieldNameServer	= @"https://cds.unistra.fr";
 
-//	The credits are those that the maps' records in the IVOA registry ask for (Euclid and DSS), the name
-//	the record gives (Rubin), or a pointer to the makers' pages;  the map's own record at CDS, when it
-//	gives a copyright or an acknowledgment, is used instead (see DeepFieldReadSkyMapRecord()).
+//	The credits are the copyright and acknowledgment that the maps' records at CDS gave on 13 December
+//	2026 (read by test 7 on GitHub's Mac), shortened as DeepFieldReadSkyMapRecord() shortens them;  the
+//	record read when the cutout is made is used instead, when it gives either.
 const DeepFieldSkyMap	gDeepFieldSkyMaps[NUM_DEEP_FIELD_SKY_MAPS] =
 {
 	{
 		"Euclid, quick release Q1, color (three deep fields, 65 square degrees)",
 		"Euclid Q1",
 		"CDS/P/Euclid/Q1/color",
-		"Euclid Q1 data from the Euclid mission of the European Space Agency (ESA), 2025, https://doi.org/10.57780/esa-2853f3b"
+		"Data from ESA Euclid/Euclid Consortium/NASA/Q1-2025. Licences: CC BY-NC 3.0 IGO for Euclid Q1 data;  "
+		"This work has made use of the Euclid Q1 data from the Euclid mission of the European Space Agency (ESA), 2025, "
+		"https://doi.org/10.57780/esa-2853f3b"
 	},
 	{
 		"Webb, COSMOS-Web DR1, NIRCam color (the COSMOS field)",
 		"Webb COSMOS-Web",
 		"CDS/P/COSMOS-Web/DR1/NIRCam/color",
-		"the COSMOS-Web survey's NIRCam images, data release 1 (https://cosmos.astro.caltech.edu)"
+		"Please cite COSMOS-Web overview paper (https://ui.adsabs.harvard.edu/abs/2023ApJ...954...31C/abstract) and "
+		"NIRCam imaging paper (https://arxiv.org/abs/2506.03256). COSMOS-Web was supported by NASA grant JWST-GO-01727 "
+		"awarded by the Space Telescope Science Institute"
 	},
 	{
 		"Rubin, First Look, color (Virgo cluster, Trifid and Lagoon Nebulae)",
 		"Rubin First Look",
 		"CDS/P/Rubin/FirstLook",
-		"NSF-DOE Vera C. Rubin Observatory, First Look images (June 23, 2025)"
+		"RubinObs/NOIRLab/SLAC/NSF/DOE/AURA"
 	},
 	{
 		"DESI Legacy Imaging Surveys DR10, color",
 		"Legacy Surveys DR10",
 		"CDS/P/DESI-Legacy-Surveys/DR10/color",
-		"the DESI Legacy Imaging Surveys, data release 10 (https://www.legacysurvey.org)"
+		"DESI Imaging Legacy Surveys;  https://www.legacysurvey.org/acknowledgment/"
 	},
 	{
 		"Digitized Sky Survey 2, color (the whole sky)",
 		"DSS2",
 		"CDS/P/DSS2/color",
+		"Digitized Sky Survey - STScI/NASA, Colored & Healpixed by CDS;  "
 		"The Digitized Sky Surveys were produced at the Space Telescope Science Institute under U.S. Government grant NAG W-2166"
 	}
 };
@@ -1134,9 +1139,9 @@ static NSString *QueryText(NSString *aText)
 NSURL *DeepFieldSesameURL(
 	NSString	*aName)
 {
-	//	Sesame's plain-text answer (all of its databases), whose line "%J ra dec = ..." gives the
-	//	position in degrees (https://vizier.cds.unistra.fr/doc/sesame.htx).
-	return [NSURL URLWithString:[NSString stringWithFormat:@"%@/cgi-bin/nph-sesame/-oI/A?%@", gDeepFieldNameServer, QueryText(aName)]];
+	//	Sesame's plain-text answer from all of its databases (A:  SIMBAD, NED and VizieR), whose line
+	//	"%J ra dec = ..." gives the position in degrees, as astropy asks it (SkyCoord.from_name()).
+	return [NSURL URLWithString:[NSString stringWithFormat:@"%@/cgi-bin/nph-sesame/A?%@", gDeepFieldNameServer, QueryText(aName)]];
 }
 
 bool DeepFieldReadSesameAnswer(
@@ -1171,6 +1176,34 @@ NSURL *DeepFieldSkyMapRecordURL(
 	//	The map's record (its properties) from CDS's MocServer, as JSON.
 	return [NSURL URLWithString:[NSString stringWithFormat:@"%@/MocServer/query?ID=%@&get=record&fmt=json",
 								gDeepFieldSkyMapServer, QueryText(aMap)]];
+}
+
+static NSString *ShortText(NSString *aText)
+{
+	//	A record's text as one line, and when longer than 300 characters its first sentence (DSS2's
+	//	acknowledgment runs to 1,500;  its first sentence is the one usually quoted), or else its first
+	//	300 characters.  A sentence ends at a period after a word without periods of its own (not "U.S.").
+	NSString	*theText	= [[[aText componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+								filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]] componentsJoinedByString:@" "];
+	NSArray		*theWords;
+	NSUInteger	i,
+				n	= 0;
+
+	if ([theText length] <= 300)
+		return theText;
+	theWords = [theText componentsSeparatedByString:@" "];
+	for (i = 0; i < [theWords count]; i++)
+	{
+		NSString	*w	= [theWords objectAtIndex:i];
+
+		n += [w length] + 1;
+		if (n > 301)
+			break;
+		if ([w hasSuffix:@"."] && [w length] > 1
+		 && [[w substringToIndex:[w length] - 1] rangeOfString:@"."].location == NSNotFound)
+			return [[theWords subarrayWithRange:NSMakeRange(0, i + 1)] componentsJoinedByString:@" "];
+	}
+	return [[theText substringToIndex:299] stringByAppendingString:@"\u2026"];
 }
 
 static NSString *RecordText(id aValue)
@@ -1229,6 +1262,10 @@ NSString *DeepFieldReadSkyMapRecord(
 	*aTitle			= RecordText(theRecord[@"obs_title"]);
 	theCopyright	= RecordText(theRecord[@"obs_copyright"]);
 	theAck			= RecordText(theRecord[@"obs_ack"]);
+	if (theCopyright != nil)
+		theCopyright = ShortText(theCopyright);
+	if (theAck != nil)
+		theAck = ShortText(theAck);
 	if (theCopyright != nil && theAck != nil && ! [theAck isEqualToString:theCopyright])
 		*aCredit = [NSString stringWithFormat:@"%@;  %@", theCopyright, theAck];
 	else
@@ -1318,10 +1355,10 @@ double DeepFieldCutoutArcsecPerPixel(
 	unsigned int	aWidth,			//	pixels
 	unsigned int	aHeight)
 {
-	//	The scale at the picture's center.  hips2fits applies its fov to the larger side;  as in a FITS
-	//	header made with astropy, the pixels are taken to be fov / pixels apart in the tangent plane
-	//	(CDELT), which the tests check against the header of a FITS cutout.
-	return aFieldOfView * 3600.0 / (aWidth >= aHeight ? aWidth : aHeight);
+	//	The scale at the picture's center.  hips2fits applies its fov to the larger side, as the angle
+	//	that the side spans:  its FITS header's CDELT is 2 tan(fov/2) / pixels (test 7 checks this against
+	//	a FITS cutout;  0.10102792 degree a pixel for 20 degrees over 200 pixels, on 13 December 2026).
+	return 2.0 * tan(0.5 * aFieldOfView * M_PI / 180.0) / (aWidth >= aHeight ? aWidth : aHeight) * (180.0 / M_PI) * 3600.0;
 }
 
 static NSString *AnswerExcerpt(NSData *aData)
@@ -3554,7 +3591,9 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		if (_field->itsSource == DeepFieldOpened
 		 && [theLibrary openedImage:@(_field->itsKey) centerRA:&theRA centerDec:&theDec])
 			thePlace = DeepFieldPositionText(theRA, theDec);
-		theDegrees	= fmax(_field->itsWidthPx, _field->itsHeightPx) * _field->itsArcsecPerPx / 3600.0;
+		//	the angle that the image's larger side spans, so that a cutout of as many pixels has its scale
+		theDegrees	= 2.0 * atan(0.5 * fmax(_field->itsWidthPx, _field->itsHeightPx) * _field->itsArcsecPerPx * M_PI / (180.0 * 3600.0))
+					* 180.0 / M_PI;
 		theAspect	= (double) fmin(_field->itsWidthPx, _field->itsHeightPx) / fmax(_field->itsWidthPx, _field->itsHeightPx);
 		if (_field->itsHeightPx > _field->itsWidthPx)
 			theAspect = 1.0 / theAspect;	//	(height over width)
@@ -3747,6 +3786,8 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	if ([theCredit length] == 0)
 		theCredit = [NSString stringWithFormat:@"the sky map %@ at CDS%@", [aRequest map],
 						[aRequest mapTitle] != nil ? [NSString stringWithFormat:@" (%@)", [aRequest mapTitle]] : @""];
+	while ([theCredit hasSuffix:@"."] || [theCredit hasSuffix:@" "])	//	(the information line adds the period)
+		theCredit = [theCredit substringToIndex:[theCredit length] - 1];
 	theName = [NSString stringWithFormat:@"%@ (%@, %@)", [aRequest place], theShortName, DeepFieldAngleText([aRequest fieldOfView] * 3600.0)];
 
 	if (anError == nil)
