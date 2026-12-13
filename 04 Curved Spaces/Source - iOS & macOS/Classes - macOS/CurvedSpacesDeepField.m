@@ -702,58 +702,45 @@ static NSArray<NSNumber *> *AVMNumbers(
 	return [theNumbers count] == aCount ? theNumbers : nil;
 }
 
-NSString *DeepFieldReadSpatialTags(
-	NSString		*aPath,
+static NSString *SpatialMatrix(
+	NSDictionary	*aTags,			//	from ImageTags()
 	unsigned int	aWidth,			//	the image's size in pixels
 	unsigned int	aHeight,
-	double			*anArcsecPerPx,	//	output
-	double			*aNorthDegCCW,	//	output, north counterclockwise from up, NAN if not known
-	bool			*aMirroredFlag)	//	output, east clockwise from north
+	double			aMatrix[4],		//	output, the CD matrix of the tagged image, in degrees a pixel of it:  0 1
+									//															   2 3
+	double			*aFactor)		//	output, this image's pixels per pixel of the tagged image
 {
-	//	The scale and orientation that the image's AVM tags give (Astronomy Visualization Metadata,
-	//	version 1.2, https://www.virtualastronomy.org/avm_metadata.php):  Spatial.Scale, in degrees per
-	//	pixel, and Spatial.Rotation, the FITS keyword CROTA2, or else the deprecated Spatial.CDMatrix,
-	//	for an image of Spatial.ReferenceDimension pixels.  Pixel coordinates count from the bottom left,
-	//	so up in them is up on the screen.  As in PyAVM's to_wcs(), the reference program, the scale's
-	//	signs are taken as (-, +), the usual orientation of the sky, and the tags also serve a copy of
-	//	their image resized by the same factor (to 1%) in width and height.  Tags that fit neither the
-	//	image nor such a copy, as when the image was cropped after it was tagged, are not used, nor are
+	//	The tags' CD matrix, or the reason they don't serve.  The tags are AVM's (Astronomy Visualization
+	//	Metadata, version 1.2, https://www.virtualastronomy.org/avm_metadata.php):  Spatial.Scale, in
+	//	degrees per pixel, and Spatial.Rotation, the FITS keyword CROTA2, or else the deprecated
+	//	Spatial.CDMatrix, for an image of Spatial.ReferenceDimension pixels.  Pixel coordinates count from
+	//	the bottom left, so up in them is up on the screen.  As in PyAVM's to_wcs(), the reference program,
+	//	the scale's signs are taken as (-, +), the usual orientation of the sky, and the tags also serve a
+	//	copy of their image resized by the same factor (to 1%) in width and height.  Tags that fit neither
+	//	the image nor such a copy, as when the image was cropped after it was tagged, are not used, nor are
 	//	tags whose Spatial.Quality says that only the position is known.
-	//
-	//	The tags' north agrees with the orientations measured from the releases' own figures for the
-	//	fields whose files have them (SMACS 0723, 35.0 and 34.97 degrees;  JADES GOODS-South, 61.0
-	//	and 61.48;  JADES GOODS-North, -61.3 and -61.32), and the XDF's file, cropped after it was
-	//	tagged, is refused.
-	NSDictionary		*theTags	= ImageTags(aPath);
-	unsigned int		theCount;
 	NSArray<NSNumber *>	*theScale,
 						*theRotation,
 						*theMatrix,
 						*theDimension;
 	id					theQuality;
-	double				a,			//	the CD matrix, in degrees on the sky per pixel:  a b
-						b,			//													c d
-						c,
-						d,
-						theRho,
+	unsigned int		theCount;
+	double				theRho,
 						kx,
 						ky,
-						theDeterminant,
-						nx,
-						ny;
+						theDeterminant;
 
-	*anArcsecPerPx	= 0.0;
-	*aNorthDegCCW	= NAN;
-	*aMirroredFlag	= false;
+	aMatrix[0] = aMatrix[1] = aMatrix[2] = aMatrix[3] = 0.0;
+	*aFactor = 1.0;
 
-	theScale		= AVMNumbers(theTags[@"Spatial.Scale"],					2);
-	theRotation		= AVMNumbers(theTags[@"Spatial.Rotation"],				1);
-	theMatrix		= AVMNumbers(theTags[@"Spatial.CDMatrix"],				4);
-	theDimension	= AVMNumbers(theTags[@"Spatial.ReferenceDimension"],	2);
-	theQuality		= theTags[@"Spatial.Quality"];
+	theScale		= AVMNumbers(aTags[@"Spatial.Scale"],				2);
+	theRotation		= AVMNumbers(aTags[@"Spatial.Rotation"],			1);
+	theMatrix		= AVMNumbers(aTags[@"Spatial.CDMatrix"],			4);
+	theDimension	= AVMNumbers(aTags[@"Spatial.ReferenceDimension"],	2);
+	theQuality		= aTags[@"Spatial.Quality"];
 
 	theCount = 0;
-	for (NSString *theKey in theTags)
+	for (NSString *theKey in aTags)
 		if ([theKey hasPrefix:@"Spatial."])
 			theCount++;
 	if (theCount == 0)
@@ -762,19 +749,19 @@ NSString *DeepFieldReadSpatialTags(
 		return @"The file's tags give only the image's position on the sky, not its scale.";
 	if (theScale != nil)
 	{
-		theRho	= (theRotation != nil ? [theRotation[0] doubleValue] : 0.0) * M_PI / 180.0;
-		a		= -fabs([theScale[0] doubleValue]) * cos(theRho);	//	CD1_1 =  CDELT1 cos(CROTA2)
-		b		= -fabs([theScale[1] doubleValue]) * sin(theRho);	//	CD1_2 = -CDELT2 sin(CROTA2)
-		c		= -fabs([theScale[0] doubleValue]) * sin(theRho);	//	CD2_1 =  CDELT1 sin(CROTA2)
-		d		=  fabs([theScale[1] doubleValue]) * cos(theRho);	//	CD2_2 =  CDELT2 cos(CROTA2)
+		theRho		= (theRotation != nil ? [theRotation[0] doubleValue] : 0.0) * M_PI / 180.0;
+		aMatrix[0]	= -fabs([theScale[0] doubleValue]) * cos(theRho);	//	CD1_1 =  CDELT1 cos(CROTA2)
+		aMatrix[1]	= -fabs([theScale[1] doubleValue]) * sin(theRho);	//	CD1_2 = -CDELT2 sin(CROTA2)
+		aMatrix[2]	= -fabs([theScale[0] doubleValue]) * sin(theRho);	//	CD2_1 =  CDELT1 sin(CROTA2)
+		aMatrix[3]	=  fabs([theScale[1] doubleValue]) * cos(theRho);	//	CD2_2 =  CDELT2 cos(CROTA2)
 	}
 	else
 	if (theMatrix != nil)
 	{
-		a = [theMatrix[0] doubleValue];
-		b = [theMatrix[1] doubleValue];
-		c = [theMatrix[2] doubleValue];
-		d = [theMatrix[3] doubleValue];
+		aMatrix[0] = [theMatrix[0] doubleValue];
+		aMatrix[1] = [theMatrix[1] doubleValue];
+		aMatrix[2] = [theMatrix[2] doubleValue];
+		aMatrix[3] = [theMatrix[3] doubleValue];
 	}
 	else
 		return @"The file's tags don't give its scale on the sky.";
@@ -788,15 +775,52 @@ NSString *DeepFieldReadSpatialTags(
 		if ( ! (fabs(kx - ky) < 0.005 * (kx + ky)) )
 			return [NSString stringWithFormat:@"The file's tags were made for an image of %.0f × %.0f pixels, so they don't fit this one.",
 						[theDimension[0] doubleValue], [theDimension[1] doubleValue]];
-		a /= kx;
-		b /= kx;
-		c /= kx;
-		d /= kx;
+		*aFactor = kx;
 	}
 
-	theDeterminant = a * d - b * c;
+	theDeterminant = aMatrix[0] * aMatrix[3] - aMatrix[1] * aMatrix[2];
 	if ( ! (isfinite(theDeterminant) && theDeterminant != 0.0) )
 		return @"The file's tags for its scale couldn't be read.";
+	return nil;
+}
+
+NSString *DeepFieldReadSpatialTags(
+	NSString		*aPath,
+	unsigned int	aWidth,			//	the image's size in pixels
+	unsigned int	aHeight,
+	double			*anArcsecPerPx,	//	output
+	double			*aNorthDegCCW,	//	output, north counterclockwise from up, NAN if not known
+	bool			*aMirroredFlag)	//	output, east clockwise from north
+{
+	//	The scale and orientation that the image's AVM tags give (see SpatialMatrix()).
+	//
+	//	The tags' north agrees with the orientations measured from the releases' own figures for the
+	//	fields whose files have them (SMACS 0723, 35.0 and 34.97 degrees;  JADES GOODS-South, 61.0
+	//	and 61.48;  JADES GOODS-North, -61.3 and -61.32), and the XDF's file, cropped after it was
+	//	tagged, is refused.
+	double		m[4],
+				k,
+				a,			//	the CD matrix of this image, in degrees on the sky per pixel:  a b
+				b,			//																  c d
+				c,
+				d,
+				theDeterminant,
+				nx,
+				ny;
+	NSString	*theError;
+
+	*anArcsecPerPx	= 0.0;
+	*aNorthDegCCW	= NAN;
+	*aMirroredFlag	= false;
+
+	theError = SpatialMatrix(ImageTags(aPath), aWidth, aHeight, m, &k);
+	if (theError != nil)
+		return theError;
+	a = m[0] / k;
+	b = m[1] / k;
+	c = m[2] / k;
+	d = m[3] / k;
+	theDeterminant = a * d - b * c;
 
 	//	North, where the second sky coordinate grows, is the pixel direction CD^-1 (0, 1) = (-b, a) / det.
 	nx = -b / theDeterminant;
@@ -804,6 +828,82 @@ NSString *DeepFieldReadSpatialTags(
 	*anArcsecPerPx	= sqrt(fabs(theDeterminant)) * 3600.0;
 	*aNorthDegCCW	= atan2(-nx, ny) * 180.0 / M_PI;
 	*aMirroredFlag	= (theDeterminant > 0.0);
+	return nil;
+}
+
+void DeepFieldSkyFromPlane(
+	double	aRA0,		//	the tangent point, in degrees
+	double	aDec0,
+	double	aXi,		//	gnomonic (TAN) plane coordinates, in degrees:  east,
+	double	anEta,		//		and north
+	double	*aRA,		//	output, degrees, 0 to 360
+	double	*aDec)		//	output, degrees
+{
+	//	The inverse gnomonic projection (FITS WCS paper II, TAN with the usual native pole).
+	double	x	= aXi	* M_PI / 180.0,
+			y	= anEta	* M_PI / 180.0,
+			d0	= aDec0	* M_PI / 180.0,
+			q	= cos(d0) - y * sin(d0);
+
+	*aRA	= fmod(aRA0 + atan2(x, q) * 180.0 / M_PI + 720.0, 360.0);
+	*aDec	= atan2(sin(d0) + y * cos(d0), sqrt(x * x + q * q)) * 180.0 / M_PI;
+}
+
+NSString *DeepFieldReadSkyCenter(
+	NSString		*aPath,
+	unsigned int	aWidth,		//	the image's size in pixels
+	unsigned int	aHeight,
+	double			*aRA,		//	output, the image's center, degrees (ICRS or J2000), NAN if not known
+	double			*aDec)		//	output
+{
+	//	Where the image's center is on the sky, from its AVM tags:  Spatial.ReferenceValue at
+	//	Spatial.ReferencePixel, and the CD matrix (see SpatialMatrix()).  Pixel coordinates are FITS's,
+	//	from (1, 1) at the center of the bottom left pixel, in the tagged image;  the image's center is
+	//	the tagged image's center also in a resized copy.
+	NSDictionary		*theTags	= ImageTags(aPath);
+	NSString			*theError;
+	NSArray<NSNumber *>	*theValue,
+						*thePixel,
+						*theDimension;
+	id					theFrame,
+						theProjection;
+	double				m[4],
+						k,
+						w,
+						h,
+						dx,
+						dy;
+
+	*aRA	= NAN;
+	*aDec	= NAN;
+	theError = SpatialMatrix(theTags, aWidth, aHeight, m, &k);
+	if (theError != nil)
+		return theError;
+	theFrame		= theTags[@"Spatial.CoordinateFrame"];
+	theProjection	= theTags[@"Spatial.CoordsystemProjection"];
+	theValue		= AVMNumbers(theTags[@"Spatial.ReferenceValue"],		2);
+	thePixel		= AVMNumbers(theTags[@"Spatial.ReferencePixel"],		2);
+	theDimension	= AVMNumbers(theTags[@"Spatial.ReferenceDimension"],	2);
+	if (theValue == nil || thePixel == nil)
+		return @"The file's tags don't give the image's place on the sky.";
+	if ([theFrame isKindOfClass:[NSString class]]
+	 && [theFrame caseInsensitiveCompare:@"ICRS"] != NSOrderedSame && [theFrame caseInsensitiveCompare:@"FK5"] != NSOrderedSame)
+		return [NSString stringWithFormat:@"The file's tags give the image's place in the %@ frame, which the program doesn't read.", theFrame];
+	if ([theProjection isKindOfClass:[NSString class]] && [theProjection caseInsensitiveCompare:@"TAN"] != NSOrderedSame)
+		return [NSString stringWithFormat:@"The file's tags give the %@ projection, which the program doesn't read.", theProjection];
+
+	w	= (theDimension != nil ? [theDimension[0] doubleValue] : aWidth);
+	h	= (theDimension != nil ? [theDimension[1] doubleValue] : aHeight);
+	dx	= 0.5 * (w + 1.0) - [thePixel[0] doubleValue];
+	dy	= 0.5 * (h + 1.0) - [thePixel[1] doubleValue];
+	DeepFieldSkyFromPlane([theValue[0] doubleValue], [theValue[1] doubleValue],
+		m[0] * dx + m[1] * dy, m[2] * dx + m[3] * dy, aRA, aDec);
+	if ( ! (isfinite(*aRA) && isfinite(*aDec)) )
+	{
+		*aRA	= NAN;
+		*aDec	= NAN;
+		return @"The file's tags for its place on the sky couldn't be read.";
+	}
 	return nil;
 }
 
@@ -838,6 +938,597 @@ NSString *DeepFieldNorthText(
 }
 
 
+#pragma mark - sky cutouts
+
+//	Added after version 6.2.1 (step B of the image-viewer plan):  a picture of any place on the sky, cut
+//	from one of the sky maps (HiPS) of the Centre de Données astronomiques de Strasbourg (CDS) by its
+//	hips2fits service, at the place typed as coordinates or found by name with its Sesame service.
+//	The picture is a gnomonic (TAN) projection, like the main view, with north up.
+
+//	The servers, which the tests may point to folders of their own (file URLs).
+NSString	*gDeepFieldSkyMapServer	= @"https://alasky.cds.unistra.fr",
+			*gDeepFieldNameServer	= @"https://cds.unistra.fr";
+
+//	The credits are those that the maps' records in the IVOA registry ask for (Euclid and DSS), the name
+//	the record gives (Rubin), or a pointer to the makers' pages;  the map's own record at CDS, when it
+//	gives a copyright or an acknowledgment, is used instead (see DeepFieldReadSkyMapRecord()).
+const DeepFieldSkyMap	gDeepFieldSkyMaps[NUM_DEEP_FIELD_SKY_MAPS] =
+{
+	{
+		"Euclid, quick release Q1, color (three deep fields, 65 square degrees)",
+		"Euclid Q1",
+		"CDS/P/Euclid/Q1/color",
+		"Euclid Q1 data from the Euclid mission of the European Space Agency (ESA), 2025, https://doi.org/10.57780/esa-2853f3b"
+	},
+	{
+		"Webb, COSMOS-Web DR1, NIRCam color (the COSMOS field)",
+		"Webb COSMOS-Web",
+		"CDS/P/COSMOS-Web/DR1/NIRCam/color",
+		"the COSMOS-Web survey's NIRCam images, data release 1 (https://cosmos.astro.caltech.edu)"
+	},
+	{
+		"Rubin, First Look, color (Virgo cluster, Trifid and Lagoon Nebulae)",
+		"Rubin First Look",
+		"CDS/P/Rubin/FirstLook",
+		"NSF-DOE Vera C. Rubin Observatory, First Look images (June 23, 2025)"
+	},
+	{
+		"DESI Legacy Imaging Surveys DR10, color",
+		"Legacy Surveys DR10",
+		"CDS/P/DESI-Legacy-Surveys/DR10/color",
+		"the DESI Legacy Imaging Surveys, data release 10 (https://www.legacysurvey.org)"
+	},
+	{
+		"Digitized Sky Survey 2, color (the whole sky)",
+		"DSS2",
+		"CDS/P/DSS2/color",
+		"The Digitized Sky Surveys were produced at the Space Telescope Science Institute under U.S. Government grant NAG W-2166"
+	}
+};
+
+static bool ReadWholeNumber(NSString *aText, double *aValue)
+{
+	NSScanner	*theScanner	= [NSScanner scannerWithString:aText];
+
+	return [theScanner scanDouble:aValue] && [theScanner isAtEnd] && isfinite(*aValue);
+}
+
+bool DeepFieldParseSkyPosition(
+	NSString	*aText,
+	double		*aRA,		//	output, degrees, 0 to 360
+	double		*aDec,		//	output, degrees
+	NSString	**anError)	//	output, nil unless the text looks like coordinates that can't be read
+{
+	//	A place typed as coordinates (ICRS or J2000):  two numbers in degrees, "53.1623 -27.7914", or right
+	//	ascension in hours, minutes and seconds and declination in degrees, minutes and seconds,
+	//	"3 32 39.0 -27 47 29.1", "3h32m39s -27d47m29s", "03:32:39 -27:47:29" or with degree, minute and
+	//	second signs.  A right ascension written with an h or with colons, or as three numbers, is in hours.
+	//	Returns false with *anError nil when the text isn't coordinates (it's a name, which begins with a
+	//	letter or has letters other than h, m, s and d in it).
+	NSString				*theText,
+							*theSigns	= @"0123456789.+-",
+							*theAllowed	= @"0123456789.+-,:hmsdHMSD°′″'\" \t";
+	NSMutableString			*theNumbers;
+	NSArray<NSString *>		*theTokens;
+	NSMutableArray<NSNumber *>	*theValues	= [NSMutableArray array];
+	bool					theHoursFlag;
+	NSUInteger				i;
+	double					x,
+							theRA,
+							theDec,
+							theSign;
+	NSString				*theHelp	= @"Type the place as two numbers in degrees, such as 53.16 -27.79, or in hours and degrees, "
+										  @"such as 3 32 39 -27 47 29, or type its name.";
+
+	*aRA		= NAN;
+	*aDec		= NAN;
+	*anError	= nil;
+	theText = [[[[aText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+				stringByReplacingOccurrencesOfString:@"−" withString:@"-"]
+				stringByReplacingOccurrencesOfString:@"–" withString:@"-"]
+				stringByReplacingOccurrencesOfString:@"—" withString:@"-"];
+	if ([theText length] == 0)
+	{
+		*anError = theHelp;
+		return false;
+	}
+	if ([theSigns rangeOfString:[theText substringToIndex:1]].location == NSNotFound)
+		return false;	//	a name
+	for (i = 0; i < [theText length]; i++)
+		if ([theAllowed rangeOfString:[theText substringWithRange:NSMakeRange(i, 1)]].location == NSNotFound)
+			return false;	//	a name, such as 3C 273
+
+	theHoursFlag	= ([theText rangeOfString:@"h" options:NSCaseInsensitiveSearch].location != NSNotFound
+					|| [theText rangeOfString:@":"].location != NSNotFound);
+	theNumbers		= [NSMutableString stringWithString:theText];
+	for (NSString *theMark in @[@",", @":", @"h", @"m", @"s", @"d", @"H", @"M", @"S", @"D", @"°", @"′", @"″", @"'", @"\"", @"\t"])
+		[theNumbers replaceOccurrencesOfString:theMark withString:@" " options:0 range:NSMakeRange(0, [theNumbers length])];
+	theTokens = [[theNumbers componentsSeparatedByString:@" "] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
+	for (NSString *theToken in theTokens)
+	{
+		if ( ! ReadWholeNumber(theToken, &x) )
+		{
+			*anError = theHelp;
+			return false;
+		}
+		[theValues addObject:@(x)];
+	}
+
+	if ([theValues count] == 2)
+	{
+		theRA	= [theValues[0] doubleValue] * (theHoursFlag ? 15.0 : 1.0);
+		theDec	= [theValues[1] doubleValue];
+	}
+	else
+	if ([theValues count] == 6)
+	{
+		for (i = 1; i < 6; i++)
+			if (i != 3 && ! ([theValues[i] doubleValue] >= 0.0 && [theValues[i] doubleValue] < 60.0 && ! [theTokens[i] hasPrefix:@"-"] && ! [theTokens[i] hasPrefix:@"+"]))
+			{
+				*anError = @"Minutes and seconds must be from 0 to 60.";
+				return false;
+			}
+		if ([theTokens[0] hasPrefix:@"-"] || ! ([theValues[0] doubleValue] < 24.0))
+		{
+			*anError = @"A right ascension in hours must be from 0 to 24.";
+			return false;
+		}
+		theSign	= ([theTokens[3] hasPrefix:@"-"] ? -1.0 : 1.0);
+		theRA	= 15.0 * ([theValues[0] doubleValue] + [theValues[1] doubleValue] / 60.0 + [theValues[2] doubleValue] / 3600.0);
+		theDec	= theSign * (fabs([theValues[3] doubleValue]) + [theValues[4] doubleValue] / 60.0 + [theValues[5] doubleValue] / 3600.0);
+	}
+	else
+	{
+		*anError = theHelp;
+		return false;
+	}
+
+	if ( ! (theRA >= 0.0 && theRA < 360.0) )
+	{
+		*anError = (theHoursFlag ? @"A right ascension in hours must be from 0 to 24." : @"A right ascension in degrees must be from 0 to 360.");
+		return false;
+	}
+	if ( ! (theDec >= -90.0 && theDec <= 90.0) )
+	{
+		*anError = @"A declination must be from -90 to 90 degrees.";
+		return false;
+	}
+	*aRA	= theRA;
+	*aDec	= theDec;
+	return true;
+}
+
+NSString *DeepFieldPositionText(
+	double	aRA,	//	degrees
+	double	aDec)
+{
+	//	"3h 32m 39.0s, -27° 47′ 29″", rounded to a tenth of a second of time and a second of arc.
+	double	theTenths	= round(fmod(aRA + 360.0, 360.0) / 15.0 * 36000.0),
+			theSeconds	= round(fabs(aDec) * 3600.0);
+	long	h,
+			m,
+			d,
+			n;
+
+	if (theTenths >= 864000.0)
+		theTenths -= 864000.0;
+	h = (long) (theTenths / 36000.0);
+	m = (long) ((theTenths - 36000.0 * h) / 600.0);
+	d = (long) (theSeconds / 3600.0);
+	n = (long) ((theSeconds - 3600.0 * d) / 60.0);
+	return [NSString stringWithFormat:@"%ldh %02ldm %04.1fs, %@%ld° %02ld′ %02ld″",
+				h, m, (theTenths - 36000.0 * h - 600.0 * m) / 10.0,
+				aDec < 0.0 && theSeconds > 0.0 ? @"−" : @"+", d, n, (long) (theSeconds - 3600.0 * d - 60.0 * n)];
+}
+
+static NSString *QueryText(NSString *aText)
+{
+	//	The text, percent-encoded but for letters, digits and - . _ ~
+	NSMutableCharacterSet	*theAllowed	= [NSMutableCharacterSet alphanumericCharacterSet];
+
+	[theAllowed formIntersectionWithCharacterSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 128)]];
+	[theAllowed addCharactersInString:@"-._~"];
+	return [aText stringByAddingPercentEncodingWithAllowedCharacters:theAllowed];
+}
+
+NSURL *DeepFieldSesameURL(
+	NSString	*aName)
+{
+	//	Sesame's plain-text answer (all of its databases), whose line "%J ra dec = ..." gives the
+	//	position in degrees (https://vizier.cds.unistra.fr/doc/sesame.htx).
+	return [NSURL URLWithString:[NSString stringWithFormat:@"%@/cgi-bin/nph-sesame/-oI/A?%@", gDeepFieldNameServer, QueryText(aName)]];
+}
+
+bool DeepFieldReadSesameAnswer(
+	NSString	*anAnswer,
+	double		*aRA,	//	output, degrees
+	double		*aDec)	//	output
+{
+	NSScanner	*theScanner;
+	double		theRA,
+				theDec;
+
+	*aRA	= NAN;
+	*aDec	= NAN;
+	for (NSString *theLine in [anAnswer componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]])
+		if ([theLine hasPrefix:@"%J "])
+		{
+			theScanner = [NSScanner scannerWithString:[theLine substringFromIndex:3]];
+			if ([theScanner scanDouble:&theRA] && [theScanner scanDouble:&theDec]
+			 && theRA >= 0.0 && theRA <= 360.0 && theDec >= -90.0 && theDec <= 90.0)
+			{
+				*aRA	= fmod(theRA, 360.0);
+				*aDec	= theDec;
+				return true;
+			}
+		}
+	return false;
+}
+
+NSURL *DeepFieldSkyMapRecordURL(
+	NSString	*aMap)
+{
+	//	The map's record (its properties) from CDS's MocServer, as JSON.
+	return [NSURL URLWithString:[NSString stringWithFormat:@"%@/MocServer/query?ID=%@&get=record&fmt=json",
+								gDeepFieldSkyMapServer, QueryText(aMap)]];
+}
+
+static NSString *RecordText(id aValue)
+{
+	if ([aValue isKindOfClass:[NSArray class]])
+		aValue = [(NSArray *) aValue componentsJoinedByString:@"  "];
+	return [aValue isKindOfClass:[NSString class]] && [aValue length] > 0 ? aValue : nil;
+}
+
+NSString *DeepFieldReadSkyMapRecord(
+	NSData		*aRecord,	//	the MocServer's answer
+	NSString	*aMap,		//	the map's identifier
+	NSString	**aTitle,	//	output, nil if not given
+	NSString	**aCredit)	//	output, the copyright and acknowledgment, nil if not given
+{
+	//	Returns nil, or the reason the record can't be read:  the MocServer lists no map with that identifier.
+	//	The answer is a list of records as JSON, or the properties as lines "key = value".
+	id					theList;
+	NSMutableDictionary	*theRecord	= nil;
+	NSString			*theText,
+						*theCopyright,
+						*theAck;
+	NSRange				r;
+
+	*aTitle		= nil;
+	*aCredit	= nil;
+	theList = [NSJSONSerialization JSONObjectWithData:aRecord options:0 error:NULL];
+	if ([theList isKindOfClass:[NSDictionary class]])
+		theList = @[theList];
+	if ([theList isKindOfClass:[NSArray class]])
+	{
+		for (id theItem in theList)
+			if ([theItem isKindOfClass:[NSDictionary class]]
+			 && ([RecordText(theItem[@"ID"]) isEqualToString:aMap] || ([theList count] == 1 && theItem[@"ID"] == nil)))
+				theRecord = [theItem mutableCopy];
+	}
+	else
+	{
+		theText = [[NSString alloc] initWithData:aRecord encoding:NSUTF8StringEncoding];
+		for (NSString *theLine in [theText componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]])
+		{
+			r = [theLine rangeOfString:@"="];
+			if (r.location == NSNotFound || [theLine hasPrefix:@"#"])
+				continue;
+			if (theRecord == nil)
+				theRecord = [NSMutableDictionary dictionary];
+			theRecord[[[theLine substringToIndex:r.location] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]]
+				= [[theLine substringFromIndex:r.location + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+		}
+		if (theRecord != nil && RecordText(theRecord[@"ID"]) != nil && ! [RecordText(theRecord[@"ID"]) isEqualToString:aMap])
+			theRecord = nil;
+	}
+	if (theRecord == nil)
+		return [NSString stringWithFormat:@"CDS lists no sky map with the identifier %@.", aMap];
+
+	*aTitle			= RecordText(theRecord[@"obs_title"]);
+	theCopyright	= RecordText(theRecord[@"obs_copyright"]);
+	theAck			= RecordText(theRecord[@"obs_ack"]);
+	if (theCopyright != nil && theAck != nil && ! [theAck isEqualToString:theCopyright])
+		*aCredit = [NSString stringWithFormat:@"%@;  %@", theCopyright, theAck];
+	else
+		*aCredit = (theCopyright != nil ? theCopyright : theAck);
+	return nil;
+}
+
+NSURL *DeepFieldCutoutURL(
+	NSString		*aMap,			//	the sky map's identifier, such as CDS/P/DSS2/color
+	double			aRA,			//	the center, degrees
+	double			aDec,
+	double			aFieldOfView,	//	degrees across the larger side
+	unsigned int	aWidth,			//	pixels
+	unsigned int	aHeight)
+{
+	//	hips2fits's address for a JPEG picture (https://alasky.cds.unistra.fr/hips-image-services/hips2fits):
+	//	a gnomonic projection with north up, whose larger side spans aFieldOfView.
+	return [NSURL URLWithString:[NSString stringWithFormat:
+		@"%@/hips-image-services/hips2fits?hips=%@&width=%u&height=%u&fov=%.10g&projection=TAN&coordsys=icrs&rotation_angle=0&ra=%.8f&dec=%.8f&format=jpg",
+		gDeepFieldSkyMapServer, QueryText(aMap), aWidth, aHeight, aFieldOfView, aRA, aDec]];
+}
+
+NSString *DeepFieldCheckCutout(
+	NSData			*aData,
+	unsigned int	aWidth,
+	unsigned int	aHeight)
+{
+	//	Returns nil, or why the answer isn't the picture asked for:  it isn't a JPEG image of that size, or
+	//	it's black all over (the map has nothing there).
+	const unsigned char	*b			= [aData bytes];
+	CGImageSourceRef	theSource;
+	CGImageRef			theImage	= NULL;
+	NSDictionary		*theProperties	= nil;
+	CGColorSpaceRef		theColorSpace;
+	CGContextRef		theContext;
+	unsigned char		*p;
+	size_t				w,
+						h,
+						i,
+						theBlack	= 0;
+
+	if ([aData length] < 4 || b[0] != 0xFF || b[1] != 0xD8 || b[2] != 0xFF)
+		return @"CDS's answer isn't a JPEG picture.";
+	theSource = CGImageSourceCreateWithData((__bridge CFDataRef) aData, NULL);
+	if (theSource != NULL)
+	{
+		theProperties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(theSource, 0, NULL));
+		theImage = CGImageSourceCreateThumbnailAtIndex(theSource, 0, (__bridge CFDictionaryRef)
+					@{(__bridge NSString *) kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+					  (__bridge NSString *) kCGImageSourceThumbnailMaxPixelSize: @512});
+		CFRelease(theSource);
+	}
+	if ([theProperties[(__bridge NSString *) kCGImagePropertyPixelWidth ] unsignedIntValue] != aWidth
+	 || [theProperties[(__bridge NSString *) kCGImagePropertyPixelHeight] unsignedIntValue] != aHeight
+	 || theImage == NULL)
+	{
+		if (theImage != NULL)
+			CGImageRelease(theImage);
+		return [NSString stringWithFormat:@"CDS's picture isn't the size asked for, %u × %u pixels.", aWidth, aHeight];
+	}
+
+	//	Black all over:  the map has no picture there.  (A picture of the sky, however dark, has stars,
+	//	galaxies or noise in more than half a percent of it.)
+	w = CGImageGetWidth(theImage);
+	h = CGImageGetHeight(theImage);
+	theColorSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	theContext		= CGBitmapContextCreate(NULL, w, h, 8, 4 * w, theColorSpace, (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
+	CGColorSpaceRelease(theColorSpace);
+	if (theContext != NULL)
+	{
+		CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, w, h), theImage);
+		p = CGBitmapContextGetData(theContext);
+		for (i = 0; i < w * h; i++, p += 4)
+			if (p[0] == 0 && p[1] == 0 && p[2] == 0)
+				theBlack++;
+		CGContextRelease(theContext);
+	}
+	CGImageRelease(theImage);
+	if (theBlack > 0.995 * w * h)
+		return @"The sky map has no picture at this place:  the cutout came back black.  "
+			   @"Some maps cover only a few small parts of the sky.";
+	return nil;
+}
+
+double DeepFieldCutoutArcsecPerPixel(
+	double			aFieldOfView,	//	degrees across the larger side, as asked of hips2fits
+	unsigned int	aWidth,			//	pixels
+	unsigned int	aHeight)
+{
+	//	The scale at the picture's center.  hips2fits applies its fov to the larger side;  as in a FITS
+	//	header made with astropy, the pixels are taken to be fov / pixels apart in the tangent plane
+	//	(CDELT), which the tests check against the header of a FITS cutout.
+	return aFieldOfView * 3600.0 / (aWidth >= aHeight ? aWidth : aHeight);
+}
+
+static NSString *AnswerExcerpt(NSData *aData)
+{
+	//	The start of a server's answer, as one line of plain text, for an error message.
+	NSString	*theText	= [[NSString alloc] initWithData:aData encoding:NSUTF8StringEncoding];
+	NSRegularExpression	*theTags	= [NSRegularExpression regularExpressionWithPattern:@"<[^>]*>|\\s+" options:0 error:NULL];
+
+	if (theText == nil)
+		return @"";
+	theText = [[theTags stringByReplacingMatchesInString:theText options:0 range:NSMakeRange(0, [theText length]) withTemplate:@" "]
+				stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	return [theText length] > 300 ? [[theText substringToIndex:300] stringByAppendingString:@"…"] : theText;
+}
+
+@implementation DeepFieldCutoutRequest
+{
+	NSURLSession			*itsSession;
+	NSURLSessionDataTask	*itsTask;
+	bool					itsCancelledFlag;
+	void					(^itsStatus)(NSString *aStatus);
+	void					(^itsCompletion)(NSString *anError);
+}
+
+- (instancetype)initWithMap:(NSString *)aMap place:(NSString *)aPlace fieldOfView:(double)aFieldOfView
+					  width:(unsigned int)aWidth height:(unsigned int)aHeight
+{
+	self = [super init];
+	if (self != nil)
+	{
+		_map			= [aMap copy];
+		_place			= [aPlace copy];
+		_fieldOfView	= aFieldOfView;
+		_width			= aWidth;
+		_height			= aHeight;
+		_ra				= NAN;
+		_dec			= NAN;
+	}
+	return self;
+}
+
+- (void)load:(NSURL *)aURL then:(void (^)(NSData *aData, NSInteger aStatus, NSString *anError))aNext
+{
+	//	The answer at aURL, on the main queue:  its bytes and HTTP status, or why there's none.
+	__weak DeepFieldCutoutRequest	*theRequest	= self;
+	void							(^theDone)(NSData *, NSInteger, NSString *) =
+	^(NSData *aData, NSInteger aStatus, NSString *anError)
+	{
+		dispatch_async(dispatch_get_main_queue(),
+		^{
+			DeepFieldCutoutRequest	*r	= theRequest;
+
+			if (r != nil && ! r->itsCancelledFlag)
+				aNext(aData, aStatus, anError);
+		});
+	};
+	NSURLSessionConfiguration	*theConfiguration;
+
+	[_requested addObject:aURL];
+	if (_loader != nil)
+	{
+		_loader(aURL, theDone);
+		return;
+	}
+	if (itsSession == nil)
+	{
+		theConfiguration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+		[theConfiguration setTimeoutIntervalForRequest:120.0];	//	a large cutout takes CDS a while
+		itsSession = [NSURLSession sessionWithConfiguration:theConfiguration];
+	}
+	itsTask = [itsSession dataTaskWithURL:aURL completionHandler:^(NSData *aData, NSURLResponse *aResponse, NSError *anError)
+	{
+		theDone(aData, [aResponse isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *) aResponse statusCode] : 200,
+				anError != nil ? [anError localizedDescription] : nil);
+	}];
+	[itsTask resume];
+}
+
+- (void)startWithStatus:(void (^)(NSString *aStatus))aStatus completion:(void (^)(NSString *anError))aCompletion
+{
+	NSString	*theError;
+	double		theRA,
+				theDec;
+
+	itsStatus		= [aStatus copy];
+	itsCompletion	= [aCompletion copy];
+	_requested		= [NSMutableArray array];
+	if (DeepFieldParseSkyPosition(_place, &theRA, &theDec, &theError))
+	{
+		_ra		= theRA;
+		_dec	= theDec;
+		[self readRecord];
+	}
+	else
+	if (theError != nil)
+		[self finish:theError];
+	else
+		[self findPlace];
+}
+
+- (void)status:(NSString *)aStatus
+{
+	if (itsStatus != nil)
+		itsStatus(aStatus);
+}
+
+- (void)finish:(NSString *)anError
+{
+	void	(^theCompletion)(NSString *)	= itsCompletion;
+
+	itsCompletion	= nil;
+	itsStatus		= nil;
+	[itsSession finishTasksAndInvalidate];
+	itsSession		= nil;
+	if (theCompletion != nil)
+		theCompletion(anError);
+}
+
+- (void)findPlace
+{
+	//	A name, found by Sesame, which asks SIMBAD, NED and VizieR.
+	[self status:[NSString stringWithFormat:@"Finding “%@” with Sesame…", _place]];
+	[self load:DeepFieldSesameURL(_place) then:^(NSData *aData, NSInteger aStatus, NSString *anError)
+	{
+		double	theRA,
+				theDec;
+
+		if (anError != nil || aStatus != 200)
+			[self finish:[NSString stringWithFormat:@"Sesame, CDS's service that finds places by name, couldn't be reached (%@).  "
+													@"Type the place's coordinates instead, or try again later.",
+													anError != nil ? anError : [NSString stringWithFormat:@"HTTP status %ld", (long) aStatus]]];
+		else
+		if ( ! DeepFieldReadSesameAnswer([[NSString alloc] initWithData:aData encoding:NSUTF8StringEncoding], &theRA, &theDec) )
+			[self finish:[NSString stringWithFormat:@"Sesame found no place called “%@”.  "
+													@"Check its spelling (such as M 51, NGC 1365 or Abell 2744), or type its coordinates.", self->_place]];
+		else
+		{
+			self->_ra	= theRA;
+			self->_dec	= theDec;
+			[self readRecord];
+		}
+	}];
+}
+
+- (void)readRecord
+{
+	//	The map's record, for its title and credit, and to know that the map exists.  A record that
+	//	can't be had isn't an error:  hips2fits answers for itself.
+	[self status:@"Reading the sky map's record at CDS…"];
+	[self load:DeepFieldSkyMapRecordURL(_map) then:^(NSData *aData, NSInteger aStatus, NSString *anError)
+	{
+		NSString	*theError,
+					*theTitle,
+					*theCredit;
+
+		if (anError == nil && aStatus == 200 && aData != nil)
+		{
+			theError = DeepFieldReadSkyMapRecord(aData, self->_map, &theTitle, &theCredit);
+			if (theError != nil)
+			{
+				[self finish:theError];
+				return;
+			}
+			self->_mapTitle	= theTitle;
+			self->_credit	= theCredit;
+		}
+		[self cutOut];
+	}];
+}
+
+- (void)cutOut
+{
+	[self status:[NSString stringWithFormat:@"Asking CDS for the picture, %u × %u pixels…", _width, _height]];
+	[self load:DeepFieldCutoutURL(_map, _ra, _dec, _fieldOfView, _width, _height) then:^(NSData *aData, NSInteger aStatus, NSString *anError)
+	{
+		NSString	*theError;
+
+		if (anError != nil)
+			[self finish:[NSString stringWithFormat:@"CDS's hips2fits service couldn't be reached (%@).  Try again later.", anError]];
+		else
+		if (aStatus != 200)
+			[self finish:[NSString stringWithFormat:@"CDS's hips2fits service couldn't make the picture (HTTP status %ld).  %@",
+													(long) aStatus, AnswerExcerpt(aData)]];
+		else
+		if ((theError = DeepFieldCheckCutout(aData, self->_width, self->_height)) != nil)
+			[self finish:theError];
+		else
+		{
+			self->_picture = aData;
+			[self finish:nil];
+		}
+	}];
+}
+
+- (void)cancel
+{
+	itsCancelledFlag	= true;
+	itsCompletion		= nil;
+	itsStatus			= nil;
+	[itsTask cancel];
+	[itsSession invalidateAndCancel];
+	itsSession			= nil;
+}
+
+@end
+
+
 //	An image opened from a file:  its record in the settings, and its DeepFieldInfo, whose texts are its
 //	own copies.  Every one made is kept until the program quits (see itsAllOpened in the library), since
 //	a prepared image or a window may still point to its DeepFieldInfo after it leaves the list.
@@ -855,6 +1546,10 @@ NSString *DeepFieldNorthText(
 @property (nonatomic, copy)		NSData		*bookmark;	//	finds the file if it's moved or renamed
 @property (nonatomic)			bool		fromTags,
 											mirrored;
+@property (nonatomic)			double		centerRA,	//	degrees, NAN if not known (since step B)
+											centerDec;
+@property (nonatomic, copy)		NSString	*cutoutMap,		//	a sky cutout's map, nil for an image from a file
+											*cutoutPlace;	//	and the place as typed
 - (NSDictionary *)record;
 @end
 
@@ -886,6 +1581,8 @@ static const char *CopyOfText(NSString *aText)
 		itsInfo.itsSHA256		= "";
 		itsInfo.itsNorthDegCCW	= NAN;
 		itsInfo.itsSource		= DeepFieldOpened;
+		_centerRA				= NAN;
+		_centerDec				= NAN;
 	}
 	return self;
 }
@@ -948,6 +1645,16 @@ static const char *CopyOfText(NSString *aText)
 		theRecord[@"Terms"] = _terms;
 	if (_bookmark != nil)
 		theRecord[@"Bookmark"] = _bookmark;
+	if (isfinite(_centerRA) && isfinite(_centerDec))
+	{
+		theRecord[@"CenterRA"]	= @(_centerRA);
+		theRecord[@"CenterDec"]	= @(_centerDec);
+	}
+	if ([_cutoutMap length] > 0)
+	{
+		theRecord[@"CutoutMap"]		= _cutoutMap;
+		theRecord[@"CutoutPlace"]	= (_cutoutPlace != nil ? _cutoutPlace : @"");
+	}
 	return theRecord;
 }
 
@@ -1134,6 +1841,17 @@ static NSString *TextIn(NSDictionary *aRecord, NSString *aKey)
 			theImage->itsInfo.itsFileHeightPx	= (unsigned int) theHeight;
 			theImage->itsInfo.itsArcsecPerPx	= theScale;
 			theImage->itsInfo.itsNorthDegCCW	= NumberIn(theRecord, @"NorthDegCCW");
+			if (NumberIn(theRecord, @"CenterRA") >= 0.0 && NumberIn(theRecord, @"CenterRA") <= 360.0
+			 && fabs(NumberIn(theRecord, @"CenterDec")) <= 90.0)
+			{
+				[theImage setCenterRA:NumberIn(theRecord, @"CenterRA")];
+				[theImage setCenterDec:NumberIn(theRecord, @"CenterDec")];
+			}
+			if ([TextIn(theRecord, @"CutoutMap") length] > 0)
+			{
+				[theImage setCutoutMap:TextIn(theRecord, @"CutoutMap")];
+				[theImage setCutoutPlace:TextIn(theRecord, @"CutoutPlace")];
+			}
 			[itsOpened		addObject:theImage];
 			[itsAllOpened	addObject:theImage];
 		}
@@ -1216,11 +1934,9 @@ static NSString *TextIn(NSDictionary *aRecord, NSString *aKey)
 	return nil;
 }
 
-- (NSString *)addOpenedImageAtPath:(NSString *)aPath name:(NSString *)aName
-							 width:(unsigned int)aWidth height:(unsigned int)aHeight
-					   arcsecPerPx:(double)aScale northDegCCW:(double)aNorth
-						  mirrored:(bool)aMirroredFlag fromTags:(bool)aTagsFlag
-							credit:(NSString *)aCredit terms:(NSString *)aTerms
+- (DeepFieldOpenedImage *)newImageAtPath:(NSString *)aPath name:(NSString *)aName
+								  width:(unsigned int)aWidth height:(unsigned int)aHeight
+							arcsecPerPx:(double)aScale northDegCCW:(double)aNorth
 {
 	NSString				*theKey;
 	DeepFieldOpenedImage	*theImage;
@@ -1234,10 +1950,6 @@ static NSString *TextIn(NSDictionary *aRecord, NSString *aKey)
 	theImage = [[DeepFieldOpenedImage alloc] initWithKey:theKey];
 	[theImage setPath:aPath];
 	[theImage setName:([aName length] > 0 ? aName : [[aPath lastPathComponent] stringByDeletingPathExtension])];
-	[theImage setCredit:aCredit];
-	[theImage setTerms:aTerms];
-	[theImage setFromTags:aTagsFlag];
-	[theImage setMirrored:aMirroredFlag];
 	[theImage setBookmark:[[NSURL fileURLWithPath:aPath] bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL]];
 	theImage->itsInfo.itsWidthPx		= aWidth;
 	theImage->itsInfo.itsHeightPx		= aHeight;
@@ -1246,11 +1958,85 @@ static NSString *TextIn(NSDictionary *aRecord, NSString *aKey)
 	theImage->itsInfo.itsArcsecPerPx	= aScale;
 	theImage->itsInfo.itsNorthDegCCW	= aNorth;
 	theImage->itsInfo.itsMegabytes		= [[[NSFileManager defaultManager] attributesOfItemAtPath:aPath error:NULL] fileSize] / 1e6;
-	[itsOpened		addObject:theImage];
-	[itsAllOpened	addObject:theImage];
+	return theImage;
+}
+
+- (NSString *)addImage:(DeepFieldOpenedImage *)anImage
+{
+	[itsOpened		addObject:anImage];
+	[itsAllOpened	addObject:anImage];
 	[self saveOpened];
 	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldLibraryChangedNotification object:self];
-	return theKey;
+	return [anImage key];
+}
+
+- (NSString *)addOpenedImageAtPath:(NSString *)aPath name:(NSString *)aName
+							 width:(unsigned int)aWidth height:(unsigned int)aHeight
+					   arcsecPerPx:(double)aScale northDegCCW:(double)aNorth
+						  mirrored:(bool)aMirroredFlag fromTags:(bool)aTagsFlag
+							credit:(NSString *)aCredit terms:(NSString *)aTerms
+{
+	DeepFieldOpenedImage	*theImage;
+	double					theRA,
+							theDec;
+
+	theImage = [self newImageAtPath:aPath name:aName width:aWidth height:aHeight arcsecPerPx:aScale northDegCCW:aNorth];
+	[theImage setCredit:aCredit];
+	[theImage setTerms:aTerms];
+	[theImage setFromTags:aTagsFlag];
+	[theImage setMirrored:aMirroredFlag];
+	if (aTagsFlag && DeepFieldReadSkyCenter(aPath, aWidth, aHeight, &theRA, &theDec) == nil)	//	(since step B)
+	{
+		[theImage setCenterRA:theRA];
+		[theImage setCenterDec:theDec];
+	}
+	return [self addImage:theImage];
+}
+
+- (NSString *)skyCutoutFolder
+{
+	return [[_downloadFolder stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Sky Cutouts"];
+}
+
+- (NSString *)addSkyCutoutAtPath:(NSString *)aPath name:(NSString *)aName
+						   width:(unsigned int)aWidth height:(unsigned int)aHeight
+					 arcsecPerPx:(double)aScale centerRA:(double)aRA centerDec:(double)aDec
+							 map:(NSString *)aMap place:(NSString *)aPlace
+						  credit:(NSString *)aCredit terms:(NSString *)aTerms
+{
+	DeepFieldOpenedImage	*theImage;
+
+	theImage = [self newImageAtPath:aPath name:aName width:aWidth height:aHeight arcsecPerPx:aScale northDegCCW:0.0];
+	[theImage setCredit:aCredit];
+	[theImage setTerms:aTerms];
+	[theImage setCenterRA:aRA];
+	[theImage setCenterDec:aDec];
+	[theImage setCutoutMap:aMap];
+	[theImage setCutoutPlace:aPlace];
+	return [self addImage:theImage];
+}
+
+- (bool)openedImage:(NSString *)aKey centerRA:(double *)aRA centerDec:(double *)aDec
+{
+	DeepFieldOpenedImage	*theImage;
+
+	[self opened];
+	theImage	= [self imageWithKey:aKey];
+	*aRA		= (theImage != nil ? [theImage centerRA]  : NAN);
+	*aDec		= (theImage != nil ? [theImage centerDec] : NAN);
+	return isfinite(*aRA) && isfinite(*aDec);
+}
+
+- (NSString *)cutoutMapOfOpenedImage:(NSString *)aKey
+{
+	[self opened];
+	return [[self imageWithKey:aKey] cutoutMap];
+}
+
+- (NSString *)cutoutPlaceOfOpenedImage:(NSString *)aKey
+{
+	[self opened];
+	return [[self imageWithKey:aKey] cutoutPlace];
 }
 
 - (void)changeOpenedImage:(NSString *)aKey name:(NSString *)aName arcsecPerPx:(double)aScale northDegCCW:(double)aNorth
@@ -1268,6 +2054,11 @@ static NSString *TextIn(NSDictionary *aRecord, NSString *aKey)
 	{
 		[theImage setFromTags:false];
 		[theImage setMirrored:false];
+		if ([theImage cutoutMap] == nil)
+		{
+			[theImage setCenterRA:NAN];		//	(the center came from the tags too)
+			[theImage setCenterDec:NAN];
+		}
 	}
 	if ([aName length] > 0)
 		[theImage setName:aName];
@@ -1297,6 +2088,12 @@ static NSString *TextIn(NSDictionary *aRecord, NSString *aKey)
 	if (theImage == nil)
 		return;
 	[self removePreparedImagesOfField:&theImage->itsInfo];
+	if ([theImage cutoutMap] != nil
+	 && [[[[theImage path] stringByStandardizingPath] stringByDeletingLastPathComponent] isEqualToString:[[self skyCutoutFolder] stringByStandardizingPath]])
+	{
+		//	A sky cutout's file is the program's own:  it goes to the Trash, from which it can still be taken back.
+		[[NSFileManager defaultManager] trashItemAtURL:[NSURL fileURLWithPath:[theImage path]] resultingItemURL:NULL error:NULL];
+	}
 	[itsOpened removeObject:theImage];	//	(still in itsAllOpened)
 	[self saveOpened];
 	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldLibraryChangedNotification object:self];
@@ -1987,9 +2784,61 @@ static double SnapToPixels(double x, double b)
 #define kItemOpenImage			@"#OpenImageFile"
 #define kItemScaleAndNorth		@"#ScaleAndNorth"
 #define kItemRemoveImage		@"#RemoveImage"
+#define kItemSkyCutout			@"#SkyCutout"		//	step B
+
+//	What was asked for the last sky cutout.
+#define kPrefCutoutMap			@"DeepField.CutoutMap"		//	the map's identifier
+#define kPrefCutoutPlace		@"DeepField.CutoutPlace"
+#define kPrefCutoutDegrees		@"DeepField.CutoutDegrees"	//	across the larger side
+#define kPrefCutoutPixels		@"DeepField.CutoutPixels"	//	along the larger side
 
 @interface DeepFieldLibrary (OpenedImages)
 - (void)removePreparedImagesOfField:(const DeepFieldInfo *)aField except:(NSString *)aFolder;
+@end
+
+//	The controls of the sky cutout's question and of the sheet shown while CDS makes it (step B).
+@interface DeepFieldCutoutDialog : NSObject
+@property (nonatomic, strong)	NSPopUpButton	*mapPopUp,
+												*unitsPopUp;
+@property (nonatomic, strong)	NSTextField		*identifierField,
+												*placeField,
+												*angleField,
+												*widthField,
+												*heightField,
+												*statusText;
+@property (nonatomic, strong)	NSWindow		*sheet;
+@property (nonatomic, copy)		void			(^cancelAction)(void);
+- (void)mapChosen:(id)sender;
+- (void)cancel:(id)sender;
+@end
+
+@implementation DeepFieldCutoutDialog
+
+- (void)mapChosen:(id)sender
+{
+	//	One of the listed maps shows its identifier;  the last item lets any map at CDS be typed.
+	NSInteger	i	= [_mapPopUp indexOfSelectedItem];
+
+	if (i >= 0 && i < NUM_DEEP_FIELD_SKY_MAPS)
+	{
+		[_identifierField setStringValue:@(gDeepFieldSkyMaps[i].itsID)];
+		[_identifierField setEnabled:NO];
+	}
+	else
+	{
+		[_identifierField setEnabled:YES];
+		[[_identifierField window] makeFirstResponder:_identifierField];
+	}
+}
+
+- (void)cancel:(id)sender
+{
+	void	(^theAction)(void)	= _cancelAction;	//	(kept while it runs:  it lets this object go)
+
+	if (theAction != nil)
+		theAction();
+}
+
 @end
 
 @implementation DeepFieldWindowController
@@ -2003,6 +2852,8 @@ static double SnapToPixels(double x, double b)
 	NSMutableDictionary			*itsPyramids;		//	the fields' prepared images, by key
 	double						itsLastFieldOfView;
 	NSSize						itsLastViewSize;
+	DeepFieldCutoutRequest		*itsCutoutRequest;	//	the sky cutout being made (step B), or nil
+	DeepFieldCutoutDialog		*itsCutoutDialog;
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -2080,6 +2931,8 @@ static double SnapToPixels(double x, double b)
 	NSMenuItem			*theItem;
 	unsigned int		i;
 	const DeepFieldInfo	*f;
+	NSString			*theHeading;
+	bool				theCutoutFlag;
 
 	[_fieldPopUp removeAllItems];
 	[_fieldPopUp setAutoenablesItems:NO];
@@ -2106,15 +2959,22 @@ static double SnapToPixels(double x, double b)
 		}
 	}
 
-	//	the images opened from files, and the items to open, change or remove one
-	if ([[theLibrary openedImageKeys] count] > 0)
+	//	the images opened from files and the sky cutouts (step B), and the items to open, make, change or remove one
+	for (NSNumber *theCutoutsFlag in @[@NO, @YES])
 	{
-		[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
-		theItem = [[NSMenuItem alloc] initWithTitle:@"Opened from files" action:NULL keyEquivalent:@""];
-		[theItem setEnabled:NO];
-		[[_fieldPopUp menu] addItem:theItem];
+		theHeading = nil;
 		for (NSString *theKey in [theLibrary openedImageKeys])
 		{
+			if (([theLibrary cutoutMapOfOpenedImage:theKey] != nil) != [theCutoutsFlag boolValue])
+				continue;
+			if (theHeading == nil)
+			{
+				theHeading = ([theCutoutsFlag boolValue] ? @"Sky cutouts" : @"Opened from files");
+				[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
+				theItem = [[NSMenuItem alloc] initWithTitle:theHeading action:NULL keyEquivalent:@""];
+				[theItem setEnabled:NO];
+				[[_fieldPopUp menu] addItem:theItem];
+			}
 			f = [theLibrary openedImageWithKey:theKey];
 			theItem = [[NSMenuItem alloc] initWithTitle:([theLibrary pathForField:f] != nil ?
 									@(f->itsName) :
@@ -2131,14 +2991,24 @@ static double SnapToPixels(double x, double b)
 	[theItem setRepresentedObject:kItemOpenImage];
 	[theItem setToolTip:@"Shows an image of your own (JPEG, TIFF, PNG or other) at the main view's scale."];
 	[[_fieldPopUp menu] addItem:theItem];
+	theItem = [[NSMenuItem alloc] initWithTitle:@"Sky Cutout\u2026" action:NULL keyEquivalent:@""];
+	[theItem setRepresentedObject:kItemSkyCutout];
+	[theItem setToolTip:@"A picture of any place on the sky, from a sky map at CDS (Euclid, Webb, Rubin, the Legacy Surveys or the Digitized Sky Survey), at the main view's scale."];
+	[[_fieldPopUp menu] addItem:theItem];
 	if (_field != NULL && _field->itsSource == DeepFieldOpened)
 	{
-		theItem = [[NSMenuItem alloc] initWithTitle:@"Scale and North of This Image\u2026" action:NULL keyEquivalent:@""];
-		[theItem setRepresentedObject:kItemScaleAndNorth];
-		[[_fieldPopUp menu] addItem:theItem];
-		theItem = [[NSMenuItem alloc] initWithTitle:@"Remove This Image from the Menu" action:NULL keyEquivalent:@""];
+		theCutoutFlag = ([theLibrary cutoutMapOfOpenedImage:@(_field->itsKey)] != nil);
+		if ( ! theCutoutFlag )	//	(a cutout's scale and north are those asked for)
+		{
+			theItem = [[NSMenuItem alloc] initWithTitle:@"Scale and North of This Image\u2026" action:NULL keyEquivalent:@""];
+			[theItem setRepresentedObject:kItemScaleAndNorth];
+			[[_fieldPopUp menu] addItem:theItem];
+		}
+		theItem = [[NSMenuItem alloc] initWithTitle:(theCutoutFlag ? @"Remove This Cutout from the Menu" : @"Remove This Image from the Menu")
+							action:NULL keyEquivalent:@""];
 		[theItem setRepresentedObject:kItemRemoveImage];
-		[theItem setToolTip:@"The file itself stays where it is;  only its prepared images are removed."];
+		[theItem setToolTip:(theCutoutFlag ? @"Its file goes to the Trash." :
+							 @"The file itself stays where it is;  only its prepared images are removed.")];
 		[[_fieldPopUp menu] addItem:theItem];
 	}
 	[self selectFieldItem];
@@ -2166,6 +3036,9 @@ static double SnapToPixels(double x, double b)
 		else
 		if ([theKey isEqualToString:kItemRemoveImage])
 			[self removeOpenedImage];
+		else
+		if ([theKey isEqualToString:kItemSkyCutout])
+			[self askForSkyCutout:sender];
 	}
 	else
 	if (theKey != nil)
@@ -2303,22 +3176,42 @@ static double SnapToPixels(double x, double b)
 {
 	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
 	NSString			*theKey,
-						*theCredit;
+						*theCredit,
+						*theMap,
+						*theCenter;
+	double				theRA,
+						theDec;
 
 	if (_field == NULL)
 		return;
+	theKey = @(_field->itsKey);
+	theMap = (_field->itsSource == DeepFieldOpened ? [theLibrary cutoutMapOfOpenedImage:theKey] : nil);
+	theCenter = (_field->itsSource == DeepFieldOpened && [theLibrary openedImage:theKey centerRA:&theRA centerDec:&theDec] ?
+					DeepFieldPositionText(theRA, theDec) : nil);
+	if (theMap != nil)
+	{
+		//	A sky cutout (step B):  its map and place, size and scale, and the credits that the map and CDS ask for.
+		for (unsigned int i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
+			if ([theMap isEqualToString:@(gDeepFieldSkyMaps[i].itsID)])
+				theMap = [NSString stringWithFormat:@"%s (%@)", gDeepFieldSkyMaps[i].itsName, theMap];
+		[_infoText setStringValue:[NSString stringWithFormat:@"%s:  cut from the sky map %@ at %@, %u \u00D7 %u pixels.  %.4g\u2033 per pixel, %@, north up.\nCredit:  %s.  %s",
+			_field->itsName, theMap, theCenter != nil ? theCenter : @"(place not known)", _field->itsWidthPx, _field->itsHeightPx,
+			_field->itsArcsecPerPx, DeepFieldSizeText(_field), _field->itsCredit, _field->itsTerms]];
+	}
+	else
 	if (_field->itsSource == DeepFieldOpened)
 	{
-		//	An image opened from a file:  the file, its size, scale and north, and its own credit and terms.
-		theKey		= @(_field->itsKey);
+		//	An image opened from a file:  the file, its size, scale and north (and center, when its tags give
+		//	them), and its own credit and terms.
 		theCredit	= (_field->itsCredit[0] != 0 ?
 						[NSString stringWithFormat:@"\nCredit, as the file gives it:  %s.%@", _field->itsCredit,
 							_field->itsTerms[0] != 0 ? [NSString stringWithFormat:@"  Terms:  %s", _field->itsTerms] : @""] :
 						@"\nThe file gives no credit;  credit the image as its source asks.");
-		[_infoText setStringValue:[NSString stringWithFormat:@"%s:  %s, %u \u00D7 %u pixels.  %.4g\u2033 per pixel (%@), %@;  %@.%@",
+		[_infoText setStringValue:[NSString stringWithFormat:@"%s:  %s, %u \u00D7 %u pixels.  %.4g\u2033 per pixel (%@), %@;  %@%@.%@",
 			_field->itsName, _field->itsFile, _field->itsWidthPx, _field->itsHeightPx,
 			_field->itsArcsecPerPx, [theLibrary openedImageIsFromTags:theKey] ? @"from the file's tags" : @"as typed",
 			DeepFieldSizeText(_field), DeepFieldNorthText(_field->itsNorthDegCCW, [theLibrary openedImageIsMirrored:theKey]),
+			theCenter != nil ? [NSString stringWithFormat:@";  center %@", theCenter] : @"",
 			theCredit]];
 	}
 	else
@@ -2604,6 +3497,287 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	if (_field == NULL || _field->itsSource != DeepFieldOpened)
 		return;
 	[[DeepFieldLibrary sharedLibrary] forgetOpenedImage:@(_field->itsKey)];	//	(then libraryChanged: shows another field)
+}
+
+
+#pragma mark sky cutouts
+
+//	Added after version 6.2.1 (step B of the image-viewer plan):  a picture of any place on the sky,
+//	cut from one of CDS's sky maps, shown like an image opened from a file.
+
+- (void)askForSkyCutout:(id)sender
+{
+	DeepFieldLibrary		*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	NSUserDefaults			*theSettings	= [NSUserDefaults standardUserDefaults];
+	NSAlert					*theAlert		= [[NSAlert alloc] init];
+	NSView					*theView		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 470.0, 168.0)];
+	DeepFieldCutoutDialog	*d				= [[DeepFieldCutoutDialog alloc] init];
+	NSTextField				*theLabel;
+	NSString				*theMap,
+							*thePlace,
+							*theText,
+							*theError;
+	double					theRA,
+							theDec,
+							theDegrees,
+							theAngle,
+							theAspect,
+							theWidth,
+							theHeight;
+	unsigned int			i;
+	NSInteger				theMapIndex		= NUM_DEEP_FIELD_SKY_MAPS - 1;	//	DSS2, which covers the whole sky
+
+	if (itsCutoutRequest != nil)	//	one at a time
+	{
+		NSBeep();
+		return;
+	}
+	//	What to offer:  the map, place and size asked for last;  the place and size of the image shown
+	//	when they're known;  the image's shape.
+	theMap = [theSettings stringForKey:kPrefCutoutMap];
+	if ([theMap length] > 0)
+	{
+		theMapIndex = NUM_DEEP_FIELD_SKY_MAPS;	//	another map
+		for (i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
+			if ([theMap isEqualToString:@(gDeepFieldSkyMaps[i].itsID)])
+				theMapIndex = i;
+	}
+	thePlace	= [theSettings stringForKey:kPrefCutoutPlace];
+	theDegrees	= [theSettings doubleForKey:kPrefCutoutDegrees];
+	theWidth	= [theSettings doubleForKey:kPrefCutoutPixels];
+	theAspect	= 1.0;
+	if (_field != NULL)
+	{
+		if (_field->itsSource == DeepFieldOpened && [[theLibrary cutoutPlaceOfOpenedImage:@(_field->itsKey)] length] > 0)
+			thePlace = [theLibrary cutoutPlaceOfOpenedImage:@(_field->itsKey)];
+		else
+		if (_field->itsSource == DeepFieldOpened
+		 && [theLibrary openedImage:@(_field->itsKey) centerRA:&theRA centerDec:&theDec])
+			thePlace = DeepFieldPositionText(theRA, theDec);
+		theDegrees	= fmax(_field->itsWidthPx, _field->itsHeightPx) * _field->itsArcsecPerPx / 3600.0;
+		theAspect	= (double) fmin(_field->itsWidthPx, _field->itsHeightPx) / fmax(_field->itsWidthPx, _field->itsHeightPx);
+		if (_field->itsHeightPx > _field->itsWidthPx)
+			theAspect = 1.0 / theAspect;	//	(height over width)
+	}
+	if ( ! (theDegrees > 0.0 && theDegrees < 180.0) )
+		theDegrees = 10.0 / 60.0;
+	if ( ! (theWidth >= 16.0 && theWidth <= 8192.0) )
+		theWidth = 2048.0;
+	theHeight = theWidth * theAspect;
+	if (theHeight > theWidth)	//	the larger side has theWidth pixels
+	{
+		theHeight	= theWidth;
+		theWidth	= theHeight / theAspect;
+	}
+
+	[theAlert setMessageText:@"A sky cutout"];
+	[theAlert setInformativeText:@"A picture of any place on the sky, cut with north up from one of the sky maps of CDS (the "
+		@"Strasbourg astronomical Data Center) by its hips2fits service.  The program needs the network for it.  "
+		@"Euclid, Webb and Rubin's maps cover only some parts of the sky;  the Digitized Sky Survey covers all of it."];
+	[theAlert addButtonWithTitle:@"Cut Out"];
+	[theAlert addButtonWithTitle:@"Cancel"];
+
+	for (i = 0; i < 5; i++)
+	{
+		theLabel = [NSTextField labelWithString:@[@"Sky map:", @"Identifier:", @"Place:", @"Width:", @"Pixels:"][i]];
+		[theLabel setAlignment:NSTextAlignmentRight];
+		[theLabel setFrame:NSMakeRect(0.0, 140.0 - 34.0 * i, 72.0, 22.0)];
+		[theView addSubview:theLabel];
+	}
+	[d setMapPopUp:[[NSPopUpButton alloc] initWithFrame:NSMakeRect(76.0, 137.0, 394.0, 28.0) pullsDown:NO]];
+	for (i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
+		[[d mapPopUp] addItemWithTitle:@(gDeepFieldSkyMaps[i].itsName)];
+	[[d mapPopUp] addItemWithTitle:@"Another map at CDS, by its identifier"];
+	[[d mapPopUp] selectItemAtIndex:theMapIndex];
+	[[d mapPopUp] setTarget:d];
+	[[d mapPopUp] setAction:@selector(mapChosen:)];
+	[theView addSubview:[d mapPopUp]];
+
+	[d setIdentifierField:[NSTextField textFieldWithString:(theMapIndex == NUM_DEEP_FIELD_SKY_MAPS ? theMap : @"")]];
+	[[d identifierField] setFrame:NSMakeRect(78.0, 108.0, 390.0, 22.0)];
+	[[d identifierField] setPlaceholderString:@"such as CDS/P/PanSTARRS/DR1/color-z-zg-g"];
+	[[d identifierField] setToolTip:@"The identifier of any sky map (HiPS) at CDS;  the list of them is at https://aladin.cds.unistra.fr/hips/list"];
+	[theView addSubview:[d identifierField]];
+	[d mapChosen:nil];
+
+	[d setPlaceField:[NSTextField textFieldWithString:(thePlace != nil ? thePlace : @"")]];
+	[[d placeField] setFrame:NSMakeRect(78.0, 74.0, 390.0, 22.0)];
+	[[d placeField] setPlaceholderString:@"a name, such as M 51, or coordinates, such as 202.47 +47.20 or 13 29 52.7 +47 11 43"];
+	[[d placeField] setToolTip:@"A name that SIMBAD, NED or VizieR knows (found by CDS's Sesame), or right ascension and declination (ICRS):  "
+							   @"two numbers in degrees, or hours, minutes and seconds and degrees, minutes and seconds."];
+	[theView addSubview:[d placeField]];
+
+	[d setAngleField:[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.4g", theDegrees >= 1.0 ? theDegrees : 60.0 * theDegrees]]];
+	[[d angleField] setFrame:NSMakeRect(78.0, 40.0, 90.0, 22.0)];
+	[theView addSubview:[d angleField]];
+	[d setUnitsPopUp:[[NSPopUpButton alloc] initWithFrame:NSMakeRect(174.0, 37.0, 296.0, 28.0) pullsDown:NO]];
+	[[d unitsPopUp] addItemsWithTitles:@[@"arcminutes across the larger side", @"degrees across the larger side"]];
+	[[d unitsPopUp] selectItemAtIndex:(theDegrees >= 1.0 ? 1 : 0)];
+	[theView addSubview:[d unitsPopUp]];
+
+	[d setWidthField:[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.0f", round(theWidth)]]];
+	[[d widthField] setFrame:NSMakeRect(78.0, 6.0, 90.0, 22.0)];
+	[theView addSubview:[d widthField]];
+	theLabel = [NSTextField labelWithString:@"×"];
+	[theLabel setFrame:NSMakeRect(172.0, 6.0, 14.0, 22.0)];
+	[theView addSubview:theLabel];
+	[d setHeightField:[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.0f", round(theHeight)]]];
+	[[d heightField] setFrame:NSMakeRect(188.0, 6.0, 90.0, 22.0)];
+	[theView addSubview:[d heightField]];
+	theLabel = [NSTextField labelWithString:@"wide by high, at most 50 million"];
+	[theLabel setFrame:NSMakeRect(284.0, 6.0, 186.0, 22.0)];
+	[theView addSubview:theLabel];
+
+	[theAlert setAccessoryView:theView];
+	[[theAlert window] setInitialFirstResponder:[d placeField]];
+
+	while (true)
+	{
+		if ([theAlert runModal] != NSAlertFirstButtonReturn)
+			return;
+
+		theMap		= [[[d identifierField] stringValue] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+		thePlace	= [[[d placeField] stringValue] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+		theText		= nil;
+		if ([theMap rangeOfString:@"/"].location == NSNotFound || [theMap rangeOfCharacterFromSet:[NSCharacterSet whitespaceCharacterSet]].location != NSNotFound)
+			theText = @"A sky map's identifier at CDS has the form CDS/P/DSS2/color.";
+		else
+		if ( ! DeepFieldParseSkyPosition(thePlace, &theRA, &theDec, &theError) && theError != nil )
+			theText = theError;
+		else
+		if ( ! ReadNumber([[d angleField] stringValue], &theAngle) || ! (theAngle > 0.0) )
+			theText = @"The width must be a number above zero.";
+		else
+		if ( ! ((theAngle /= ([[d unitsPopUp] indexOfSelectedItem] == 0 ? 60.0 : 1.0)) < 180.0) )
+			theText = @"The width must be less than 180 degrees.";
+		else
+		if ( ! ReadNumber([[d widthField] stringValue], &theWidth) || ! ReadNumber([[d heightField] stringValue], &theHeight)
+		 || theWidth != floor(theWidth) || theHeight != floor(theHeight) || ! (theWidth >= 16.0 && theHeight >= 16.0)
+		 || ! (theWidth <= 16384.0 && theHeight <= 16384.0 && theWidth * theHeight <= 50e6) )
+			theText = @"The picture must be from 16 to 16384 pixels wide and high, and at most 50 million pixels in all, "
+					  @"the most that CDS's hips2fits makes.";
+		else
+			break;
+		[theAlert setInformativeText:theText];
+	}
+
+	[theSettings setObject:theMap forKey:kPrefCutoutMap];
+	[theSettings setObject:thePlace forKey:kPrefCutoutPlace];
+	[theSettings setDouble:theAngle forKey:kPrefCutoutDegrees];
+	[theSettings setDouble:fmax(theWidth, theHeight) forKey:kPrefCutoutPixels];
+	[self makeSkyCutout:theMap place:thePlace fieldOfView:theAngle width:(unsigned int) theWidth height:(unsigned int) theHeight];
+}
+
+- (void)makeSkyCutout:(NSString *)aMap place:(NSString *)aPlace fieldOfView:(double)aFieldOfView
+				width:(unsigned int)aWidth height:(unsigned int)aHeight
+{
+	//	Asks CDS for the picture, with a sheet that shows how it goes and can cancel it.  Then saves it
+	//	and shows it.
+	DeepFieldCutoutRequest		*theRequest	= [[DeepFieldCutoutRequest alloc] initWithMap:aMap place:aPlace
+													fieldOfView:aFieldOfView width:aWidth height:aHeight];
+	DeepFieldCutoutDialog		*d			= [[DeepFieldCutoutDialog alloc] init];
+	NSWindow					*theSheet	= [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 420.0, 116.0)
+													styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+	NSProgressIndicator			*theSpinner	= [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20.0, 70.0, 380.0, 20.0)];
+	NSButton					*theCancel	= [NSButton buttonWithTitle:@"Cancel" target:d action:@selector(cancel:)];
+	__weak DeepFieldWindowController	*theController	= self;
+
+	[theSheet setReleasedWhenClosed:NO];
+	[d setSheet:theSheet];
+	[d setStatusText:[NSTextField labelWithString:@"Asking CDS…"]];
+	[[d statusText] setFrame:NSMakeRect(20.0, 44.0, 380.0, 20.0)];
+	[[d statusText] setLineBreakMode:NSLineBreakByTruncatingMiddle];
+	[[theSheet contentView] addSubview:[d statusText]];
+	[theSpinner setIndeterminate:YES];
+	[theSpinner setStyle:NSProgressIndicatorStyleBar];
+	[[theSheet contentView] addSubview:theSpinner];
+	[theSpinner startAnimation:nil];
+	[theCancel setFrame:NSMakeRect(310.0, 8.0, 96.0, 32.0)];
+	[theCancel setKeyEquivalent:@"\033"];	//	the escape key
+	[[theSheet contentView] addSubview:theCancel];
+	[d setCancelAction:^{ [theRequest cancel]; [theController endCutoutSheet]; }];
+	itsCutoutRequest	= theRequest;	//	(kept, with the sheet's controls' target, until the sheet ends)
+	itsCutoutDialog		= d;
+
+	[_window beginSheet:theSheet completionHandler:nil];
+	[theRequest startWithStatus:^(NSString *aStatus) { [[d statusText] setStringValue:aStatus]; }
+		completion:^(NSString *anError)
+		{
+			DeepFieldWindowController	*c	= theController;
+
+			[c endCutoutSheet];
+			[c showSkyCutout:theRequest error:anError];
+		}];
+}
+
+- (void)endCutoutSheet
+{
+	NSWindow	*theSheet	= [itsCutoutDialog sheet];
+
+	if (theSheet != nil && [theSheet sheetParent] != nil)
+		[_window endSheet:theSheet];
+	itsCutoutRequest	= nil;
+	itsCutoutDialog		= nil;
+}
+
+- (void)showSkyCutout:(DeepFieldCutoutRequest *)aRequest error:(NSString *)anError
+{
+	//	The picture saved in the cutouts' folder and listed with the images opened from files, or the reason not.
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	NSFileManager		*theManager	= [NSFileManager defaultManager];
+	NSString			*theFolder	= [theLibrary skyCutoutFolder],
+						*theShortName,
+						*theName,
+						*theFileName,
+						*thePath,
+						*theCredit;
+	NSError				*theError	= nil;
+	NSAlert				*theAlert;
+	unsigned int		i;
+
+	theShortName	= [aRequest map];
+	theCredit		= [aRequest credit];
+	for (i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
+		if ([[aRequest map] isEqualToString:@(gDeepFieldSkyMaps[i].itsID)])
+		{
+			theShortName = @(gDeepFieldSkyMaps[i].itsShortName);
+			if ([theCredit length] == 0)
+				theCredit = @(gDeepFieldSkyMaps[i].itsCredit);
+		}
+	if ([theCredit length] == 0)
+		theCredit = [NSString stringWithFormat:@"the sky map %@ at CDS%@", [aRequest map],
+						[aRequest mapTitle] != nil ? [NSString stringWithFormat:@" (%@)", [aRequest mapTitle]] : @""];
+	theName = [NSString stringWithFormat:@"%@ (%@, %@)", [aRequest place], theShortName, DeepFieldAngleText([aRequest fieldOfView] * 3600.0)];
+
+	if (anError == nil)
+	{
+		//	a file name of its own, without the characters that the Finder or the disk doesn't take
+		theFileName = [[[[theName componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/:\\\\"]]
+							componentsJoinedByString:@"-"] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@". "]]
+							stringByReplacingOccurrencesOfString:@"′" withString:@" arcmin"];
+		theFileName = [[theFileName stringByReplacingOccurrencesOfString:@"″" withString:@" arcsec"]
+							stringByReplacingOccurrencesOfString:@"°" withString:@" deg"];
+		if ([theFileName length] == 0 || [theFileName length] > 200)
+			theFileName = @"Sky cutout";
+		thePath = [theFolder stringByAppendingPathComponent:[theFileName stringByAppendingPathExtension:@"jpg"]];
+		for (i = 2; [theManager fileExistsAtPath:thePath]; i++)
+			thePath = [theFolder stringByAppendingPathComponent:[[NSString stringWithFormat:@"%@ %u", theFileName, i] stringByAppendingPathExtension:@"jpg"]];
+		if ( ! [theManager createDirectoryAtPath:theFolder withIntermediateDirectories:YES attributes:nil error:&theError]
+		 || ! [[aRequest picture] writeToFile:thePath options:NSDataWritingAtomic error:&theError] )
+			anError = [NSString stringWithFormat:@"The picture couldn't be saved in %@:  %@", theFolder, [theError localizedDescription]];
+	}
+	if (anError != nil)
+	{
+		theAlert = [[NSAlert alloc] init];
+		[theAlert setMessageText:@"The sky cutout couldn't be made."];
+		[theAlert setInformativeText:anError];
+		[theAlert beginSheetModalForWindow:_window completionHandler:nil];
+		return;
+	}
+	[self chooseFieldWithKey:[theLibrary addSkyCutoutAtPath:thePath name:theName width:[aRequest width] height:[aRequest height]
+		arcsecPerPx:DeepFieldCutoutArcsecPerPixel([aRequest fieldOfView], [aRequest width], [aRequest height])
+		centerRA:[aRequest ra] centerDec:[aRequest dec] map:[aRequest map] place:[aRequest place]
+		credit:theCredit terms:@"This research made use of hips2fits, a service provided by CDS."]];
 }
 
 - (void)libraryChanged:(NSNotification *)aNotification

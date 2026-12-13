@@ -6,7 +6,8 @@
 //	Tests the Deep Field window's images opened from files with the program's own code
 //	(CurvedSpacesDeepField.m), on a Mac:
 //
-//	-	the scale and north read from a file's Astronomy Visualization Metadata (AVM) tags, in
+//	-	the scale, north and (since step B) center on the sky read from a file's Astronomy
+//		Visualization Metadata (AVM) tags, in
 //		PNG, JPEG, TIFF and BigTIFF files that it writes with the tags of three of the program's fields
 //		(SMACS 0723 and JADES GOODS-South and GOODS-North, as their files carry them), at a tenth
 //		of their size, and in mirrored and older forms;  the expected values come from astropy's
@@ -479,6 +480,22 @@ static const TestCase	gCases[] =
 	{"no tags, PNG",								"none.png",		"public.png",	 300,  200, TagsNone,						0.0,        0.0,     false, "no tags"}
 };
 
+//	The centers on the sky (since step B), from astropy's WCS (version 8.0.3) of the same tags at the
+//	center of the tagged image, pixel ((width + 1) / 2, (height + 1) / 2) in FITS's count from 1.
+static bool ExpectedCenter(int aTags, double *aRA, double *aDec)
+{
+	switch (aTags)
+	{
+		case TagsSMACS:
+		case TagsSMACSRotationAsAttribute:	*aRA = 110.8277831;	*aDec = -73.4538981;	return true;
+		case TagsGOODSSouthScaleAndMatrix:	*aRA =  53.1648075;	*aDec = -27.8304275;	return true;
+		case TagsGOODSSouthMatrixMirrored:	*aRA =  53.1696225;	*aDec = -27.8225840;	return true;
+		case TagsGOODSNorthScale:			*aRA = 189.2289758;	*aDec =  62.2083409;	return true;
+		case TagsGOODSNorthMatrix:			*aRA = 189.2289757;	*aDec =  62.2083409;	return true;
+		default:							*aRA = NAN;			*aDec = NAN;			return false;
+	}
+}
+
 static NSString *XMPForCase(const TestCase *aCase)
 {
 	switch (aCase->itsTags)
@@ -514,10 +531,14 @@ static void TestTags(NSString *aFolder)
 					*theCredit,
 					*theTerms;
 	double			theScale,
-					theNorth;
+					theNorth,
+					theRA,
+					theDec,
+					theExpectedRA,
+					theExpectedDec;
 	bool			theMirroredFlag;
 
-	printf("1.  The scale and north from a file's tags\n");
+	printf("1.  The scale and north from a file's tags, and the center on the sky\n");
 	{
 		//	Not a check:  whether ImageIO's own XMP parser takes the packet.  It didn't on GitHub's Mac
 		//	(December 2026), so the program reads a BigTIFF file's packet with NSXMLParser.
@@ -549,6 +570,16 @@ static void TestTags(NSString *aFolder)
 			CheckNear(theNorth, c->itsNorthDegCCW, 0.0005, [NSString stringWithFormat:@"%s:  north (degrees)", c->itsName]);
 			Check(theMirroredFlag == c->itsMirrored, [NSString stringWithFormat:@"%s:  mirrored is %d", c->itsName, (int) theMirroredFlag]);
 			printf("    %-44s %.7f\"/px, %s\n", c->itsName, theScale, [DeepFieldNorthText(theNorth, theMirroredFlag) UTF8String]);
+
+			//	the center (to 0.001 arcsecond;  astropy's values are given to 1e-7 degree)
+			theError = DeepFieldReadSkyCenter(thePath, w, h, &theRA, &theDec);
+			if (ExpectedCenter(c->itsTags, &theExpectedRA, &theExpectedDec))
+			{
+				Check(theError == nil, [NSString stringWithFormat:@"%s:  no center:  %@", c->itsName, theError]);
+				CheckNear(theRA,  theExpectedRA,  3e-7, [NSString stringWithFormat:@"%s:  the center's right ascension (degrees)", c->itsName]);
+				CheckNear(theDec, theExpectedDec, 3e-7, [NSString stringWithFormat:@"%s:  the center's declination (degrees)", c->itsName]);
+				printf("    %-44s center %.7f %+.7f, %s\n", "", theRA, theDec, [DeepFieldPositionText(theRA, theDec) UTF8String]);
+			}
 		}
 		else
 		{
@@ -556,6 +587,8 @@ static void TestTags(NSString *aFolder)
 				[NSString stringWithFormat:@"%s:  the tags must not be used, but the answer was \"%@\"", c->itsName, theError]);
 			Check(theScale == 0.0 && isnan(theNorth) && ! theMirroredFlag,
 				[NSString stringWithFormat:@"%s:  a refusal leaves no scale", c->itsName]);
+			Check(DeepFieldReadSkyCenter(thePath, w, h, &theRA, &theDec) != nil && isnan(theRA) && isnan(theDec),
+				[NSString stringWithFormat:@"%s:  no center either", c->itsName]);
 			printf("    %-44s refused:  %s\n", c->itsName, [theError UTF8String]);
 		}
 	}
@@ -602,6 +635,8 @@ static void TestLibrary(NSString *aFolder)
 	NSArray				*theRecords;
 	DeepFieldPyramid	*thePyramid;
 	NSString			*theError;
+	double				theRA,
+						theDec;
 
 	printf("5.  The list of opened images, kept in the settings\n");
 
@@ -643,6 +678,11 @@ static void TestLibrary(NSString *aFolder)
 	theRecords = [theDefaults arrayForKey:@"DeepField.OpenedImages"];
 	Check([theRecords count] == 2 && [theRecords[1][@"Bookmark"] isKindOfClass:[NSData class]]
 		&& SamePath(theRecords[1][@"Path"], thePath2), @"the settings hold both, the new one with its bookmark");
+	Check([theLibrary openedImage:theKey2 centerRA:&theRA centerDec:&theDec]
+		&& fabs(theRA - 189.2289758) < 3e-7 && fabs(theDec - 62.2083409) < 3e-7
+		&& fabs([theRecords[1][@"CenterRA"] doubleValue] - 189.2289758) < 3e-7, @"an image with tags keeps its center, in the settings too");
+	Check( ! [theLibrary openedImage:@"Opened-0000abcd" centerRA:&theRA centerDec:&theDec] && isnan(theRA) && isnan(theDec)
+		&& [theLibrary cutoutMapOfOpenedImage:@"Opened-0000abcd"] == nil, @"a record without a center has none, and isn't a cutout");
 
 	//	typed:  a new scale replaces the tags'
 	[theLibrary changeOpenedImage:theKey2 name:@"GOODS-North typed" arcsecPerPx:0.5 northDegCCW:NAN];
@@ -651,6 +691,8 @@ static void TestLibrary(NSString *aFolder)
 	theRecords = [theDefaults arrayForKey:@"DeepField.OpenedImages"];
 	Check([theRecords count] == 2 && [theRecords[1][@"ArcsecPerPixel"] doubleValue] == 0.5 && theRecords[1][@"NorthDegCCW"] == nil
 		&& [theRecords[1][@"FromTags"] boolValue] == NO, @"the settings hold the typed values");
+	Check( ! [theLibrary openedImage:theKey2 centerRA:&theRA centerDec:&theDec] && theRecords[1][@"CenterRA"] == nil,
+		@"a typed scale drops the center that came with the tags");
 
 	//	a file renamed is found again by its bookmark
 	Check([[NSFileManager defaultManager] moveItemAtPath:thePath2 toPath:theMoved error:NULL], @"the test file is renamed");

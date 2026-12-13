@@ -389,6 +389,9 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		//	Added December 2026 (step A of the image-viewer plan):  any image file, in the Deep Field window.
 		[theMenu addItemWithTitle:@"Open Image in Deep Field\u2026"
 			action:@selector(commandOpenImageInDeepField:) keyEquivalent:@""];
+		//	Added after version 6.2.1 (step B of the image-viewer plan):  a picture of any place on the sky.
+		[theMenu addItemWithTitle:@"Sky Cutout in Deep Field\u2026"
+			action:@selector(commandSkyCutoutInDeepField:) keyEquivalent:@""];
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Bring All to Front"
 			action:@selector(arrangeInFront:) keyEquivalent:@""];

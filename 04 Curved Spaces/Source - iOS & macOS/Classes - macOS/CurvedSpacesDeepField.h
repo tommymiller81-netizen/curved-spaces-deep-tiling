@@ -69,6 +69,56 @@ extern NSString				*DeepFieldReadSpatialTags(NSString *aPath, unsigned int aWidt
 								double *anArcsecPerPx, double *aNorthDegCCW, bool *aMirroredFlag);
 extern void					DeepFieldReadCredit(NSString *aPath, NSString **aTitle, NSString **aCredit, NSString **aTerms);
 extern NSString				*DeepFieldNorthText(double aNorthDegCCW, bool aMirroredFlag);
+//	Since the changes after version 6.2.1 (step B of the image-viewer plan):  the sky position of an
+//	image's center, from its tags, and the inverse gnomonic projection.
+extern NSString				*DeepFieldReadSkyCenter(NSString *aPath, unsigned int aWidth, unsigned int aHeight, double *aRA, double *aDec);
+extern void					DeepFieldSkyFromPlane(double aRA0, double aDec0, double aXi, double anEta, double *aRA, double *aDec);
+
+//	Sky cutouts (since the changes after version 6.2.1, step B):  a picture of any place, cut from one
+//	of CDS's sky maps by its hips2fits service.
+typedef struct
+{
+	const char	*itsName,		//	in the menu
+				*itsShortName,	//	in a cutout's name
+				*itsID,			//	the map's identifier at CDS
+				*itsCredit;		//	used when the map's own record gives none
+} DeepFieldSkyMap;
+#define NUM_DEEP_FIELD_SKY_MAPS	5
+extern const DeepFieldSkyMap	gDeepFieldSkyMaps[NUM_DEEP_FIELD_SKY_MAPS];
+extern NSString					*gDeepFieldSkyMapServer,	//	https://alasky.cds.unistra.fr (hips2fits and the MocServer)
+								*gDeepFieldNameServer;		//	https://cds.unistra.fr (Sesame)
+extern bool						DeepFieldParseSkyPosition(NSString *aText, double *aRA, double *aDec, NSString **anError);
+extern NSString					*DeepFieldPositionText(double aRA, double aDec);
+extern NSURL					*DeepFieldSesameURL(NSString *aName);
+extern bool						DeepFieldReadSesameAnswer(NSString *anAnswer, double *aRA, double *aDec);
+extern NSURL					*DeepFieldSkyMapRecordURL(NSString *aMap);
+extern NSString					*DeepFieldReadSkyMapRecord(NSData *aRecord, NSString *aMap, NSString **aTitle, NSString **aCredit);
+extern NSURL					*DeepFieldCutoutURL(NSString *aMap, double aRA, double aDec, double aFieldOfView, unsigned int aWidth, unsigned int aHeight);
+extern NSString					*DeepFieldCheckCutout(NSData *aData, unsigned int aWidth, unsigned int aHeight);
+extern double					DeepFieldCutoutArcsecPerPixel(double aFieldOfView, unsigned int aWidth, unsigned int aHeight);
+
+//	One cutout:  the place found by name if need be (Sesame), the map's record read (the MocServer), and
+//	the picture made (hips2fits) and checked.  The status and the completion come on the main queue;  the
+//	completion's error is nil when the picture is here.  A request cancelled calls neither again.
+typedef void (^DeepFieldLoader)(NSURL *aURL, void (^aDone)(NSData *aData, NSInteger anHTTPStatus, NSString *anError));
+@interface DeepFieldCutoutRequest : NSObject
+- (instancetype)initWithMap:(NSString *)aMap place:(NSString *)aPlace fieldOfView:(double)aFieldOfView
+					  width:(unsigned int)aWidth height:(unsigned int)aHeight;
+@property (nonatomic, copy)		DeepFieldLoader	loader;			//	for the tests;  the network when nil
+@property (nonatomic, readonly)	NSString		*map,
+												*place,
+												*mapTitle,		//	from the map's record, nil if not had
+												*credit;		//	from the map's record, nil if it gives none
+@property (nonatomic, readonly)	double			fieldOfView,	//	degrees across the larger side
+												ra,				//	degrees, once known
+												dec;
+@property (nonatomic, readonly)	unsigned int	width,
+												height;
+@property (nonatomic, readonly)	NSData			*picture;		//	the JPEG, once had
+@property (nonatomic, readonly)	NSMutableArray<NSURL *>	*requested;	//	the addresses asked, in order
+- (void)startWithStatus:(void (^)(NSString *aStatus))aStatus completion:(void (^)(NSString *anError))aCompletion;
+- (void)cancel;
+@end
 
 #define DeepFieldLibraryChangedNotification	@"DeepFieldLibraryChanged"
 
@@ -105,7 +155,18 @@ extern NSString				*DeepFieldNorthText(double aNorthDegCCW, bool aMirroredFlag);
 			  arcsecPerPx:(double)aScale northDegCCW:(double)aNorth;	//	as typed
 - (bool)openedImageIsFromTags:(NSString *)aKey;
 - (bool)openedImageIsMirrored:(NSString *)aKey;
-- (void)forgetOpenedImage:(NSString *)aKey;							//	and its prepared images
+- (void)forgetOpenedImage:(NSString *)aKey;							//	and its prepared images (a sky cutout's file goes to the Trash)
+//	Since step B:  an image's center on the sky, from its tags or its request;  and the sky cutouts,
+//	which are listed with the images opened from files, and whose files are in skyCutoutFolder.
+- (bool)openedImage:(NSString *)aKey centerRA:(double *)aRA centerDec:(double *)aDec;	//	false, and NANs, if not known
+- (NSString *)skyCutoutFolder;										//	Application Support/Curved Spaces Deep Tiling/Sky Cutouts
+- (NSString *)addSkyCutoutAtPath:(NSString *)aPath name:(NSString *)aName
+						   width:(unsigned int)aWidth height:(unsigned int)aHeight
+					 arcsecPerPx:(double)aScale centerRA:(double)aRA centerDec:(double)aDec
+							 map:(NSString *)aMap place:(NSString *)aPlace
+						  credit:(NSString *)aCredit terms:(NSString *)aTerms;	//	its key;  north is up
+- (NSString *)cutoutMapOfOpenedImage:(NSString *)aKey;				//	nil unless it's a sky cutout
+- (NSString *)cutoutPlaceOfOpenedImage:(NSString *)aKey;
 @end
 
 //	A field's image prepared for display:  tiles of DEEP_FIELD_TILE_SIZE pixels at each level,
@@ -153,6 +214,7 @@ extern NSString				*DeepFieldNorthText(double aNorthDegCCW, bool aMirroredFlag);
 - (void)followMainView;
 - (void)openImageFile:(id)sender;					//	asks for an image file, then shows it
 - (NSString *)openImageAtPath:(NSString *)aPath;	//	nil when shown (asking for its scale if need be), or the reason not
+- (void)askForSkyCutout:(id)sender;					//	asks for a map, place and size, then makes and shows the cutout (step B)
 @end
 
 //	One download:  from aURL into the downloads folder, checked, with its progress and its end.

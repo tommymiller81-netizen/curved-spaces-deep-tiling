@@ -346,7 +346,40 @@ What the tests check
     the file's title, credit and terms as read, the list of opened images in
     the settings (read back, added to, changed, a renamed file found again,
     an image removed with its prepared images), and the preparation of an
-    opened image.
+    opened image.  Since step B it also checks each image's center on the
+    sky against astropy's, to 0.001 arcsecond, and that a typed scale drops
+    the center that came with the tags.
+
+7.  The Deep Field window's sky cutouts (support/mac/test-sky-cutouts.m;
+    since the changes after version 6.2.1, and on a Mac only).
+
+    It runs the program's own CurvedSpacesDeepField.m.  Places typed as
+    coordinates (in degrees, or in hours and degrees, with letters, colons
+    or the signs for degrees, minutes and seconds) must read as the values
+    worked out by hand, names must be left as names, and mistakes must be
+    named;  a place written out must read back.  Sesame's answers, the sky
+    maps' records (as JSON and as lines of properties) and the addresses
+    asked of Sesame, the MocServer and hips2fits are checked as text.  A
+    returned picture must be a JPEG of the size asked for and not black all
+    over.  Whole requests run with answers that the test makes up instead of
+    the network:  a place found by name, coordinates, a record that can't be
+    had, a name not found, a service that can't be reached, a map that
+    doesn't exist, an error page, and a picture of the wrong size.  The list
+    of cutouts in the settings is checked, and that a removed cutout's file
+    goes to the Trash.
+
+    With --live, as on GitHub, it also asks CDS's services for a few small
+    answers:  Sesame's position of M 51;  the record of each of the
+    program's five sky maps, whose title, credit and acknowledgment it
+    prints, and a cutout of 192 x 128 pixels from each, at the place its
+    record suggests, which must be a color picture;  three cutouts of the
+    Digitized Sky Survey at M 51, the second centered an eighth of the width
+    to the north and the third an eighth to the east, whose shifts (measured
+    by cross-correlation) show that north is up and east to the left;  and
+    the header of a FITS cutout, whose scale shows how hips2fits spaces the
+    pixels (fov / width in the tangent plane, as the program takes it).
+    Those checks say what CDS does on the day;  if CDS can't be reached,
+    they are skipped with a warning.
 
 
 What the tests cannot check
@@ -387,7 +420,8 @@ one of GitHub's computers:
     the way the program compiles them when it starts.  (The small tool
     support/mac/compile-gpu-functions.m does that.  It opens no window.)
     Then, since the changes after version 6.2.1, test 6, the Deep Field
-    window's images opened from files.
+    window's images opened from files, and test 7, its sky cutouts, with a
+    few small requests to CDS's services.
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
 The results show on the repository's Actions page, and as a green check mark
@@ -607,6 +641,8 @@ support/mac/read-image-tags.m   prints what the Deep Field window reads from
                                 files' tags, credit (macOS;  since the changes
                                 after version 6.2.1;  built and tried on one
                                 of the icon's images on GitHub with test 6)
+support/mac/test-sky-cutouts.m  test 7 (macOS;  since the changes after
+                                version 6.2.1)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;

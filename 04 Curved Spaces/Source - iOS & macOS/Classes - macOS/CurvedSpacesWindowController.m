@@ -2437,6 +2437,8 @@ static bool HornBuildProgress(
 		return YES;
 	if (theAction == @selector(commandOpenImageInDeepField:))	//	December 2026, step A of the image-viewer plan
 		return YES;
+	if (theAction == @selector(commandSkyCutoutInDeepField:))	//	step B
+		return YES;
 	if (theAction == @selector(commandDimming:))	//	version 3
 	{
 		[itsModel lockModelData:&md];
@@ -3322,6 +3324,17 @@ CleanUpOpenSpace:
 	if ( ! [itsDeepField isVisible] )
 		[itsDeepField showWindow];
 	[itsDeepField openImageFile:sender];
+}
+
+- (void)commandSkyCutoutInDeepField:(id)sender
+{
+	//	Added after version 6.2.1 (step B of the image-viewer plan):  opens the Deep Field window if need be,
+	//	then asks for a place on the sky and a sky map to cut its picture from.
+	if (itsDeepField == nil)
+		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
+	if ( ! [itsDeepField isVisible] )
+		[itsDeepField showWindow];
+	[itsDeepField askForSkyCutout:sender];
 }
 
 //	Added December 2026 (version 6.1, step 9):  what the Deep Field window asks of the main window.
