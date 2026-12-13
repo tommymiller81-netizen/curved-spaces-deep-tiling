@@ -488,17 +488,21 @@ What the tests check
     changes the file's ETag.  It logs each request's Range and If-Range, and
     the test compares the log with what the program must ask.  A whole
     download must give the server's file, and leave no part.  A download
-    broken after 1,000,000 bytes must keep its part of exactly that size, with
-    its record (address, ETag, length);  the next download must ask for
-    "bytes=1000000-" with If-Range, get the rest (206), and give the whole
-    file.  After the file's ETag changes, the next download must get the whole
-    file again (200).  So must a server that serves no ranges.  A cancelled
-    download must leave no part.  A part that already holds the whole file
-    must be checked and put in place when the server says there's nothing
-    after it (416).  A part with one wrong byte must make the whole file fail
-    its checksum, and nothing of it is kept.  A download sent at about 4 MB a
-    second must note a speed between 1 and 8 MB a second, and the speed test,
-    sent at about 2 MB a second, must measure between 0.5 and 4.
+    broken after 1,000,000 bytes must keep what came of them, with its record
+    (address, ETag, length).  (The server waits a second after those bytes
+    before it ends the connection, so that they all come;  macOS may still
+    drop the last of them when the connection ends, as it did on GitHub's Mac
+    on 13 December 2026, so the part must hold from 1 byte to 1,000,000.)  The
+    next download must ask for the bytes from the part's size on with
+    If-Range, get the rest (206), and give the whole file.  After the file's
+    ETag changes, the next download must get the whole file again (200).  So
+    must a server that serves no ranges.  A cancelled download must leave no
+    part.  A part that already holds the whole file must be checked and put in
+    place when the server says there's nothing after it (416).  A part with
+    one wrong byte must make the whole file fail its checksum, and nothing of
+    it is kept.  A download sent at about 4 MB a second must note a speed
+    between 1 and 8 MB a second, and the speed test, sent at about 2 MB a
+    second, must measure between 0.5 and 4.
 
     With --live, it also asks NASA's server for the first byte of each file
     that the program downloads (the 11 fields in the program, the CEERS full

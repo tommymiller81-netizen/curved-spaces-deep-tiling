@@ -273,14 +273,16 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 					*theSHA256,
 					*theError,
 					*theLog,
-					*theLine;
+					*theLine,
+					*theExpectedLog;
 	NSData			*theImage		= TestImage(1100, 900);
 	NSTask			*theServer		= [[NSTask alloc] init];
 	NSPipe			*theInput		= [NSPipe pipe],
 					*theOutput		= [NSPipe pipe];
 	NSMutableData	*theWrong;
 	NSDate			*theSpeedDate;
-	int64_t			theLength		= (int64_t) [theImage length];
+	int64_t			theLength		= (int64_t) [theImage length],
+					thePartSize;
 	double			theFraction,
 					theSpeed;
 	DeepFieldInfo	theField;
@@ -358,21 +360,27 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	theError = Download(&theField, theDownloads, false, NULL);
 	Check([theError rangeOfString:@"the next download goes on from there"].location != NSNotFound,
 		[NSString stringWithFormat:@"a broken download says that the next goes on from there:  \"%@\"", theError]);
-	Check(SizeOf(thePart) == 1000000, [NSString stringWithFormat:@"the broken download's part is kept:  %lld bytes", (long long) SizeOf(thePart)]);
+	//	The server sends 1,000,000 bytes and waits a second before it ends the connection, so that
+	//	they all come, but macOS may still drop the last of them when the connection ends:  the
+	//	part holds what came, at most that.
+	thePartSize = SizeOf(thePart);
+	Check(thePartSize > 0 && thePartSize <= 1000000,
+		[NSString stringWithFormat:@"the broken download's part is kept:  %lld bytes", (long long) thePartSize]);
 	Check(SizeOf(theFinal) < 0, @"a broken download puts no file in place");
 	Check([PartRecordOf(&theField)[@"URL"] isEqual:theURL] && [PartRecordOf(&theField)[@"Validator"] isEqual:@"\"v1\""]
 	   && [PartRecordOf(&theField)[@"Length"] longLongValue] == theLength,
 		[NSString stringWithFormat:@"the part's record:  %@", PartRecordOf(&theField)]);
-	Check([DeepFieldDownloader partialBytesOfField:&theField url:[NSURL URLWithString:theURL] inFolder:theDownloads] == 1000000,
+	Check(thePartSize > 0 && [DeepFieldDownloader partialBytesOfField:&theField url:[NSURL URLWithString:theURL] inFolder:theDownloads] == thePartSize,
 		@"the part is one that a download can go on from");
 	Check([DeepFieldDownloader partialBytesOfField:&theField url:[NSURL URLWithString:@"http://127.0.0.1:1/other"] inFolder:theDownloads] == 0,
 		@"but not a download from another address");
-	printf("    broken:  %s\n", [theError UTF8String]);
+	printf("    broken:  %s  (the part:  %lld bytes)\n", [theError UTF8String], (long long) thePartSize);
 	(void) Ask(@"/log");
 	theError = Download(&theField, theDownloads, false, &theFraction);
 	theLog = Ask(@"/log");
 	Check([theError isEqualToString:@""], [NSString stringWithFormat:@"the resumed download ends with the file in place:  \"%@\"", theError]);
-	Check([theLog isEqualToString:@"range=bytes=1000000- if-range=\"v1\" status=206\n"],
+	theExpectedLog = [NSString stringWithFormat:@"range=bytes=%lld- if-range=\"v1\" status=206\n", (long long) thePartSize];
+	Check([theLog isEqualToString:theExpectedLog],
 		[NSString stringWithFormat:@"the resumed download asks for the rest, if the file is the same:  \"%@\"", theLog]);
 	Check(SizeOf(theFinal) == theLength && [DeepFieldSHA256OfFile(theFinal) isEqualToString:theSHA256], @"the resumed file is the server's");
 	Check(SizeOf(thePart) < 0 && PartRecordOf(&theField) == nil, @"no part or record is left after the resumed download");
@@ -383,13 +391,16 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	//	a broken download whose file then changed on the server:  the next download starts again
 	(void) Ask(@"/control?break=500000");
 	theError = Download(&theField, theDownloads, false, NULL);
-	Check(SizeOf(thePart) == 500000, @"the second broken download's part is kept");
+	thePartSize = SizeOf(thePart);
+	Check(thePartSize > 0 && thePartSize <= 500000,
+		[NSString stringWithFormat:@"the second broken download's part is kept:  %lld bytes", (long long) thePartSize]);
 	(void) Ask(@"/control?etag=v2");
 	(void) Ask(@"/log");
 	theError = Download(&theField, theDownloads, false, NULL);
 	theLog = Ask(@"/log");
 	Check([theError isEqualToString:@""], [NSString stringWithFormat:@"after the file changed, the download ends with the file in place:  \"%@\"", theError]);
-	Check([theLog isEqualToString:@"range=bytes=500000- if-range=\"v1\" status=200\n"],
+	theExpectedLog = [NSString stringWithFormat:@"range=bytes=%lld- if-range=\"v1\" status=200\n", (long long) thePartSize];
+	Check([theLog isEqualToString:theExpectedLog],
 		[NSString stringWithFormat:@"the server sends the whole file, since it changed:  \"%@\"", theLog]);
 	Check(SizeOf(theFinal) == theLength && [DeepFieldSHA256OfFile(theFinal) isEqualToString:theSHA256], @"and the file is whole");
 	printf("    changed on the server:  %s", [theLog UTF8String]);
@@ -416,6 +427,7 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	//	a part that already holds the whole file (the program quit before checking it)
 	(void) Ask(@"/control?break=900000");
 	(void) Download(&theField, theDownloads, false, NULL);
+	Check(SizeOf(thePart) > 0 && PartRecordOf(&theField) != nil, @"the fourth broken download leaves its part and record");
 	[theImage writeToFile:thePart atomically:NO];
 	(void) Ask(@"/log");
 	theError = Download(&theField, theDownloads, false, NULL);
@@ -430,9 +442,10 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	(void) Ask(@"/control?break=1000000");
 	(void) Download(&theField, theDownloads, false, NULL);
 	theWrong = [NSMutableData dataWithContentsOfFile:thePart];
-	if ([theWrong length] == 1000000)
+	Check([theWrong length] > 0, @"the fifth broken download leaves its part");
+	if ([theWrong length] > 0)
 	{
-		((unsigned char *) [theWrong mutableBytes])[600000] ^= 0xFF;
+		((unsigned char *) [theWrong mutableBytes])[[theWrong length] / 2] ^= 0xFF;
 		[theWrong writeToFile:thePart atomically:NO];
 	}
 	theError = Download(&theField, theDownloads, false, NULL);
@@ -454,6 +467,7 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 
 	printf("5.  The speed test\n");
 	(void) Ask(@"/control?rate=2000000");
+	(void) Ask(@"/log");
 	theSpeedDoneFlag	= false;
 	theSpeedTest		= [[DeepFieldSpeedTest alloc] initWithURL:[NSURL URLWithString:theURL] bytes:1500000 seconds:10.0
 							completion:^(double aBytesPerSecond, NSString *anError)

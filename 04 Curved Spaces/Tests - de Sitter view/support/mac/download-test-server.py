@@ -10,7 +10,7 @@
 #	ranges (Range, If-Range), so that the program's downloads can be tested without the network.
 #	Requests to /control change how it answers the next requests for the file:
 #
-#		/control?break=N		the next answer ends after N bytes of the file, as when the network fails
+#		/control?break=N		the next answer ends a second after N bytes of the file, as when the network fails
 #		/control?stall=N		the next answer sends N bytes, then nothing for 20 seconds
 #		/control?etag=X			the file's ETag becomes "X" (the file itself is the same)
 #		/control?ranges=0		ranges are no longer served:  every answer is the whole file (1:  again)
@@ -137,7 +137,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 			if theStall is not None:
 				time.sleep(20.0)
 			if theSent < len(theBody):
-				#	the connection ends before the answer's length:  as when the network fails
+				#	the connection ends before the answer's length:  as when the network fails.  After a
+				#	break, a second's wait first lets the client take in the bytes sent, which macOS may
+				#	otherwise drop when the connection ends (test 10 found it on GitHub's Mac).
+				if theBreak is not None:
+					time.sleep(1.0)
 				self.close_connection = True
 				self.connection.shutdown(socket.SHUT_RDWR)
 		except (BrokenPipeError, ConnectionResetError, OSError):

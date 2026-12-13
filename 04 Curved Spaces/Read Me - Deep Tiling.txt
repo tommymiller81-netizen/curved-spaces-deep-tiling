@@ -111,7 +111,9 @@ gives, in the colors that the main view gives redshifts (see "Redshift marks"
 in the same section).  Its Brightness and Faint parts (log) sliders bring out
 the faint parts of a field without changing its file, and its Blink menu
 shows a field in turn with a picture of the same place from one of those sky
-maps.
+maps.  A note in the same section, "Arcs and circles", compares the arcs
+around the clusters in four of the fields with the circles that the main view
+shows in hyperbolic spaces.
 
 Also since version 6.2.1 (not yet released), Deep Field Downloads offers the
 fields in four sets, A few, Some, Most and All, each with its size, the time
@@ -161,7 +163,7 @@ NASA.
 
 make-release-files.sh (since version 6.2.1, not yet released) makes the two
 zip files of a release from a build with the images:  the program with the 11
-fields (about 831 MB), and the same program without them (about 10 MB), which
+fields (about 834 MB), and the same program without them (about 13 MB), which
 downloads the fields chosen in its Deep Field Downloads window.  It checks
 that the build holds the 11 images, signs the second copy again (ad hoc), puts
 both files in "Build (without Xcode)/Release files", and uploads nothing:
@@ -1568,11 +1570,11 @@ picture is a gnomonic (TAN) projection, like the main view, with north up
 and east to the left, as the sky is seen;  its larger side spans the width
 asked for as an angle, so its scale at the center is 2 tan(width/2) over the
 number of pixels along that side (as hips2fits's own FITS headers give it,
-and as test 7 checked on 13 December 2026, with the orientation).  The maps listed are
-Euclid's quick release Q1 (three deep fields, about 65 square degrees),
-Webb's COSMOS-Web data release 1 (NIRCam, the COSMOS field), Rubin's First
-Look (the Virgo cluster and the Trifid and Lagoon Nebulae), the DESI Legacy
-Imaging Surveys' data release 10, and the Digitized Sky Survey 2, which
+and as test 7 checked on 13 December 2026, with the orientation).  The maps
+listed are Euclid's quick release Q1 (three deep fields, about 65 square
+degrees), Webb's COSMOS-Web data release 1 (NIRCam, the COSMOS field), Rubin's
+First Look (the Virgo cluster and the Trifid and Lagoon Nebulae), the DESI
+Legacy Imaging Surveys' data release 10, and the Digitized Sky Survey 2, which
 covers the whole sky;  any other map at CDS can be given by its identifier
 (they are listed at https://aladin.cds.unistra.fr/hips/list).  A place is a
 name that SIMBAD, NED or VizieR knows, found with CDS's Sesame service, or
@@ -1581,18 +1583,18 @@ hours, minutes and seconds and degrees, minutes and seconds.  The question
 offers the center of the image shown when it is known (from its tags, or as a
 cutout's), and that image's width and shape.  A picture of up to 50 million
 pixels can be asked for, the most that hips2fits makes;  a cutout where the
-map has nothing comes back black and is refused.  This needs the network:
-the program sends CDS the name or the coordinates, the map's identifier and
-the size, and nothing else.  The cutouts are saved in Application
-Support/Curved Spaces Deep Tiling/Sky Cutouts and listed in the menu of
-fields under "Sky cutouts";  Remove This Cutout from the Menu moves its file
-to the Trash.  Below a cutout the window shows its map, center, size and
-scale, and two credits:  the map's copyright and acknowledgment, from its
-record at CDS (an acknowledgment longer than 300 characters is cut after its
-first sentence, as DSS2's is;  the five maps' texts as their records gave
-them on 13 December 2026 are kept in the program for when the record can't be
-read), and the line that CDS asks for, "This research made use of hips2fits,
-a service provided by CDS."
+map has nothing comes back black and is refused.  This needs the network:  the
+program sends CDS the name or the coordinates, the map's identifier and the
+size, and nothing else.  The cutouts are saved in Application Support/Curved
+Spaces Deep Tiling/Sky Cutouts and listed in the menu of fields under "Sky
+cutouts";  Remove This Cutout from the Menu moves its file to the Trash.
+Below a cutout the window shows its map, center, size and scale, and two
+credits:  the map's copyright and acknowledgment, from its record at CDS (an
+acknowledgment longer than 300 characters is cut after its first sentence, as
+DSS2's is;  the five maps' texts as their records gave them on 13 December
+2026 are kept in the program for when the record can't be read), and the line
+that CDS asks for, "This research made use of hips2fits, a service provided by
+CDS."
 
 Redshift marks.  The Marks menu at the top right of the Deep Field window
 marks the objects that NED, the NASA/IPAC Extragalactic Database
@@ -1647,6 +1649,39 @@ degrees; JADES GOODS-South, 61.48 and 61.0; JADES GOODS-North, -61.32 and
 -61.3.  Their scales, 0.0300, 0.0301 and 0.0300 arcseconds a pixel, agree too.
 The file of the eXtreme Deep Field has tags made for an image of 3,380 x
 3,286 pixels, not its own 2,382 x 2,078, and the program does not use them.
+
+Arcs and circles.  Four of the fields show a cluster of galaxies in front of
+the deep field:  Webb's First Deep Field (SMACS 0723), Pandora's Cluster
+(Abell 2744), Abell S1063 and Roman's deep field (Abell 3128).  In the first
+three the arcs and repeated images around the cluster are images of galaxies
+behind it, bent and stretched by the cluster's gravity (gravitational
+lensing).  For Roman's deep field, NASA's page for the image notes smears
+around some galaxies, made by gravitational lensing, and points out an arc:
+light from a more distant galaxy, bent by the gravity of a galaxy in front of
+it.  The program does not model the bending of light by masses, so the main
+view shows no such arcs;  those in the Deep Field window are in the
+telescopes' images.
+
+The main view of a hyperbolic space can show circles of another kind.  In the
+Mirrored Dodecahedron each wall lies in a plane that runs on through the whole
+tiling.  A plane at distance D, in units of R, is seen as a round disk of
+angular radius asin(1 / cosh D).  The images of the tiles just beyond the
+plane fall in rings inside the disk, and those of the tiles on its near side
+fall just outside its edge.  Farther planes make smaller disks, so the rings
+appear at every field of view.  Each image in a ring is a whole image, not a
+stretched one, and it has the redshift of its own distance.  A disk as small
+as the Einstein radius of SMACS 0723, 14.5 arcseconds (Golubchik et al. 2022),
+belongs to a plane 10.3 R away, where de Sitter's law gives a z of about
+14,000 and the Hubble law z = 10.3.  The redshifts measured for that cluster's
+arcs are 1.4 to 5.2 (Mahler et al. 2023).
+
+    Golubchik, M., Furtak, L. J., Meena, A. K., and Zitrin, A. (2022), HST
+    strong-lensing model for the first JWST galaxy cluster SMACS J0723.3-7327,
+    Astrophysical Journal 938, 14.  arXiv:2207.05007
+
+    Mahler, G., Jauzac, M., Richard, J., et al. (2023), Precision modeling of
+    JWST's first cluster lens SMACS J0723.3-7327, Astrophysical Journal 945,
+    49.  doi:10.3847/1538-4357/acaea9 (arXiv:2207.07101)
 
 Prepared images.  The first time a field is shown, its image is prepared for
 display:  cut into tiles of 1024 x 1024 pixels at full size and at each half
@@ -1724,8 +1759,13 @@ what has come, as the file "<file>.part" in the downloads folder.  Its row
 then offers Resume, and the next download of the field, alone or in a set,
 asks NASA's server for the rest of the file, if the server's file is still the
 one whose beginning the part holds (an HTTP range request with If-Range, RFC
-9110).  If the server's file has changed, the whole file comes again.  A
-cancelled download, and one whose file fails the check, is removed.
+9110, which names the file by the ETag or else the date that the server gave
+it).  If the server's file has changed, the whole file comes again.  The
+server of Roman's deep field gave its file neither (test 10, 13 December
+2026), so the rest of that file is asked for without the condition;  a file
+that changed in between then fails the check at the end, and the next download
+starts again.  A cancelled download, and one whose file fails the check, is
+removed.
 
 Credits and terms.  The fields released by NASA and STScI are in the public
 domain unless stated otherwise (https://www.stsci.edu/copyright), and their

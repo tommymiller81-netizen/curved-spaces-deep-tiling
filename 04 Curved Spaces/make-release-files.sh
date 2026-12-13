@@ -6,9 +6,9 @@
 #	whether the fields' images come with the program:
 #
 #		Curved.Spaces.Deep.Tiling.v<version>.zip
-#			the program with the 11 fields of the Deep Field window (about 831 MB);
+#			the program with the 11 fields of the Deep Field window (about 834 MB);
 #		Curved.Spaces.Deep.Tiling.v<version>.program.only.zip
-#			the program alone (about 10 MB), which downloads the fields chosen in
+#			the program alone (about 13 MB), which downloads the fields chosen in
 #			Window > Deep Field Downloads..., one at a time or as a set.
 #
 #	It builds the program with build-mac.sh, whose DEEP_FIELDS_DIR names the folder of the
