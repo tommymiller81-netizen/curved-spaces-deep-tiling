@@ -61,7 +61,7 @@ What the tests check
     and 64 objects and P = 0.3 and 0.005.  All lie within 2 standard
     deviations.
 
-2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 9).
+2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 10).
 
     Parts 2 to 6 use the program's five hyperbolic sample spaces:  Hyperbolic
     First, Second and Third and the Mirrored Dodecahedron with tilings built
@@ -240,6 +240,22 @@ What the tests check
     all eleven rows shown, the first frame on the deep tiling of 1,393,402
     tiles took 461 milliseconds, and the next one 3 milliseconds.  In the
     four smaller cases the first frame took 1 to 6 milliseconds.
+
+    Part 10 (since version 6.3, which allows up to 1,024 objects of a row in
+    a tile in the de Sitter view).
+
+    (a) Rows of 64 or fewer must keep exactly the objects that version 6.2.2
+        kept.  The part sets the rows as in part 2, in its three ways, and
+        takes the objects that every row keeps for three observers, in the
+        whole sky and in a view of 1600 by 900 pixels, once with the de
+        Sitter view off and once with it on.  The objects of each way go into
+        one number, a fingerprint:  each row's number of objects, and each
+        object's entry of its row's variety, its distance (cosh d to four
+        decimals) and the parity of its image.  The fingerprints that the
+        code of version 6.2.2 gives were computed on 14 December 2026 and are
+        written in the test, for the six tilings that the full set and the
+        short set use.  The new code must give the same ones, with the view
+        off and with it on.
 
 3.  The kept objects as the renderer takes them (test-instance-buffers.c).
 

@@ -14,7 +14,8 @@
 //	6.  the kept objects by redshift follow 1/(z+1)³;
 //	7.  and so they do on the average over other sets of numbers on the same tiles;
 //	8.  a telescope tiling keeps the same objects as the full tiling, where both hold the tiles;
-//	9.  the deep tiling keeps the full tiling's objects, and the full tiling's come back with it.
+//	9.  the deep tiling keeps the full tiling's objects, and the full tiling's come back with it;
+//	10. (version 6.3) rows of 64 or fewer keep the objects of version 6.2.2.
 //
 //	usage:	test-kept-objects													part 1 alone
 //			test-kept-objects <space.gen> <build radius> ...				parts 2 to 6, for each space
@@ -24,6 +25,7 @@
 //			test-kept-objects deep <space.gen> <build radius> <field of view> <0 or 1> ...
 //																				part 9, for each space
 //																				(1:  some tiles empty)
+//			test-kept-objects dense <space.gen> <build radius> ...			part 10, for each space
 #include "CurvedSpaces-Common.h"
 #include "GeometryGamesUtilities-Common.h"
 #include <stdio.h>
@@ -1440,11 +1442,173 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 	free(md);
 }
 
+//	------------------------------------------------------------------
+//	10.  Rows of more than 64 objects a tile (added December 2026, version 6.3)
+//	------------------------------------------------------------------
+
+//	10a.  Rows of 64 or fewer keep exactly the objects that version 6.2.2 kept.
+//	The objects that every row keeps, for three observers, in the whole sky and in a view,
+//	go into one number, a fingerprint, for each of three settings of the rows.  The
+//	fingerprints were computed with the code of version 6.2.2 (on 14 December 2026)
+//	and are written below.  The fingerprint takes the number of objects each row keeps,
+//	and each object's entry of its row's variety, its distance (cosh d to 4 decimals)
+//	and the parity of its image:  numbers that a different rounding on another
+//	processor would change only for an object within 1e-12 of a boundary.
+
+static void MixInto(uint64_t *aHash, uint64_t aValue)
+{
+	uint64_t	theState;
+
+	theState	= *aHash ^ aValue;
+	*aHash		= SplitMix64(&theState);
+}
+
+static void SetRowsForMode(ModelData *md, unsigned int aMode)
+{
+	//	mode 0:  the same points in every tile, no variety, every tile full
+	//	mode 1:  each tile its own points, variety, every tile full
+	//	mode 2:  as mode 1, with some tiles empty and the numbers per tile varying
+	//	(as in part 2, but each mode starting from every tile full)
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		SetFillPercent(md, (ObjectSlot) s, 100.0);
+		SetCountScatter(md, (ObjectSlot) s, ScatterNone);
+		SetFillTiles(md, (ObjectSlot) s, FILL_TILES_SHARED);
+	}
+	ShowAllRows(md, aMode >= 1, aMode >= 1);
+	if (aMode == 2)
+		LeaveSomeTilesEmpty(md);
+}
+
+static uint64_t KeptFingerprint(ModelData *md, uint64_t aSeed)
+{
+	static DeSitterObject	theObjects[MAX_OBJECTS];
+	uint64_t		theHash		= 0x6A09E667F3BCC908ull,
+					theState	= aSeed;
+	Matrix			theView;
+	unsigned int	v, s, f, i, n;
+	bool			theCapped;
+
+	for (v = 0; v < 3; v++)
+	{
+		SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
+		if (v == 2)	//	a mirror-reversed view
+			theView.itsParity = (theView.itsParity == ImagePositive ? ImageNegative : ImagePositive);
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+			for (f = 0; f < 2; f++)
+			{
+				n = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView,
+						(f ? 1600.0 : 0.0), (f ? 900.0 : 0.0), 1.0, (f ? 0.05 : 0.0), theObjects, MAX_OBJECTS, &theCapped);
+				MixInto(&theHash, ((uint64_t) v << 16) | ((uint64_t) s << 8) | f);
+				MixInto(&theHash, n);
+				MixInto(&theHash, theCapped);
+				for (i = 0; i < n; i++)
+				{
+					MixInto(&theHash, theObjects[i].itsEntry);
+					MixInto(&theHash, (uint64_t)(int64_t) floor(theObjects[i].itsCoshDistance * 1.0e4));
+					MixInto(&theHash, (uint64_t) theObjects[i].itsMatrix.itsParity);
+				}
+			}
+	}
+	return theHash;
+}
+
+typedef struct
+{
+	const char		*itsSpace;
+	double			itsBuildRadius;
+	unsigned int	itsMode;
+	uint64_t		itsFingerprint;
+} Fingerprint;
+
+//	Computed with the code of version 6.2.2 (commit ee1ce01), with the de Sitter view off;
+//	version 6.2.2 gave the same with the view on.
+static const Fingerprint	gFingerprints622[] =
+{
+	{"Hyperbolic First.gen", 4.5, 0, 0xADA075B871973886ull},
+	{"Hyperbolic First.gen", 4.5, 1, 0x119C7B7A870F146Bull},
+	{"Hyperbolic First.gen", 4.5, 2, 0xB9A7B9987A7DE04Cull},
+	{"Hyperbolic First.gen", 5.0, 0, 0x9B42DDDED232D68Cull},
+	{"Hyperbolic First.gen", 5.0, 1, 0x1241FCCD416E9E3Cull},
+	{"Hyperbolic First.gen", 5.0, 2, 0xD6A3BB0E8A229F51ull},
+	{"Mirrored Dodecahedron.gen", 5.0, 0, 0x62740B00D8822FEBull},
+	{"Mirrored Dodecahedron.gen", 5.0, 1, 0x645DF37AC10621DEull},
+	{"Mirrored Dodecahedron.gen", 5.0, 2, 0x4DA1156B8880178Dull},
+	{"Seifert Weber R.gen", 5.5, 0, 0x0216167A84E80956ull},
+	{"Seifert Weber R.gen", 5.5, 1, 0x8C23A83C7F582B3Dull},
+	{"Seifert Weber R.gen", 5.5, 2, 0x3F1FB0FB404E116Cull},
+	{"Hyperbolic Second.gen", 5.0, 0, 0x3BC993169D4EDC76ull},
+	{"Hyperbolic Second.gen", 5.0, 1, 0x37E6AA16F1C3262Dull},
+	{"Hyperbolic Second.gen", 5.0, 2, 0xFCF97C02E1891473ull},
+	{"Hyperbolic Third.gen", 5.0, 0, 0x50682EE623F36CBDull},
+	{"Hyperbolic Third.gen", 5.0, 1, 0x9D9FC3AA2654F329ull},
+	{"Hyperbolic Third.gen", 5.0, 2, 0xC90417B59BCC325Bull}
+};
+
+static void TestSameAsBefore(ModelData *md, const char *aName, double aBuildRadius)
+{
+	unsigned int	theMode,
+					i;
+	uint64_t		theOff,
+					theOn;
+	const Fingerprint	*theExpected;
+
+	printf("10a. %s built to depth %.1f:  rows of 64 or fewer, fingerprints of the objects kept\n", aName, aBuildRadius);
+	for (theMode = 0; theMode < 3; theMode++)
+	{
+		SetRowsForMode(md, theMode);
+		theOff	= KeptFingerprint(md, 20261214u + theMode);
+		SetDeSitterView(md, true);
+		theOn	= KeptFingerprint(md, 20261214u + theMode);
+		SetDeSitterView(md, false);
+		theExpected = NULL;
+		for (i = 0; i < sizeof(gFingerprints622)/sizeof(gFingerprints622[0]); i++)
+			if (strcmp(gFingerprints622[i].itsSpace, aName) == 0
+			 && fabs(gFingerprints622[i].itsBuildRadius - aBuildRadius) < 1.0e-9
+			 && gFingerprints622[i].itsMode == theMode)
+			{
+				theExpected = &gFingerprints622[i];
+			}
+		printf("    mode %u:  view off 0x%016llX, view on 0x%016llX, version 6.2.2 %s%s\n", theMode,
+			(unsigned long long) theOff, (unsigned long long) theOn,
+			theExpected != NULL ? "" : "(none recorded for this tiling)",
+			theExpected != NULL && theOff == theExpected->itsFingerprint && theOn == theExpected->itsFingerprint ? "the same" :
+				(theExpected != NULL ? "DIFFERENT" : ""));
+		if (theExpected != NULL)
+		{
+			CHECK(theOff == theExpected->itsFingerprint, "%s, mode %u, view off:  not the objects of version 6.2.2 (0x%016llX)",
+				aName, theMode, (unsigned long long) theExpected->itsFingerprint);
+			CHECK(theOn  == theExpected->itsFingerprint, "%s, mode %u, view on:  not the objects of version 6.2.2 (0x%016llX)",
+				aName, theMode, (unsigned long long) theExpected->itsFingerprint);
+		}
+	}
+}
+
+static void TestDenseRows(const char *aPath, double aBuildRadius)
+{
+	ModelData		*md;
+	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+
+	md = LoadSpace(aPath, aBuildRadius);
+	if (md == NULL) { gFailures++; return; }
+	TestSameAsBefore(md, theName, aBuildRadius);
+	free(md);
+}
+
 int main(int argc, char **argv)
 {
 	int	i;
 
 	ClearTally(&gRedshiftTally, NUM_Z_BINS, gZBinEdges);
+	if (argc >= 4 && strcmp(argv[1], "dense") == 0)
+	{
+		for (i = 2; i + 1 < argc; i += 2)
+			TestDenseRows(argv[i], atof(argv[i + 1]));
+		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
+		return (gFailures == 0 ? 0 : 1);
+	}
 	if (argc >= 6 && strcmp(argv[1], "deep") == 0)
 	{
 		for (i = 2; i + 3 < argc; i += 4)
