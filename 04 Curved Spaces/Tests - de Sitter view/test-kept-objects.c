@@ -1447,13 +1447,21 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 //	------------------------------------------------------------------
 
 //	10a.  Rows of 64 or fewer keep exactly the objects that version 6.2.2 kept.
-//	The objects that every row keeps, for three observers, in the whole sky and in a view,
+//	The objects that the rows keep, for three observers, in the whole sky and in a view,
 //	go into one number, a fingerprint, for each of three settings of the rows.  The
 //	fingerprints were computed with the code of version 6.2.2 (on 14 December 2026)
 //	and are written below.  The fingerprint takes the number of objects each row keeps,
 //	and each object's entry of its row's variety, its distance (cosh d to 4 decimals)
 //	and the parity of its image:  numbers that a different rounding on another
 //	processor would change only for an object within 1e-12 of a boundary.
+//
+//	The rows at the faces and at the vertices are left out.  On GitHub's Mac their objects
+//	differ from Linux's with the code of version 6.2.2 too (part 2's counts of them differ,
+//	on the same tilings):  the first face of each glued pair in the Dirichlet domain's list
+//	of faces takes the object at the face, and the order of that list can change with the
+//	processor's rounding.  Version 6.3 changes nothing in those rows.  When a fingerprint
+//	differs, a short number for each row (the faces' and vertices' included) is printed,
+//	to show which rows differ.
 
 static void MixInto(uint64_t *aHash, uint64_t aValue)
 {
@@ -1482,15 +1490,19 @@ static void SetRowsForMode(ModelData *md, unsigned int aMode)
 		LeaveSomeTilesEmpty(md);
 }
 
-static uint64_t KeptFingerprint(ModelData *md, uint64_t aSeed)
+static uint64_t KeptFingerprint(ModelData *md, uint64_t aSeed,
+	uint64_t someRowHashes[NUM_OBJECT_SLOTS])	//	output, each row's alone, for a printout
 {
 	static DeSitterObject	theObjects[MAX_OBJECTS];
 	uint64_t		theHash		= 0x6A09E667F3BCC908ull,
-					theState	= aSeed;
+					theState	= aSeed,
+					theRowHash;
 	Matrix			theView;
 	unsigned int	v, s, f, i, n;
 	bool			theCapped;
 
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		someRowHashes[s] = 0x6A09E667F3BCC908ull;
 	for (v = 0; v < 3; v++)
 	{
 		SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
@@ -1501,18 +1513,31 @@ static uint64_t KeptFingerprint(ModelData *md, uint64_t aSeed)
 			{
 				n = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView,
 						(f ? 1600.0 : 0.0), (f ? 900.0 : 0.0), 1.0, (f ? 0.05 : 0.0), theObjects, MAX_OBJECTS, &theCapped);
-				MixInto(&theHash, ((uint64_t) v << 16) | ((uint64_t) s << 8) | f);
-				MixInto(&theHash, n);
-				MixInto(&theHash, theCapped);
+				theRowHash = ((uint64_t) v << 16) | ((uint64_t) s << 8) | f;
+				MixInto(&theRowHash, n);
+				MixInto(&theRowHash, theCapped);
 				for (i = 0; i < n; i++)
 				{
-					MixInto(&theHash, theObjects[i].itsEntry);
-					MixInto(&theHash, (uint64_t)(int64_t) floor(theObjects[i].itsCoshDistance * 1.0e4));
-					MixInto(&theHash, (uint64_t) theObjects[i].itsMatrix.itsParity);
+					MixInto(&theRowHash, theObjects[i].itsEntry);
+					MixInto(&theRowHash, (uint64_t)(int64_t) floor(theObjects[i].itsCoshDistance * 1.0e4));
+					MixInto(&theRowHash, (uint64_t) theObjects[i].itsMatrix.itsParity);
 				}
+				MixInto(&someRowHashes[s], theRowHash);
+				if (s != ObjectSlotFace && s != ObjectSlotVertex)	//	see above
+					MixInto(&theHash, theRowHash);
 			}
 	}
 	return theHash;
+}
+
+static void PrintRowHashes(const char *aTitle, const uint64_t someRowHashes[NUM_OBJECT_SLOTS])
+{
+	unsigned int	s;
+
+	printf("      %s, each row's (center, faces, vertices, several 1 to 8):", aTitle);
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		printf(" %04X", (unsigned int)(someRowHashes[s] >> 48));
+	printf("\n");
 }
 
 typedef struct
@@ -1523,28 +1548,28 @@ typedef struct
 	uint64_t		itsFingerprint;
 } Fingerprint;
 
-//	Computed with the code of version 6.2.2 (commit ee1ce01), with the de Sitter view off;
+//	Computed with the code of version 6.2.2 (commit ee1ce01) on Linux, with the de Sitter view off;
 //	version 6.2.2 gave the same with the view on.
 static const Fingerprint	gFingerprints622[] =
 {
-	{"Hyperbolic First.gen", 4.5, 0, 0xADA075B871973886ull},
-	{"Hyperbolic First.gen", 4.5, 1, 0x119C7B7A870F146Bull},
-	{"Hyperbolic First.gen", 4.5, 2, 0xB9A7B9987A7DE04Cull},
-	{"Hyperbolic First.gen", 5.0, 0, 0x9B42DDDED232D68Cull},
-	{"Hyperbolic First.gen", 5.0, 1, 0x1241FCCD416E9E3Cull},
-	{"Hyperbolic First.gen", 5.0, 2, 0xD6A3BB0E8A229F51ull},
-	{"Mirrored Dodecahedron.gen", 5.0, 0, 0x62740B00D8822FEBull},
-	{"Mirrored Dodecahedron.gen", 5.0, 1, 0x645DF37AC10621DEull},
-	{"Mirrored Dodecahedron.gen", 5.0, 2, 0x4DA1156B8880178Dull},
-	{"Seifert Weber R.gen", 5.5, 0, 0x0216167A84E80956ull},
-	{"Seifert Weber R.gen", 5.5, 1, 0x8C23A83C7F582B3Dull},
-	{"Seifert Weber R.gen", 5.5, 2, 0x3F1FB0FB404E116Cull},
-	{"Hyperbolic Second.gen", 5.0, 0, 0x3BC993169D4EDC76ull},
-	{"Hyperbolic Second.gen", 5.0, 1, 0x37E6AA16F1C3262Dull},
-	{"Hyperbolic Second.gen", 5.0, 2, 0xFCF97C02E1891473ull},
-	{"Hyperbolic Third.gen", 5.0, 0, 0x50682EE623F36CBDull},
-	{"Hyperbolic Third.gen", 5.0, 1, 0x9D9FC3AA2654F329ull},
-	{"Hyperbolic Third.gen", 5.0, 2, 0xC90417B59BCC325Bull}
+	{"Hyperbolic First.gen", 4.5, 0, 0xA82809323652DD7Eull},
+	{"Hyperbolic First.gen", 4.5, 1, 0x6C07340F2EA2DAE5ull},
+	{"Hyperbolic First.gen", 4.5, 2, 0x7A923FB351E30B9Aull},
+	{"Hyperbolic First.gen", 5.0, 0, 0x7164E1766AE49B6Full},
+	{"Hyperbolic First.gen", 5.0, 1, 0xB3E928437A758F7Aull},
+	{"Hyperbolic First.gen", 5.0, 2, 0x20C5333C58FF855Dull},
+	{"Mirrored Dodecahedron.gen", 5.0, 0, 0xA645DF59BDAB325Full},
+	{"Mirrored Dodecahedron.gen", 5.0, 1, 0x4D06C51AD5FB68A5ull},
+	{"Mirrored Dodecahedron.gen", 5.0, 2, 0x276CBB30B27C7DB3ull},
+	{"Seifert Weber R.gen", 5.5, 0, 0x0043859A9020364Aull},
+	{"Seifert Weber R.gen", 5.5, 1, 0x59326324AEBF1256ull},
+	{"Seifert Weber R.gen", 5.5, 2, 0xEBD06BB5106B835Eull},
+	{"Hyperbolic Second.gen", 5.0, 0, 0x708BC9D10C30FA11ull},
+	{"Hyperbolic Second.gen", 5.0, 1, 0xBAB4E8EDBBE370C7ull},
+	{"Hyperbolic Second.gen", 5.0, 2, 0xF1CEC5462BFC90A0ull},
+	{"Hyperbolic Third.gen", 5.0, 0, 0x11270B2493ABA18Eull},
+	{"Hyperbolic Third.gen", 5.0, 1, 0xD9DB0957FDC0BF85ull},
+	{"Hyperbolic Third.gen", 5.0, 2, 0xB649D103E84FA29Eull}
 };
 
 static void TestSameAsBefore(ModelData *md, const char *aName, double aBuildRadius)
@@ -1552,16 +1577,18 @@ static void TestSameAsBefore(ModelData *md, const char *aName, double aBuildRadi
 	unsigned int	theMode,
 					i;
 	uint64_t		theOff,
-					theOn;
+					theOn,
+					theOffRows[NUM_OBJECT_SLOTS],
+					theOnRows[NUM_OBJECT_SLOTS];
 	const Fingerprint	*theExpected;
 
 	printf("10a. %s built to depth %.1f:  rows of 64 or fewer, fingerprints of the objects kept\n", aName, aBuildRadius);
 	for (theMode = 0; theMode < 3; theMode++)
 	{
 		SetRowsForMode(md, theMode);
-		theOff	= KeptFingerprint(md, 20261214u + theMode);
+		theOff	= KeptFingerprint(md, 20261214u + theMode, theOffRows);
 		SetDeSitterView(md, true);
-		theOn	= KeptFingerprint(md, 20261214u + theMode);
+		theOn	= KeptFingerprint(md, 20261214u + theMode, theOnRows);
 		SetDeSitterView(md, false);
 		theExpected = NULL;
 		for (i = 0; i < sizeof(gFingerprints622)/sizeof(gFingerprints622[0]); i++)
@@ -1576,6 +1603,11 @@ static void TestSameAsBefore(ModelData *md, const char *aName, double aBuildRadi
 			theExpected != NULL ? "" : "(none recorded for this tiling)",
 			theExpected != NULL && theOff == theExpected->itsFingerprint && theOn == theExpected->itsFingerprint ? "the same" :
 				(theExpected != NULL ? "DIFFERENT" : ""));
+		if (theExpected == NULL || theOff != theExpected->itsFingerprint || theOn != theExpected->itsFingerprint)
+		{
+			PrintRowHashes("view off", theOffRows);
+			PrintRowHashes("view on ", theOnRows);
+		}
 		if (theExpected != NULL)
 		{
 			CHECK(theOff == theExpected->itsFingerprint, "%s, mode %u, view off:  not the objects of version 6.2.2 (0x%016llX)",

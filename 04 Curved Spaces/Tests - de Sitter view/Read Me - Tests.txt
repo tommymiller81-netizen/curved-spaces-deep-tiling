@@ -246,16 +246,26 @@ What the tests check
 
     (a) Rows of 64 or fewer must keep exactly the objects that version 6.2.2
         kept.  The part sets the rows as in part 2, in its three ways, and
-        takes the objects that every row keeps for three observers, in the
+        takes the objects that the rows keep for three observers, in the
         whole sky and in a view of 1600 by 900 pixels, once with the de
         Sitter view off and once with it on.  The objects of each way go into
         one number, a fingerprint:  each row's number of objects, and each
         object's entry of its row's variety, its distance (cosh d to four
         decimals) and the parity of its image.  The fingerprints that the
-        code of version 6.2.2 gives were computed on 14 December 2026 and are
-        written in the test, for the six tilings that the full set and the
-        short set use.  The new code must give the same ones, with the view
-        off and with it on.
+        code of version 6.2.2 gives on Linux were computed on 14 December
+        2026 and are written in the test, for the six tilings that the full
+        set and the short set use.  The new code must give the same ones,
+        with the view off and with it on.
+
+        The rows at the faces and at the vertices are left out of the
+        fingerprints.  On GitHub's Mac their objects differ from Linux's
+        with the code of version 6.2.2 too (part 2's counts of them differ,
+        on the same tilings):  the first face of each glued pair in the
+        Dirichlet domain's list of faces takes the object at the face, and
+        the order of that list can change with the processor's rounding.
+        Version 6.3 changes nothing in those rows.  When a fingerprint
+        differs, the test prints a short number for each row, faces and
+        vertices included, to show which rows differ.
 
 3.  The kept objects as the renderer takes them (test-instance-buffers.c).
 
