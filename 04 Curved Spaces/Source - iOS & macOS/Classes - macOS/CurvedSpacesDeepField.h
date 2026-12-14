@@ -5,7 +5,7 @@
 //	view and a real one can be compared side by side, and the downloads of the fields that
 //	aren't in the program.
 //
-//	Copyright 2026 by Thomas Miller, as part of Curved Spaces Deep Tiling, a modification of
+//	Copyright 2026 by Thomas E. Miller, as part of Curved Spaces Deep Tiling, a modification of
 //	Jeff Weeks' Curved Spaces;  GNU General Public License, version 2 or later.
 
 #import <Cocoa/Cocoa.h>

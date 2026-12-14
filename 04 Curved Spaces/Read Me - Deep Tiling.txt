@@ -2894,6 +2894,9 @@ Version 6.2.2 (not yet released):
 -   CurvedSpacesWindowController.m:  the tooltip of each irregular galaxy's
     image shows the dash in its credit.  CurvedSpaces-en.txt:  Hide and Quit
     in the program's menu give its full name, Curved Spaces Deep Tiling.
+-   CurvedSpacesAppDelegate-Mac.m (the About panel), CurvedSpacesDeepField.h
+    and .m, CITATION.cff and .zenodo.json:  the author's name is Thomas E.
+    Miller, as in the paper, where it was Thomas Miller.
 -   Tests - de Sitter view/support/mac/test-deep-field-files.m (new), and a
     step of .github/workflows/tests.yml that runs it on macOS, and
     Tests - de Sitter view/support/mac/read-image-tags.m (new), which prints

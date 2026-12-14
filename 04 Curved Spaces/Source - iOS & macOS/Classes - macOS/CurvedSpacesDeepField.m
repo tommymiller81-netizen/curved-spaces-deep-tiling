@@ -3,7 +3,7 @@
 //	Added December 2026 (version 6.1, step 9):  the Deep Field window and its downloads
 //	(see CurvedSpacesDeepField.h).
 //
-//	Copyright 2026 by Thomas Miller, as part of Curved Spaces Deep Tiling, a modification of
+//	Copyright 2026 by Thomas E. Miller, as part of Curved Spaces Deep Tiling, a modification of
 //	Jeff Weeks' Curved Spaces;  GNU General Public License, version 2 or later.
 
 #import "CurvedSpacesDeepField.h"

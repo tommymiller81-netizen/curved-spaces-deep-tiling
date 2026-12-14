@@ -150,7 +150,7 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	[(NSMutableDictionary *)theLink setObject:[NSURL URLWithString:@"https://www.geometrygames.org/CurvedSpaces/"] forKey:NSLinkAttributeName];
 	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:@"www.geometrygames.org/CurvedSpaces" attributes:theLink]];
 	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:
-		@"\n\nDeep tiling version by Thomas Miller, 2026\n" attributes:theText]];
+		@"\n\nDeep tiling version by Thomas E. Miller, 2026\n" attributes:theText]];
 	theLink = [theText mutableCopy];
 	[(NSMutableDictionary *)theLink setObject:[NSURL URLWithString:@"https://doi.org/10.5281/zenodo.24637027"] forKey:NSLinkAttributeName];
 	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:@"doi:10.5281/zenodo.24637027" attributes:theLink]];
