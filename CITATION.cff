@@ -6,9 +6,9 @@ authors:
   - family-names: "Miller"
     given-names: "Thomas E."
 license: GPL-2.0-or-later
-version: "6.2"
+version: "6.2.2"
 doi: "10.5281/zenodo.24637027"
-date-released: "2026-12-09"
+date-released: "2026-12-14"
 repository-code: "https://github.com/tommymiller81-netizen/curved-spaces-deep-tiling"
 references:
   - type: software

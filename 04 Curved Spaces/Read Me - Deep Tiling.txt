@@ -94,52 +94,51 @@ tests run on GitHub at every push.
 Version 6.2.1 changed the program's icon and nothing else in the program:  a
 part of the Hubble Ultra Deep Field, with galaxies and no star, took the place
 of the spiral galaxy of Weeks' program and of the versions up to 6.2, so that
-the two programs can be told apart in the Dock.  Version 6.2.2 (not yet
-released) keeps that icon in the Finder, and its Window > Program Icon can show
-instead, in the Dock, the center of Webb's GLIMPSE field (the deepest of the
-Deep Field window's fields), a part of Roman's deep field, or a part of the
-field that the Deep Field window shows (see "The program's icon").  It adds
-what the next paragraphs describe.
+the two programs can be told apart in the Dock.  Version 6.2.2 keeps that icon
+in the Finder, and its Window > Program Icon can show instead, in the Dock, the
+center of Webb's GLIMPSE field (the deepest of the Deep Field window's fields),
+a part of Roman's deep field, or a part of the field that the Deep Field window
+shows (see "The program's icon").  It adds what the next paragraphs describe.
 
-Since version 6.2.2 (not yet released), Window > Open Image in Deep Field...
-shows any image file that macOS reads (JPEG, TIFF, PNG and others) in the
-Deep Field window at the main view's scale, from the scale that the file's
-own tags give or from one typed once (see "Images opened from files" in "The
-Deep Field window").  Window > Sky Cutout in Deep Field... shows a picture of
-any place on the sky, given by name or by coordinates, cut from one of the
-sky maps of CDS (the Strasbourg astronomical Data Center):  Euclid's, Webb's
-COSMOS-Web, Rubin's First Look, the Legacy Surveys' or the Digitized Sky
-Survey's (see "Sky cutouts" in the same section).  The window's Marks menu
-marks the objects whose redshifts NED, the NASA/IPAC Extragalactic Database,
-gives, in the colors that the main view gives redshifts (see "Redshift marks"
-in the same section).  Its Brightness and Faint parts (log) sliders bring out
-the faint parts of a field without changing its file, and its Blink menu
-shows a field in turn with a picture of the same place from one of those sky
-maps.  A note in the same section, "Arcs and circles", compares the arcs
-around the clusters in four of the fields with the circles that the main view
-shows in hyperbolic spaces.
+Since version 6.2.2, Window > Open Image in Deep Field... shows any image file
+that macOS reads (JPEG, TIFF, PNG and others) in the Deep Field window at the
+main view's scale, from the scale that the file's own tags give or from one
+typed once (see "Images opened from files" in "The Deep Field window").
+Window > Sky Cutout in Deep Field... shows a picture of any place on the sky,
+given by name or by coordinates, cut from one of the sky maps of CDS (the
+Strasbourg astronomical Data Center):  Euclid's, Webb's COSMOS-Web, Rubin's
+First Look, the Legacy Surveys' or the Digitized Sky Survey's (see "Sky
+cutouts" in the same section).  The window's Marks menu marks the objects whose
+redshifts NED, the NASA/IPAC Extragalactic Database, gives, in the colors that
+the main view gives redshifts (see "Redshift marks" in the same section).  Its
+Brightness and Faint parts (log) sliders bring out the faint parts of a field
+without changing its file, and its Blink menu shows a field in turn with a
+picture of the same place from one of those sky maps.  A note in the same
+section, "Arcs and circles", compares the arcs around the clusters in four of
+the fields with the circles that the main view shows in hyperbolic spaces.
 
-Also since version 6.2.2 (not yet released), Deep Field Downloads offers the
-fields in four sets, A few, Some, Most and All, each with its size, the time it
-would take at the speed last measured, and the space free on the disk;  a
-download broken by the network goes on from where it stopped;  and Roman's deep
-field, of the galaxy cluster Abell 3128, is among the fields downloaded on
-request (see "Deep Field Downloads" in "The Deep Field window").
-make-release-files.sh makes a release's two zip files:  the program with the 11
-fields, and the program alone.  The Deep Field window opens the first time on
-Webb's First Deep Field, where it opened on the Hubble Ultra Deep Field of 2004
-before, and the item Always Open on This Field in its menu of fields has it
-open on one field each time, whatever field was shown last.  Its viewer mode, a
-checkbox in the window's third row, has the field zoom on its own, apart from
-the main view:  about the pointer with the scroll wheel or a pinch, and
-continuously, at a speed that can be changed or reversed as it goes (see "The
-Deep Field window").
+Also since version 6.2.2, Deep Field Downloads offers the fields in four sets,
+A few, Some, Most and All, each with its size, the time it would take at the
+speed last measured, and the space free on the disk;  a download broken by the
+network goes on from where it stopped;  and Roman's deep field, of the galaxy
+cluster Abell 3128, is among the fields downloaded on request (see "Deep Field
+Downloads" in "The Deep Field window").  make-release-files.sh makes a
+release's two zip files:  the program with the 11 fields, and the program
+alone.  The Deep Field window opens the first time on Webb's First Deep Field,
+where it opened on the Hubble Ultra Deep Field of 2004 before, and the item
+Always Open on This Field in its menu of fields has it open on one field each
+time, whatever field was shown last.  Its viewer mode, a checkbox in the
+window's third row, has the field zoom on its own, apart from the main view:
+about the pointer with the scroll wheel or a pinch, and continuously, at a
+speed that can be changed or reversed as it goes (see "The Deep Field window").
 
-The file deep-tiling-v6.2.patch shows every change up to version 6.2 line by
-line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It lists the
-binary files that versions 2.1 and 6.1 added without their contents:  three
-in version 2.1, and the image of the irregular galaxies in version 6.1 (see
-"Changes from Weeks' code").
+The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
+by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
+binary files that differ, without their contents:  two that version 2.1 added,
+the image of the irregular galaxies of version 6.1, Weeks' six images of the
+icon, which version 6.2.1 removed, the ten images that took their place, and
+the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
+from Weeks' code").
 
 
 Building without Xcode (build-mac.sh)
@@ -172,12 +171,12 @@ The program built for this release includes them.  Without them the program is
 built as usual, and Window > Deep Field Downloads... downloads each field from
 NASA.
 
-make-release-files.sh (since version 6.2.2, not yet released) makes the two
-zip files of a release from a build with the images:  the program with the 11
-fields (about 838 MB), and the same program without them (about 17 MB), which
-downloads the fields chosen in its Deep Field Downloads window.  It checks
-that the build holds the 11 images, signs the second copy again (ad hoc), puts
-both files in "Build (without Xcode)/Release files", and uploads nothing:
+make-release-files.sh (since version 6.2.2) makes the two zip files of a
+release from a build with the images:  the program with the 11 fields (about
+838 MB), and the same program without them (about 17 MB), which downloads the
+fields chosen in its Deep Field Downloads window.  It checks that the build
+holds the 11 images, signs the second copy again (ad hoc), puts both files in
+"Build (without Xcode)/Release files", and uploads nothing:
 
     DEEP_FIELDS_DIR="<folder>" bash make-release-files.sh
 
@@ -1565,16 +1564,15 @@ JADES, GOODS-North (2026) is NASA's image without its annotation:  the program
 keeps NASA's whole file (16,191 x 7,844 pixels) and shows its first 12,600
 columns.
 
-Abell 3128, Roman's deep field (2026), since version 6.2.2 (not yet released),
-is NASA's full-size JPEG image of the galaxy cluster Abell 3128, one of the
-first images of the Nancy Grace Roman Space Telescope, released December 7,
-2026 (Wide Field Instrument;
-https://science.nasa.gov/asset/roman/abell-3128/).  Its scale and north are
-those that its file's Astronomy Visualization Metadata (AVM) tags give, as the
-program reads them (see "Images opened from files"):  0.1088 arcsecond per
-pixel, and north 75.5 degrees counterclockwise from up.  At 31,000 x 21,000
-pixels it is prepared only on a Mac with 16 GB of memory or more:  the
-program's estimate for it is 7.8 GB (see below).
+Abell 3128, Roman's deep field (2026), since version 6.2.2, is NASA's full-size
+JPEG image of the galaxy cluster Abell 3128, one of the first images of the
+Nancy Grace Roman Space Telescope, released December 7, 2026 (Wide Field
+Instrument;  https://science.nasa.gov/asset/roman/abell-3128/).  Its scale and
+north are those that its file's Astronomy Visualization Metadata (AVM) tags
+give, as the program reads them (see "Images opened from files"):  0.1088
+arcsecond per pixel, and north 75.5 degrees counterclockwise from up.  At
+31,000 x 21,000 pixels it is prepared only on a Mac with 16 GB of memory or
+more:  the program's estimate for it is 7.8 GB (see below).
 
 Images opened from files.  Window > Open Image in Deep Field..., or Open
 Image File... at the end of the window's menu of fields, shows any image that
@@ -1783,35 +1781,33 @@ download its files, so those two are downloaded in a web browser (Open Page)
 and then added with Add File... in this window.  Downloaded files are kept in
 ~/Library/Application Support/Curved Spaces Deep Tiling/Deep Fields.
 
-Since version 6.2.2 (not yet released) the window also offers four sets of
-fields, each holding the one before:  A few (Hubble's first deep field and its
-eXtreme Deep Field, Webb's First Deep Field and GLIMPSE;  73 MB), Some (with
-Hubble's two Ultra Deep Fields and COSMOS around MoM-z14;  265 MB), Most (the
-11 fields of the program's full download;  851 MB) and All (with the CEERS
-full mosaic, Roman's deep field and the two from ESA;  2.1 GB).  Each set's
-line gives its number of fields and their size, and what of it is still to
-download, with the time that would take;  its Download button downloads those
-fields one after another, and Cancel stops.  The two fields from ESA are added
-by hand, as above.  The times come from the speed of the last download of 2 MB
-or more, or from Measure Speed, which downloads up to 16 MB of a field from
-NASA, for at most 10 seconds, and keeps none of it.  The window shows the
-space free on the disk of the downloads folder, and a download that would
-leave less than 1 GB free is not started.  The fields' rows scroll when there
-are more than six.
+Since version 6.2.2 the window also offers four sets of fields, each holding
+the one before:  A few (Hubble's first deep field and its eXtreme Deep Field,
+Webb's First Deep Field and GLIMPSE;  73 MB), Some (with Hubble's two Ultra
+Deep Fields and COSMOS around MoM-z14;  265 MB), Most (the 11 fields of the
+program's full download;  851 MB) and All (with the CEERS full mosaic, Roman's
+deep field and the two from ESA;  2.1 GB).  Each set's line gives its number of
+fields and their size, and what of it is still to download, with the time that
+would take;  its Download button downloads those fields one after another, and
+Cancel stops.  The two fields from ESA are added by hand, as above.  The times
+come from the speed of the last download of 2 MB or more, or from Measure
+Speed, which downloads up to 16 MB of a field from NASA, for at most 10
+seconds, and keeps none of it.  The window shows the space free on the disk of
+the downloads folder, and a download that would leave less than 1 GB free is
+not started.  The fields' rows scroll when there are more than six.
 
-A download broken by the network (since version 6.2.2, not yet released) keeps
-what has come, as the file "<file>.part" in the downloads folder.  Its row
-then offers Resume, and the next download of the field, alone or in a set,
-asks NASA's server for the rest of the file, if the server's file is still the
-one whose beginning the part holds (an HTTP range request with If-Range, RFC
-9110, which names the file by the ETag or else the date that the server gave
-it).  If the server's file has changed, the whole file comes again.  The
-server of Roman's deep field gives no ETag for its file, and on 13 December
-2026 its date came with some answers and not with others (test 10);  when
-neither came, the rest of the file is asked for without the condition, and a
-file that changed in between then fails the check at the end, and the next
-download starts again.  A cancelled download, and one whose file fails the
-check, is removed.
+A download broken by the network (since version 6.2.2) keeps what has come, as
+the file "<file>.part" in the downloads folder.  Its row then offers Resume,
+and the next download of the field, alone or in a set, asks NASA's server for
+the rest of the file, if the server's file is still the one whose beginning the
+part holds (an HTTP range request with If-Range, RFC 9110, which names the file
+by the ETag or else the date that the server gave it).  If the server's file
+has changed, the whole file comes again.  The server of Roman's deep field
+gives no ETag for its file, and on 13 December 2026 its date came with some
+answers and not with others (test 10);  when neither came, the rest of the file
+is asked for without the condition, and a file that changed in between then
+fails the check at the end, and the next download starts again.  A cancelled
+download, and one whose file fails the check, is removed.
 
 Credits and terms.  The fields released by NASA and STScI are in the public
 domain unless stated otherwise (https://www.stsci.edu/copyright), and their
@@ -1866,8 +1862,8 @@ The program's icon
 
 The icon built into the program, which the Finder shows, is a part of the
 Hubble Ultra Deep Field, ultraviolet to infrared (2014), as in version 6.2.1.
-Since version 6.2.2 (not yet released), Window > Program Icon sets the icon
-that the Dock shows while the program runs:
+Since version 6.2.2, Window > Program Icon sets the icon that the Dock shows
+while the program runs:
 
 -   Hubble Ultra Deep Field (Built In):  the same icon.
 -   Webb's GLIMPSE Field:  the center of the galaxy cluster Abell S1063 in
@@ -2390,6 +2386,30 @@ The modifications were made on an Apple M1 Mac.
     wrong encoding, the Window menu's Deep Field items dimmed while the Deep
     Field window was in front, the full path below an opened image, and the
     cutout question's pixel fields.
+-   Version 6.2.2 on GitHub.  At every push GitHub runs the tests on Linux and
+    on macOS, repeats the deliberate breakages, builds the program, checks its
+    icon file and compiles its GPU functions, as for version 6.2.1, and on
+    macOS runs the tests of what version 6.2.2 adds:  images opened from files,
+    sky cutouts and redshift marks (with a few small requests to the services
+    of CDS and NED), the brightness and the log stretch, the downloads (with a
+    request for one byte of each file that the program downloads from NASA),
+    the opening field and the program's icons, and the viewer mode (tests 6 to
+    12 in the tests' Read Me).  It then makes the two release files from a
+    build with stand-ins for the images and checks them.  For the source of
+    this release all of them passed.  GitHub's computers do not run the program
+    itself, so the picture and the windows are not tested there.
+-   Version 6.2.2 on two Macs.  On 13 December 2026, from the source of that
+    day (with the viewer mode), build-mac.sh built the program with the 11
+    fields' images on an Apple M5 Pro and on an Apple M1 (macOS 27.2 on both),
+    and the build was put in the Applications folder, with version 6.2.1 kept
+    beside it under another name.  On both Macs the build printed only the
+    warning named above, the 11 images in the program were the same, byte for
+    byte, as in version 6.2.1, the folder Program Icons held its three
+    pictures, and the icon file was the same as version 6.2.1's.  The program
+    was not opened in that round.  Since then the program's source has changed
+    only in the author's name (see "Changes from Weeks' code").  The viewer
+    mode, Window > Program Icon, the opening field and the sets and Resume of
+    Deep Field Downloads were not looked at on a screen before this release.
 
 
 Changes from Weeks' code
@@ -2798,7 +2818,7 @@ Version 6.2.1:
     .github/workflows/tests.yml that runs it after the build on macOS.  No
     source file of the program is changed.
 
-Version 6.2.2 (not yet released):
+Version 6.2.2:
 
 -   The Mac's icon set is version 6.2.1's, the part of the Hubble Ultra Deep
     Field (for a time on the work branch it showed the center of Webb's GLIMPSE
