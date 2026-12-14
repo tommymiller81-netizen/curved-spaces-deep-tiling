@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.2)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3)
 =====================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -31,9 +31,10 @@ both.  On Linux it also needs the blocks runtime (the package
 libblocksruntime-dev on Debian and Ubuntu).
 
 The numbers below are from 9 December 2026, on one core of a Linux computer
-(x86-64, clang 18.1.3).  Every test passed.  The full set took about
-5 minutes and the short set half a minute.  On macOS the numbers differ a
-little (see "Tests on GitHub").
+(x86-64, clang 18.1.3), and those of version 6.3 from 14 December 2026, on
+the same kind of computer.  Every test passed.  With version 6.3's tests the
+full set took 5 minutes 22 seconds and the short set half a minute.  On macOS
+the numbers differ a little (see "Tests on GitHub").
 
 
 What the tests check
@@ -60,6 +61,14 @@ What the tests check
     Its mean and variance are checked over a million tiles, for rows of 4, 20
     and 64 objects and P = 0.3 and 0.005.  All lie within 2 standard
     deviations.
+
+    Rows of 1,024 objects (since version 6.3):  the same checks over 100,000
+    tiles, the binomial law for P = 0.3 and 0.005 included.  On 14 December
+    2026 one of the figures, the mean number below 0.3 in a tile, lay 2.7
+    standard deviations below the binomial law's (307.07 against 307.20);
+    the test allows 4.5.  A run of a million tiles outside the tests found
+    the share below 0.3, 0.005, 0.5 and 0.9 within 0.8 standard deviation of
+    each, so that one was chance.
 
 2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 10).
 
@@ -266,6 +275,52 @@ What the tests check
         Version 6.3 changes nothing in those rows.  When a fingerprint
         differs, the test prints a short number for each row, faces and
         vertices included, to show which rows differ.
+
+    (b) The numbers per tile with the de Sitter view off and on.  With the
+        view off a row may show at most 64 objects a tile, and with it on, in
+        a hyperbolic space, 1,024.  A row of 1,024 keeps that number when the
+        view is turned off and on again, and the views draw it as 64 and
+        1,024, with points made for each.  Rows that share the points, 1,000
+        and 24 with the view on, draw 63 and 1 with it off.  A row with points
+        of its own draws 1,024 and 64.  Numbers of 64 or fewer that vary from
+        tile to tile may show the same numbers with the view on as off.  With
+        numbers that vary uniformly from 0 to twice the row's number, a row of
+        1,024 must show 48 a tile on average with the view off (the smaller of
+        64 and 128 u, for u uniform from 0 to 1) and 768 with it on.  In
+        Hyperbolic First built to depth 5.0 it showed 48.2 and 768.6, over
+        about 270,000 tiles.  Rows of 1,000 and 24 that differ from tile to
+        tile must keep no two objects at the same place.
+
+    (c) More than 64 evenly spread points, chosen by Mitchell's best
+        candidate (run-tests.sh's "More than 64 evenly spread points", in
+        three spaces in the short set and five in the full set):  1,024 points
+        must lie in the Dirichlet domain, come out the same each time, and lie
+        farther apart than random points.  The nearest other point, the
+        points' images in the neighboring tiles included, must be at least
+        twice as far as for random points, and on average 1.2 times as far.
+        The least distances were 0.055 to 0.121, against 0.0006 to 0.023 for
+        random points, and the points took 0.19 to 0.30 s.  The Mirrored
+        Dodecahedron is in the short set because of its mirror faces:  before
+        each candidate was kept away from its own images too, two points came
+        within 0.0002 of each other across a mirror face.
+
+    (d) Rows of up to 1,024 a tile against the plain count, as in part 2:
+        every object that the view keeps must be one that the plain count
+        keeps, and the other way around, with the same distance, entry and
+        matrix.  The rows are set in three ways:  one row of 1,024, the same
+        evenly spread points in every tile;  rows of 500 and 200 that share
+        the points, different in each tile, and a row of 1,024 with points of
+        its own;  and the same with 60% and 40% of the tiles filled and
+        numbers that vary, so that a tile may show up to 824 of the first
+        row.  Those numbers must reach beyond 127, which a tile's 7-bit count
+        cannot hold, and average 484.5 (the smaller of 824 and 1,000 u):  in
+        Hyperbolic First they averaged 482.5 over 22,063 tiles.  Two observers
+        each, at depths 1.0 less than in part 2.  Each observer's number kept
+        must lie within 5 standard deviations of the number expected:  in
+        Hyperbolic First a row of 1,024 kept 10,554 objects, 1.0 standard
+        deviation above the 10,457.5 expected.  For a row of 1,024 in every
+        tile the first frame took 20 to 82 milliseconds, and the next 2.5 to
+        9.
 
 3.  The kept objects as the renderer takes them (test-instance-buffers.c).
 
@@ -701,15 +756,19 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 31 breakages of what version 6.2 added on 9 December 2026, the
-two laws with the second luminosity distance and "Black beyond the range":
-19 in the GPU source, 8 in the C code, and 4 small changes to the fragment
-functions with those settings off, which only test 4 can notice.  All 31
-were noticed.  If the script says that a text to replace was not found, the
-program's source has changed, and that entry of the list must be brought up
-to date or dropped.
+The list has 42 breakages.  31 are of what version 6.2 added on 9 December
+2026, the two laws with the second luminosity distance and "Black beyond the
+range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
+fragment functions with those settings off, which only test 4 can notice.
+11 (D01 to D11) are of version 6.3's rows of up to 1,024 objects a tile:  the
+limits and the counts that the views draw, the tiles' numbers in full, the
+blocks of objects that the thinning passes over, and the evenly spread
+points.  The 31 were noticed on 9 December, and the 11 on 14 December 2026.
+If the script says that a text to replace was not found, the program's
+source has changed, and that entry of the list must be brought up to date
+or dropped.
 
-The list covers that day's additions only.  The view's own code has not
+The list covers those additions only.  The rest of the view's code has not
 been broken on purpose in this way.
 
 
@@ -718,8 +777,8 @@ Checks to make on a Mac
 
 Since 9 December 2026 GitHub makes check 1, the compiling in check 2, and
 check 7 at every push (see "Tests on GitHub").  What remains for a person at
-a Mac is to look at the program:  the alert of check 2, checks 3 to 6, and
-check 8 (since version 6.2.2).
+a Mac is to look at the program:  the alert of check 2, checks 3 to 6,
+check 8 (since version 6.2.2) and check 9 (since version 6.3).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -876,6 +935,23 @@ until it is fixed.
         button fills the screen with the window, in either mode, and the rows
         stay at the top.  The mode and the speed are kept after quitting and
         opening the program again.
+
+9.  Up to 1,024 objects a tile (since version 6.3).  Open Hyperbolic First,
+    show objects several per tile, and turn "de Sitter view" on (Light tab).
+
+    -   The Objects tab's Number menu offers 96, 128, 192, 256, 384, 512, 768
+        and 1,024 after 64.  The line below the rows reads "... of at most
+        1024 per tile".  With the view off, or in a space that is not
+        hyperbolic, the items beyond 64 are dimmed and their tool tip says
+        why, and the line reads "... of at most 64 per tile".
+    -   Set a row to 1,024.  The view fills with objects, about 10,700 of
+        them in the whole sky.  As you move, the program should stay smooth;
+        note the frame rate if it does not.
+    -   Turn the view off.  The row keeps 1,024 in its menu, the summary
+        shows 64 and adds "More per tile, as set, in the de Sitter view of a
+        hyperbolic space.", and the legend does not.  Turn it on again:  the
+        objects are those shown before.
+    -   With rows of 64 or fewer, everything looks as in version 6.2.2.
 
 Put the results in "What was tested before release" in the main Read Me.
 

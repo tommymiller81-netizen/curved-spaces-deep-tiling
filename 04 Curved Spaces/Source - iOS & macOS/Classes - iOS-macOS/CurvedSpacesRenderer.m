@@ -29,8 +29,10 @@
 //	draws in a hyperbolic space.  The view keeps about π²/V objects for each object that
 //	the placement puts in a tile, V being the tile's volume, so only a space with very small
 //	tiles and many objects in each comes near it.  Beyond it, the objects of the tiles farthest
-//	from the central tile are the ones left out.
-#define DE_SITTER_MAX_OBJECTS	16384
+//	from the central tile are the ones left out.  (Version 6.3:  32768, was 16384, as a row may
+//	have 1,024 objects in a tile:  about 10,700 in the smallest of the program's spaces,
+//	Hyperbolic First, of volume 0.94.)
+#define DE_SITTER_MAX_OBJECTS	32768
 
 
 //	How big should the possible centerpieces be?

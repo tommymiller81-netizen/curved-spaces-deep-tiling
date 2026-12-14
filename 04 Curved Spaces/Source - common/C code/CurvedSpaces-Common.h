@@ -268,6 +268,18 @@ typedef struct
 					itsNumThinningCells[MAX_THINNING_ROWS],
 					itsThinningCellsObjects[MAX_THINNING_ROWS];
 	double			itsThinningCellsReach[MAX_THINNING_ROWS];
+
+	//	Added December 2026 (version 6.3):  for a row of more than MAX_SCATTERED_OBJECTS in a tile,
+	//	the smallest number u of each block of THINNING_BLOCK objects of each listed cell
+	//	(rounded down to a multiple of 1/65536), so that a frame can pass over the blocks
+	//	that keep nothing (see PrepareThinningCells()), or NULL.
+	uint16_t		*itsThinningBlocks[MAX_THINNING_ROWS];
+
+	//	Added December 2026 (version 6.3):  for each row of several per tile (by its ObjectSlot)
+	//	that may show more than TILE_FILL_COUNT_MASK in a tile while the tiles differ, each cell's
+	//	number, which the cell's itsFillWord can't hold, or NULL (see RefreshTileFill() and
+	//	CellSeveralCount()).
+	uint16_t		*itsFillCounts[MAX_THINNING_ROWS];
 } Honeycomb;
 
 //	Added November 2026 (version 3):  coloring by redshift.
@@ -442,8 +454,11 @@ _Static_assert(MAX_FILL_GROUPS == 1 + NUM_OBJECT_SLOTS, "MAX_FILL_GROUPS must be
 #define NUM_OBJECT_TYPES		12		//	room for every CenterpieceType (version 6.0.1:  and the cube;  version 6.1:  and three new kinds)
 #define MIN_OBJECT_LUMINOSITY	(1.0/16.0)	//	version 6.0.1:  the range of each placement's luminosity
 #define MAX_OBJECT_LUMINOSITY	256.0
-#define MAX_SCATTERED_OBJECTS	64
+#define MAX_SCATTERED_OBJECTS	64		//	the most of a row in a tile, and of the rows that share points together,
+										//		outside the de Sitter view of a hyperbolic space (see SeveralLimit())
 #define SCATTER_POOL_SIZE		1024	//	a power of 2 (see ScatterPoolIndex())
+#define MAX_DENSE_OBJECTS		1024	//	version 6.3:  the most in the de Sitter view of a hyperbolic space
+_Static_assert(MAX_DENSE_OBJECTS == SCATTER_POOL_SIZE, "a tile's points from the pool must all differ");
 
 //	Added December 2026 (version 6.1):  some tiles filled and the others empty, and the number
 //	of each kind several per tile varying from tile to tile, both perhaps with the distance d
@@ -552,7 +567,8 @@ typedef struct
 	bool			itsShown;
 	CenterpieceType	itsKind;				//	version 6:  the kind of object, never CenterpieceNone
 	ObjectLocation	itsLocation;			//	version 6:  fixed by the placement (see SlotLocation())
-	unsigned int	itsCount;				//	for ObjectsScattered:  1 to MAX_SCATTERED_OBJECTS
+	unsigned int	itsCount;				//	for ObjectsScattered:  1 to MAX_DENSE_OBJECTS (version 6.3;  the views
+											//		draw it as SeveralCount() fits it;  was 1 to MAX_SCATTERED_OBJECTS)
 	bool			itsEvenlySpread,		//	for ObjectsScattered:  evenly spread points rather than random ones
 					itsDifferentPerTile;	//	for ObjectsScattered:  each tile its own random points
 	double			itsScale;				//	size relative to the normal size (point size for point sources)
@@ -962,7 +978,7 @@ struct ModelData
 	//	tells the renderer when the points have changed.
 	ObjectSettings	itsObjects[NUM_OBJECT_SLOTS];			//	version 6:  by placement (ObjectSlot)
 	unsigned int	itsNumScatterPoints[NUM_OBJECT_SLOTS];
-	Vector			itsScatterPoints[NUM_OBJECT_SLOTS][MAX_SCATTERED_OBJECTS];
+	Vector			itsScatterPoints[NUM_OBJECT_SLOTS][MAX_DENSE_OBJECTS];	//	version 6.3:  was MAX_SCATTERED_OBJECTS
 	unsigned int	itsScatterPoolSize[NUM_OBJECT_SLOTS];
 	Vector			itsScatterPool[NUM_OBJECT_SLOTS][SCATTER_POOL_SIZE];
 	unsigned int	itsScatterChangeCount;
@@ -976,6 +992,8 @@ struct ModelData
 	//	1 to MAX_SEVERAL_KINDS (ObjectSlotSeveral and the next ones).  The rows share one set
 	//	of points, held by ObjectSlotSeveral:  as many as all the rows' counts together, at most
 	//	MAX_SCATTERED_OBJECTS, and each row takes the next of them (see SeveralFirst()).
+	//	(Version 6.3:  at most MAX_DENSE_OBJECTS in the de Sitter view of a hyperbolic space;
+	//	see SeveralLimit().)
 	//	The rows share the points' settings too (evenly spread, different per tile, seed),
 	//	those of ObjectSlotSeveral.  (Version 6.1:  up to 8 rows, and a row after the first
 	//	may have points of its own instead, with its own settings;  see PointsSlot().)
@@ -1269,6 +1287,9 @@ extern ObjectSlot	PointsSlot(ModelData *md, ObjectSlot aSlot);
 extern unsigned int	SeveralCap(ModelData *md, ObjectSlot aSlot);
 extern unsigned int	SeveralCapFirst(ModelData *md, ObjectSlot aSlot);
 extern unsigned int	SeveralCapTotal(ModelData *md);
+extern bool			DenseRowsAllowed(ModelData *md);	//	version 6.3 from here on
+extern unsigned int	SeveralLimit(ModelData *md);
+extern unsigned int	SeveralCount(ModelData *md, ObjectSlot aSlot);
 extern void			SetObjectLuminosity(ModelData *md, ObjectSlot aSlot, double aLuminosity);
 extern bool			KindDrawsPoints(CenterpieceType aKind);
 extern bool			KindIsStar(CenterpieceType aKind);					//	version 6.1
@@ -1420,6 +1441,7 @@ extern void			TileFillNumbers(const Vector *aCellCenter, const Matrix *aCellMatr
 						double aResolution, bool anEvenFlag, uint32_t *someNumbers);
 extern unsigned int	TileFillCount(uint64_t aFillWord, unsigned int aRow);
 extern bool			TileFillRowEmpty(uint64_t aFillWord, ObjectSlot aSlot);
+extern unsigned int	CellSeveralCount(Honeycomb *aHoneycomb, unsigned int aCell, unsigned int aRow);	//	version 6.3
 //	Added December 2026 (version 6.2):  the de Sitter view's objects (see CollectDeSitterObjects()).
 #define DE_SITTER_MAX_COSH	256.0	//	no object is kept from z + 1 = cosh d = 256 on
 typedef struct

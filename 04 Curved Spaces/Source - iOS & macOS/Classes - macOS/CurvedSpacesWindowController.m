@@ -804,7 +804,8 @@ static NSString *LuminosityName(
 
 	return [NSString stringWithFormat:@"%.3g", aLuminosity];
 }
-static const unsigned int	gObjectCounts[] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64};	//	the Number per tile choices
+static const unsigned int	gObjectCounts[] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64,	//	the Number per tile choices
+											   96, 128, 192, 256, 384, 512, 768, 1024};	//	version 6.3:  more than 64 in the de Sitter view
 
 static NSString *ObjectSettingKey(
 	unsigned int	aSlot,		//	an ObjectSlot
@@ -910,6 +911,7 @@ static NSString *KindToolTip(
 
 static NSString *DescribeShownObjects(
 	const ObjectSettings	*someObjects,		//	ModelData's itsObjects[]
+	const unsigned int		*someDrawnCounts,	//	version 6.3:  each row's count as the view draws it (SeveralCount())
 	unsigned int			aNumSeveralKinds,	//	version 6.0.1:  the rows of several per tile
 	bool					aCuesFlag)			//	version 3's GPU functions are available
 {
@@ -922,7 +924,8 @@ static NSString *DescribeShownObjects(
 	NSString					*thePoints;
 	const ObjectSettings		*theObject,
 								*theSeveral	= &someObjects[ObjectSlotSeveral];
-	NSString					*theNote;
+	NSString					*theNote,
+								*theCount;
 	unsigned int				s,
 								k;
 
@@ -937,9 +940,13 @@ static NSString *DescribeShownObjects(
 			continue;
 		theNote = ((gObjectKinds[k].itsNeedsCues && ! aCuesFlag) ? @" (not drawn on this Mac)" : @"");
 		if (IsSeveralSlot((ObjectSlot) s))	//	(version 6.1:  a row's own points noted)
+		{
+			//	Version 6.3:  the number drawn (see FewerDrawnNote())
+			theCount = [NSString stringWithFormat:@"%u", someDrawnCounts[s]];
 			[theSeveralParts addObject:@[@(gObjectKinds[k].itsSummaryName),
-				((s != ObjectSlotSeveral && theObject->itsOwnPoints) ? [NSString stringWithFormat:@"%u, own points", theObject->itsCount] : @(theObject->itsCount)),
+				((s != ObjectSlotSeveral && theObject->itsOwnPoints) ? [NSString stringWithFormat:@"%@, own points", theCount] : theCount),
 				theNote]];
+		}
 		else
 			[theParts addObject:[NSString stringWithFormat:@"%s %s%@", gObjectKinds[k].itsSummaryName,
 								gObjectSlots[s].itsSummaryPlace, theNote]];
@@ -968,6 +975,21 @@ static NSString *DescribeShownObjects(
 	if ([theParts count] == 0)
 		return @"No objects are shown.";
 	return [NSString stringWithFormat:@"Shown: %@.", [theParts componentsJoinedByString:@"; "]];
+}
+
+static NSString *FewerDrawnNote(
+	const ObjectSettings	*someObjects,		//	ModelData's itsObjects[]
+	const unsigned int		*someDrawnCounts,	//	each row's count as the view draws it (SeveralCount())
+	unsigned int			aNumSeveralKinds)
+{
+	//	Added December 2026 (version 6.3):  for the Objects tab's summary (not the legend),
+	//	when a row shown has more per tile than this view draws (see SeveralLimit()).
+	unsigned int	s;
+
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + aNumSeveralKinds && s < NUM_OBJECT_SLOTS; s++)
+		if (someObjects[s].itsShown && someDrawnCounts[s] != someObjects[s].itsCount)
+			return @"  More per tile, as set, in the de Sitter view of a hyperbolic space.";
+	return @"";
 }
 
 //	Added December 2026 (version 6.1):  the rows' fills in words, for the Objects tab's summary,
@@ -1603,7 +1625,7 @@ static void WriteModelSettings(
 			if (IsObjectType((CenterpieceType) n))
 				md->itsObjects[s].itsKind = (CenterpieceType) n;
 		}
-		if (SETTING(ObjectSettingKey(s, kObjectCount)))				md->itsObjects[s].itsCount				= (unsigned int) ClampWhole([v doubleValue], 1.0, MAX_SCATTERED_OBJECTS);
+		if (SETTING(ObjectSettingKey(s, kObjectCount)))				md->itsObjects[s].itsCount				= (unsigned int) ClampWhole([v doubleValue], 1.0, MAX_DENSE_OBJECTS);	//	version 6.3:  was MAX_SCATTERED_OBJECTS
 		if (SETTING(ObjectSettingKey(s, kObjectEvenlySpread)))		md->itsObjects[s].itsEvenlySpread		= [v boolValue];
 		if (SETTING(ObjectSettingKey(s, kObjectDifferentPerTile)))	md->itsObjects[s].itsDifferentPerTile	= [v boolValue];
 		if (SETTING(ObjectSettingKey(s, kObjectSize)))				md->itsObjects[s].itsScale				= ClampDouble([v doubleValue], 0.125, 8.0);
@@ -3855,7 +3877,7 @@ CleanUpOpenSpace:
 					[[itsSlotCountPopUps[s] lastItem] setTag:(NSInteger) gObjectCounts[k]];
 				}
 				[itsSlotCountPopUps[s] setTag:(NSInteger) s];
-				[itsSlotCountPopUps[s] setToolTip:@"How many of this kind in each tile (at most 64 of all the kinds together)."];
+				[itsSlotCountPopUps[s] setToolTip:@"How many of this kind in each tile:  at most 64 of the kinds that share the points together, or 64 of a kind with points of its own;  1024 in the de Sitter view of a hyperbolic space."];
 			}
 			else
 			{
@@ -4577,7 +4599,10 @@ CleanUpOpenSpace:
 	const ObjectSettings	*theSeveral;
 	unsigned int		theNumSeveralKinds,				//	version 6.0.1
 						theSeveralTotal,
-						theSeveralRooms[NUM_OBJECT_SLOTS];
+						theSeveralRooms[NUM_OBJECT_SLOTS],
+						theSeveralDrawn[NUM_OBJECT_SLOTS],	//	version 6.3
+						theSeveralLimit;					//	version 6.3
+	bool				theDenseFlag;						//	version 6.3
 	bool				theVerticesFlag,
 						theAutoDeepenFlag,
 						theAvailableFlag;
@@ -4645,7 +4670,12 @@ CleanUpOpenSpace:
 	theNumSeveralKinds				= SeveralKindsPresent(md);	//	version 6.0.1
 	theSeveralTotal					= SeveralTotal(md);
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
 		theSeveralRooms[s]			= SeveralRoom(md, (ObjectSlot) s);
+		theSeveralDrawn[s]			= SeveralCount(md, (ObjectSlot) s);	//	version 6.3
+	}
+	theSeveralLimit					= SeveralLimit(md);					//	version 6.3
+	theDenseFlag					= DenseRowsAllowed(md);				//	version 6.3
 	theAutoDeepenFlag				= md->itsAutoDeepenFlag;
 	theObserverFlag					= md->itsShowObserver;
 	theVertexFiguresFlag			= md->itsShowVertexFigures;
@@ -4885,12 +4915,16 @@ CleanUpOpenSpace:
 		if (IsSeveralSlot((ObjectSlot) s))
 		{
 			//	the largest choice up to the number, and only as many as the other rows leave
+			//	(version 6.3:  more than 64 in the de Sitter view of a hyperbolic space;  see SeveralLimit())
 			theCount = gObjectCounts[0];
 			for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
 			{
 				if (gObjectCounts[k] <= theObjects[s].itsCount)
 					theCount = gObjectCounts[k];
 				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setEnabled:(gObjectCounts[k] <= theSeveralRooms[s])];
+				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setToolTip:
+					(gObjectCounts[k] > MAX_SCATTERED_OBJECTS && ! theDenseFlag ?
+						@"More than 64 a tile only in the de Sitter view of a hyperbolic space (Light tab)." : nil)];
 			}
 			[itsSlotCountPopUps[s] selectItemWithTag:(NSInteger) theCount];
 			[itsSlotRemoveButtons[s] setHidden:(theNumSeveralKinds < 2 || s >= ObjectSlotSeveral + theNumSeveralKinds)];
@@ -4900,7 +4934,10 @@ CleanUpOpenSpace:
 	[itsSlotShownCheckboxes[ObjectSlotFace]		setEnabled:( ! theBackHemisphereFlag )];
 	[itsSlotShownCheckboxes[ObjectSlotVertex]	setEnabled:( ! theBackHemisphereFlag )];
 	[itsAddKindButton setEnabled:(theNumSeveralKinds < MAX_SEVERAL_KINDS)];	//	version 6.1:  with the shared points taken, a new row gets its own
-	[itsSeveralTotalLabel setStringValue:[NSString stringWithFormat:@"%u of at most %u per tile", theSeveralTotal, MAX_SCATTERED_OBJECTS]];
+	[itsSeveralTotalLabel setStringValue:[NSString stringWithFormat:@"%u of at most %u per tile", theSeveralTotal, theSeveralLimit]];	//	version 6.3:  was MAX_SCATTERED_OBJECTS
+	[itsSeveralTotalLabel setToolTip:(theDenseFlag ?
+		@"In the de Sitter view of a hyperbolic space the kinds that share the points may have up to 1024 a tile together, and a kind with points of its own up to 1024.  Elsewhere they show at most 64." :
+		@"The kinds that share the points may have up to 64 a tile together, and a kind with points of its own up to 64.  In the de Sitter view of a hyperbolic space, up to 1024.")];
 
 	theSeveral	= &theObjects[ObjectSlotSeveral];
 	[itsObjectDifferentPopUp selectItemWithTag:(theSeveral->itsDifferentPerTile ? 1 : 0)];
@@ -4911,8 +4948,9 @@ CleanUpOpenSpace:
 
 	//	(Version 6.1:  and the fill, if some tiles differ from the others.
 	//	With many rows the text may not fit in its three lines, so the tool tip shows all of it.)
-	[itsObjectSummary setStringValue:[NSString stringWithFormat:@"%@%@%@%@%@",
-		DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag),
+	[itsObjectSummary setStringValue:[NSString stringWithFormat:@"%@%@%@%@%@%@",
+		DescribeShownObjects(theObjects, theSeveralDrawn, theNumSeveralKinds, theCuesFlag),
+		FewerDrawnNote(theObjects, theSeveralDrawn, theNumSeveralKinds),	//	version 6.3
 		([DescribeRowsFill(theObjects, theNumSeveralKinds) length] > 0 ? @"  " : @""),
 		DescribeRowsFill(theObjects, theNumSeveralKinds),
 		([DescribeRowsVariety(theObjects, theNumSeveralKinds) length] > 0 ? @"  " : @""),	//	version 6.1
@@ -4922,7 +4960,7 @@ CleanUpOpenSpace:
 	{
 		//	Version 6.0.1:  the same description for the legend, without "Shown: " and the period.
 		//	(Version 6.1:  the fill follows, after a semicolon.)
-		NSString	*theObjectsText = DescribeShownObjects(theObjects, theNumSeveralKinds, theCuesFlag),
+		NSString	*theObjectsText = DescribeShownObjects(theObjects, theSeveralDrawn, theNumSeveralKinds, theCuesFlag),
 					*theFillText	= DescribeRowsFill(theObjects, theNumSeveralKinds);
 
 		if ([theObjectsText hasPrefix:@"Shown: "])
@@ -5890,7 +5928,7 @@ static double NarrowestFieldForDepth(
 		if (IsObjectType((CenterpieceType) n))
 			SetObjectKind(md, s, (CenterpieceType) n);
 	}
-	else if ([aField isEqualToString:kObjectCount])				SetObjectCount(md, s, (unsigned int) ClampWhole([aValue doubleValue], 1.0, MAX_SCATTERED_OBJECTS));
+	else if ([aField isEqualToString:kObjectCount])				SetObjectCount(md, s, (unsigned int) ClampWhole([aValue doubleValue], 1.0, MAX_DENSE_OBJECTS));	//	version 6.3:  was MAX_SCATTERED_OBJECTS
 	else if ([aField isEqualToString:kObjectEvenlySpread])		SetObjectEvenlySpread(md, s, [aValue boolValue]);
 	else if ([aField isEqualToString:kObjectDifferentPerTile])	SetObjectDifferentPerTile(md, s, [aValue boolValue]);
 	else if ([aField isEqualToString:kObjectSize])				SetObjectScale(md, s, [aValue doubleValue]);
@@ -7102,7 +7140,7 @@ static NSString *FillPopoverTitle(
 		[[itsRowPointsPopUp lastItem] setTag:0];
 		[itsRowPointsPopUp addItemWithTitle:@"Its own"];
 		[[itsRowPointsPopUp lastItem] setTag:1];
-		[itsRowPointsPopUp setToolTip:@"The points the rows share, set in the Objects tab, with at most 64 objects in all;  or points of its own, with up to 64 objects of its own.  Objects with points of their own may sit on another row's."];
+		[itsRowPointsPopUp setToolTip:@"The points the rows share, set in the Objects tab, with at most 64 objects in all;  or points of its own, with up to 64 objects of its own (1024 in the de Sitter view of a hyperbolic space).  Objects with points of their own may sit on another row's."];
 		y -= FILL_POPOVER_PITCH;
 		AddLabel(theView, @"Spread:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 		itsRowSpreadPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowSpreadChanged:));

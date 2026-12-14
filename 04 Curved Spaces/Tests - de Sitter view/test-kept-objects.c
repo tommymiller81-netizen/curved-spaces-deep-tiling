@@ -26,6 +26,7 @@
 //																				part 9, for each space
 //																				(1:  some tiles empty)
 //			test-kept-objects dense <space.gen> <build radius> ...			part 10, for each space
+//			test-kept-objects spread <space.gen> ...						part 10c, for each space
 #include "CurvedSpaces-Common.h"
 #include "GeometryGamesUtilities-Common.h"
 #include <stdio.h>
@@ -69,6 +70,86 @@ static double ChiSquare(const unsigned int *aHistogram, unsigned int aNumBins, d
 	for (i = 0; i < aNumBins; i++)
 		theSum += ((double) aHistogram[i] - theExpected) * ((double) aHistogram[i] - theExpected) / theExpected;
 	return theSum;
+}
+
+//	Added December 2026 (version 6.3):  the same checks for a row of 1,024 objects a tile,
+//	over 100,000 tiles rather than 2,000,000, with the limits widened to match.
+static void TestNumbersDense(void)
+{
+	enum { NT = 100000, BINS = 100, NUM = 1024 };
+	static const double	theP[] = {0.3, 0.005};
+	static double		u[NUM];
+	unsigned int		theHistA[BINS], theHistB[BINS], theHistMin[BINS], theCounts[2],
+						i, k, p, theMinCount = 0, theBad = 0;
+	uint64_t			theState = 67890;
+	uint32_t			theSeed;
+	double				m, sumA = 0.0, sumAA = 0.0, sumB = 0.0, sumBB = 0.0, sumAB = 0.0, r,
+						theMean, theVariance, theSum[2] = {0.0, 0.0}, theSumOfSquares[2] = {0.0, 0.0},
+						theBinomialMean, theBinomialVariance, theMeanSigma, theVarianceSigma;
+
+	memset(theHistA, 0, sizeof(theHistA));
+	memset(theHistB, 0, sizeof(theHistB));
+	memset(theHistMin, 0, sizeof(theHistMin));
+	for (i = 0; i < NT; i++)
+	{
+		theSeed = ((i & 1) ? (uint32_t)(SplitMix64(&theState) >> 32) : (uint32_t)(i >> 1));
+		m = 2.0;
+		theCounts[0] = theCounts[1] = 0;
+		for (k = 0; k < NUM; k++)
+		{
+			u[k] = DeSitterObjectNumber(theSeed, (ObjectSlot)(ObjectSlotSeveral + i % MAX_SEVERAL_KINDS), NUM, k);
+			if ( ! (u[k] > 0.0 && u[k] < 1.0) )
+				theBad++;
+			if (u[k] < m)
+				m = u[k];
+			for (p = 0; p < 2; p++)
+				if (u[k] < theP[p])
+					theCounts[p]++;
+		}
+		for (k = 0; k < NUM; k++)
+			if (u[k] == m)
+				theMinCount++;
+		theHistA[(unsigned int)(u[0] * BINS)]++;
+		theHistB[(unsigned int)(u[NUM - 1] * BINS)]++;
+		theHistMin[(unsigned int)((1.0 - pow(1.0 - m, (double) NUM)) * BINS * 0.999999999999)]++;
+		sumA += u[0];  sumAA += u[0] * u[0];
+		sumB += u[1];  sumBB += u[1] * u[1];  sumAB += u[0] * u[1];
+		for (p = 0; p < 2; p++)
+		{
+			theSum[p]			+= theCounts[p];
+			theSumOfSquares[p]	+= (double) theCounts[p] * (double) theCounts[p];
+		}
+	}
+	theMean		= sumA / NT;
+	theVariance	= sumAA / NT - theMean * theMean;
+	r			= (sumAB / NT - theMean * (sumB / NT))
+				/ sqrt(theVariance * (sumBB / NT - (sumB / NT) * (sumB / NT)));
+	printf("  n = %u (version 6.3), over 1e5 tiles:  chi2(99) first %.0f, last %.0f, smallest %.0f;  mean %.5f, variance %.5f;  r(u0,u1) %+.5f\n",
+		(unsigned int) NUM, ChiSquare(theHistA, BINS, NT), ChiSquare(theHistB, BINS, NT), ChiSquare(theHistMin, BINS, NT),
+		theMean, theVariance, r);
+	CHECK(theBad == 0, "n = 1024:  %u numbers out of range", theBad);
+	CHECK(theMinCount == NT, "n = 1024:  the smallest number isn't unique (%u of %u)", theMinCount, (unsigned int) NT);
+	CHECK(ChiSquare(theHistA, BINS, NT) < 160.0, "n = 1024:  first number not uniform");
+	CHECK(ChiSquare(theHistB, BINS, NT) < 160.0, "n = 1024:  last number not uniform");
+	CHECK(ChiSquare(theHistMin, BINS, NT) < 160.0, "n = 1024:  smallest number has the wrong law");
+	CHECK(fabs(theMean - 0.5) < 4.5 * sqrt(1.0 / 12.0 / NT), "n = 1024:  mean");
+	CHECK(fabs(theVariance - 1.0 / 12.0) < 4.5 * sqrt((1.0 / 80.0 - 1.0 / 144.0) / NT), "n = 1024:  variance");
+	CHECK(fabs(r) < 4.0 / sqrt((double) NT), "n = 1024:  objects of a tile correlated");
+	for (p = 0; p < 2; p++)
+	{
+		theMean				= theSum[p] / NT;
+		theVariance			= theSumOfSquares[p] / NT - theMean * theMean;
+		theBinomialMean		= NUM * theP[p];
+		theBinomialVariance	= NUM * theP[p] * (1.0 - theP[p]);
+		theMeanSigma		= sqrt(theBinomialVariance / NT);
+		theVarianceSigma	= sqrt((theBinomialVariance * (1.0 + 3.0 * (NUM - 2.0) * theP[p] * (1.0 - theP[p]))
+								- theBinomialVariance * theBinomialVariance) / NT);
+		printf("  n = %u:  numbers below %g in a tile, over 1e5 tiles:  mean %.4f (binomial %.4f, %+.2f sigma), variance %.4f (binomial %.4f, %+.2f sigma)\n",
+			(unsigned int) NUM, theP[p], theMean, theBinomialMean, (theMean - theBinomialMean) / theMeanSigma,
+			theVariance, theBinomialVariance, (theVariance - theBinomialVariance) / theVarianceSigma);
+		CHECK(fabs(theMean - theBinomialMean) < 4.5 * theMeanSigma, "n = 1024:  the number kept in a tile has the wrong mean");
+		CHECK(fabs(theVariance - theBinomialVariance) < 4.5 * theVarianceSigma, "n = 1024:  the number kept in a tile has the wrong variance");
+	}
 }
 
 static void TestNumbers(void)
@@ -229,6 +310,8 @@ static void TestNumbers(void)
 				CHECK(fabs(theVariance - theBinomialVariance) < 4.5 * theVarianceSigma, "the number kept in a tile has the wrong variance");
 			}
 	}
+
+	TestNumbersDense();
 }
 
 
@@ -358,7 +441,12 @@ static unsigned int PlainCount(
 		theCount		= theNumAnchors;
 		if (aLocation == ObjectsScattered && theFillFlag)
 		{
-			theCount = TileFillCount(theCell->itsFillWord, aSlot - ObjectSlotSeveral);
+			//	(version 6.3:  the number in full, from the honeycomb's list for a row that may show
+			//	more than the fill word's 7 bits hold, read here as CellSeveralCount() should read it)
+			if (theHoneycomb->itsFillCounts[aSlot] != NULL)
+				theCount = ((theCell->itsFillWord & TILE_FILL_EMPTY) != 0 ? 0 : theHoneycomb->itsFillCounts[aSlot][i]);
+			else
+				theCount = TileFillCount(theCell->itsFillWord, aSlot - ObjectSlotSeveral);
 			if (theCount > theNumAnchors)
 				theCount = theNumAnchors;
 		}
@@ -1618,6 +1706,383 @@ static void TestSameAsBefore(ModelData *md, const char *aName, double aBuildRadi
 	}
 }
 
+//	10b.  The numbers per tile with the view off and on.  Outside the de Sitter view a row
+//	may ask for at most 64, and the rows that share the points 64 together;  in the view of
+//	a hyperbolic space, 1,024.  A row keeps its number when the view goes off, and the views
+//	draw it fitted to their own limit, cut from the last rows as before.  With the view on,
+//	the shared rows' points in a tile are all different, up to the pool's 1,024.
+
+static void SetSeveralRowsOnly(ModelData *md, unsigned int aNumRows)
+{
+	//	every tile full, no trends, no scatter;  only the first aNumRows rows several per tile
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		SetFillPercent(md, (ObjectSlot) s, 100.0);
+		SetFillTrend(md, (ObjectSlot) s, TrendNone);
+		SetCountTrend(md, (ObjectSlot) s, TrendNone);
+		SetCountScatter(md, (ObjectSlot) s, ScatterNone);
+		SetFillTiles(md, (ObjectSlot) s, FILL_TILES_SHARED);
+	}
+	SetObjectShown(md, ObjectSlotCenter, false);
+	SetObjectShown(md, ObjectSlotFace, false);
+	SetObjectShown(md, ObjectSlotVertex, false);
+	SetNumSeveralKinds(md, aNumRows);
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + aNumRows; s++)
+	{
+		if (s > ObjectSlotSeveral)
+			SetOwnPoints(md, (ObjectSlot) s, false);
+		SetObjectShown(md, (ObjectSlot) s, true);
+		SetObjectCount(md, (ObjectSlot) s, 1);
+	}
+}
+
+static int CompareObjectsByCosh(const void *a, const void *b)
+{
+	double	d = ((const DeSitterObject *) a)->itsCoshDistance - ((const DeSitterObject *) b)->itsCoshDistance;
+	return (d < 0.0 ? -1 : (d > 0.0 ? +1 : 0));
+}
+
+static unsigned int CoincidentObjects(DeSitterObject *someObjects, unsigned int aNumObjects)
+{
+	//	How many pairs of objects sit at the same place?  (Two objects at one place have
+	//	the same distance, so after sorting by distance they are neighbors, or nearly.)
+	unsigned int	i, j, k, theCount = 0;
+	double			theDifference;
+
+	qsort(someObjects, aNumObjects, sizeof(DeSitterObject), CompareObjectsByCosh);
+	for (i = 0; i < aNumObjects; i++)
+		for (j = i + 1; j < aNumObjects && someObjects[j].itsCoshDistance - someObjects[i].itsCoshDistance < 1.0e-9 * someObjects[i].itsCoshDistance; j++)
+		{
+			theDifference = 0.0;
+			for (k = 0; k < 4; k++)
+				theDifference += fabs(someObjects[i].itsMatrix.m[3][k] - someObjects[j].itsMatrix.m[3][k]);
+			if (theDifference < 1.0e-9 * someObjects[i].itsCoshDistance)
+				theCount++;
+		}
+	return theCount;
+}
+
+static double MeanTileCount(ModelData *md, ObjectSlot aSlot, unsigned int *aLargest, unsigned int *aNumTiles)
+{
+	//	The mean of the row's numbers in the tiles that show some, the largest, and how many tiles show some.
+	Honeycomb		*theHoneycomb = md->itsHoneycomb;
+	unsigned int	i, n, theTiles = 0;
+	double			theSum = 0.0;
+
+	*aLargest = 0;
+	RefreshTileFill(md);
+	for (i = 0; i < theHoneycomb->itsNumCells; i++)
+	{
+		n = CellSeveralCount(theHoneycomb, i, aSlot - ObjectSlotSeveral);
+		if (n == 0)
+			continue;
+		theSum += n;
+		theTiles++;
+		if (n > *aLargest)
+			*aLargest = n;
+	}
+	*aNumTiles = theTiles;
+	return (theTiles > 0 ? theSum / theTiles : 0.0);
+}
+
+static void TestDenseCounts(ModelData *md, const char *aName)
+{
+	static DeSitterObject	theObjects[MAX_OBJECTS];
+	unsigned int	theNum1, theNum2, theCoincident, theCapVaryOff, theCapVaryOn, theCapOff, theCapOn,
+					theLargestOff, theLargestOn, theTilesOff, theTilesOn;
+	double			theMeanOff, theMeanOn;
+	uint64_t		theState = 5551212u;
+	Matrix			theView;
+	bool			theCapped, theAdded;
+
+	printf("10b. %s:  the numbers per tile with the de Sitter view off and on\n", aName);
+	SetDeSitterView(md, false);
+	SetSeveralRowsOnly(md, 1);
+	SetObjectEvenlySpread(md, ObjectSlotSeveral, false);
+	SetObjectDifferentPerTile(md, ObjectSlotSeveral, false);
+
+	//	one row
+	SetObjectCount(md, ObjectSlotSeveral, 1024);
+	CHECK( ! DenseRowsAllowed(md) && SeveralLimit(md) == 64, "view off:  the limit is %u", SeveralLimit(md));
+	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 64, "view off:  a row asking for 1024 has %u, not 64", md->itsObjects[ObjectSlotSeveral].itsCount);
+	SetDeSitterView(md, true);
+	CHECK(DenseRowsAllowed(md) && SeveralLimit(md) == 1024, "view on:  the limit is %u", SeveralLimit(md));
+	CHECK(SeveralRoom(md, ObjectSlotSeveral) == 1024, "view on:  room %u, not 1024", SeveralRoom(md, ObjectSlotSeveral));
+	SetObjectCount(md, ObjectSlotSeveral, 1024);
+	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 1024 && SeveralCount(md, ObjectSlotSeveral) == 1024
+	   && SeveralTotal(md) == 1024 && md->itsNumScatterPoints[ObjectSlotSeveral] == 1024,
+		"view on:  a row of 1024 has %u, draws %u, %u in all, %u points", md->itsObjects[ObjectSlotSeveral].itsCount,
+		SeveralCount(md, ObjectSlotSeveral), SeveralTotal(md), md->itsNumScatterPoints[ObjectSlotSeveral]);
+	SetDeSitterView(md, false);
+	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 1024 && SeveralCount(md, ObjectSlotSeveral) == 64
+	   && SeveralTotal(md) == 64 && md->itsNumScatterPoints[ObjectSlotSeveral] == 64,
+		"view off again:  the row keeps %u, draws %u, %u in all, %u points (1024, 64, 64, 64 expected)", md->itsObjects[ObjectSlotSeveral].itsCount,
+		SeveralCount(md, ObjectSlotSeveral), SeveralTotal(md), md->itsNumScatterPoints[ObjectSlotSeveral]);
+	SetDeSitterView(md, true);
+	CHECK(SeveralCount(md, ObjectSlotSeveral) == 1024 && md->itsNumScatterPoints[ObjectSlotSeveral] == 1024,
+		"view on again:  draws %u, %u points", SeveralCount(md, ObjectSlotSeveral), md->itsNumScatterPoints[ObjectSlotSeveral]);
+
+	//	numbers that vary from tile to tile (uniform scatter, from 0 to twice the number):  with the view off
+	//	the row of 1024 draws 64, so a tile shows the smaller of 64 and 128 u for u uniform from 0 to 1,
+	//	48 on average (standard deviation 20.7);  with the view on, the smaller of 1024 and 2048 u,
+	//	768 on average (standard deviation 331)
+	SetCountScatter(md, ObjectSlotSeveral, ScatterUniform);
+	SetDeSitterView(md, false);
+	theMeanOff = MeanTileCount(md, ObjectSlotSeveral, &theLargestOff, &theTilesOff);
+	SetDeSitterView(md, true);
+	theMeanOn = MeanTileCount(md, ObjectSlotSeveral, &theLargestOn, &theTilesOn);
+	printf("    a row of 1024 a tile, uniform scatter:  the view off shows %.1f a tile on average, at most %u (48 and 64 expected);  on, %.1f, at most %u (768 and 1024);  %u and %u tiles\n",
+		theMeanOff, theLargestOff, theMeanOn, theLargestOn, theTilesOff, theTilesOn);
+	CHECK(theTilesOff > 100 && fabs(theMeanOff - 48.0) < 0.5 + 5.0 * 20.7 / sqrt(theTilesOff) && theLargestOff == 64,
+		"view off:  the tiles show %.1f on average, at most %u", theMeanOff, theLargestOff);
+	CHECK(theTilesOn > 100 && fabs(theMeanOn - 768.0) < 0.5 + 5.0 * 331.0 / sqrt(theTilesOn) && theLargestOn > 127 && theLargestOn <= 1024,
+		"view on:  the tiles show %.1f on average, at most %u", theMeanOn, theLargestOn);
+	SetCountScatter(md, ObjectSlotSeveral, ScatterNone);
+
+	//	a second row:  points of its own when the shared ones hold 64 or more;  shared, the room that is left
+	SetObjectCount(md, ObjectSlotSeveral, 1000);
+	theAdded = AddSeveralKind(md);
+	CHECK(theAdded && md->itsObjects[ObjectSlotSeveral2].itsOwnPoints, "the row added to 1000 shared objects has %s",
+		theAdded ? "no points of its own" : "not been added");
+	SetOwnPoints(md, ObjectSlotSeveral2, false);
+	SetObjectCount(md, ObjectSlotSeveral2, 1024);
+	CHECK(md->itsObjects[ObjectSlotSeveral2].itsCount == 24 && SeveralFirst(md, ObjectSlotSeveral2) == 1000 && SeveralTotal(md) == 1024,
+		"view on:  the second shared row has %u, from %u, %u in all (24, 1000, 1024 expected)",
+		md->itsObjects[ObjectSlotSeveral2].itsCount, SeveralFirst(md, ObjectSlotSeveral2), SeveralTotal(md));
+	SetDeSitterView(md, false);
+	CHECK(SeveralCount(md, ObjectSlotSeveral) == 63 && SeveralCount(md, ObjectSlotSeveral2) == 1
+	   && SeveralFirst(md, ObjectSlotSeveral2) == 63 && SeveralTotal(md) == 64 && SeveralRoom(md, ObjectSlotSeveral2) == 1,
+		"view off:  the shared rows draw %u and %u, from %u, %u in all, room %u (63, 1, 63, 64, 1 expected)",
+		SeveralCount(md, ObjectSlotSeveral), SeveralCount(md, ObjectSlotSeveral2), SeveralFirst(md, ObjectSlotSeveral2),
+		SeveralTotal(md), SeveralRoom(md, ObjectSlotSeveral2));
+	SetDeSitterView(md, true);
+
+	//	with points of its own, 1024 of its own
+	SetOwnPoints(md, ObjectSlotSeveral2, true);
+	SetObjectCount(md, ObjectSlotSeveral2, 1024);
+	CHECK(md->itsObjects[ObjectSlotSeveral2].itsCount == 1024 && SeveralCount(md, ObjectSlotSeveral2) == 1024
+	   && SeveralTotal(md) == 1000 && md->itsNumScatterPoints[ObjectSlotSeveral2] == 1024,
+		"view on:  the row with its own points has %u, draws %u, shared %u, %u points",
+		md->itsObjects[ObjectSlotSeveral2].itsCount, SeveralCount(md, ObjectSlotSeveral2), SeveralTotal(md),
+		md->itsNumScatterPoints[ObjectSlotSeveral2]);
+	SetDeSitterView(md, false);
+	CHECK(SeveralCount(md, ObjectSlotSeveral) == 64 && SeveralCount(md, ObjectSlotSeveral2) == 64,
+		"view off:  the rows draw %u and %u (64 and 64 expected)", SeveralCount(md, ObjectSlotSeveral), SeveralCount(md, ObjectSlotSeveral2));
+	SetDeSitterView(md, true);
+
+	//	numbers of 64 or fewer that vary from tile to tile:  the view on keeps 64 as the limit
+	SetOwnPoints(md, ObjectSlotSeveral2, false);
+	SetObjectCount(md, ObjectSlotSeveral, 40);
+	SetObjectCount(md, ObjectSlotSeveral2, 20);
+	SetCountScatter(md, ObjectSlotSeveral, ScatterExponential);
+	theCapOn		= SeveralCap(md, ObjectSlotSeveral);
+	theCapVaryOn	= SeveralCapTotal(md);
+	SetDeSitterView(md, false);
+	theCapOff		= SeveralCap(md, ObjectSlotSeveral);
+	theCapVaryOff	= SeveralCapTotal(md);
+	SetDeSitterView(md, true);
+	CHECK(theCapOn == theCapOff && theCapVaryOn == theCapVaryOff && theCapVaryOn <= 64,
+		"numbers of 64 or fewer that vary:  view on, the row may show %u and the rows %u;  view off, %u and %u",
+		theCapOn, theCapVaryOn, theCapOff, theCapVaryOff);
+	SetCountScatter(md, ObjectSlotSeveral, ScatterNone);
+
+	//	different in each tile:  1000 + 24 objects of the shared rows, all at different points
+	SetObjectCount(md, ObjectSlotSeveral, 1000);
+	SetObjectCount(md, ObjectSlotSeveral2, 1024);
+	SetObjectDifferentPerTile(md, ObjectSlotSeveral, true);
+	RefreshAllScatterPoints(md);
+	SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
+	theNum1 = CollectDeSitterObjects(md, ObjectSlotSeveral, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0,
+				theObjects, MAX_OBJECTS, &theCapped);
+	theNum2 = CollectDeSitterObjects(md, ObjectSlotSeveral2, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0,
+				theObjects + theNum1, MAX_OBJECTS - theNum1, &theCapped);
+	theCoincident = CoincidentObjects(theObjects, theNum1 + theNum2);
+	printf("    rows of 1000 and 24 objects a tile, different in each tile:  %u and %u objects kept, %u pairs at the same place\n",
+		theNum1, theNum2, theCoincident);
+	CHECK(theNum1 > 0 && theNum2 > 0 && theCoincident == 0, "the shared rows' objects:  %u pairs at the same place", theCoincident);
+	SetObjectDifferentPerTile(md, ObjectSlotSeveral, false);
+	SetDeSitterView(md, false);
+}
+
+//	10c.  Evenly spread points, more than 64 (Mitchell's best candidate):  inside the Dirichlet
+//	domain, the same each time for the same seed, and farther apart than random points, counting
+//	the points' images in the neighboring tiles.
+
+static void NearestDistances(MatrixList *somePairings, const Vector *somePoints, unsigned int aNumPoints,
+	double *aSmallest, double *aMean)
+{
+	static Vector	theImages[1024 * 64];
+	unsigned int	theNumImages = 0, i, j, t, theNumTransforms;
+	double			c, theBest, theSum = 0.0;
+
+	theNumTransforms = (somePairings != NULL ? somePairings->itsNumMatrices : 0);
+	if (theNumTransforms > 63)
+		theNumTransforms = 63;
+	for (j = 0; j < aNumPoints; j++)
+	{
+		theImages[theNumImages++] = somePoints[j];
+		for (t = 0; t < theNumTransforms; t++)
+			VectorTimesMatrix((Vector *) &somePoints[j], &somePairings->itsMatrices[t], &theImages[theNumImages++]);
+	}
+	*aSmallest = 1.0e9;
+	for (i = 0; i < aNumPoints; i++)
+	{
+		theBest = 1.0e9;
+		for (j = 0; j < theNumImages; j++)
+		{
+			if (j == i * (theNumTransforms + 1))	//	the point itself
+				continue;
+			c = somePoints[i].v[3] * theImages[j].v[3] - somePoints[i].v[0] * theImages[j].v[0]
+			  - somePoints[i].v[1] * theImages[j].v[1] - somePoints[i].v[2] * theImages[j].v[2];
+			if (c < theBest)
+				theBest = c;
+		}
+		theBest = acosh(fmax(theBest, 1.0));
+		theSum += theBest;
+		if (theBest < *aSmallest)
+			*aSmallest = theBest;
+	}
+	*aMean = theSum / aNumPoints;
+}
+
+static void TestDensePoints(ModelData *md, const char *aName)
+{
+	static Vector	theSpread[1024], theAgain[1024], theRandom[1024];
+	MatrixList		*thePairings;
+	ErrorText		theError;
+	unsigned int	i, theOutside = 0;
+	double			theTime, theSmallest, theMean, theRandomSmallest, theRandomMean;
+
+	printf("10c. %s:  1024 evenly spread points (the best of 12 random candidates each)\n", aName);
+	theTime		= Now();
+	theError	= MakeScatterPoints(md->itsDirichletDomain, md->itsSpaceType, 1024, true, 4242u, theSpread);
+	theTime		= Now() - theTime;
+	CHECK(theError == NULL, "%s:  no points", aName);
+	if (theError != NULL)
+		return;
+	MakeScatterPoints(md->itsDirichletDomain, md->itsSpaceType, 1024, true, 4242u, theAgain);
+	MakeScatterPoints(md->itsDirichletDomain, md->itsSpaceType, 1024, false, 4242u, theRandom);
+	for (i = 0; i < 1024; i++)
+		if ( ! DirichletDomainContainsPoint(md->itsDirichletDomain, &theSpread[i]) )
+			theOutside++;
+	thePairings = GetDirichletDomainFacePairings(md->itsDirichletDomain);
+	NearestDistances(thePairings, theSpread, 1024, &theSmallest, &theMean);
+	NearestDistances(thePairings, theRandom, 1024, &theRandomSmallest, &theRandomMean);
+	FreeMatrixList(&thePairings);
+	printf("    made in %.2f s;  %u outside the domain;  the nearest other point at least %.4f away (random points %.4f), on average %.4f (random %.4f)\n",
+		theTime, theOutside, theSmallest, theRandomSmallest, theMean, theRandomMean);
+	CHECK(theOutside == 0, "%s:  %u points outside the domain", aName, theOutside);
+	CHECK(memcmp(theSpread, theAgain, sizeof(theSpread)) == 0, "%s:  not the same points for the same seed", aName);
+	CHECK(theSmallest > 2.0 * theRandomSmallest, "%s:  the spread points come as close as %.4f (random points %.4f)", aName, theSmallest, theRandomSmallest);
+	CHECK(theMean > 1.2 * theRandomMean, "%s:  the spread points are %.4f apart on average (random points %.4f)", aName, theMean, theRandomMean);
+}
+
+//	10d.  Rows of up to 1,024 objects a tile against the plain count (part 2's), which takes
+//	every object of every tile straight from the definitions:  the same objects, in three ways
+//	(one row the same in every tile;  rows different in each tile, shared and with points of
+//	their own;  the same with some tiles empty and numbers per tile that vary, more than
+//	the tile's 7-bit count holds).  A tiling 1 less deep than the other parts', since the plain
+//	count takes every object of every tile.  Then the time that a frame takes for each row.
+
+static void SetDenseMode(ModelData *md, unsigned int aMode)
+{
+	SetSeveralRowsOnly(md, aMode == 0 ? 1 : 3);
+	if (aMode == 0)
+	{
+		SetObjectEvenlySpread(md, ObjectSlotSeveral, true);
+		SetObjectDifferentPerTile(md, ObjectSlotSeveral, false);
+		SetObjectCount(md, ObjectSlotSeveral, 1024);
+	}
+	else
+	{
+		SetObjectDifferentPerTile(md, ObjectSlotSeveral, true);
+		SetOwnPoints(md, ObjectSlotSeveral3, true);
+		SetObjectDifferentPerTile(md, ObjectSlotSeveral3, false);
+		SetObjectEvenlySpread(md, ObjectSlotSeveral3, true);
+		SetObjectCount(md, ObjectSlotSeveral, 500);
+		SetObjectCount(md, ObjectSlotSeveral2, 200);
+		SetObjectCount(md, ObjectSlotSeveral3, aMode == 1 ? 1024 : 300);
+		SetRowOrientation(md, ObjectSlotSeveral2, OrientationRandom);
+		SetRowSize(md, ObjectSlotSeveral3, SizeRandom, 0.3, 0.0);
+		if (aMode == 2)
+		{
+			SetFillPercent(md, ObjectSlotSeveral, 60.0);
+			SetCountScatter(md, ObjectSlotSeveral, ScatterUniform);
+			SetFillPercent(md, ObjectSlotSeveral3, 40.0);
+			SetFillTiles(md, ObjectSlotSeveral3, FILL_TILES_OWN);
+			SetCountScatter(md, ObjectSlotSeveral3, ScatterExponential);
+		}
+	}
+	RefreshAllScatterPoints(md);
+	RefreshAllVariety(md);
+}
+
+static void TestDenseAgainstPlain(const char *aPath, double aBuildRadius)
+{
+	static DeSitterObject	theObjects[MAX_OBJECTS];
+	static const char * const	theModes[3] = {"one row of 1024, the same evenly spread points in every tile",
+										   "rows of 500 and 200 sharing points and 1024 with points of their own, different in each tile",
+										   "the same with 60% and 40% of the tiles filled, numbers that vary, up to 824 and 1024"};
+	ModelData		*md;
+	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+	unsigned int	theMode, v, s, n, theLargest, theTiles;
+	uint64_t		theState = 271828u;
+	Matrix			theView;
+	double			theKept, theExpected, theVariance, theTime, theFirst, theMean;
+	bool			theCapped;
+
+	md = LoadSpace(aPath, aBuildRadius);
+	if (md == NULL) { gFailures++; return; }
+	printf("10d. %s built to depth %.1f:  rows of up to 1024 a tile against the plain count\n", theName, aBuildRadius);
+	SetDeSitterView(md, true);
+	for (theMode = 0; theMode < 3; theMode++)
+	{
+		SetDenseMode(md, theMode);
+		printf("    %s (the rows may show %u, %u and %u in a tile)\n", theModes[theMode],
+			SeveralCap(md, ObjectSlotSeveral), theMode > 0 ? SeveralCap(md, ObjectSlotSeveral2) : 0,
+			theMode > 0 ? SeveralCap(md, ObjectSlotSeveral3) : 0);
+		if (theMode == 2)
+		{
+			//	the first row's numbers, the smaller of 824 and 1000 u for u uniform from 0 to 1:
+			//	484.5 on average (standard deviation 267) in the tiles that show some, more than 127 in many
+			theMean = MeanTileCount(md, ObjectSlotSeveral, &theLargest, &theTiles);
+			printf("      row 1's numbers per tile:  %.1f on average in the %u tiles that show some (484.5 expected), at most %u\n",
+				theMean, theTiles, theLargest);
+			CHECK(theTiles > 20 && fabs(theMean - 484.5) < 0.5 + 5.0 * 267.0 / sqrt(theTiles) && theLargest > 127 && theLargest <= 824,
+				"%s:  row 1 shows %.1f a tile on average, at most %u", theName, theMean, theLargest);
+		}
+		for (v = 0; v < 2; v++)
+		{
+			//	(The two observers see mostly the same far objects, so each one's count is checked on its own.)
+			theKept = theExpected = theVariance = 0.0;
+			SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
+			for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+			{
+				if (v == 0)
+				{
+					//	the time of a frame, after the first, which prepares the lists
+					theFirst = Now();
+					n = CollectDeSitterObjects(md, (ObjectSlot) s, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0, theObjects, MAX_OBJECTS, &theCapped);
+					theFirst = Now() - theFirst;
+					theTime = Now();
+					n = CollectDeSitterObjects(md, (ObjectSlot) s, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0, theObjects, MAX_OBJECTS, &theCapped);
+					theTime = Now() - theTime;
+					printf("      row %u:  %u objects kept in the whole sky;  the first frame took %.1f ms, the next %.2f ms\n",
+						s - ObjectSlotSeveral + 1, n, 1000.0 * theFirst, 1000.0 * theTime);
+				}
+				CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, &theKept, &theExpected, &theVariance);
+			}
+			printf("      all rows, observer %u:  kept %.0f, expected %.1f +- %.1f (%+.2f sigma)\n",
+				v + 1, theKept, theExpected, sqrt(theVariance), (theKept - theExpected) / sqrt(theVariance));
+			CHECK(fabs(theKept - theExpected) < 5.0 * sqrt(theVariance), "%s, %s, observer %u:  kept %.0f, expected %.1f",
+				theName, theModes[theMode], v + 1, theKept, theExpected);
+		}
+	}
+	free(md);
+}
+
 static void TestDenseRows(const char *aPath, double aBuildRadius)
 {
 	ModelData		*md;
@@ -1626,6 +2091,19 @@ static void TestDenseRows(const char *aPath, double aBuildRadius)
 	md = LoadSpace(aPath, aBuildRadius);
 	if (md == NULL) { gFailures++; return; }
 	TestSameAsBefore(md, theName, aBuildRadius);
+	TestDenseCounts(md, theName);
+	free(md);
+	TestDenseAgainstPlain(aPath, aBuildRadius - 1.0);
+}
+
+static void TestSpreadPoints(const char *aPath)
+{
+	ModelData		*md;
+	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+
+	md = LoadSpace(aPath, 1.0);	//	the Dirichlet domain is all it needs
+	if (md == NULL) { gFailures++; return; }
+	TestDensePoints(md, theName);
 	free(md);
 }
 
@@ -1634,6 +2112,13 @@ int main(int argc, char **argv)
 	int	i;
 
 	ClearTally(&gRedshiftTally, NUM_Z_BINS, gZBinEdges);
+	if (argc >= 3 && strcmp(argv[1], "spread") == 0)
+	{
+		for (i = 2; i < argc; i++)
+			TestSpreadPoints(argv[i]);
+		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
+		return (gFailures == 0 ? 0 : 1);
+	}
 	if (argc >= 4 && strcmp(argv[1], "dense") == 0)
 	{
 		for (i = 2; i + 1 < argc; i += 2)

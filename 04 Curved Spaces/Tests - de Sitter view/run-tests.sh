@@ -179,6 +179,7 @@ run_everything()
 		MORE_SPACES=()
 		TELESCOPES=("$SPACES/Hyperbolic First.gen" 4.5 6.0 0.4)
 		DEEP_TILINGS=("$SPACES/Hyperbolic First.gen" 3.0 30 0)
+		SPREAD_SPACES=("$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$SPACES/Seifert Weber R.gen")
 		NUM_DRAWS=600
 	else
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
@@ -188,6 +189,7 @@ run_everything()
 		#	Each deep tiling comes with the full tiling's depth, the field of view in degrees,
 		#	and 0 if every tile is full or 1 if some tiles are empty.  (The last one's horn comes in two stages.)
 		DEEP_TILINGS=("$SPACES/Hyperbolic First.gen" 3.0 30 0  "$SPACES/Hyperbolic First.gen" 3.0 30 1  "$SPACES/Mirrored Dodecahedron.gen" 2.0 40 0  "$SPACES/Seifert Weber R.gen" 3.0 40 0  "$SPACES/Hyperbolic First.gen" 5.5 30 0)
+		SPREAD_SPACES=("$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$SPACES/Seifert Weber R.gen"  "$SPACES/Hyperbolic Second.gen" "$SPACES/Hyperbolic Third.gen")
 		NUM_DRAWS=6000
 		run_test "1. The numbers that decide which objects are kept"			"$OUT/test-kept-objects"
 	fi
@@ -198,8 +200,9 @@ run_everything()
 	fi
 	run_test "   The same objects in a telescope tiling"						"$OUT/test-kept-objects" telescope "${TELESCOPES[@]}"
 	run_test "   The same objects in the deep tiling"							"$OUT/test-kept-objects" deep "${DEEP_TILINGS[@]}"
-	run_test "   Rows of more than 64 objects a tile, and the same objects as 6.2.2 for the others" \
+	run_test "   Rows of more than 64 objects a tile, and those of 64 or fewer as before" \
 																				"$OUT/test-kept-objects" dense "${SOME_SPACES[@]}" "${MORE_SPACES[@]}"
+	run_test "   More than 64 evenly spread points"									"$OUT/test-kept-objects" spread "${SPREAD_SPACES[@]}"
 	run_test "3. The kept objects as the renderer's instance buffers take them"	"$OUT/test-instance-buffers" "${SOME_SPACES[@]}"
 	run_test "4. The GPU functions with the view off, before and after"			compare_view_off "$NUM_DRAWS"
 	run_test "5. The GPU functions with the view on"							"$OUT/test-gpu-view-on" "${SOME_SPACES[@]}"

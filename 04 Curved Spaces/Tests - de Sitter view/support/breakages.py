@@ -28,7 +28,10 @@
 #	laws with the second luminosity distance (A01 to A06, A18, A19, B01, B05 to
 #	B08), "Black beyond the range" (A07 to A17, B02 to B04), and changes to the
 #	fragment functions with those settings off, which only the comparison before
-#	and after can notice (C01 to C04).
+#	and after can notice (C01 to C04).  Version 6.3 (14 December 2026) adds the
+#	rows of up to 1,024 objects a tile in the de Sitter view (D01 to D11):  the
+#	limits and the counts the views draw, the numbers per tile in full, the blocks
+#	of objects the thinning passes over, and the evenly spread points.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -47,6 +50,7 @@ GPU    = "04 Curved Spaces/Source - common/CurvedSpacesGPUFunctions.metal"
 GPUH   = "04 Curved Spaces/Source - common/CurvedSpacesGPUDefinitions.h"
 OPT    = "04 Curved Spaces/Source - common/C code/CurvedSpacesOptions.c"
 COMMON = "04 Curved Spaces/Source - common/C code/CurvedSpaces-Common.h"
+DIRICH = "04 Curved Spaces/Source - common/C code/CurvedSpacesDirichlet.c"
 
 #	Each entry:  a tag and what the breakage does, the file, the text to replace,
 #	the text to put in its place, and how many times the first text occurs in the file.
@@ -82,6 +86,17 @@ BREAKAGES = [
  ("C02 fragment: redshift a little too small (settings off)", GPU, "\t\ttheRedshift = in.redshift;\n\t\tif (uniforms.itsRedshiftBlack", "\t\ttheRedshift = in.redshift * 0.999h;\n\t\tif (uniforms.itsRedshiftBlack", 1),
  ("C03 fragment: dark background a little too dim (settings off)", GPU, "\t\t\ttmpFragmentColor.rgb = (in.depthCue * theLight) * tmpFragmentColor.rgb;", "\t\t\ttmpFragmentColor.rgb = (in.depthCue * theLight * 0.999h) * tmpFragmentColor.rgb;", 1),
  ("C04 star: spikes a little too bright", GPU, "\t\treturn half4(in.color.rgb * half(min(theIntensity, 64.0f)), 0.0h);", "\t\treturn half4(in.color.rgb * half(min(theIntensity, 63.0f)), 0.0h);", 1),
+ ("D01 counts of 64 or fewer drawn to 1024 (view on)", OPT, "return (DenseRowsAllowed(md) && ! CountsFitScattered(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", "return (DenseRowsAllowed(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", 1),
+ ("D02 thinning passes over blocks that keep some", DIRICH, "&& (double) theTileBlocks[k / THINNING_BLOCK] >= theBlockLimit)", "&& (double) theTileBlocks[k / THINNING_BLOCK] >= 0.5 * theBlockLimit)", 1),
+ ("D03 a block's smallest number misses its first", DIRICH, "for (k = b * THINNING_BLOCK; k < theBlockEnd; k++)", "for (k = b * THINNING_BLOCK + 1; k < theBlockEnd; k++)", 1),
+ ("D04 no numbers in full beyond 127 a tile", DIRICH, "&& thePlan->itsCap > TILE_FILL_COUNT_MASK);", "&& thePlan->itsCap > TILE_FILL_COUNT_MASK && false);", 1),
+ ("D05 CellSeveralCount reads only the 7 bits", DIRICH, "\tif (theCounts != NULL)\n", "\tif (false)\n", 1),
+ ("D06 points not remade when the view changes", OPT, "\tmd->itsDeSitterView = aDeSitterView;\n\tRefreshSeveralPoints(md, false);\n", "\tmd->itsDeSitterView = aDeSitterView;\n", 1),
+ ("D07 spread points ignore their own images", DIRICH, "for (t = 1; t < theNumTransforms; t++)", "for (t = theNumTransforms; t < theNumTransforms; t++)", 1),
+ ("D08 spread points:  the first candidate, not the best", DIRICH, "if (c == 0 || theNearest < theBestNearest)", "if (c == 0)", 1),
+ ("D09 1024 a tile with the view off too", OPT, "\treturn (DenseRowsAllowed(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", "\treturn MAX_DENSE_OBJECTS;", 1),
+ ("D10 a row's count not cut to the view's limit", OPT, "\t\tif (someCounts[r] > aLimit)\n\t\t\tsomeCounts[r] = aLimit;", "\t\tif (false)\n\t\t\tsomeCounts[r] = aLimit;", 1),
+ ("D11 the tiles' numbers from the stored count", DIRICH, "thePlan->itsCount\t\t= SeveralCount(md, (ObjectSlot) s);", "thePlan->itsCount\t\t= md->itsObjects[s].itsCount;", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

@@ -1,5 +1,5 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.2.2)
-=======================================================
+Curved Spaces -- deep hyperbolic tiling (version 6.3)
+=====================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
 GNU General Public License, version 2 or later), modified to tile hyperbolic
@@ -132,13 +132,20 @@ window's third row, has the field zoom on its own, apart from the main view:
 about the pointer with the scroll wheel or a pinch, and continuously, at a
 speed that can be changed or reversed as it goes (see "The Deep Field window").
 
+Version 6.3 (not yet released) lets a row of Several per tile show up to 1,024
+objects in a tile in the de Sitter view of a hyperbolic space, where every
+view showed at most 64.  The view keeps few of a tile's objects, so it can
+afford many more.  The other views still draw at most 64 of a row in a tile,
+and rows of 64 or fewer show the same objects as in version 6.2.2 (see "Many
+objects per tile" in "The de Sitter view").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").
+from Weeks' code").  Version 6.3's changes are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -473,9 +480,13 @@ Objects tab
   Number            For each row of Several per tile:  how many of its kind in
                     each tile, from 1, at most 64 in all for the rows that
                     share the points, and at most 64 for each row with points
-                    of its own.  A row's settings can make the number change
-                    with the distance and from tile to tile (see "Filling some
-                    of the tiles").
+                    of its own.  In the de Sitter view of a hyperbolic space
+                    the limit is 1,024 (since version 6.3;  see "Many objects
+                    per tile" in "The de Sitter view").  The menu's items
+                    beyond 64 are dimmed in the other views, and a row set
+                    beyond 64 keeps its number there, drawn as 64.  A row's
+                    settings can make the number change with the distance and
+                    from tile to tile (see "Filling some of the tiles").
 
   Same in every tile, Different in each tile
                     For Several per tile, all its rows:  every tile holds the
@@ -734,18 +745,24 @@ Several per tile
                Lloyd's method:  each of 4,000 random sample points is given to
                the nearest point, counting the points' images in the
                neighboring tiles, and each point moves to the center of its
-               samples.  With Different in each tile, each tile takes its
+               samples.  More than 64 evenly spread points (since version 6.3)
+               are chosen by Mitchell's best candidate instead:  each is the
+               best of 12 random candidates, the one farthest from the points
+               before it, from their images in the neighboring tiles and from
+               its own.  With Different in each tile, each tile takes its
                points from a fixed set of 1,024 random points, chosen by a
                number computed from the tile's position, so a tile keeps its
-               points when the tiling is rebuilt.  The rows of Several per tile
-               share these points, each taking its own run of them:  with 10
-               galaxy clusters and 4 quasars in each tile, the clusters take
-               the first 10 points and the quasars the next 4, so no two
-               objects sit at the same point.  Rows 2 to 8 can have points of
-               their own instead, chosen as the shared ones are, with the row's
-               own Spread, Each tile and New positions, up to 64 objects each;
-               when the 64 shared points are taken, Add a kind gives the new
-               row points of its own.
+               points when the tiling is rebuilt.  (So with 1,024 a tile, every
+               tile has all of the set's points, each tile in its own order.)
+               The rows of Several per tile share these points, each taking its
+               own run of them:  with 10 galaxy clusters and 4 quasars in each
+               tile, the clusters take the first 10 points and the quasars the
+               next 4, so no two objects sit at the same point.  Rows 2 to 8
+               can have points of their own instead, chosen as the shared ones
+               are, with the row's own Spread, Each tile and New positions, up
+               to 64 objects each (1,024 in the de Sitter view of a hyperbolic
+               space);  when the rows that share the points have 64 or more,
+               Add a kind gives the new row points of its own.
 
 In the 3-sphere and the odd-order lens spaces, the placements other than tile
 centers are not available, and neither point sources nor the quasar's nucleus
@@ -792,12 +809,19 @@ the tile's scatter factor (none; uniform from 0 to 2; or exponential with mean
 1, cut at 4.83), rounded at random to a whole number with the same mean.  Rows
 with the same tile numbers share each tile's scatter factor, so a rich tile is
 rich in all of them.  The rows that share the points show at most 64 objects
-per tile in all; when the numbers ask for more, they are cut back to fit.
+per tile in all; when the numbers ask for more, they are cut back to fit.  In
+the de Sitter view of a hyperbolic space the limit is 1,024 (since version
+6.3) when a row's Number, or the Numbers of the rows that share the points
+together, are more than 64.  Numbers of 64 or fewer that vary from tile to
+tile keep the limit of 64 in that view too, so that they show the same
+objects as in version 6.2.2.
 
 With the defaults (every tile filled, no trends, no scatter) the program draws
 what version 6.0.1 draws.  On the GPU each tile carries a 64-bit word with
 flags for the tile centers, face centers and vertices and a 7-bit count for
-each of the eight rows several per tile.
+each of the eight rows several per tile.  A row that may show more than 127 in
+a tile (since version 6.3) keeps its tiles' numbers in full in a list of its
+own;  the 7-bit count then holds at most 127.
 
 
 Variety among the objects
@@ -927,7 +951,8 @@ whose integral over all redshifts is n pi^2.  So the whole static universe
 holds pi^2 / Vol objects for each object per tile, on the average:  with one
 object in each tile, about 10 in Hyperbolic First, Second and Third, 2.3 in
 the mirrored dodecahedron and 0.9 in the Seifert-Weber space.  The view is
-sparse.  A row of 64 objects per tile shows 64 times as many.
+sparse.  A row of 64 objects per tile shows 64 times as many, and a row may
+have up to 1,024 a tile in this view (see "Many objects per tile" below).
 
 Which objects are kept.  Each object has a number u of its own, uniform from
 0 to 1, computed from its tile's position, its row and its place in the row.
@@ -951,6 +976,25 @@ drawn as before, where the optical geometry has them.  Each point of an object
 is drawn in its own direction at its own light-travel distance, so the walls
 and the objects hide one another as they should.  The panel's count of the
 objects at vertices in the view counts the objects kept.
+
+Many objects per tile (since version 6.3).  Since the view keeps so few, its
+rows of Several per tile may have up to 1,024 objects a tile in a hyperbolic
+space, where the other views draw at most 64.  The Number menu then offers 96
+to 1,024;  the rows that share the points may have 1,024 a tile together, and
+a row with points of its own 1,024.  A row keeps its number when the view is
+turned off, and the other views draw it cut back to 64, as before;  the
+Objects tab's summary then adds "More per tile, as set, in the de Sitter view
+of a hyperbolic space."  Rows of 64 or fewer show the same objects as in
+version 6.2.2, with the view on and off.  A row of 1,024 a tile keeps about
+10,700 objects in the whole sky of Hyperbolic First, 2,400 in the mirrored
+dodecahedron and 900 in the Seifert-Weber space.  To find them quickly, the
+view keeps the smallest number u of each block of 32 objects of a tile, and
+passes over a block whose smallest number is too large for the tile's
+distance.  On one core of the test computer, a frame then took 2.5 to 9
+milliseconds for such a row in the whole sky, after a first frame of 20 to
+124 milliseconds on a new tiling.  More than 64 evenly spread points are
+chosen by Mitchell's best candidate (see "Where the objects go"), which took
+0.2 to 0.4 s for 1,024 points.
 
 Brightness.  With de Sitter's law the luminosity distance is D_L = tanh d,
 and the solid angle of a small image of fixed proper size goes as 1/tanh^2 d.
@@ -2410,6 +2454,15 @@ The modifications were made on an Apple M1 Mac.
     only in the author's name (see "Changes from Weeks' code").  The viewer
     mode, Window > Program Icon, the opening field and the sets and Resume of
     Deep Field Downloads were not looked at on a screen before this release.
+-   Version 6.3 (not yet released).  On 14 December 2026, on one core of a
+    Linux computer, the full set of tests passed, with the new part 10 (rows
+    of up to 1,024 objects a tile;  see the tests' Read Me), and all 11 of
+    the new deliberate breakages were noticed.  At every push GitHub runs the
+    tests on Linux and on macOS and builds the program, as for version 6.2.2.
+    The program has not been opened with this version:  the Number menu
+    beyond 64, the total below the rows, the summary's note and the frame
+    rate with 1,024 objects a tile are still to be looked at on a Mac (check
+    9 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -2950,6 +3003,43 @@ Version 6.2.2:
     .github/workflows/tests.yml that runs it on macOS.  It is not part of the
     program.
 
+Version 6.3 (not yet released):
+
+-   CurvedSpaces-Common.h:  MAX_DENSE_OBJECTS (1,024, the size of the set of
+    random points that Different in each tile draws from), the rows' points
+    kept for that many;  the honeycomb's itsThinningBlocks and itsFillCounts;
+    DenseRowsAllowed(), SeveralLimit(), SeveralCount() and CellSeveralCount().
+-   CurvedSpacesOptions.c:  the limit of a row several per tile by view
+    (DenseRowsAllowed(), SeveralLimit());  each row's count as the view draws
+    it (SeveralCount(), FitCounts(), and SeveralDrawLimit() with
+    CountsFitScattered(), which keep 64 for numbers of 64 or fewer that vary
+    from tile to tile);  SeveralCaps(), SeveralCapTotal(), SeveralRoom(),
+    AddSeveralKind() and the counts kept up to 1,024;  SetDeSitterView()
+    makes the rows' points again.
+-   CurvedSpacesDirichlet.c:  the tiles' numbers in full for a row that may
+    show more than 127 in a tile (RefreshTileFill(), the fill task,
+    CellSeveralCount());  the smallest number u of each block of 32 objects
+    of a listed tile (ThinningBlocksTask(), run from PrepareThinningCells()),
+    and CollectDeSitterObjects() passing over the blocks that keep nothing;
+    evenly spread points by Mitchell's best candidate beyond 64
+    (SpreadByBestCandidate(), from MakeScatterPoints());  TileFillSignature()
+    and the fill plan with the counts as drawn.
+-   CurvedSpacesRenderer.m:  DE_SITTER_MAX_OBJECTS 32,768 (was 16,384).
+-   CurvedSpacesWindowController.m:  the Number menu's items 96 to 1,024,
+    dimmed with a tool tip where the view does not allow them;  the total
+    below the rows with the view's limit and a tool tip;  the summary with
+    the counts drawn and, when they differ from the numbers set, "More per
+    tile, as set, in the de Sitter view of a hyperbolic space." (not in the
+    legend);  settings read with counts up to 1,024.
+-   build-mac.sh:  version 6.3 (build 23).  The Xcode project's Mac target
+    has version 6.3 (23).
+-   Tests - de Sitter view/test-kept-objects.c:  part 1 for rows of 1,024,
+    and part 10 (rows of 64 or fewer against version 6.2.2's fingerprints,
+    the numbers per tile with the view off and on, the evenly spread points,
+    and rows of up to 1,024 against the plain count);  run-tests.sh runs
+    them;  support/breakages.py has D01 to D11.  They are not part of the
+    program.
+
 
 Timings and memory
 ------------------
@@ -3188,11 +3278,13 @@ Limits
     list of tiles.  With eleven rows shown, the first frame on a deep tiling
     of 1.4 million tiles took 0.46 s on one core of the test computer, and
     the next one 0.003 s.
--   The de Sitter view draws at most 16,384 objects of one row.  One object
-    per tile gives pi^2 / Vol objects, so 64 per tile give about 670 in
-    Hyperbolic First, and the limit is reached only in a space whose tiles
-    are much smaller.  Beyond the limit the objects of the farthest tiles
-    are left out.  The panel says so for the objects at vertices only.
+-   The de Sitter view draws at most 32,768 objects of one row (16,384
+    before version 6.3).  One object per tile gives pi^2 / Vol objects, so
+    1,024 per tile give about 10,700 in Hyperbolic First, the program's space
+    with the smallest tiles, and the limit is reached only in a space whose
+    tiles are about a third of that size.  Beyond the limit the objects of
+    the farthest tiles are left out.  The panel says so for the objects at
+    vertices only.
 -   The depth buffer's values have 32 bits.  Beyond a redshift of roughly 100
     (50 to 130, depending on how far apart they are), two images at different
     distances can get the same depth value.  Then the image drawn first stays

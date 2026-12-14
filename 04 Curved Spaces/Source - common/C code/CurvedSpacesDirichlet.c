@@ -1877,6 +1877,8 @@ static Honeycomb *AllocateHoneycomb(
 			theHoneycomb->itsNumThinningCells[i]		= 0;
 			theHoneycomb->itsThinningCellsObjects[i]	= 0;
 			theHoneycomb->itsThinningCellsReach[i]		= 0.0;
+			theHoneycomb->itsThinningBlocks[i]			= NULL;	//	added December 2026 (version 6.3)
+			theHoneycomb->itsFillCounts[i]				= NULL;
 		}
 	}
 	else
@@ -1930,7 +1932,11 @@ void FreeHoneycomb(Honeycomb **aHoneycomb)
 			FREE_MEMORY_SAFELY((*aHoneycomb)->itsFillGroupEven[i]);
 		FREE_MEMORY_SAFELY((*aHoneycomb)->itsThinningSeeds);	//	added December 2026 (version 6.2)
 		for (i = 0; i < MAX_THINNING_ROWS; i++)
+		{
 			FREE_MEMORY_SAFELY((*aHoneycomb)->itsThinningCells[i]);
+			FREE_MEMORY_SAFELY((*aHoneycomb)->itsThinningBlocks[i]);	//	added December 2026 (version 6.3)
+			FREE_MEMORY_SAFELY((*aHoneycomb)->itsFillCounts[i]);
+		}
 		FREE_MEMORY_SAFELY(*aHoneycomb);
 	}
 }
@@ -3425,11 +3431,20 @@ unsigned int GetDirichletDomainEdges(
 //	the images of the points in the neighboring tiles.
 //
 //	The random numbers come from SplitMix64, so the points depend only on the seed.
+//
+//	Added December 2026 (version 6.3):  more than MAX_SCATTERED_OBJECTS points get spread
+//	evenly by Mitchell's best candidate instead, since Lloyd's method would take seconds
+//	for a thousand points and give each only a few samples.  Each point in turn is the one,
+//	of BEST_CANDIDATES random points of the domain, farthest from the points already
+//	placed and their images across the faces, and from its own images, so that it keeps
+//	away from a mirror face too.  The points then keep apart from one another as Lloyd's do,
+//	though less regularly.
 
 #define SCATTER_MAX_TRIES_PER_POINT	10000
 #define LLOYD_SAMPLES				4000
 #define LLOYD_ITERATIONS			15
 #define LLOYD_MAX_IMAGES			(1 + MAX_FACE_CENTERS)
+#define BEST_CANDIDATES				12
 
 uint64_t SplitMix64(
 	uint64_t	*aState)
@@ -3640,6 +3655,90 @@ static ErrorText RandomPointsInDomain(
 	return NULL;
 }
 
+static ErrorText SpreadByBestCandidate(
+	DirichletDomain	*aDirichletDomain,		//	NULL for the 3-sphere and projective 3-space
+	SpaceType		aSpaceType,
+	unsigned int	aNumPoints,
+	uint64_t		*aState,
+	Vector			*somePoints)			//	output
+{
+	//	Added December 2026 (version 6.3):  see above.
+	ErrorText		theErrorMessage	= NULL;
+	Matrix			*theTransforms	= NULL;
+	Vector			*theImages		= NULL,	//	the placed points' images, point by point
+					theCandidate,
+					theOwnImage;
+	unsigned int	theNumTransforms,
+					i,
+					j,
+					c,
+					t;
+	double			theNearest,
+					theBestNearest,
+					theCloseness;
+	HEFace			*theFace;
+
+	theTransforms	= (Matrix *) GET_MEMORY(LLOYD_MAX_IMAGES * sizeof(Matrix));
+	theImages		= (Vector *) GET_MEMORY((size_t) LLOYD_MAX_IMAGES * aNumPoints * sizeof(Vector));
+	if (theTransforms == NULL || theImages == NULL)
+	{
+		theErrorMessage = u"Couldn't get memory to spread the points evenly.";
+		goto CleanUpSpreadByBestCandidate;
+	}
+
+	MatrixIdentity(&theTransforms[0]);
+	theNumTransforms = 1;
+	if (aDirichletDomain != NULL)
+	{
+		for (	theFace = aDirichletDomain->itsFaceList;
+				theFace != NULL && theNumTransforms < LLOYD_MAX_IMAGES;
+				theFace = theFace->itsNext)
+		{
+			theTransforms[theNumTransforms++] = theFace->itsMatrix;
+		}
+	}
+
+	for (i = 0; i < aNumPoints; i++)
+	{
+		//	Each point the best of the candidates.
+		theBestNearest = INFINITY;
+		for (c = 0; c < BEST_CANDIDATES; c++)
+		{
+			theErrorMessage = RandomPointsInDomain(aDirichletDomain, aSpaceType, 1, aState, &theCandidate);
+			if (theErrorMessage != NULL)
+				goto CleanUpSpreadByBestCandidate;
+			theNearest = -INFINITY;	//	the closeness of the nearest placed point or image, or own image
+			for (t = 1; t < theNumTransforms; t++)
+			{
+				VectorTimesMatrix(&theCandidate, &theTransforms[t], &theOwnImage);
+				theCloseness = Closeness(aSpaceType, &theCandidate, &theOwnImage);
+				if (theCloseness > theNearest)
+					theNearest = theCloseness;
+			}
+			for (j = 0; j < i * theNumTransforms; j++)
+			{
+				theCloseness = Closeness(aSpaceType, &theCandidate, &theImages[j]);
+				if (theCloseness > theNearest)
+					theNearest = theCloseness;
+			}
+			if (c == 0 || theNearest < theBestNearest)
+			{
+				theBestNearest	= theNearest;
+				somePoints[i]	= theCandidate;
+			}
+		}
+		for (t = 0; t < theNumTransforms; t++)
+			VectorTimesMatrix(&somePoints[i], &theTransforms[t], &theImages[i * theNumTransforms + t]);
+	}
+
+CleanUpSpreadByBestCandidate:
+
+	FREE_MEMORY_SAFELY(theTransforms);
+	FREE_MEMORY_SAFELY(theImages);
+
+	return theErrorMessage;
+}
+
 ErrorText MakeScatterPoints(
 	DirichletDomain	*aDirichletDomain,		//	NULL for the 3-sphere and projective 3-space
 	SpaceType		aSpaceType,
@@ -3678,6 +3777,13 @@ ErrorText MakeScatterPoints(
 	theErrorMessage = RandomPointsInDomain(aDirichletDomain, aSpaceType, aNumPoints, &theState, somePoints);
 	if (theErrorMessage != NULL || ! anEvenlySpreadFlag || aNumPoints < 2)
 		goto CleanUpMakeScatterPoints;
+
+	//	Version 6.3:  many points by the best candidate (see above)
+	if (aNumPoints > MAX_SCATTERED_OBJECTS)
+	{
+		theErrorMessage = SpreadByBestCandidate(aDirichletDomain, aSpaceType, aNumPoints, &theState, somePoints);
+		goto CleanUpMakeScatterPoints;
+	}
 
 	//	Lloyd's method.  The transforms are the identity and the face pairings,
 	//	whose images of the points are the points of the neighboring tiles.
@@ -3809,7 +3915,7 @@ uint64_t TileHash(
 
 unsigned int ScatterPoolIndex(
 	uint64_t		aTileHash,
-	unsigned int	anObjectIndex)	//	0 to MAX_SCATTERED_OBJECTS - 1
+	unsigned int	anObjectIndex)	//	0 to MAX_SCATTERED_OBJECTS - 1 (version 6.3:  MAX_DENSE_OBJECTS - 1)
 {
 	//	The anObjectIndex-th pool point for the tile.  Because the step is odd
 	//	and SCATTER_POOL_SIZE is a power of 2, a tile's points are all different.
@@ -4023,6 +4129,25 @@ bool TileFillRowEmpty(
 	return false;
 }
 
+unsigned int CellSeveralCount(
+	Honeycomb		*aHoneycomb,
+	unsigned int	aCell,
+	unsigned int	aRow)	//	0 to MAX_SEVERAL_KINDS - 1
+{
+	//	Added December 2026 (version 6.3):  how many objects row aRow of several per tile shows
+	//	in the honeycomb's cell aCell while the tiles differ (see RefreshTileFill()):  the number
+	//	in the honeycomb's itsFillCounts[] for a row that may show more than TILE_FILL_COUNT_MASK,
+	//	otherwise the one in the cell's itsFillWord.
+	uint16_t	*theCounts;
+
+	if (aRow >= MAX_SEVERAL_KINDS || aCell >= aHoneycomb->itsNumCells)
+		return 0;
+	theCounts = aHoneycomb->itsFillCounts[ObjectSlotSeveral + aRow];
+	if (theCounts != NULL)
+		return ((aHoneycomb->itsCells[aCell].itsFillWord & TILE_FILL_EMPTY) != 0 ? 0 : theCounts[aCell]);
+	return TileFillCount(aHoneycomb->itsCells[aCell].itsFillWord, aRow);
+}
+
 static unsigned int TileFillCountShift(
 	unsigned int	aRow)
 {
@@ -4090,6 +4215,7 @@ uint64_t TileFillSignature(
 		if (IsSeveralSlot((ObjectSlot) s))
 		{
 			MixIntoSignature(&theSignature, (uint64_t) theRow->itsCount);
+			MixIntoSignature(&theSignature, (uint64_t) SeveralCount(md, (ObjectSlot) s));	//	version 6.3:  as the view draws it
 			MixIntoSignature(&theSignature, (uint64_t) SeveralCap(md, (ObjectSlot) s));
 			MixIntoSignature(&theSignature, (uint64_t) theRow->itsCountTrend);
 			MixIntoSignature(&theSignature, DoubleBits(theRow->itsCountFarFactor));
@@ -4291,6 +4417,8 @@ static void TileFillTask(
 				else
 					theCount = thePlan->itsCap;
 			}
+			if (theHoneycomb->itsFillCounts[s] != NULL)	//	version 6.3:  the number in full
+				theHoneycomb->itsFillCounts[s][i] = (uint16_t) theCount;
 			if (theCount > TILE_FILL_COUNT_MASK)
 				theCount = TILE_FILL_COUNT_MASK;
 			if (theCount > 0)
@@ -4315,7 +4443,9 @@ void RefreshTileFill(
 	uint64_t		theSignature;
 	bool			theEven0Wanted,
 					theGroupEvenMissing,
-					theGroupEvenWanted[MAX_FILL_GROUPS];
+					theGroupEvenWanted[MAX_FILL_GROUPS],
+					theCountsWanted[NUM_OBJECT_SLOTS],
+					theCountsMissing;
 	TileFillJob		theJob;
 	unsigned int	g,
 					s;
@@ -4337,11 +4467,12 @@ void RefreshTileFill(
 		thePlan->itsFillVaries	= FillVaries(md, (ObjectSlot) s);
 		thePlan->itsCountsVary	= CountsVary(md, (ObjectSlot) s);
 		thePlan->itsGroup		= FillGroup(md, (ObjectSlot) s, &thePlan->itsEvenlyFlag);
-		thePlan->itsCount		= md->itsObjects[s].itsCount;
+		thePlan->itsCount		= SeveralCount(md, (ObjectSlot) s);	//	version 6.3:  as the view draws it (was itsCount)
 		thePlan->itsCap			= (IsSeveralSlot((ObjectSlot) s) ? SeveralCap(md, (ObjectSlot) s) : 0);
 		thePlan->itsScatter		= md->itsObjects[s].itsCountScatter;
-		if (thePlan->itsCap > TILE_FILL_COUNT_MASK)
-			thePlan->itsCap = TILE_FILL_COUNT_MASK;
+		//	Version 6.3:  a row that may show more than a cell's itsFillWord holds keeps its numbers
+		//	in the honeycomb's itsFillCounts[] (see below).
+		theCountsWanted[s]		= (thePlan->itsShown && IsSeveralSlot((ObjectSlot) s) && thePlan->itsCap > TILE_FILL_COUNT_MASK);
 		if ( ! thePlan->itsShown || thePlan->itsGroup >= MAX_FILL_GROUPS )
 		{
 			thePlan->itsFillVaries	= false;
@@ -4367,11 +4498,32 @@ void RefreshTileFill(
 		if (theGroupEvenWanted[g] && theHoneycomb->itsFillGroupEven[g] == NULL)
 			theGroupEvenMissing = true;
 
+	//	Version 6.3:  the numbers in full of the rows that need them, and no others (so that
+	//	CellSeveralCount() reads no old ones).  Without the memory, a row shows at most
+	//	TILE_FILL_COUNT_MASK in a tile.
+	theCountsMissing = false;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		if ( ! theCountsWanted[s] )
+		{
+			FREE_MEMORY_SAFELY(theHoneycomb->itsFillCounts[s]);
+		}
+		else if (theHoneycomb->itsFillCounts[s] == NULL)
+		{
+			theHoneycomb->itsFillCounts[s] = (uint16_t *) GET_MEMORY(theHoneycomb->itsNumCells * sizeof(uint16_t));
+			if (theHoneycomb->itsFillCounts[s] != NULL)
+				theCountsMissing = true;	//	to be filled in
+		}
+		if (theJob.itsRows[s].itsCap > TILE_FILL_COUNT_MASK && theHoneycomb->itsFillCounts[s] == NULL)
+			theJob.itsRows[s].itsCap = TILE_FILL_COUNT_MASK;
+	}
+
 	theSignature = TileFillSignature(md);
 	if (theHoneycomb->itsFillSignature == theSignature
 	 && theHoneycomb->itsFillRandomReady
 	 && (theHoneycomb->itsFillEvenReady || ! theEven0Wanted)
-	 && ! theGroupEvenMissing)
+	 && ! theGroupEvenMissing
+	 && ! theCountsMissing)
 	{
 		return;
 	}
@@ -5528,6 +5680,74 @@ static double ThinningBound(
 	return (aLeastCosh > 1.0 ? 1.0 / (aLeastCosh * aLeastCosh * aLeastCosh) : 1.0);
 }
 
+//	Added December 2026 (version 6.3):  a row of more than MAX_SCATTERED_OBJECTS in a tile.
+//	Most tiles that pass the tests above keep only a few of the row's objects, if any, yet
+//	the numbers of all of them would have to be drawn to find those few.  So for each listed
+//	cell the row's objects go in blocks of THINNING_BLOCK, in their order, and each block's
+//	smallest number u is kept, rounded down to a multiple of 1/65536 (the honeycomb's
+//	itsThinningBlocks[]).  A frame passes over a block whose smallest number is at least
+//	the tile's bound P:  none of its objects could be kept.  The objects kept are the same,
+//	in the same order.
+
+#define THINNING_BLOCK					32
+#define THINNING_BLOCK_CELLS_PER_TASK	256
+
+typedef struct
+{
+	Honeycomb		*itsHoneycomb;
+	ObjectSlot		itsSlot;
+	unsigned int	itsNumObjects,	//	n
+					itsNumBlocks,
+					*itsList,
+					itsNumListed;
+	uint16_t		*itsBlocks;		//	output
+} ThinningBlocksJob;
+
+static void ThinningBlocksTask(
+	void			*aJob,
+	unsigned int	aTask)
+{
+	ThinningBlocksJob	*theJob			= (ThinningBlocksJob *) aJob;
+	unsigned int		theStart		= aTask * THINNING_BLOCK_CELLS_PER_TASK,
+						theEnd			= theStart + THINNING_BLOCK_CELLS_PER_TASK,
+						theSmallestIndex,
+						theListIndex,
+						b,
+						k,
+						theBlockEnd;
+	uint64_t			theKey;
+	double				theSmallest,
+						theBlockSmallest,
+						theNumber;
+	uint16_t			*theBlocks;
+
+	if (theEnd > theJob->itsNumListed)
+		theEnd = theJob->itsNumListed;
+
+	for (theListIndex = theStart; theListIndex < theEnd; theListIndex++)
+	{
+		theKey				= ThinningRowKey(theJob->itsHoneycomb->itsThinningSeeds[theJob->itsList[theListIndex]], theJob->itsSlot);
+		theSmallest			= ThinningSmallest(ThinningGate(theKey), theJob->itsNumObjects);
+		theSmallestIndex	= ThinningSmallestIndex(theKey, theJob->itsNumObjects);
+		theBlocks			= theJob->itsBlocks + (size_t) theListIndex * theJob->itsNumBlocks;
+		for (b = 0; b < theJob->itsNumBlocks; b++)
+		{
+			theBlockSmallest	= 1.0;
+			theBlockEnd			= (b + 1) * THINNING_BLOCK;
+			if (theBlockEnd > theJob->itsNumObjects)
+				theBlockEnd = theJob->itsNumObjects;
+			for (k = b * THINNING_BLOCK; k < theBlockEnd; k++)
+			{
+				theNumber = ThinningNumber(theKey, theSmallest, theSmallestIndex, k);
+				if (theNumber < theBlockSmallest)
+					theBlockSmallest = theNumber;
+			}
+			theBlockSmallest = floor(theBlockSmallest * 65536.0);
+			theBlocks[b] = (uint16_t)(theBlockSmallest < 65535.0 ? (theBlockSmallest > 0.0 ? theBlockSmallest : 0.0) : 65535.0);
+		}
+	}
+}
+
 static void PrepareThinningCells(
 	Honeycomb		*aHoneycomb,	//	with its thinning seeds
 	ObjectSlot		aSlot,
@@ -5541,13 +5761,17 @@ static void PrepareThinningCells(
 	//	of the outradius, the margin and the reach, and cosh(t − a) ≥ cosh(t) exp(−a).
 	//	If there is no memory for the list, itsThinningCells[aSlot] stays NULL,
 	//	and CollectDeSitterObjects() looks at every cell.
-	unsigned int	*theList,
-					*theLongerList,
-					theCapacity,
-					theCount,
-					i;
-	double			theFactor,
-					theSmallest;
+	//	(Version 6.3:  for more than MAX_SCATTERED_OBJECTS in a tile, the cells' blocks too;
+	//	see above.  Without the memory for them, itsThinningBlocks[aSlot] stays NULL,
+	//	and CollectDeSitterObjects() looks at every object of a tile that passes.)
+	unsigned int		*theList,
+						*theLongerList,
+						theCapacity,
+						theCount,
+						i;
+	double				theFactor,
+						theSmallest;
+	ThinningBlocksJob	theBlocksJob;
 
 	if (aHoneycomb->itsThinningCells[aSlot] != NULL
 	 && aHoneycomb->itsThinningCellsObjects[aSlot] == aNumObjects
@@ -5557,6 +5781,7 @@ static void PrepareThinningCells(
 	}
 
 	FREE_MEMORY_SAFELY(aHoneycomb->itsThinningCells[aSlot]);
+	FREE_MEMORY_SAFELY(aHoneycomb->itsThinningBlocks[aSlot]);	//	version 6.3
 	aHoneycomb->itsNumThinningCells[aSlot] = 0;
 
 	theCapacity	= 4096;
@@ -5598,6 +5823,25 @@ static void PrepareThinningCells(
 	aHoneycomb->itsNumThinningCells[aSlot]		= theCount;
 	aHoneycomb->itsThinningCellsObjects[aSlot]	= aNumObjects;
 	aHoneycomb->itsThinningCellsReach[aSlot]	= aReach;
+
+	//	Version 6.3:  the blocks of a row of more than MAX_SCATTERED_OBJECTS
+	if (aNumObjects > MAX_SCATTERED_OBJECTS && theCount > 0)
+	{
+		theBlocksJob.itsHoneycomb	= aHoneycomb;
+		theBlocksJob.itsSlot		= aSlot;
+		theBlocksJob.itsNumObjects	= aNumObjects;
+		theBlocksJob.itsNumBlocks	= (aNumObjects + THINNING_BLOCK - 1) / THINNING_BLOCK;
+		theBlocksJob.itsList		= theList;
+		theBlocksJob.itsNumListed	= theCount;
+		theBlocksJob.itsBlocks		= (theCount <= 0xFFFFFFFFu / (sizeof(uint16_t) * theBlocksJob.itsNumBlocks) ?
+										(uint16_t *) GET_MEMORY((size_t) theCount * theBlocksJob.itsNumBlocks * sizeof(uint16_t)) : NULL);
+		if (theBlocksJob.itsBlocks != NULL)
+		{
+			ParallelFor(&theBlocksJob, ThinningBlocksTask,
+				(theCount + THINNING_BLOCK_CELLS_PER_TASK - 1) / THINNING_BLOCK_CELLS_PER_TASK);
+			aHoneycomb->itsThinningBlocks[aSlot] = theBlocksJob.itsBlocks;
+		}
+	}
 }
 
 double DeSitterObjectNumber(
@@ -5678,9 +5922,13 @@ unsigned int CollectDeSitterObjects(
 					theSeed,
 					theEntry,
 					theListIndex,
+					theNumBlocks,
 					i,
 					j,
 					k;
+	uint16_t		*theBlocks,
+					*theTileBlocks;
+	double			theBlockLimit;
 	bool			theDifferentFlag,
 					theFillFlag,
 					theVarietyFlag,
@@ -5742,8 +5990,8 @@ unsigned int CollectDeSitterObjects(
 				if (theNumAnchors > md->itsNumScatterPoints[theGroup] - theFirst)
 					theNumAnchors = md->itsNumScatterPoints[theGroup] - theFirst;
 			}
-			if (theNumAnchors > MAX_SCATTERED_OBJECTS)
-				theNumAnchors = MAX_SCATTERED_OBJECTS;
+			if (theNumAnchors > MAX_DENSE_OBJECTS)	//	version 6.3:  was MAX_SCATTERED_OBJECTS
+				theNumAnchors = MAX_DENSE_OBJECTS;
 			break;
 
 		default:	//	ObjectsAtCellCenters
@@ -5778,6 +6026,10 @@ unsigned int CollectDeSitterObjects(
 	PrepareThinningCells(theHoneycomb, aSlot, theNumAnchors, theReach, theOutradius);
 	theList			= theHoneycomb->itsThinningCells[aSlot];
 	theNumListed	= (theList != NULL ? theHoneycomb->itsNumThinningCells[aSlot] : theHoneycomb->itsNumCells);
+
+	//	Version 6.3:  the listed cells' blocks of objects, for a row of more than MAX_SCATTERED_OBJECTS
+	theBlocks		= (theList != NULL ? theHoneycomb->itsThinningBlocks[aSlot] : NULL);
+	theNumBlocks	= (theNumAnchors + THINNING_BLOCK - 1) / THINNING_BLOCK;
 
 	theFrustumFlag = (anImageWidth > 0.0 && anImageHeight > 0.0);
 	if (theFrustumFlag)
@@ -5818,7 +6070,7 @@ unsigned int CollectDeSitterObjects(
 		theMask				= theAllClasses;
 		if (aLocation == ObjectsScattered && theFillFlag)
 		{
-			theCount = TileFillCount(theCell->itsFillWord, (unsigned int) aSlot - ObjectSlotSeveral);
+			theCount = CellSeveralCount(theHoneycomb, i, (unsigned int) aSlot - ObjectSlotSeveral);	//	version 6.3:  was TileFillCount()
 			if (theCount > theNumAnchors)
 				theCount = theNumAnchors;
 		}
@@ -5826,9 +6078,20 @@ unsigned int CollectDeSitterObjects(
 			theMask &= md->itsVertexOwnership[i];
 		theSeed				= theCell->itsScatterSeed;
 		theTileViewReady	= false;
+		theTileBlocks		= (theBlocks != NULL ? theBlocks + (size_t) theListIndex * theNumBlocks : NULL);
+		theBlockLimit		= theBound * 65536.0;
 
 		for (k = 0; k < theCount; k++)
 		{
+			//	Version 6.3:  pass over a block of objects that keeps nothing (see PrepareThinningCells())
+			if (theTileBlocks != NULL
+			 && k % THINNING_BLOCK == 0
+			 && (double) theTileBlocks[k / THINNING_BLOCK] >= theBlockLimit)
+			{
+				k += THINNING_BLOCK - 1;
+				continue;
+			}
+
 			switch (aLocation)
 			{
 				case ObjectsAtFaceCenters:

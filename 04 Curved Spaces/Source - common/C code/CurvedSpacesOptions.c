@@ -120,6 +120,7 @@ unsigned int SeveralFirst(
 	//	they're shown or not, so that hiding a row moves no other row's objects.
 	//	(Version 6.1:  only the rows that share the points;  a row with points of its own
 	//	takes them from its own first point.)
+	//	(Version 6.3:  as many as the view draws;  see SeveralCount().)
 	unsigned int	s,
 					theFirst;
 
@@ -129,7 +130,7 @@ unsigned int SeveralFirst(
 	theFirst = 0;
 	for (s = ObjectSlotSeveral; s < (unsigned int) aSlot && s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
 		if (SharesPoints(md, (ObjectSlot) s))
-			theFirst += md->itsObjects[s].itsCount;
+			theFirst += SeveralCount(md, (ObjectSlot) s);
 
 	return theFirst;
 }
@@ -138,15 +139,16 @@ unsigned int SeveralTotal(
 	ModelData	*md)
 {
 	//	Added November 2026 (version 6.0.1):  how many points the rows of several per tile share.
+	//	(Version 6.3:  as many as the view draws;  see SeveralCount().)
 	unsigned int	s,
 					theTotal;
 
 	theTotal = 0;
 	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
 		if (SharesPoints(md, (ObjectSlot) s))
-			theTotal += md->itsObjects[s].itsCount;
+			theTotal += SeveralCount(md, (ObjectSlot) s);
 
-	return (theTotal < MAX_SCATTERED_OBJECTS ? theTotal : MAX_SCATTERED_OBJECTS);
+	return (theTotal < SeveralLimit(md) ? theTotal : SeveralLimit(md));
 }
 
 unsigned int SeveralRoom(
@@ -155,16 +157,23 @@ unsigned int SeveralRoom(
 {
 	//	Added November 2026 (version 6.0.1):  the most objects aSlot may have,
 	//	with the other rows as they are.  (Version 6.1:  a row with points of its own
-	//	may have MAX_SCATTERED_OBJECTS.)
-	unsigned int	theOthers;
+	//	may have MAX_SCATTERED_OBJECTS.)  (Version 6.3:  the view's limit, SeveralLimit(),
+	//	and the other rows as the view draws them.)
+	unsigned int	theLimit,
+					theOthers,
+					theOwn;
 
+	theLimit = SeveralLimit(md);
 	if ( ! IsSeveralSlot(aSlot) || ! SharesPoints(md, aSlot) )
-		return MAX_SCATTERED_OBJECTS;
+		return theLimit;
 	theOthers = SeveralTotal(md);
 	if ((unsigned int) aSlot < ObjectSlotSeveral + SeveralKindsPresent(md))
-		theOthers -= (md->itsObjects[aSlot].itsCount < theOthers ? md->itsObjects[aSlot].itsCount : theOthers);
+	{
+		theOwn		= SeveralCount(md, aSlot);
+		theOthers	-= (theOwn < theOthers ? theOwn : theOthers);
+	}
 
-	return (theOthers < MAX_SCATTERED_OBJECTS ? MAX_SCATTERED_OBJECTS - theOthers : 1);
+	return (theOthers < theLimit ? theLimit - theOthers : 1);
 }
 
 bool SharesPoints(
@@ -185,6 +194,112 @@ ObjectSlot PointsSlot(
 	//	Added December 2026 (version 6.1):  the placement whose points (itsScatterPoints[]
 	//	and itsScatterPool[]) and whose settings for them aSlot's objects use.
 	return (SharesPoints(md, aSlot) ? ObjectSlotSeveral : aSlot);
+}
+
+//	Added December 2026 (version 6.3):  up to MAX_DENSE_OBJECTS objects of a row in a tile in the
+//	de Sitter view of a hyperbolic space, where CollectDeSitterObjects() gathers the objects on
+//	the main processor.  The other views draw at most MAX_SCATTERED_OBJECTS of a row in a tile
+//	on the GPU, as before.  A row keeps its count (itsCount, up to MAX_DENSE_OBJECTS, the rows
+//	that share the points at most MAX_DENSE_OBJECTS together), and the views draw the counts
+//	fitted to their limit (SeveralCount()):  outside the de Sitter view, each row at most
+//	MAX_SCATTERED_OBJECTS and the rows that share the points at most MAX_SCATTERED_OBJECTS
+//	together, taken from the last rows, each keeping at least one, as FitSeveralCounts()
+//	took them before version 6.3.  As long as the counts fit MAX_SCATTERED_OBJECTS, every view
+//	draws them as before, numbers that vary from tile to tile included (see SeveralCaps()),
+//	so that the settings of version 6.2 show the same objects as before.
+
+bool DenseRowsAllowed(
+	ModelData	*md)
+{
+	//	May a row show more than MAX_SCATTERED_OBJECTS in a tile?
+	return DeSitterViewActive(md) && md->itsSpaceType == SpaceHyperbolic;
+}
+
+unsigned int SeveralLimit(
+	ModelData	*md)
+{
+	//	The most of a row of several per tile in a tile, and of the rows that share the points
+	//	together, that the view allows.
+	return (DenseRowsAllowed(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);
+}
+
+static bool CountsFitScattered(
+	ModelData	*md)
+{
+	//	Is each row's count at most MAX_SCATTERED_OBJECTS, and are the counts of the rows
+	//	that share the points at most MAX_SCATTERED_OBJECTS together?
+	unsigned int	theTotal,
+					s;
+
+	theTotal = 0;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+	{
+		if (md->itsObjects[s].itsCount > MAX_SCATTERED_OBJECTS)
+			return false;
+		if (SharesPoints(md, (ObjectSlot) s))
+			theTotal += md->itsObjects[s].itsCount;
+	}
+	return theTotal <= MAX_SCATTERED_OBJECTS;
+}
+
+static unsigned int SeveralDrawLimit(
+	ModelData	*md)
+{
+	//	The limit that the view fits the rows' numbers in a tile to:  SeveralLimit(), unless
+	//	the counts fit MAX_SCATTERED_OBJECTS, which keeps the numbers that vary from tile
+	//	to tile within it as before (see SeveralCaps()).
+	return (DenseRowsAllowed(md) && ! CountsFitScattered(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);
+}
+
+static void FitCounts(
+	ModelData		*md,
+	unsigned int	aLimit,
+	unsigned int	someCounts[MAX_SEVERAL_KINDS])	//	output
+{
+	//	The rows' counts, each 1 to aLimit, and those of the rows present that share the points
+	//	at most aLimit together, taken from the last rows, each keeping at least one.
+	unsigned int	theTotal,
+					theExcess,
+					theCut,
+					r;
+
+	for (r = 0; r < MAX_SEVERAL_KINDS; r++)
+	{
+		someCounts[r] = md->itsObjects[ObjectSlotSeveral + r].itsCount;
+		if (someCounts[r] < 1)
+			someCounts[r] = 1;
+		if (someCounts[r] > aLimit)
+			someCounts[r] = aLimit;
+	}
+	theTotal = 0;
+	for (r = 0; r < SeveralKindsPresent(md); r++)
+		if (SharesPoints(md, (ObjectSlot)(ObjectSlotSeveral + r)))
+			theTotal += someCounts[r];
+	for (r = SeveralKindsPresent(md); r-- > 0 && theTotal > aLimit; )
+	{
+		if ( ! SharesPoints(md, (ObjectSlot)(ObjectSlotSeveral + r)) )
+			continue;
+		theExcess	= theTotal - aLimit;
+		theCut		= someCounts[r] - 1;
+		if (theCut > theExcess)
+			theCut = theExcess;
+		someCounts[r]	-= theCut;
+		theTotal		-= theCut;
+	}
+}
+
+unsigned int SeveralCount(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	How many of aSlot's row of several per tile the view draws in a tile:
+	//	its count, fitted to the view's limit (see above).
+	unsigned int	theCounts[MAX_SEVERAL_KINDS];
+
+	if ( ! IsSeveralSlot(aSlot) )
+		return ((unsigned int) aSlot < NUM_OBJECT_SLOTS ? md->itsObjects[aSlot].itsCount : 0);
+	FitCounts(md, SeveralDrawLimit(md), theCounts);
+	return theCounts[aSlot - ObjectSlotSeveral];
 }
 
 static void ShareSeveralSettings(
@@ -212,33 +327,14 @@ static void FitSeveralCounts(
 	//	Added November 2026 (version 6.0.1):  at most MAX_SCATTERED_OBJECTS in all,
 	//	taken from the last rows, each keeping at least one.  (Version 6.1:  in all among
 	//	the rows that share the points;  a row with points of its own has that many of its own.)
-	unsigned int	theTotal,
-					theExcess,
-					theCut,
-					s;
+	//	(Version 6.3:  the counts kept, at most MAX_DENSE_OBJECTS;  the views fit them to their own
+	//	limit when they draw them, in the same way;  see SeveralCount().)
+	unsigned int	theCounts[MAX_SEVERAL_KINDS],
+					r;
 
-	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
-	{
-		if (md->itsObjects[s].itsCount < 1)
-			md->itsObjects[s].itsCount = 1;
-		if (md->itsObjects[s].itsCount > MAX_SCATTERED_OBJECTS)
-			md->itsObjects[s].itsCount = MAX_SCATTERED_OBJECTS;
-	}
-	theTotal = 0;
-	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
-		if (SharesPoints(md, (ObjectSlot) s))
-			theTotal += md->itsObjects[s].itsCount;
-	for (s = ObjectSlotSeveral + SeveralKindsPresent(md); s-- > ObjectSlotSeveral && theTotal > MAX_SCATTERED_OBJECTS; )
-	{
-		if ( ! SharesPoints(md, (ObjectSlot) s) )
-			continue;
-		theExcess	= theTotal - MAX_SCATTERED_OBJECTS;
-		theCut		= md->itsObjects[s].itsCount - 1;
-		if (theCut > theExcess)
-			theCut = theExcess;
-		md->itsObjects[s].itsCount	-= theCut;
-		theTotal					-= theCut;
-	}
+	FitCounts(md, MAX_DENSE_OBJECTS, theCounts);
+	for (r = 0; r < MAX_SEVERAL_KINDS; r++)
+		md->itsObjects[ObjectSlotSeveral + r].itsCount = theCounts[r];
 }
 
 void FitSeveralKinds(
@@ -246,8 +342,9 @@ void FitSeveralKinds(
 {
 	//	Added November 2026 (version 6.0.1):  after settings have been written directly
 	//	(see WriteModelSettings() in the window controller):  the number of rows within range,
-	//	the rows beyond it hidden, at most MAX_SCATTERED_OBJECTS objects in all, and the
-	//	points' settings shared.  The caller refreshes the points (RefreshAllScatterPoints()).
+	//	the rows beyond it hidden, at most MAX_SCATTERED_OBJECTS objects in all (version 6.3:
+	//	MAX_DENSE_OBJECTS;  see FitSeveralCounts()), and the points' settings shared.
+	//	The caller refreshes the points (RefreshAllScatterPoints()).
 	unsigned int	s;
 
 	md->itsNumSeveralKinds = SeveralKindsPresent(md);
@@ -325,9 +422,11 @@ bool AddSeveralKind(
 	theRow->itsCountDistance	= theFirstRow->itsCountDistance;
 	theRow->itsCountScatter		= theFirstRow->itsCountScatter;
 
-	//	the points
+	//	the points (version 6.3:  points of its own when the shared ones hold MAX_SCATTERED_OBJECTS,
+	//	as before, so that the row shows its count outside the de Sitter view too, and at most
+	//	what the view's limit leaves)
 	theRow->itsOwnPoints = (SeveralTotal(md) >= MAX_SCATTERED_OBJECTS);
-	theRoom = (theRow->itsOwnPoints ? MAX_SCATTERED_OBJECTS : MAX_SCATTERED_OBJECTS - SeveralTotal(md));
+	theRoom = (theRow->itsOwnPoints ? SeveralLimit(md) : SeveralLimit(md) - SeveralTotal(md));
 	if (theRow->itsOwnPoints)
 	{
 		theRow->itsEvenlySpread		= theFirstRow->itsEvenlySpread;
@@ -922,7 +1021,9 @@ ErrorText RefreshAllScatterPoints(
 //	Each row of several per tile may show up to SeveralCap() objects in a tile:  its count times
 //	the largest trend factor and scatter factor, at most MAX_SCATTERED_OBJECTS for all the rows
 //	that share the points (the counts themselves always fit;  the rows share what room is left),
-//	or for a row with points of its own, MAX_SCATTERED_OBJECTS.
+//	or for a row with points of its own, MAX_SCATTERED_OBJECTS.  (Version 6.3:  MAX_DENSE_OBJECTS
+//	instead in the de Sitter view of a hyperbolic space, once a row's count, or the counts
+//	of the rows that share the points together, exceed MAX_SCATTERED_OBJECTS;  see SeveralDrawLimit().)
 
 #define FILL_EXPONENTIAL_FLOOR		1.0e-4
 #define COUNT_EXPONENTIAL_FLOOR		(1.0 / 64.0)
@@ -1339,10 +1440,11 @@ double CountScatterMax(
 static unsigned int RowCapWanted(
 	ModelData		*md,
 	ObjectSlot		aSlot,
-	unsigned int	aCount)
+	unsigned int	aCount,
+	unsigned int	aLimit)		//	version 6.3:  SeveralLimit()
 {
 	//	The most aSlot's row would show in a tile, without limit:  its count times
-	//	the largest trend and scatter factors, rounded up.
+	//	the largest trend and scatter factors, rounded up (at most twice aLimit).
 	const ObjectSettings	*theRow;
 	double					theFactor,
 							theWanted;
@@ -1356,8 +1458,8 @@ static unsigned int RowCapWanted(
 	theWanted = ceil(aCount * theFactor - 1.0e-9);
 	if (theWanted < (double) aCount)
 		return aCount;
-	if (theWanted > 2.0 * MAX_SCATTERED_OBJECTS)
-		return 2 * MAX_SCATTERED_OBJECTS;
+	if (theWanted > 2.0 * aLimit)
+		return 2 * aLimit;
 	return (unsigned int) theWanted;
 }
 
@@ -1366,6 +1468,7 @@ static void SeveralCaps(
 	unsigned int	someCaps[MAX_SEVERAL_KINDS])	//	output, for the rows present (their counts beyond)
 {
 	unsigned int	theNumRows,
+					theLimit,
 					theCounts[MAX_SEVERAL_KINDS],
 					theExtras[MAX_SEVERAL_KINDS],
 					theTotal,
@@ -1377,34 +1480,32 @@ static void SeveralCaps(
 	double			theShares[MAX_SEVERAL_KINDS];
 	ObjectSlot		s;
 
-	theNumRows = SeveralKindsPresent(md);
+	//	Version 6.3:  the counts as the view draws them, and the limit it fits them to (see SeveralCount()).
+	theNumRows	= SeveralKindsPresent(md);
+	theLimit	= SeveralDrawLimit(md);
+	FitCounts(md, theLimit, theCounts);
 	theTotal = 0;
 	for (r = 0; r < MAX_SEVERAL_KINDS; r++)
 	{
-		theCounts[r]	= md->itsObjects[ObjectSlotSeveral + r].itsCount;
-		if (theCounts[r] < 1)
-			theCounts[r] = 1;
-		if (theCounts[r] > MAX_SCATTERED_OBJECTS)
-			theCounts[r] = MAX_SCATTERED_OBJECTS;
 		someCaps[r]		= theCounts[r];
 		theExtras[r]	= 0;
 		theShares[r]	= 0.0;
 	}
 
-	//	The rows with points of their own:  their own MAX_SCATTERED_OBJECTS.
+	//	The rows with points of their own:  their own MAX_SCATTERED_OBJECTS (version 6.3:  the limit).
 	for (r = 0; r < theNumRows; r++)
 	{
 		s = (ObjectSlot)(ObjectSlotSeveral + r);
 		if ( ! SharesPoints(md, s) )
 		{
-			someCaps[r] = RowCapWanted(md, s, theCounts[r]);
-			if (someCaps[r] > MAX_SCATTERED_OBJECTS)
-				someCaps[r] = MAX_SCATTERED_OBJECTS;
+			someCaps[r] = RowCapWanted(md, s, theCounts[r], theLimit);
+			if (someCaps[r] > theLimit)
+				someCaps[r] = theLimit;
 		}
 		else
 			theTotal += theCounts[r];
 	}
-	if (theTotal >= MAX_SCATTERED_OBJECTS)
+	if (theTotal >= theLimit)
 		return;
 
 	//	The rows that share the points:  the room left after their counts,
@@ -1415,10 +1516,10 @@ static void SeveralCaps(
 		s = (ObjectSlot)(ObjectSlotSeveral + r);
 		if ( ! SharesPoints(md, s) )
 			continue;
-		theExtras[r] = RowCapWanted(md, s, theCounts[r]) - theCounts[r];
+		theExtras[r] = RowCapWanted(md, s, theCounts[r], theLimit) - theCounts[r];
 		theExtraTotal += theExtras[r];
 	}
-	theRoom = MAX_SCATTERED_OBJECTS - theTotal;
+	theRoom = theLimit - theTotal;
 	if (theExtraTotal <= theRoom)
 	{
 		for (r = 0; r < theNumRows; r++)
@@ -1460,13 +1561,13 @@ unsigned int SeveralCap(
 	unsigned int	s;
 
 	if ( ! IsSeveralSlot(aSlot) || (unsigned int) aSlot >= ObjectSlotSeveral + SeveralKindsPresent(md) )
-		return md->itsObjects[aSlot].itsCount;
+		return SeveralCount(md, aSlot);	//	version 6.3:  was itsCount
 	theVaryFlag = false;
 	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
 		if (CountsVary(md, (ObjectSlot) s))
 			theVaryFlag = true;
 	if ( ! theVaryFlag )
-		return md->itsObjects[aSlot].itsCount;
+		return SeveralCount(md, aSlot);	//	version 6.3:  was itsCount
 	SeveralCaps(md, theCaps);
 	return theCaps[aSlot - ObjectSlotSeveral];
 }
@@ -1499,7 +1600,7 @@ unsigned int SeveralCapTotal(
 	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
 		if (SharesPoints(md, (ObjectSlot) s))
 			theTotal += SeveralCap(md, (ObjectSlot) s);
-	return (theTotal < MAX_SCATTERED_OBJECTS ? theTotal : MAX_SCATTERED_OBJECTS);
+	return (theTotal < SeveralDrawLimit(md) ? theTotal : SeveralDrawLimit(md));	//	version 6.3:  was MAX_SCATTERED_OBJECTS
 }
 
 void SetShowObserver(
@@ -1944,7 +2045,10 @@ void SetDeSitterView(
 	bool		aDeSitterView)
 {
 	//	Added December 2026 (version 6.2):  see itsDeSitterView.
+	//	(Version 6.3:  the rows of several per tile may show more in a tile with the view on,
+	//	so their points follow;  see SeveralLimit().)
 	md->itsDeSitterView = aDeSitterView;
+	RefreshSeveralPoints(md, false);
 	md->itsChangeCount++;
 }
 
