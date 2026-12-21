@@ -970,7 +970,12 @@ What the tests check
     -   that view opened from the Poincare dodecahedral space in each of the
         three ways there are (by the program's own call, from the Space menu's
         list and from the Saved Views window):  the space, every setting saved
-        and the view must be those of the view, with the motion stopped;
+        and the view must be those of the view, with the motion stopped.  The
+        place and direction must agree to within 10^-12 of each number of the
+        view's matrix (relative to 1 plus the number), not to the last digit:
+        at each frame the program squares the matrix up again
+        (FastGramSchmidt()), which can change its last digits even while the
+        observer stands still;
     -   a view saved with a telescope tiling, opened from another space:  the
         telescope tiling must be built again along the view, to its depth, over
         the full tiling's depth and trim from before the telescope;  and with a
@@ -994,7 +999,15 @@ What the tests check
     It also writes three pictures (the empty window, the list and the sheet),
     which saved-views.sh puts into the job's log as panel-pictures.sh puts the
     panel's (see "Tests on GitHub").  The step passes only when the program
-    prints "saved views:  N checks, 0 failed".
+    prints "saved views:  N checks, 0 failed".  It also prints how close the
+    views opened came to the views saved (the largest difference above).
+
+    The first run on GitHub, of version 6.3.7 on 21 December 2026, failed 22
+    of its 94 checks, all by faults of the test itself:  5 asked for the
+    place and direction to the last digit;  the other 17 followed from its
+    helper for saving one view under many names, which saved the view as it
+    was when the helper was made (none yet), so that none of those views was
+    saved.
 
 
 What the tests cannot check

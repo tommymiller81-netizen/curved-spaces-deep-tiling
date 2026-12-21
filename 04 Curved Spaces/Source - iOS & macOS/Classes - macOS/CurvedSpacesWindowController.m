@@ -102,6 +102,8 @@ static void					WritePictureOfView(NSView *aView, NSString *aPath);	//	version 6
 static unsigned int			ReportLayoutOfView(NSView *aView, NSString *aName);	//	version 6.3.6
 static NSView				*FindSubview(NSView *aView, BOOL (^aTest)(NSView *aSubview));	//	version 6.3.7
 static NSButton				*FindButtonTitled(NSView *aView, NSString *aTitle);	//	version 6.3.7
+static double				ViewDifference(NSDictionary *aView, NSDictionary *anotherView);	//	version 6.3.7
+#define SAVED_VIEW_TEST_TOLERANCE	1e-12	//	version 6.3.7:  for ViewDifference() in -runSavedViewsTest
 static NSPopUpButton		*AddPopUp(NSView *aParentView, NSRect aFrame, id aTarget, SEL anAction);
 static NSPopUpButton		*AddPanelModePopUp(NSView *aParentView, NSRect aFrame, id aTarget);	//	version 6.0.1
 static CGFloat				UsedHeight(NSView *aTabContents);									//	version 6.0.1
@@ -3811,8 +3813,9 @@ CleanUpOpenSpace:
 	//	-SavedViewsTestFolder <folder>, which no saved setting can give.  The views go into
 	//	<folder>/Saved Views, which must be new, never into the user's own folder.  Through the
 	//	program's own methods, the test saves views and opens them again from another space (the
-	//	space, every setting, and the place and direction to the last digit), with a telescope
-	//	tiling built again, and checks the names that views get, renaming (also when only the case
+	//	space, every setting, and the place and direction to within SAVED_VIEW_TEST_TOLERANCE, see
+	//	ViewDifference()), with a telescope tiling built again, and checks the names that views
+	//	get, renaming (also when only the case
 	//	of the letters changes), exporting and importing, the files that are refused, the list in
 	//	Space > Open Saved View, the Saved Views window and its buttons, the Save sheet, and moving
 	//	views to the Trash (the computer's own Trash:  on GitHub, a Mac used once).  It writes
@@ -3839,8 +3842,8 @@ CleanUpOpenSpace:
 							*theImported,
 							*theLastMade	= nil;
 	NSError					*theError		= nil;
-	NSDictionary			*theContentsA,
-							*theContentsT,
+	__block NSDictionary	*theContentsA	= nil;	//	__block:  SaveNamed() saves it as it is when called
+	NSDictionary			*theContentsT,
 							*theReadA,
 							*theReadT		= nil,
 							*theViewNow;
@@ -3875,6 +3878,7 @@ CleanUpOpenSpace:
 							theAspect;
 	__block unsigned int	theChecks		= 0,
 							theFailures		= 0;
+	__block double			theLargestDifference	= 0.0;	//	between a view opened and the view saved
 	void					(^Check)(bool aPassed, NSString *aWhat);
 	void					(^Spin)(double aSeconds);
 	void					(^CheckOpened)(NSDictionary *aContents, NSString *aHow, bool aTelescopeFlag);
@@ -3923,13 +3927,16 @@ CleanUpOpenSpace:
 								*theNow		= [self currentSettings],
 								*theView;
 		NSMutableArray<NSString *>	*theDifferent	= [NSMutableArray array];
-		double					theSpeed;
+		double					theSpeed,
+								theDifference;
 		bool					theSame;
 
 		[self->itsModel lockModelData:&md2];
 		theView		= ViewOfModelData(md2);
 		theSpeed	= md2->itsUserSpeed;
 		[self->itsModel unlockModelData:&md2];
+		theDifference			= ViewDifference(theView, [aContents objectForKey:kSavedViewView]);
+		theLargestDifference	= fmax(theLargestDifference, theDifference);
 
 		//	With a telescope tiling, the full tiling's drawing depth and trim wait for Back.
 		for (NSString *theSetting in theSaved)
@@ -3949,8 +3956,9 @@ CleanUpOpenSpace:
 		Check([theDifferent count] == 0 && [theNow count] == [theSaved count],
 			[NSString stringWithFormat:@"%@:  all %lu settings as saved (%lu now;  different:  %@)", aHow,
 				(unsigned long) [theSaved count], (unsigned long) [theNow count], [theDifferent componentsJoinedByString:@", "]]);
-		Check([theView isEqual:[aContents objectForKey:kSavedViewView]] && theSpeed == 0.0,
-			[NSString stringWithFormat:@"%@:  the place and direction to the last digit, standing still", aHow]);
+		Check(theDifference <= SAVED_VIEW_TEST_TOLERANCE && theSpeed == 0.0,
+			[NSString stringWithFormat:@"%@:  the place and direction as saved (to %g;  the largest difference is %.3g), standing still (speed %g)",
+				aHow, SAVED_VIEW_TEST_TOLERANCE, theDifference, theSpeed]);
 	};
 	SaveNamed = ^NSString *(NSString *aName)
 	{
@@ -4050,7 +4058,9 @@ CleanUpOpenSpace:
 	Check([[theContentsA objectForKey:kSavedViewSettings] isEqual:[self currentSettings]]
 		&& [[[theContentsA objectForKey:kSavedViewSettings] objectForKey:kSettingFieldOfView] isEqual:@(37.5)],
 		@"they keep every setting (the field of view is 37.5\u00B0)");
-	Check([[theContentsA objectForKey:kSavedViewView] isEqual:theViewNow], @"they keep the place and direction");
+	Check(ViewDifference([theContentsA objectForKey:kSavedViewView], theViewNow) <= SAVED_VIEW_TEST_TOLERANCE,
+		[NSString stringWithFormat:@"they keep the place and direction (to %g;  the largest difference is %.3g)",
+			SAVED_VIEW_TEST_TOLERANCE, ViewDifference([theContentsA objectForKey:kSavedViewView], theViewNow)]);
 	Check([theContentsA objectForKey:kSavedViewTelescopeDepth] == nil, @"no telescope depth without a telescope tiling");
 	theViewSize	= [itsCurvedSpacesView bounds].size;
 	thePixels	= [itsCurvedSpacesView convertSizeToBacking:theViewSize];
@@ -4403,6 +4413,8 @@ CleanUpOpenSpace:
 	theFiles = [theManager contentsOfDirectoryAtPath:theViewsFolder error:NULL];
 	fprintf(stderr, "saved views:  %lu files in the test's folder at the end, %lu of them views;  %lu messages that the program would have shown\n",
 		(unsigned long) [theFiles count], (unsigned long) [[theViews savedViewList] count], (unsigned long) [itsSavedViewsTestMessages count]);
+	fprintf(stderr, "saved views:  the views opened came back within %.3g of the views saved (the largest difference of their matrices' numbers, relative)\n",
+		theLargestDifference);
 	fprintf(stderr, "saved views:  %u checks, %u failed\n", theChecks, theFailures);
 	itsSavedViewsTestMessages = nil;
 	[NSApp terminate:nil];
@@ -9566,6 +9578,30 @@ static NSButton *FindButtonTitled(
 	{
 		return [aSubview isKindOfClass:[NSButton class]] && [[(NSButton *) aSubview title] isEqualToString:aTitle];
 	});
+}
+
+static double ViewDifference(
+	NSDictionary	*aView,
+	NSDictionary	*anotherView)
+{
+	//	Added December 2026 (version 6.3.7, after its first run on GitHub):  for -runSavedViewsTest,
+	//	the largest difference between the numbers of two views' matrices (ViewOfModelData()),
+	//	each relative to 1 plus the larger of the two numbers' sizes;  or infinity if the views'
+	//	parities differ or either view can't be read.  A view on display isn't kept to the last
+	//	digit:  each frame squares its matrix up again (FastGramSchmidt(), in UpdateUserPlacement()),
+	//	which can change the last digits even while the observer stands still.
+	Matrix			a,
+					b;
+	unsigned int	i,
+					j;
+	double			theDifference	= 0.0;
+
+	if ( ! PlacementFromView(aView, &a) || ! PlacementFromView(anotherView, &b) || a.itsParity != b.itsParity )
+		return INFINITY;
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+			theDifference = fmax(theDifference, fabs(a.m[i][j] - b.m[i][j]) / (1.0 + fmax(fabs(a.m[i][j]), fabs(b.m[i][j]))));
+	return theDifference;
 }
 
 static NSString *DescriptionOfView(
