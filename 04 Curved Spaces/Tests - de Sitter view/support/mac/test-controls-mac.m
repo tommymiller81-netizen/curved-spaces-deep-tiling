@@ -261,8 +261,8 @@ static NSMenu *SubmenuNamed(NSMenu *aMenu, NSString *aTitle)
 //	Its items are always enabled, and send their actions to aRecorder.
 static NSMenu *MakeMenuBar(
 	ActionRecorder	*aRecorder,
-	NSMenuItem		**someItems,		//	NumCommands of them;  nil for the flying commands
-	NSMenuItem		**aHiddenItem)
+	NSMenuItem		* __strong *someItems,	//	NumCommands of them;  nil for the flying commands
+	NSMenuItem		* __strong *aHiddenItem)
 {
 	NSMenu			*theMenuBar,
 					*theMenu;
@@ -325,7 +325,7 @@ static NSMenuItem *PressKey(NSMenu *aMenuBar, KeyShortcut aShortcut, bool *aHand
 //	Every menu command's key, as the menus show it and as AppKit takes it.
 static void CheckMenuKeys(
 	NSMenu				*aMenuBar,
-	NSMenuItem			**someItems,
+	NSMenuItem			* __strong *someItems,
 	const KeySettings	*aKeys,
 	const char			*aWhat)
 {
@@ -399,7 +399,7 @@ static void TestProgramMenus(const char *aDelegatePath)
 		if ([theActionsSeen containsObject:theAction])
 			continue;
 		[theActionsSeen addObject:theAction];
-		CHECK([theSource containsString:[NSString stringWithFormat:@"@selector(%@)", theAction]],
+		CHECK(([theSource containsString:[NSString stringWithFormat:@"@selector(%@)", theAction]]),
 			@"the menus have an item with the action %@ (“%@”)", theAction, Title((Command) i));
 	}
 
