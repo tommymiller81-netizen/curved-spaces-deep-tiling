@@ -29,6 +29,9 @@
 //		what is resolvable at the far edge of the narrowest view is about what it is at 90 degrees.)
 //		The usual depth (the less) is run on the same points, and must get some of them wrong far
 //		away, as it did before version 6.3.1, or the test would not test the problem.
+//		Which point of a pair is in front is the word of their exact depths.  Where long double is
+//		only double, as on Apple's own processors, the construction may swap a pair too close to
+//		resolve far away (see below), and those pairs are counted;  elsewhere it must not swap any.
 //	(c)	The same for point sources (CurvedSpacesPointVertexFunction).
 //	(d)	The de Sitter view's own instances, whose depth comes from their place U in the
 //		proper geometry:  objects on one line of sight, out to the depth that the program draws
@@ -39,6 +42,7 @@
 //
 //	usage:	test-gpu-reversed-depth <space.gen> <build radius> <cone depth> <cone half-angle in radians>
 //				[<space.gen> <build radius> <cone depth> <cone half-angle> ...]
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -251,7 +255,8 @@ struct Stats
 						itsPointReversedWrong	= 0,
 						itsPointUsualWrong		= 0,
 						itsUnresolvable		= 0,	//	pairs whose exact depths differ by RESOLVABLE or less
-						itsUnresolvableWrong	= 0;
+						itsUnresolvableWrong	= 0,
+						itsSwapped			= 0;	//	pairs the construction put in the other order (only where long double is double)
 	double				itsWorstDepthError	= 0.0,	//	relative, GPU against long double
 						itsWorstViewW		= 0.0,	//	relative difference of the vertex's w, reversed against usual
 						itsFarthest			= 0.0;
@@ -449,35 +454,55 @@ static void TestTelescope(const char *aPath, double aBuildRadius, double aConeDe
 					theUnused;
 				theNearRef	= ReferenceDepth(thePoint, theTiles[a2], &theUnused);
 				theFarRef	= ReferenceDepth(theFar, theTiles[b], &theUnused);
-				CheckTrue("(b) the nearer point has the greater depth, in long double", theNearRef > theFarRef,
-					(double) theNearRef, (double) theFarRef);
+
+				//	Which of the two is nearer is the exact depths' word.  Where long double is longer
+				//	than double, as on Intel's processors, the construction must agree with it.  Where it
+				//	is only double, as on Apple's own processors, the nearer point, placed through view
+				//	coordinates and an inverse whose rounding reaches some 2^-52 e^(2d), can land a few
+				//	hundred-thousandths off its line of sight far away (d = 13.5 in the narrowest view),
+				//	enough to swap two points Delta = 0.001 apart near the edge of the view, whose exact
+				//	depths differ there by less than RESOLVABLE;  those pairs are counted, and the
+				//	reference depths, which nothing in them cancels, still say which is in front.
+				bool	theSwapped = ! (theNearRef > theFarRef);
+				if (LDBL_MANT_DIG > DBL_MANT_DIG)
+					CheckTrue("(b) the nearer point has the greater depth, in long double", ! theSwapped,
+						(double) theNearRef, (double) theFarRef);
+				else
+				if (theSwapped)
+					s.itsSwapped++;
 
 				Drawn	theNearDrawn		= DrawPoint(thePlain[a2], theSheared[a2], theTiles[a2], theNearFloat, theFieldOfView, s, false),
 						theNearPointDrawn	= DrawPoint(thePlain[a2], theSheared[a2], theTiles[a2], theNearFloat, theFieldOfView, s, true);
+				const Drawn	&theFront		= (theSwapped ? theFarDrawn : theNearDrawn),	//	the nearer by the exact depths
+							&theBack		= (theSwapped ? theNearDrawn : theFarDrawn),
+							&theFrontPoint	= (theSwapped ? theFarPointDrawn : theNearPointDrawn),
+							&theBackPoint	= (theSwapped ? theNearPointDrawn : theFarPointDrawn);
+				LD		theFrontRef	= (theSwapped ? theFarRef : theNearRef),
+						theBackRef	= (theSwapped ? theNearRef : theFarRef);
 				int		theBand = std::min(7, (int)(theDistance / 2.0L));
 
-				bool	theResolvable = (theNearRef - theFarRef > (LD) RESOLVABLE * theFarRef);
+				bool	theResolvable = (theFrontRef - theBackRef > (LD) RESOLVABLE * theBackRef);
 
 				s.itsPairs++;
 				s.itsPairsByBand[theBand]++;
 				if ( ! theResolvable )
 				{
 					s.itsUnresolvable++;
-					if ( ! (theNearDrawn.itsReversed > theFarDrawn.itsReversed) )
+					if ( ! (theFront.itsReversed > theBack.itsReversed) )
 						s.itsUnresolvableWrong++;
 				}
 				else
-				if ( ! (theNearDrawn.itsReversed > theFarDrawn.itsReversed) )	//	the depth test Greater
+				if ( ! (theFront.itsReversed > theBack.itsReversed) )	//	the depth test Greater
 				{
 					s.itsReversedWrong++;
 					char	theWhat[160];
 					snprintf(theWhat, sizeof(theWhat), "(b) %s:  the nearer point in front with the reversed depth, at d = %.3f, Delta = %g",
 						theName, (double) theDistance, theDelta);
-					CheckTrue(theWhat, false, theNearDrawn.itsReversed, theFarDrawn.itsReversed);
+					CheckTrue(theWhat, false, theFront.itsReversed, theBack.itsReversed);
 				}
 				else
 					gChecks++;
-				if ( ! (theNearDrawn.itsUsual < theFarDrawn.itsUsual) )			//	the depth test Less
+				if ( ! (theFront.itsUsual < theBack.itsUsual) )			//	the depth test Less
 				{
 					s.itsUsualWrong++;
 					s.itsWrongByBand[theBand]++;
@@ -489,15 +514,15 @@ static void TestTelescope(const char *aPath, double aBuildRadius, double aConeDe
 				if ( ! theResolvable )
 					;	//	counted above
 				else
-				if ( ! (theNearPointDrawn.itsReversed > theFarPointDrawn.itsReversed) )
+				if ( ! (theFrontPoint.itsReversed > theBackPoint.itsReversed) )
 				{
 					s.itsPointReversedWrong++;
 					CheckTrue("(c) the nearer point source in front with the reversed depth", false,
-						theNearPointDrawn.itsReversed, theFarPointDrawn.itsReversed);
+						theFrontPoint.itsReversed, theBackPoint.itsReversed);
 				}
 				else
 					gChecks++;
-				if ( ! (theNearPointDrawn.itsUsual < theFarPointDrawn.itsUsual) )
+				if ( ! (theFrontPoint.itsUsual < theBackPoint.itsUsual) )
 					s.itsPointUsualWrong++;
 			}
 		}
@@ -511,6 +536,9 @@ static void TestTelescope(const char *aPath, double aBuildRadius, double aConeDe
 		s.itsPairs, s.itsReversedWrong, s.itsUsualWrong, s.itsUsualWrongFar);
 	printf("        %llu pairs closer than a millionth of the depth (Delta 0.001 far away at the edge of the view), of which the reversed depth puts %llu in the wrong order\n",
 		s.itsUnresolvable, s.itsUnresolvableWrong);
+	if (LDBL_MANT_DIG <= DBL_MANT_DIG)
+		printf("        long double is only double here:  %llu pairs that the construction put in the other order, taken in the exact depths' order\n",
+			s.itsSwapped);
 	printf("        the usual depth wrong, by distance:");
 	for (int k = 0; k < 8; k++)
 		if (s.itsPairsByBand[k] > 0)

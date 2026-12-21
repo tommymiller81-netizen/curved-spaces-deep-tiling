@@ -690,8 +690,9 @@ What the tests check
     Seifert-Weber space to 11 at 0.001 radian.
 
     (a) Each vertex must land on the screen exactly where the plain matrices
-    put it, and its depth must lie between 0 and 1 and within a millionth of
-    a calculation in long double (the worst was 9.0e-07).
+    put it, and its depth must lie between 0 and 1 and within 2 x 10^-5 of
+    a calculation in long double (the worst was 9.0e-07 on Linux and
+    1.2e-06 on GitHub's Mac).
     (b) Pairs of points on one line of sight, 1, 0.1, 0.01 and 0.001 apart,
     the far one near the center of a tile in view and the near one in the
     tile that holds it:  the depth must put the nearer point in front
@@ -708,7 +709,20 @@ What the tests check
     the formula for w - z that the program had before, |U| - U.z, 14,901 of
     the narrow view's pairs came out wrong, 14,795 of them beyond d = 8.
 
-    In all, test 13 makes 1,390,596 checks, and all pass.
+    Which point of a pair is in front is the word of the two exact depths,
+    computed in long double, which nothing in them cancels.  On Intel's
+    processors long double has 64 bits of precision, and the test checks
+    that the near point it builds is always in front.  On Apple's own
+    processors long double is only double, and the near point, placed
+    through view coordinates and an inverse whose rounding grows as e^(2d),
+    can land a few hundred-thousandths off its line of sight at d = 13.5.
+    That can swap two points 0.001 apart near the edge of the narrowest
+    view.  There the test counts the swapped pairs and takes each pair in
+    the order of its exact depths.  (Version 6.3.1's first run on GitHub's
+    Mac, 20 December, failed on this check alone;  the depth itself was
+    right for every pair.)
+
+    In all, test 13 makes 1,390,596 checks on Linux, and all pass.
 
 
 What the tests cannot check
