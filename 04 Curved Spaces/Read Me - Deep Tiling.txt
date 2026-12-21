@@ -908,9 +908,9 @@ filled to 30%, 22% of a filled tile's neighbors are filled with Evenly and 30%
 with Random.
 
 The fraction can change with the distance d of the tile's center from the
-start:  Trend linear or exponential in d, from Filled at the start to Filled at
-D, and the value at D beyond D.  An exponential trend reaches no lower than
-0.01%.
+start, which is the center of the tile you are in:  Trend linear or
+exponential in d, from Filled at the start to Filled at D, and the value at D
+beyond D.  An exponential trend reaches no lower than 0.01%.
 
 Tile numbers:  rows whose tile numbers are shared (the default) use the same
 numbers, so they nest:  a row filled to 25% shows in some of the tiles of a row
@@ -1110,8 +1110,9 @@ in the deep tiling.  When you cross a face of the tile you are in, the tiling
 is centered on the next tile:  rows whose tiles differ (Different in each
 tile, a fill below 100%, numbers per tile that vary) then change all at once,
 as they do with the view off, and rows that are the same in every tile look
-the same.  (Versions 6.2 to 6.3.1 also gave every object a new number for
-the thinning, so that the objects shown changed all at once in every row.)
+the same.  A trend in d then counts from the center of the next tile.
+(Versions 6.2 to 6.3.1 also gave every object a new number for the thinning,
+so that the objects shown changed all at once in every row.)
 
 What the view changes.  The objects of every row keep their proper size,
 whatever their kind and placement.  A row's fill, numbers per tile and
@@ -4073,8 +4074,9 @@ Limits
     again.
 -   When you cross a face of the tile you are in, with the de Sitter view on
     or off, the rows whose tiles differ (Different in each tile, a fill below
-    100%, numbers per tile that vary) change all at once (see "Which objects
-    are kept" in "The de Sitter view").
+    100%, numbers per tile that vary) change all at once, and a trend in d
+    then counts from the center of the next tile (see "Which objects are
+    kept" in "The de Sitter view").
 -   Since version 6.3.2 the deep tiling around the view adds its tiles'
     objects to the de Sitter view, as it adds their walls, and the rows soon
     reach the limit of 32,768 objects (below).  Before, it added almost none,
