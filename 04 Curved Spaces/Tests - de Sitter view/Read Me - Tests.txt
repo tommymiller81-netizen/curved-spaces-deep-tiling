@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.3)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.4)
 =======================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -34,12 +34,14 @@ libblocksruntime-dev on Debian and Ubuntu).
 
 The numbers below are from 21 December 2026 (version 6.3.2), on one core of
 a Linux computer (x86-64, clang 18.1.3), but for those of test 14, which are
-from version 6.3.3, and those of tests 6 to 12 and 15, which run on a Mac
+from version 6.3.3, those of parts 4, 5, 7, 8 and 9 of test 2, which are
+from version 6.3.4, and those of tests 6 to 12 and 15, which run on a Mac
 only and give their own dates.  Every test passed.  The full set took
 4 minutes 54 seconds and the short set 1 minute 12 seconds.  With version
 6.3.3, which adds test 14, they took 4 minutes 13 seconds and 1 minute
-10 seconds (times vary a little from run to run).  On macOS the numbers
-differ a little (see "Tests on GitHub").
+10 seconds, and with version 6.3.4, which adds part 9 of test 2, the full
+set took 4 minutes 28 seconds (times vary a little from run to run).  On
+macOS the numbers differ a little (see "Tests on GitHub").
 
 
 What the tests check
@@ -64,7 +66,7 @@ What the tests check
     are off or the law gives no redshift.  At the end an image keeps no
     light, and a little nearer it keeps some.
 
-2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 8).
+2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 9).
 
     Since version 6.3.2 the view keeps every object of the tiles in reach,
     less those that two settings leave out:  "Limit at z = 255", and "Black
@@ -133,23 +135,33 @@ What the tests check
 
     Part 4.  With a view (a width, a height and a zoom), the routine may
     leave out objects that cannot show.  It must never leave out one that
-    shows.  Four views and four object sizes are tried in each space, with
-    every object and with black beyond z = 0.5.  In Hyperbolic First the
-    routine keeps 5,938,282 objects in the whole sky over these 32 trials,
-    2,319,070 of them reach into a view, and with the views it passes
-    2,447,664, 5.5% more than show.  None that shows is left out in any
-    space.
+    shows.  Four views and five object sizes are tried in each space, with
+    every object and with black beyond z = 0.5.  The fifth size (since
+    version 6.3.4) gives each row's largest object the Klein radius 0.95 and
+    the others of the row, with variety, less:  the routine tests a tile
+    against the view with the row's largest object and then each object
+    with its own size, and that is where the two tests differ most.  In
+    Hyperbolic First the routine keeps 7,167,109 objects in the whole sky
+    over these 40 trials, 2,534,364 of them reach into a view, and with the
+    views it passes 2,672,190, 5.4% more than show.  None that shows is left
+    out in any space.
 
     Part 5 prints how long the routine takes in a frame, with the space drawn
-    to its full depth, for a view of 1600 by 900 pixels.  The times depend on
-    the computer.  On this one a row took 1.5 to 23 milliseconds a frame in
-    tilings of 60,137 to 271,151 tiles.  The rows that fill the list of
-    32,768 objects took 8 to 23 milliseconds, and the tiles' centers 1.5 to
-    16.  With black beyond z = 2 a row took 1.0 to 17 milliseconds.  The
-    program's usual culling and sorting of the tiles took 1.4 to 20
-    milliseconds a frame in the same tilings.  In version 6.2, which kept few
-    of the far objects, a row of 64 objects a tile took 0.3 to 1.1
-    milliseconds.
+    to its full depth, for a view of 1600 by 900 pixels:  all eleven rows in
+    one pass, as the program takes them since version 6.3.4, and each row
+    alone.  The times depend on the computer.  On this one all eleven rows
+    took 23 to 42 milliseconds a frame in tilings of 60,137 to 271,151
+    tiles, with 174,218 to 348,505 objects in view:  the pass over the tiles
+    18 to 33 milliseconds, and the objects' matrices 4.4 to 9.2.  Each row
+    alone took 1.8 to 12 milliseconds, and the rows one at a time 32 to 58
+    in all.  With black beyond z = 2 all eleven rows took 9.8 to 41
+    milliseconds, about as long as without it in the large tilings, and the
+    rows one at a time 22 to 107.  The program's usual culling and sorting
+    of the tiles took 1.4 to 17 milliseconds a frame in the same tilings.
+    In versions 6.3.2 and 6.3.3, which went through the tiles once for each
+    row, a row took 1.5 to 23 milliseconds a frame here (with black beyond
+    z = 2, 1.0 to 17).  In version 6.2, which kept few of the far objects, a
+    row of 64 objects a tile took 0.3 to 1.1 milliseconds.
 
     Part 6.  A tile must keep the same objects in every tiling that holds it.
     This part builds a telescope tiling in three spaces:  the ball of tiles
@@ -207,12 +219,13 @@ What the tests check
     case the horn comes in two stages, as the program builds a horn of more
     than 400,000 tiles.
 
-    With all eleven rows shown, the objects in the view took 3.4 to 51
-    milliseconds a frame on the deep tilings of the first four cases, and
-    315 milliseconds on the last, where each of the eleven lists was full
-    (360,448 objects).  In version 6.2, which kept few of the far objects,
-    all eleven rows took 3 milliseconds a frame on that deep tiling, in
-    every direction.
+    With all eleven rows shown, the objects in the view took 1.3 to 10.7
+    milliseconds a frame after the first on the deep tilings of the first
+    four cases (3.4 to 51 in versions 6.3.2 and 6.3.3), and 151
+    milliseconds on the last (315 before), where each of the eleven lists
+    was full (360,448 objects).  In version 6.2, which kept few of the far
+    objects, all eleven rows took 3 milliseconds a frame on that deep
+    tiling, in every direction.
 
     Part 8 (since version 6.3, which allows up to 1,024 objects of a row in
     a tile in the de Sitter view).
@@ -265,8 +278,34 @@ What the tests check
         takes lists that end between two objects of a tile, as part 3 does:
         12 to 36 for each way of setting the rows in each space.  Every list
         is the plain count's.  The row of 1,024 in every tile kept 79,872 to
-        138,240 objects in the whole sky, and a frame took 19 to 53
-        milliseconds after the first.
+        138,240 objects in the whole sky, and a frame took 8.6 to 12
+        milliseconds after the first (19 to 53 in versions 6.3.2 and
+        6.3.3).
+
+    Part 9 (since version 6.3.4, whose renderer takes all its rows in one
+    pass over the tiles:  CollectDeSitterRows()).  The pass walks the tiles
+    in blocks, on all the cores of a Mac, and joins the blocks' objects in
+    the tiles' order.  Each row it gives must be the very list that the row
+    alone gets in one walk over the tiles, as in version 6.3.3:  the same
+    objects, in the same order, with the same distances, entries and
+    matrices, and the same answer to whether some were left out.  The rows
+    are asked for at random, each with a size of its own (Klein radius 0 to
+    0.9) and with or without the view, and some rows not at all.  In each
+    space, first at a depth that counts about 3,000 tiles, with blocks of 1,
+    7, 64 and 1,024 tiles and one block:  the rows set in four ways (the
+    same points in every tile;  each tile its own points, with variety;
+    that with some tiles empty and numbers that vary;  and rows of up to
+    1,024 a tile), three settings (every object, black beyond z = 0.5 and
+    black beyond z = 0.3), four views (the whole sky, and three of
+    different shapes and zooms, some mirror-reversed) and lists of three
+    sizes:  the program's 32,768, a few hundred or thousand, and fewer than
+    50, which fill up in the middle of a block.  Then at the full depth of
+    part 2's tilings, with blocks of 64 and 1,024 tiles and one block, the
+    second and fourth ways, the first and third settings and two views.  In
+    the five spaces that makes 3,960 passes (a pass for each size of block),
+    with 7,470 rows (2,510 of them full) and 17,042,396 objects, every row
+    the same as the row alone, and 1,770 rows not asked for.  The short set
+    runs it in Hyperbolic First built to depth 4.5.
 
 3.  The kept objects as the renderer takes them (test-instance-buffers.c).
 
@@ -724,14 +763,14 @@ What the tests check
     to the defaults:  run the tests once (bash run-tests.sh quick), then
 
         "$TMPDIR/curved-spaces-de-sitter-tests/test-controls" cheat-sheet \
-            "../Cheat Sheet - Deep Tiling.html" 6.3.3
+            "../Cheat Sheet - Deep Tiling.html" 6.3.4
 
     with the version that build-mac.sh gives the program.  (With "all" at the
     end it writes the page with every key and button set.)  Then make the PDF
     again:  open the page in Safari or Chrome, print it on letter paper with
     the margins of the page (half an inch) and no headers or footers, and save
-    it as "Cheat Sheet - Deep Tiling.pdf" beside it.  The PDF of version 6.3.3
-    was made with Chromium on Linux.
+    it as "Cheat Sheet - Deep Tiling.pdf" beside it.  The PDFs of versions
+    6.3.3 and 6.3.4 were made with Chromium on Linux.
 
 15. The keys, the game controller and the cheat sheet on a Mac
     (support/mac/test-controls-mac.m, built and run by test-controls-mac.sh;
@@ -745,15 +784,18 @@ What the tests check
     menu bar (CurvedSpacesAppDelegate-Mac.m) builds, and the menu bar must
     take its keys from the settings.
     (2) The menus' keys as AppKit takes them:  a menu bar like the program's
-    gets the keys from the settings, and each key, as a key press made the
-    way a US keyboard makes it, must give its own item's action:  the
-    defaults, and 18 keys of every kind (F keys with and without modifiers,
-    arrows, Delete and Forward Delete, Return, Home, End, Page Up and Page
-    Down, digits, Control with a letter, punctuation).  Command-+ must give
-    Narrower Field of View while that has Command-=, and nothing when it has
-    another key;  a command without a key must give nothing.  Key presses
-    must be read as test 14 reads them:  Caps Lock, Shift with a letter,
-    Shift-Tab, the arrows, a dead key.
+    gets the keys from the settings, and each key, pressed as the system
+    makes a key press from the key's code (since version 6.3.4;  the test
+    first checks that the keyboard layout is the U.S. one), must give its
+    own item's action:  the defaults, and 18 keys of every kind (F keys with
+    and without modifiers, arrows, Delete and Forward Delete, Return, Home,
+    End, Page Up and Page Down, digits, Control with a letter, punctuation).
+    Command-+ must give Narrower Field of View while that has Command-=, and
+    nothing when it has another key;  a command without a key must give
+    nothing.  Key presses must be read as test 14 reads them, whether the
+    system or the test made them:  Caps Lock, Shift with a letter,
+    Shift-Tab, the arrows, a dead key.  It also prints, for the record, how
+    the menus take Shift-Command-D and Command-Delete in two forms each.
     (3) The settings kept in the preferences (in a suite of its own, removed
     at the end):  the defaults at first;  each change saved and announced,
     the speeds kept in range and rounded;  a second copy must read them all
@@ -771,11 +813,29 @@ What the tests check
     with half-inch margins (the ink must begin 35 to 39 points from the left
     edge and 36 to 44 from the top, where the title's letters begin a little
     below the top of their line, and end at least 35 points from the right
-    and bottom edges), and the title printed at its size (the height of its
-    letters within 7 percent), so that WebKit has not shrunk the page to
-    fit.  The page must take the paper from the print settings.
+    and bottom edges), and the title printed at its size:  its ink 0.95 to
+    1.12 times as tall and 0.97 to 1.06 times as wide as the title's ink
+    when CoreText draws it at the page's size, so that WebKit has not shrunk
+    the page to fit.  The page must take the paper from the print settings.
 
     It needs no network and no game controller.
+
+    Its first runs on GitHub's Mac (macOS 26), on 21 December 2026, found
+    faults in the test, mended in version 6.3.4.  Its key presses were made
+    with NSEvent's own method, which the menus take differently from those
+    that the system makes:  the menus took the system's key press for
+    Shift-Command-D both as the lowercase d with Shift of version 6.3.3 and
+    as the capital D that version 6.3.4 sets, as Interface Builder does, but
+    the test's only as the capital;  and they took the system's
+    Command-Delete for the backspace character that the program sets, but
+    the test's only for the delete character.  The test also compared
+    settings with the program's ShortcutsAreEqual(), which never calls two
+    keys equal when neither is set;  expected no key from a dead key, where
+    AppKit gives the key's own character;  and measured the printed title
+    against its glyphs' outlines.  Measured like
+    for like, the printed title is 3% wider than CoreText draws it and 5%
+    (at 15.2 points) to 8% (at 9.9 points) taller;  why isn't known (see
+    the test's source).
 
 
 What the tests cannot check
@@ -862,7 +922,7 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 74 breakages.  31 are of what version 6.2 added on 9 December
+The list has 87 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -888,7 +948,15 @@ flying keys, the sticks, triggers and buttons, the saved settings and the
 cheat sheet.  Test 14 noticed all 20 on 21 December 2026.  The Mac's own
 code for them (the menus, the Settings window, GameController and the
 printing) runs in test 15 on GitHub's Mac, which the breakages, run on
-Linux, don't reach.
+Linux, don't reach.  13 (H01 to H13) are of version 6.3.4's one pass over the
+tiles for all the rows:  the test of a tile against the view (without the
+objects' reach, with its margin turned around, with each object's own size
+taken as the row's largest), the last tile of the pass, the radix sort and
+the rows sorted, the objects' places in their tiles and their matrices, and
+the blocks of tiles:  how many objects a block keeps, how they are joined,
+which tiles each block walks and where their tiles go.  All 13 were noticed
+on 21 December 2026, H03 once part 4 had its fifth size, and so were F01,
+F06, F07, F08 and F10, rewritten for the new code.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
@@ -905,7 +973,8 @@ Since 9 December 2026 GitHub makes check 1, the compiling in check 2, and
 check 7 at every push (see "Tests on GitHub").  What remains for a person at
 a Mac is to look at the program:  the alert of check 2, checks 3 to 6,
 check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
-(since versions 6.3.1 and 6.3.2) and check 12 (since version 6.3.3).
+(since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3) and check
+13 (since version 6.3.4).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -1156,6 +1225,25 @@ until it is fixed.
         another program in front, the controller does nothing.
     -   While a tiling is being built, the controller does nothing (the
         menus' items are dimmed then too).
+
+13. Deep de Sitter views with many objects (since version 6.3.4).  Open
+    Hyperbolic First at its full depth, show several rows of many objects
+    per tile, and turn "de Sitter view" on (Light tab).
+
+    -   Turn and fly, and note the frame rate at 90 degrees and at a narrow
+        field of view, with and without "Black beyond the range".  (On the
+        test computer version 6.3.4 finds the objects in a third to a tenth
+        of version 6.3.3's time:  see Limits in the main Read Me.  Version
+        6.3.1, kept beside it, thins the far objects and so draws far fewer
+        of them:  it is no measure.)
+    -   The objects are those of check 11:  the far ones fill the sky, and
+        with a Redshift color range of 5 and "Black beyond the range" the
+        far sky goes dark.
+    -   With a narrow field of view, hold still until the deep tiling is
+        built, then turn a little:  nothing jumps or flickers.
+    -   Shift-Command-D gives Window > Deep Field, and Shift-Command-O Open
+        Image in Deep Field..., and the menus show them as before (version
+        6.3.4 sets them as Interface Builder does).
 
 Put the results in "What was tested before release" in the main Read Me.
 

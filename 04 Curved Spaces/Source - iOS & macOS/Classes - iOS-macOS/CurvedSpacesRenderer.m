@@ -4203,8 +4203,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							modelData:	(ModelData *)md
 {
 	//	In the de Sitter view of a hyperbolic space (see itsDeSitterView in ModelData) the objects of
-	//	each placement shown are the ones that CollectDeSitterObjects() keeps, each drawn at its placement
-	//	in the proper geometry (see "The de Sitter view" in CurvedSpacesGPUFunctions.metal).  Each placement
+	//	each placement shown are the ones that CollectDeSitterRows() keeps, each drawn at its placement
+	//	in the proper geometry (see "The de Sitter view" in CurvedSpacesGPUFunctions.metal).
+	//	(Version 6.3.4:  all the placements in one pass over the tiles;  versions 6.2 to 6.3.3 walked
+	//	the tiles once for each placement, with CollectDeSitterObjects().)  Each placement
 	//	gets a set of instances of its own, one instance for each object, in a TilingBufferSet's three orders:
 	//	the plain objects and the mirror-reversed ones near to far, and all of them far to near.
 	//	With variety, each object's entry goes where the tiles' set keeps the tiles' seeds
@@ -4212,8 +4214,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	of equal depth in the proper geometry, the same bands for every placement (see DeSitterObjectBands()).
 	//	The sets hold no fill words:  the objects of an empty tile are left out of them.
 	//	When the view is off, or the space isn't hyperbolic, the frame lets go of the sets.
-	DeSitterObject	*theObjects;
-	TilingBufferSet	*theSet;
+	DeSitterObject		*theObjects;
+	DeSitterRowRequest	theRequests[NUM_OBJECT_SLOTS];
+	DeSitterCollection	*theCollection;
+	TilingBufferSet		*theSet;
 	CenterpieceType	t;
 	unsigned int	s,
 					p,
@@ -4243,21 +4247,20 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	md->itsNumDeSitterObjectsDrawn	= 0;
 	md->itsDeSitterCappedRows		= 0;
 
+	//	Version 6.3.4:  what each placement shown asks of the pass over the tiles.
+	//	A mesh may show while its center lies outside the view, by as much as the mesh reaches
+	//	from its center.  A point's image has a size of its own on the screen, a star's with
+	//	its spikes, so the objects of a kind that draws points (a quasar has its nucleus) are kept
+	//	in every direction, and the GPU clips them just as it clips the tiles' points.
+	//	(Version 6.3.2:  the mesh's reach is found for every kind, a quasar's halo and host galaxy
+	//	too, as CollectDeSitterRows() also uses it to leave out the objects that lie wholly
+	//	beyond the black end of the color range.)
+	memset(theRequests, 0, sizeof(theRequests));
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		if (theObjects == NULL || ! aFrame->itsShown[s])
-		{
-			aFrame->itsDeSitterSets[s] = nil;	//	let go of the buffers
 			continue;
-		}
 
-		//	A mesh may show while its center lies outside the view, by as much as the mesh reaches
-		//	from its center.  A point's image has a size of its own on the screen, a star's with
-		//	its spikes, so the objects of a kind that draws points (a quasar has its nucleus) are kept
-		//	in every direction, and the GPU clips them just as it clips the tiles' points.
-		//	(Version 6.3.2:  the mesh's reach is found for every kind, a quasar's halo and host galaxy
-		//	too, as CollectDeSitterObjects() also uses it to leave out the objects that lie wholly
-		//	beyond the black end of the color range.)
 		t				= aFrame->itsKind[s];
 		theFrustumFlag	= ! KindDrawsPoints(t);
 		theKleinRadius	= 0.0;
@@ -4269,11 +4272,26 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		}
 		theKleinRadius *= 1.0625;	//	a margin for rounding
 
-		theNumObjects = CollectDeSitterObjects(md, (ObjectSlot) s, aFrame->itsLocation[s], aViewMatrix,
-							(theFrustumFlag ? anImageSize.width  : 0.0),
-							(theFrustumFlag ? anImageSize.height : 0.0),
-							FieldOfViewZoomFactor(md->itsFieldOfView),
-							theKleinRadius, theObjects, DE_SITTER_MAX_OBJECTS, &theCappedFlag);
+		theRequests[s].itsWanted		= true;
+		theRequests[s].itsLocation		= aFrame->itsLocation[s];
+		theRequests[s].itsKleinRadius	= theKleinRadius;
+		theRequests[s].itsInViewOnly	= theFrustumFlag;
+	}
+	theCollection = (theObjects != NULL ?
+						CollectDeSitterRows(md, aViewMatrix, anImageSize.width, anImageSize.height,
+							FieldOfViewZoomFactor(md->itsFieldOfView), theRequests, DE_SITTER_MAX_OBJECTS) :
+						NULL);
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		if (theObjects == NULL || ! aFrame->itsShown[s])
+		{
+			aFrame->itsDeSitterSets[s] = nil;	//	let go of the buffers
+			continue;
+		}
+
+		//	the row's objects near to far, with their matrices (none when the pass had no memory)
+		theNumObjects = DeSitterRowObjects(theCollection, (ObjectSlot) s, theObjects, &theCappedFlag);
 		if (s == ObjectSlotVertex)	//	for the Deep Tiling panel, as -writeAnchoredObjectsIntoBufferSet:… reports them
 		{
 			md->itsNumVertexObjectsDrawn	= theNumObjects;
@@ -4338,6 +4356,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			theSet->itsClusterLevels[b] = 0;
 	}
 
+	FreeDeSitterCollection(&theCollection);
 	if (theObjects != NULL)
 		free(theObjects);
 }
@@ -5914,7 +5933,7 @@ static double MeshSetKleinRadius(
 {
 	//	Added December 2026 (version 6.2):  how far aMeshSet's finest mesh reaches from the object's
 	//	center (0,0,0,1), as |xyz|/w, for the de Sitter view's test of what may show (see
-	//	CollectDeSitterObjects()).  A glow's vertices all carry the glow's center in pos, with their
+	//	CollectDeSitterRows()).  A glow's vertices all carry the glow's center in pos, with their
 	//	places on the glow's disk in tex.xy and the glow's radius in tex.z (see AddGlowToArrays()),
 	//	and the disk reaches no farther than the center's |xyz|/w plus the radius times |tex.xy|,
 	//	at any size that the object's variety gives it (the tanh of a length is less than the length).

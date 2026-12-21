@@ -21,7 +21,10 @@
 //	    and the plain count's objects out to the cone's depth, where the limit at z = 255 applies;
 //	7.  the deep tiling keeps the full tiling's objects and the plain count's, and the full
 //	    tiling's come back with it;
-//	8.  rows of more than 64 objects a tile (version 6.3).
+//	8.  rows of more than 64 objects a tile (version 6.3);
+//	9.  all the rows in one pass over the tiles, which goes in blocks of tiles (version 6.3.4:
+//	    CollectDeSitterRows()), give each row the very objects that the row alone gets in one
+//	    walk over the tiles, in the same order and with the same matrices.
 //
 //	usage:	test-kept-objects													part 1
 //			test-kept-objects <space.gen> <build radius> ...				parts 2 to 5, for each space
@@ -32,6 +35,7 @@
 //																				(1:  some tiles empty)
 //			test-kept-objects dense <space.gen> <build radius> ...			parts 8a and 8c, for each space
 //			test-kept-objects spread <space.gen> ...						part 8b, for each space
+//			test-kept-objects rows <space.gen> <build radius> ...			part 9, for each space
 #include "CurvedSpaces-Common.h"
 #include "GeometryGamesUtilities-Common.h"
 #include <stdio.h>
@@ -39,6 +43,7 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <limits.h>	//	for UINT_MAX (version 6.3.4)
 
 extern ModelData *LoadSpace(const char *aPath, double aBuildRadius);
 
@@ -946,16 +951,21 @@ static void TestView(ModelData *md, const char *aName, uint64_t *aState)
 	//	without it (the same objects, the same matrices), and hold every object of that list that
 	//	reaches into the view:  an object of proper radius ρ at distance d looks asin(tanh ρ / tanh d)
 	//	in radius.  With and without the black end (part 2's setting 3), whose objects left out
-	//	depend on the size too.
+	//	depend on the size too.  The last radius is each row's own, which gives the row's largest
+	//	object a Klein radius of 0.95:  with variety, the test of a tile against the view with each
+	//	object's own size (version 6.3.4, PlanDeSitterRow()) then leaves out far more of a tile's
+	//	small objects than the test with its largest object would.
 	static const double		theSizes[][3] = {{1600.0, 900.0, 1.0}, {900.0, 1600.0, 1.0}, {1200.0, 1200.0, 8.0}, {3840.0, 2160.0, 0.6}};
-	static const double		theRadii[] = {0.0, 0.02, 0.3, 0.9};
+	static const double		theRadii[] = {0.0, 0.02, 0.3, 0.9, -0.95};	//	−0.95:  0.95 for the row's largest object
+	static const unsigned int	theNumRadii = sizeof(theRadii) / sizeof(theRadii[0]);
 	static const unsigned int	theSettings[] = {0, 3};
 	Matrix			theView;
 	unsigned int	t, s, v, r, theNumAll, theNumSeen, theBound, i, j, theTrue, theMissed,
 					theTotalTrue = 0, theTotalSeen = 0, theTotalAll = 0;
 	ObjectLocation	theLocation;
-	double			w, h, c, theSine, theTheta, theAngle, n[3], theLength, theSize;
+	double			w, h, c, theSine, theTheta, theAngle, n[3], theLength, theSize, theRadius;
 	bool			theCapped;
+	char			theRadiusText[32];
 
 	printf("4. %s:  the view\n", aName);
 	for (t = 0; t < sizeof(theSettings)/sizeof(theSettings[0]); t++)
@@ -967,17 +977,19 @@ static void TestView(ModelData *md, const char *aName, uint64_t *aState)
 			w = 0.5 * theSizes[v][0];
 			h = 0.5 * theSizes[v][1];
 			c = CharacteristicViewSize(theSizes[v][0], theSizes[v][1]) * theSizes[v][2];
-			for (r = 0; r < 4; r++)
+			for (r = 0; r < theNumRadii; r++)
 			{
 				theMissed = 0;
 				for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 				{
+					theRadius	= (theRadii[r] >= 0.0 ? theRadii[r] :
+									- theRadii[r] / (VarietyActive(md, (ObjectSlot) s) ? LargestVarietySize(md, (ObjectSlot) s) : 1.0));
 					theLocation	= SlotDrawLocation(md, (ObjectSlot) s, true);
 					theBound	= RowBound(md, (ObjectSlot) s, &theView) + 1;
 					MakeRoom(theBound);
-					theNumAll	= CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, 0.0, 0.0, 1.0, theRadii[r], gObjects, theBound, &theCapped);
+					theNumAll	= CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, 0.0, 0.0, 1.0, theRadius, gObjects, theBound, &theCapped);
 					CHECK( ! theCapped, "%s row %u:  the list was full", aName, s);
-					theNumSeen	= CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, theSizes[v][0], theSizes[v][1], theSizes[v][2], theRadii[r], gObjects2, theBound, &theCapped);
+					theNumSeen	= CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, theSizes[v][0], theSizes[v][1], theSizes[v][2], theRadius, gObjects2, theBound, &theCapped);
 					theTotalAll += theNumAll;  theTotalSeen += theNumSeen;
 					//	both lists are sorted by distance, and the second is a part of the first
 					j = 0;
@@ -996,7 +1008,7 @@ static void TestView(ModelData *md, const char *aName, uint64_t *aState)
 						//	does the object really reach into the view?
 						theLength = sqrt(gObjects[i].itsMatrix.m[3][0]*gObjects[i].itsMatrix.m[3][0] + gObjects[i].itsMatrix.m[3][1]*gObjects[i].itsMatrix.m[3][1] + gObjects[i].itsMatrix.m[3][2]*gObjects[i].itsMatrix.m[3][2]);
 						theSize = (VarietyActive(md, (ObjectSlot) s) ? (double) md->itsVariety[s][gObjects[i].itsEntry].itsSize : 1.0);
-						theSine = theRadii[r] * theSize;
+						theSine = theRadius * theSize;
 						if (theSine > 1.0)
 							theSine = 1.0;
 						theSine = theSine * gObjects[i].itsCoshDistance / (theLength > 1.0e-300 ? theLength : 1.0e-300);	//	tanh rho / tanh d
@@ -1020,8 +1032,12 @@ static void TestView(ModelData *md, const char *aName, uint64_t *aState)
 					CHECK(j == theNumSeen, "%s row %u:  the list with a view isn't part of the list without (%u of %u matched)", aName, s, j, theNumSeen);
 					theTotalTrue += theTrue;
 				}
-				CHECK(theMissed == 0, "%s, %s, view %u, radius %.2f:  %u objects that show were left out",
-					aName, gSettings[theSettings[t]].itsName, v, theRadii[r], theMissed);
+				if (theRadii[r] >= 0.0)
+					snprintf(theRadiusText, sizeof(theRadiusText), "%.2f", theRadii[r]);
+				else
+					snprintf(theRadiusText, sizeof(theRadiusText), "%.2f for the largest", - theRadii[r]);
+				CHECK(theMissed == 0, "%s, %s, view %u, radius %s:  %u objects that show were left out",
+					aName, gSettings[theSettings[t]].itsName, v, theRadiusText, theMissed);
 			}
 		}
 	}
@@ -1041,10 +1057,15 @@ static void TestTiming(ModelData *md, const char *aName, uint64_t *aState)
 {
 	//	As the renderer asks, at the full drawing depth:  a view of 1600 by 900 pixels, at most
 	//	DE_SITTER_MAX_OBJECTS objects a row, without the black end and with it (part 2's setting 2).
+	//	Version 6.3.4:  all the rows in one pass, with their matrices, as the renderer takes them,
+	//	then each row alone, as versions 6.2 to 6.3.3 took them.  (The tests' stand-in for a Mac's
+	//	libdispatch on Linux runs the blocks of tiles one after another, on one core.)
 	static const unsigned int	theSettings[] = {0, 2};
+	DeSitterRowRequest	theRequests[NUM_OBJECT_SLOTS];
+	DeSitterCollection	*theCollection;
 	Matrix			theView;
-	unsigned int	t, s, v, theNum = 0, theRuns = 20;
-	double			theStart, theTime, theCullStart, theCullTime;
+	unsigned int	t, s, v, theNum = 0, theTotal = 0, theRuns = 20;
+	double			theStart, theTime, thePassStart, thePassTime, theRowsTime, theCullStart, theCullTime;
 	bool			theCapped = false;
 
 	MakeRoom(DE_SITTER_MAX_OBJECTS);
@@ -1056,20 +1077,52 @@ static void TestTiming(ModelData *md, const char *aName, uint64_t *aState)
 	theCullTime = (Now() - theCullStart) / theRuns;
 	printf("5. %s:  %u tiles, drawing depth %.2f;  the usual culling and sorting takes %.2f ms a frame (%u tiles in view);  the kept objects take\n",
 		aName, md->itsHoneycomb->itsNumCells, EffectiveHorizonRadius(md), 1000.0 * theCullTime, md->itsHoneycomb->itsNumVisibleCells);
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		theRequests[s].itsWanted		= true;
+		theRequests[s].itsLocation		= SlotDrawLocation(md, (ObjectSlot) s, true);
+		theRequests[s].itsKleinRadius	= 0.05;
+		theRequests[s].itsInViewOnly	= true;
+	}
 	for (t = 0; t < sizeof(theSettings)/sizeof(theSettings[0]); t++)
 	{
 		ApplySetting(md, &gSettings[theSettings[t]]);
 		printf("    %s:\n", gSettings[theSettings[t]].itsName);
+
+		//	all the rows in one pass:  the first pass refreshes what the rows' settings need;
+		//	the frames that follow are timed
+		theCollection = CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theRequests, DE_SITTER_MAX_OBJECTS);
+		FreeDeSitterCollection(&theCollection);
+		thePassTime	= 0.0;
+		theStart	= Now();
+		for (v = 0; v < theRuns; v++)
+		{
+			thePassStart	= Now();
+			theCollection	= CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theRequests, DE_SITTER_MAX_OBJECTS);
+			thePassTime		+= Now() - thePassStart;
+			theTotal		= 0;
+			for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+				theTotal += DeSitterRowObjects(theCollection, (ObjectSlot) s, gObjects, &theCapped);
+			FreeDeSitterCollection(&theCollection);
+		}
+		theTime		= (Now() - theStart) / theRuns;
+		thePassTime	/= theRuns;
+		printf("      all %u rows in one pass:  %7.3f ms (the pass %.3f ms, the matrices %.3f ms), %u objects in view\n",
+			NUM_OBJECT_SLOTS, 1000.0 * theTime, 1000.0 * thePassTime, 1000.0 * (theTime - thePassTime), theTotal);
+
+		//	each row alone
+		theRowsTime = 0.0;
 		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 		{
-			//	the first call refreshes what the row's settings need;  the frames that follow are timed
 			(void) CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView, 1600.0, 900.0, 1.0, 0.05, gObjects, DE_SITTER_MAX_OBJECTS, &theCapped);
 			theStart = Now();
 			for (v = 0; v < theRuns; v++)
 				theNum = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView, 1600.0, 900.0, 1.0, 0.05, gObjects, DE_SITTER_MAX_OBJECTS, &theCapped);
 			theTime = (Now() - theStart) / theRuns;
-			printf("      row %2u:  %7.3f ms, %5u objects in view%s\n", s, 1000.0 * theTime, theNum, theCapped ? " (the list is full)" : "");
+			theRowsTime += theTime;
+			printf("      row %2u alone:  %7.3f ms, %5u objects in view%s\n", s, 1000.0 * theTime, theNum, theCapped ? " (the list is full)" : "");
 		}
+		printf("      the rows one at a time:  %7.3f ms in all\n", 1000.0 * theRowsTime);
 	}
 	ApplySetting(md, &gSettings[0]);
 }
@@ -2074,6 +2127,223 @@ static void TestSpreadPoints(const char *aPath)
 	free(md);
 }
 
+//	------------------------------------------------------------------
+//	9.  All the rows in one pass (version 6.3.4)
+//	------------------------------------------------------------------
+
+static unsigned int ListDifferences(
+	const DeSitterObject	*someObjects,
+	unsigned int			aNum,
+	bool					aCappedFlag,
+	const DeSitterObject	*someOthers,
+	unsigned int			aNumOthers,
+	bool					anOtherCappedFlag)
+{
+	//	0 when the two lists are the same:  as many objects, in the same order, with the same
+	//	distances, entries and matrices (their entries and parities:  a Matrix ends in padding
+	//	bytes, which no one sets), and the same answer to whether objects were left out.
+	unsigned int	i,
+					theDifferences = 0;
+
+	if (aNum != aNumOthers || aCappedFlag != anOtherCappedFlag)
+		return 1 + (aNum > aNumOthers ? aNum - aNumOthers : aNumOthers - aNum);
+	for (i = 0; i < aNum; i++)
+		if (someObjects[i].itsCoshDistance != someOthers[i].itsCoshDistance
+		 || someObjects[i].itsEntry != someOthers[i].itsEntry
+		 || memcmp(someObjects[i].itsMatrix.m, someOthers[i].itsMatrix.m, sizeof(someObjects[i].itsMatrix.m)) != 0
+		 || someObjects[i].itsMatrix.itsParity != someOthers[i].itsMatrix.itsParity)
+		{
+			theDifferences++;
+		}
+	return theDifferences;
+}
+
+typedef struct
+{
+	unsigned int	itsPasses,
+					itsRows,
+					itsRowsLeftOut,
+					itsCappedRows,
+					itsObjects;
+} RowsTally;
+
+static void CompareRowsTogether(
+	ModelData		*md,
+	const char		*aName,
+	const char		*aWhat,		//	the case, for a failure's message
+	Matrix			*aViewMatrix,
+	const double	aView[3],	//	width, height and zoom factor;  a width of 0 for no view
+	uint64_t		*aState,
+	unsigned int	aMaxNumObjects,
+	const unsigned int	*someBlockSizes,
+	unsigned int	aNumBlockSizes,
+	RowsTally		*aTally)
+{
+	//	One pass for all the rows, the rows asked for at random, each with its own size and
+	//	with or without the view, once for each size of block, against each row alone in a
+	//	single block (one walk over the tiles, as versions 6.3.2 and 6.3.3 made it).
+	static const double	theRadii[] = {0.0, 0.02, 0.05, 0.3, 0.9};
+	DeSitterRowRequest	theRequests[NUM_OBJECT_SLOTS];
+	DeSitterCollection	*theCollections[8];
+	unsigned int		s,
+						b,
+						theNum,
+						theNumAlone,
+						theDifferences;
+	bool				theCapped,
+						theCappedAlone,
+						theInView;
+
+	if (aNumBlockSizes > 8)
+		aNumBlockSizes = 8;
+	MakeRoom(aMaxNumObjects);
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		theRequests[s].itsWanted		= (RandomFraction(aState) < 0.8);
+		theRequests[s].itsLocation		= SlotDrawLocation(md, (ObjectSlot) s, true);
+		theRequests[s].itsKleinRadius	= theRadii[(unsigned int) (5.0 * RandomFraction(aState)) % 5];
+		theRequests[s].itsInViewOnly	= (RandomFraction(aState) < 0.67);
+	}
+
+	for (b = 0; b < aNumBlockSizes; b++)
+	{
+		gDeSitterTilesPerBlock	= someBlockSizes[b];
+		theCollections[b]		= CollectDeSitterRows(md, aViewMatrix, aView[0], aView[1], aView[2], theRequests, aMaxNumObjects);
+	}
+	gDeSitterTilesPerBlock = UINT_MAX;	//	one block:  one walk over the tiles
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		if (theRequests[s].itsWanted)
+		{
+			theInView	= theRequests[s].itsInViewOnly && aView[0] > 0.0;
+			theNumAlone	= CollectDeSitterObjects(md, (ObjectSlot) s, theRequests[s].itsLocation, aViewMatrix,
+							theInView ? aView[0] : 0.0, theInView ? aView[1] : 0.0, theInView ? aView[2] : 1.0,
+							theRequests[s].itsKleinRadius, gObjects, aMaxNumObjects, &theCappedAlone);
+			aTally->itsRows++;
+			aTally->itsObjects += theNumAlone;
+			if (theCappedAlone)
+				aTally->itsCappedRows++;
+		}
+		else
+		{
+			theNumAlone		= 0;
+			theCappedAlone	= false;
+			aTally->itsRowsLeftOut++;
+		}
+
+		for (b = 0; b < aNumBlockSizes; b++)
+		{
+			theNum			= DeSitterRowObjects(theCollections[b], (ObjectSlot) s, gObjects2, &theCapped);
+			theDifferences	= ListDifferences(gObjects2, theNum, theCapped, gObjects, theNumAlone, theCappedAlone);
+			CHECK(theDifferences == 0, "%s, %s, row %u, %u tiles a block, at most %u:  %u objects in one pass%s, %u alone%s, %u differences",
+				aName, aWhat, s, someBlockSizes[b], aMaxNumObjects, theNum, theCapped ? " (capped)" : "",
+				theNumAlone, theCappedAlone ? " (capped)" : "", theDifferences);
+		}
+	}
+
+	for (b = 0; b < aNumBlockSizes; b++)
+		FreeDeSitterCollection(&theCollections[b]);
+	gDeSitterTilesPerBlock = DE_SITTER_TILES_PER_BLOCK;
+	aTally->itsPasses += aNumBlockSizes;
+}
+
+static void TestRowsTogether(const char *aPath, double aBuildRadius, uint64_t aSeed)
+{
+	//	Version 6.3.4:  the renderer takes all its rows in one pass over the tiles, which walks
+	//	the tiles in blocks, several at once on a Mac's cores, and joins the blocks' objects in
+	//	the tiles' order (see CollectDeSitterRows()).  First at a depth of about 3000 tiles, with
+	//	blocks of 1, 7, 64 and 1024 tiles and one block, then at the full depth with blocks of
+	//	64 and 1024 tiles and one block;  with the same points in every tile, each tile its own
+	//	points with variety, some tiles empty, and rows of up to 1024 a tile;  without the black
+	//	end and with it;  and with lists that may hold the renderer's 32,768 objects, a few
+	//	hundred or thousand, or fewer than 50, which fill up in the middle of a block.
+	static const double			theViews[][3] = {{0.0, 0.0, 1.0}, {1600.0, 900.0, 1.0}, {900.0, 1600.0, 4.0}, {1200.0, 1200.0, 40.0}};
+	static const unsigned int	theNearSizes[] = {1, 7, 64, DE_SITTER_TILES_PER_BLOCK, UINT_MAX},
+								theFullSizes[] = {64, DE_SITTER_TILES_PER_BLOCK, UINT_MAX},
+								theSettings[] = {0, 3, 9};
+	static const char * const	theModes[4] = {"the same points in every tile", "each tile its own points, variety",
+											   "some tiles empty, numbers varying", "rows of up to 1024 a tile"};
+	ModelData		*md;
+	const char		*theName = SpaceName(aPath);
+	uint64_t		theState = aSeed;
+	Matrix			theView;
+	unsigned int	theDepth, theMode, t, v, c, theMost, theFailuresBefore;
+	char			theWhat[256];
+	RowsTally		theTally;
+	DeSitterRowRequest	theNone[NUM_OBJECT_SLOTS];
+
+	md = LoadSpace(aPath, aBuildRadius);
+	if (md == NULL) { gFailures++; return; }
+
+	//	no row asked for:  nothing to collect
+	memset(theNone, 0, sizeof(theNone));
+	MatrixIdentity(&theView);
+	CHECK(CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theNone, DE_SITTER_MAX_OBJECTS) == NULL, "%s:  a pass with no rows", theName);
+	CHECK(DeSitterRowObjects(NULL, ObjectSlotCenter, gObjects, NULL) == 0, "%s:  the objects of no pass", theName);
+
+	for (theDepth = 0; theDepth < 2; theDepth++)
+	{
+		SetDepthTrim(md, theDepth == 0 ? ChooseTrim(md, 3000) : 0.0);
+		{
+			Matrix	theIdentity;
+			MatrixIdentity(&theIdentity);
+			printf("9. %s, drawn to depth %.2f (%u tiles from the basepoint):\n", theName, EffectiveHorizonRadius(md),
+				TilesWithin(md, &theIdentity, TileLimit(md)));
+		}
+		for (theMode = 0; theMode < 4; theMode++)
+		{
+			if (theDepth == 1 && (theMode == 0 || theMode == 2))
+				continue;
+			FillEveryTile(md);
+			ShowAllRows(md, theMode >= 1, theMode >= 1);
+			if (theMode == 2)
+				LeaveSomeTilesEmpty(md);
+			if (theMode == 3)
+				SetDenseMode(md, 2);
+			memset(&theTally, 0, sizeof(theTally));
+			theFailuresBefore = gFailures;
+			for (t = 0; t < sizeof(theSettings)/sizeof(theSettings[0]); t++)
+			{
+				if (theDepth == 1 && t == 1)
+					continue;
+				ApplySetting(md, &gSettings[theSettings[t]]);
+				for (v = 0; v < 4; v++)
+				{
+					if (theDepth == 1 && (v == 0 || v == 2))
+						continue;
+					SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
+					if (v & 1)	//	a mirror-reversed view now and then
+						theView.itsParity = (theView.itsParity == ImagePositive ? ImageNegative : ImagePositive);
+					for (c = 0; c < 3; c++)
+					{
+						theMost = (c == 0 ? DE_SITTER_MAX_OBJECTS :
+								   c == 1 ? 200 + (unsigned int) (3000.0 * RandomFraction(&theState)) :
+											1 + (unsigned int) (49.0 * RandomFraction(&theState)));
+						snprintf(theWhat, sizeof(theWhat), "%s, %s, view %u", theModes[theMode], gSettings[theSettings[t]].itsName, v);
+						if (theDepth == 0)
+							CompareRowsTogether(md, theName, theWhat, &theView, theViews[v], &theState, theMost,
+								theNearSizes, sizeof(theNearSizes)/sizeof(theNearSizes[0]), &theTally);
+						else
+							CompareRowsTogether(md, theName, theWhat, &theView, theViews[v], &theState, theMost,
+								theFullSizes, sizeof(theFullSizes)/sizeof(theFullSizes[0]), &theTally);
+					}
+				}
+			}
+			printf("    %-36s %5u passes, %5u rows (%u full) with %9u objects, the same as each row alone;  %u rows not asked for%s\n",
+				theModes[theMode], theTally.itsPasses, theTally.itsRows, theTally.itsCappedRows, theTally.itsObjects,
+				theTally.itsRowsLeftOut, gFailures == theFailuresBefore ? "" : "   <-- FAILED");
+			CHECK(theTally.itsCappedRows > 0 && theTally.itsCappedRows < theTally.itsRows && theTally.itsRowsLeftOut > 0,
+				"%s, %s:  %u rows full of %u, %u not asked for", theName, theModes[theMode],
+				theTally.itsCappedRows, theTally.itsRows, theTally.itsRowsLeftOut);
+		}
+	}
+	ApplySetting(md, &gSettings[0]);
+	free(md);
+}
+
+
 static int Finish(void)
 {
 	printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
@@ -2084,6 +2354,12 @@ int main(int argc, char **argv)
 {
 	int	i;
 
+	if (argc >= 4 && strcmp(argv[1], "rows") == 0)
+	{
+		for (i = 2; i + 1 < argc; i += 2)
+			TestRowsTogether(argv[i], atof(argv[i + 1]), 4242u + (unsigned int) i);
+		return Finish();
+	}
 	if (argc >= 3 && strcmp(argv[1], "spread") == 0)
 	{
 		for (i = 2; i < argc; i++)

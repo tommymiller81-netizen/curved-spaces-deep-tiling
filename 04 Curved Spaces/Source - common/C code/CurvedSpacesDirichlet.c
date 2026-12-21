@@ -43,6 +43,7 @@
 #include <stddef.h>	//	for offsetof()
 #include <math.h>
 #include <stdlib.h>	//	for qsort()
+#include <limits.h>	//	for UINT_MAX, added December 2026 (version 6.3.4)
 
 //	Added November 2026 (version 5):  see CullAndSortVisibleCells().
 #define NUM_NEAR_CELLS_SORTED	65536
@@ -292,7 +293,7 @@ static __cdecl signed int	CompareCellCenterDistances(const void *p1, const void 
 static bool					CellIsVisible(Honeycell *aHoneycell, Matrix *aViewMatrix, SpaceType aSpaceType, double aTilingRadius,
 								double anAdjustedDirichletDomainRadius, double someCullingPlanes[4][4]);	//	added November 2026
 static unsigned int			NumCellsWithin(Honeycomb *aHoneycomb, SpaceType aSpaceType, double aStopValue);	//	added November 2026
-static __cdecl signed int	CompareDeSitterObjects(const void *p1, const void *p2);	//	added December 2026 (version 6.2)
+static __cdecl signed int	CompareDeSitterRecords(const void *p1, const void *p2);	//	added December 2026 (version 6.3.4)
 static __cdecl signed int	CompareSizedEntries(const void *p1, const void *p2);	//	added December 2026 (version 6.3.2)
 
 
@@ -5635,105 +5636,166 @@ static void SortIndices(
 	}
 }
 
-unsigned int CollectDeSitterObjects(
+//	Version 6.3.4:  the rows' objects in one pass over the tiles.  Versions 6.2 to 6.3.3 walked
+//	the tiles once for each row, and looked at every object of every tile within reach, in view
+//	or not:  at the full depth of a hyperbolic space with eleven rows shown, 100 ms a frame on
+//	one core in a 90° view and 400 ms in a narrow one.  CollectDeSitterRows() walks the tiles once
+//	for all the rows, passes over a tile for a row when none of the row's objects there may show
+//	in the view, and keeps of each object only what is needed to find its matrix again
+//	(DeSitterRecord).  DeSitterRowObjects() then makes the matrices of the objects kept, in their
+//	order near to far.  The objects kept, and their matrices, are those that versions 6.3.2 and
+//	6.3.3 kept, one row at a time.
+//
+//	A tile out of view.  The view's sides are planes through the observer, with inward unit
+//	normals N in the hyperplane w = 0 (see MakeCullingHyperplanes()).  An object whose center y
+//	lies at distance d from the observer, with the proper angular radius α, sin α = k (see
+//	DeSitterObjectUnseen() above), may show in the view when, for each side,
+//
+//		y·N ≥ − k cosh d = − k y_w
+//
+//	(the test that CollectDeSitterRows() applies to each object).  With k < 1 the vector
+//	U = (N, −k)/√(1 − k²) has <U, U> = 1 for the Lorentz inner product <a, b> = a_x b_x + a_y b_y
+//	+ a_z b_z − a_w b_w, and y·N + k y_w = √(1 − k²) <y, U>, where <y, U> is sinh of the signed
+//	distance from y to the plane of the points p with <p, U> = 0.  The centers of a tile's
+//	objects lie within the reach R of the tile's center x (see theReach below), so their signed
+//	distances to that plane exceed that of x by R at most, and none of them may show when
+//
+//		x·N + k x_w < − sinh R √(1 − k²)
+//
+//	for one of the sides.  An object of a larger size shows wherever a smaller one does, so k is
+//	the row's largest (theLargestSine).  The test leaves a margin of 10⁻⁹ x_w, far more than the
+//	rounding of either side.
+
+#define DE_SITTER_FIRST_ROOM	4096	//	the records a row has room for at first (the room doubles as needed)
+#define DE_SITTER_MATRIX_BLOCK	4096	//	the objects whose matrices DeSitterRowObjects() makes on one core at a time
+#define DE_SITTER_NO_TILE		0xFFFFFFFFu
+
+typedef struct
+{
+	double		itsCosh;	//	cosh d, d being the distance from the observer to the object's center
+	uint32_t	itsTile;	//	the object's tile:  its place in the collection's itsTiles
+	uint16_t	itsObject;	//	the object's number k in its tile
+	uint16_t	itsEntry;	//	its entry of the row's variety (see VarietyEntryIndex())
+} DeSitterRecord;
+_Static_assert(MAX_DENSE_OBJECTS <= 0x10000 && MAX_FACE_CENTERS <= 0x10000 && MAX_VERTEX_CLASSES <= 0x10000
+			&& VARIETY_POOL_SIZE <= 0x10000, "a DeSitterRecord keeps an object's number and its entry in 16 bits");
+
+typedef struct
+{
+	Matrix		itsTileView;	//	the tile's matrix, then the view matrix
+	uint32_t	itsCell,		//	the tile's place in the honeycomb
+				itsSeed;		//	and its itsScatterSeed
+} DeSitterTile;
+
+typedef struct
+{
+	//	The row's settings, found once for the pass (see PlanDeSitterRow()).
+	bool			itsActive;			//	does the pass collect this row's objects?
+	ObjectLocation	itsLocation;
+	unsigned int	itsGroup,			//	for scattered objects:  the row whose points they take,
+					itsFirst,			//		their first point,
+					itsNumAnchors,		//		and how many a tile has at most (for the others too)
+					itsEntryFirst;		//	the first point of the row's variety entries
+	uint64_t		itsAllClasses;		//	for objects at vertices:  every vertex class
+	Vector			*itsAnchors;		//	where the row's objects lie in their tiles:  the face centers, the vertex classes'
+										//		representatives, the pool or the row's own points;  NULL at the tiles' centers
+	unsigned int	itsNumPlacements;	//	how many of itsAnchors the row's objects may take (see DeSitterAnchorIndex())
+	bool			itsDifferentFlag,	//	does each tile take its own points from the pool?
+					itsVarietyFlag,
+					itsOwnEntriesFlag,
+					itsFrustumFlag,		//	only the objects that may show in the view?
+					itsTileViewTest,	//	the test of a whole tile against the view (see above)
+					itsEntryViewTest,	//	with variety, that test again with each object's own size
+					itsSizeOrderFlag;	//	far tiles:  only the entries large enough (see ObjectsWithEntry())
+	double			itsKleinRadius,
+					itsReachFactor,		//	exp(−R)
+					itsLargestSine,		//	k, for the whole tile
+					itsViewOffset,		//	sinh R √(1 − k²) plus the margin's share (see above)
+					itsBlackRoot;
+	SizedEntry		itsBySize[VARIETY_POOL_SIZE];	//	with itsSizeOrderFlag:  the entries from the largest size down
+	double			itsEntryOffsets[VARIETY_POOL_SIZE];	//	with itsEntryViewTest:  each entry's sinh R √(1 − k²)
+
+	//	The objects kept, in the order met and, once the pass is over, near to far.
+	DeSitterRecord	*itsRecords;
+	unsigned int	itsNumRecords,
+					itsRoom;
+	bool			itsCapped;			//	were objects left out for want of room?
+} DeSitterRow;
+
+struct DeSitterCollection
+{
+	ModelData		*itsModelData;
+	Honeycomb		*itsHoneycomb;		//	the tiles of the pass
+	DeSitterTile	*itsTiles;			//	the tiles that hold objects kept, with their view matrices
+	unsigned int	itsNumTiles,
+					itsTileRoom;
+	DeSitterRow		itsRows[NUM_OBJECT_SLOTS];
+};
+
+static inline void PointTimesMatrix(
+	const Vector	*aPoint,
+	const Matrix	*aMatrix,
+	Vector			*aProduct)
+{
+	//	Version 6.3.4:  VectorTimesMatrix(), inline, for the de Sitter view's many objects.
+	unsigned int	j;
+
+	for (j = 0; j < 4; j++)
+		aProduct->v[j]	= aPoint->v[0] * aMatrix->m[0][j]
+						+ aPoint->v[1] * aMatrix->m[1][j]
+						+ aPoint->v[2] * aMatrix->m[2][j]
+						+ aPoint->v[3] * aMatrix->m[3][j];
+}
+
+static inline unsigned int DeSitterAnchorIndex(
+	const DeSitterRow	*aRow,
+	uint32_t			aTileSeed,	//	the tile's itsScatterSeed
+	unsigned int		k)			//	the object's number in its tile
+{
+	//	Where object k of the row lies in its tile:  its place in the row's itsAnchors.
+	//	A scattered object of a row whose tiles each take their own points has the point
+	//	of the pool that the GPU functions take for it.
+	if (aRow->itsLocation == ObjectsScattered)
+		return (aRow->itsDifferentFlag ?
+				((aTileSeed & 0xFFFFu) + (aRow->itsFirst + k) * (aTileSeed >> 16)) & (SCATTER_POOL_SIZE - 1) :
+				aRow->itsFirst + k);
+	else
+		return k;
+}
+
+static inline Vector *DeSitterAnchor(
+	const DeSitterRow	*aRow,
+	uint32_t			aTileSeed,	//	the tile's itsScatterSeed
+	unsigned int		k)			//	the object's number in its tile
+{
+	//	Where object k of the row lies in its tile, in the tile's own coordinates,
+	//	or NULL for an object at the tile's center.
+	return (aRow->itsAnchors != NULL ? &aRow->itsAnchors[DeSitterAnchorIndex(aRow, aTileSeed, k)] : NULL);
+}
+
+static void PlanDeSitterRow(
 	ModelData		*md,
 	ObjectSlot		aSlot,
 	ObjectLocation	aLocation,		//	where the frame draws the row (see SlotDrawLocation())
-	Matrix			*aViewMatrix,
-	double			anImageWidth,	//	the view, as for CullAndSortVisibleCells();
-	double			anImageHeight,	//		a width or height of 0 keeps the objects in every direction
-	double			aZoomFactor,
-	double			aKleinRadius,	//	no point of one of the row's objects lies farther from the object's center
-									//		than this, as |xyz|/w in the object's own coordinates (the tanh
-									//		of the distance), before the variety's size factor;  0 for points
-	DeSitterObject	*someObjects,	//	output:  the objects kept and in view, sorted near to far
-	unsigned int	aMaxNumObjects,
-	bool			*aCappedFlag)	//	output, may be NULL:  were objects left out for want of room?
+	double			aKleinRadius,	//	as for CollectDeSitterObjects()
+	bool			aFrustumFlag,	//	only the objects that may show in the view?
+	double			anOutradius,	//	the Dirichlet domain's
+	double			aBlackCosh,		//	from DeSitterBlackCosh()
+	DeSitterRow		*aRow)			//	output;  zeroed by the caller, and left inactive if the row has no objects
 {
-	//	The objects of row aSlot that the de Sitter view keeps (see above) and that may show
-	//	in the view, each with its instance matrix and its entry of the row's variety.
-	//	The tiles are those CullAndSortVisibleCells() would accept for their distance:
-	//	a tile's objects count while its center lies within the drawing depth plus the
-	//	Dirichlet domain's outradius of the observer.  A tile shows the objects that the usual drawing shows:
-	//	its own number several per tile and no empty row (see RefreshTileFill()), one object
-	//	on each face of the tiling (see FaceCenterKind) and one at each vertex (see
-	//	RefreshVertexOwnership()).  An object of proper radius ρ at distance d looks
-	//	asin(tanh ρ / tanh d) in radius, so it may show when its center lies no farther
-	//	outside a side of the view than that:  x·N ≥ − tanh ρ cosh d for the side's
-	//	inward unit normal N and the center x in the observer's coordinates.
-	//	The tiles go in the honeycomb's order, near to far from the basepoint, so that when
-	//	aMaxNumObjects are reached the objects left out are those of the farthest tiles.
-	//	(Version 6.3.2:  every object, without the thinning;  see above.)
-	Honeycomb		*theHoneycomb;
-	Honeycell		*theCell;
-	Vector			*theTileCenter,
-					*thePoint,
-					theWorldPoint,
-					theObjectCenter;
-	Matrix			thePlacement,
-					theTileView;
-	SizedEntry		theBySize[VARIETY_POOL_SIZE];
-	unsigned int	theCandidates[MAX_DE_SITTER_CANDIDATES],
-					theNumCandidates,
-					theNumToVisit,
-					e,
-					m,
-					n;
-	double			thePlanes[4][4],
-					theOutradius,
-					theReach,
-					theReachFactor,
-					theTileLimit,
-					theTileCosh,
-					theLeastCosh,
-					theLimitCosh,
-					theBlackCosh,
-					theLargestSine,
-					theBlackRoot,
-					theSineNeeded,
-					theSizeNeeded,
-					theSine,
-					theCosh,
-					theSize,
-					theMargin;
-	uint64_t		theAllClasses,
-					theMask;
-	unsigned int	theNumAnchors,
-					theGroup,
+	unsigned int	theGroup,
 					theFirst,
-					theNumObjects,
-					theCount,
-					theSeed,
-					theEntry,
+					theNumAnchors,
 					theEntryFirst,
-					i,
-					j,
-					k;
+					e;
+	uint64_t		theAllClasses;
 	bool			theDifferentFlag,
-					theFillFlag,
 					theVarietyFlag,
 					theOwnEntriesFlag,
-					theFrustumFlag,
-					theViewIsPlain,
-					theTilePlainFlag,
-					theTileViewReady,
-					theSizeOrderFlag,
-					theCandidatesFlag,
-					theCappedFlag;
-
-	if (aCappedFlag != NULL)
-		*aCappedFlag = false;
-
-	theHoneycomb = md->itsHoneycomb;
-	if (md->itsSpaceType != SpaceHyperbolic
-	 || theHoneycomb == NULL
-	 || md->itsDirichletDomain == NULL
-	 || (unsigned int) aSlot >= NUM_OBJECT_SLOTS
-	 || someObjects == NULL
-	 || aMaxNumObjects == 0)
-	{
-		return 0;
-	}
+					theSizeOrderFlag;
+	double			theReach,
+					theLargestSine,
+					theSine;
 
 	//	The row's objects in a tile:  how many at most, and where.
 	theGroup			= (unsigned int) aSlot;
@@ -5754,7 +5816,7 @@ unsigned int CollectDeSitterObjects(
 		case ObjectsScattered:
 			//	Only the rows of several per tile have scattered objects (see SlotLocation()).
 			if ( ! IsSeveralSlot(aSlot) )
-				return 0;
+				return;
 			//	As the renderer's -writeObjectFrame:… takes the row's points.
 			theGroup			= (unsigned int) PointsSlot(md, aSlot);
 			theFirst			= SeveralCapFirst(md, aSlot);
@@ -5782,12 +5844,7 @@ unsigned int CollectDeSitterObjects(
 			break;
 	}
 	if (theNumAnchors == 0)
-		return 0;
-
-	//	Which tiles show the row, and how many of its objects?
-	theFillFlag = TileFillActive(md);
-	if (theFillFlag)
-		RefreshTileFill(md);
+		return;
 
 	theVarietyFlag = VarietyActive(md, aSlot);
 
@@ -5796,245 +5853,1014 @@ unsigned int CollectDeSitterObjects(
 	theOwnEntriesFlag	= OwnObjectsPerTile(md, aSlot);
 	theEntryFirst		= (IsSeveralSlot(aSlot) && theOwnEntriesFlag ? SeveralCapFirst(md, aSlot) : 0);
 
-	//	The tiles whose centers lie within the drawing depth plus the outradius of
-	//	the observer count, as in CullAndSortVisibleCells().  An object's center lies
-	//	within theReach of its tile's center, so a tile at distance t from the observer
-	//	has no object nearer than t − theReach, and cosh(t − theReach) ≥ cosh(t) exp(−theReach).
-	theOutradius	= DirichletDomainOutradius(md->itsDirichletDomain);
+	//	An object's center lies within theReach of its tile's center, so a tile at distance t
+	//	from the observer has no object nearer than t − theReach, and cosh(t − theReach) ≥ cosh(t) exp(−theReach).
 	theReach		= (aLocation == ObjectsAtFaceCenters || aLocation == ObjectsAtVertices || aLocation == ObjectsScattered ?
-						theOutradius : 0.0);
-	theReachFactor	= exp( - theReach);
-	theTileLimit	= cosh(EffectiveHorizonRadius(md) + theOutradius);
+						anOutradius : 0.0);
 
-	//	Version 6.3.2:  the objects that the settings leave out (see above).  The largest
-	//	angular radius α of the row's objects, with the largest size of the row's variety,
-	//	lets a tile be passed over when even such an object at its nearest would be unseen.
-	theLimitCosh	= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);
-	theBlackCosh	= DeSitterBlackCosh(md);
+	//	Version 6.3.2:  the largest angular radius α of the row's objects, with the largest size
+	//	of the row's variety, lets a tile be passed over when even such an object at its nearest
+	//	would be unseen.  (Version 6.3.4:  or would lie out of view;  see above.)
 	theLargestSine	= aKleinRadius * (theVarietyFlag ? LargestVarietySize(md, aSlot) : 1.0);
 	if (theLargestSine > 1.0)
 		theLargestSine = 1.0;
 
 	//	With variety, the row's entries from the largest size down (see ObjectsWithEntry() above).
-	theSizeOrderFlag	= (theVarietyFlag && theBlackCosh < INFINITY && aKleinRadius > 0.0 && theNumAnchors > 1);
-	theBlackRoot		= 0.0;
+	theSizeOrderFlag	= (theVarietyFlag && aBlackCosh < INFINITY && aKleinRadius > 0.0 && theNumAnchors > 1);
 	if (theSizeOrderFlag)
 	{
 		for (e = 0; e < VARIETY_POOL_SIZE; e++)
 		{
-			theBySize[e].itsSize	= md->itsVariety[aSlot][e].itsSize;
-			theBySize[e].itsEntry	= e;
+			aRow->itsBySize[e].itsSize	= md->itsVariety[aSlot][e].itsSize;
+			aRow->itsBySize[e].itsEntry	= e;
 		}
-		qsort(theBySize, VARIETY_POOL_SIZE, sizeof(SizedEntry), CompareSizedEntries);
-		theBlackRoot = sqrt((theBlackCosh - 1.0) * (theBlackCosh + 1.0));
+		qsort(aRow->itsBySize, VARIETY_POOL_SIZE, sizeof(SizedEntry), CompareSizedEntries);
+		aRow->itsBlackRoot = sqrt((aBlackCosh - 1.0) * (aBlackCosh + 1.0));
 	}
 
-	theFrustumFlag = (anImageWidth > 0.0 && anImageHeight > 0.0);
-	if (theFrustumFlag)
-		MakeCullingHyperplanes(anImageWidth, anImageHeight, aZoomFactor, thePlanes);
+	aRow->itsActive			= true;
+	aRow->itsLocation		= aLocation;
+	switch (aLocation)
+	{
+		case ObjectsAtFaceCenters:
+			aRow->itsAnchors		= md->itsFaceCenters;
+			aRow->itsNumPlacements	= theNumAnchors;
+			break;
 
-	theViewIsPlain	= (aViewMatrix->itsParity == ImagePositive);
-	theNumObjects	= 0;
-	theCappedFlag	= false;
+		case ObjectsAtVertices:
+			aRow->itsAnchors		= md->itsVertexRepresentatives;
+			aRow->itsNumPlacements	= theNumAnchors;
+			break;
 
-	for (i = 0; i < theHoneycomb->itsNumCells && ! theCappedFlag; i++)
+		case ObjectsScattered:
+			aRow->itsAnchors		= (theDifferentFlag ? md->itsScatterPool[theGroup] : md->itsScatterPoints[theGroup]);
+			aRow->itsNumPlacements	= (theDifferentFlag ? SCATTER_POOL_SIZE : theFirst + theNumAnchors);
+			break;
+
+		default:	//	ObjectsAtCellCenters
+			aRow->itsAnchors		= NULL;
+			aRow->itsNumPlacements	= 0;
+			break;
+	}
+	aRow->itsGroup			= theGroup;
+	aRow->itsFirst			= theFirst;
+	aRow->itsNumAnchors		= theNumAnchors;
+	aRow->itsEntryFirst		= theEntryFirst;
+	aRow->itsAllClasses		= theAllClasses;
+	aRow->itsDifferentFlag	= theDifferentFlag;
+	aRow->itsVarietyFlag	= theVarietyFlag;
+	aRow->itsOwnEntriesFlag	= theOwnEntriesFlag;
+	aRow->itsFrustumFlag	= aFrustumFlag;
+	aRow->itsSizeOrderFlag	= theSizeOrderFlag;
+	aRow->itsKleinRadius	= aKleinRadius;
+	aRow->itsReachFactor	= exp( - theReach);
+	aRow->itsLargestSine	= theLargestSine;
+
+	//	Version 6.3.4:  the test of a whole tile against the view (see above), for objects
+	//	smaller than a hemisphere of the 3-sphere, and with variety, the same test with each
+	//	object's own size, before its center is found:  a tile whose largest objects may show
+	//	in the view may hold many smaller ones that cannot.  (An entry as large as a hemisphere
+	//	gets an offset of INFINITY, which no tile passes.)
+	aRow->itsTileViewTest	= (aFrustumFlag && theLargestSine < 1.0);
+	aRow->itsViewOffset		= (aRow->itsTileViewTest ?
+								sinh(theReach) * sqrt((1.0 - theLargestSine) * (1.0 + theLargestSine)) : 0.0);
+	aRow->itsEntryViewTest	= (aRow->itsTileViewTest && theVarietyFlag && theReach > 0.0);
+	if (aRow->itsEntryViewTest)
+	{
+		for (e = 0; e < VARIETY_POOL_SIZE; e++)
+		{
+			theSine = aKleinRadius * (double) md->itsVariety[aSlot][e].itsSize;	//	as CollectDeSitterRows() finds it
+			aRow->itsEntryOffsets[e] = (theSine < 1.0 ?
+										sinh(theReach) * sqrt((1.0 - theSine) * (1.0 + theSine)) : INFINITY);
+		}
+	}
+}
+
+static bool MakeRoomForDeSitterRecords(
+	DeSitterRecord	**someRecords,	//	input and output:  the records, or NULL for none yet
+	unsigned int	*aRoom,			//	input and output:  how many they have room for
+	unsigned int	aNeed,			//	room for at least this many records
+	unsigned int	aMost,			//	and at most this many, aNeed ≤ aMost
+	unsigned int	aFirstRoom)		//	the room at first
+{
+	//	Version 6.3.4:  room for aNeed records, the room doubling as needed.
+	DeSitterRecord	*theRecords;
+	unsigned int	theRoom;
+
+	if (aNeed <= *aRoom)
+		return true;
+	if (aNeed > aMost)
+		return false;
+
+	theRoom = (*aRoom < aFirstRoom ? aFirstRoom : (*aRoom <= aMost / 2 ? 2 * *aRoom : aMost));
+	if (theRoom < aNeed)
+		theRoom = aNeed;
+	if (theRoom > aMost)
+		theRoom = aMost;
+
+	if (*someRecords == NULL)
+		theRecords = (DeSitterRecord *) GET_MEMORY((size_t) theRoom * sizeof(DeSitterRecord));
+	else
+		theRecords = (DeSitterRecord *) RESIZE_MEMORY(*someRecords, (size_t) theRoom * sizeof(DeSitterRecord));
+	if (theRecords == NULL)
+		return false;
+
+	*someRecords	= theRecords;
+	*aRoom			= theRoom;
+	return true;
+}
+
+static bool MakeRoomForDeSitterTiles(
+	DeSitterTile	**someTiles,	//	input and output:  the tiles, or NULL for none yet
+	unsigned int	*aRoom,			//	input and output:  how many they have room for
+	unsigned int	aNeed,			//	room for at least this many tiles
+	unsigned int	aFirstRoom)		//	the room at first
+{
+	//	Version 6.3.4:  room for aNeed tiles, the room doubling as needed.
+	DeSitterTile	*theTiles;
+	unsigned int	theRoom;
+
+	if (aNeed <= *aRoom)
+		return true;
+	if (aNeed > 0x7FFFFFFFu / sizeof(DeSitterTile))
+		return false;
+
+	theRoom = (*aRoom < aFirstRoom ? aFirstRoom : (*aRoom <= 0x7FFFFFFFu / sizeof(DeSitterTile) / 2 ? 2 * *aRoom : aNeed));
+	if (theRoom < aNeed)
+		theRoom = aNeed;
+
+	if (*someTiles == NULL)
+		theTiles = (DeSitterTile *) GET_MEMORY((size_t) theRoom * sizeof(DeSitterTile));
+	else
+		theTiles = (DeSitterTile *) RESIZE_MEMORY(*someTiles, (size_t) theRoom * sizeof(DeSitterTile));
+	if (theTiles == NULL)
+		return false;
+
+	*someTiles	= theTiles;
+	*aRoom		= theRoom;
+	return true;
+}
+
+static void SortDeSitterRecords(
+	DeSitterRecord	*someRecords,
+	unsigned int	aNum)
+{
+	//	Version 6.3.4:  near to far, and objects at the same distance in the order met.
+	//	A record's tile has its place in the collection in the order met, and the objects of
+	//	a tile are met in the order of their numbers, so that order is that of itsTile and then
+	//	itsObject (see CompareDeSitterRecords()).  A radix sort on the bits of cosh d, eight at
+	//	a time from the lowest, gives it:  cosh d ≥ 1, whose bits as an unsigned integer come in
+	//	the same order as the numbers, and each pass keeps the order of the one before among
+	//	equal bits.  (Versions 6.2 to 6.3.3 sorted the objects themselves with qsort(), each
+	//	with its matrix.)  Without memory for the radix sort, qsort() gives the same order.
+	//	The counts of all eight passes come from one look at the records, since a pass
+	//	moves the records but changes no count.
+	DeSitterRecord	*theSpare,
+					*theFrom,
+					*theTo,
+					*theSwap;
+	unsigned int	theCounts[8][256],
+					theSum,
+					theCount,
+					p,
+					b,
+					n;
+	uint64_t		theBits;
+
+	if (aNum < 2)
+		return;
+
+	theSpare = (DeSitterRecord *) GET_MEMORY(aNum * sizeof(DeSitterRecord));
+	if (theSpare == NULL)
+	{
+		qsort(someRecords, aNum, sizeof(DeSitterRecord), CompareDeSitterRecords);
+		return;
+	}
+
+	memset(theCounts, 0, sizeof(theCounts));
+	for (n = 0; n < aNum; n++)
+	{
+		memcpy(&theBits, &someRecords[n].itsCosh, sizeof(theBits));
+		for (p = 0; p < 8; p++)
+			theCounts[p][(theBits >> (8 * p)) & 0xFF]++;
+	}
+
+	theFrom	= someRecords;
+	theTo	= theSpare;
+	for (p = 0; p < 8; p++)
+	{
+		//	A pass in which every record has the same eight bits would change nothing.
+		memcpy(&theBits, &theFrom[0].itsCosh, sizeof(theBits));
+		if (theCounts[p][(theBits >> (8 * p)) & 0xFF] == aNum)
+			continue;
+
+		theSum = 0;
+		for (b = 0; b < 256; b++)
+		{
+			theCount		= theCounts[p][b];
+			theCounts[p][b]	= theSum;
+			theSum			+= theCount;
+		}
+		for (n = 0; n < aNum; n++)
+		{
+			memcpy(&theBits, &theFrom[n].itsCosh, sizeof(theBits));
+			theTo[theCounts[p][(theBits >> (8 * p)) & 0xFF]++] = theFrom[n];
+		}
+
+		theSwap	= theFrom;
+		theFrom	= theTo;
+		theTo	= theSwap;
+	}
+
+	if (theFrom != someRecords)
+		memcpy(someRecords, theFrom, aNum * sizeof(DeSitterRecord));
+
+	FREE_MEMORY_SAFELY(theSpare);
+}
+
+typedef struct
+{
+	//	Version 6.3.4:  what a block of tiles needs from the pass, the same for every block.
+	ModelData			*itsModelData;
+	Honeycomb			*itsHoneycomb;
+	const Matrix		*itsViewMatrix;
+	const DeSitterRow	*itsRows;			//	the rows' settings, which no block changes
+	double				itsPlanes[4][4],	//	the view's sides, with a view (see MakeCullingHyperplanes())
+						itsTileLimit,
+						itsLimitCosh,
+						itsBlackCosh;
+	bool				itsViewFlag,
+						itsFillFlag,
+						itsViewIsPlain;
+} DeSitterPass;
+
+typedef struct
+{
+	//	Version 6.3.4:  what a block of tiles finds:  each row's objects kept, in the order met,
+	//	with their tiles' places in the block's own itsTiles.
+	DeSitterRecord	*itsRecords[NUM_OBJECT_SLOTS];
+	unsigned int	itsNumRecords[NUM_OBJECT_SLOTS],
+					itsRoom[NUM_OBJECT_SLOTS],
+					itsMost[NUM_OBJECT_SLOTS];	//	the most records the block keeps for a row:  0 for a row
+												//		that it doesn't collect, otherwise one more than the
+												//		row has room for, which tells whether the row is capped
+	DeSitterTile	*itsTiles;
+	unsigned int	itsNumTiles,
+					itsTileRoom;
+	bool			itsFailedFlag;				//	no memory for what it found
+} DeSitterBlock;
+
+#define DE_SITTER_BLOCK_FIRST_ROOM	256	//	the records, or tiles, a block has room for at first
+#define DE_SITTER_MAX_BLOCKS		16	//	the most blocks of tiles the pass walks at once
+
+//	Version 6.3.4:  how many tiles a block has (the tests try other numbers;  see CollectDeSitterRows()).
+unsigned int	gDeSitterTilesPerBlock	= DE_SITTER_TILES_PER_BLOCK;
+
+static void WalkDeSitterTiles(
+	const DeSitterPass	*aPass,
+	unsigned int		aStart,		//	the block's tiles i, aStart ≤ i < aStop, in the honeycomb's order
+	unsigned int		aStop,
+	DeSitterBlock		*aBlock)	//	input and output:  what the block finds is added to it
+{
+	//	Version 6.3.4:  each row's objects that the de Sitter view keeps in a block of tiles,
+	//	as versions 6.3.2 and 6.3.3 found them one row at a time (see CollectDeSitterRows()).
+	ModelData			*md;
+	Honeycomb			*theHoneycomb;
+	const Matrix		*theViewMatrix;
+	const DeSitterRow	*theRow;
+	DeSitterRecord		*theRecord;
+	Honeycell			*theCell;
+	Vector				*theTileCenter,
+						*thePoint,
+						theObjectCenter;
+	Matrix				theTileView;
+	unsigned int		theCandidates[MAX_DE_SITTER_CANDIDATES],
+						theNumCandidates,
+						theNumToVisit,
+						theNumCollecting,
+						theCount,
+						theSeed,
+						theEntry,
+						i,
+						j,
+						k,
+						m,
+						n,
+						s;
+	uint32_t			theTileSlot;
+	double				theTileCosh,
+						theInsideDistance,
+						theCenterX,
+						theCenterY,
+						theCenterZ,
+						theDot,
+						theLeastCosh,
+						theSineNeeded,
+						theSizeNeeded,
+						theSine,
+						theCosh,
+						theSize,
+						theMargin;
+	uint64_t			theMask;
+	bool				theTilePlainFlag,
+						theTileViewReady,
+						theCandidatesFlag;
+
+	md				= aPass->itsModelData;
+	theHoneycomb	= aPass->itsHoneycomb;
+	theViewMatrix	= aPass->itsViewMatrix;
+
+	theNumCollecting = 0;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		if (aBlock->itsNumRecords[s] < aBlock->itsMost[s])
+			theNumCollecting++;
+
+	theInsideDistance	= 0.0;
+	theCenterX			= 0.0;
+	theCenterY			= 0.0;
+	theCenterZ			= 0.0;
+
+	for (i = aStart; i < aStop && theNumCollecting > 0 && ! aBlock->itsFailedFlag; i++)
 	{
 		theCell			= &theHoneycomb->itsCells[i];
 		theTileCenter	= &theCell->itsCellCenterInWorldSpace;
 
 		//	cosh of the distance from the observer to the tile's center:
 		//	the last coordinate of the center in the observer's coordinates
-		theTileCosh	= theTileCenter->v[0] * aViewMatrix->m[0][3]
-					+ theTileCenter->v[1] * aViewMatrix->m[1][3]
-					+ theTileCenter->v[2] * aViewMatrix->m[2][3]
-					+ theTileCenter->v[3] * aViewMatrix->m[3][3];
-		if (theTileCosh >= theTileLimit)
+		theTileCosh	= theTileCenter->v[0] * theViewMatrix->m[0][3]
+					+ theTileCenter->v[1] * theViewMatrix->m[1][3]
+					+ theTileCenter->v[2] * theViewMatrix->m[2][3]
+					+ theTileCenter->v[3] * theViewMatrix->m[3][3];
+		if (theTileCosh >= aPass->itsTileLimit)
 			continue;
 
-		//	Version 6.3.2:  a tile none of whose objects the settings could keep
-		theLeastCosh = theTileCosh * theReachFactor;
-		if (theLeastCosh < 1.0)
-			theLeastCosh = 1.0;
-		if (theLeastCosh >= theLimitCosh
-		 || DeSitterObjectUnseen(theLeastCosh, theLargestSine, theBlackCosh))
+		//	how far the tile's center lies inside the view's nearest side,
+		//	as x·N, for the test of the whole tile (see above)
+		if (aPass->itsViewFlag)
 		{
-			continue;
-		}
-
-		//	the objects that the tile shows
-		if (theFillFlag && TileFillRowEmpty(theCell->itsFillWord, aSlot))
-			continue;
-		theTilePlainFlag	= ((theCell->itsMatrix.itsParity == ImagePositive) == theViewIsPlain);
-		theCount			= theNumAnchors;
-		theMask				= theAllClasses;
-		if (aLocation == ObjectsScattered && theFillFlag)
-		{
-			theCount = CellSeveralCount(theHoneycomb, i, (unsigned int) aSlot - ObjectSlotSeveral);	//	version 6.3:  was TileFillCount()
-			if (theCount > theNumAnchors)
-				theCount = theNumAnchors;
-		}
-		if (aLocation == ObjectsAtVertices && md->itsVertexOwnership != NULL)
-			theMask &= md->itsVertexOwnership[i];
-		theSeed				= theCell->itsScatterSeed;
-		theTileViewReady	= false;
-
-		//	Version 6.3.2:  when only a few of the row's entries are large enough for an object
-		//	of the tile to reach nearer than the black end, only the objects that take them
-		//	(see ObjectsWithEntry() above;  every other object is unseen even at the tile's
-		//	least distance, and a margin of 10⁻⁹ leaves rounding to the test below)
-		theCandidatesFlag = false;
-		if (theSizeOrderFlag && theCount > 1)
-		{
-			theSineNeeded = (sqrt((theLeastCosh - 1.0) * (theLeastCosh + 1.0)) - theBlackRoot)
-						  / (theBlackCosh * theLeastCosh);
-			if (theSineNeeded > 0.0)
+			theCenterX	= theTileCenter->v[0] * theViewMatrix->m[0][0]
+						+ theTileCenter->v[1] * theViewMatrix->m[1][0]
+						+ theTileCenter->v[2] * theViewMatrix->m[2][0]
+						+ theTileCenter->v[3] * theViewMatrix->m[3][0];
+			theCenterY	= theTileCenter->v[0] * theViewMatrix->m[0][1]
+						+ theTileCenter->v[1] * theViewMatrix->m[1][1]
+						+ theTileCenter->v[2] * theViewMatrix->m[2][1]
+						+ theTileCenter->v[3] * theViewMatrix->m[3][1];
+			theCenterZ	= theTileCenter->v[0] * theViewMatrix->m[0][2]
+						+ theTileCenter->v[1] * theViewMatrix->m[1][2]
+						+ theTileCenter->v[2] * theViewMatrix->m[2][2]
+						+ theTileCenter->v[3] * theViewMatrix->m[3][2];
+			for (j = 0; j < 4; j++)
 			{
-				theSizeNeeded = (1.0 - 1.0e-9) * theSineNeeded / aKleinRadius;
-				for (m = 0; m < theCount && m < VARIETY_POOL_SIZE && (double) theBySize[m].itsSize > theSizeNeeded; m++)
-					;
-				if (m < theCount)
+				theDot = theCenterX * aPass->itsPlanes[j][0] + theCenterY * aPass->itsPlanes[j][1] + theCenterZ * aPass->itsPlanes[j][2];
+				if (j == 0 || theDot < theInsideDistance)
+					theInsideDistance = theDot;
+			}
+		}
+
+		theTilePlainFlag	= ((theCell->itsMatrix.itsParity == ImagePositive) == aPass->itsViewIsPlain);
+		theSeed				= theCell->itsScatterSeed;
+		theTileViewReady	= false;				//	the tile's view matrix isn't made yet
+		theTileSlot			= DE_SITTER_NO_TILE;	//	and the tile has no place in the block's itsTiles
+
+		for (s = 0; s < NUM_OBJECT_SLOTS && ! aBlock->itsFailedFlag; s++)
+		{
+			//	a row the block doesn't collect, or whose objects it has all it may keep
+			if (aBlock->itsNumRecords[s] >= aBlock->itsMost[s])
+				continue;
+			theRow = &aPass->itsRows[s];
+
+			//	a tile none of whose objects of the row may show in the view (see above)
+			if (theRow->itsTileViewTest
+			 && theInsideDistance + theRow->itsLargestSine * theTileCosh
+					< - (theRow->itsViewOffset + 1.0e-9 * theTileCosh))
+			{
+				continue;
+			}
+
+			//	Version 6.3.2:  a tile none of whose objects the settings could keep
+			theLeastCosh = theTileCosh * theRow->itsReachFactor;
+			if (theLeastCosh < 1.0)
+				theLeastCosh = 1.0;
+			if (theLeastCosh >= aPass->itsLimitCosh
+			 || DeSitterObjectUnseen(theLeastCosh, theRow->itsLargestSine, aPass->itsBlackCosh))
+			{
+				continue;
+			}
+
+			//	the objects that the tile shows
+			if (aPass->itsFillFlag && TileFillRowEmpty(theCell->itsFillWord, (ObjectSlot) s))
+				continue;
+			theCount	= theRow->itsNumAnchors;
+			theMask		= theRow->itsAllClasses;
+			if (theRow->itsLocation == ObjectsScattered && aPass->itsFillFlag)
+			{
+				theCount = CellSeveralCount(theHoneycomb, i, s - ObjectSlotSeveral);	//	version 6.3:  was TileFillCount()
+				if (theCount > theRow->itsNumAnchors)
+					theCount = theRow->itsNumAnchors;
+			}
+			if (theRow->itsLocation == ObjectsAtVertices && md->itsVertexOwnership != NULL)
+				theMask &= md->itsVertexOwnership[i];
+
+			//	Version 6.3.2:  when only a few of the row's entries are large enough for an object
+			//	of the tile to reach nearer than the black end, only the objects that take them
+			//	(see ObjectsWithEntry() above;  every other object is unseen even at the tile's
+			//	least distance, and a margin of 10⁻⁹ leaves rounding to the test below)
+			theCandidatesFlag = false;
+			if (theRow->itsSizeOrderFlag && theCount > 1)
+			{
+				theSineNeeded = (sqrt((theLeastCosh - 1.0) * (theLeastCosh + 1.0)) - theRow->itsBlackRoot)
+							  / (aPass->itsBlackCosh * theLeastCosh);
+				if (theSineNeeded > 0.0)
 				{
-					theNumCandidates = 0;
-					for (n = 0; n < m && theNumCandidates <= MAX_DE_SITTER_CANDIDATES; n++)
-						theNumCandidates += ObjectsWithEntry(theBySize[n].itsEntry, theOwnEntriesFlag, theSeed, theEntryFirst, theCount,
-												theCandidates + theNumCandidates, MAX_DE_SITTER_CANDIDATES - theNumCandidates);
-					if (theNumCandidates <= MAX_DE_SITTER_CANDIDATES)
+					theSizeNeeded = (1.0 - 1.0e-9) * theSineNeeded / theRow->itsKleinRadius;
+					for (m = 0; m < theCount && m < VARIETY_POOL_SIZE && (double) theRow->itsBySize[m].itsSize > theSizeNeeded; m++)
+						;
+					if (m < theCount)
 					{
-						SortIndices(theCandidates, theNumCandidates);
-						theCandidatesFlag = true;
+						theNumCandidates = 0;
+						for (n = 0; n < m && theNumCandidates <= MAX_DE_SITTER_CANDIDATES; n++)
+							theNumCandidates += ObjectsWithEntry(theRow->itsBySize[n].itsEntry, theRow->itsOwnEntriesFlag, theSeed,
+													theRow->itsEntryFirst, theCount,
+													theCandidates + theNumCandidates, MAX_DE_SITTER_CANDIDATES - theNumCandidates);
+						if (theNumCandidates <= MAX_DE_SITTER_CANDIDATES)
+						{
+							SortIndices(theCandidates, theNumCandidates);
+							theCandidatesFlag = true;
+						}
 					}
 				}
 			}
-		}
-		theNumToVisit = (theCandidatesFlag ? theNumCandidates : theCount);
+			theNumToVisit = (theCandidatesFlag ? theNumCandidates : theCount);
 
-		for (n = 0; n < theNumToVisit; n++)
-		{
-			k = (theCandidatesFlag ? theCandidates[n] : n);
-
-			switch (aLocation)
+			for (n = 0; n < theNumToVisit; n++)
 			{
-				case ObjectsAtFaceCenters:
-					if ( ! (md->itsFaceCenterKinds[k] == FaceCenterPrimary
-						 || (md->itsFaceCenterKinds[k] == FaceCenterSelfPaired && theTilePlainFlag)) )
-						continue;
-					thePoint = &md->itsFaceCenters[k];
-					break;
+				k = (theCandidatesFlag ? theCandidates[n] : n);
 
-				case ObjectsAtVertices:
-					if ((theMask & ((uint64_t)1 << k)) == 0)
-						continue;
-					thePoint = &md->itsVertexRepresentatives[k];
-					break;
-
-				case ObjectsScattered:
-					//	The tile's own points come from the pool, as the GPU functions take them.
-					thePoint = (theDifferentFlag ?
-								&md->itsScatterPool[theGroup][((theSeed & 0xFFFFu) + (theFirst + k) * (theSeed >> 16)) & (SCATTER_POOL_SIZE - 1)] :
-								&md->itsScatterPoints[theGroup][theFirst + k]);
-					break;
-
-				default:	//	ObjectsAtCellCenters
-					thePoint = NULL;
-					break;
-			}
-
-			//	the object's center in the observer's coordinates, and cosh d
-			if (thePoint != NULL)
-			{
-				VectorTimesMatrix(thePoint, &theCell->itsMatrix, &theWorldPoint);
-				VectorTimesMatrix(&theWorldPoint, aViewMatrix, &theObjectCenter);
-			}
-			else
-				VectorTimesMatrix(theTileCenter, aViewMatrix, &theObjectCenter);
-			theCosh = theObjectCenter.v[3];
-			if (theCosh < 1.0)	//	rounding
-				theCosh = 1.0;
-			if (theCosh >= theLimitCosh)	//	version 6.3.2:  "Limit at z = 255"
-				continue;
-
-			//	its entry of the row's variety, its size, and whether it may be seen and show in the view
-			theEntry	= (theOwnEntriesFlag ?
-							(theSeed & 0xFFFFu) + (theEntryFirst + k) * (theSeed >> 16) : k)
-						& (VARIETY_POOL_SIZE - 1);
-			theSize		= (theVarietyFlag ? (double) md->itsVariety[aSlot][theEntry].itsSize : 1.0);
-			theSine		= aKleinRadius * theSize;
-			if (theSine > 1.0)
-				theSine = 1.0;
-			if (DeSitterObjectUnseen(theCosh, theSine, theBlackCosh))	//	version 6.3.2
-				continue;
-			if (theFrustumFlag)
-			{
-				theMargin = theSine * theCosh;
-				for (j = 0; j < 4; j++)
-					if (theObjectCenter.v[0] * thePlanes[j][0]
-					  + theObjectCenter.v[1] * thePlanes[j][1]
-					  + theObjectCenter.v[2] * thePlanes[j][2] < - theMargin)
+				switch (theRow->itsLocation)
+				{
+					case ObjectsAtFaceCenters:
+						if ( ! (md->itsFaceCenterKinds[k] == FaceCenterPrimary
+							 || (md->itsFaceCenterKinds[k] == FaceCenterSelfPaired && theTilePlainFlag)) )
+							continue;
 						break;
-				if (j < 4)
+
+					case ObjectsAtVertices:
+						if ((theMask & ((uint64_t)1 << k)) == 0)
+							continue;
+						break;
+
+					default:
+						break;
+				}
+
+				//	its entry of the row's variety and its size
+				theEntry	= (theRow->itsOwnEntriesFlag ?
+								(theSeed & 0xFFFFu) + (theRow->itsEntryFirst + k) * (theSeed >> 16) : k)
+							& (VARIETY_POOL_SIZE - 1);
+				theSize		= (theRow->itsVarietyFlag ? (double) md->itsVariety[s][theEntry].itsSize : 1.0);
+				theSine		= theRow->itsKleinRadius * theSize;
+				if (theSine > 1.0)
+					theSine = 1.0;
+
+				//	with variety, an object too small to show in the view
+				//	wherever it lies in the tile (see PlanDeSitterRow())
+				if (theRow->itsEntryViewTest
+				 && theInsideDistance + theSine * theTileCosh
+						< - (theRow->itsEntryOffsets[theEntry] + 1.0e-9 * theTileCosh))
+				{
 					continue;
-			}
+				}
 
-			if (theNumObjects >= aMaxNumObjects)
-			{
-				theCappedFlag = true;
-				break;
-			}
+				//	the object's center in the observer's coordinates, and cosh d,
+				//	with the tile's view matrix, made once for the tile
+				thePoint = DeSitterAnchor(theRow, theSeed, k);
+				if (thePoint != NULL)
+				{
+					if ( ! theTileViewReady )
+					{
+						MatrixProduct(&theCell->itsMatrix, theViewMatrix, &theTileView);
+						theTileViewReady = true;
+					}
+					PointTimesMatrix(thePoint, &theTileView, &theObjectCenter);
+				}
+				else	//	the tile's center
+				{
+					theObjectCenter.v[0] = theCenterX;	//	(0 without a view, which doesn't need them)
+					theObjectCenter.v[1] = theCenterY;
+					theObjectCenter.v[2] = theCenterZ;
+					theObjectCenter.v[3] = theTileCosh;
+				}
+				theCosh = theObjectCenter.v[3];
+				if (theCosh < 1.0)	//	rounding
+					theCosh = 1.0;
+				if (theCosh >= aPass->itsLimitCosh)	//	version 6.3.2:  "Limit at z = 255"
+					continue;
 
-			//	its instance matrix, as -writeAnchoredObjectsIntoBufferSet:… and the GPU functions
-			//	make it:  the object's placement in its tile, then the tile's matrix, then the view matrix
-			if ( ! theTileViewReady )
-			{
-				MatrixProduct(&theCell->itsMatrix, aViewMatrix, &theTileView);
-				theTileViewReady = true;
-			}
-			switch (aLocation)
-			{
-				case ObjectsAtFaceCenters:
-				case ObjectsAtVertices:
-					ObjectAnchorPlacement(SpaceHyperbolic, thePoint, &thePlacement);
-					MatrixProduct(&thePlacement, &theTileView, &someObjects[theNumObjects].itsMatrix);
+				//	whether it may be seen and show in the view
+				if (DeSitterObjectUnseen(theCosh, theSine, aPass->itsBlackCosh))	//	version 6.3.2
+					continue;
+				if (theRow->itsFrustumFlag)
+				{
+					theMargin = theSine * theCosh;
+					for (j = 0; j < 4; j++)
+						if (theObjectCenter.v[0] * aPass->itsPlanes[j][0]
+						  + theObjectCenter.v[1] * aPass->itsPlanes[j][1]
+						  + theObjectCenter.v[2] * aPass->itsPlanes[j][2] < - theMargin)
+							break;
+					if (j < 4)
+						continue;
+				}
+
+				//	room for the object, and the tile's view matrix, once for all the rows:
+				//	the tile's matrix, then the view matrix, as -writeAnchoredObjectsIntoBufferSet:…
+				//	and the GPU functions make it
+				if ( ! MakeRoomForDeSitterRecords(&aBlock->itsRecords[s], &aBlock->itsRoom[s],
+						aBlock->itsNumRecords[s] + 1, aBlock->itsMost[s], DE_SITTER_BLOCK_FIRST_ROOM) )
+				{
+					aBlock->itsFailedFlag = true;
 					break;
+				}
+				if (theTileSlot == DE_SITTER_NO_TILE)
+				{
+					if ( ! MakeRoomForDeSitterTiles(&aBlock->itsTiles, &aBlock->itsTileRoom,
+							aBlock->itsNumTiles + 1, DE_SITTER_BLOCK_FIRST_ROOM) )
+					{
+						aBlock->itsFailedFlag = true;
+						break;
+					}
+					if ( ! theTileViewReady )
+					{
+						MatrixProduct(&theCell->itsMatrix, theViewMatrix, &theTileView);
+						theTileViewReady = true;
+					}
+					theTileSlot = aBlock->itsNumTiles++;
+					aBlock->itsTiles[theTileSlot].itsCell		= i;
+					aBlock->itsTiles[theTileSlot].itsSeed		= theSeed;
+					aBlock->itsTiles[theTileSlot].itsTileView	= theTileView;
+				}
 
-				case ObjectsScattered:
-					MatrixTranslationToPoint(&thePlacement, SpaceHyperbolic, thePoint);
-					MatrixProduct(&thePlacement, &theTileView, &someObjects[theNumObjects].itsMatrix);
-					break;
+				theRecord				= &aBlock->itsRecords[s][aBlock->itsNumRecords[s]++];
+				theRecord->itsCosh		= theCosh;
+				theRecord->itsTile		= theTileSlot;
+				theRecord->itsObject	= (uint16_t) k;
+				theRecord->itsEntry		= (uint16_t) theEntry;
 
-				default:	//	ObjectsAtCellCenters
-					someObjects[theNumObjects].itsMatrix = theTileView;
+				//	the most the block keeps for the row:  the objects after this one are left out
+				if (aBlock->itsNumRecords[s] >= aBlock->itsMost[s])
+				{
+					theNumCollecting--;
 					break;
+				}
 			}
-			someObjects[theNumObjects].itsCoshDistance	= theCosh;
-			someObjects[theNumObjects].itsEntry			= theEntry;
-			theNumObjects++;
+		}
+	}
+}
+
+static bool MergeDeSitterBlock(
+	DeSitterCollection	*aCollection,
+	const DeSitterBlock	*aBlock,
+	unsigned int		aMaxNumObjects)
+{
+	//	Version 6.3.4:  adds what a block of tiles found to what the blocks before it found:
+	//	its tiles, and each row's records up to aMaxNumObjects.  A row that gets fewer of
+	//	the block's records than the block has is capped.  (A tile whose records are all left
+	//	out keeps its place in itsTiles, which the records after it don't need.)
+	//	Returns false when there is no memory for them.
+	const DeSitterRecord	*theRecord;
+	DeSitterRow				*theRow;
+	unsigned int			theTileBase,
+							theRoomLeft,
+							theTake,
+							s,
+							n;
+
+	if (aBlock->itsFailedFlag)
+		return false;
+
+	theTileBase = aCollection->itsNumTiles;
+	if (aBlock->itsNumTiles > 0)
+	{
+		if ( ! MakeRoomForDeSitterTiles(&aCollection->itsTiles, &aCollection->itsTileRoom,
+				theTileBase + aBlock->itsNumTiles, DE_SITTER_FIRST_ROOM) )
+		{
+			return false;
+		}
+		memcpy(&aCollection->itsTiles[theTileBase], aBlock->itsTiles, aBlock->itsNumTiles * sizeof(DeSitterTile));
+		aCollection->itsNumTiles += aBlock->itsNumTiles;
+	}
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		theRow = &aCollection->itsRows[s];
+		if (aBlock->itsNumRecords[s] == 0 || ! theRow->itsActive || theRow->itsCapped)
+			continue;
+
+		theRoomLeft	= aMaxNumObjects - theRow->itsNumRecords;
+		theTake		= (aBlock->itsNumRecords[s] < theRoomLeft ? aBlock->itsNumRecords[s] : theRoomLeft);
+		if (theTake > 0)
+		{
+			if ( ! MakeRoomForDeSitterRecords(&theRow->itsRecords, &theRow->itsRoom,
+					theRow->itsNumRecords + theTake, aMaxNumObjects, DE_SITTER_FIRST_ROOM) )
+			{
+				return false;
+			}
+			for (n = 0; n < theTake; n++)
+			{
+				theRecord = &aBlock->itsRecords[s][n];
+				theRow->itsRecords[theRow->itsNumRecords]			= *theRecord;
+				theRow->itsRecords[theRow->itsNumRecords].itsTile	= theTileBase + theRecord->itsTile;
+				theRow->itsNumRecords++;
+			}
+		}
+		if (aBlock->itsNumRecords[s] > theRoomLeft)
+			theRow->itsCapped = true;	//	the row's list full:  the objects after these are left out
+	}
+
+	return true;
+}
+
+DeSitterCollection *CollectDeSitterRows(
+	ModelData					*md,
+	Matrix						*aViewMatrix,
+	double						anImageWidth,	//	the view, as for CullAndSortVisibleCells()
+	double						anImageHeight,
+	double						aZoomFactor,
+	const DeSitterRowRequest	someRequests[NUM_OBJECT_SLOTS],
+	unsigned int				aMaxNumObjects)	//	the most objects kept in each row
+{
+	//	The objects of the rows requested that the de Sitter view keeps (see above) and that may
+	//	show in the view, each with its entry of the row's variety, in one pass over the tiles.
+	//	The tiles are those CullAndSortVisibleCells() would accept for their distance:
+	//	a tile's objects count while its center lies within the drawing depth plus the
+	//	Dirichlet domain's outradius of the observer.  A tile shows the objects that the usual drawing shows:
+	//	its own number several per tile and no empty row (see RefreshTileFill()), one object
+	//	on each face of the tiling (see FaceCenterKind) and one at each vertex (see
+	//	RefreshVertexOwnership()).  An object of proper radius ρ at distance d looks
+	//	asin(tanh ρ / tanh d) in radius, so it may show when its center lies no farther
+	//	outside a side of the view than that:  x·N ≥ − tanh ρ cosh d for the side's
+	//	inward unit normal N and the center x in the observer's coordinates.
+	//	The tiles go in the honeycomb's order, near to far from the basepoint, so that when
+	//	a row has aMaxNumObjects the objects left out are those of the farthest tiles.
+	//	(Version 6.3.2:  every object, without the thinning.  Version 6.3.4:  all the rows
+	//	in one pass;  see above.)
+	//
+	//	Version 6.3.4:  the pass walks the tiles in blocks of gDeSitterTilesPerBlock, several
+	//	blocks at once on the computer's cores:  one block at first, then twice as many each time,
+	//	up to DE_SITTER_MAX_BLOCKS.  Each block keeps, for each row, at most one more object than
+	//	the row has room for when the blocks start, and the blocks' objects then join the rows'
+	//	in the tiles' order (see MergeDeSitterBlock()), so that the rows get the objects that
+	//	one walk over the tiles would give them, in the same order.
+	//
+	//	Returns NULL when there is nothing to collect, or no memory for it.
+	//	DeSitterRowObjects() gives each row's objects, and FreeDeSitterCollection() lets go of them.
+	DeSitterCollection	*theCollection;
+	DeSitterRow			*theRows;
+	DeSitterBlock		*theBlocks;
+	DeSitterPass		thePass;
+	const DeSitterPass	*thePassPointer;
+	Honeycomb			*theHoneycomb;
+	unsigned int		theNumCells,
+						theTilesPerBlock,
+						theNumBlocks,
+						theBlocksAtOnce,
+						theStart,
+						theStop,
+						theRoomLeft,
+						theNumCollecting,
+						b,
+						s;
+	double				theOutradius,
+						theStopValue;
+	bool				theViewFlag,
+						theFailedFlag;
+
+	theHoneycomb = md->itsHoneycomb;
+	if (md->itsSpaceType != SpaceHyperbolic
+	 || theHoneycomb == NULL
+	 || md->itsDirichletDomain == NULL
+	 || someRequests == NULL
+	 || aMaxNumObjects == 0)
+	{
+		return NULL;
+	}
+
+	theCollection = (DeSitterCollection *) GET_MEMORY(sizeof(DeSitterCollection));
+	if (theCollection == NULL)
+		return NULL;
+	memset(theCollection, 0, sizeof(DeSitterCollection));
+	theCollection->itsModelData	= md;
+	theCollection->itsHoneycomb	= theHoneycomb;
+	theRows						= theCollection->itsRows;
+
+	memset(&thePass, 0, sizeof(thePass));
+	thePass.itsModelData	= md;
+	thePass.itsHoneycomb	= theHoneycomb;
+	thePass.itsViewMatrix	= aViewMatrix;
+	thePass.itsRows			= theRows;
+
+	//	Which tiles show the rows, and how many of their objects?
+	thePass.itsFillFlag = TileFillActive(md);
+	if (thePass.itsFillFlag)
+		RefreshTileFill(md);
+
+	//	The tiles whose centers lie within the drawing depth plus the outradius of
+	//	the observer count, as in CullAndSortVisibleCells().
+	theOutradius			= DirichletDomainOutradius(md->itsDirichletDomain);
+	thePass.itsTileLimit	= cosh(EffectiveHorizonRadius(md) + theOutradius);
+
+	//	Version 6.3.2:  the objects that the settings leave out (see above).
+	thePass.itsLimitCosh	= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);
+	thePass.itsBlackCosh	= DeSitterBlackCosh(md);
+
+	//	Each row's settings for the pass.
+	theViewFlag			= (anImageWidth > 0.0 && anImageHeight > 0.0);
+	theNumCollecting	= 0;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		if (someRequests[s].itsWanted)
+			PlanDeSitterRow(md, (ObjectSlot) s, someRequests[s].itsLocation, someRequests[s].itsKleinRadius,
+				someRequests[s].itsInViewOnly && theViewFlag, theOutradius, thePass.itsBlackCosh, &theRows[s]);
+		if (theRows[s].itsActive)
+			theNumCollecting++;
+	}
+	if (theNumCollecting == 0)
+	{
+		FreeDeSitterCollection(&theCollection);
+		return NULL;
+	}
+
+	thePass.itsViewFlag = theViewFlag;
+	if (theViewFlag)
+		MakeCullingHyperplanes(anImageWidth, anImageHeight, aZoomFactor, thePass.itsPlanes);
+	thePass.itsViewIsPlain = (aViewMatrix->itsParity == ImagePositive);
+
+	//	The tiles sit in the honeycomb near to far from the basepoint, and the observer lies
+	//	acosh(m[3][3]) from it, so no tile beyond the drawing depth plus the outradius plus that
+	//	distance (and a margin for rounding) can count.
+	theStopValue	= cosh(EffectiveHorizonRadius(md) + theOutradius
+						+ acosh(aViewMatrix->m[3][3] > 1.0 ? aViewMatrix->m[3][3] : 1.0) + 1.0e-6);
+	theNumCells		= NumCellsWithin(theHoneycomb, SpaceHyperbolic, theStopValue);
+
+	theBlocks = (DeSitterBlock *) GET_MEMORY(DE_SITTER_MAX_BLOCKS * sizeof(DeSitterBlock));
+	if (theBlocks == NULL)
+	{
+		FreeDeSitterCollection(&theCollection);
+		return NULL;
+	}
+	memset(theBlocks, 0, DE_SITTER_MAX_BLOCKS * sizeof(DeSitterBlock));
+
+	thePassPointer		= &thePass;
+	theTilesPerBlock	= (gDeSitterTilesPerBlock > 0 ? gDeSitterTilesPerBlock : 1);
+	theBlocksAtOnce		= 1;
+	theFailedFlag		= false;
+	for (theStart = 0; theStart < theNumCells && theNumCollecting > 0 && ! theFailedFlag; theStart = theStop)
+	{
+		//	the blocks' tiles theStart ≤ i < theStop
+		theNumBlocks = (unsigned int) (((uint64_t) theNumCells - theStart + theTilesPerBlock - 1) / theTilesPerBlock);
+		if (theNumBlocks > theBlocksAtOnce)
+			theNumBlocks = theBlocksAtOnce;
+		theStop = (unsigned int) ((uint64_t) theStart + (uint64_t) theNumBlocks * theTilesPerBlock < theNumCells ?
+					(uint64_t) theStart + (uint64_t) theNumBlocks * theTilesPerBlock : theNumCells);
+
+		for (b = 0; b < theNumBlocks; b++)
+		{
+			for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+			{
+				theRoomLeft						= aMaxNumObjects - theRows[s].itsNumRecords;
+				theBlocks[b].itsNumRecords[s]	= 0;
+				theBlocks[b].itsMost[s]			= ( ! theRows[s].itsActive || theRows[s].itsCapped ? 0 :
+													theRoomLeft < UINT_MAX ? theRoomLeft + 1 : theRoomLeft);
+			}
+			theBlocks[b].itsNumTiles	= 0;
+			theBlocks[b].itsFailedFlag	= false;
+		}
+
+		{
+			unsigned int	theFirstTile	= theStart,
+							theLastStop		= theStop,
+							theBlockTiles	= theTilesPerBlock;
+
+			dispatch_apply(theNumBlocks, DISPATCH_APPLY_AUTO, ^(size_t aBlock)
+			{
+				unsigned int	theBlockStart,
+								theBlockStop;
+
+				theBlockStart	= theFirstTile + (unsigned int) aBlock * theBlockTiles;	//	< theLastStop
+				theBlockStop	= (theLastStop - theBlockStart > theBlockTiles ? theBlockStart + theBlockTiles : theLastStop);
+				WalkDeSitterTiles(thePassPointer, theBlockStart, theBlockStop, &theBlocks[aBlock]);
+			});
+		}
+
+		//	the blocks' objects, in the tiles' order
+		for (b = 0; b < theNumBlocks && ! theFailedFlag; b++)
+			if ( ! MergeDeSitterBlock(theCollection, &theBlocks[b], aMaxNumObjects) )
+				theFailedFlag = true;
+
+		theNumCollecting = 0;
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+			if (theRows[s].itsActive && ! theRows[s].itsCapped)
+				theNumCollecting++;
+
+		if (theBlocksAtOnce < DE_SITTER_MAX_BLOCKS)
+			theBlocksAtOnce *= 2;
+	}
+
+	for (b = 0; b < DE_SITTER_MAX_BLOCKS; b++)
+	{
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+			FREE_MEMORY_SAFELY(theBlocks[b].itsRecords[s]);
+		FREE_MEMORY_SAFELY(theBlocks[b].itsTiles);
+	}
+	FREE_MEMORY_SAFELY(theBlocks);
+
+	if (theFailedFlag)
+	{
+		FreeDeSitterCollection(&theCollection);
+		return NULL;
+	}
+
+	//	each row's objects near to far, the rows at once on the computer's cores
+	dispatch_apply(NUM_OBJECT_SLOTS, DISPATCH_APPLY_AUTO, ^(size_t r)
+	{
+		if (theRows[r].itsActive)
+			SortDeSitterRecords(theRows[r].itsRecords, theRows[r].itsNumRecords);
+	});
+
+	return theCollection;
+}
+
+unsigned int DeSitterRowObjects(
+	DeSitterCollection	*aCollection,	//	from CollectDeSitterRows(), or NULL
+	ObjectSlot			aSlot,
+	DeSitterObject		*someObjects,	//	output:  the row's objects, sorted near to far;  room for the
+										//		aMaxNumObjects given to CollectDeSitterRows()
+	bool				*aCappedFlag)	//	output, may be NULL:  were objects left out for want of room?
+{
+	//	Version 6.3.4:  each object's instance matrix, as -writeAnchoredObjectsIntoBufferSet:… and
+	//	the GPU functions make it:  the object's placement in its tile, then the tile's matrix,
+	//	then the view matrix.  Returns the number of objects.
+	//	The row's placements are made once, one for each of the points its objects may take,
+	//	and the objects' matrices in blocks at once on the computer's cores.
+	DeSitterRow		*theRow;
+	DeSitterTile	*theTiles;
+	DeSitterRecord	*theRecords;
+	Matrix			*thePlacements;
+	unsigned int	theNumRecords,
+					theNumBlocks,
+					a;
+
+	if (aCappedFlag != NULL)
+		*aCappedFlag = false;
+
+	if (aCollection == NULL
+	 || (unsigned int) aSlot >= NUM_OBJECT_SLOTS
+	 || someObjects == NULL
+	 || ! aCollection->itsRows[aSlot].itsActive)
+	{
+		return 0;
+	}
+
+	theRow			= &aCollection->itsRows[aSlot];
+	theTiles		= aCollection->itsTiles;
+	theRecords		= theRow->itsRecords;
+	theNumRecords	= theRow->itsNumRecords;
+	if (theNumRecords == 0)
+	{
+		if (aCappedFlag != NULL)
+			*aCappedFlag = theRow->itsCapped;
+		return 0;
+	}
+
+	//	The placements, as -writeAnchoredObjectsIntoBufferSet:… makes them:  for an object on a face
+	//	or at a vertex, with its axis along the line from the tile's center (see ObjectAnchorPlacement()),
+	//	and for a scattered one, the translation to its point.  An object at the tile's center
+	//	has none.
+	thePlacements = NULL;
+	if (theRow->itsAnchors != NULL)
+	{
+		thePlacements = (Matrix *) GET_MEMORY(theRow->itsNumPlacements * sizeof(Matrix));
+		if (thePlacements == NULL)
+			return 0;	//	no memory:  no objects
+		for (a = 0; a < theRow->itsNumPlacements; a++)
+		{
+			if (theRow->itsLocation == ObjectsScattered)
+				MatrixTranslationToPoint(&thePlacements[a], SpaceHyperbolic, &theRow->itsAnchors[a]);
+			else
+				ObjectAnchorPlacement(SpaceHyperbolic, &theRow->itsAnchors[a], &thePlacements[a]);
 		}
 	}
 
-	qsort(someObjects, theNumObjects, sizeof(DeSitterObject), CompareDeSitterObjects);
+	theNumBlocks = (theNumRecords + DE_SITTER_MATRIX_BLOCK - 1) / DE_SITTER_MATRIX_BLOCK;
+	dispatch_apply(theNumBlocks, DISPATCH_APPLY_AUTO, ^(size_t b)
+	{
+		unsigned int	theStart,
+						theStop,
+						n;
+		DeSitterRecord	*theRecord;
+		DeSitterTile	*theTile;
+
+		theStart	= (unsigned int) b * DE_SITTER_MATRIX_BLOCK;
+		theStop		= theStart + DE_SITTER_MATRIX_BLOCK;
+		if (theStop > theNumRecords)
+			theStop = theNumRecords;
+
+		for (n = theStart; n < theStop; n++)
+		{
+			theRecord	= &theRecords[n];
+			theTile		= &theTiles[theRecord->itsTile];
+			if (thePlacements != NULL)
+				MatrixProduct(&thePlacements[DeSitterAnchorIndex(theRow, theTile->itsSeed, theRecord->itsObject)],
+								&theTile->itsTileView, &someObjects[n].itsMatrix);
+			else
+				someObjects[n].itsMatrix = theTile->itsTileView;
+			someObjects[n].itsCoshDistance	= theRecord->itsCosh;
+			someObjects[n].itsEntry			= theRecord->itsEntry;
+		}
+	});
+
+	FREE_MEMORY_SAFELY(thePlacements);
 
 	if (aCappedFlag != NULL)
-		*aCappedFlag = theCappedFlag;
+		*aCappedFlag = theRow->itsCapped;
+
+	return theNumRecords;
+}
+
+void FreeDeSitterCollection(
+	DeSitterCollection	**aCollection)
+{
+	unsigned int	s;
+
+	if (aCollection == NULL || *aCollection == NULL)
+		return;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		FREE_MEMORY_SAFELY((*aCollection)->itsRows[s].itsRecords);
+	FREE_MEMORY_SAFELY((*aCollection)->itsTiles);
+	FREE_MEMORY_SAFELY(*aCollection);
+}
+
+unsigned int CollectDeSitterObjects(
+	ModelData		*md,
+	ObjectSlot		aSlot,
+	ObjectLocation	aLocation,		//	where the frame draws the row (see SlotDrawLocation())
+	Matrix			*aViewMatrix,
+	double			anImageWidth,	//	the view, as for CullAndSortVisibleCells();
+	double			anImageHeight,	//		a width or height of 0 keeps the objects in every direction
+	double			aZoomFactor,
+	double			aKleinRadius,	//	no point of one of the row's objects lies farther from the object's center
+									//		than this, as |xyz|/w in the object's own coordinates (the tanh
+									//		of the distance), before the variety's size factor;  0 for points
+	DeSitterObject	*someObjects,	//	output:  the objects kept and in view, sorted near to far
+	unsigned int	aMaxNumObjects,
+	bool			*aCappedFlag)	//	output, may be NULL:  were objects left out for want of room?
+{
+	//	The objects of row aSlot that the de Sitter view keeps and that may show in the view,
+	//	each with its instance matrix and its entry of the row's variety (see CollectDeSitterRows()).
+	//	(Version 6.3.4:  the one row of CollectDeSitterRows();  the renderer takes all its rows
+	//	in one pass.)
+	DeSitterRowRequest	theRequests[NUM_OBJECT_SLOTS];
+	DeSitterCollection	*theCollection;
+	unsigned int		theNumObjects;
+
+	if (aCappedFlag != NULL)
+		*aCappedFlag = false;
+
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS
+	 || someObjects == NULL
+	 || aMaxNumObjects == 0)
+	{
+		return 0;
+	}
+
+	memset(theRequests, 0, sizeof(theRequests));
+	theRequests[aSlot].itsWanted		= true;
+	theRequests[aSlot].itsLocation		= aLocation;
+	theRequests[aSlot].itsKleinRadius	= aKleinRadius;
+	theRequests[aSlot].itsInViewOnly	= true;	//	in view if the view has a size
+
+	theCollection	= CollectDeSitterRows(md, aViewMatrix, anImageWidth, anImageHeight, aZoomFactor, theRequests, aMaxNumObjects);
+	theNumObjects	= DeSitterRowObjects(theCollection, aSlot, someObjects, aCappedFlag);
+	FreeDeSitterCollection(&theCollection);
 
 	return theNumObjects;
 }
 
-static __cdecl signed int CompareDeSitterObjects(
+static __cdecl signed int CompareDeSitterRecords(
 	const void	*p1,
 	const void	*p2)
 {
-	double	theDifference;
+	//	Version 6.3.4:  near to far, and at the same distance in the order met
+	//	(see SortDeSitterRecords()).
+	const DeSitterRecord	*a = (const DeSitterRecord *) p1,
+							*b = (const DeSitterRecord *) p2;
 
-	theDifference = ((const DeSitterObject *) p1)->itsCoshDistance
-				  - ((const DeSitterObject *) p2)->itsCoshDistance;
-
-	if (theDifference < 0.0)
-		return -1;
-
-	if (theDifference > 0.0)
-		return +1;
-
-	return 0;
+	if (a->itsCosh != b->itsCosh)
+		return (a->itsCosh < b->itsCosh ? -1 : +1);
+	if (a->itsTile != b->itsTile)
+		return (a->itsTile < b->itsTile ? -1 : +1);
+	return (a->itsObject < b->itsObject ? -1 : (a->itsObject > b->itsObject ? +1 : 0));
 }
 
 static __cdecl signed int CompareSizedEntries(

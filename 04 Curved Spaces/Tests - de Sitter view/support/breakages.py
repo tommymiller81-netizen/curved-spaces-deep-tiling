@@ -42,6 +42,10 @@
 #	Version 6.3.3 (21 December 2026) adds the keys and the game controller (G01 to G20):
 #	how a key press is read and which keys may be set, the flying keys, the sticks,
 #	triggers and buttons, the saved settings, and the cheat sheet.  Test 14 notices them.
+#	Version 6.3.4 (21 December 2026) takes all the de Sitter view's rows in one pass over the
+#	tiles, in blocks of tiles at once on a Mac's cores (H01 to H13):  the tiles passed over as
+#	out of view, with each entry's size, the last tile the pass looks at, the sort near to far,
+#	the objects' matrices, and the blocks' objects joined in the tiles' order.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -110,16 +114,16 @@ BREAKAGES = [
  ("E01 the tiles' matrices not sheared", PROJ, "theMatrix[i][3] = aMatrix[i][3] - aMatrix[i][2];", "theMatrix[i][3] = aMatrix[i][3];", 1),
  ("E02 one column not made plain again", GPU, "\taMatrix[3].w += aMatrix[3].z;\n", "", 1),
  ("E03 the de Sitter view's w - z as |U| - U.z", GPU, "\treturn (aProperPosition.z > 0.0f ?", "\treturn (false ?", 1),
- ("F01 objects wholly beyond the black end kept", DIRICH, "\t\t\tif (DeSitterObjectUnseen(theCosh, theSine, theBlackCosh))\t//\tversion 6.3.2\n", "\t\t\tif (false)\n", 1),
+ ("F01 objects wholly beyond the black end kept", DIRICH, "\t\t\t\tif (DeSitterObjectUnseen(theCosh, theSine, aPass->itsBlackCosh))\t//\tversion 6.3.2\n", "\t\t\t\tif (false)\n", 1),
  ("F02 no object seen from inside it", DIRICH, "\tif ( ! (theSinh > aSine * aCosh) )\t//\ttanh d ≤ sin α:  the observer is inside the object\n\t\treturn false;\n", "", 1),
  ("F03 the tiles passed over without the variety's sizes", DIRICH, "\ttheLargestSine\t= aKleinRadius * (theVarietyFlag ? LargestVarietySize(md, aSlot) : 1.0);\n", "\ttheLargestSine\t= aKleinRadius;\n", 1),
  ("F04 Hubble law:  the black end at z + 1 = cosh d", OPT, "\t\t\treturn cosh(theRange);\t\t\t\t\t\t\t//\tz = d", "\t\t\treturn 1.0 + theRange;", 1),
  ("F05 the black end with the redshift colors off", OPT, "\tif ( ! md->itsBlackBeyondRange\n\t || md->itsRedshiftColoring == RedshiftColoringNone )\n", "\tif ( ! md->itsBlackBeyondRange )\n", 1),
- ("F06 the limit at z = 255 ignored", DIRICH, "\ttheLimitCosh\t= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);\n", "\ttheLimitCosh\t= INFINITY;\n", 1),
- ("F07 the limit at z = 255 always on", DIRICH, "\ttheLimitCosh\t= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);\n", "\ttheLimitCosh\t= DE_SITTER_LIMIT_COSH;\n", 1),
- ("F08 far tiles:  the size needed half again too large", DIRICH, "theSizeNeeded = (1.0 - 1.0e-9) * theSineNeeded / aKleinRadius;", "theSizeNeeded = 1.5 * theSineNeeded / aKleinRadius;", 1),
+ ("F06 the limit at z = 255 ignored", DIRICH, "\tthePass.itsLimitCosh\t= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);\n", "\tthePass.itsLimitCosh\t= INFINITY;\n", 1),
+ ("F07 the limit at z = 255 always on", DIRICH, "\tthePass.itsLimitCosh\t= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);\n", "\tthePass.itsLimitCosh\t= DE_SITTER_LIMIT_COSH;\n", 1),
+ ("F08 far tiles:  the size needed half again too large", DIRICH, "theSizeNeeded = (1.0 - 1.0e-9) * theSineNeeded / theRow->itsKleinRadius;", "theSizeNeeded = 1.5 * theSineNeeded / theRow->itsKleinRadius;", 1),
  ("F09 far tiles:  the entries' inverse right to 3 bits", DIRICH, "\t\ttheInverse\t*= 2u - u * theInverse;\n", "", 3),
- ("F10 far tiles:  the objects not in their order", DIRICH, "\t\t\t\t\t\tSortIndices(theCandidates, theNumCandidates);\n", "", 1),
+ ("F10 far tiles:  the objects not in their order", DIRICH, "\t\t\t\t\t\t\tSortIndices(theCandidates, theNumCandidates);\n", "", 1),
  ("F11 the variety's entries without the row's first point", DIRICH, "\ttheEntryFirst\t\t= (IsSeveralSlot(aSlot) && theOwnEntriesFlag ? SeveralCapFirst(md, aSlot) : 0);\n", "\ttheEntryFirst\t\t= 0;\n", 1),
  ("G01 Shift kept with / and = (Command-? taken as Shift-Command-?)", CTRL, "\tif ( ! aCharacterHasCase && ! KeyTypesNoCharacter(aCharacter) )\n\t\taModifiers &= ~KEY_SHIFT;\n", "", 1),
  ("G02 a menu key allowed without Command or Control", CTRL, "\t\tif ((aShortcut.itsModifiers & (KEY_COMMAND | KEY_CONTROL)) == 0\n", "\t\tif (false\n", 1),
@@ -141,6 +145,19 @@ BREAKAGES = [
  ("G18 comment lines in the settings read as settings", CTRL, "if (i == theLength || theLine[i] == '#')", "if (i == theLength)", 1),
  ("G19 the cheat sheet's type never smaller", CTRL, "\tif ( ! (theLines > SHEET_LINES) )\n\t\treturn 1.0;", "\tif (true)\n\t\treturn 1.0;", 1),
  ("G20 the cheat sheet doesn't escape &", CTRL, "\t\t\tcase '&':\tAppend(aText, \"&amp;\");\t\tbreak;\n", "", 1),
+ ("H01 a tile out of view without its objects' reach", DIRICH, "sinh(theReach) * sqrt((1.0 - theLargestSine) * (1.0 + theLargestSine)) : 0.0);", "0.0 * sinh(theReach) : 0.0);", 1),
+ ("H02 a tile out of view:  the margin turned around", DIRICH, "< - (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", "< + (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", 1),
+ ("H03 each entry's view test with the largest entry's reach", DIRICH, "< - (theRow->itsEntryOffsets[theEntry] + 1.0e-9 * theTileCosh))", "< - (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", 1),
+ ("H04 the last tile without the observer's distance from the basepoint", DIRICH, "\t\t\t\t\t\t+ acosh(aViewMatrix->m[3][3] > 1.0 ? aViewMatrix->m[3][3] : 1.0) + 1.0e-6);", "\t\t\t\t\t\t+ 1.0e-6);", 1),
+ ("H05 the sort without the highest eight bits", DIRICH, "\tfor (p = 0; p < 8; p++)\n\t{\n\t\t//\tA pass in which", "\tfor (p = 0; p < 7; p++)\n\t{\n\t\t//\tA pass in which", 1),
+ ("H06 only the first row sorted", DIRICH, "\t\tif (theRows[r].itsActive)\n\t\t\tSortDeSitterRecords(", "\t\tif (theRows[r].itsActive && r == 0)\n\t\t\tSortDeSitterRecords(", 1),
+ ("H07 objects on faces and at vertices placed without their turn", DIRICH, "\t\t\tif (theRow->itsLocation == ObjectsScattered)\n\t\t\t\tMatrixTranslationToPoint(&thePlacements[a]", "\t\t\tif (true)\n\t\t\t\tMatrixTranslationToPoint(&thePlacements[a]", 1),
+ ("H08 the matrices with the object's number for its point", DIRICH, "MatrixProduct(&thePlacements[DeSitterAnchorIndex(theRow, theTile->itsSeed, theRecord->itsObject)],", "MatrixProduct(&thePlacements[theRecord->itsObject],", 1),
+ ("H09 the matrices' blocks all from the first object", DIRICH, "\t\ttheStart\t= (unsigned int) b * DE_SITTER_MATRIX_BLOCK;\n", "\t\ttheStart\t= 0;\n", 1),
+ ("H10 a block keeps no object past a row's room", DIRICH, "theRoomLeft < UINT_MAX ? theRoomLeft + 1 : theRoomLeft);", "theRoomLeft);", 1),
+ ("H11 a block's objects joined past the row's room", DIRICH, "\t\ttheTake\t\t= (aBlock->itsNumRecords[s] < theRoomLeft ? aBlock->itsNumRecords[s] : theRoomLeft);\n", "\t\ttheTake\t\t= aBlock->itsNumRecords[s];\n", 1),
+ ("H12 the blocks all walk the first block's tiles", DIRICH, "theBlockStart\t= theFirstTile + (unsigned int) aBlock * theBlockTiles;", "theBlockStart\t= theFirstTile;", 1),
+ ("H13 a block's tiles not placed after the blocks before", DIRICH, "theRow->itsRecords[theRow->itsNumRecords].itsTile\t= theTileBase + theRecord->itsTile;", "theRow->itsRecords[theRow->itsNumRecords].itsTile\t= theRecord->itsTile;", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

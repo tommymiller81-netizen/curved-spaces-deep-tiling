@@ -284,11 +284,13 @@ NSString *KeyEquivalentForShortcut(
 
 	//	Version 6.3.4:  a letter with Shift is the capital letter, without Shift in the mask, as
 	//	Interface Builder and AppKit's own menus have it (Shift-Command-D is "D" with Command).
-	//	AppKit's menus show a lowercase letter with Shift in the mask as ⇧⌘D too, but take no
-	//	key press for it (test 15 found it in version 6.3.3).  A letter without Shift is in lower
-	//	case;  a character that Shift makes ("?", "+") is as it is, without Shift, as the menus
-	//	take it;  a key that types no character (F7, an arrow) keeps Shift in the mask.
-	//	The Delete key is the backspace character for the menus, which show it as ⌫.
+	//	Version 6.3.3 had the lowercase letter with Shift in the mask, which the menus show as
+	//	⇧⌘D too;  they take a key press that the system makes from the key's code for either form,
+	//	but one made with NSEvent's own method only for the capital (test 15, on macOS 26).
+	//	A letter without Shift is in lower case;  a character that Shift makes ("?", "+") is as it
+	//	is, without Shift, as the menus take it;  a key that types no character (F7, an arrow)
+	//	keeps Shift in the mask.  The Delete key is the backspace character for the menus, which
+	//	show it as ⌫.
 	theCharacter = aShortcut.itsKey;
 	if (theCharacter == KEY_DELETE)
 		theCharacter = NSBackspaceCharacter;

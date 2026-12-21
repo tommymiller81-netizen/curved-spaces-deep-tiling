@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.3)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.4)
 =======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -165,14 +165,20 @@ Cheat Sheet (Command-/), a page of the keys and buttons to print.
 Settings... (Command-comma) changes any key or button, and the program keeps
 the changes (see "Keys, the game controller and the cheat sheet").
 
+Version 6.3.4 (not yet released) makes deep de Sitter views with many objects
+faster.  Each frame goes through the tiles once for all the rows of objects,
+where version 6.3.3 went through them once for each row, passes over the
+tiles that lie out of view with all their objects, and shares the work among
+the Mac's cores.  The view draws the same objects as before (see Limits).
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3, 6.3.1, 6.3.2 and 6.3.3 are
-not in it.
+from Weeks' code").  The changes of versions 6.3, 6.3.1, 6.3.2, 6.3.3 and
+6.3.4 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -2687,14 +2693,26 @@ The modifications were made on an Apple M1 Mac.
     9 in the tests' Read Me).
 -   Version 6.3.3 (not yet released).  On 21 December 2026, on one core of a
     Linux computer, the full set of tests passed (4 minutes 13 seconds), with
-    the new test 14 (the keys, the game controller and the cheat sheet, 21,261
-    checks), and all 20 of the new deliberate breakages were noticed.  GitHub runs test 15 on its
-    Mac at every push:  the keys as AppKit's menus take them, the settings
-    kept in the preferences, a stand-in game controller, and the cheat sheet
-    as WebKit prints it, on letter and A4 paper (see the tests' Read Me).  The
-    program has not been opened with this version:  the Settings window, the
-    Cheat Sheet window, the printed page and a real Xbox controller are still
-    to be looked at on a Mac (check 12 in the tests' Read Me).
+    the new test 14 (the keys, the game controller and the cheat sheet,
+    21,261 checks), and all 20 of the new deliberate breakages were noticed.
+    GitHub runs test 15 on its Mac at every push:  the keys as AppKit's menus
+    take them, the settings kept in the preferences, a stand-in game
+    controller, and the cheat sheet as WebKit prints it, on letter and A4
+    paper (see the tests' Read Me).  The program has not been opened with
+    this version:  the Settings window, the Cheat Sheet window, the printed
+    page and a real Xbox controller are still to be looked at on a Mac (check
+    12 in the tests' Read Me).
+-   Version 6.3.4 (not yet released).  On 21 December 2026, on one core of a
+    Linux computer, the full set of tests passed (4 minutes 28 seconds), with
+    the new part 9 of test-kept-objects.c (all the rows in one pass, against
+    each row alone, in five spaces) and a fifth object size in part 4, and
+    all 13 of the new deliberate breakages were noticed, and so were the 5
+    rewritten for the new code.  At every push GitHub runs the tests on Linux
+    and on macOS, with test 15, which since this version presses the keys as
+    the system makes a key press (see the tests' Read Me).  The program has
+    not been opened with this version:  the frame rate of deep de Sitter
+    views and the keys Shift-Command-D and Shift-Command-O are still to be
+    looked at on a Mac (check 13 in the tests' Read Me), with check 12.
 
 
 Changes from Weeks' code
@@ -3395,6 +3413,49 @@ Version 6.3.3 (not yet released):
     .github/workflows/tests.yml, which runs test 15 on GitHub's Mac.  They
     are not part of the program.
 
+Version 6.3.4 (not yet released):
+
+-   CurvedSpacesDirichlet.c:  CollectDeSitterRows() collects the objects of
+    all the rows shown in one pass over the tiles, from near to far, where
+    version 6.3.3 went through the tiles once for each row.  It passes over a
+    tile none of whose objects of a row can show in the view.  An object of
+    Klein radius k, centered at x in the observer's coordinates, reaches into
+    the view only if x.N + k x_w >= 0 for each of the view's four planes, N
+    being the plane's normal and x_w = cosh d;  an object within the distance
+    R of the tile's center c can pass that test only if
+    c.N + k c_w >= - sinh R sqrt(1 - k^2), k being the row's largest.  With
+    variety it makes the same test with each object's own size before it
+    finds the object's center.  It goes through the tiles in blocks of
+    1,024, shared among the cores (dispatch_apply), and joins the blocks'
+    objects in the tiles' order;  then it sorts each row by distance, with a
+    radix sort on the bits of cosh d, the rows on all the cores.
+    DeSitterRowObjects() makes each object's matrix, with the place of each
+    of a row's objects in its tile found once for the frame, on all the
+    cores;  FreeDeSitterCollection() frees what the pass made.
+    CollectDeSitterObjects() does the same for one row.  The objects kept,
+    their order and their matrices are the same as in version 6.3.3,
+    whatever the number of blocks (part 9 of test-kept-objects.c).
+-   CurvedSpaces-Common.h:  DeSitterRowRequest, DeSitterCollection and the
+    new routines;  DE_SITTER_TILES_PER_BLOCK and gDeSitterTilesPerBlock, which
+    the tests change.
+-   CurvedSpacesRenderer.m:  one pass for all the rows shown, each row with
+    its own Klein radius and test against the view.
+-   CurvedSpacesSettings.m:  a letter with Shift is the capital letter in the
+    menus, without Shift in the mask, as Interface Builder has it.  The menus
+    take a key press that the system makes from the key's code for either
+    form, and one made as test 15 made them in version 6.3.3 only for the
+    capital (see test 15 in the tests' Read Me).
+-   build-mac.sh:  version 6.3.4 (build 27).  The Xcode project's Mac target
+    has version 6.3.4 (27).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view/test-kept-objects.c:  part 9 (all the rows in one
+    pass, against each row alone), part 4 with a fifth object size, part 5
+    times the pass;  run-tests.sh;  support/breakages.py with H01 to H13 and
+    F01, F06, F07, F08 and F10 rewritten for the new code;
+    support/mac/test-controls-mac.m (see test 15 in the tests' Read Me).
+    They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -3636,22 +3697,30 @@ Limits
     reach the limit of 32,768 objects (below).  Before, it added almost none,
     as the view kept an object beyond the full tiling only rarely (1 in
     400,000 at d = 5).
--   In the de Sitter view each frame goes through the tiles in reach, row by
-    row, and sorts each row's objects by distance.  On one core of the test
-    computer, in Hyperbolic First built to 4.5 and drawn to that depth (7,091
-    tiles in view), a row of one object per tile (7,664 objects in view) took
-    3.4 milliseconds a frame, and each row of several per tile, with 32,302 to
-    32,768 objects in view, took 10 to 17 milliseconds.  Built to 5.0 and drawn
-    to that depth (18,894 tiles in view), a row took 9.7 to 18 milliseconds,
-    and on a deep tiling of 1,393,402 tiles eleven rows, each with the full
-    32,768 objects in view, took 315 milliseconds a frame.  With Black beyond
-    the range at z_max = 2, the rows took 1.5 to 14 milliseconds at depth 4.5
-    and 6.4 to 16 at 5.0, as the objects wholly beyond the black end are passed
-    over.  Each object is then drawn in full detail (see "What the view
-    changes").  So a deep view with several dense rows draws slowly.  Fewer
-    rows, fewer objects per tile, a shallower drawing depth (Draw out to) or,
-    with Black beyond the range, a lower Redshift color range make the frames
-    faster.
+-   In the de Sitter view each frame goes through the tiles in reach and sorts
+    each row's objects by distance.  Since version 6.3.4 it goes through them
+    once for all the rows, where it went through them once for each row
+    before, passes over the tiles that lie out of view with all their objects,
+    and shares the work among the cores.  On one core of the test computer, in
+    Hyperbolic First built to 5.0 and drawn to that depth (271,151 tiles),
+    with eleven rows of objects of Klein radius 0.05 in a view of 1,600 by 900
+    pixels, finding the objects in view and making their matrices took 39
+    milliseconds a frame with a 90-degree field of view (349,037 objects),
+    against 106 milliseconds in version 6.3.3;  40 against 217 at 30 degrees,
+    and 40 against 395 at 5 degrees, where version 6.3.3 went through every
+    object of every tile in reach for each row.  With the work shared among
+    four cores of that computer they took 17 to 19 milliseconds.  On a deep
+    tiling of 1,393,402 tiles eleven rows, each with the full 32,768 objects
+    in view, took 151 milliseconds a frame on one core (315 in versions 6.3.2
+    and 6.3.3).  With Black beyond the range at z_max = 2, which leaves out
+    the objects wholly beyond the black end, the eleven rows took 40
+    milliseconds at depth 5.0, about as long as without it, as the pass over
+    the tiles takes most of the time (versions 6.3.2 and 6.3.3:  6.4 to 16
+    milliseconds for each row).  Each object is then drawn in full detail (see
+    "What the view changes").  So a deep view with several dense rows still
+    draws more slowly than one without them.  Fewer rows, fewer objects per
+    tile, a shallower drawing depth (Draw out to) or, with Black beyond the
+    range, a lower Redshift color range make the frames faster.
 -   The de Sitter view draws at most 32,768 objects of one row (16,384
     before version 6.3).  Beyond the limit the objects of the farthest tiles
     are left out, and the panel's line "Objects in the de Sitter view" adds

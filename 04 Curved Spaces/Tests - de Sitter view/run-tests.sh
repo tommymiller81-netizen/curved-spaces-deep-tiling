@@ -210,6 +210,8 @@ run_everything()
 	run_test "   Rows of more than 64 objects a tile, and the numbers per tile with the view off and on" \
 																				"$OUT/test-kept-objects" dense "${SOME_SPACES[@]}" "${MORE_SPACES[@]}"
 	run_test "   More than 64 evenly spread points"									"$OUT/test-kept-objects" spread "${SPREAD_SPACES[@]}"
+	#	Version 6.3.4:  all the rows in one pass over the tiles, in blocks of tiles.
+	run_test "   All the rows in one pass, against each row alone"					"$OUT/test-kept-objects" rows "${SOME_SPACES[@]}" "${MORE_SPACES[@]}"
 	run_test "3. The kept objects as the renderer's instance buffers take them"	"$OUT/test-instance-buffers" "${SOME_SPACES[@]}"
 	run_test "4. The GPU functions with the view off, before and after"			compare_view_off "$NUM_DRAWS"
 	run_test "5. The GPU functions with the view on"							"$OUT/test-gpu-view-on" "${SOME_SPACES[@]}"

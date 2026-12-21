@@ -1464,6 +1464,22 @@ typedef struct
 extern unsigned int	CollectDeSitterObjects(ModelData *md, ObjectSlot aSlot, ObjectLocation aLocation, Matrix *aViewMatrix,
 						double anImageWidth, double anImageHeight, double aZoomFactor, double aKleinRadius,
 						DeSitterObject *someObjects, unsigned int aMaxNumObjects, bool *aCappedFlag);
+//	Added December 2026 (version 6.3.4):  the objects of all the rows in one pass over the tiles
+//	(see CollectDeSitterRows()).  CollectDeSitterObjects() takes one row that way.
+typedef struct
+{
+	bool			itsWanted;		//	collect this row's objects?
+	ObjectLocation	itsLocation;	//	where the frame draws the row (see SlotDrawLocation())
+	double			itsKleinRadius;	//	as CollectDeSitterObjects()'s aKleinRadius
+	bool			itsInViewOnly;	//	only the objects that may show in the view (when it has a size)?
+} DeSitterRowRequest;
+typedef struct DeSitterCollection	DeSitterCollection;
+extern DeSitterCollection	*CollectDeSitterRows(ModelData *md, Matrix *aViewMatrix, double anImageWidth, double anImageHeight,
+								double aZoomFactor, const DeSitterRowRequest someRequests[NUM_OBJECT_SLOTS], unsigned int aMaxNumObjects);
+extern unsigned int			DeSitterRowObjects(DeSitterCollection *aCollection, ObjectSlot aSlot, DeSitterObject *someObjects, bool *aCappedFlag);
+extern void					FreeDeSitterCollection(DeSitterCollection **aCollection);
+#define DE_SITTER_TILES_PER_BLOCK	1024	//	the tiles CollectDeSitterRows() walks on one core at a time
+extern unsigned int			gDeSitterTilesPerBlock;	//	DE_SITTER_TILES_PER_BLOCK, which the tests change
 extern void			DeSitterProperPlacement(Matrix *anOpticalPlacement, double aProperPlacement[4][4]);
 extern void			WriteDeSitterObjects(DeSitterObject *someObjects, unsigned int aNumObjects,
 						simd_float4x4 *somePlainMatrices, simd_float4x4 *someReflectedMatrices, simd_float4x4 *someFullMatrices,
