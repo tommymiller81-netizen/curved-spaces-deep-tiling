@@ -240,7 +240,10 @@ KeyShortcut ShortcutFromEvent(
 		return NO_SHORTCUT;
 
 	//	The key's character as if no modifier but Shift were down ("/" with Command and Option,
-	//	"?" with Command and Shift, "A" with Shift or Caps Lock).  A dead key gives none.
+	//	"?" with Command and Shift, "A" with Shift or Caps Lock).  A dead key gives its own
+	//	character too:  Option-E on a US keyboard gives "e", though it types nothing yet
+	//	(AppKit's documentation of charactersIgnoringModifiers).  An event without a character
+	//	gives no key.
 	theCharacters = [anEvent charactersIgnoringModifiers];
 	if ([theCharacters length] != 1)
 		return NO_SHORTCUT;
@@ -268,6 +271,8 @@ NSString *KeyEquivalentForShortcut(
 	NSEventModifierFlags	*aModifierMask)	//	may be NULL
 {
 	unichar					theCharacter;
+	NSString				*theKey,
+							*theCapital;
 	NSEventModifierFlags	theMask	= 0;
 
 	if (aShortcut.itsKey == 0)
@@ -277,15 +282,26 @@ NSString *KeyEquivalentForShortcut(
 		return @"";
 	}
 
-	//	A letter in lower case, with Shift in the mask when it's held;  a character that Shift makes
-	//	("?", "+") as it is, without Shift, as AppKit's menus take them.  The Delete key is the
-	//	backspace character for the menus, which show it as ⌫.
+	//	Version 6.3.4:  a letter with Shift is the capital letter, without Shift in the mask, as
+	//	Interface Builder and AppKit's own menus have it (Shift-Command-D is "D" with Command).
+	//	AppKit's menus show a lowercase letter with Shift in the mask as ⇧⌘D too, but take no
+	//	key press for it (test 15 found it in version 6.3.3).  A letter without Shift is in lower
+	//	case;  a character that Shift makes ("?", "+") is as it is, without Shift, as the menus
+	//	take it;  a key that types no character (F7, an arrow) keeps Shift in the mask.
+	//	The Delete key is the backspace character for the menus, which show it as ⌫.
 	theCharacter = aShortcut.itsKey;
 	if (theCharacter == KEY_DELETE)
 		theCharacter = NSBackspaceCharacter;
+	theKey = [NSString stringWithCharacters:&theCharacter length:1];
 
 	if (aShortcut.itsModifiers & KEY_SHIFT)
-		theMask |= NSEventModifierFlagShift;
+	{
+		theCapital = [theKey uppercaseString];
+		if ([theCapital length] == 1 && ! [theCapital isEqualToString:theKey])
+			theKey = theCapital;
+		else
+			theMask |= NSEventModifierFlagShift;
+	}
 	if (aShortcut.itsModifiers & KEY_CONTROL)
 		theMask |= NSEventModifierFlagControl;
 	if (aShortcut.itsModifiers & KEY_OPTION)
@@ -296,7 +312,7 @@ NSString *KeyEquivalentForShortcut(
 	if (aModifierMask != NULL)
 		*aModifierMask = theMask;
 
-	return [NSString stringWithCharacters:&theCharacter length:1];
+	return theKey;
 }
 
 NSString *ShortcutDisplayString(

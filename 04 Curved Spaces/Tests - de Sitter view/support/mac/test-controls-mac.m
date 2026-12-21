@@ -37,6 +37,7 @@
 #import <WebKit/WebKit.h>
 #import <GameController/GameController.h>
 #import <CoreText/CoreText.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <objc/runtime.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -418,6 +419,128 @@ static void TestProgramMenus(const char *aDelegatePath)
 #pragma mark -
 #pragma mark 2.  the menus' keys as AppKit takes them
 
+//	Version 6.3.4:  how the menu bar takes two keys whose menu characters differ from what the
+//	key presses give:  Shift-Command-D, as "D" with Command (the program's way since 6.3.4) and
+//	as "d" with Shift and Command (6.3.3's), and Command-Delete, as the backspace character (the
+//	program's way, and Interface Builder's) and as the delete character that the key types;  each
+//	with a key press made as this test makes them and with one that the system makes from the
+//	key's code, as it makes a key press on the keyboard (CGEventCreateKeyboardEvent()).
+//	Printed for the record, not checked.
+
+static NSEvent *SystemKeyEvent(unsigned short aKeyCode, NSEventModifierFlags someFlags)
+{
+	CGEventRef	theSystemEvent;
+	NSEvent		*theEvent;
+
+	theSystemEvent = CGEventCreateKeyboardEvent(NULL, (CGKeyCode) aKeyCode, true);
+	if (theSystemEvent == NULL)
+		return nil;
+	CGEventSetFlags(theSystemEvent, (CGEventFlags) someFlags);	//	the same bits as AppKit's flags
+	theEvent = [NSEvent eventWithCGEvent:theSystemEvent];
+	CFRelease(theSystemEvent);
+
+	return theEvent;
+}
+
+static const char *TakenBy(NSMenu *aMenuBar, NSMenuItem *anItem, NSEvent *anEvent)
+{
+	BOOL	theHandled;
+
+	if (anEvent == nil)
+		return "no key press made";
+
+	gLastAction	= NULL;
+	gLastSender	= nil;
+	gNumActions	= 0;
+	theHandled	= [aMenuBar performKeyEquivalent:anEvent];
+
+	return (theHandled && gNumActions == 1 && gLastSender == anItem ? "taken" : theHandled ? "taken, not for the item" : "not taken");
+}
+
+static void PrintCharacters(NSEvent *anEvent)
+{
+	NSString	*theStrings[2];
+	NSUInteger	i,
+				j;
+
+	if (anEvent == nil || [anEvent type] != NSEventTypeKeyDown)
+		return;
+	theStrings[0] = [anEvent characters];
+	theStrings[1] = [anEvent charactersIgnoringModifiers];
+	for (i = 0; i < 2; i++)
+	{
+		fputs(i == 0 ? " (characters " : ", ignoring the modifiers ", stdout);
+		for (j = 0; j < [theStrings[i] length]; j++)
+			printf("%s%04X", j > 0 ? " " : "", (unsigned int) [theStrings[i] characterAtIndex:j]);
+		if ([theStrings[i] length] == 0)
+			printf("none");
+	}
+	printf(", flags %lX)", (unsigned long) ([anEvent modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask));
+}
+
+static void ShowHowTheMenusTakeKeys(
+	ActionRecorder	*aRecorder,
+	NSMenu			*aMenuBar)	//	the menu bar to put back
+{
+	static const struct
+	{
+		const char				*itsKeyName,
+								*itsItemName;
+		unichar					itsEquivalent;
+		NSEventModifierFlags	itsMask;
+		KeyShortcut				itsKey;
+		unsigned short			itsKeyCode;
+		NSEventModifierFlags	itsFlags;
+	} theCases[] =
+	{
+		{"⇧⌘D", "\"D\" with ⌘",			'D',					NSEventModifierFlagCommand,
+			{'d', SHIFT | CMD},	 2, NSEventModifierFlagShift | NSEventModifierFlagCommand},
+		{"⇧⌘D", "\"d\" with ⇧⌘",			'd',					NSEventModifierFlagShift | NSEventModifierFlagCommand,
+			{'d', SHIFT | CMD},	 2, NSEventModifierFlagShift | NSEventModifierFlagCommand},
+		{"⌘⌫",  "backspace with ⌘",		NSBackspaceCharacter,	NSEventModifierFlagCommand,
+			{KEY_DELETE, CMD},	51, NSEventModifierFlagCommand},
+		{"⌘⌫",  "delete with ⌘",		NSDeleteCharacter,		NSEventModifierFlagCommand,
+			{KEY_DELETE, CMD},	51, NSEventModifierFlagCommand}
+	};
+	NSMenu			*theMenuBar,
+					*theMenu;
+	NSMenuItem		*theItem;
+	NSEvent			*theMadeEvent,
+					*theSystemEvent;
+	unichar			theCharacter;
+	unsigned int	i;
+
+	printf("    how the menu bar takes two keys (for the record, not checked):\n");
+
+	//	A menu bar with one item, which has each key in turn.
+	theMenuBar = [[NSMenu alloc] initWithTitle:@"menu bar"];
+	[theMenuBar setAutoenablesItems:NO];
+	theMenu = SubmenuNamed(theMenuBar, @"Space");
+	theItem = [[NSMenuItem alloc] initWithTitle:Title(CommandRestoreSpaceDefaults)
+				action:NSSelectorFromString(@(gCommandInfo[CommandRestoreSpaceDefaults].itsAction)) keyEquivalent:@""];
+	[theItem setTarget:aRecorder];
+	[theMenu addItem:theItem];
+	[NSApp setMainMenu:theMenuBar];
+
+	for (i = 0; i < sizeof(theCases) / sizeof(theCases[0]); i++)
+	{
+		theCharacter = theCases[i].itsEquivalent;
+		[theItem setKeyEquivalent:[NSString stringWithCharacters:&theCharacter length:1]];
+		[theItem setKeyEquivalentModifierMask:theCases[i].itsMask];
+
+		theMadeEvent	= KeyEventForShortcut(theCases[i].itsKey);
+		theSystemEvent	= SystemKeyEvent(theCases[i].itsKeyCode, theCases[i].itsFlags);
+		printf("      %s, the item's key %s:  a key press made as the test makes them %s",
+			theCases[i].itsKeyName, theCases[i].itsItemName, TakenBy(theMenuBar, theItem, theMadeEvent));
+		PrintCharacters(theMadeEvent);
+		printf(";  one that the system makes %s", TakenBy(theMenuBar, theItem, theSystemEvent));
+		PrintCharacters(theSystemEvent);
+		printf("\n");
+	}
+
+	[NSApp setMainMenu:aMenuBar];
+}
+
 static void TestMenuKeys(void)
 {
 	ActionRecorder	*theRecorder;
@@ -547,11 +670,15 @@ static void TestMenuKeys(void)
 	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, ' ', ' ', NSEventModifierFlagShift, 49)),
 			Key(KEY_SPACE, SHIFT)),
 		@"Shift-Space keeps Shift (the main view's Space works with it too)");
-	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, 0, 0, NSEventModifierFlagOption, 14)),
-			NO_SHORTCUT),
-		@"a dead key (Option-E) gives no key");
-	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeFlagsChanged, 0, 0, NSEventModifierFlagCommand, 55)),
-			NO_SHORTCUT),
+	//	(Version 6.3.4:  a dead key as AppKit reports it, which gives the key's own character
+	//	without the modifiers;  and no key checked with .itsKey, as ShortcutsAreEqual() calls
+	//	no two keys equal when neither is set.)
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, 0, 'e', NSEventModifierFlagOption, 14)),
+			Key('e', OPT)),
+		@"Option-E, a dead key that types nothing yet, is Option with E");
+	CHECK(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, 0, 0, NSEventModifierFlagOption, 14)).itsKey == 0,
+		@"a key press that gives no character gives no key");
+	CHECK(ShortcutFromEvent(KeyEvent(NSEventTypeFlagsChanged, 0, 0, NSEventModifierFlagCommand, 55)).itsKey == 0,
 		@"pressing Command alone gives no key");
 
 	//	The main view's flying keys, as the events give them.
@@ -564,6 +691,8 @@ static void TestMenuKeys(void)
 		@"Shift-Space stops or goes on, as in Weeks' program");
 	CHECK(FlyingCommandForKeyPress(&theKeys, ShortcutFromEvent(KeyEventForShortcut(Key(KEY_LEFT_ARROW, CMD)))) == CommandNone,
 		@"Command-left arrow isn't a flying key (the menus have Command)");
+
+	ShowHowTheMenusTakeKeys(theRecorder, theMenuBar);
 }
 
 
@@ -578,8 +707,11 @@ static bool SameSettings(
 {
 	unsigned int	i;
 
+	//	Each command's key, the same in both, or none in both (version 6.3.4:  not with
+	//	ShortcutsAreEqual(), which calls no two keys equal when neither is set).
 	for (i = 0; i < NumCommands; i++)
-		if ( ! ShortcutsAreEqual(aKeysA->itsKeys[i], aKeysB->itsKeys[i]) )
+		if (aKeysA->itsKeys[i].itsKey		!= aKeysB->itsKeys[i].itsKey
+		 || aKeysA->itsKeys[i].itsModifiers	!= aKeysB->itsKeys[i].itsModifiers)
 			return false;
 	for (i = 0; i < NumPadButtons; i++)
 		if (aPadA->itsButtons[i] != aPadB->itsButtons[i])
@@ -859,6 +991,73 @@ static NSString *PageTitle(NSString *aPage)
 
 #define PIXELS_PER_POINT	4
 
+//	Version 6.3.4:  a line of type as CoreText draws it, black on white, PIXELS_PER_POINT pixels
+//	to the point, and the height and width of its ink, in pixels, measured as PrintAndMeasure()
+//	measures the printed page's.
+static bool InkOfLine(
+	CTLineRef	aLine,
+	long		*anInkHeight,
+	long		*anInkWidth)
+{
+	CGRect				theBounds;
+	size_t				theWidth,
+						theHeight,
+						theRowBytes,
+						x,
+						y;
+	CGColorSpaceRef		theColorSpace;
+	CGContextRef		theContext;
+	const unsigned char	*thePixels,
+						*p;
+	long				theLeft		= -1,
+						theRight	= -1,
+						theTop		= -1,
+						theBottom	= -1;
+
+	//	The glyphs' outlines with 4 points of white around them.
+	theBounds		= CTLineGetBoundsWithOptions(aLine, kCTLineBoundsUseGlyphPathBounds);
+	theWidth		= (size_t) ceil((theBounds.size.width  + 8.0) * PIXELS_PER_POINT);
+	theHeight		= (size_t) ceil((theBounds.size.height + 8.0) * PIXELS_PER_POINT);
+	theColorSpace	= CGColorSpaceCreateDeviceRGB();
+	theContext		= CGBitmapContextCreate(NULL, theWidth, theHeight, 8, 0, theColorSpace,
+						(CGBitmapInfo) kCGImageAlphaPremultipliedLast);
+	CGColorSpaceRelease(theColorSpace);
+	if (theContext == NULL)
+		return false;
+	CGContextSetRGBFillColor(theContext, 1.0, 1.0, 1.0, 1.0);
+	CGContextFillRect(theContext, CGRectMake(0.0, 0.0, theWidth, theHeight));
+	CGContextScaleCTM(theContext, PIXELS_PER_POINT, PIXELS_PER_POINT);
+	CGContextSetTextPosition(theContext, 4.0 - theBounds.origin.x, 4.0 - theBounds.origin.y);
+	CTLineDraw(aLine, theContext);	//	in black, the line's text having no color of its own
+
+	thePixels	= (const unsigned char *) CGBitmapContextGetData(theContext);
+	theRowBytes	= CGBitmapContextGetBytesPerRow(theContext);
+	for (y = 0; y < theHeight; y++)
+	{
+		for (x = 0; x < theWidth; x++)
+		{
+			p = thePixels + y * theRowBytes + 4 * x;
+			if (p[0] < 128 || p[1] < 128 || p[2] < 128)
+			{
+				if (theTop < 0)
+					theTop = (long) y;
+				theBottom = (long) y;
+				if (theLeft < 0 || (long) x < theLeft)
+					theLeft = (long) x;
+				if ((long) x > theRight)
+					theRight = (long) x;
+			}
+		}
+	}
+	CGContextRelease(theContext);
+
+	if (theTop < 0)
+		return false;
+	*anInkHeight	= theBottom - theTop + 1;
+	*anInkWidth		= theRight - theLeft + 1;
+	return true;
+}
+
 //	Prints the page to a PDF file on paper of the given size, as the Cheat Sheet window's Print… does
 //	(CheatSheetPrintInfo() and CheatSheetPrintOperation()), and measures what it printed.
 static void PrintAndMeasure(
@@ -899,9 +1098,10 @@ static void PrintAndMeasure(
 	NSFont				*theTitleFont;
 	NSAttributedString	*theTitleText;
 	CTLineRef			theTitleLine;
-	CGRect				theTitleBounds;
-	double				theHeightScale	= 0.0,
-						theWidthScale	= 0.0;
+	long				theTitleInkHeight	= 0,
+						theTitleInkWidth	= 0;
+	double				theHeightScale		= 0.0,
+						theWidthScale		= 0.0;
 
 	[[NSFileManager defaultManager] removeItemAtURL:aFile error:NULL];
 
@@ -1023,8 +1223,11 @@ static void PrintAndMeasure(
 	if (theTop < 0)
 		return;
 
-	//	The type as printed against the type as it is:  the title's ink, measured as CoreText
-	//	lays out the title in the system font, bold, at the page's size.
+	//	The type as printed against the type as it is:  the title's ink, against the ink of the
+	//	title as CoreText draws it in the system font, bold, at the page's size, measured the same
+	//	way.  (Version 6.3.4:  6.3.3 took the height of the glyphs' outlines, which leaves out the
+	//	edge that antialiasing adds to the ink, about the same at every size;  small type looked
+	//	7% too large.)
 	theTitle		= PageTitle(aPage);
 	theTitleFont	= [NSFont systemFontOfSize:aTitleSize weight:NSFontWeightBold];
 	if (theTitle != nil && theTitleFont != nil && theBandEnd > theTop)
@@ -1032,10 +1235,12 @@ static void PrintAndMeasure(
 		theTitleText	= [[NSAttributedString alloc] initWithString:theTitle
 							attributes:@{(__bridge NSString *) kCTFontAttributeName : theTitleFont}];
 		theTitleLine	= CTLineCreateWithAttributedString((__bridge CFAttributedStringRef) theTitleText);
-		theTitleBounds	= CTLineGetBoundsWithOptions(theTitleLine, kCTLineBoundsUseGlyphPathBounds);
+		if (InkOfLine(theTitleLine, &theTitleInkHeight, &theTitleInkWidth))
+		{
+			theHeightScale	= (double) (theBandEnd - theTop) / (double) theTitleInkHeight;
+			theWidthScale	= (double) (theBandRight - theBandLeft + 1) / (double) theTitleInkWidth;
+		}
 		CFRelease(theTitleLine);
-		theHeightScale	= (double) (theBandEnd - theTop) / PIXELS_PER_POINT / theTitleBounds.size.height;
-		theWidthScale	= (double) (theBandRight - theBandLeft + 1) / PIXELS_PER_POINT / theTitleBounds.size.width;
 	}
 
 	printf("    %s:  %zu page;  margins %.1f left, %.1f right, %.1f top, %.1f bottom (points);  "
@@ -1058,7 +1263,7 @@ static void PrintAndMeasure(
 		@"%s:  nothing in the right margin (%.1f points)", aWhat, (double) (theWidth - 1 - theRight) / PIXELS_PER_POINT);
 	CHECK((long) theHeight - 1 - theBottom >= 35 * PIXELS_PER_POINT,
 		@"%s:  nothing in the bottom margin (%.1f points)", aWhat, (double) (theHeight - 1 - theBottom) / PIXELS_PER_POINT);
-	CHECK(theHeightScale > 0.93 && theHeightScale < 1.07,
+	CHECK(theHeightScale > 0.95 && theHeightScale < 1.05,
 		@"%s:  the type is printed at its own size (%.2f of it, by the title's height)", aWhat, theHeightScale);
 }
 

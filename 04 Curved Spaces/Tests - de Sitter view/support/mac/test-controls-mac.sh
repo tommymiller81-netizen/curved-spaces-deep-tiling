@@ -93,7 +93,7 @@ fi
 
 clang "${OBJECTS[@]}" \
 	-framework Cocoa -framework WebKit -framework GameController \
-	-framework UniformTypeIdentifiers -framework CoreText \
+	-framework UniformTypeIdentifiers -framework CoreText -framework CoreGraphics \
 	-o "$OUT/test-controls-mac" \
 	|| { echo "The test didn't link."; exit 3; }
 
