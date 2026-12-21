@@ -5,7 +5,8 @@
 #   window's images opened from files, its sky cutouts, its redshift marks
 #   and its brightness and log stretch (tests 6 to 9), its downloads (test
 #   10), its opening field and the program's icons (test 11), and its viewer
-#   mode (test 12).
+#   mode (test 12);  and the keys as the menus take them, the saved settings,
+#   a game controller and the printed cheat sheet (test 15).
 #   A third job breaks the program on purpose, one change at a time, and
 #   sees that the tests notice.
 #   See "Tests on GitHub" in
@@ -21,7 +22,8 @@
 #   (step C of the image-viewer plan) asks NED's table service and hips2fits
 #   for a few more.  Test 9 (step E) needs no network.  Test 10 (the
 #   download choices) asks NASA's server for one byte of each file that the
-#   program downloads.  Tests 11 and 12 (version 6.2.2) need no network.
+#   program downloads.  Tests 11 and 12 (version 6.2.2) need no network,
+#   and neither does test 15 (version 6.3.3), which needs no game controller.
 
 name: Tests
 
@@ -271,6 +273,14 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/output.txt"
           bash "$TESTS/support/ci/report.sh" "Viewer mode on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'viewer mode:|ALL OF THE CHECKS PASSED|warning:'
+
+      - name: Test the keys, the game controller and the printed cheat sheet (test 15)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-controls-mac.sh" "$RUNNER_TEMP/test-controls-mac" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Keys, controller and cheat sheet on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'keys and controller on a Mac:| keys$| actions$|stand-in controller|paper, |the type is|ALL OF THE CHECKS PASSED|warning:'
 
       - name: Make the two release files, with stand-ins for the fields' images
         if: ${{ !cancelled() }}

@@ -4,10 +4,14 @@
 //	See TermsOfUse.txt
 //
 //	Modified November 2026:  added the Flat Comparison and Deep Tiling Controls… menu items.
+//	Modified December 2026 (version 6.3.3):  added Settings…, the field-of-view items and Help > Cheat Sheet;
+//	every menu key now comes from the settings (CurvedSpacesSettings.m), and a game controller flies too.
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
 #import "CurvedSpacesDeepField.h"		//	the program's icon (version 6.2.2)
+#import "CurvedSpacesSettings.h"		//	version 6.3.3
+#import "CurvedSpacesGamepad.h"			//	version 6.3.3
 #import "GeometryGamesUtilities-Mac.h"
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -82,6 +86,14 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	the user may choose File : New Window to create additional windows.
 	[itsWindowControllers addObject:[[CurvedSpacesWindowController alloc] initWithDelegate:self]];
 
+	//	Added December 2026 (version 6.3.3):  the menus' keys follow the Settings window,
+	//	and a game controller flies in the main window.
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(controlsDidChange:)
+		name:CurvedSpacesControlsDidChangeNotification object:nil];
+	if ([[itsWindowControllers lastObject] conformsToProtocol:@protocol(CurvedSpacesGamepadTarget)])
+		[[CurvedSpacesGamepad sharedGamepad] setTarget:(id<CurvedSpacesGamepadTarget>)[itsWindowControllers lastObject]];
+	[[CurvedSpacesGamepad sharedGamepad] start];
+
 	//	Added December 2026 (version 6.2.2):  the icon in the Dock, as chosen in Window : Program Icon.
 	[[DeepFieldProgramIcon sharedIcon] applySavedChoice];
 	
@@ -104,6 +116,30 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	for (NSWindow *theWindow in [NSApp windows])
 		if ([theWindow delegate] == theController && [theWindow isVisible] && ! [theWindow isMiniaturized])
 			[theWindow makeKeyWindow];
+}
+
+- (void)commandSettings:(id)sender
+{
+	//	Added December 2026 (version 6.3.3):  the keys and the game controller's buttons.
+	UNUSED_PARAMETER(sender);
+
+	[[CurvedSpacesSettingsWindowController sharedController] showSettings];
+}
+
+- (void)commandCheatSheet:(id)sender
+{
+	//	Added December 2026 (version 6.3.3):  the one-page cheat sheet, with the keys as they are set, to print.
+	UNUSED_PARAMETER(sender);
+
+	[[CurvedSpacesCheatSheetController sharedController] showCheatSheet];
+}
+
+- (void)controlsDidChange:(NSNotification *)aNotification
+{
+	//	Added December 2026 (version 6.3.3)
+	UNUSED_PARAMETER(aNotification);
+
+	ApplyKeysToMenu([NSApp mainMenu], [[CurvedSpacesControlSettings sharedSettings] keys]);
 }
 
 - (void)showHelpPageWithIndex:(unsigned int)aHelpPageIndex
@@ -175,7 +211,8 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	NSMenuItem		*theItemWithKeyModifier,
 					*theWindowItem,	//	version 6
 					*theIconItem,	//	version 6.2.2
-					*theLayoutItem;	//	version 6.3.1
+					*theLayoutItem,	//	version 6.3.1
+					*theHiddenItem;	//	version 6.3.3
 	unsigned int	i;
 	
 	static const struct
@@ -225,6 +262,10 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	theMenu = AddSubmenuWithTitle(theMenuBar, u"Curved Spaces");
 		[theMenu addItemWithTitle:@"About Curved Spaces Deep Tiling"	//	modified November 2026 (version 6)
 			action:@selector(commandAboutDeepTiling:) keyEquivalent:@""];
+		[theMenu addItem:[NSMenuItem separatorItem]];
+		//	Added December 2026 (version 6.3.3):  the keys and the game controller's buttons.
+		[theMenu addItemWithTitle:@"Settings\u2026"
+			action:@selector(commandSettings:) keyEquivalent:@","];
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:GetLocalizedTextAsNSString(u"Hide Curved Spaces")
 			action:@selector(hide:) keyEquivalent:@"h"];
@@ -325,6 +366,23 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		//	Added November 2026 (version 6.0.1, English only)
 		[theMenu addItemWithTitle:@"Legend"
 			action:@selector(commandLegend:) keyEquivalent:@""];
+
+		//	Added December 2026 (version 6.3.3, English only):  the field of view, a step at a time
+		//	(the scroll wheel changes it too).  The hidden item gives Command-+ as well as Command-=
+		//	(see ApplyKeysToMenu() in CurvedSpacesSettings.m).
+		[theMenu addItem:[NSMenuItem separatorItem]];
+		[theMenu addItemWithTitle:@"Narrower Field of View"
+			action:@selector(commandNarrowerFieldOfView:) keyEquivalent:@""];
+		theHiddenItem = [[NSMenuItem alloc] initWithTitle:@"Narrower Field of View"
+			action:@selector(commandNarrowerFieldOfView:) keyEquivalent:@""];
+		[theHiddenItem setTag:NARROWER_ALTERNATE_TAG];
+		[theHiddenItem setHidden:YES];
+		[theHiddenItem setAllowsKeyEquivalentWhenHidden:YES];
+		[theMenu addItem:theHiddenItem];
+		[theMenu addItemWithTitle:@"Wider Field of View"
+			action:@selector(commandWiderFieldOfView:) keyEquivalent:@""];
+		[theMenu addItemWithTitle:@"Field of View 90\u00B0"
+			action:@selector(commandNormalFieldOfView:) keyEquivalent:@""];
 
 		//	Added November 2026 (English only)
 		[theMenu addItem:[NSMenuItem separatorItem]];
@@ -427,6 +485,9 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 					GetLocalizedTextAsNSString(gHelpInfo[HelpHowToFly].itsTitleKey),
 					@selector(commandHelp:),
 					HelpHowToFly)];
+		//	Added December 2026 (version 6.3.3, English only)
+		[theMenu addItemWithTitle:@"Cheat Sheet"
+			action:@selector(commandCheatSheet:) keyEquivalent:@""];
 		[theMenu addItem:MenuItemWithTitleActionTag(
 					GetLocalizedTextAsNSString(gHelpInfo[HelpContact].itsTitleKey),
 					@selector(commandHelp:),
@@ -441,6 +502,10 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 					@selector(commandHelp:),
 					HelpThankNSF)];
 	theMenu = nil;
+
+	//	Added December 2026 (version 6.3.3):  every key above comes from the settings
+	//	(the defaults, unless the user has changed them in the Settings window).
+	ApplyKeysToMenu(theMenuBar, [[CurvedSpacesControlSettings sharedSettings] keys]);
 	
 	return theMenuBar;
 }
@@ -462,6 +527,11 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	Added November 2026 (version 6.0.1):  the shared delegate enables Help only,
 	//	which left About Curved Spaces Deep Tiling dimmed in version 6.
 	if (theAction == @selector(commandAboutDeepTiling:))
+		return YES;
+
+	//	Added December 2026 (version 6.3.3)
+	if (theAction == @selector(commandSettings:)
+	 || theAction == @selector(commandCheatSheet:))
 		return YES;
 
 	return [super validateMenuItem:aMenuItem];

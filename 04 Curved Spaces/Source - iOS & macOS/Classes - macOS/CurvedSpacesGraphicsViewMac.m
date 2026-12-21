@@ -2,6 +2,9 @@
 //
 //	© 2022 by Jeff Weeks
 //	See TermsOfUse.txt
+//
+//	Modified December 2026 (Curved Spaces Deep Tiling, version 6.3.3):  the flying keys
+//	are the ones set in the Settings window.  Distributed under the same terms.
 
 #import "CurvedSpacesGraphicsViewMac.h"
 #import "CurvedSpaces-Common.h"
@@ -10,11 +13,11 @@
 #import "GeometryGamesUtilities-Common.h"
 #import "GeometryGamesUtilities-Mac.h"
 #import <QuartzCore/QuartzCore.h>	//	for CAMetalLayer
+#import "CurvedSpacesSettings.h"	//	version 6.3.3:  the flying keys
 
 
-//	When the user presses the left- or right-arrow key,
-//	how much should the aperture change?
-#define APERTURE_INCREMENT	0.125
+//	Modified December 2026 (version 6.3.3):  what the flying keys do is in CurvedSpacesControls.c
+//	(Weeks' APERTURE_INCREMENT of 0.125 is KEY_APERTURE_STEP there).
 
 
 //	Privately-declared properties and methods
@@ -72,77 +75,60 @@
 - (void)keyDown:(NSEvent *)anEvent
 {
 	ModelData	*md	= NULL;
-
-	switch ([anEvent keyCode])
-	{
-		case LEFT_ARROW_KEY:
-			[itsModel lockModelData:&md];
-			GesturePinch(md, 1.0 - APERTURE_INCREMENT);	//	simulate  inward pinch on computers that lack a trackpad
-			[itsModel unlockModelData:&md];
-			break;
-
-		case RIGHT_ARROW_KEY:
-			[itsModel lockModelData:&md];
-			GesturePinch(md, 1.0 + APERTURE_INCREMENT);	//	simulate outward pinch on computers that lack a trackpad
-			[itsModel unlockModelData:&md];
-			break;
-
-		case DOWN_ARROW_KEY:
-			[itsModel lockModelData:&md];
-			md->itsUserSpeed -= USER_SPEED_INCREMENT;
-			if (fabs(md->itsUserSpeed) < 0.5 * USER_SPEED_INCREMENT)	//	added November 2026 (version 6):  sums of 0.02
-				md->itsUserSpeed = 0.0;									//	stop near, not at, zero (8 × 0.02 - 8 × 0.02 = -6.9e-18)
-			[itsModel unlockModelData:&md];
-			break;
-
-		case UP_ARROW_KEY:
-			[itsModel lockModelData:&md];
-			md->itsUserSpeed += USER_SPEED_INCREMENT;
-			if (fabs(md->itsUserSpeed) < 0.5 * USER_SPEED_INCREMENT)	//	added November 2026 (version 6)
-				md->itsUserSpeed = 0.0;
-			[itsModel unlockModelData:&md];
-			break;
-
-		case SPACEBAR_KEY:
-			[itsModel lockModelData:&md];
-			GestureTap(md);
-			[itsModel unlockModelData:&md];
-			break;
+	Command		theCommand;
 
 #ifdef START_OUTSIDE
-		case ENTER_KEY:
-			[itsModel lockModelData:&md];
-			if (md->itsViewpoint == ViewpointExtrinsic)
-				md->itsViewpoint = ViewpointEntering;
-			[itsModel unlockModelData:&md];
-			break;
+	if ([anEvent keyCode] == ENTER_KEY)
+	{
+		[itsModel lockModelData:&md];
+		if (md->itsViewpoint == ViewpointExtrinsic)
+			md->itsViewpoint = ViewpointEntering;
+		[itsModel unlockModelData:&md];
+		return;
+	}
 #endif
 
 #ifdef PRINT_USER_BODY_PLACEMENT
-		case 35:	//	Key code for the 'p' key, which stands for "print user body placement"
-			[itsModel lockModelData:&md];
-			double (*m)[4];
-			m = md->itsUserBodyPlacement.m;
-			printf("\n\tMatrix\ttheInitialPlacementInPDS =\n\t{\n\t\t{\n\t\t\t{%20.17lf, %20.17lf, %20.17lf, %20.17lf},\n\t\t\t{%20.17lf, %20.17lf, %20.17lf, %20.17lf},\n\t\t\t{%20.17lf, %20.17lf, %20.17lf, %20.17lf},\n\t\t\t{%20.17lf, %20.17lf, %20.17lf, %20.17lf}\n\t\t},\n\t\tImagePositive\n\t};\n\n",
-				 m[0][0], m[0][1], m[0][2], m[0][3],
-				 m[1][0], m[1][1], m[1][2], m[1][3],
-				 m[2][0], m[2][1], m[2][2], m[2][3],
-				 m[3][0], m[3][1], m[3][2], m[3][3]);
-			[itsModel unlockModelData:&md];
-			break;
+	if ([anEvent keyCode] == 35)	//	Key code for the 'p' key, which stands for "print user body placement"
+	{
+		[itsModel lockModelData:&md];
+		double (*m)[4];
+		m = md->itsUserBodyPlacement.m;
+		printf("\n\tMatrix\ttheInitialPlacementInPDS =\n\t{\n\t\t{\n\t\t\t{%20.17lf, %20.17lf, %20.17lf, %20.17lf},\n\t\t\t{%20.17lf, %20.17lf, %20.17lf, %20.17lf},\n\t\t\t{%20.17lf, %20.17lf, %20.17lf, %20.17lf},\n\t\t\t{%20.17lf, %20.17lf, %20.17lf, %20.17lf}\n\t\t},\n\t\tImagePositive\n\t};\n\n",
+			 m[0][0], m[0][1], m[0][2], m[0][3],
+			 m[1][0], m[1][1], m[1][2], m[1][3],
+			 m[2][0], m[2][1], m[2][2], m[2][3],
+			 m[3][0], m[3][1], m[3][2], m[3][3]);
+		[itsModel unlockModelData:&md];
+		return;
+	}
 #endif
 
-		default:
-		
-			//	Ignore the keystoke.
-			//	Let the superclass pass it down the responder chain.
-			[super keyDown:anEvent];
+	//	Modified December 2026 (version 6.3.3):  the flying keys are the ones set in the Settings window.
+	//	By default they are Weeks' own:  the up and down arrows go faster and slower, the spacebar
+	//	stops or goes on, and the left and right arrows make the walls thicker and thinner
+	//	(as an inward or outward pinch does on a trackpad).  FlyWithKey() in CurvedSpacesControls.c
+	//	does what each one does, as Weeks' switch statement here used to.
+	theCommand = FlyingCommandForKeyPress(
+					[[CurvedSpacesControlSettings sharedSettings] keys],
+					ShortcutFromEvent(anEvent));
 
-			//	Process the keystroke normally.
-		//	[self interpretKeyEvents:@[anEvent]];
-
-			break;
+	if (theCommand == CommandNone)
+	{
+		//	Ignore the keystoke.
+		//	Let the superclass pass it down the responder chain.
+		[super keyDown:anEvent];
+		return;
 	}
+
+	//	A key held down repeats, except the one that stops or goes on,
+	//	which would only stop and go and stop again.
+	if ([anEvent isARepeat] && ! CommandActsWhileHeld(theCommand))
+		return;
+
+	[itsModel lockModelData:&md];
+	FlyWithKey(md, theCommand);
+	[itsModel unlockModelData:&md];
 }
 
 

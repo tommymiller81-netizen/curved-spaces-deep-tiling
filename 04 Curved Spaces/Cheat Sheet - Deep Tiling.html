@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Curved Spaces Deep Tiling: Cheat Sheet</title>
+<style>
+@page { size: letter; margin: 0.5in; }
+body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, "DejaVu Sans", sans-serif; font-size: 9.5pt; line-height: 1.2; color: #111; background: #fff; margin: 0; }
+h1 { font-size: 1.6em; margin: 0; }
+p.sub { color: #444; margin: 0 0 0.5em 0; }
+.cols { display: flex; align-items: flex-start; gap: 2em; }
+.col { flex: 1 1 0; min-width: 0; }
+h2 { font-size: 1.15em; margin: 0.7em 0 0.2em 0; padding-bottom: 0.1em; border-bottom: 0.75pt solid #888; }
+h2.first { margin-top: 0; }
+h3 { font-size: 1em; margin: 0.45em 0 0.05em 0; color: #333; }
+table { border-collapse: collapse; width: 100%; }
+td { padding: 0.05em 0; vertical-align: top; }
+td.k { white-space: nowrap; padding-right: 0.9em; width: 1%; font-weight: 600; }
+p { margin: 0.25em 0; }
+p.note { color: #444; }
+p.foot { margin: 0.8em 0 0 0; color: #666; font-size: 0.8em; }
+</style>
+</head>
+<body>
+<h1>Curved Spaces Deep Tiling 6.3.3: Cheat Sheet</h1>
+<p class="sub">Deep-field views of tiled universes, based on Curved Spaces by Jeff Weeks</p>
+<div class="cols">
+<div class="col">
+<h2 class="first">Flying with the mouse or trackpad</h2>
+<table>
+<tr><td class="k">Drag</td><td>Steer</td></tr>
+<tr><td class="k">Shift-drag</td><td>Slide sideways, up or down (or Option-drag)</td></tr>
+<tr><td class="k">Shift-Control-drag</td><td>Slide forward or back (drag up or down)</td></tr>
+<tr><td class="k">Rotate two fingers</td><td>Roll (or Control-drag sideways)</td></tr>
+<tr><td class="k">Scroll</td><td>Zoom: a narrower or wider field of view</td></tr>
+<tr><td class="k">Pinch</td><td>Thinner or thicker walls</td></tr>
+</table>
+<h2>Flying with the keyboard</h2>
+<table>
+<tr><td class="k">↑</td><td>Go faster</td></tr>
+<tr><td class="k">↓</td><td>Go slower (past a stop, backwards)</td></tr>
+<tr><td class="k">Space</td><td>Stop, or go on</td></tr>
+<tr><td class="k">←</td><td>Thicker walls</td></tr>
+<tr><td class="k">→</td><td>Thinner walls</td></tr>
+</table>
+<p class="note">Click the main view first, so that it gets the keys.</p>
+<h2>Flying with an Xbox controller</h2>
+<table>
+<tr><td class="k">Left stick</td><td>Move forward, back and sideways</td></tr>
+<tr><td class="k">Right stick</td><td>Turn (look around)</td></tr>
+<tr><td class="k">A</td><td>Stop, or go on</td></tr>
+<tr><td class="k">B</td><td>Field of view back to 90°</td></tr>
+<tr><td class="k">X</td><td>Fog, on or off</td></tr>
+<tr><td class="k">Y</td><td>Legend, on or off</td></tr>
+<tr><td class="k">LB</td><td>Roll left (hold)</td></tr>
+<tr><td class="k">RB</td><td>Roll right (hold)</td></tr>
+<tr><td class="k">LT</td><td>Go slower, to a stop, then backwards (hold)</td></tr>
+<tr><td class="k">RT</td><td>Go faster (hold)</td></tr>
+<tr><td class="k">D-pad ↑</td><td>Zoom in, faster the longer you hold</td></tr>
+<tr><td class="k">D-pad ↓</td><td>Zoom out, faster the longer you hold</td></tr>
+<tr><td class="k">D-pad ←</td><td>Thicker walls (hold)</td></tr>
+<tr><td class="k">D-pad →</td><td>Thinner walls (hold)</td></tr>
+<tr><td class="k">View</td><td>Show or hide the Deep Tiling panel</td></tr>
+<tr><td class="k">Menu</td><td>Change Space…</td></tr>
+<tr><td class="k">Share</td><td>Copy Image</td></tr>
+</table>
+<p class="note">LB and RB are the bumpers, LT and RT the triggers, the D-pad the direction pad. Other controllers that macOS supports work too, with the button in the same place.</p>
+<p class="note">To pair an Xbox controller:  press its Xbox button, then hold its pair button for a few seconds, until the Xbox button flashes.  On the Mac, open System Settings, click Bluetooth, hold the pointer over the controller in the list, and click Connect.</p>
+</div>
+<div class="col">
+<h2 class="first">Menu commands</h2>
+<h3>Space menu</h3>
+<table>
+<tr><td class="k">⌘O</td><td>Change Space…</td></tr>
+<tr><td class="k">⌘F</td><td>Flat Comparison</td></tr>
+</table>
+<h3>View menu</h3>
+<table>
+<tr><td class="k">⌥⌘F</td><td>Fog</td></tr>
+<tr><td class="k">⌘I</td><td>Inverse-Square Dimming</td></tr>
+<tr><td class="k">⌘B</td><td>Light Background</td></tr>
+<tr><td class="k">⌘L</td><td>Legend</td></tr>
+<tr><td class="k">⌘=</td><td>Narrower Field of View</td></tr>
+<tr><td class="k">⌘-</td><td>Wider Field of View</td></tr>
+<tr><td class="k">⌘0</td><td>Field of View 90°</td></tr>
+<tr><td class="k">⌘D</td><td>Show or Hide Deep Tiling Panel</td></tr>
+</table>
+<h3>Export menu</h3>
+<table>
+<tr><td class="k">⌘C</td><td>Copy Image</td></tr>
+<tr><td class="k">⌘S</td><td>Save Image…</td></tr>
+<tr><td class="k">⌘R</td><td>Record Video…</td></tr>
+</table>
+<h3>Window menu</h3>
+<table>
+<tr><td class="k">⌘M</td><td>Minimize</td></tr>
+<tr><td class="k">⇧⌘D</td><td>Deep Field</td></tr>
+<tr><td class="k">⇧⌘O</td><td>Open Image in Deep Field…</td></tr>
+</table>
+<h3>Curved Spaces Deep Tiling menu</h3>
+<table>
+<tr><td class="k">⌘,</td><td>Settings…</td></tr>
+<tr><td class="k">⌘H</td><td>Hide Curved Spaces Deep Tiling</td></tr>
+<tr><td class="k">⌥⌘H</td><td>Hide Others</td></tr>
+<tr><td class="k">⌘Q</td><td>Quit Curved Spaces Deep Tiling</td></tr>
+</table>
+<h3>Help menu</h3>
+<table>
+<tr><td class="k">⌘/</td><td>Cheat Sheet</td></tr>
+</table>
+<h2>Good to know</h2>
+<p>Settings… (⌘,), in the Curved Spaces Deep Tiling menu, changes any key or controller button. Restore Defaults there puts them back.</p>
+<p>The Deep Tiling panel (⌘D) holds the space’s settings:  how deep to draw, the objects, their light, and the de Sitter view.</p>
+<p>Window › Deep Field (⇧⌘D) shows a telescope’s deep field beside the view, at the view’s scale.</p>
+<p>Help › How to Fly says more about flying.  Help › Cheat Sheet (⌘/) shows this page, with the keys and buttons as they are set, to print.</p>
+</div>
+</div>
+<p class="foot">Curved Spaces is by Jeff Weeks (www.geometrygames.org).  The deep tiling version is by Thomas E. Miller, 2026, under the GNU General Public License, version 2 or later.</p>
+</body>
+</html>

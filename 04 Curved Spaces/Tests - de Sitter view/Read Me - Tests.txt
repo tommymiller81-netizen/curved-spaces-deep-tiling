@@ -1,10 +1,12 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.2)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.3)
 =======================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
 "Read Me - Deep Tiling.txt").  They run the program's own C code and its own
 GPU (graphics processor) source on the main processor.  They open no window
 and do not use Metal, so they also run on a computer that is not a Mac.
+Since version 6.3.3 they also check the keys, the game controller and the
+cheat sheet (tests 14 and 15).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -31,10 +33,13 @@ both.  On Linux it also needs the blocks runtime (the package
 libblocksruntime-dev on Debian and Ubuntu).
 
 The numbers below are from 21 December 2026 (version 6.3.2), on one core of
-a Linux computer (x86-64, clang 18.1.3), but for those of tests 6 to 12,
-which run on a Mac only and give their own dates.  Every test passed.  The
-full set took 4 minutes 54 seconds and the short set 1 minute 12 seconds.
-On macOS the numbers differ a little (see "Tests on GitHub").
+a Linux computer (x86-64, clang 18.1.3), but for those of test 14, which are
+from version 6.3.3, and those of tests 6 to 12 and 15, which run on a Mac
+only and give their own dates.  Every test passed.  The full set took
+4 minutes 54 seconds and the short set 1 minute 12 seconds.  With version
+6.3.3, which adds test 14, they took 4 minutes 13 seconds and 1 minute
+10 seconds (times vary a little from run to run).  On macOS the numbers
+differ a little (see "Tests on GitHub").
 
 
 What the tests check
@@ -671,6 +676,107 @@ What the tests check
 
     In all, test 13 makes 1,390,596 checks on Linux, and all pass.
 
+14. The keys, the game controller and the cheat sheet (test-controls.c;  since
+    version 6.3.3).
+
+    The program's own C code for them (CurvedSpacesControls.c), which uses
+    nothing of Apple's, so this test runs on Linux too.
+
+    (1) The commands:  each has a plain name for the saved settings, a title,
+    and a menu and an action if it is a menu item;  the flying commands act
+    while their key is held, but Stop;  no two commands share a name or a
+    default key, and every default key may be set.
+    (2) Key presses:  Shift with a letter, Caps Lock, Shift-Command-/ taken as
+    Command-?, Shift-Tab, Shift with an arrow, an F key or Space;  the
+    reasons a key is refused (no Command or Control for a menu command,
+    Command for a flying key, Escape and Tab, and each of the keys that macOS
+    keeps for itself, for every command);  which key flies, with Shift,
+    Option and Control held or set, and that Command never flies.
+    (3) Keys as the menus show them and as the settings save them:  128 keys
+    with all 16 combinations of modifiers must read back from their saved
+    text.
+    (4) The saved settings:  the defaults and 300 random settings must read
+    back;  lines with mistakes, a later version's commands, keys that are
+    refused and speeds out of range must be left out or brought into range,
+    and two commands given one key must keep it for the first.
+    (5) The controller, step by step:  the dead zone and the square beyond
+    it, inverted look, the turn slower in a narrow view, the speeds, a step
+    cut to 0.1 s, the buttons pressed and held, a button down at the start,
+    the triggers' hysteresis and their stop at zero, the top speed, the
+    walls, the roll, and the zoom's rate as it is held:  from 90 degrees to
+    0.01 degree in 4.79 s.
+    (6) In a flat, a spherical and a hyperbolic space:  the controller turns,
+    slides, rolls and moves the observer exactly as the mouse, the trackpad
+    and flying do (to 2.2 x 10^-16), the scenery moves the right way on the
+    screen, the observer turns but doesn't move during a telescope build,
+    stays in the fundamental domain after a long move, and the keys do as
+    Weeks' keys and the trackpad did.
+    (7) The cheat sheet:  the same twice, its tables closed, Weeks named
+    first, the version in the title and escaped, every key and button set,
+    9.5-point type with the defaults and 6.175 points with every key and
+    button set (never larger with a key more);  and the copy in the
+    repository, "Cheat Sheet - Deep Tiling.html", must be the page that the
+    program writes with the default settings.
+
+    In all, test 14 makes 21,261 checks, and all pass.
+
+    To write the copy in the repository again, after a change to the page or
+    to the defaults:  run the tests once (bash run-tests.sh quick), then
+
+        "$TMPDIR/curved-spaces-de-sitter-tests/test-controls" cheat-sheet \
+            "../Cheat Sheet - Deep Tiling.html" 6.3.3
+
+    with the version that build-mac.sh gives the program.  (With "all" at the
+    end it writes the page with every key and button set.)  Then make the PDF
+    again:  open the page in Safari or Chrome, print it on letter paper with
+    the margins of the page (half an inch) and no headers or footers, and save
+    it as "Cheat Sheet - Deep Tiling.pdf" beside it.  The PDF of version 6.3.3
+    was made with Chromium on Linux.
+
+15. The keys, the game controller and the cheat sheet on a Mac
+    (support/mac/test-controls-mac.m, built and run by test-controls-mac.sh;
+    since version 6.3.3).
+
+    The program's own macOS code for them (CurvedSpacesSettings.m and
+    CurvedSpacesGamepad.m), with AppKit, GameController and WebKit.  It
+    opens no window on the screen.
+
+    (1) Every action in the table of commands must be one that the program's
+    menu bar (CurvedSpacesAppDelegate-Mac.m) builds, and the menu bar must
+    take its keys from the settings.
+    (2) The menus' keys as AppKit takes them:  a menu bar like the program's
+    gets the keys from the settings, and each key, as a key press made the
+    way a US keyboard makes it, must give its own item's action:  the
+    defaults, and 18 keys of every kind (F keys with and without modifiers,
+    arrows, Delete and Forward Delete, Return, Home, End, Page Up and Page
+    Down, digits, Control with a letter, punctuation).  Command-+ must give
+    Narrower Field of View while that has Command-=, and nothing when it has
+    another key;  a command without a key must give nothing.  Key presses
+    must be read as test 14 reads them:  Caps Lock, Shift with a letter,
+    Shift-Tab, the arrows, a dead key.
+    (3) The settings kept in the preferences (in a suite of its own, removed
+    at the end):  the defaults at first;  each change saved and announced,
+    the speeds kept in range and rounded;  a second copy must read them all
+    back;  a key given to a second command must leave the first without it;
+    refused keys must change nothing;  Restore Defaults, export and import,
+    a file without settings, and lines that aren't understood.
+    (4) A stand-in game controller (GameController's
+    controllerWithExtendedGamepad, with values set by the test):  its sticks,
+    triggers, buttons and direction pad must be read as they were set, and
+    no Share button or paddles on a controller that isn't an Xbox
+    controller.
+    (5) The cheat sheet as WebKit prints it, through the program's own print
+    operation, to PDF files on letter and A4 paper, with the default settings
+    and with every key and button set:  one page each, of the paper's size,
+    with half-inch margins (the ink must begin 35 to 39 points from the left
+    edge and 36 to 44 from the top, where the title's letters begin a little
+    below the top of their line, and end at least 35 points from the right
+    and bottom edges), and the title printed at its size (the height of its
+    letters within 7 percent), so that WebKit has not shrunk the page to
+    fit.  The page must take the paper from the print settings.
+
+    It needs no network and no game controller.
+
 
 What the tests cannot check
 ---------------------------
@@ -718,11 +824,12 @@ one of GitHub's computers:
     Since the download choices, test 10, its downloads, with a request for one
     byte of each file that the program downloads from NASA;  since version
     6.2.2, test 11, the window's opening field and the program's icon, and test
-    12, its viewer mode;  then make-release-files.sh, from a second build with
-    stand-ins for the 11 fields' images, and support/ci/check-release-files.sh,
-    which unzips the two files:  each must hold the program, signed, the one
-    with the fields 11 images and the other none, with the same executable but
-    for its signature.
+    12, its viewer mode;  since version 6.3.3, test 15, the keys, a game
+    controller and the printed cheat sheet;  then make-release-files.sh, from a
+    second build with stand-ins for the 11 fields' images, and
+    support/ci/check-release-files.sh, which unzips the two files:  each must
+    hold the program, signed, the one with the fields 11 images and the other
+    none, with the same executable but for its signature.
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
 The results show on the repository's Actions page, and as a green check mark
@@ -755,7 +862,7 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 54 breakages.  31 are of what version 6.2 added on 9 December
+The list has 74 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -775,7 +882,13 @@ December, the 11 of version 6.3 on 14 December, the 3 on 20 December and the
 noticed but F10.  A far tile then kept at most one object of those it
 visits alone, so their order could not show.  Part 8c now has a setting
 whose far tiles keep several, and lists cut between two objects of a tile,
-and F10 was noticed too.
+and F10 was noticed too.  20 (G01 to G20) are of version 6.3.3's keys and
+game controller:  how a key press is read and which keys may be set, the
+flying keys, the sticks, triggers and buttons, the saved settings and the
+cheat sheet.  Test 14 noticed all 20 on 21 December 2026.  The Mac's own
+code for them (the menus, the Settings window, GameController and the
+printing) runs in test 15 on GitHub's Mac, which the breakages, run on
+Linux, don't reach.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
@@ -791,7 +904,8 @@ Checks to make on a Mac
 Since 9 December 2026 GitHub makes check 1, the compiling in check 2, and
 check 7 at every push (see "Tests on GitHub").  What remains for a person at
 a Mac is to look at the program:  the alert of check 2, checks 3 to 6,
-check 8 (since version 6.2.2) and check 9 (since version 6.3).
+check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
+(since versions 6.3.1 and 6.3.2) and check 12 (since version 6.3.3).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -1005,6 +1119,44 @@ until it is fixed.
         the full depth.
     -   With the view off, nothing has changed from version 6.3.1.
 
+12. The keys, the game controller and the cheat sheet (since version 6.3.3).
+
+    -   The menus show the keys of "Keys, the game controller and the cheat
+        sheet" in the main Read Me, and each key does what its item does:
+        Command-= and Command-+ narrow the field of view, Command-minus
+        widens it, Command-0 brings back 90 degrees, Command-/ opens the
+        Cheat Sheet window.  At 90 degrees, Wider Field of View and Field of
+        View 90 degrees change nothing.
+    -   The arrow keys and Space fly as before, after a click in the main
+        view.  Hold Space:  the observer stops once, and doesn't start and
+        stop again while the key is held.
+    -   Settings... (Command-comma):  give Fog the key Control-F (double-click
+        Fog, press Control-F).  The View menu shows it at once, and Control-F
+        turns the fog on and off.  Give Legend Command-F:  the program asks
+        whether to take it from Flat Comparison.  Try Command-Space (refused:
+        macOS keeps it) and F alone for a menu command (refused:  it needs
+        Command or Control).  Quit and open the program:  the keys stay.
+        Restore Defaults... gives the keys back.
+    -   Export Settings..., then change a key, then Import Settings... with
+        the file:  the key comes back.
+    -   Help > Cheat Sheet:  the page shows the keys as set, in large type,
+        and changes when a key changes.  Print... shows the page in the
+        print panel's preview, on one sheet.  Print it on letter paper, and
+        save it as a PDF with A4 chosen in Paper Size:  one page each, with
+        even half-inch margins, and type that reads easily on paper.
+    -   An Xbox controller (pair it in System Settings > Bluetooth):  the
+        Settings window's Xbox Controller tab names it.  The left stick
+        moves, the right stick turns, the triggers change the speed and stop
+        at zero, A stops and goes on, LB and RB roll, the direction pad zooms
+        and changes the walls, B, X, Y, View and Menu give their commands.
+        With the Settings window in front, a button selects its row and does
+        nothing else.  Give the Share button a command:  pressing it gives
+        that command, or else macOS takes a screenshot (see the main Read
+        Me).  Inverted look and the two speeds do what they say.  With
+        another program in front, the controller does nothing.
+    -   While a tiling is being built, the controller does nothing (the
+        menus' items are dimmed then too).
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -1030,6 +1182,8 @@ test-instance-buffers.c         test 3
 test-gpu-view-off.cpp           test 4
 test-gpu-view-on.cpp            test 5
 test-gpu-reversed-depth.cpp     test 13 (since version 6.3.1)
+test-controls.c                 test 14 (since version 6.3.3);  also writes the
+                                cheat sheet's page (see test 14)
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
@@ -1068,6 +1222,9 @@ support/mac/test-deep-field-downloads-Info.plist
 support/mac/test-program-icon.m
                                 test 11 (macOS;  since version 6.2.2)
 support/mac/test-viewer-mode.m  test 12 (macOS;  since version 6.2.2)
+support/mac/test-controls-mac.m test 15 (macOS;  since version 6.3.3)
+support/mac/test-controls-mac.sh
+                                builds and runs test 15
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;

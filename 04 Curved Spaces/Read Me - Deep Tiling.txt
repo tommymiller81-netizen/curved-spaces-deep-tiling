@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.2)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.3)
 =======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -159,14 +159,20 @@ view").  The panel counts the objects that the view draws.  A deep view with
 rows of many objects in each tile draws many more objects than before, up to
 32,768 of a row, and takes longer to draw (see Limits).
 
+Version 6.3.3 (not yet released) gives the commands used most keys of their
+own, lets a game controller such as an Xbox controller fly, and adds Help >
+Cheat Sheet (Command-/), a page of the keys and buttons to print.
+Settings... (Command-comma) changes any key or button, and the program keeps
+the changes (see "Keys, the game controller and the cheat sheet").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3, 6.3.1 and 6.3.2 are not in
-it.
+from Weeks' code").  The changes of versions 6.3, 6.3.1, 6.3.2 and 6.3.3 are
+not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -375,7 +381,11 @@ Tiling tab
                     to 90 degrees (Weeks' program always uses 90; before
                     version 6.1 the narrowest was 0.1).  The
                     scroll wheel, or a two-finger swipe on a trackpad, changes
-                    it too, by about 10% per line.  Steering with the mouse
+                    it too, by about 10% per line.  View > Narrower Field of
+                    View (Command-=) and Wider Field of View (Command-minus)
+                    change it by a factor of 1.25, and Field of View 90
+                    degrees (Command-0) brings back Weeks' view (since
+                    version 6.3.3).  Steering with the mouse
                     slows in proportion, so the view turns at the same speed
                     on the screen; a slide (Shift-drag or Option-drag) keeps
                     Weeks' length.  Below about 53 degrees the centerpieces
@@ -552,7 +562,9 @@ Objects tab
                     a fraction of the way to the face's center:  100% closes
                     the walls, and Weeks' default is 75%.  The spaces of the
                     Space tab start at 6.25%.  The left and right arrow keys,
-                    or a pinch on a trackpad, change it too.
+                    a game controller's direction pad, or a pinch on a
+                    trackpad, change it too (see "Keys, the game controller
+                    and the cheat sheet").
 
   Color coding      As View > Color Coding.
 
@@ -1537,6 +1549,142 @@ DeepTilingPanelMode (the panel's form), DeepTilingMovieSize (see "Recording
 video"), "NSWindow Frame DeepTilingMainWindow" (the main window's size and
 place), DeepField.Field (the Deep Field window's field), and
 DeepField.OpenedImages (the images opened from files, with their scales).
+
+
+Keys, the game controller and the cheat sheet
+---------------------------------------------
+
+Since version 6.3.3 the commands used most have keys, a game controller such
+as an Xbox controller flies too, and Help > Cheat Sheet (Command-/) shows a
+page of the keys and buttons, to print.  Settings... (Command-comma, in the
+Curved Spaces Deep Tiling menu) changes any key or button, and the program
+keeps the changes from launch to launch.
+
+The keys as the program comes.  Those for flying work while the main view has
+the keyboard (click it first):
+
+  Up arrow          Go faster, by 0.02 a press
+  Down arrow        Go slower, and past a stop backwards
+  Space             Stop, or go on at the speed before the stop
+  Left arrow        Thicker walls
+  Right arrow       Thinner walls
+  (no key)          Roll left and Roll right, 2 degrees a press;  Zoom in
+                    and Zoom out, the field of view narrower or wider by a
+                    factor of 1.1 a press
+
+  Command-,         Settings...
+  Command-H         Hide Curved Spaces Deep Tiling
+  Option-Command-H  Hide Others
+  Command-Q         Quit Curved Spaces Deep Tiling
+  Command-O         Space > Change Space...
+  Command-F         Space > Flat Comparison
+  Option-Command-F  View > Fog
+  Command-I         View > Inverse-Square Dimming
+  Command-B         View > Light Background
+  Command-L         View > Legend
+  Command-=         View > Narrower Field of View, by a factor of 1.25
+                    (Command-+, Shift-Command-= on most keyboards, too)
+  Command-minus     View > Wider Field of View, by a factor of 1.25, up to
+                    90 degrees
+  Command-0         View > Field of View 90 degrees
+  Command-D         View > Hide Deep Tiling Panel, or Show Deep Tiling Panel
+  Command-C         Export > Copy Image
+  Command-S         Export > Save Image...
+  Command-R         Export > Record Video... (Stop Recording while recording)
+  Command-M         Window > Minimize
+  Shift-Command-D   Window > Deep Field
+  Shift-Command-O   Window > Open Image in Deep Field...
+  Command-/         Help > Cheat Sheet
+
+Command-H, Option-Command-H, Command-Q, Command-O, Command-F, Command-D,
+Command-C, Command-S, Command-R and Command-M are the keys of earlier
+versions;  the others are new.  The other menu items have no key until one is
+set.  A held flying key repeats at the rate set in macOS (System Settings >
+Keyboard), but for Stop, which acts once each time its key goes down.  A
+flying key set without Shift, Option or Control works with them held too, as
+the arrow keys always have, unless that combination is set for another
+command.
+
+The game controller.  An Xbox controller, or another that macOS knows (a
+PlayStation controller, for one), flies while Curved Spaces Deep Tiling is the
+program in front:
+
+  Left stick        Move forward, back and sideways, at up to 0.25 a second
+  Right stick       Turn (look around):  at full tilt 90 degrees a second in
+                    a 90-degree view, and slower in a narrower one, as with
+                    the mouse
+  RT and LT         Go faster and slower, by up to 0.1 a second, more the
+                    further they are pressed (from halfway in)
+  A                 Stop, or go on
+  B                 Field of View 90 degrees
+  X                 Fog
+  Y                 Legend
+  LB and RB         Roll left and right, 60 degrees a second
+  Direction pad     Up and down zoom in and out, halving or doubling the
+                    field of view in the first second held and then faster,
+                    so that 90 degrees to the narrowest view takes under five
+                    seconds;  left and right make the walls thicker and
+                    thinner
+  View              Hide or show the Deep Tiling panel
+  Menu              Change Space...
+  Share             Copy Image
+
+A stick does nothing within 15% of its center, and beyond that it acts as the
+square of its tilt, so that a slight tilt moves slowly.  Slowing down with a
+trigger stops at zero:  let go and press it again to go on backwards.  The
+triggers go no faster than 0.25 either way, though the arrow keys know no
+limit.  The controller rests while a long computation runs, while a dialog
+waits for an answer, while a menu is open, and while another program is in
+front.
+
+The Settings window has two tabs.  Keys lists every command, those for flying
+first, then each menu's.  Double-click a command, or select it and click Set
+Key..., and press its new key, with any of Command, Option, Control and Shift.
+Delete takes the key away and Escape stops.  A key that belongs to another
+command is offered to the new one, and the other then has none.  Some keys
+are refused, with the reason:  a menu command's key needs Command or Control
+(an F key may stand alone);  a flying key can't use Command, since the menus
+take those keys;  Escape and Tab stay the program's;  and macOS keeps some
+keys for itself (Command-Space for Spotlight, Control with an arrow for
+Mission Control and the desktop spaces, Shift-Command-3, 4 and 5 for
+screenshots, Shift-Command-/ for the Help menu's search, F11 and others).  No
+Key and Default Key change the command selected, and Restore Defaults... gives
+every command its key back.
+
+Xbox Controller lists the buttons, each with a menu of the commands.  Below
+are what each stick does (Move forward, back and sideways;  Turn (look
+around);  Slide sideways, up and down;  or Nothing), Inverted look (push up to
+look down, as in a plane), and Turning speed and Moving speed, from a quarter
+to four times the usual (Moving speed sets the triggers' rate too).  While the
+window is in front, a button pressed on the controller selects its row and
+does nothing else.  Restore Defaults... there puts back the controller's
+settings and leaves the keys alone.  The sticks pressed in and the paddles of
+Elite controllers (P1 to P4) have no command until one is chosen.  macOS may
+keep the Share button of an Xbox Series X|S controller, and the Share or
+Create button of a PlayStation controller, for its screenshots;  the program
+asks macOS to leave such a button to it while the button has a command, but
+Apple doesn't promise that macOS always does.
+
+Export Settings... and Import Settings... write the keys and the controller's
+settings to a text file and read them back, for another Mac or another
+account.  Each line holds one setting, such as "key view.fog opt+cmd+f",
+"pad a fly.stop" or "turn-speed 1.5";  lines that begin with # are notes.
+On import, a line that the program doesn't understand is left out, and it
+says how many were;  a setting the file doesn't name gets its default.  The
+program keeps the same text in its preferences, under the key "Keys and game
+controller" (org.example.CurvedSpaces-DeepTiling).
+
+The cheat sheet.  Help > Cheat Sheet (Command-/) opens a window with the page,
+in larger type on the screen, and its Print... button prints it on one page,
+with half-inch margins, on the paper chosen in the print panel (letter, A4 and
+the rest).  The type is 9.5 points, or smaller, down to 60 percent of that,
+when so many keys and buttons are set that the page would not fit otherwise.
+The page changes with the settings.  The print panel's PDF menu saves it as a
+PDF file.  The file "Cheat Sheet - Deep Tiling.html", beside this Read Me, is
+the page with the default keys and buttons, and "Cheat Sheet - Deep
+Tiling.pdf" is that page printed on letter paper (with Chromium, so its
+typeface is Liberation Sans, Arial's metric twin, where a Mac prints in its
+system font).
 
 
 Windows
@@ -2537,6 +2685,16 @@ The modifications were made on an Apple M1 Mac.
     beyond 64, the total below the rows, the summary's note and the frame
     rate with 1,024 objects a tile are still to be looked at on a Mac (check
     9 in the tests' Read Me).
+-   Version 6.3.3 (not yet released).  On 21 December 2026, on one core of a
+    Linux computer, the full set of tests passed (4 minutes 13 seconds), with
+    the new test 14 (the keys, the game controller and the cheat sheet, 21,261
+    checks), and all 20 of the new deliberate breakages were noticed.  GitHub runs test 15 on its
+    Mac at every push:  the keys as AppKit's menus take them, the settings
+    kept in the preferences, a stand-in game controller, and the cheat sheet
+    as WebKit prints it, on letter and A4 paper (see the tests' Read Me).  The
+    program has not been opened with this version:  the Settings window, the
+    Cheat Sheet window, the printed page and a real Xbox controller are still
+    to be looked at on a Mac (check 12 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -3190,6 +3348,52 @@ Version 6.3.2 (not yet released):
     reaches the limit;  run-tests.sh;  support/breakages.py without D02 and
     D03, the thinning's, and with F01 to F11.  They are not part of the
     program.
+
+
+Version 6.3.3 (not yet released):
+
+-   CurvedSpacesControls.c, CurvedSpacesControls.h (new, in C code):  the
+    commands that a key or a button may give (their names in the saved
+    settings, their titles, menus and default keys);  how a key press is
+    read (ShortcutFromKeyPress()) and which keys may be set (CheckShortcut(),
+    with the keys that macOS keeps for itself);  the flying keys
+    (FlyingCommandForKeyPress(), FlyWithKey());  the game controller's
+    sticks, triggers and buttons, step by step (StepPad(), ApplyPadOutput());
+    the saved settings as text (WriteSettingsText(), ReadSettingsText());
+    and the cheat sheet (WriteCheatSheet(), CheatSheetScale()).  It uses no
+    code of Apple's, so the tests run it on Linux too.
+-   CurvedSpacesSettings.m, CurvedSpacesSettings.h (new):  the settings,
+    kept in the preferences under "Keys and game controller";  the menus'
+    keys (ApplyKeysToMenu(), MenuItemForCommand());  the Settings window;
+    the Cheat Sheet window and its printing (CheatSheetPrintInfo(),
+    CheatSheetPrintOperation()).
+-   CurvedSpacesGamepad.m, CurvedSpacesGamepad.h (new):  the controller,
+    through Apple's GameController framework, read 120 times a second while
+    the program is in front;  the program asks macOS for the View, Menu and
+    Share buttons while they have commands (preferredSystemGestureState).
+-   CurvedSpacesAppDelegate-Mac.m:  Settings... (Command-comma);  View >
+    Narrower Field of View, Wider Field of View and Field of View 90 degrees,
+    with a hidden item that gives Command-+ as well as Command-=;  Help >
+    Cheat Sheet;  every menu key from the settings.
+-   CurvedSpacesWindowController.m, CurvedSpacesWindowController.h:  the
+    field-of-view commands, dimmed when they would not change the view;  the
+    controller's steps, which wait while a computation runs or a sheet is
+    open, and which give the menu commands through the menus, so that a
+    command dimmed in its menu does nothing.
+-   CurvedSpacesGraphicsViewMac.m:  the flying keys from the settings;  a
+    held Space no longer stops and goes on again with each repeat of the key;
+    Command with an arrow key or Space no longer flies (the menus take those
+    keys).
+-   build-mac.sh:  version 6.3.3 (build 26), the three new source files and
+    the GameController framework.  The Xcode project's Mac target has
+    version 6.3.3 (26) and the new files.
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf (new,
+    beside this Read Me):  the cheat sheet with the default keys and buttons.
+-   Tests - de Sitter view/test-controls.c:  test 14;
+    support/mac/test-controls-mac.m and test-controls-mac.sh:  test 15, on a
+    Mac;  run-tests.sh;  support/breakages.py with G01 to G20;  and
+    .github/workflows/tests.yml, which runs test 15 on GitHub's Mac.  They
+    are not part of the program.
 
 
 Timings and memory

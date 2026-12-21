@@ -4,6 +4,7 @@
 //	See TermsOfUse.txt
 //
 //	Modified November 2026:  added -commandDeepTilingPanel: and -commandFlatComparison:.
+//	Modified December 2026 (version 6.3.3):  added the field-of-view commands of the View menu.
 
 #import "GeometryGamesWindowController.h"
 #import "CurvedSpaces-Common.h"	//	for #defined symbols
@@ -47,6 +48,9 @@
 - (void)commandRestoreSpaceDefaults:(id)sender;	//	added November 2026 (version 4)
 - (void)commandRestoreAllDefaults:(id)sender;	//	added November 2026 (version 4)
 - (void)commandDeepTilingPanelMode:(id)sender;	//	added November 2026 (version 6.0.1:  was -commandDeepTilingAllTabs:)
+- (void)commandNarrowerFieldOfView:(id)sender;	//	added December 2026 (version 6.3.3)
+- (void)commandWiderFieldOfView:(id)sender;		//	added December 2026 (version 6.3.3)
+- (void)commandNormalFieldOfView:(id)sender;	//	added December 2026 (version 6.3.3)
 
 - (void)languageDidChange;
 

@@ -5,6 +5,8 @@
 //
 //	Modified November 2026:  added the Deep Tiling panel and the flat comparison
 //	(see "Read Me - Deep Tiling.txt").  Distributed under the same terms.
+//	Modified December 2026 (version 6.3.3):  the View menu's field-of-view commands
+//	and the game controller (-gamepadStepWithState:memory:timeStep:).
 
 #include <stdatomic.h>	//	added November 2026 (version 5)
 #import "CurvedSpacesWindowController.h"
@@ -14,6 +16,8 @@
 #import "GeometryGamesAppDelegateMac.h"	//	version 6:  -helpWindow
 #import "CurvedSpacesMovieRecorder.h"		//	version 6:  Export > Record Video
 #import "CurvedSpacesDeepField.h"			//	version 6.1:  the Deep Field window
+#import "CurvedSpacesSettings.h"			//	version 6.3.3:  the keys and the game controller's settings
+#import "CurvedSpacesGamepad.h"			//	version 6.3.3:  the game controller
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -1877,7 +1881,8 @@ static bool HornBuildProgress(
 }
 
 
-@interface CurvedSpacesWindowController() <DeepFieldHost>	//	version 6.1:  the Deep Field window's host
+@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget>	//	version 6.1:  the Deep Field window's host;
+																						//	version 6.3.3:  the game controller's target
 
 - (void)showSpaceSelectionWindow;
 - (NSFont *)spaceSelectionTitleFont;
@@ -2337,6 +2342,21 @@ static bool HornBuildProgress(
 		return YES;
 	}
 
+	//	Added December 2026 (version 6.3.3):  Narrower and Wider go only as far as the field of view does.
+	if (theAction == @selector(commandNarrowerFieldOfView:)
+	 || theAction == @selector(commandWiderFieldOfView:))
+	{
+		[itsModel lockModelData:&md];
+		theEnableFlag = (theAction == @selector(commandNarrowerFieldOfView:) ?
+							md->itsFieldOfView > MIN_FIELD_OF_VIEW :
+							md->itsFieldOfView < DEFAULT_FIELD_OF_VIEW);
+		[itsModel unlockModelData:&md];
+
+		return theEnableFlag;
+	}
+	if (theAction == @selector(commandNormalFieldOfView:))
+		return YES;
+
 	if (theAction == @selector(commandChooseSpace:))
 		return (itsFileTree == nil && itsOutlineView == nil && itsSpaceSelectionWindow == nil);
 #ifdef NON_EUCLIDEAN_BILLIARDS
@@ -2631,6 +2651,87 @@ static bool HornBuildProgress(
 	[itsModel unlockModelData:&md];
 
 	[self refreshDeepTilingPanel];	//	added November 2026
+}
+
+//	Added December 2026 (version 6.3.3):  the View menu's field-of-view commands, so that
+//	keys (Command-= and Command-minus unless the Settings window says otherwise) and the
+//	game controller's buttons can narrow and widen the view, as the scroll wheel does.
+//	SetFieldOfView() keeps it from MIN_FIELD_OF_VIEW to DEFAULT_FIELD_OF_VIEW (90°).
+
+- (void)commandNarrowerFieldOfView:(id)sender
+{
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	ChangeFieldOfView(md, 1.0 / MENU_ZOOM_STEP);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)commandWiderFieldOfView:(id)sender
+{
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	ChangeFieldOfView(md, MENU_ZOOM_STEP);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)commandNormalFieldOfView:(id)sender
+{
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetFieldOfView(md, DEFAULT_FIELD_OF_VIEW);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+
+//	Added December 2026 (version 6.3.3):  one step of the game controller.
+//	CurvedSpacesGamepad.m calls it about 120 times a second while a controller is connected
+//	and the program is the active one.  The sticks, the triggers and the buttons held for flying
+//	move the observer, as the mouse and the keys do;  a button set to a menu command gives it
+//	once when pressed, as its menu item would, and only when the item is enabled.
+
+- (void)gamepadStepWithState:(const PadState *)aState memory:(PadMemory *)aMemory timeStep:(double)aTimeStep
+{
+	ModelData		*md			= NULL;
+	PadOutput		theOutput;
+	unsigned int	i;
+	NSMenuItem		*theItem;
+	NSMenu			*theMenu;
+
+	//	While a long computation runs or a sheet asks a question, the controller does nothing,
+	//	and afterwards a button still held from before counts as held, not as pressed again.
+	if (itsBusyFlag || [itsWindow attachedSheet] != nil)
+	{
+		ResetPadMemory(aMemory, aState);
+		return;
+	}
+
+	[itsModel lockModelData:&md];
+	StepPad([[CurvedSpacesControlSettings sharedSettings] pad], aMemory, aState,
+			md->itsFieldOfView, md->itsUserSpeed, aTimeStep, &theOutput);
+	ApplyPadOutput(md, &theOutput);
+	[itsModel unlockModelData:&md];
+
+	//	The menu commands, in the order their buttons were pressed.
+	for (i = 0; i < theOutput.itsNumCommands; i++)
+	{
+		theItem = MenuItemForCommand([NSApp mainMenu], theOutput.itsCommands[i]);
+		theMenu = [theItem menu];
+		if (theItem == nil || theMenu == nil)
+			continue;
+
+		[theMenu update];	//	which asks the item's target whether it is enabled now
+		if ([theItem isEnabled])
+			[theMenu performActionForItemAtIndex:[theMenu indexOfItem:theItem]];
+	}
 }
 
 

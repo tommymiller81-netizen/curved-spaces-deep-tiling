@@ -39,6 +39,9 @@
 #	over), and adds the settings that leave objects out (F01 to F11):  the black end
 #	of the color range for each object and each tile, the observer inside an object,
 #	the limit at z = 255, and the far tiles where only the largest objects are visited.
+#	Version 6.3.3 (21 December 2026) adds the keys and the game controller (G01 to G20):
+#	how a key press is read and which keys may be set, the flying keys, the sticks,
+#	triggers and buttons, the saved settings, and the cheat sheet.  Test 14 notices them.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -59,6 +62,7 @@ OPT    = "04 Curved Spaces/Source - common/C code/CurvedSpacesOptions.c"
 COMMON = "04 Curved Spaces/Source - common/C code/CurvedSpaces-Common.h"
 DIRICH = "04 Curved Spaces/Source - common/C code/CurvedSpacesDirichlet.c"
 PROJ   = "04 Curved Spaces/Source - common/C code/CurvedSpacesProjection.c"
+CTRL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesControls.c"
 
 #	Each entry:  a tag and what the breakage does, the file, the text to replace,
 #	the text to put in its place, and how many times the first text occurs in the file.
@@ -117,6 +121,26 @@ BREAKAGES = [
  ("F09 far tiles:  the entries' inverse right to 3 bits", DIRICH, "\t\ttheInverse\t*= 2u - u * theInverse;\n", "", 3),
  ("F10 far tiles:  the objects not in their order", DIRICH, "\t\t\t\t\t\tSortIndices(theCandidates, theNumCandidates);\n", "", 1),
  ("F11 the variety's entries without the row's first point", DIRICH, "\ttheEntryFirst\t\t= (IsSeveralSlot(aSlot) && theOwnEntriesFlag ? SeveralCapFirst(md, aSlot) : 0);\n", "\ttheEntryFirst\t\t= 0;\n", 1),
+ ("G01 Shift kept with / and = (Command-? taken as Shift-Command-?)", CTRL, "\tif ( ! aCharacterHasCase && ! KeyTypesNoCharacter(aCharacter) )\n\t\taModifiers &= ~KEY_SHIFT;\n", "", 1),
+ ("G02 a menu key allowed without Command or Control", CTRL, "\t\tif ((aShortcut.itsModifiers & (KEY_COMMAND | KEY_CONTROL)) == 0\n", "\t\tif (false\n", 1),
+ ("G03 a flying key allowed with Command", CTRL, "\t\tif ((aShortcut.itsModifiers & KEY_COMMAND) != 0)\n\t\t\treturn ShortcutNoCommandInView;", "\t\tif (false)\n\t\t\treturn ShortcutNoCommandInView;", 1),
+ ("G04 the keys that macOS keeps allowed", CTRL, "\tif (ShortcutIsMacOSs(aShortcut))", "\tif (false && ShortcutIsMacOSs(aShortcut))", 1),
+ ("G05 an arrow key doesn't fly with Shift or Option held", CTRL, "\tif ((aShortcut.itsModifiers & KEY_COMMAND) == 0)\n\t\tfor (i = 0; i < FIRST_MENU_COMMAND; i++)", "\tif (false)\n\t\tfor (i = 0; i < FIRST_MENU_COMMAND; i++)", 1),
+ ("G06 Stop/Go acts while its key is held", CTRL, "\t\t && aCommand != CommandStopOrGo);", ");", 1),
+ ("G07 the zoom keys swapped", CTRL, "\t\tcase CommandZoomIn:\n\t\t\tChangeFieldOfView(md, 1.0 / KEY_ZOOM_STEP);", "\t\tcase CommandZoomIn:\n\t\t\tChangeFieldOfView(md, KEY_ZOOM_STEP);", 1),
+ ("G08 a stick's tilt beyond the dead zone not squared", CTRL, "\t*aShapedX = anX * (s * s / r);\n\t*aShapedY = aY  * (s * s / r);", "\t*aShapedX = anX * (s / r);\n\t*aShapedY = aY  * (s / r);", 1),
+ ("G09 inverted look ignored", CTRL, "(aSettings->itsInvertedLook ? -y : y)", "y", 1),
+ ("G10 turning as fast when zoomed in", CTRL, "aTimeStep / FieldOfViewZoomFactor(aFieldOfView);", "aTimeStep;", 1),
+ ("G11 the triggers without their hysteresis", CTRL, "theDownFlag = (aMemory->itsDown[i] ? theValue >= PAD_RELEASE_LEVEL : theValue >= PAD_PRESS_LEVEL);", "theDownFlag = (theValue >= PAD_PRESS_LEVEL);", 1),
+ ("G12 a button down at the start gives its command", CTRL, "= (aState != NULL && aState->itsButtons[i] >= PAD_PRESS_LEVEL);", "= false;", 1),
+ ("G13 a trigger held goes on past zero", CTRL, "\tif (*aStoppedAtZero)\n\t\treturn 0.0;\n", "", 1),
+ ("G14 the D-pad's zoom doesn't speed up when held", CTRL, "theRate = PAD_ZOOM_RATE * (1.0 + 3.0 * ClampToUnit(", "theRate = PAD_ZOOM_RATE * (1.0 + 0.0 * ClampToUnit(", 1),
+ ("G15 a long step not cut to 0.1 s", CTRL, "\tif (aTimeStep > PAD_MAX_TIME_STEP)\n\t\taTimeStep = PAD_MAX_TIME_STEP;\n", "", 1),
+ ("G16 a stick's long move leaves the domain", CTRL, "\t\tStayInDirichletDomain(md->itsDirichletDomain, &md->itsUserBodyPlacement);\n", "", 1),
+ ("G17 the bumpers roll the wrong way", CTRL, "MatrixRotation(&theIncrement, 0.0, 0.0, -anOutput->itsRollRight);", "MatrixRotation(&theIncrement, 0.0, 0.0, anOutput->itsRollRight);", 1),
+ ("G18 comment lines in the settings read as settings", CTRL, "if (i == theLength || theLine[i] == '#')", "if (i == theLength)", 1),
+ ("G19 the cheat sheet's type never smaller", CTRL, "\tif ( ! (theLines > SHEET_LINES) )\n\t\treturn 1.0;", "\tif (true)\n\t\treturn 1.0;", 1),
+ ("G20 the cheat sheet doesn't escape &", CTRL, "\t\t\tcase '&':\tAppend(aText, \"&amp;\");\t\tbreak;\n", "", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

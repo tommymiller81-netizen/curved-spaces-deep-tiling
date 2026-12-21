@@ -1,0 +1,1181 @@
+//	test-controls-mac.m
+//
+//	Added December 2026 (version 6.3.3).  See "Tests on GitHub" in "Read Me - Tests.txt" (test 15).
+//
+//	Tests, with the program's own code (CurvedSpacesSettings.m, CurvedSpacesGamepad.m and
+//	CurvedSpacesControls.c), on a Mac, what only a Mac can check of the keys, the game controller
+//	and the cheat sheet (test 14 checks the rest, on Linux too):
+//
+//	1.	the program's menus have an item for every command that a key may give, and set their
+//		keys from the settings (read from CurvedSpacesAppDelegate-Mac.m);
+//	2.	AppKit's menus take each key for the item it is set for:  every default key, the hidden
+//		Command-+, and keys of every kind (letters with and without Shift, digits, punctuation,
+//		arrows, F keys, Return, Delete, Forward Delete, Home, End, Page Up and Page Down);
+//		and a key press, as AppKit reports it, gives the key as the settings keep it;
+//	3.	the settings kept in the preferences:  read back by a new copy of the program, a key
+//		given to one command taken from another, keys that macOS keeps refused, the defaults
+//		restored, and the text that Export… writes read back by Import…;
+//	4.	a game controller's sticks, triggers and buttons, as GameController reports them;
+//	5.	the cheat sheet as WebKit prints it, with the default settings and with every key and
+//		button set, on letter and on A4 paper:  one page each, half-inch margins, and the type
+//		printed at its own size.
+//
+//	It needs no network and no game controller (GameController's snapshots stand in for one).
+//	It makes windows but doesn't show them.  It writes only its own settings (the defaults of the
+//	name test-controls-mac), which it removes at the end, and PDF files in a temporary folder.
+//
+//	To build and run it, in Terminal, from the folder "04 Curved Spaces":
+//
+//		bash "Tests - de Sitter view/support/mac/test-controls-mac.sh" /tmp/test-controls-mac
+//
+//	exit status:	0	every check passed
+//					1	a check failed (each failure is printed)
+//					2	wrong arguments
+
+#import "CurvedSpacesSettings.h"
+#import "CurvedSpacesGamepad.h"
+#import <WebKit/WebKit.h>
+#import <GameController/GameController.h>
+#import <CoreText/CoreText.h>
+#import <objc/runtime.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#define CMD		KEY_COMMAND
+#define OPT		KEY_OPTION
+#define SHIFT	KEY_SHIFT
+#define CTRL	KEY_CONTROL
+
+static unsigned int	gChecks		= 0,
+					gFailures	= 0;
+
+static void Check(bool aPassed, NSString *aWhat)
+{
+	gChecks++;
+	if ( ! aPassed )
+	{
+		gFailures++;
+		printf("    FAILED:  %s\n", [aWhat UTF8String]);
+	}
+}
+
+#define CHECK(aCondition, ...)	Check((aCondition), [NSString stringWithFormat:__VA_ARGS__])
+
+static KeyShortcut Key(uint16_t aKey, unsigned int aModifiers)
+{
+	KeyShortcut	theShortcut;
+
+	theShortcut.itsKey			= aKey;
+	theShortcut.itsModifiers	= (uint8_t) aModifiers;
+	return theShortcut;
+}
+
+static NSString *Shown(KeyShortcut aShortcut)	//	"⌥⌘F", for messages
+{
+	NSString	*theText	= ShortcutDisplayString(aShortcut);
+
+	return ([theText length] > 0 ? theText : @"no key");
+}
+
+static NSString *Title(Command aCommand)
+{
+	return @(gCommandInfo[aCommand].itsTitle);
+}
+
+
+#pragma mark -
+#pragma mark key presses
+
+//	A key on a US keyboard:  its character as AppKit's charactersIgnoringModifiers gives it,
+//	the character that Shift makes of it (0 if Shift changes nothing), and its key code.
+typedef struct
+{
+	uint16_t		itsCharacter,
+					itsShifted;
+	unsigned short	itsKeyCode;
+} KeyCap;
+
+static const KeyCap	gKeyCaps[] =
+{
+	{'a', 'A',  0}, {'s', 'S',  1}, {'d', 'D',  2}, {'f', 'F',  3}, {'h', 'H',  4}, {'g', 'G',  5},
+	{'z', 'Z',  6}, {'x', 'X',  7}, {'c', 'C',  8}, {'v', 'V',  9}, {'b', 'B', 11}, {'q', 'Q', 12},
+	{'w', 'W', 13}, {'e', 'E', 14}, {'r', 'R', 15}, {'y', 'Y', 16}, {'t', 'T', 17}, {'1', '!', 18},
+	{'2', '@', 19}, {'3', '#', 20}, {'4', '$', 21}, {'6', '^', 22}, {'5', '%', 23}, {'=', '+', 24},
+	{'9', '(', 25}, {'7', '&', 26}, {'-', '_', 27}, {'8', '*', 28}, {'0', ')', 29}, {']', '}', 30},
+	{'o', 'O', 31}, {'u', 'U', 32}, {'[', '{', 33}, {'i', 'I', 34}, {'p', 'P', 35}, {'l', 'L', 37},
+	{'j', 'J', 38}, {'\'', '"', 39}, {'k', 'K', 40}, {';', ':', 41}, {'\\', '|', 42}, {',', '<', 43},
+	{'/', '?', 44}, {'n', 'N', 45}, {'m', 'M', 46}, {'.', '>', 47}, {'`', '~', 50},
+	{KEY_RETURN,			0,	36},
+	{KEY_TAB,				0,	48},
+	{KEY_SPACE,				0,	49},
+	{KEY_DELETE,			0,	51},
+	{KEY_ESCAPE,			0,	53},
+	{KEY_F1 +  4,			0,	96},	//	F5
+	{KEY_F1 +  5,			0,	97},
+	{KEY_F1 +  6,			0,	98},
+	{KEY_F1 +  2,			0,	99},	//	F3
+	{KEY_F1 +  7,			0, 100},
+	{KEY_F1 +  8,			0, 101},
+	{KEY_F1 + 10,			0, 103},	//	F11
+	{KEY_F1 +  9,			0, 109},	//	F10
+	{KEY_F1 + 11,			0, 111},	//	F12
+	{KEY_HOME,				0, 115},
+	{KEY_PAGE_UP,			0, 116},
+	{KEY_FORWARD_DELETE,	0, 117},
+	{KEY_F1 +  3,			0, 118},	//	F4
+	{KEY_END,				0, 119},
+	{KEY_F1 +  1,			0, 120},	//	F2
+	{KEY_PAGE_DOWN,			0, 121},
+	{KEY_F1,				0, 122},
+	{KEY_LEFT_ARROW,		0, 123},
+	{KEY_RIGHT_ARROW,		0, 124},
+	{KEY_DOWN_ARROW,		0, 125},
+	{KEY_UP_ARROW,			0, 126}
+};
+
+static NSEvent *KeyEvent(
+	NSEventType				aType,
+	unichar					aTyped,			//	0 for none (a dead key)
+	unichar					anIgnoring,		//	0 for none
+	NSEventModifierFlags	someFlags,
+	unsigned short			aKeyCode)
+{
+	return [NSEvent keyEventWithType:aType location:NSZeroPoint modifierFlags:someFlags timestamp:0.0
+						windowNumber:0 context:nil
+						  characters:(aTyped != 0 ? [NSString stringWithCharacters:&aTyped length:1] : @"")
+		 charactersIgnoringModifiers:(anIgnoring != 0 ? [NSString stringWithCharacters:&anIgnoring length:1] : @"")
+						   isARepeat:NO keyCode:aKeyCode];
+}
+
+//	The key-down event that pressing aShortcut's key, with its modifiers, gives on a US keyboard,
+//	or nil if no key there types its character.
+static NSEvent *KeyEventForShortcut(
+	KeyShortcut	aShortcut)
+{
+	const KeyCap			*theCap			= NULL;
+	bool					theShiftedFlag	= false;	//	the character needs Shift ("+", "{")
+	NSEventModifierFlags	theFlags		= 0;
+	unichar					theIgnoring,
+							theTyped;
+	unsigned int			i;
+
+	for (i = 0; i < sizeof(gKeyCaps) / sizeof(gKeyCaps[0]); i++)
+	{
+		if (gKeyCaps[i].itsCharacter == aShortcut.itsKey)
+		{
+			theCap = &gKeyCaps[i];
+			break;
+		}
+		if (gKeyCaps[i].itsShifted != 0 && gKeyCaps[i].itsShifted == aShortcut.itsKey)
+		{
+			theCap			= &gKeyCaps[i];
+			theShiftedFlag	= true;
+			break;
+		}
+	}
+	if (theCap == NULL)
+		return nil;
+
+	if ((aShortcut.itsModifiers & SHIFT) != 0 || theShiftedFlag)
+		theFlags |= NSEventModifierFlagShift;
+	if ((aShortcut.itsModifiers & CTRL) != 0)
+		theFlags |= NSEventModifierFlagControl;
+	if ((aShortcut.itsModifiers & OPT) != 0)
+		theFlags |= NSEventModifierFlagOption;
+	if ((aShortcut.itsModifiers & CMD) != 0)
+		theFlags |= NSEventModifierFlagCommand;
+	if (theCap->itsCharacter >= 0xF700)
+		theFlags |= NSEventModifierFlagFunction;
+	if (theCap->itsCharacter >= KEY_UP_ARROW && theCap->itsCharacter <= KEY_RIGHT_ARROW)
+		theFlags |= NSEventModifierFlagNumericPad;
+
+	//	AppKit's charactersIgnoringModifiers leaves out every modifier but Shift;
+	//	the characters typed are those of Control too, which makes a letter a control character.
+	//	(What Option types doesn't matter here, and is left out.)
+	theIgnoring	= ((theFlags & NSEventModifierFlagShift) != 0 && theCap->itsShifted != 0 ?
+					theCap->itsShifted : theCap->itsCharacter);
+	theTyped	= theIgnoring;
+	if ((theFlags & NSEventModifierFlagControl) != 0
+	 && ((theIgnoring >= 'a' && theIgnoring <= 'z') || (theIgnoring >= 'A' && theIgnoring <= 'Z')))
+	{
+		theTyped = theIgnoring & 0x1F;
+	}
+
+	return KeyEvent(NSEventTypeKeyDown, theTyped, theIgnoring, theFlags, theCap->itsKeyCode);
+}
+
+
+#pragma mark -
+#pragma mark a menu bar like the program's
+
+//	The target of every item:  it records each action that a menu item sends it.
+static NSSet<NSString *>	*gActionNames	= nil;
+static SEL					gLastAction		= NULL;
+static id					gLastSender		= nil;
+static unsigned int			gNumActions		= 0;
+
+static void RecordAction(id aReceiver, SEL anAction, id aSender)
+{
+	(void) aReceiver;
+	gLastAction	= anAction;
+	gLastSender	= aSender;
+	gNumActions++;
+}
+
+@interface ActionRecorder : NSObject
+@end
+
+@implementation ActionRecorder
++ (BOOL)resolveInstanceMethod:(SEL)aSelector
+{
+	if ([gActionNames containsObject:NSStringFromSelector(aSelector)])
+	{
+		class_addMethod(self, aSelector, (IMP) RecordAction, "v@:@");
+		return YES;
+	}
+	return [super resolveInstanceMethod:aSelector];
+}
+@end
+
+static NSMenu *SubmenuNamed(NSMenu *aMenu, NSString *aTitle)
+{
+	NSMenuItem	*theItem;
+	NSMenu		*theSubmenu;
+
+	theItem = [aMenu itemWithTitle:aTitle];
+	if (theItem != nil && [theItem hasSubmenu])
+		return [theItem submenu];
+
+	theSubmenu = [[NSMenu alloc] initWithTitle:aTitle];
+	[theSubmenu setAutoenablesItems:NO];
+	theItem = [[NSMenuItem alloc] initWithTitle:aTitle action:NULL keyEquivalent:@""];
+	[theItem setSubmenu:theSubmenu];
+	[aMenu addItem:theItem];
+	return theSubmenu;
+}
+
+//	A menu bar with an item for every menu command, as the program's menus have them
+//	(each item's action and tag from gCommandInfo), the hidden Command-+ item among them.
+//	Its items are always enabled, and send their actions to aRecorder.
+static NSMenu *MakeMenuBar(
+	ActionRecorder	*aRecorder,
+	NSMenuItem		**someItems,		//	NumCommands of them;  nil for the flying commands
+	NSMenuItem		**aHiddenItem)
+{
+	NSMenu			*theMenuBar,
+					*theMenu;
+	NSMenuItem		*theItem;
+	unsigned int	i;
+
+	theMenuBar = [[NSMenu alloc] initWithTitle:@"menu bar"];
+	[theMenuBar setAutoenablesItems:NO];
+	*aHiddenItem = nil;
+
+	for (i = 0; i < NumCommands; i++)
+	{
+		someItems[i] = nil;
+		if ( ! CommandIsMenuItem((Command) i) )
+			continue;
+
+		theMenu = SubmenuNamed(theMenuBar, @(gMenuTitle[gCommandInfo[i].itsMenu]));
+		if (gCommandInfo[i].itsSubmenu != NULL)
+			theMenu = SubmenuNamed(theMenu, @(gCommandInfo[i].itsSubmenu));
+
+		theItem = [[NSMenuItem alloc] initWithTitle:Title((Command) i)
+					action:NSSelectorFromString(@(gCommandInfo[i].itsAction)) keyEquivalent:@""];
+		if (gCommandInfo[i].itsTag != -1)
+			[theItem setTag:gCommandInfo[i].itsTag];
+		[theItem setTarget:aRecorder];
+		[theMenu addItem:theItem];
+		someItems[i] = theItem;
+
+		if ((Command) i == CommandNarrowerFieldOfView)	//	as CurvedSpacesAppDelegate-Mac.m makes it
+		{
+			theItem = [[NSMenuItem alloc] initWithTitle:Title((Command) i)
+						action:NSSelectorFromString(@(gCommandInfo[i].itsAction)) keyEquivalent:@""];
+			[theItem setTag:NARROWER_ALTERNATE_TAG];
+			[theItem setHidden:YES];
+			[theItem setAllowsKeyEquivalentWhenHidden:YES];
+			[theItem setTarget:aRecorder];
+			[theMenu addItem:theItem];
+			*aHiddenItem = theItem;
+		}
+	}
+
+	return theMenuBar;
+}
+
+//	Presses aShortcut's key and says which item, if any, the menu bar gave it to.
+static NSMenuItem *PressKey(NSMenu *aMenuBar, KeyShortcut aShortcut, bool *aHandled)
+{
+	NSEvent	*theEvent;
+
+	gLastAction	= NULL;
+	gLastSender	= nil;
+	gNumActions	= 0;
+
+	theEvent	= KeyEventForShortcut(aShortcut);
+	*aHandled	= (theEvent != nil && [aMenuBar performKeyEquivalent:theEvent]);
+
+	return (gNumActions == 1 && [gLastSender isKindOfClass:[NSMenuItem class]] ? (NSMenuItem *) gLastSender : nil);
+}
+
+//	Every menu command's key, as the menus show it and as AppKit takes it.
+static void CheckMenuKeys(
+	NSMenu				*aMenuBar,
+	NSMenuItem			**someItems,
+	const KeySettings	*aKeys,
+	const char			*aWhat)
+{
+	unsigned int			i,
+							theNumKeys	= 0;
+	KeyShortcut				theKey;
+	NSEventModifierFlags	theMask		= 0;
+	NSString				*theEquivalent;
+	NSMenuItem				*theItem;
+	bool					theHandled;
+	NSEvent					*theEvent;
+
+	for (i = FIRST_MENU_COMMAND; i < NumCommands; i++)
+	{
+		theKey			= aKeys->itsKeys[i];
+		theEquivalent	= KeyEquivalentForShortcut(theKey, &theMask);
+		CHECK([[someItems[i] keyEquivalent] isEqualToString:theEquivalent]
+			&& [someItems[i] keyEquivalentModifierMask] == theMask,
+			@"%s:  “%@” has the key equivalent “%@” (mask %lx), not %@",
+			aWhat, Title((Command) i), [someItems[i] keyEquivalent],
+			(unsigned long) [someItems[i] keyEquivalentModifierMask], Shown(theKey));
+
+		if (theKey.itsKey == 0)
+			continue;
+		theNumKeys++;
+
+		theEvent = KeyEventForShortcut(theKey);
+		CHECK(theEvent != nil, @"%s:  %@ is on a US keyboard", aWhat, Shown(theKey));
+		if (theEvent == nil)
+			continue;
+
+		//	A key press as AppKit reports it gives the key as the settings keep it.
+		CHECK(ShortcutsAreEqual(ShortcutFromEvent(theEvent), theKey),
+			@"%s:  pressing %@ gives %@", aWhat, Shown(theKey), Shown(ShortcutFromEvent(theEvent)));
+
+		//	AppKit gives it to the item it is set for, and only to that one.
+		theItem = PressKey(aMenuBar, theKey, &theHandled);
+		CHECK(theHandled && theItem == someItems[i] && gLastAction == [someItems[i] action],
+			@"%s:  %@ gives “%@” (the menus %s it%s%@)", aWhat, Shown(theKey), Title((Command) i),
+			theHandled ? "took" : "didn't take",
+			theItem != nil && theItem != someItems[i] ? ", for " : "",
+			theItem != nil && theItem != someItems[i] ? [theItem title] : @"");
+	}
+
+	printf("    %s:  %u keys\n", aWhat, theNumKeys);
+}
+
+
+#pragma mark -
+#pragma mark 1.  the program's menus
+
+static void TestProgramMenus(const char *aDelegatePath)
+{
+	NSString		*theSource;
+	NSError			*theError	= nil;
+	NSString		*theAction;
+	NSMutableSet	*theActionsSeen;
+	unsigned int	i;
+
+	printf("1.  The program's menus have an item for every command that a key may give\n");
+
+	theSource = [NSString stringWithContentsOfFile:@(aDelegatePath) encoding:NSUTF8StringEncoding error:&theError];
+	CHECK(theSource != nil, @"reads %s (%@)", aDelegatePath, theError);
+	if (theSource == nil)
+		return;
+
+	theActionsSeen = [NSMutableSet set];
+	for (i = FIRST_MENU_COMMAND; i < NumCommands; i++)
+	{
+		theAction = @(gCommandInfo[i].itsAction);
+		if ([theActionsSeen containsObject:theAction])
+			continue;
+		[theActionsSeen addObject:theAction];
+		CHECK([theSource containsString:[NSString stringWithFormat:@"@selector(%@)", theAction]],
+			@"the menus have an item with the action %@ (“%@”)", theAction, Title((Command) i));
+	}
+
+	CHECK([theSource containsString:@"ApplyKeysToMenu(theMenuBar,"],
+		@"the menu bar gets its keys from the settings when it is made");
+	CHECK([theSource containsString:@"ApplyKeysToMenu([NSApp mainMenu],"],
+		@"the menu bar gets its keys again when the settings change");
+	CHECK([theSource containsString:@"[theHiddenItem setTag:NARROWER_ALTERNATE_TAG];"]
+		&& [theSource containsString:@"[theHiddenItem setAllowsKeyEquivalentWhenHidden:YES];"],
+		@"the View menu has the hidden item for Command-+");
+
+	printf("    %lu actions\n", (unsigned long) [theActionsSeen count]);
+}
+
+
+#pragma mark -
+#pragma mark 2.  the menus' keys as AppKit takes them
+
+static void TestMenuKeys(void)
+{
+	ActionRecorder	*theRecorder;
+	NSMenu			*theMenuBar;
+	NSMenuItem		*theItems[NumCommands],
+					*theHiddenItem,
+					*theItem;
+	KeySettings		theKeys;
+	KeyShortcut		theShortcut;
+	bool			theHandled;
+	unsigned int	i,
+					j;
+	NSMutableSet	*theNames;
+
+	//	Keys of every kind, each for a command that has none by default.
+	static const struct
+	{
+		Command		itsCommand;
+		KeyShortcut	itsKey;
+	} theKindsOfKeys[] =
+	{
+		{CommandColorCoding,				{KEY_F1 + 5,			0			}},	//	F6 alone
+		{CommandVertexFigures,				{KEY_F1 + 6,			SHIFT		}},	//	Shift-F7
+		{CommandAbout,						{KEY_F1 + 11,			CTRL		}},	//	Control-F12
+		{CommandSelf,						{KEY_LEFT_ARROW,		CMD			}},
+		{CommandPanelLayoutAll,				{KEY_DOWN_ARROW,		OPT | CMD	}},
+		{CommandRestoreSpaceDefaults,		{KEY_DELETE,			CMD			}},	//	the menus show ⌘⌫
+		{CommandRestoreAllDefaults,			{KEY_FORWARD_DELETE,	OPT | CMD	}},
+		{CommandDeepFieldDownloads,			{KEY_RETURN,			CMD			}},
+		{CommandSkyCutout,					{KEY_HOME,				CMD			}},
+		{CommandBringAllToFront,			{KEY_END,				CMD			}},
+		{CommandZoomWindow,					{KEY_PAGE_UP,			CMD			}},
+		{CommandShowAll,					{KEY_PAGE_DOWN,			CMD			}},
+		{CommandContact,					{'7',					OPT | CMD	}},
+		{CommandThankTranslators,			{'j',					CTRL		}},
+		{CommandThankNSF,					{'k',					SHIFT | CMD	}},
+		{CommandCenterpieceEarth,			{'{',					CMD			}},	//	Command-Shift-[
+		{CommandCenterpieceGyroscope,		{'.',					CTRL | CMD	}},
+		{CommandCenterpieceGalaxyCluster,	{'\'',					CMD			}}
+	};
+
+	printf("2.  The menus' keys, as AppKit takes them\n");
+
+	theNames = [NSMutableSet set];
+	for (i = FIRST_MENU_COMMAND; i < NumCommands; i++)
+		[theNames addObject:@(gCommandInfo[i].itsAction)];
+	gActionNames = theNames;
+
+	theRecorder	= [[ActionRecorder alloc] init];
+	theMenuBar	= MakeMenuBar(theRecorder, theItems, &theHiddenItem);
+	[NSApp setMainMenu:theMenuBar];	//	as the program's is
+
+	//	MenuItemForCommand() finds each command's item, and none for flying.
+	for (i = 0; i < NumCommands; i++)
+		CHECK(MenuItemForCommand(theMenuBar, (Command) i) == theItems[i],
+			@"MenuItemForCommand() finds “%@”'s item", Title((Command) i));
+
+	//	The default keys.
+	SetDefaultKeys(&theKeys);
+	ApplyKeysToMenu(theMenuBar, &theKeys);
+	CheckMenuKeys(theMenuBar, theItems, &theKeys, "the default keys");
+
+	//	Command-+ (Command-Shift-=) narrows the field of view too, with the hidden item.
+	CHECK([[theHiddenItem keyEquivalent] isEqualToString:@"+"]
+		&& [theHiddenItem keyEquivalentModifierMask] == NSEventModifierFlagCommand,
+		@"the hidden item has Command-+");
+	theItem = PressKey(theMenuBar, Key('+', CMD), &theHandled);
+	CHECK(theHandled && theItem == theHiddenItem && gLastAction == @selector(commandNarrowerFieldOfView:),
+		@"Command-+ (Command-Shift-=) narrows the field of view");
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEventForShortcut(Key('+', CMD))), Key('+', CMD)),
+		@"Command-Shift-= is Command-+ to the settings");
+
+	//	Keys of every kind.
+	for (i = 0; i < sizeof(theKindsOfKeys) / sizeof(theKindsOfKeys[0]); i++)
+	{
+		theShortcut = theKindsOfKeys[i].itsKey;
+		CHECK(CheckShortcut(theKindsOfKeys[i].itsCommand, theShortcut) == ShortcutOK,
+			@"%@ may be set for “%@”", Shown(theShortcut), Title(theKindsOfKeys[i].itsCommand));
+		for (j = 0; j < NumCommands; j++)
+			CHECK( ! ShortcutsAreEqual(theKeys.itsKeys[j], theShortcut),
+				@"%@ isn't “%@”'s already", Shown(theShortcut), Title((Command) j));
+		theKeys.itsKeys[theKindsOfKeys[i].itsCommand] = theShortcut;
+	}
+	ApplyKeysToMenu(theMenuBar, &theKeys);
+	CheckMenuKeys(theMenuBar, theItems, &theKeys, "keys of every kind");
+	CHECK([[theItems[CommandRestoreSpaceDefaults] keyEquivalent] isEqualToString:@"\b"],
+		@"the Delete key is the backspace character in the menus (shown as ⌫)");
+
+	//	With another key for Narrower, Command-+ does nothing;  and with Command-+ itself,
+	//	the hidden item has no key.
+	theKeys.itsKeys[CommandNarrowerFieldOfView] = Key('n', CMD);
+	ApplyKeysToMenu(theMenuBar, &theKeys);
+	CHECK([[theHiddenItem keyEquivalent] length] == 0, @"with Command-N for Narrower, the hidden item has no key");
+	(void) PressKey(theMenuBar, Key('+', CMD), &theHandled);
+	CHECK( ! theHandled && gNumActions == 0, @"with Command-N for Narrower, Command-+ does nothing");
+	theItem = PressKey(theMenuBar, Key('n', CMD), &theHandled);
+	CHECK(theHandled && theItem == theItems[CommandNarrowerFieldOfView], @"Command-N narrows the field of view");
+
+	theKeys.itsKeys[CommandNarrowerFieldOfView] = Key('+', CMD);
+	ApplyKeysToMenu(theMenuBar, &theKeys);
+	CHECK([[theHiddenItem keyEquivalent] length] == 0, @"with Command-+ for Narrower, the hidden item has no key");
+	theItem = PressKey(theMenuBar, Key('+', CMD), &theHandled);
+	CHECK(theHandled && theItem == theItems[CommandNarrowerFieldOfView], @"Command-+ for Narrower is its own item's");
+
+	//	No key:  the item has none, and the key does nothing.
+	theKeys.itsKeys[CommandFog] = NO_SHORTCUT;
+	ApplyKeysToMenu(theMenuBar, &theKeys);
+	CHECK([[theItems[CommandFog] keyEquivalent] length] == 0 && [theItems[CommandFog] keyEquivalentModifierMask] == 0,
+		@"Fog without a key has no key equivalent");
+	(void) PressKey(theMenuBar, Key('f', OPT | CMD), &theHandled);
+	CHECK( ! theHandled && gNumActions == 0, @"Option-Command-F does nothing when Fog has no key");
+
+	//	Key presses as AppKit reports them, beyond the menus' keys.
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, 'A', 'A', NSEventModifierFlagCapsLock, 0)),
+			Key('a', 0)),
+		@"a letter typed with Caps Lock is the letter alone");
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, 'A', 'A', NSEventModifierFlagShift, 0)),
+			Key('a', SHIFT)),
+		@"Shift-A is Shift with the letter");
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, KEY_BACK_TAB, KEY_BACK_TAB, NSEventModifierFlagShift, 48)),
+			Key(KEY_TAB, SHIFT)),
+		@"Shift-Tab is Shift with Tab");
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, KEY_UP_ARROW, KEY_UP_ARROW,
+				NSEventModifierFlagNumericPad | NSEventModifierFlagFunction, 126)),
+			Key(KEY_UP_ARROW, 0)),
+		@"the up arrow alone has no modifiers (AppKit's Fn and keypad flags aside)");
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, ' ', ' ', NSEventModifierFlagShift, 49)),
+			Key(KEY_SPACE, SHIFT)),
+		@"Shift-Space keeps Shift (the main view's Space works with it too)");
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeKeyDown, 0, 0, NSEventModifierFlagOption, 14)),
+			NO_SHORTCUT),
+		@"a dead key (Option-E) gives no key");
+	CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEvent(NSEventTypeFlagsChanged, 0, 0, NSEventModifierFlagCommand, 55)),
+			NO_SHORTCUT),
+		@"pressing Command alone gives no key");
+
+	//	The main view's flying keys, as the events give them.
+	SetDefaultKeys(&theKeys);
+	CHECK(FlyingCommandForKeyPress(&theKeys, ShortcutFromEvent(KeyEventForShortcut(Key(KEY_UP_ARROW, 0)))) == CommandFaster,
+		@"the up arrow goes faster");
+	CHECK(FlyingCommandForKeyPress(&theKeys, ShortcutFromEvent(KeyEventForShortcut(Key(KEY_UP_ARROW, SHIFT)))) == CommandFaster,
+		@"Shift-up arrow goes faster too, as in Weeks' program");
+	CHECK(FlyingCommandForKeyPress(&theKeys, ShortcutFromEvent(KeyEventForShortcut(Key(KEY_SPACE, SHIFT)))) == CommandStopOrGo,
+		@"Shift-Space stops or goes on, as in Weeks' program");
+	CHECK(FlyingCommandForKeyPress(&theKeys, ShortcutFromEvent(KeyEventForShortcut(Key(KEY_LEFT_ARROW, CMD)))) == CommandNone,
+		@"Command-left arrow isn't a flying key (the menus have Command)");
+}
+
+
+#pragma mark -
+#pragma mark 3.  the settings in the preferences
+
+static bool SameSettings(
+	const KeySettings	*aKeysA,
+	const PadSettings	*aPadA,
+	const KeySettings	*aKeysB,
+	const PadSettings	*aPadB)
+{
+	unsigned int	i;
+
+	for (i = 0; i < NumCommands; i++)
+		if ( ! ShortcutsAreEqual(aKeysA->itsKeys[i], aKeysB->itsKeys[i]) )
+			return false;
+	for (i = 0; i < NumPadButtons; i++)
+		if (aPadA->itsButtons[i] != aPadB->itsButtons[i])
+			return false;
+
+	return aPadA->itsLeftStick		== aPadB->itsLeftStick
+		&& aPadA->itsRightStick		== aPadB->itsRightStick
+		&& aPadA->itsInvertedLook	== aPadB->itsInvertedLook
+		&& aPadA->itsTurnSpeed		== aPadB->itsTurnSpeed
+		&& aPadA->itsMoveSpeed		== aPadB->itsMoveSpeed;
+}
+
+static void TestSavedSettings(void)
+{
+	NSString					*theSuiteName	= @"test-controls-mac";
+	NSUserDefaults				*theDefaults;
+	CurvedSpacesControlSettings	*theSettings,
+								*theCopy;
+	KeySettings					theDefaultKeys;
+	PadSettings					theDefaultPad;
+	__block unsigned int		theNumNotices	= 0;
+	id							theObserver;
+	unsigned int				theNumRead,
+								theNumSkipped,
+								theNotices;
+	NSString					*theText,
+								*theSaved;
+
+	printf("3.  The settings kept in the preferences\n");
+
+	theDefaults = [[NSUserDefaults alloc] initWithSuiteName:theSuiteName];
+	[theDefaults removePersistentDomainForName:theSuiteName];
+	SetDefaultKeys(&theDefaultKeys);
+	SetDefaultPad(&theDefaultPad);
+
+	//	At first, the defaults, and nothing written.
+	theSettings = [[CurvedSpacesControlSettings alloc] initWithUserDefaults:theDefaults];
+	CHECK(SameSettings([theSettings keys], [theSettings pad], &theDefaultKeys, &theDefaultPad),
+		@"with nothing saved, the settings are the defaults");
+	CHECK([theDefaults stringForKey:kPrefControlSettings] == nil, @"nothing is written until something changes");
+
+	theObserver = [[NSNotificationCenter defaultCenter] addObserverForName:CurvedSpacesControlsDidChangeNotification
+					object:theSettings queue:nil usingBlock:^(NSNotification *aNotification)
+					{
+						(void) aNotification;
+						theNumNotices++;
+					}];
+
+	//	A change is saved at once, and a new copy of the program reads it.
+	[theSettings setShortcut:Key('k', CMD) forCommand:CommandColorCoding];
+	CHECK(ShortcutsAreEqual([theSettings keys]->itsKeys[CommandColorCoding], Key('k', CMD)), @"Color Coding gets Command-K");
+	CHECK(theNumNotices == 1, @"a change is announced (%u notices)", theNumNotices);
+	theSaved = [theDefaults stringForKey:kPrefControlSettings];
+	CHECK(theSaved != nil && [theSaved isEqualToString:[theSettings settingsText]], @"the change is saved at once");
+	CHECK([theSaved hasPrefix:@SETTINGS_FIRST_LINE], @"the saved text begins with its first line");
+
+	[theSettings setCommand:CommandFog forButton:PadA];
+	[theSettings setCommand:CommandNone forButton:PadB];
+	[theSettings setStickMode:StickTurn forLeftStick:YES];
+	[theSettings setStickMode:StickOff forLeftStick:NO];
+	[theSettings setInvertedLook:YES];
+	[theSettings setTurnSpeed:1.234];
+	[theSettings setMoveSpeed:10.0];
+	CHECK([theSettings pad]->itsTurnSpeed == 1.23, @"the turning speed is kept to a hundredth (%g)", [theSettings pad]->itsTurnSpeed);
+	CHECK([theSettings pad]->itsMoveSpeed == PAD_MAX_SPEED, @"the moving speed goes no higher than %g", PAD_MAX_SPEED);
+	[theSettings setMoveSpeed:0.1];
+	CHECK([theSettings pad]->itsMoveSpeed == PAD_MIN_SPEED, @"the moving speed goes no lower than %g", PAD_MIN_SPEED);
+	[theSettings setMoveSpeed:NAN];
+	CHECK([theSettings pad]->itsMoveSpeed == PAD_MIN_SPEED, @"a speed that isn't a number is the lowest");
+	[theSettings setMoveSpeed:2.5];
+	CHECK(theNumNotices == 11, @"every change is announced (%u notices of 11)", theNumNotices);
+
+	theCopy = [[CurvedSpacesControlSettings alloc] initWithUserDefaults:theDefaults];
+	CHECK(SameSettings([theCopy keys], [theCopy pad], [theSettings keys], [theSettings pad]),
+		@"a new copy of the program reads every setting back");
+	CHECK([theCopy pad]->itsButtons[PadA] == CommandFog && [theCopy pad]->itsButtons[PadB] == CommandNone
+		&& [theCopy pad]->itsLeftStick == StickTurn && [theCopy pad]->itsRightStick == StickOff
+		&& [theCopy pad]->itsInvertedLook && [theCopy pad]->itsTurnSpeed == 1.23 && [theCopy pad]->itsMoveSpeed == 2.5,
+		@"the controller's settings as set");
+
+	//	A key given to one command is taken from the command that had it.
+	[theSettings setShortcut:Key('f', CMD) forCommand:CommandColorCoding];
+	CHECK(ShortcutsAreEqual([theSettings keys]->itsKeys[CommandColorCoding], Key('f', CMD))
+		&& [theSettings keys]->itsKeys[CommandFlatComparison].itsKey == 0,
+		@"Command-F given to Color Coding is taken from Flat Comparison");
+
+	//	Keys that the program or macOS keeps are refused, and nothing changes.
+	theNotices = theNumNotices;
+	[theSettings setShortcut:Key(KEY_SPACE, CMD) forCommand:CommandFog];
+	[theSettings setShortcut:Key(KEY_TAB, CMD) forCommand:CommandFog];
+	[theSettings setShortcut:Key('x', 0) forCommand:CommandFog];
+	[theSettings setShortcut:Key(KEY_UP_ARROW, CMD) forCommand:CommandFaster];
+	CHECK(ShortcutsAreEqual([theSettings keys]->itsKeys[CommandFog], theDefaultKeys.itsKeys[CommandFog])
+		&& ShortcutsAreEqual([theSettings keys]->itsKeys[CommandFaster], theDefaultKeys.itsKeys[CommandFaster])
+		&& theNumNotices == theNotices,
+		@"Command-Space, Command-Tab, X alone for a menu item and Command-up arrow for flying are refused");
+
+	//	Export… and Import…:  the text, read back after the defaults are restored.
+	theText = [theSettings settingsText];
+	[theSettings restoreDefaultKeys];
+	CHECK(SameSettings([theSettings keys], [theSettings pad], &theDefaultKeys, [theCopy pad]),
+		@"Restore Defaults in the Keys tab leaves the controller's settings alone");
+	[theSettings restoreDefaultController];
+	CHECK(SameSettings([theSettings keys], [theSettings pad], &theDefaultKeys, &theDefaultPad),
+		@"and Restore Defaults in the Xbox Controller tab restores the rest");
+	theNumRead = [theSettings readSettingsText:theText skippedLines:&theNumSkipped];
+	CHECK(theNumRead > 0 && theNumSkipped == 0, @"Import… reads the text that Export… wrote (%u read, %u skipped)",
+		theNumRead, theNumSkipped);
+	CHECK(ShortcutsAreEqual([theSettings keys]->itsKeys[CommandColorCoding], Key('f', CMD))
+		&& [theSettings keys]->itsKeys[CommandFlatComparison].itsKey == 0
+		&& SameSettings(&theDefaultKeys, [theSettings pad], &theDefaultKeys, [theCopy pad]),
+		@"and every setting is back");
+	theCopy = [[CurvedSpacesControlSettings alloc] initWithUserDefaults:theDefaults];
+	CHECK(SameSettings([theCopy keys], [theCopy pad], [theSettings keys], [theSettings pad]),
+		@"and saved");
+
+	//	A file that holds no settings changes nothing;  a later version's lines are left out.
+	theNotices = theNumNotices;
+	CHECK([theSettings readSettingsText:@"Dear Tom,\nhere is the file.\n" skippedLines:&theNumSkipped] == 0
+		&& theNumNotices == theNotices
+		&& SameSettings([theCopy keys], [theCopy pad], [theSettings keys], [theSettings pad]),
+		@"a file without settings changes nothing");
+	theNumRead = [theSettings readSettingsText:[theText stringByAppendingString:@"key view.time-travel cmd+t\nwarp-speed 9\n"]
+					skippedLines:&theNumSkipped];
+	CHECK(theNumSkipped == 2 && SameSettings([theCopy keys], [theCopy pad], [theSettings keys], [theSettings pad]),
+		@"a later version's lines are left out (%u skipped)", theNumSkipped);
+
+	[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
+	[theDefaults removePersistentDomainForName:theSuiteName];
+}
+
+
+#pragma mark -
+#pragma mark 4.  the game controller
+
+static void TestGamepad(void)
+{
+	GCController		*theController;
+	GCExtendedGamepad	*theGamepad;
+	PadState			theState;
+	unsigned int		i;
+	bool				theOthersAtRest;
+
+	printf("4.  A game controller's sticks, triggers and buttons\n");
+
+	PadStateFromGamepad(nil, &theState);
+	theOthersAtRest = true;
+	for (i = 0; i < NumPadButtons; i++)
+		theOthersAtRest = theOthersAtRest && theState.itsButtons[i] == 0.0;
+	CHECK(theOthersAtRest && theState.itsLeftStick[0] == 0.0 && theState.itsRightStick[1] == 0.0,
+		@"no controller holds nothing");
+
+	theController	= [GCController controllerWithExtendedGamepad];
+	theGamepad		= [theController extendedGamepad];
+	CHECK(theGamepad != nil, @"GameController makes a stand-in controller");
+	if (theGamepad == nil)
+		return;
+
+	[[theGamepad leftThumbstick]	setValueForXAxis: 0.5	yAxis:-0.25];
+	[[theGamepad rightThumbstick]	setValueForXAxis:-1.0	yAxis: 0.75];
+	[[theGamepad dpad]				setValueForXAxis: 0.0	yAxis: 1.0];	//	up
+	[[theGamepad buttonA]			setValue:1.0];
+	[[theGamepad leftShoulder]		setValue:1.0];
+	[[theGamepad rightTrigger]		setValue:0.625];
+	PadStateFromGamepad(theGamepad, &theState);
+
+	CHECK(theState.itsLeftStick[0] == 0.5 && theState.itsLeftStick[1] == -0.25,
+		@"the left stick, x to the right and y upwards (%g, %g)", theState.itsLeftStick[0], theState.itsLeftStick[1]);
+	CHECK(theState.itsRightStick[0] == -1.0 && theState.itsRightStick[1] == 0.75,
+		@"the right stick (%g, %g)", theState.itsRightStick[0], theState.itsRightStick[1]);
+	CHECK(theState.itsButtons[PadA] == 1.0, @"A");
+	CHECK(theState.itsButtons[PadLeftBumper] == 1.0, @"LB");
+	CHECK(theState.itsButtons[PadRightTrigger] == 0.625, @"RT pressed part way (%g)", theState.itsButtons[PadRightTrigger]);
+	CHECK(theState.itsButtons[PadUp] == 1.0 && theState.itsButtons[PadDown] == 0.0
+		&& theState.itsButtons[PadLeft] == 0.0 && theState.itsButtons[PadRight] == 0.0,
+		@"the direction pad's up");
+	theOthersAtRest = true;
+	for (i = 0; i < NumPadButtons; i++)
+		if (i != PadA && i != PadLeftBumper && i != PadRightTrigger && i != PadUp)
+			theOthersAtRest = theOthersAtRest && theState.itsButtons[i] == 0.0;
+	CHECK(theOthersAtRest, @"the other buttons at rest");
+
+	//	The buttons that not every controller has.
+	[[theGamepad buttonA] setValue:0.0];
+	[[theGamepad buttonB] setValue:1.0];
+	[[theGamepad buttonX] setValue:1.0];
+	[[theGamepad buttonY] setValue:1.0];
+	[[theGamepad rightShoulder] setValue:1.0];
+	[[theGamepad leftTrigger] setValue:0.25];
+	[[theGamepad dpad] setValueForXAxis:-1.0 yAxis:0.0];	//	left
+	[[theGamepad buttonMenu] setValue:1.0];
+	if ([theGamepad buttonOptions] != nil)
+		[[theGamepad buttonOptions] setValue:1.0];
+	if ([theGamepad leftThumbstickButton] != nil)
+		[[theGamepad leftThumbstickButton] setValue:1.0];
+	if ([theGamepad rightThumbstickButton] != nil)
+		[[theGamepad rightThumbstickButton] setValue:1.0];
+	PadStateFromGamepad(theGamepad, &theState);
+
+	CHECK(theState.itsButtons[PadA] == 0.0 && theState.itsButtons[PadB] == 1.0
+		&& theState.itsButtons[PadX] == 1.0 && theState.itsButtons[PadY] == 1.0,
+		@"A let go, and B, X and Y");
+	CHECK(theState.itsButtons[PadRightBumper] == 1.0 && theState.itsButtons[PadLeftTrigger] == 0.25,
+		@"RB, and LT pressed a quarter of the way");
+	CHECK(theState.itsButtons[PadLeft] == 1.0 && theState.itsButtons[PadUp] == 0.0, @"the direction pad's left");
+	CHECK(theState.itsButtons[PadMenu] == 1.0, @"the Menu button");
+	CHECK(theState.itsButtons[PadView] == ([theGamepad buttonOptions] != nil ? 1.0 : 0.0), @"the View button");
+	CHECK(theState.itsButtons[PadLeftStickPress] == ([theGamepad leftThumbstickButton] != nil ? 1.0 : 0.0)
+		&& theState.itsButtons[PadRightStickPress] == ([theGamepad rightThumbstickButton] != nil ? 1.0 : 0.0),
+		@"the sticks pressed in");
+	CHECK(theState.itsButtons[PadShare] == 0.0 && theState.itsButtons[PadPaddle1] == 0.0,
+		@"no Share button or paddles on a controller that isn't an Xbox controller");
+
+	printf("    the stand-in controller has %s, %s and %s\n",
+		[theGamepad buttonOptions] != nil ? "a View button" : "no View button",
+		[theGamepad leftThumbstickButton] != nil ? "sticks that press in" : "sticks that don't press in",
+		[theGamepad buttonHome] != nil ? "a Home button" : "no Home button");
+}
+
+
+#pragma mark -
+#pragma mark 5.  the printed cheat sheet
+
+@interface PageWaiter : NSObject <WKNavigationDelegate>
+@property (nonatomic) bool	loaded,
+							failed,
+							printed,
+							printSucceeded;
+@end
+
+@implementation PageWaiter
+- (void)webView:(WKWebView *)aWebView didFinishNavigation:(WKNavigation *)aNavigation
+{
+	(void) aWebView; (void) aNavigation;
+	[self setLoaded:true];
+}
+- (void)webView:(WKWebView *)aWebView didFailNavigation:(WKNavigation *)aNavigation withError:(NSError *)anError
+{
+	(void) aWebView; (void) aNavigation;
+	printf("    the page didn't load:  %s\n", [[anError description] UTF8String]);
+	[self setFailed:true];
+}
+- (void)webView:(WKWebView *)aWebView didFailProvisionalNavigation:(WKNavigation *)aNavigation withError:(NSError *)anError
+{
+	(void) aWebView; (void) aNavigation;
+	printf("    the page didn't load:  %s\n", [[anError description] UTF8String]);
+	[self setFailed:true];
+}
+- (void)printOperationDidRun:(NSPrintOperation *)anOperation success:(BOOL)aSuccess contextInfo:(void *)aContext
+{
+	(void) anOperation; (void) aContext;
+	[self setPrintSucceeded:aSuccess];
+	[self setPrinted:true];
+}
+@end
+
+static bool WaitFor(bool (^aCondition)(void), double aTimeLimit)
+{
+	NSDate	*theDeadline	= [NSDate dateWithTimeIntervalSinceNow:aTimeLimit];
+
+	while ( ! aCondition() && [theDeadline timeIntervalSinceNow] > 0.0)
+		[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+
+	return aCondition();
+}
+
+//	The page's title, between <h1> and </h1>.
+static NSString *PageTitle(NSString *aPage)
+{
+	NSRange	theStart	= [aPage rangeOfString:@"<h1>"],
+			theEnd		= [aPage rangeOfString:@"</h1>"];
+
+	if (theStart.location == NSNotFound || theEnd.location == NSNotFound || theEnd.location < NSMaxRange(theStart))
+		return nil;
+	return [aPage substringWithRange:NSMakeRange(NSMaxRange(theStart), theEnd.location - NSMaxRange(theStart))];
+}
+
+#define PIXELS_PER_POINT	4
+
+//	Prints the page to a PDF file on paper of the given size, as the Cheat Sheet window's Print… does
+//	(CheatSheetPrintInfo() and CheatSheetPrintOperation()), and measures what it printed.
+static void PrintAndMeasure(
+	NSString	*aPage,
+	double		aTitleSize,		//	in points, as the page sets it
+	NSSize		aPaperSize,
+	NSURL		*aFile,
+	const char	*aWhat)
+{
+	NSWindow			*theWindow;
+	WKWebView			*theWebView;
+	PageWaiter			*theWaiter;
+	NSPrintInfo			*theBaseInfo,
+						*thePrintInfo;
+	NSPrintOperation	*theOperation;
+	CGPDFDocumentRef	theDocument;
+	CGPDFPageRef		thePage;
+	CGRect				theBox;
+	size_t				theNumPages,
+						theWidth,
+						theHeight,
+						theRowBytes,
+						x,
+						y;
+	CGColorSpaceRef		theColorSpace;
+	CGContextRef		theContext;
+	const unsigned char	*thePixels,
+						*p;
+	long				theLeft		= -1,
+						theRight	= -1,
+						theTop		= -1,
+						theBottom	= -1,
+						theBandEnd	= -1,
+						theBandLeft	= -1,
+						theBandRight= -1;
+	bool				theRowHasInk;
+	NSString			*theTitle;
+	NSFont				*theTitleFont;
+	NSAttributedString	*theTitleText;
+	CTLineRef			theTitleLine;
+	CGRect				theTitleBounds;
+	double				theHeightScale	= 0.0,
+						theWidthScale	= 0.0;
+
+	[[NSFileManager defaultManager] removeItemAtURL:aFile error:NULL];
+
+	//	The page in a web view, in a window that isn't shown.
+	theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 900.0, 808.0)
+					styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+	[theWindow setReleasedWhenClosed:NO];
+	theWebView	= [[WKWebView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 900.0, 808.0)
+					configuration:[[WKWebViewConfiguration alloc] init]];
+	theWaiter	= [[PageWaiter alloc] init];
+	[theWebView setNavigationDelegate:theWaiter];
+	[[theWindow contentView] addSubview:theWebView];
+	[theWebView loadHTMLString:aPage baseURL:nil];
+	CHECK(WaitFor(^bool{ return [theWaiter loaded] || [theWaiter failed]; }, 60.0) && [theWaiter loaded],
+		@"%s:  WebKit loads the page", aWhat);
+	if ( ! [theWaiter loaded] )
+		return;
+
+	//	The print settings as the Cheat Sheet window makes them, on this paper, saved to a file.
+	theBaseInfo = [[NSPrintInfo sharedPrintInfo] copy];
+	[theBaseInfo setPaperSize:aPaperSize];
+	thePrintInfo = CheatSheetPrintInfo(theBaseInfo);
+	[thePrintInfo setJobDisposition:NSPrintSaveJob];
+	[[thePrintInfo dictionary] setObject:aFile forKey:NSPrintJobSavingURL];
+	CHECK(fabs([thePrintInfo paperSize].width - aPaperSize.width) < 0.5
+		&& fabs([thePrintInfo paperSize].height - aPaperSize.height) < 0.5,
+		@"%s:  the paper is %g by %g points", aWhat, aPaperSize.width, aPaperSize.height);
+	CHECK([thePrintInfo leftMargin] == 36.0 && [thePrintInfo rightMargin] == 36.0
+		&& [thePrintInfo topMargin] == 36.0 && [thePrintInfo bottomMargin] == 36.0,
+		@"%s:  the print settings have half-inch margins", aWhat);
+
+	theOperation = CheatSheetPrintOperation(theWebView, thePrintInfo);
+	CHECK(theOperation != nil, @"%s:  WebKit makes a print operation", aWhat);
+	if (theOperation == nil)
+		return;
+	[theOperation setShowsPrintPanel:NO];
+	[theOperation setShowsProgressPanel:NO];
+	[theOperation runOperationModalForWindow:theWindow delegate:theWaiter
+		didRunSelector:@selector(printOperationDidRun:success:contextInfo:) contextInfo:NULL];
+	CHECK(WaitFor(^bool{ return [theWaiter printed]; }, 120.0) && [theWaiter printSucceeded],
+		@"%s:  the page prints", aWhat);
+	[theWindow close];
+	if ( ! [theWaiter printed] )
+		return;
+
+	//	One page, the size of the paper.
+	theDocument = CGPDFDocumentCreateWithURL((__bridge CFURLRef) aFile);
+	CHECK(theDocument != NULL, @"%s:  the PDF file is there", aWhat);
+	if (theDocument == NULL)
+		return;
+	theNumPages = CGPDFDocumentGetNumberOfPages(theDocument);
+	CHECK(theNumPages == 1, @"%s:  the cheat sheet is one page (%zu pages)", aWhat, theNumPages);
+	thePage = CGPDFDocumentGetPage(theDocument, 1);
+	if (thePage == NULL)
+	{
+		CGPDFDocumentRelease(theDocument);
+		return;
+	}
+	theBox = CGPDFPageGetBoxRect(thePage, kCGPDFMediaBox);
+	CHECK(fabs(theBox.size.width - aPaperSize.width) < 1.0 && fabs(theBox.size.height - aPaperSize.height) < 1.0,
+		@"%s:  the page is the paper's size (%g by %g points)", aWhat, theBox.size.width, theBox.size.height);
+
+	//	Where the ink is, on the first page drawn PIXELS_PER_POINT pixels to the point.
+	theWidth		= (size_t) ceil(theBox.size.width  * PIXELS_PER_POINT);
+	theHeight		= (size_t) ceil(theBox.size.height * PIXELS_PER_POINT);
+	theColorSpace	= CGColorSpaceCreateDeviceRGB();
+	theContext		= CGBitmapContextCreate(NULL, theWidth, theHeight, 8, 0, theColorSpace,
+						(CGBitmapInfo) kCGImageAlphaPremultipliedLast);	//	red, green, blue and alpha, a byte each
+	CGColorSpaceRelease(theColorSpace);
+	CHECK(theContext != NULL, @"%s:  a bitmap to draw the page in", aWhat);
+	if (theContext == NULL)
+	{
+		CGPDFDocumentRelease(theDocument);
+		return;
+	}
+	CGContextSetRGBFillColor(theContext, 1.0, 1.0, 1.0, 1.0);
+	CGContextFillRect(theContext, CGRectMake(0.0, 0.0, theWidth, theHeight));
+	CGContextScaleCTM(theContext, PIXELS_PER_POINT, PIXELS_PER_POINT);
+	CGContextTranslateCTM(theContext, -theBox.origin.x, -theBox.origin.y);
+	CGContextDrawPDFPage(theContext, thePage);
+
+	thePixels	= (const unsigned char *) CGBitmapContextGetData(theContext);
+	theRowBytes	= CGBitmapContextGetBytesPerRow(theContext);
+	for (y = 0; y < theHeight; y++)	//	the first row is the top of the page
+	{
+		theRowHasInk = false;
+		for (x = 0; x < theWidth; x++)
+		{
+			p = thePixels + y * theRowBytes + 4 * x;
+			if (p[0] < 128 || p[1] < 128 || p[2] < 128)
+			{
+				theRowHasInk = true;
+				if (theLeft < 0 || (long) x < theLeft)
+					theLeft = (long) x;
+				if ((long) x > theRight)
+					theRight = (long) x;
+				if (theBandEnd < 0)	//	still in the first band of ink, the title
+				{
+					if (theBandLeft < 0 || (long) x < theBandLeft)
+						theBandLeft = (long) x;
+					if ((long) x > theBandRight)
+						theBandRight = (long) x;
+				}
+			}
+		}
+		if (theRowHasInk)
+		{
+			if (theTop < 0)
+				theTop = (long) y;
+			theBottom = (long) y;
+		}
+		else if (theTop >= 0 && theBandEnd < 0)
+			theBandEnd = (long) y;	//	the first row without ink below the title
+	}
+	CGContextRelease(theContext);
+	CGPDFDocumentRelease(theDocument);
+
+	CHECK(theTop >= 0, @"%s:  the page isn't blank", aWhat);
+	if (theTop < 0)
+		return;
+
+	//	The type as printed against the type as it is:  the title's ink, measured as CoreText
+	//	lays out the title in the system font, bold, at the page's size.
+	theTitle		= PageTitle(aPage);
+	theTitleFont	= [NSFont systemFontOfSize:aTitleSize weight:NSFontWeightBold];
+	if (theTitle != nil && theTitleFont != nil && theBandEnd > theTop)
+	{
+		theTitleText	= [[NSAttributedString alloc] initWithString:theTitle
+							attributes:@{(__bridge NSString *) kCTFontAttributeName : theTitleFont}];
+		theTitleLine	= CTLineCreateWithAttributedString((__bridge CFAttributedStringRef) theTitleText);
+		theTitleBounds	= CTLineGetBoundsWithOptions(theTitleLine, kCTLineBoundsUseGlyphPathBounds);
+		CFRelease(theTitleLine);
+		theHeightScale	= (double) (theBandEnd - theTop) / PIXELS_PER_POINT / theTitleBounds.size.height;
+		theWidthScale	= (double) (theBandRight - theBandLeft + 1) / PIXELS_PER_POINT / theTitleBounds.size.width;
+	}
+
+	printf("    %s:  %zu page;  margins %.1f left, %.1f right, %.1f top, %.1f bottom (points);  "
+			"type printed at %.2f of its size (%.2f by the title's width)\n",
+		aWhat, theNumPages,
+		(double) theLeft / PIXELS_PER_POINT,
+		(double) (theWidth - 1 - theRight) / PIXELS_PER_POINT,
+		(double) theTop / PIXELS_PER_POINT,
+		(double) (theHeight - 1 - theBottom) / PIXELS_PER_POINT,
+		theHeightScale, theWidthScale);
+
+	//	Half-inch margins, with the type's own spacing:  the title's capital C starts a point
+	//	or so inside the left margin, and its line's leading puts its tallest letter 1 to 4 points
+	//	below the top margin.  Nothing in the right or bottom margins.
+	CHECK(theLeft >= 35 * PIXELS_PER_POINT && theLeft <= 39 * PIXELS_PER_POINT,
+		@"%s:  the left margin is half an inch (%.1f points)", aWhat, (double) theLeft / PIXELS_PER_POINT);
+	CHECK(theTop >= 36 * PIXELS_PER_POINT && theTop <= 44 * PIXELS_PER_POINT,
+		@"%s:  the top margin is half an inch (%.1f points)", aWhat, (double) theTop / PIXELS_PER_POINT);
+	CHECK((long) theWidth - 1 - theRight >= 35 * PIXELS_PER_POINT,
+		@"%s:  nothing in the right margin (%.1f points)", aWhat, (double) (theWidth - 1 - theRight) / PIXELS_PER_POINT);
+	CHECK((long) theHeight - 1 - theBottom >= 35 * PIXELS_PER_POINT,
+		@"%s:  nothing in the bottom margin (%.1f points)", aWhat, (double) (theHeight - 1 - theBottom) / PIXELS_PER_POINT);
+	CHECK(theHeightScale > 0.93 && theHeightScale < 1.07,
+		@"%s:  the type is printed at its own size (%.2f of it, by the title's height)", aWhat, theHeightScale);
+}
+
+static void SetEverything(KeySettings *aKeys, PadSettings *aPad)	//	as test 14 does
+{
+	unsigned int	i,
+					n	= 0;
+	KeyShortcut		k;
+
+	SetDefaultKeys(aKeys);
+	SetDefaultPad(aPad);
+	for (i = 0; i < FIRST_MENU_COMMAND; i++)
+		aKeys->itsKeys[i] = Key((uint16_t) ('a' + i), 0);
+	for (i = FIRST_MENU_COMMAND; i < NumCommands; i++)
+	{
+		do
+		{
+			k = (n < 26 ? Key((uint16_t) ('a' + n), CTRL | OPT | CMD)
+			  : n < 36 ? Key((uint16_t) ('0' + n - 26), CTRL | OPT | CMD)
+			  : Key((uint16_t) (KEY_F1 + n - 36), SHIFT | CTRL));
+			n++;
+		} while (CheckShortcut((Command) i, k) != ShortcutOK);
+		aKeys->itsKeys[i] = k;
+	}
+	for (i = 0; i < NumPadButtons; i++)
+		aPad->itsButtons[i] = (Command) (FIRST_MENU_COMMAND + 3 * i % (NumCommands - FIRST_MENU_COMMAND));
+	aPad->itsInvertedLook = true;
+}
+
+static void TestPrintedCheatSheet(const char *aVersion)
+{
+	NSString					*theSuiteName	= @"test-controls-mac";
+	NSUserDefaults				*theDefaults;
+	CurvedSpacesControlSettings	*theSettings;
+	KeySettings					theKeys;
+	PadSettings					thePad;
+	size_t						theLength;
+	char						*theText;
+	NSString					*thePage,
+								*theAllPage;
+	NSURL						*theFolder;
+	double						theTitleSize,
+								theAllTitleSize;
+	const NSSize				theLetter	= {612.0, 792.0},
+								theA4		= {595.2756, 841.8898};	//	210 by 297 millimeters
+
+	printf("5.  The cheat sheet as WebKit prints it\n");
+
+	theFolder = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"test-controls-mac"]
+					isDirectory:YES];
+	[[NSFileManager defaultManager] createDirectoryAtURL:theFolder withIntermediateDirectories:YES attributes:nil error:NULL];
+
+	theDefaults = [[NSUserDefaults alloc] initWithSuiteName:theSuiteName];
+	[theDefaults removePersistentDomainForName:theSuiteName];
+
+	//	The default settings.
+	theSettings		= [[CurvedSpacesControlSettings alloc] initWithUserDefaults:theDefaults];
+	thePage			= [theSettings cheatSheetHTMLForVersion:@(aVersion)];
+	theTitleSize	= 1.6 * 9.5 * CheatSheetScale([theSettings keys], [theSettings pad]);
+	CHECK([thePage containsString:@"@page { margin: 0.5in; }"] && ! [thePage containsString:@"size: letter"],
+		@"the page takes the paper from the print settings, with half-inch margins");
+	CHECK([thePage containsString:@"@media screen { body { font-size: 14pt;"],
+		@"on the screen the type is larger");
+	CHECK(CheatSheetScale([theSettings keys], [theSettings pad]) == 1.0, @"with the defaults, the type is 9.5 points");
+
+	//	Every key and button set.
+	SetEverything(&theKeys, &thePad);
+	theLength	= WriteSettingsText(&theKeys, &thePad, NULL, 0);
+	theText		= malloc(theLength + 1);
+	WriteSettingsText(&theKeys, &thePad, theText, theLength + 1);
+	CHECK([theSettings readSettingsText:@(theText) skippedLines:NULL] > 0
+		&& SameSettings([theSettings keys], [theSettings pad], &theKeys, &thePad),
+		@"the settings take every key and button set");
+	free(theText);
+	theAllPage		= [theSettings cheatSheetHTMLForVersion:@(aVersion)];
+	theAllTitleSize	= 1.6 * 9.5 * CheatSheetScale([theSettings keys], [theSettings pad]);
+	printf("    with every key and button set, the type is %.2f points\n", 9.5 * CheatSheetScale([theSettings keys], [theSettings pad]));
+
+	PrintAndMeasure(thePage,	theTitleSize,		theLetter,	[theFolder URLByAppendingPathComponent:@"letter.pdf"],
+		"letter paper, the default settings");
+	PrintAndMeasure(thePage,	theTitleSize,		theA4,		[theFolder URLByAppendingPathComponent:@"A4.pdf"],
+		"A4 paper, the default settings");
+	PrintAndMeasure(theAllPage,	theAllTitleSize,	theLetter,	[theFolder URLByAppendingPathComponent:@"letter-all.pdf"],
+		"letter paper, every key and button set");
+	PrintAndMeasure(theAllPage,	theAllTitleSize,	theA4,		[theFolder URLByAppendingPathComponent:@"A4-all.pdf"],
+		"A4 paper, every key and button set");
+
+	printf("    the PDF files are in %s\n", [[theFolder path] UTF8String]);
+	[theDefaults removePersistentDomainForName:theSuiteName];
+}
+
+
+#pragma mark -
+
+int main(int argc, const char *argv[])
+{
+	@autoreleasepool
+	{
+		if (argc != 3)
+		{
+			printf("usage:  test-controls-mac <CurvedSpacesAppDelegate-Mac.m> <version>\n");
+			return 2;
+		}
+
+		[NSApplication sharedApplication];	//	for the menus, the windows and WebKit
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+
+		printf("The keys, the game controller and the cheat sheet on a Mac\n");
+		TestProgramMenus(argv[1]);
+		TestMenuKeys();
+		TestSavedSettings();
+		TestGamepad();
+		TestPrintedCheatSheet(argv[2]);
+
+		printf("keys and controller on a Mac:  %u checks, %u failed\n", gChecks, gFailures);
+		if (gFailures == 0)
+			printf("ALL OF THE CHECKS PASSED.\n");
+		return gFailures == 0 ? 0 : 1;
+	}
+}

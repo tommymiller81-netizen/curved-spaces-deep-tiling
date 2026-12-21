@@ -2,7 +2,9 @@
 #
 #	run-tests.sh
 #
-#	Builds and runs the tests of the de Sitter view (version 6.2).
+#	Builds and runs the tests of the de Sitter view (version 6.2), with tests 1 to 5,
+#	13 (version 6.3.1) and 14 (version 6.3.3:  the keys, the game controller and the
+#	cheat sheet).  Tests 6 to 12 and 15 run on a Mac only (support/mac).
 #	"Read Me - Tests.txt", in this folder, says what each test checks.
 #
 #	The tests run the program's own C code and its own GPU source on the
@@ -104,8 +106,8 @@ build_everything()
 		wait "$thePID" || { echo "A file did not compile.";  exit 1; }
 	done
 
-	#	the two tests of the C code
-	for theTest in test-kept-objects test-instance-buffers
+	#	the three tests of the C code (version 6.3.3:  test-controls)
+	for theTest in test-kept-objects test-instance-buffers test-controls
 	do
 		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" "$HERE/$theTest.c" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 			"${LIBRARIES[@]}" -o "$OUT/$theTest"
@@ -215,6 +217,13 @@ run_everything()
 	#	down to the narrowest fields of view, as deep as the program's telescope tilings reach.
 	REVERSED_DEPTH=("$SPACES/Hyperbolic First.gen" 3.0 13.5 0.0002  "$SPACES/Hyperbolic First.gen" 3.0 7.0 0.1  "$SPACES/Mirrored Dodecahedron.gen" 3.0 12.0 0.0005  "$SPACES/Seifert Weber R.gen" 3.0 11.0 0.001)
 	run_test "13. The depth of hyperbolic spaces, out to the farthest tiles"	"$OUT/test-gpu-reversed-depth" "${REVERSED_DEPTH[@]}"
+	#	Version 6.3.3:  a flat, a spherical and a hyperbolic space, the cheat sheet in the repository,
+	#	and the version that build-mac.sh gives the program, which the cheat sheet names.
+	ALL_SPACES="$COMMON/Resources/Sample Spaces"
+	VERSION="$(sed -n 's/^MARKETING_VERSION="\(.*\)"$/\1/p' "$PROGRAM/build-mac.sh")"
+	run_test "14. The keys, the game controller and the cheat sheet"			"$OUT/test-controls" \
+		"$ALL_SPACES/Deep Tiling/3-Torus.gen" "$ALL_SPACES/Deep Tiling/Poincaré Dodecahedral Space.gen" \
+		"$ALL_SPACES/Hyperbolic/Hyperbolic First.gen" "$PROGRAM/Cheat Sheet - Deep Tiling.html" "$VERSION"
 
 	echo
 	if [ "$FAILED" = "0" ]
