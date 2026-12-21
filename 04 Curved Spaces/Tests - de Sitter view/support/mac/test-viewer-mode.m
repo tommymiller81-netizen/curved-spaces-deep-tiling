@@ -570,10 +570,19 @@ static void TestCard(NSString *aPictures)
 	CheckCardLayout(v, @"COSMOS-Web");
 	WritePicture(c, aPictures, @"deep-field-card-4-esa.png");
 
-	//	in the smallest window:  the steps' text below their buttons, and the card scrolls
+	//	in the smallest window:  the steps' text below their buttons, and the card scrolls.  The field's view
+	//	is then at most 160 points high:  the window's 300 less the bars, 94 above and at least 46 below.
+	//	The line below, with the field's credit, takes as many lines as the credit needs at the window's
+	//	width (layOutBars), so the view is less high for a long credit:  COSMOS-Web's takes six lines,
+	//	and its view is 112 points high.  (Version 6.3.8's first run on GitHub asked for 160 exactly.)
 	[[c window] setContentSize:NSMakeSize(420.0, 300.0)];
-	Check(NSEqualRects([v frame], [[c fieldView] bounds]) && NSHeight([v bounds]) == 160.0,
-		[NSString stringWithFormat:@"the smallest window:  the card's view still fills the field's view (%@)", NSStringFromRect([v frame])]);
+	Check(NSEqualRects([v frame], [[c fieldView] bounds]) && NSWidth([v bounds]) == 420.0
+	   && NSHeight([v bounds]) > 0.0 && NSHeight([v bounds]) <= 160.0,
+		[NSString stringWithFormat:@"the smallest window:  the card's view still fills the field's view (%@, the field's view %@)",
+			NSStringFromRect([v frame]), NSStringFromRect([[c fieldView] frame])]);
+	Check(NSMaxY([[c fieldView] frame]) == 300.0 - 94.0
+	   && NSMinY([[c fieldView] frame]) >= 46.0,
+		[NSString stringWithFormat:@"there the field's view lies between the bars (%@)", NSStringFromRect([[c fieldView] frame])]);
 	Check([v scrolls], @"there the card scrolls");
 	theStep		= nil;
 	theButton	= nil;

@@ -742,13 +742,24 @@ What the tests check
     the change is over (so never while one of its buttons is still sending its
     action), and a change of another field's download must not.  CEERS's full
     mosaic, the same during a download (Cancel), and COSMOS-Web (Open Page and
-    Add File...) are checked in the same way.  In the smallest window (a
-    field's view of 420 by 160 points) the card must scroll, from its top,
-    with the steps' text below their buttons, and a click on its edge must go
-    to the card, so that the scroll wheel scrolls it;  back in a larger window
-    it must not scroll.  A field's image must hide the card.  With --pictures
-    <folder> it writes five pictures of the window, which GitHub's Mac puts
-    into the job's log (support/ci/print-pictures.sh;  see "Tests on GitHub").
+    Add File...) are checked in the same way.  In the smallest window (420 by
+    300 points, where the field's view is 420 points wide and at most 160 high,
+    less when the field's credit, in the line below it, needs more lines:
+    COSMOS-Web's six make it 112) the card must scroll, from its top, with the
+    steps' text below their buttons, and a click on its edge must go to the
+    card, so that the scroll wheel scrolls it;  back in a larger window it must
+    not scroll.  A field's image must hide the card.  With --pictures <folder>
+    it writes five pictures of the window, which GitHub's Mac puts into the
+    job's log (support/ci/print-pictures.sh;  see "Tests on GitHub").
+
+    The first run on GitHub, of version 6.3.8 on 21 December 2026, failed 1 of
+    its 128 checks, by a fault of the test itself:  it asked for a field's view
+    160 points high in the smallest window, but the line below the field, with
+    its credit, takes as many lines as the credit needs at the window's width,
+    six for COSMOS-Web, and the view was 112 points high.  The card scrolled
+    there as it should, and its picture shows it.  The test was mended the same
+    day:  it now asks for a view at most 160 points high that reaches from the
+    bar above the field down to the line below.
 
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
