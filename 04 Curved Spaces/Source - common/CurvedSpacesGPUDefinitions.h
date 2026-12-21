@@ -186,6 +186,12 @@ typedef struct
 	//	(see RedshiftLightFactor() in CurvedSpacesGPUFunctions.metal).
 	float	itsRedshiftBlack;
 
+	//	Added December 2026 (version 6.3.1), also at the end:  the reversed depth of a hyperbolic space,
+	//	1/(n - 1) for the near plane w = n z, or 0 for the usual depth (see "The reversed depth"
+	//	in CurvedSpacesGPUFunctions.metal).  When it isn't 0, every matrix of the tiling group
+	//	gives w - z in place of w, except those of the de Sitter view's own instances.
+	float	itsReversedDepth;
+
 } CurvedSpacesUniformData;
 
 //	Added December 2026 (version 6.2):  with "Black beyond the range" the color ramp ends at this value

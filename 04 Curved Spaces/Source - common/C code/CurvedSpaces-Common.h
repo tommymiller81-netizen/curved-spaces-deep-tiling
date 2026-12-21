@@ -1194,6 +1194,8 @@ typedef struct
 extern double		CharacteristicViewSize(double aFrameWidth, double aFrameHeight);
 extern void			MakeProjectionMatrix(double aFrameWidth, double aFrameHeight, double aZoomFactor, SpaceType aSpaceType, ClippingBoxPortion aClippingBoxPortion, double aProjectionMatrix[4][4]);
 extern double		FieldOfViewZoomFactor(double aFieldOfView);	//	added November 2026 (version 3)
+extern double		ReversedDepthFactor(void);					//	added December 2026 (version 6.3.1)
+extern simd_float4x4	ConvertTileViewMatrixToSIMD(const double aMatrix[4][4], bool aReversedDepthFlag);	//	version 6.3.1
 extern double		AutomaticDepth(SpaceType aSpaceType, double aDepth, double aFieldOfView);	//	added November 2026 (version 5)
 extern double		ViewSolidAngle(double aZoomFactor);			//	added November 2026 (version 3)
 
@@ -1443,7 +1445,8 @@ extern unsigned int	TileFillCount(uint64_t aFillWord, unsigned int aRow);
 extern bool			TileFillRowEmpty(uint64_t aFillWord, ObjectSlot aSlot);
 extern unsigned int	CellSeveralCount(Honeycomb *aHoneycomb, unsigned int aCell, unsigned int aRow);	//	version 6.3
 //	Added December 2026 (version 6.2):  the de Sitter view's objects (see CollectDeSitterObjects()).
-#define DE_SITTER_MAX_COSH	256.0	//	no object is kept from z + 1 = cosh d = 256 on
+//	(Version 6.3.1:  DE_SITTER_MAX_COSH, the cosh d = z + 1 = 256 from which version 6.2 kept
+//	no object, is gone:  the view keeps objects at every distance.)
 typedef struct
 {
 	Matrix		itsMatrix;			//	the object's placement in its tile, then the tile's matrix, then the view matrix

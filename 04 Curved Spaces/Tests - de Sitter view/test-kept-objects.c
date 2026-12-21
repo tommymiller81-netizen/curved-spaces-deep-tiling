@@ -483,13 +483,10 @@ static unsigned int PlainCount(
 			VectorTimesMatrix(&theWorld, aViewMatrix, &theCenter);
 			c = theCenter.v[3];
 			*aNumShown += 1.0;
-			if (c < DE_SITTER_MAX_COSH)
-			{
-				*anExpected	+= 1.0 / (c * c * c);
-				*aVariance	+= (1.0 / (c * c * c)) * (1.0 - 1.0 / (c * c * c));
-			}
+			*anExpected	+= 1.0 / (c * c * c);	//	version 6.3.1:  at every distance (was below cosh d = 256)
+			*aVariance	+= (1.0 / (c * c * c)) * (1.0 - 1.0 / (c * c * c));
 			u = DeSitterObjectNumber(theSeed ^ gSeedChange, aSlot, theNumAnchors, k);
-			if (gTally != NULL && c < DE_SITTER_MAX_COSH
+			if (gTally != NULL
 			 && c >= gTally->itsEdges[0] && c < gTally->itsEdges[gTally->itsNumBins])
 			{
 				unsigned int	theBin = 0;
@@ -502,7 +499,7 @@ static unsigned int PlainCount(
 				if (u * c * c * c < 1.0)
 					gTally->itsKept[theBin] += 1.0;
 			}
-			if (c < DE_SITTER_MAX_COSH && u * c * c * c < 1.0)
+			if (u * c * c * c < 1.0)
 			{
 				if (theNum < aMax)
 				{
@@ -1402,7 +1399,7 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 		theReach = theFullDepth;
 	theReach		-= 1.0e-6;	//	a margin for rounding
 	theNumFullTiles	= md->itsHoneycomb->itsNumCells;
-	theNumFull		= GatherKeptObjects(md, &theView, theFull, MAX_OBJECTS, DE_SITTER_MAX_COSH, &theNumBeyond);
+	theNumFull		= GatherKeptObjects(md, &theView, theFull, MAX_OBJECTS, HUGE_VAL, &theNumBeyond);
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		(void) PlainCount(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView,
@@ -1445,10 +1442,10 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 	//	The first frame on a new tiling makes the tiles' numbers and each row's list of tiles.
 	//	How long does it take, and how long does a later frame take?  (All eleven rows, in every direction.)
 	theStart		= Now();
-	theNumDeep		= GatherKeptObjects(md, &theView, theDeep, MAX_OBJECTS, DE_SITTER_MAX_COSH, &theNumBeyond);
+	theNumDeep		= GatherKeptObjects(md, &theView, theDeep, MAX_OBJECTS, HUGE_VAL, &theNumBeyond);
 	theFirstTime	= Now() - theStart;
 	theStart		= Now();
-	theNumAgain		= GatherKeptObjects(md, &theView, theDeep, MAX_OBJECTS, DE_SITTER_MAX_COSH, &theNumBeyond);
+	theNumAgain		= GatherKeptObjects(md, &theView, theDeep, MAX_OBJECTS, HUGE_VAL, &theNumBeyond);
 	theLaterTime	= Now() - theStart;
 	CHECK(theNumAgain == theNumDeep, "%s: the deep tiling keeps %u objects in one frame and %u in the next", theName, theNumDeep, theNumAgain);
 	printf("   the kept objects of all the rows take %.1f ms in the first frame on the deep tiling, and %.1f ms in the next\n",
@@ -1508,7 +1505,7 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 	RestoreFullTiling(md);
 	CHECK( ! md->itsHornInstalled && md->itsHoneycomb->itsNumCells == theNumFullTiles && EffectiveHorizonRadius(md) == theFullDepth,
 		"%s: the full tiling didn't come back as it was", theName);
-	theNumBack = GatherKeptObjects(md, &theView, theBack, MAX_OBJECTS, DE_SITTER_MAX_COSH, &theNumBeyond);
+	theNumBack = GatherKeptObjects(md, &theView, theBack, MAX_OBJECTS, HUGE_VAL, &theNumBeyond);
 	CHECK(theNumBack == theNumFull, "%s: with the full tiling back the collector keeps %u objects, before %u", theName, theNumBack, theNumFull);
 	if (theNumBack == theNumFull)
 		for (i = 0; i < theNumFull; i++)

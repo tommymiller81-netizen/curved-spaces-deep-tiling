@@ -5,6 +5,7 @@
 //	Modified November 2026: deeper hyperbolic tiling, and in version 3 the depth cues
 //	(brightness, fog and inverse-square dimming); see "Read Me - Deep Tiling.txt".
 //	Modified December 2026 (version 6.2): the de Sitter view; see "The de Sitter view" below.
+//	Modified December 2026 (version 6.3.1): the reversed depth; see "The reversed depth" below.
 
 #include <metal_stdlib>
 using namespace metal;
@@ -775,6 +776,66 @@ static float4 DeSitterGalaxyVertex(
 		aCenter.w);
 }
 
+//	Added December 2026 (version 6.3.1):  the reversed depth of a hyperbolic space.
+//
+//	The projection matrix (MakeProjectionMatrix() in CurvedSpacesProjection.c) gives a point
+//	at (x, y, z, w) in the observer's coordinates the depth (b z - a w)/z = (n - w/z)/(n - f),
+//	with n = 512 and f = 0.5 in a hyperbolic space.  Along a line of sight at angle θ from
+//	the center of the view, w/z = coth(d)/cos θ comes within about 2 e^(-2d) of its limit,
+//	so beyond a distance of about 5 the depths of everything farther round to the same few
+//	32-bit numbers near 0.99902.  The depth test can then no longer tell which image is in front.
+//	In a wide view that goes unseen, since distant images are too small, but in a narrow one
+//	the far sides of distant objects, and the objects behind them, show through in triangular
+//	shards that flicker as the view moves.
+//
+//	The reversed depth (w - z)/((n - 1) z) = (w/z - 1)/(n - 1) is 1 at the same near plane,
+//	w = n z, and falls towards 0 along every line of sight, where 32-bit numbers are dense,
+//	so it keeps about the same relative precision, near 10⁻⁷, at every distance.  It orders
+//	the points of a line of sight the other way round, so the depth test keeps the greater
+//	depth and the depth buffer starts at 0 (see -usesReversedDepthInSpace: in the renderer).
+//	Like the usual depth it is a function of w/z alone, which is linear across a triangle
+//	on the screen, so the rasterizer interpolates it exactly.
+//
+//	That precision needs w - z without the digits that are lost when two 32-bit numbers
+//	of size cosh d are subtracted.  So the renderer gives every matrix of the tiling group
+//	w - z in place of w, worked out in 64 bits from the whole matrix (see
+//	ConvertTileViewMatrixToSIMD() in CurvedSpacesProjection.c), and the vertex functions
+//	add z back for everything else that they do (UnshearedMatrix() below).  The images'
+//	places on the screen, which depend on x, y and z alone, don't change at all.
+//
+//	uniforms.itsReversedDepth is 1/(n - 1) in a hyperbolic space and 0 in the others,
+//	which keep the usual depth.  The de Sitter view's own instances (GPU_DE_SITTER_PROPER_SIZE)
+//	come with plain matrices, and each of their points is drawn at (U.x, U.y, U.z, |U|),
+//	U being its place in the proper geometry (see "The de Sitter view" above).  Near the
+//	horizon, straight ahead, |U| and U.z agree in more digits than a float holds, so their
+//	w - z is taken as (|U|² - U.z²) / (|U| + U.z) = (U.x² + U.y² + U.w²) / (|U| + U.z),
+//	which loses none (see DeSitterReversedW()).
+static float4x4 UnshearedMatrix(
+	float4x4	aMatrix)	//	gives w - z in place of w
+{
+	aMatrix[0].w += aMatrix[0].z;
+	aMatrix[1].w += aMatrix[1].z;
+	aMatrix[2].w += aMatrix[2].z;
+	aMatrix[3].w += aMatrix[3].z;
+
+	return aMatrix;
+}
+
+static float DeSitterReversedW(
+	float4	aProperPosition)	//	U, a point of the de Sitter view's proper geometry, drawn at (U.xyz, |U|)
+{
+	//	w - z of the point as it is drawn, |U| - U.z, without the loss of digits where U.z
+	//	is nearly |U|.  Where U.z ≤ 0 (behind the observer, where nothing shows) no digits
+	//	are lost either way, and |U| + U.z may be 0.
+	float	theNorm = length(aProperPosition);
+
+	return (aProperPosition.z > 0.0f ?
+				(aProperPosition.x * aProperPosition.x
+				 + aProperPosition.y * aProperPosition.y
+				 + aProperPosition.w * aProperPosition.w) / (theNorm + aProperPosition.z) :
+				theNorm - aProperPosition.z);
+}
+
 vertex VertexOutput CurvedSpacesVertexFunction(
 	VertexInput							in				[[ stage_in							]],
 	const device float4x4				*tilingGroup	[[ buffer(BufferIndexTilingGroup)	]],	//	includes view matrix (and antipodal map where appropriate)
@@ -814,7 +875,8 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 					theLuminosity,	//	added December 2026 (version 6.1) from here on
 					theFlattening;
 	bool			theProperSizeFlag,	//	added December 2026 (version 6.2) from here on
-					theDeSitterObject;
+					theDeSitterObject,
+					theShearedFlag;		//	added December 2026 (version 6.3.1)
 
 	//	Added December 2026 (version 6.2):  does the draw's objects keep their proper size,
 	//	and is this a hyperbolic space, where the vertex function has to put them in their places?
@@ -899,6 +961,12 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 
 	theTileToView = tilingGroup[theTile];
 
+	//	Added December 2026 (version 6.3.1):  with the reversed depth the matrix gives w - z
+	//	in place of w (see "The reversed depth" above), and all but the depth take the plain matrix.
+	theShearedFlag = (uniforms.itsReversedDepth != 0.0f && ! theDeSitterObject);
+	if (theShearedFlag)
+		theTileToView = UnshearedMatrix(theTileToView);
+
 	//	Added November 2026 (version 4):  the elliptical galaxy's disk faces the observer.
 	if (gEllipticalGalaxy && ! theDeSitterObject)	//	version 6.2:  see below for the de Sitter view
 		theModelPosition = EllipticalGalaxyVertex(theCenter, theCorner, theTileToView, uniforms.itsCurvature, theAxis, theFlattening);
@@ -955,6 +1023,13 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 			out.position = uniforms.itsProjectionMatrixForBoxBack  * theTransformedPosition;
 			break;
 	}
+
+	//	Added December 2026 (version 6.3.1):  the reversed depth (see above).  Here out.position.w
+	//	is the z of theTransformedPosition, and only the depth changes.
+	if (uniforms.itsReversedDepth != 0.0f)
+		out.position.z = uniforms.itsReversedDepth * (theShearedFlag ?
+							(tilingGroup[theTile] * theModelPosition).w :
+							DeSitterReversedW(theProperPosition));
 
 	//	texture coordinates
 	out.texCoords = in.tex;
@@ -1188,7 +1263,9 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	PointVertexOutput	out;
 	float4				theTransformedPosition,
 						theProperPosition;	//	added December 2026 (version 6.2)
-	bool				theDeSitterObject;	//	added December 2026 (version 6.2)
+	float4x4			theTileToView;		//	added December 2026 (version 6.3.1)
+	bool				theDeSitterObject,	//	added December 2026 (version 6.2)
+						theShearedFlag;		//	added December 2026 (version 6.3.1)
 	uint				thePoint,		//	added November 2026 (version 5)
 						theSeed,
 						theEntry;		//	added December 2026 (version 6.1)
@@ -1238,21 +1315,33 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 		theStarSize		= variety[theEntry].itsSize;	//	version 6.1, step 8:  a star's size
 	}
 
-	theTransformedPosition	= tilingGroup[iid] * pointPositions[thePoint];
-
 	//	Added December 2026 (version 6.2):  the point of an object in the de Sitter view of
 	//	a hyperbolic space, where the instance's matrix is the object's placement in the proper
 	//	geometry (see CurvedSpacesVertexFunction, and "The de Sitter view" above).
 	theDeSitterObject	= (placement.itsDeSitter & GPU_DE_SITTER_PROPER_SIZE) != 0u
 						&& uniforms.itsCurvature < -0.5f;
+
+	//	Added December 2026 (version 6.3.1):  with the reversed depth the matrix gives w - z
+	//	in place of w (see CurvedSpacesVertexFunction, and "The reversed depth" above).
+	theTileToView	= tilingGroup[iid];
+	theShearedFlag	= (uniforms.itsReversedDepth != 0.0f && ! theDeSitterObject);
+	if (theShearedFlag)
+		theTileToView = UnshearedMatrix(theTileToView);
+
+	theTransformedPosition	= theTileToView * pointPositions[thePoint];
+
 	theProperPosition	= float4(0.0f, 0.0f, 0.0f, 1.0f);
 	if (theDeSitterObject)
 	{
-		theProperPosition		= tilingGroup[iid] * DeSitterProperPoint(pointPositions[thePoint]);
+		theProperPosition		= theTileToView * DeSitterProperPoint(pointPositions[thePoint]);
 		theTransformedPosition	= float4(theProperPosition.xyz, length(theProperPosition));
 	}
 
 	out.position			= uniforms.itsProjectionMatrixForBoxFull * theTransformedPosition;
+	if (uniforms.itsReversedDepth != 0.0f)	//	version 6.3.1:  the reversed depth
+		out.position.z = uniforms.itsReversedDepth * (theShearedFlag ?
+							(tilingGroup[iid] * pointPositions[thePoint]).w :
+							DeSitterReversedW(theProperPosition));
 	out.pointSize			= (placement.itsPointSizePx > 0.0f ? placement.itsPointSizePx : uniforms.itsPointSizePx);	//	version 6.0.1:  each placement's
 
 	//	Modified November 2026 (version 3):  brightness, fog and inverse-square dimming,

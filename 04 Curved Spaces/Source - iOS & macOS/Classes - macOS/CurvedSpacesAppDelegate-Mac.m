@@ -170,10 +170,12 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	NSMenu			*theMenuBar,
 					*theMenu,
 					*theSubmenu,
-					*theIconMenu;	//	version 6.2.2
+					*theIconMenu,	//	version 6.2.2
+					*theLayoutMenu;	//	version 6.3.1
 	NSMenuItem		*theItemWithKeyModifier,
 					*theWindowItem,	//	version 6
-					*theIconItem;	//	version 6.2.2
+					*theIconItem,	//	version 6.2.2
+					*theLayoutItem;	//	version 6.3.1
 	unsigned int	i;
 	
 	static const struct
@@ -326,15 +328,24 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 
 		//	Added November 2026 (English only)
 		[theMenu addItem:[NSMenuItem separatorItem]];
-		[theMenu addItemWithTitle:@"Deep Tiling Controls…"
+		//	Modified December 2026 (version 6.3.1):  Command-D shows the panel or hides it, and the item
+		//	says which it will do (was "Deep Tiling Controls…", which only showed it;  see -validateMenuItem:
+		//	in CurvedSpacesWindowController.m).
+		[theMenu addItemWithTitle:@"Hide Deep Tiling Panel"
 			action:@selector(commandDeepTilingPanel:) keyEquivalent:@"d"];
 		//	Modified November 2026 (version 6.0.1):  the panel's three forms (was "Show All Deep Tiling Tabs at Once").
-		[[theMenu addItemWithTitle:@"Simple Deep Tiling Panel"
+		//	Version 6.3.1:  in a submenu of their own (were "Simple Deep Tiling Panel", "Deep Tiling Panel with
+		//	Tabs" and "Deep Tiling Panel with All Tabs at Once" in the View menu itself).
+		theLayoutMenu = [[NSMenu alloc] initWithTitle:@"Deep Tiling Panel Layout"];
+		[[theLayoutMenu addItemWithTitle:@"Simple"
 			action:@selector(commandDeepTilingPanelMode:) keyEquivalent:@""] setTag:0];	//	DTP_PANEL_SIMPLE
-		[[theMenu addItemWithTitle:@"Deep Tiling Panel with Tabs"
+		[[theLayoutMenu addItemWithTitle:@"Tabs"
 			action:@selector(commandDeepTilingPanelMode:) keyEquivalent:@""] setTag:1];	//	DTP_PANEL_TABS
-		[[theMenu addItemWithTitle:@"Deep Tiling Panel with All Tabs at Once"
+		[[theLayoutMenu addItemWithTitle:@"All Tabs at Once"
 			action:@selector(commandDeepTilingPanelMode:) keyEquivalent:@""] setTag:2];	//	DTP_PANEL_ALL
+		theLayoutItem = [[NSMenuItem alloc] initWithTitle:@"Deep Tiling Panel Layout" action:NULL keyEquivalent:@""];
+		[theLayoutItem setSubmenu:theLayoutMenu];
+		[theMenu addItem:theLayoutItem];
 
 #ifdef HANTZSCHE_WENDT_AXES
 //		[theMenu addItemWithTitle:GetLocalizedTextAsNSString(u"Hantzsche-Wendt Axes")

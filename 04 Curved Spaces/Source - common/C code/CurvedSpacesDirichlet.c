@@ -5498,9 +5498,10 @@ double NearestEdgeInView(
 //	The de Sitter view's objects in a hyperbolic space (see itsDeSitterView in ModelData).
 //
 //	The view keeps each object with probability 1/cosh³ d, d being the distance from
-//	the observer to the object's center, and none from z + 1 = cosh d = DE_SITTER_MAX_COSH
-//	on.  Each object has a number u, uniform from 0 to 1, fixed by its tile, its row
-//	(ObjectSlot) and its index in its tile, and the object is kept while
+//	the observer to the object's center, at every distance (version 6.3.1:  before, none
+//	from z + 1 = cosh d = 256 on).  Each object has a number u, uniform from 0 to 1,
+//	fixed by its tile, its row (ObjectSlot) and its index in its tile, and the object
+//	is kept while
 //
 //		u cosh³ d < 1.
 //
@@ -5675,8 +5676,7 @@ static double ThinningBound(
 	double	aLeastCosh)	//	no object of the tile lies nearer the observer than this, as cosh d
 {
 	//	P:  no object of the tile is kept with a greater probability.
-	if (aLeastCosh >= DE_SITTER_MAX_COSH)
-		return 0.0;
+	//	(Version 6.3.1:  at every distance;  before, 0 from cosh d = 256 on.)
 	return (aLeastCosh > 1.0 ? 1.0 / (aLeastCosh * aLeastCosh * aLeastCosh) : 1.0);
 }
 
@@ -6132,8 +6132,7 @@ unsigned int CollectDeSitterObjects(
 			else
 				VectorTimesMatrix(theTileCenter, aViewMatrix, &theObjectCenter);
 			theCosh = theObjectCenter.v[3];
-			if ( ! (theCosh < DE_SITTER_MAX_COSH)
-			 || theNumber * theCosh * theCosh * theCosh >= 1.0)
+			if ( ! (theNumber * theCosh * theCosh * theCosh < 1.0) )	//	version 6.3.1:  at every distance (was none from cosh d = 256 on)
 				continue;
 
 			//	its entry of the row's variety, and whether it may show in the view
@@ -6242,8 +6241,10 @@ void DeSitterProperPlacement(
 	//		(c.xyz, 1) / c.w.
 	//
 	//	They are orthonormal because M preserves the Lorentz inner product.
-	//	(The first three lose up to cosh² d of M's precision, d being the object's distance:
-	//	at most 256², which leaves double precision far ahead of the GPU's single precision.)
+	//	(The first three lose up to cosh² d of M's precision, d being the object's distance.
+	//	Double precision stays ahead of the GPU's single precision out to d = 10, where
+	//	cosh² d is 1.2 × 10⁸;  version 6.2 kept no object beyond d = 6.24, and the view
+	//	keeps one beyond d = 10 with a probability under 10⁻¹².)
 	double			*c,
 					theFactor;
 	unsigned int	i,

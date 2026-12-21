@@ -55,6 +55,21 @@ double	BridgeRedshiftLightFactor(double t, int aBlackBeyondRange);
 int		BridgeLegend(int aLaw, int aBlackBeyondRange, double aRedshiftRange, int aDeSitterView,
 			char *aBuffer, unsigned int aBufferSize);
 
+//	Added December 2026 (version 6.3.1):  the reversed depth of a hyperbolic space
+//	(test-gpu-reversed-depth.cpp).
+//
+//	Load the space again, put the observer at a random place in the central tile, looking in
+//	a random direction, build a telescope tiling down the line of sight as the program does
+//	(BuildTelescopeTiling()), and give each of its tiles' matrices times the view matrix,
+//	in double precision, as the renderer computes them (acting on row vectors).
+//	Returns the number of tiles, or -1 if the tiling wasn't built.
+int		BridgeTelescopeTileViews(const char *aPath, double aBuildRadius, unsigned long long aSeed,
+			double aConeDepth, double aConeHalfAngle, double (*someTileViews)[4][4], int aMaxNumTiles);
+
+//	ConvertTileViewMatrixToSIMD() and ReversedDepthFactor() (CurvedSpacesProjection.c).
+void	BridgeTileViewToGPU(const double aMatrix[4][4], int aReversedDepthFlag, float aGPUMatrix[16]);
+double	BridgeReversedDepthFactor(void);
+
 #ifdef __cplusplus
 }
 #endif

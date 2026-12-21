@@ -219,3 +219,78 @@ int BridgeLegend(
 
 	return theLawInUse;
 }
+
+
+//	Added December 2026 (version 6.3.1):  the reversed depth of a hyperbolic space.
+
+int BridgeTelescopeTileViews(
+	const char			*aPath,
+	double				aBuildRadius,
+	unsigned long long	aSeed,
+	double				aConeDepth,
+	double				aConeHalfAngle,	//	in radians
+	double				(*someTileViews)[4][4],
+	int					aMaxNumTiles)
+{
+	ModelData		*md;
+	uint64_t		theState = aSeed;
+	Matrix			theRotation,
+					theTranslation,
+					thePlacement,
+					theView,
+					theTileView;
+	double			theReach;
+	unsigned int	theNum,
+					i;
+
+	//	a fresh copy of the space, since the telescope build replaces its tiling
+	if (gModel != NULL)
+	{
+		ShutDownModelData(gModel);	//	frees its tiling and the rest (CurvedSpacesInit.c)
+		free(gModel);
+		gModel = NULL;
+	}
+	if (BridgeOpen(aPath, aBuildRadius) != 0)
+		return -1;
+	md = gModel;
+
+	//	the observer, as in BridgeCollect(), half way out to the outradius at most
+	theReach = 0.5 * DirichletDomainOutradius(md->itsDirichletDomain);
+	MatrixRotation(&theRotation, 6.0 * RandomFraction(&theState) - 3.0, 6.0 * RandomFraction(&theState) - 3.0, 6.0 * RandomFraction(&theState) - 3.0);
+	MatrixTranslation(&theTranslation, md->itsSpaceType,
+		theReach * (2.0 * RandomFraction(&theState) - 1.0), theReach * (2.0 * RandomFraction(&theState) - 1.0), theReach * (2.0 * RandomFraction(&theState) - 1.0));
+	MatrixProduct(&theRotation, &theTranslation, &thePlacement);
+	StayInDirichletDomain(md->itsDirichletDomain, &thePlacement);
+	md->itsUserBodyPlacement = thePlacement;
+
+	if (BuildTelescopeTiling(md, aConeDepth, aConeHalfAngle) != NULL)
+		return -1;
+	MatrixGeometricInverse(&md->itsUserBodyPlacement, &theView);
+
+	theNum = md->itsHoneycomb->itsNumCells;
+	if (theNum > (unsigned int) aMaxNumTiles)
+		theNum = (unsigned int) aMaxNumTiles;
+	for (i = 0; i < theNum; i++)
+	{
+		MatrixProduct(&md->itsHoneycomb->itsCells[i].itsMatrix, &theView, &theTileView);
+		memcpy(someTileViews[i], theTileView.m, sizeof(someTileViews[i]));
+	}
+
+	return (int) theNum;
+}
+
+void BridgeTileViewToGPU(
+	const double	aMatrix[4][4],
+	int				aReversedDepthFlag,
+	float			aGPUMatrix[16])
+{
+	simd_float4x4	theMatrix;
+
+	theMatrix = ConvertTileViewMatrixToSIMD(aMatrix, aReversedDepthFlag != 0);
+	memcpy(aGPUMatrix, &theMatrix, 16 * sizeof(float));
+}
+
+double BridgeReversedDepthFactor(void)
+{
+	return ReversedDepthFactor();
+}

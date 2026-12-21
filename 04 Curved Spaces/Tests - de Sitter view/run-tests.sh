@@ -126,6 +126,11 @@ build_everything()
 		-c "$HERE/test-gpu-view-on.cpp" -o "$OUT/test-gpu-view-on.o"
 	"$CXX" "$OUT/test-gpu-view-on.o" "$OUT/gpu_bridge.o" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 		"${LIBRARIES[@]}" -o "$OUT/test-gpu-view-on"
+	#	version 6.3.1:  the reversed depth of hyperbolic spaces
+	"$CXX" "${CXX_FLAGS[@]}" -I "$OUT/now"    -I "$COMMON" \
+		-c "$HERE/test-gpu-reversed-depth.cpp" -o "$OUT/test-gpu-reversed-depth.o"
+	"$CXX" "$OUT/test-gpu-reversed-depth.o" "$OUT/gpu_bridge.o" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
+		"${LIBRARIES[@]}" -o "$OUT/test-gpu-reversed-depth"
 }
 
 FAILED=0
@@ -206,6 +211,10 @@ run_everything()
 	run_test "3. The kept objects as the renderer's instance buffers take them"	"$OUT/test-instance-buffers" "${SOME_SPACES[@]}"
 	run_test "4. The GPU functions with the view off, before and after"			compare_view_off "$NUM_DRAWS"
 	run_test "5. The GPU functions with the view on"							"$OUT/test-gpu-view-on" "${SOME_SPACES[@]}"
+	#	Each telescope tiling comes with the build radius, the cone's depth and its half-angle in radians:
+	#	down to the narrowest fields of view, as deep as the program's telescope tilings reach.
+	REVERSED_DEPTH=("$SPACES/Hyperbolic First.gen" 3.0 13.5 0.0002  "$SPACES/Hyperbolic First.gen" 3.0 7.0 0.1  "$SPACES/Mirrored Dodecahedron.gen" 3.0 12.0 0.0005  "$SPACES/Seifert Weber R.gen" 3.0 11.0 0.001)
+	run_test "13. The depth of hyperbolic spaces, out to the farthest tiles"	"$OUT/test-gpu-reversed-depth" "${REVERSED_DEPTH[@]}"
 
 	echo
 	if [ "$FAILED" = "0" ]

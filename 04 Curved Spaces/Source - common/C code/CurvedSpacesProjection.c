@@ -3,6 +3,8 @@
 //	© 2022 by Jeff Weeks
 //	See TermsOfUse.txt
 //	Modified November 2026: deeper hyperbolic tiling (see "Read Me - Deep Tiling.txt").
+//	Modified December 2026 (version 6.3.1): the reversed depth of a hyperbolic space
+//	(ReversedDepthFactor() and ConvertTileViewMatrixToSIMD(), at the end).
 
 #include "CurvedSpaces-Common.h"
 #include "GeometryGamesUtilities-Common.h"
@@ -443,4 +445,40 @@ void MakeProjectionMatrix(
 			Matrix44Product(aProjectionMatrix, theFullToBackCompressionMatrix,  aProjectionMatrix);
 			break;
 	}
+}
+
+
+//	Added December 2026 (version 6.3.1):  the reversed depth of a hyperbolic space
+//	(see "The reversed depth" in CurvedSpacesGPUFunctions.metal).
+
+double ReversedDepthFactor(void)
+{
+	//	The reversed depth (w - z)/((n - 1) z) is 1 at the near plane w = n z,
+	//	the same near plane as MakeProjectionMatrix()'s, and tends to 0 far away.
+	return 1.0 / (W_NEAR_CLIP - 1.0);
+}
+
+simd_float4x4 ConvertTileViewMatrixToSIMD(
+	const double	aMatrix[4][4],		//	a tile's (or an object's) matrix composed with the view matrix;
+										//		acts on row vectors, as all of the program's matrices do
+	bool			aReversedDepthFlag)	//	true in a hyperbolic space with the version 3 (and later) GPU functions
+{
+	double			theMatrix[4][4];
+	unsigned int	i,
+					j;
+
+	if ( ! aReversedDepthFlag )
+		return ConvertMatrix44ToSIMD(aMatrix);
+
+	//	The matrix that gives w - z in place of w.  The subtraction is done here, in 64 bits,
+	//	on the matrix's own entries.  Done on the GPU, in 32 bits, on coordinates of size cosh d,
+	//	it would lose the digits that the reversed depth needs.
+	for (i = 0; i < 4; i++)
+	{
+		for (j = 0; j < 3; j++)
+			theMatrix[i][j] = aMatrix[i][j];
+		theMatrix[i][3] = aMatrix[i][3] - aMatrix[i][2];
+	}
+
+	return ConvertMatrix44ToSIMD((const double (*)[4]) theMatrix);
 }

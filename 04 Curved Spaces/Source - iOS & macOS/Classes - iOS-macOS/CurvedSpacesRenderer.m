@@ -435,7 +435,8 @@ static id<MTLTexture>				LoadTexture(MTKTextureLoader *aTextureLoader, NSString 
 //	Added November 2026 (version 3).
 static void							ReportGPUFunctionFallback(NSString *someMessages);
 static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matrix *aViewMatrix,
-										simd_float4x4 *aPlainBufferData, simd_float4x4 *aReflectedBufferData, simd_float4x4 *aFullBufferData);
+										simd_float4x4 *aPlainBufferData, simd_float4x4 *aReflectedBufferData, simd_float4x4 *aFullBufferData,
+										bool aReversedDepthFlag);	//	version 6.3.1
 
 @interface CurvedSpacesRenderer()
 
@@ -447,6 +448,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 - (void)   setUpDepthStencilState;
 - (void)shutDownDepthStencilState;
+- (bool)usesReversedDepthInSpace:(SpaceType)aSpaceType;								//	added December 2026 (version 6.3.1)
+- (id<MTLDepthStencilState>)depthStencilStateForSpace:(SpaceType)aSpaceType;			//	version 6.3.1
+- (id<MTLDepthStencilState>)transparentDepthStencilStateForSpace:(SpaceType)aSpaceType;	//	version 6.3.1
 
 - (void)   setUpFixedBuffersWithModelData:(ModelData *)md;
 - (void)shutDownFixedBuffers;
@@ -514,6 +518,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								itsRenderPipelineStateNoFogBoxBackCubeMap;
 	id<MTLDepthStencilState>	itsDepthStencilState,
 								itsTransparentDepthStencilState;	//	added November 2026 (version 5):  tests depth without writing it
+	//	Added December 2026 (version 6.3.1):  the same two for the reversed depth of a hyperbolic space,
+	//	which keep the greater depth (see -usesReversedDepthInSpace:).
+	id<MTLDepthStencilState>	itsReversedDepthStencilState,
+								itsReversedTransparentDepthStencilState;
 
 	//	Added November 2026:  point sources, and objects at the centers of faces or at vertices.
 	id<MTLRenderPipelineState>	itsPointPipelineStateSphericalFog,
@@ -864,6 +872,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Added November 2026 (version 6.0.1):  the legend goes over everything.
 	[theDepthStencilDescriptor setDepthCompareFunction:MTLCompareFunctionAlways];
 	itsLegendDepthStencilState = [itsDevice newDepthStencilStateWithDescriptor:theDepthStencilDescriptor];
+
+	//	Added December 2026 (version 6.3.1):  the reversed depth keeps the greater depth.
+	[theDepthStencilDescriptor setDepthCompareFunction:MTLCompareFunctionGreater];
+	[theDepthStencilDescriptor setDepthWriteEnabled:YES];
+	itsReversedDepthStencilState = [itsDevice newDepthStencilStateWithDescriptor:theDepthStencilDescriptor];
+	[theDepthStencilDescriptor setDepthWriteEnabled:NO];
+	itsReversedTransparentDepthStencilState = [itsDevice newDepthStencilStateWithDescriptor:theDepthStencilDescriptor];
 }
 
 - (void)shutDownDepthStencilState
@@ -871,6 +886,28 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsDepthStencilState			= nil;
 	itsTransparentDepthStencilState	= nil;
 	itsLegendDepthStencilState		= nil;	//	version 6.0.1
+	itsReversedDepthStencilState			= nil;	//	version 6.3.1
+	itsReversedTransparentDepthStencilState	= nil;
+}
+
+//	Added December 2026 (version 6.3.1):  a hyperbolic space has the reversed depth (see "The reversed depth"
+//	in CurvedSpacesGPUFunctions.metal), unless the program fell back on the version 2.1 GPU functions,
+//	which know nothing of it.  There the depth buffer starts at 0 and the depth test keeps the greater
+//	depth, the tile matrices give w - z in place of w (see ConvertTileViewMatrixToSIMD()), and
+//	the uniforms' itsReversedDepth says so to the GPU functions.  The other spaces keep the usual depth.
+- (bool)usesReversedDepthInSpace:(SpaceType)aSpaceType
+{
+	return (itsDepthCuesAvailable && aSpaceType == SpaceHyperbolic);
+}
+
+- (id<MTLDepthStencilState>)depthStencilStateForSpace:(SpaceType)aSpaceType
+{
+	return ([self usesReversedDepthInSpace:aSpaceType] ? itsReversedDepthStencilState : itsDepthStencilState);
+}
+
+- (id<MTLDepthStencilState>)transparentDepthStencilStateForSpace:(SpaceType)aSpaceType
+{
+	return ([self usesReversedDepthInSpace:aSpaceType] ? itsReversedTransparentDepthStencilState : itsTransparentDepthStencilState);
 }
 
 - (void)setUpFixedBuffersWithModelData:(ModelData *)md
@@ -1239,6 +1276,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Added December 2026 (version 6.2):  "Black beyond the range", which goes with the redshift colors.
 	theUniformData->itsRedshiftBlack	= ((md->itsBlackBeyondRange && md->itsRedshiftColoring != RedshiftColoringNone) ? 1.0f : 0.0f);
 
+	//	Added December 2026 (version 6.3.1):  the reversed depth of a hyperbolic space (see -usesReversedDepthInSpace:).
+	theUniformData->itsReversedDepth	= ([self usesReversedDepthInSpace:md->itsSpaceType] ? (float) ReversedDepthFactor() : 0.0f);
+
 	//	Weeks' fog, below, is used only by the version 2.1 fallback GPU functions.
 	//	(Modified November 2026, version 3:  it scales to the effective drawing depth.)
 
@@ -1320,7 +1360,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	simd_float4x4	*theInvertedMatrix;
 	Matrix			theInvertedTileMatrix,
 					theInvertedTileViewMatrix;
+	bool			theReversedDepthFlag;	//	added December 2026 (version 6.3.1)
 
+
+	//	Added December 2026 (version 6.3.1):  with the reversed depth of a hyperbolic space
+	//	the matrices give w - z in place of w (see -usesReversedDepthInSpace:).
+	//	The inverted matrices, for the back hemisphere of a spherical space, stay as they are.
+	theReversedDepthFlag = [self usesReversedDepthInSpace:md->itsSpaceType];
 
 	//	If no honeycomb is present, release all buffers and return.
 	if (md->itsHoneycomb == NULL)
@@ -1471,7 +1517,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	 && md->itsViewpoint == ViewpointIntrinsic
 #endif
 	 && WriteVisibleTileMatricesInParallel(md->itsHoneycomb, &aMatrixSet.itsViewMatrix,
-			thePlainBufferData, theReflectedBufferData, theFullBufferData))
+			thePlainBufferData, theReflectedBufferData, theFullBufferData, theReversedDepthFlag))
 	{
 		thePlainMatrix		+= aTilingBufferSet->itsNumPlainTiles;
 		theReflectedMatrix	+= aTilingBufferSet->itsNumReflectedTiles;
@@ -1492,7 +1538,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		if (md->itsViewpoint != ViewpointIntrinsic)
 			MatrixProduct(&theTileViewMatrix, &theTranslation, &theTileViewMatrix);
 #endif
-		theTileViewMatrixAsSIMD = ConvertMatrix44ToSIMD(theTileViewMatrix.m);
+		theTileViewMatrixAsSIMD = ConvertTileViewMatrixToSIMD(theTileViewMatrix.m, theReversedDepthFlag);	//	version 6.3.1
 
 		//	Write the tile-view matrix to either the plain buffer or the reflected buffer, as appropriate.
 		if (theTileViewMatrix.itsParity == ImagePositive)
@@ -2107,6 +2153,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						md->itsFogFlag);
 	itsNarrowView = (FieldOfViewZoomFactor(md->itsFieldOfView) >= 2.0);
 
+	//	Added December 2026 (version 6.3.1):  the reversed depth of a hyperbolic space starts at 0,
+	//	the far end of every line of sight;  the usual depth starts at 1 (see -usesReversedDepthInSpace:).
+	//	The render pass descriptor comes from GeometryGamesRenderer.m, for the screen or for an image.
+	[[aRenderPassDescriptor depthAttachment] setClearDepth:([self usesReversedDepthInSpace:md->itsSpaceType] ? 0.0 : 1.0)];
+
 	//	Create a MTLRenderCommandEncoder no matter what,
 	//	to ensure that the framebuffer gets cleared to the background color,
 	//	but then...
@@ -2115,7 +2166,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	...draw a tiling only if itsTotalNumTiles > 0.
 	if (theTilingBufferSet->itsTotalNumTiles > 0)
 	{
-		[theRenderEncoder setDepthStencilState:itsDepthStencilState];
+		[theRenderEncoder setDepthStencilState:[self depthStencilStateForSpace:md->itsSpaceType]];	//	version 6.3.1:  for the space
 
 		[theRenderEncoder setVertexBuffer:theUniformBuffer
 							offset:0
@@ -2310,6 +2361,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 //	the objects at face centers are instances, like those at vertices.
 #define FACE_OBJECT_DEPTH_BIAS		(-16.0f)	//	version 6:  a galaxy in a face's plane stays in front of the face's wall
 #define FACE_OBJECT_SLOPE_BIAS		(-1.0f)
+//	Added December 2026 (version 6.3.1):  the same for the reversed depth of a hyperbolic space, which keeps
+//	the greater depth.  The unit in which a 32-bit depth buffer counts the bias is a fixed share of the depth
+//	itself, about 10⁻⁷, so 64 units, a few millionths of the depth, keep the object ahead of its wall's
+//	rounding at every distance.
+#define FACE_OBJECT_REVERSED_DEPTH_BIAS	(64.0f)
+#define FACE_OBJECT_REVERSED_SLOPE_BIAS	(1.0f)
 - (void)encodeObjectsWithEncoder:	(id<MTLRenderCommandEncoder>)anEncoder
 					 objectFrame:	(ObjectFrameData *)aFrame
 						  tiling:	(TilingBufferSet *)aTilingBufferSet
@@ -2339,9 +2396,24 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 									theLevel;
 	CenterpieceType					t;
 	MeshSet							*theMeshSet;
+	float							theDepthBias,	//	added December 2026 (version 6.3.1)
+									theSlopeBias;
 
 	if (aFrame == nil)
 		return;
+
+	//	Added December 2026 (version 6.3.1):  the reversed depth of a hyperbolic space keeps
+	//	the greater depth, so there an object in a face's plane is pushed forwards by a positive bias.
+	if ([self usesReversedDepthInSpace:md->itsSpaceType])
+	{
+		theDepthBias	= FACE_OBJECT_REVERSED_DEPTH_BIAS;
+		theSlopeBias	= FACE_OBJECT_REVERSED_SLOPE_BIAS;
+	}
+	else
+	{
+		theDepthBias	= FACE_OBJECT_DEPTH_BIAS;
+		theSlopeBias	= FACE_OBJECT_SLOPE_BIAS;
+	}
 
 	//	Each draw finds placement data, tile seeds and placements bound;  the GPU functions
 	//	read the last two only for scattered objects, so the uniform buffer stands in otherwise.
@@ -2374,7 +2446,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			 && aFrame->itsMeshSets[s][0] != nil)
 			{
 				if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
-					[anEncoder setDepthBias:FACE_OBJECT_DEPTH_BIAS slopeScale:FACE_OBJECT_SLOPE_BIAS clamp:0.0f];
+					[anEncoder setDepthBias:theDepthBias slopeScale:theSlopeBias clamp:0.0f];
 				[self encodeMeshWithEncoder:	anEncoder
 									meshSet:	aFrame->itsMeshSets[s][0]
 									 tiling:	theInstances
@@ -2396,7 +2468,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				if (theInstances->itsTotalNumTiles > 0)
 				{
 					if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
-						[anEncoder setDepthBias:FACE_OBJECT_DEPTH_BIAS slopeScale:FACE_OBJECT_SLOPE_BIAS clamp:0.0f];
+						[anEncoder setDepthBias:theDepthBias slopeScale:theSlopeBias clamp:0.0f];
 					[self encodeMeshWithEncoder:	anEncoder
 										meshSet:	aFrame->itsMeshSets[s][0]
 										 tiling:	theInstances
@@ -2458,7 +2530,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				[anEncoder setFragmentTexture:itsObjectTextures[t] atIndex:TextureIndexPrimary];
 				theLevel = ((t == CenterpieceGalaxyCluster && ! aFrame->itsDeSitterInstances) ? aTilingBufferSet->itsClusterLevels[b] : 0);
 				if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
-					[anEncoder setDepthBias:FACE_OBJECT_DEPTH_BIAS slopeScale:FACE_OBJECT_SLOPE_BIAS clamp:0.0f];
+					[anEncoder setDepthBias:theDepthBias slopeScale:theSlopeBias clamp:0.0f];
 
 				for (p = 0; p < NumObjectParts(t); p++)
 				{
@@ -2505,7 +2577,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		}
 	}
 
-	[anEncoder setDepthStencilState:itsDepthStencilState];
+	[anEncoder setDepthStencilState:[self depthStencilStateForSpace:md->itsSpaceType]];	//	version 6.3.1:  for the space
 
 	//	Added November 2026 (version 6.0.1):  the point sources and the quasars' nuclei, last,
 	//	so that a nucleus shows in front of its own halo.  (The partly transparent objects
@@ -2659,7 +2731,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		[anEncoder setRenderPipelineState:thePipelineState];
 	}
 	[anEncoder setDepthStencilState:((aMesh->itsEllipticalFlag || aMesh->itsNoDepthWriteFlag) ?
-										itsTransparentDepthStencilState : itsDepthStencilState)];
+										[self transparentDepthStencilStateForSpace:aSpaceType] :
+										[self depthStencilStateForSpace:aSpaceType])];	//	version 6.3.1:  for the space
 	[anEncoder setCullMode:MTLCullModeNone];				//	the transparent content is 2-sided
 	[anEncoder setFrontFacingWinding:MTLWindingClockwise];	//	unnecessary but harmless
 	[anEncoder setVertexBuffer:aMesh->itsVertexBuffer offset:0 atIndex:BufferIndexVertexAttributes];
@@ -3853,8 +3926,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					*theReflectedEntries,
 					*theFullEntries,
 					theEntry;
+	bool			theReversedDepthFlag;	//	added December 2026 (version 6.3.1)
 
 	theVertexFlag = (aSlot == ObjectSlotVertex);
+
+	//	Added December 2026 (version 6.3.1):  with the reversed depth of a hyperbolic space
+	//	the matrices give w - z in place of w (see -usesReversedDepthInSpace:).
+	theReversedDepthFlag = [self usesReversedDepthInSpace:md->itsSpaceType];
 
 	aBufferSet->itsNumPlainTiles		= 0;
 	aBufferSet->itsNumReflectedTiles	= 0;
@@ -4086,7 +4164,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			//	The anchor's placement has positive parity, so theObjectMatrix
 			//	has the same parity as theTileViewMatrix.
 			MatrixProduct(&thePlacements[k], &theTileViewMatrix, &theObjectMatrix);
-			theObjectMatrixAsSIMD = ConvertMatrix44ToSIMD(theObjectMatrix.m);
+			theObjectMatrixAsSIMD = ConvertTileViewMatrixToSIMD(theObjectMatrix.m, theReversedDepthFlag);	//	version 6.3.1
 			theEntry = (theVarietyFlag ? VarietyEntryIndex(md, aSlot, theCell->itsScatterSeed, k) : 0);	//	version 6.1
 
 			if (theFullBufferFlag)
@@ -4339,13 +4417,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:0 atIndex:BufferIndexTileSeeds];
 
 	if (itsSlotPlacement.itsSpikes != GPU_SPIKES_NONE)	//	version 6.1, step 8:  a star is blended, and writes no depth
-		[aRenderEncoder setDepthStencilState:itsTransparentDepthStencilState];
+		[aRenderEncoder setDepthStencilState:[self transparentDepthStencilStateForSpace:aSpaceType]];	//	version 6.3.1:  for the space
 	[aRenderEncoder drawPrimitives:	MTLPrimitiveTypePoint
 						vertexStart:	0
 						vertexCount:	aPointCount
 					  instanceCount:	aTilingBufferSet->itsTotalNumTiles];
 	if (itsSlotPlacement.itsSpikes != GPU_SPIKES_NONE)
-		[aRenderEncoder setDepthStencilState:itsDepthStencilState];
+		[aRenderEncoder setDepthStencilState:[self depthStencilStateForSpace:aSpaceType]];
 
 	thePlacementData = itsSlotPlacement;	//	version 6.0.1
 	[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
@@ -6023,7 +6101,8 @@ static bool WriteVisibleTileMatricesInParallel(
 	Matrix			*aViewMatrix,
 	simd_float4x4	*aPlainBufferData,
 	simd_float4x4	*aReflectedBufferData,
-	simd_float4x4	*aFullBufferData)
+	simd_float4x4	*aFullBufferData,
+	bool			aReversedDepthFlag)	//	added December 2026 (version 6.3.1):  see ConvertTileViewMatrixToSIMD()
 {
 	unsigned int	theNumCells,
 					theNumBlocks,
@@ -6098,7 +6177,7 @@ static bool WriteVisibleTileMatricesInParallel(
 		for (k = theStart; k < theStop; k++)
 		{
 			MatrixProduct(&theCells[k]->itsMatrix, aViewMatrix, &theTileViewMatrix);
-			theTileViewMatrixAsSIMD = ConvertMatrix44ToSIMD(theTileViewMatrix.m);
+			theTileViewMatrixAsSIMD = ConvertTileViewMatrixToSIMD(theTileViewMatrix.m, aReversedDepthFlag);	//	version 6.3.1
 
 			if (theCells[k]->itsMatrix.itsParity == aViewMatrix->itsParity)
 				*thePlainMatrix++		= theTileViewMatrixAsSIMD;

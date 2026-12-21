@@ -31,7 +31,10 @@
 #	and after can notice (C01 to C04).  Version 6.3 (14 December 2026) adds the
 #	rows of up to 1,024 objects a tile in the de Sitter view (D01 to D11):  the
 #	limits and the counts the views draw, the numbers per tile in full, the blocks
-#	of objects the thinning passes over, and the evenly spread points.
+#	of objects the thinning passes over, and the evenly spread points.  Version 6.3.1
+#	(20 December 2026) adds the depth of hyperbolic spaces (E01 to E03):  the tiles'
+#	matrices sheared in double precision, made plain again on the GPU, and the de
+#	Sitter view's w - z without cancellation.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -51,6 +54,7 @@ GPUH   = "04 Curved Spaces/Source - common/CurvedSpacesGPUDefinitions.h"
 OPT    = "04 Curved Spaces/Source - common/C code/CurvedSpacesOptions.c"
 COMMON = "04 Curved Spaces/Source - common/C code/CurvedSpaces-Common.h"
 DIRICH = "04 Curved Spaces/Source - common/C code/CurvedSpacesDirichlet.c"
+PROJ   = "04 Curved Spaces/Source - common/C code/CurvedSpacesProjection.c"
 
 #	Each entry:  a tag and what the breakage does, the file, the text to replace,
 #	the text to put in its place, and how many times the first text occurs in the file.
@@ -97,6 +101,9 @@ BREAKAGES = [
  ("D09 1024 a tile with the view off too", OPT, "\treturn (DenseRowsAllowed(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", "\treturn MAX_DENSE_OBJECTS;", 1),
  ("D10 a row's count not cut to the view's limit", OPT, "\t\tif (someCounts[r] > aLimit)\n\t\t\tsomeCounts[r] = aLimit;", "\t\tif (false)\n\t\t\tsomeCounts[r] = aLimit;", 1),
  ("D11 the tiles' numbers from the stored count", DIRICH, "thePlan->itsCount\t\t= SeveralCount(md, (ObjectSlot) s);", "thePlan->itsCount\t\t= md->itsObjects[s].itsCount;", 1),
+ ("E01 the tiles' matrices not sheared", PROJ, "theMatrix[i][3] = aMatrix[i][3] - aMatrix[i][2];", "theMatrix[i][3] = aMatrix[i][3];", 1),
+ ("E02 one column not made plain again", GPU, "\taMatrix[3].w += aMatrix[3].z;\n", "", 1),
+ ("E03 the de Sitter view's w - z as |U| - U.z", GPU, "\treturn (aProperPosition.z > 0.0f ?", "\treturn (false ?", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

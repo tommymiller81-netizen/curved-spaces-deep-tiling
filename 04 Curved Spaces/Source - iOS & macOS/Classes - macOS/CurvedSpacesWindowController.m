@@ -1304,6 +1304,7 @@ static NSString * const	kPrefSpaceStates		= @"DeepTilingSpaceStates";
 static NSString * const	kPrefLastSpace			= @"DeepTilingLastSpace";
 static NSString * const	kPrefShowAllTabs		= @"DeepTilingShowAllTabs";	//	version 4 to 6.0:  read once, for kPrefPanelMode
 static NSString * const	kPrefPanelMode			= @"DeepTilingPanelMode";	//	version 6.0.1:  DTP_PANEL_SIMPLE, _TABS or _ALL
+static NSString * const	kPrefPanelHidden		= @"DeepTilingPanelHidden";	//	version 6.3.1:  hidden with Command-D or its close button
 static NSString * const	kPrefStatesVersion		= @"DeepTilingStatesVersion";	//	version 6:  see StatesResetForVersion6()
 static NSString * const	kMainWindowFrameName	= @"DeepTilingMainWindow";		//	version 6:  the main window's saved frame
 static NSString * const	kPrefMovieSize			= @"DeepTilingMovieSize";		//	version 6:  1920 or 3840 pixels across
@@ -1888,6 +1889,7 @@ static bool HornBuildProgress(
 //	Added November 2026
 - (void)makeDeepTilingPanel;
 - (void)showDeepTilingPanel;
+- (void)deepTilingPanelWillClose:(NSNotification *)aNotification;	//	version 6.3.1
 - (void)refreshDeepTilingPanel;
 - (void)reloadCurrentSpace;
 - (ErrorText)loadFlatComparison;
@@ -1958,6 +1960,7 @@ static bool HornBuildProgress(
 
 	//	Added November 2026:  the Deep Tiling panel and the flat comparison.
 	NSPanel			*itsDeepTilingPanel;
+	bool			itsMainWindowClosing;	//	version 6.3.1:  the panel closes with the main window, not by the user's choice
 	NSPopUpButton	*itsLegendContentsPopUp,		//	version 6.0.1:  a pull-down of LegendItem flags
 					*itsBuildRadiusPopUp,
 					*itsFlatModePopUp,			//	version 3 from here on
@@ -2166,7 +2169,9 @@ static bool HornBuildProgress(
 								userInfo:	nil
 								repeats:	YES];
 		[[NSRunLoop currentRunLoop] addTimer:itsDeepTilingTimer forMode:NSRunLoopCommonModes];
-		[self performSelector:@selector(showDeepTilingPanel) withObject:nil afterDelay:0.5];
+		//	Version 6.3.1:  unless the panel was hidden when the program was last used.
+		if ( ! [[NSUserDefaults standardUserDefaults] boolForKey:kPrefPanelHidden] )
+			[self performSelector:@selector(showDeepTilingPanel) withObject:nil afterDelay:0.5];
 		[[NSNotificationCenter defaultCenter] addObserver:self	//	version 4:  save the space's state at quit
 										selector:@selector(deepTilingApplicationWillTerminate:)
 										name:NSApplicationWillTerminateNotification object:nil];
@@ -2260,7 +2265,9 @@ static bool HornBuildProgress(
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(keepPanelsBesideMainWindow) object:nil];	//	version 6
 	[itsDeepTilingTimer invalidate];
 	itsDeepTilingTimer = nil;
+	itsMainWindowClosing = true;	//	version 6.3.1:  so that the panel isn't remembered as hidden
 	[itsDeepTilingPanel close];
+	[[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowWillCloseNotification object:itsDeepTilingPanel];
 	[itsDeepField closeWindow];	//	version 6.1
 
 	//	Added November 2026 (version 5):  stop any automatic deep build.
@@ -2449,7 +2456,11 @@ static bool HornBuildProgress(
 
 	//	Added November 2026
 	if (theAction == @selector(commandDeepTilingPanel:))
+	{
+		//	Version 6.3.1:  the item says what Command-D will do.
+		[aMenuItem setTitle:([itsDeepTilingPanel isVisible] ? @"Hide Deep Tiling Panel" : @"Show Deep Tiling Panel")];
 		return YES;
+	}
 	if (theAction == @selector(commandDeepField:))	//	version 6.1:  the Deep Field window
 	{
 		[aMenuItem setState:([itsDeepField isVisible] ? NSControlStateValueOn : NSControlStateValueOff)];
@@ -3316,7 +3327,27 @@ CleanUpOpenSpace:
 
 - (void)commandDeepTilingPanel:(id)sender
 {
-	[self showDeepTilingPanel];
+	//	Modified December 2026 (version 6.3.1):  shows the panel, or hides it if it shows
+	//	(was:  only showed it), and remembers which for the next launch.
+	if ([itsDeepTilingPanel isVisible])
+	{
+		[itsDeepTilingPanel orderOut:nil];
+		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kPrefPanelHidden];
+	}
+	else
+	{
+		[[NSUserDefaults standardUserDefaults] setBool:NO forKey:kPrefPanelHidden];
+		[self showDeepTilingPanel];
+	}
+}
+
+- (void)deepTilingPanelWillClose:(NSNotification *)aNotification
+{
+	//	Added December 2026 (version 6.3.1):  the panel closed with its close button stays hidden,
+	//	at the next launch too, until Command-D (View > Show Deep Tiling Panel) brings it back.
+	//	The panel that closes with the main window keeps its state.
+	if ( ! itsMainWindowClosing )
+		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kPrefPanelHidden];
 }
 
 - (void)commandDeepField:(id)sender
@@ -3592,6 +3623,8 @@ CleanUpOpenSpace:
 		defer:					YES];
 	[itsDeepTilingPanel setTitle:@"Deep Tiling"];
 	[itsDeepTilingPanel setReleasedWhenClosed:NO];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(deepTilingPanelWillClose:)
+		name:NSWindowWillCloseNotification object:itsDeepTilingPanel];	//	version 6.3.1
 	[itsDeepTilingPanel setHidesOnDeactivate:YES];
 	[itsDeepTilingPanel setBecomesKeyOnlyIfNeeded:YES];	//	leave keyboard input with the main window
 
@@ -6181,6 +6214,7 @@ static double NarrowestFieldForDepth(
 		return;
 	itsPanelMode = theMode;
 	[[NSUserDefaults standardUserDefaults] setInteger:itsPanelMode forKey:kPrefPanelMode];
+	[[NSUserDefaults standardUserDefaults] setBool:NO forKey:kPrefPanelHidden];	//	version 6.3.1:  shown below
 
 	[self layOutDeepTilingPanel];
 	[self showDeepTilingPanel];	//	refreshes it too
