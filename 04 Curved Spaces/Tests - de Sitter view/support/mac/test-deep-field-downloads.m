@@ -10,6 +10,10 @@
 //		full download and "All" every field, and their sizes;
 //	-	the texts of sizes and times;
 //	-	Roman's deep field in the table of fields;
+//	-	since version 6.3.8, the card that the Deep Field window shows for a field that isn't on the Mac
+//		(DeepFieldMissingCard()):  its texts and buttons for a field that the program downloads, before,
+//		during and after a download that stopped, on a disk with too little room, and for ESA's two fields,
+//		with the links on ESA's pages (DeepFieldPageLink());
 //	-	downloads from a web server on this Mac (download-test-server.py), which serves a test
 //		image as NASA's server serves the fields:  a whole download;  one broken by the network,
 //		whose part is kept, and the next download, which goes on from it with a range request;
@@ -169,6 +173,236 @@ static void TestRomanField(void)
 }
 
 
+#pragma mark - the card for a field that isn't on this Mac (since version 6.3.8)
+
+static DeepFieldCardState *CardState(bool aDownloadingFlag, double aFraction, double aSpeed, double aMeasuredSpeed,
+	double aPartialBytes, double aFreeBytes, NSString *aMessage)
+{
+	DeepFieldCardState	*s	= [[DeepFieldCardState alloc] init];
+
+	[s setDownloading:aDownloadingFlag];
+	[s setFraction:aFraction];
+	[s setBytesPerSecond:aSpeed];
+	[s setMeasuredSpeed:aMeasuredSpeed];
+	[s setPartialBytes:aPartialBytes];
+	[s setFreeBytes:aFreeBytes];
+	[s setMessage:aMessage];
+	[s setFolder:[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Curved Spaces Deep Tiling/Deep Fields"]];
+	return s;
+}
+
+static NSString *Part(NSArray<NSString *> *anArray, NSUInteger anIndex)
+{
+	return (anIndex < [anArray count] ? [anArray objectAtIndex:anIndex] : @"(none)");
+}
+
+static void PrintCard(DeepFieldCard *aCard)
+{
+	NSUInteger	i;
+
+	printf("    %s\n", [[aCard title] UTF8String]);
+	if ([aCard progress] >= 0.0)
+		printf("      (a progress bar at %.2f)\n", [aCard progress]);
+	for (NSString *theParagraph in [aCard paragraphs])
+		printf("      %s\n", [theParagraph UTF8String]);
+	for (i = 0; i < [[aCard steps] count]; i++)
+		printf("      %lu.  [%s]  %s\n", (unsigned long) i + 1, [Part([aCard stepButtons], i) UTF8String], [Part([aCard steps], i) UTF8String]);
+	if ([[aCard buttons] count] > 0)
+		printf("      [%s]\n", [[[aCard buttons] componentsJoinedByString:@"]  ["] UTF8String]);
+	if ([aCard note] != nil)
+		printf("      %s\n", [[aCard note] UTF8String]);
+}
+
+static void CheckText(NSString *aText, NSString *anExpected, NSString *aWhat)
+{
+	Check([aText isEqualToString:anExpected], [NSString stringWithFormat:@"%@:\n        \"%@\",\n      expected\n        \"%@\"", aWhat, aText, anExpected]);
+}
+
+static void CheckCardButtons(DeepFieldCard *aCard, NSArray<NSString *> *aTitles, NSArray<NSNumber *> *anActions, NSString *aWhat)
+{
+	Check([[aCard buttons] isEqualToArray:aTitles] && [[aCard actions] isEqualToArray:anActions],
+		[NSString stringWithFormat:@"%@:  its buttons %@ (%@), expected %@ (%@)", aWhat,
+			[[aCard buttons] componentsJoinedByString:@", "], [[aCard actions] componentsJoinedByString:@", "],
+			[aTitles componentsJoinedByString:@", "], [anActions componentsJoinedByString:@", "]]);
+}
+
+static void TestMissingCards(void)
+{
+	const DeepFieldInfo	*theCEERS	= DeepFieldWithKey(@"CEERS_2023_full"),
+						*theCOSMOS	= DeepFieldWithKey(@"COSMOS-Web_2025"),
+						*theMIDIS	= DeepFieldWithKey(@"MIDIS_HUDF_2025"),
+						*theFirst	= DeepFieldWithKey(@DEEP_FIELD_FIRST_FIELD);
+	NSString			*theFolder	= @"~/Library/Application Support/Curved Spaces Deep Tiling/Deep Fields",
+						*theRest	= @"Click Download, and the program does the rest:  it downloads the file, checks it, keeps it on this Mac "
+									  @"and shows the field here.  Nothing else is needed from you.",
+						*theNote	= [NSString stringWithFormat:@"Downloaded fields are kept in %@.  This disk has 50.0 GB free.  "
+									  @"Add File\u2026 adds the field's file if it was downloaded before, in a web browser or on another Mac.", theFolder],
+						*theFile,
+						*theLink,
+						*theName;
+	NSArray<NSNumber *>	*theDownloadActions	= @[@(DeepFieldCardDownload), @(DeepFieldCardAddFile)];
+	DeepFieldCard		*c;
+	unsigned int		i,
+						theManual	= 0;
+
+	printf("4.  The card for a field that isn't on this Mac (since version 6.3.8)\n");
+	Check(theCEERS != NULL && theCOSMOS != NULL && theMIDIS != NULL && theFirst != NULL, @"the table has the fields of the cards' checks");
+	if (theCEERS == NULL || theCOSMOS == NULL || theMIDIS == NULL || theFirst == NULL)
+		return;
+
+	//	The links on ESA's pages, and the files they give
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+	{
+		const DeepFieldInfo	*f	= &gDeepFields[i];
+
+		theFile = @"(not set)";
+		theLink = DeepFieldPageLink(f, &theFile);
+		if (f->itsSource == DeepFieldManual)
+		{
+			theManual++;
+			Check(theLink != nil && theFile != nil
+			   && [[[theFile pathExtension] lowercaseString] isEqualToString:[[@(f->itsFile) pathExtension] lowercaseString]],
+				[NSString stringWithFormat:@"%s:  the page's link (%@) gives a file (%@) of the field's kind (%s)", f->itsKey, theLink, theFile, f->itsFile]);
+		}
+		else
+			Check(theLink == nil && theFile == nil, [NSString stringWithFormat:@"%s comes by the program's own download:  no page's link", f->itsKey]);
+	}
+	Check(theManual == 2, [NSString stringWithFormat:@"the table has two fields from ESA, not %u", theManual]);
+	theLink = DeepFieldPageLink(theCOSMOS, &theFile);
+	Check([theLink isEqualToString:@"Large JPEG"] && [theFile isEqualToString:@"potm2504a.jpg"],
+		[NSString stringWithFormat:@"COSMOS-Web:  \"Large JPEG\", potm2504a.jpg (%@, %@)", theLink, theFile]);
+	theLink = DeepFieldPageLink(theMIDIS, &theFile);
+	Check([theLink isEqualToString:@"Fullsize Original"] && [theFile isEqualToString:@"potm2507a.tif"],
+		[NSString stringWithFormat:@"MIDIS:  \"Fullsize Original\", potm2507a.tif (%@, %@)", theLink, theFile]);
+	theFile = @"(not set)";
+	Check(DeepFieldPageLink(NULL, &theFile) == nil && theFile == nil && DeepFieldPageLink(theCOSMOS, NULL) != nil, @"no field, no link");
+
+	//	A field that the program downloads:  one click
+	theName	= @(theCEERS->itsName);
+	c		= DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, nil));
+	CheckText([c title], [NSString stringWithFormat:@"%@ isn't on this Mac yet.", theName], @"the card of CEERS's full mosaic:  its title");
+	Check([c progress] < 0.0 && [[c steps] count] == 0 && [[c stepButtons] count] == 0 && [[c paragraphs] count] == 2,
+		@"it has two paragraphs, no progress bar and no steps");
+	if ([[c paragraphs] count] == 2)
+	{
+		CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from NASA's website.  How long its download takes depends "
+				  @"on your connection:  once it starts, the time left shows here.", @"its size, and no time before a speed is measured");
+		CheckText(Part([c paragraphs], 1), theRest, @"one click");
+	}
+	CheckCardButtons(c, @[@"Download", @"Add File\u2026"], theDownloadActions, @"the card of CEERS's full mosaic");
+	CheckText([c note], theNote, @"its note:  where the fields are kept and the disk's free space");
+	PrintCard(c);
+
+	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 5e6, 0.0, 50e9, nil));
+	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from NASA's website.  At your connection's speed, as last "
+			  @"measured (5 MB a second), its download takes about 2 minutes.", @"its time at the speed last measured");
+	PrintCard(c);
+
+	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 5e6, 200e6, 50e9, nil));
+	Check([[c paragraphs] count] == 2, @"after a download that stopped:  two paragraphs");
+	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from NASA's website.  200 MB of it came in a download that stopped;  "
+			  @"at your connection's speed, as last measured (5 MB a second), the rest takes about a minute.", @"what came, and the rest's time");
+	CheckText(Part([c paragraphs], 1), @"Click Resume, and the program does the rest:  it downloads the rest of the file, checks it, keeps it "
+			  @"on this Mac and shows the field here.  Nothing else is needed from you.", @"one click, to resume");
+	CheckCardButtons(c, @[@"Resume", @"Add File\u2026"], theDownloadActions, @"after a download that stopped");
+	PrintCard(c);
+
+	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 200e6, 50e9, nil));
+	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from NASA's website.  200 MB of it came in a download that stopped.",
+			  @"what came, with no speed measured");
+
+	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, @"Not downloaded:  The network connection was lost."));
+	Check([[c paragraphs] count] == 3 && [Part([c paragraphs], 0) isEqualToString:@"Not downloaded:  The network connection was lost."],
+		@"how the last download ended, first");
+
+	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 0.0, 1.2e9, nil));
+	Check([[c paragraphs] count] == 3, @"on a disk with too little room:  a third paragraph");
+	if ([[c paragraphs] count] == 3)
+		CheckText(Part([c paragraphs], 2), @"But this Mac's disk has only 1.2 GB free, and a download must leave 1.0 GB free:  make room "
+				  @"on the disk first.", @"too little room");
+	Check([[c note] containsString:@"This disk has 1.2 GB free."], @"and the note gives the room");
+	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 0.0, 1.6e9, nil));
+	Check([[c paragraphs] count] == 2, @"535 MB with 1.6 GB free leaves more than 1 GB:  no warning");
+	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 400e6, 1.2e9, nil));
+	Check([[c paragraphs] count] == 2, @"the rest, 135 MB, with 1.2 GB free:  no warning");
+	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 0.0, NAN, nil));
+	Check([[c paragraphs] count] == 2 && ! [[c note] containsString:@"This disk"], @"with the free space not known:  no warning, no room given");
+
+	//	A download under way
+	c = DeepFieldMissingCard(theCEERS, CardState(true, 0.42, 0.0, 5e6, 0.0, 50e9, nil));
+	CheckText([c title], [NSString stringWithFormat:@"Downloading %@", theName], @"a download under way:  its title");
+	CheckNear([c progress], 0.42, 1e-12, @"its progress bar");
+	Check([[c paragraphs] count] == 2 && [[c steps] count] == 0, @"two paragraphs, no steps");
+	if ([[c paragraphs] count] == 2)
+	{
+		CheckText(Part([c paragraphs], 0), @"42% of 535 MB.", @"how far it has come, before its first second");
+		CheckText(Part([c paragraphs], 1), @"The field shows here once its file is in place.  You can go on using the program meanwhile, "
+				  @"or close this window:  the download goes on.", @"what comes next");
+	}
+	CheckCardButtons(c, @[@"Cancel"], @[@(DeepFieldCardCancel)], @"a download under way");
+	CheckText([c note], @"Cancel stops the download and removes what has come.  Window \u203A Deep Field Downloads\u2026 lists every "
+			  @"field to download.", @"its note");
+	c = DeepFieldMissingCard(theCEERS, CardState(true, 0.42, 4e6, 5e6, 0.0, 50e9, nil));
+	CheckText(Part([c paragraphs], 0), @"42% of 535 MB, about a minute left.", @"and the time left at its speed so far");
+	PrintCard(c);
+	Check([DeepFieldMissingCard(theCEERS, CardState(true, 1.5, 0.0, 0.0, 0.0, 50e9, nil)) progress] == 1.0
+	   && [DeepFieldMissingCard(theCEERS, CardState(true, -0.2, 0.0, 0.0, 0.0, 50e9, nil)) progress] == 0.0,
+		@"the progress is held from 0 to 1");
+
+	//	A field in the program, missing from this copy
+	c = DeepFieldMissingCard(theFirst, CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, nil));
+	CheckText([c title], [NSString stringWithFormat:@"%@ isn't in this copy of the program.", @(theFirst->itsName)],
+			  @"a field in the program, missing from this copy:  its title");
+	CheckCardButtons(c, @[@"Download", @"Add File\u2026"], theDownloadActions, @"a field in the program");
+
+	//	Every field that the program downloads comes from NASA's website, in one click
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+	{
+		const DeepFieldInfo	*f	= &gDeepFields[i];
+
+		if (f->itsSource == DeepFieldManual)
+			continue;
+		c = DeepFieldMissingCard(f, CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, nil));
+		Check([[c paragraphs] count] == 2 && [Part([c paragraphs], 0) hasPrefix:[NSString stringWithFormat:@"Its image is a file of %@ from NASA's website.",
+										DeepFieldBytesText(1e6 * f->itsMegabytes)]]
+		   && [[c buttons] count] == 2 && [[c steps] count] == 0,
+			[NSString stringWithFormat:@"%s:  a file from NASA's website, in one click", f->itsKey]);
+	}
+
+	//	ESA's two fields:  two steps of the user's
+	c = DeepFieldMissingCard(theCOSMOS, CardState(false, 0.0, 0.0, 5e6, 0.0, 50e9, nil));
+	CheckText([c title], [NSString stringWithFormat:@"%@ isn't on this Mac yet.", @(theCOSMOS->itsName)], @"COSMOS-Web:  its title");
+	Check([c progress] < 0.0 && [[c buttons] count] == 0 && [[c paragraphs] count] == 1 && [[c steps] count] == 2,
+		@"one paragraph and two steps, no progress bar, no row of buttons");
+	if ([[c paragraphs] count] == 1)
+		CheckText(Part([c paragraphs], 0), @"Its image is a file of 67.4 MB on ESA's website, which doesn't let programs download its files.  "
+				  @"So it takes two steps of yours:", @"why it takes two steps");
+	if ([[c steps] count] == 2)
+	{
+		CheckText(Part([c steps], 0), @"Open Page shows the picture's page at esawebb.org in your web browser.  There, under Image Formats, "
+				  @"Control-click \u201CLarge JPEG\u201D and choose Download Linked File (in Safari) or Save Link As\u2026 (in Chrome or Firefox).",
+				  @"step 1, in the web browser");
+		CheckText(Part([c steps], 1), @"Add File\u2026 asks for the file you downloaded, potm2504a.jpg, which is usually in your Downloads folder.  "
+				  @"The program checks it, keeps a copy and shows the field here.", @"step 2, here");
+	}
+	Check([[c stepButtons] isEqualToArray:@[@"Open Page", @"Add File\u2026"]]
+	   && [[c stepActions] isEqualToArray:@[@(DeepFieldCardOpenPage), @(DeepFieldCardAddFile)]], @"the steps' buttons");
+	CheckText([c note], [NSString stringWithFormat:@"The program keeps its copy in %@.  This disk has 50.0 GB free.", theFolder], @"its note");
+	PrintCard(c);
+	c = DeepFieldMissingCard(theMIDIS, CardState(false, 0.0, 0.0, 0.0, 0.0, NAN, @"The file isn't the field's image."));
+	Check([[c paragraphs] count] == 2 && [Part([c paragraphs], 0) isEqualToString:@"The file isn't the field's image."]
+	   && [Part([c paragraphs], 1) hasPrefix:@"Its image is a file of 21.5 MB on ESA's website"], @"MIDIS:  how the last adding ended, first;  its size");
+	Check([[c steps] count] == 2 && [Part([c steps], 0) containsString:@"\u201CFullsize Original\u201D"] && [Part([c steps], 1) containsString:@", potm2507a.tif,"],
+		@"MIDIS:  the link and the file's name");
+	CheckText([c note], [NSString stringWithFormat:@"The program keeps its copy in %@.", theFolder], @"with the free space not known");
+
+	c = DeepFieldMissingCard(NULL, CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, nil));
+	Check([[c title] length] == 0 && [[c paragraphs] count] == 0 && [[c buttons] count] == 0, @"no field:  an empty card");
+	c = DeepFieldMissingCard(theCEERS, nil);
+	Check([[c title] length] == 0 && [[c buttons] count] == 0, @"no state:  an empty card");
+}
+
+
 #pragma mark - downloads from the test server
 
 static NSString *Ask(NSString *aPath)
@@ -292,7 +526,7 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	DeepFieldSpeedTest	*theSpeedTest;
 	NSDate			*theLimit;
 
-	printf("4.  Downloads from a web server on this Mac\n");
+	printf("5.  Downloads from a web server on this Mac\n");
 	if ( ! [theImage writeToFile:theImagePath atomically:NO] )
 	{
 		Check(false, @"the test image couldn't be written");
@@ -465,7 +699,7 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	printf("    a download at about 4 MB a second notes %s a second\n", [DeepFieldBytesText(theSpeed) UTF8String]);
 	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
 
-	printf("5.  The speed test\n");
+	printf("6.  The speed test\n");
 	(void) Ask(@"/control?rate=2000000");
 	(void) Ask(@"/log");
 	theSpeedDoneFlag	= false;
@@ -511,7 +745,7 @@ static int TestLive(void)
 					theAsked	= 0,
 					theReached	= 0;
 
-	printf("6.  NASA's server (--live)\n");
+	printf("7.  NASA's server (--live)\n");
 	for (i = 0; i < NUM_DEEP_FIELDS; i++)
 	{
 		const DeepFieldInfo		*f				= &gDeepFields[i];
@@ -598,6 +832,7 @@ int main(int argc, const char *argv[])
 		TestSets();
 		TestTexts();
 		TestRomanField();
+		TestMissingCards();
 		if (theServer != nil)
 			TestDownloads(theServer, theFolder);
 		else

@@ -443,11 +443,85 @@ extern double				DeepFieldFreeBytes(NSString *aFolder);			//	on the folder's dis
 extern NSString *DeepFieldAddFile(const DeepFieldInfo *aField, NSString *aPath, NSString *aFolder);	//	error text, or nil
 
 //	The Deep Field Downloads window, one for the program.
+//	Since version 6.3.8 it also downloads for the Deep Field window's card (DeepFieldMissingView,
+//	below):  a field's download may be started, followed and cancelled from either window.  Each
+//	change of a field's download (its start, each 1% of its progress, its end) and each file added
+//	posts DeepFieldDownloadChangedNotification, whose object is the controller and whose userInfo
+//	holds the field's key under "Key".
+#define DeepFieldDownloadChangedNotification	@"DeepFieldDownloadChanged"
 @interface DeepFieldDownloadsController : NSObject <NSWindowDelegate>
 + (DeepFieldDownloadsController *)sharedController;
 @property (nonatomic, readonly)	NSPanel	*panel;
 - (void)showWindow;
 - (void)refresh;
+//	Since version 6.3.8:
+- (NSString *)downloadField:(const DeepFieldInfo *)aField;		//	starts its download:  nil, or why not (also kept as its message)
+- (void)cancelDownloadOfField:(const DeepFieldInfo *)aField;
+- (bool)isDownloadingField:(const DeepFieldInfo *)aField
+				  fraction:(double *)aFraction					//	how far it has come, from 0 to 1
+			bytesPerSecond:(double *)aSpeed;					//	its speed so far, 0 before its first second
+- (NSString *)messageOfField:(const DeepFieldInfo *)aField;	//	how its last download or adding ended badly, or nil
+- (void)addFileOfField:(const DeepFieldInfo *)aField forWindow:(NSWindow *)aWindow;	//	asks for it in a sheet, checks it, copies it
+@end
+
+//	Since version 6.3.8:  the card that the Deep Field window shows in place of a field whose image isn't
+//	on this Mac, in large type.  It says what the image is, how large, how long its download takes at the
+//	speed last measured, and what to do.  A field that the program downloads takes one click (Download, or
+//	Resume after a download that stopped), and the card then shows the download's progress, the time left
+//	and Cancel;  the field shows by itself once its file is in place.  The two fields from ESA, whose site
+//	doesn't let programs download its files, take two steps:  Open Page, the download in a web browser
+//	(the card names the link to use), and Add File....  DeepFieldMissingCard() gives the card's texts and
+//	buttons for a field in a given state (so that the tests can check them), and DeepFieldMissingView
+//	shows them.
+typedef NS_ENUM(NSInteger, DeepFieldCardAction)
+{
+	DeepFieldCardDownload	= 1,	//	Download, or Resume
+	DeepFieldCardCancel,
+	DeepFieldCardAddFile,
+	DeepFieldCardOpenPage
+};
+
+@interface DeepFieldCardState : NSObject
+@property (nonatomic)			bool		downloading;	//	a download of the field is under way
+@property (nonatomic)			double		fraction,		//	how far it has come, from 0 to 1
+											bytesPerSecond,	//	its speed so far, 0 before its first second
+											measuredSpeed,	//	bytes a second as last measured, 0 if never
+											partialBytes,	//	what came in a download that stopped, which the next goes on from
+											freeBytes;		//	free on the disk of the downloads folder, NAN if not known
+@property (nonatomic, copy)		NSString	*message;		//	how the last download or adding ended badly, or nil
+@property (nonatomic, copy)		NSString	*folder;		//	the downloads folder
++ (DeepFieldCardState *)stateOfField:(const DeepFieldInfo *)aField;	//	as it is now
+@end
+
+@interface DeepFieldCard : NSObject
+@property (nonatomic, copy)		NSString				*title;
+@property (nonatomic, copy)		NSArray<NSString *>		*paragraphs;	//	below the title
+@property (nonatomic)			double					progress;		//	the progress bar's value, from 0 to 1, or -1 for none
+@property (nonatomic, copy)		NSArray<NSString *>		*steps;			//	numbered steps, each with a button:
+@property (nonatomic, copy)		NSArray<NSString *>		*stepButtons;	//		its title
+@property (nonatomic, copy)		NSArray<NSNumber *>		*stepActions;	//		and its DeepFieldCardAction
+@property (nonatomic, copy)		NSArray<NSString *>		*buttons;		//	a row of buttons below, the first the main one
+@property (nonatomic, copy)		NSArray<NSNumber *>		*actions;		//		and their DeepFieldCardActions
+@property (nonatomic, copy)		NSString				*note;			//	in smaller type at the bottom, or nil
+@end
+
+extern DeepFieldCard	*DeepFieldMissingCard(const DeepFieldInfo *aField, DeepFieldCardState *aState);
+extern NSString			*DeepFieldPageLink(const DeepFieldInfo *aField, NSString **aFileName);	//	for ESA's two fields:  the name of
+																						//	the page's link to the file, and the file's name;  nil for the others
+#define DEEP_FIELD_CARD_TITLE_SIZE	18.0	//	points:  the card's title,
+#define DEEP_FIELD_CARD_TEXT_SIZE	15.0	//		its paragraphs, steps and buttons,
+#define DEEP_FIELD_CARD_NOTE_SIZE	14.0	//		and its note
+
+//	The card's view lies over the field's view and fills it.  The card is in the middle, at most 600 points
+//	wide, or from the top when the view is too short for it, when the card scrolls.  Outside the card's
+//	controls the field's view gets the clicks and the scroll wheel, unless the card scrolls.
+@interface DeepFieldMissingView : NSView
+@property (nonatomic, readonly)	DeepFieldCard	*card;
+@property (nonatomic, readonly)	NSView			*cardView;	//	the card's parts, laid out from the top (in a scroll view)
+@property (nonatomic, readonly)	NSRect			cardRect;	//	the card's rounded rectangle, in cardView
+@property (nonatomic, readonly)	bool			scrolls;	//	the card is taller than the view
+- (void)showCard:(DeepFieldCard *)aCard target:(id)aTarget action:(SEL)anAction;	//	each button sends anAction with its
+																					//	DeepFieldCardAction as its tag
 @end
 
 //	Since version 6.2.2:  the field the Deep Field window opens on.  It is the field pinned with "Always Open

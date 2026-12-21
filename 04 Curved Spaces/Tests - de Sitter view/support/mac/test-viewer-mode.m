@@ -11,12 +11,17 @@
 //		screen pixel, and the continuous zoom itself, run for a moment, which must stop at its limits;
 //	-	the window:  in the viewer mode the field doesn't follow the main view's scale, Match Field of View
 //		doesn't change the main view, a field newly shown fits the view, and out of it the field follows
-//		the main view again at once;  the setting is kept, and the window may fill the screen.
+//		the main view again at once;  the setting is kept, and the window may fill the screen;
+//	-	since version 6.3.8, the window's card for a field that isn't on this Mac (DeepFieldMissingView):
+//		over the whole field's view, its buttons and where they go, its layout (each part within the card,
+//		none overlapping, no type under 14 points, in the middle of the view), where a click goes, that it
+//		follows a change of the field's download, and in the smallest window that it scrolls, with the
+//		steps' text below their buttons;  with --pictures <folder>, pictures of it for the run's log.
 //
 //	It needs no network and no field's image:  the field view is given a field's record (its size) without
 //	the image, and the window, whose fields' folders are set to a temporary folder, shows a field that isn't
 //	there.  It makes a window but doesn't show it.  It writes only its own settings (the defaults of the
-//	name test-viewer-mode), and puts back those it changes.
+//	name test-viewer-mode), and puts back those it changes, and with --pictures, the pictures.
 //
 //	To build and run it, in Terminal, from the folder "04 Curved Spaces":
 //
@@ -27,13 +32,14 @@
 //			-I "../Shared/Geometry Games Utilities" \
 //			"$S/Classes - macOS/CurvedSpacesDeepField.m" "Tests - de Sitter view/support/mac/test-viewer-mode.m" \
 //			-o /tmp/test-viewer-mode
-//		/tmp/test-viewer-mode
+//		/tmp/test-viewer-mode [--pictures <folder>]
 //
 //	exit status:	0	every check passed
 //					1	a check failed (each failure is printed)
 
 #import "CurvedSpacesDeepField.h"
 #include <stdio.h>
+#include <string.h>
 #include <math.h>
 
 static unsigned int	gChecks		= 0,
@@ -345,19 +351,291 @@ static void TestWindow(void)
 	[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];	//	(if anything made it)
 }
 
+#pragma mark the card for a field that isn't on this Mac (since version 6.3.8)
+
+static DeepFieldMissingView *CardViewOf(DeepFieldWindowController *c)
+{
+	for (NSView *theView in [[c fieldView] subviews])
+		if ([theView isKindOfClass:[DeepFieldMissingView class]])
+			return (DeepFieldMissingView *) theView;
+	return nil;
+}
+
+static NSArray<NSButton *> *CardButtonsOf(DeepFieldMissingView *v)
+{
+	NSMutableArray<NSButton *>	*theButtons	= [NSMutableArray array];
+
+	for (NSView *theView in [[v cardView] subviews])
+		if ([theView isKindOfClass:[NSButton class]])
+			[theButtons addObject:(NSButton *) theView];
+	return theButtons;
+}
+
+static NSString *TitlesOf(NSArray<NSButton *> *aButtons)
+{
+	NSMutableArray<NSString *>	*theTitles	= [NSMutableArray array];
+
+	for (NSButton *theButton in aButtons)
+		[theTitles addObject:[NSString stringWithFormat:@"%@ (%ld)", [theButton title], (long) [theButton tag]]];
+	return [theTitles componentsJoinedByString:@", "];
+}
+
+static void CheckCardLayout(DeepFieldMissingView *v, NSString *aWhat)
+{
+	//	Each part of the card within its rounded rectangle and the card's view, no two overlapping, no
+	//	type smaller than 14 points, the title in bold 18-point type;  the card within the view's width,
+	//	and in the middle of the view's height, or from its top when it scrolls.
+	NSArray<NSView *>	*theParts	= [[v cardView] subviews];
+	NSRect				theCard		= [v cardRect],
+						theContent	= [[v cardView] bounds],
+						r;
+	NSMutableArray		*theOutside	= [NSMutableArray array],
+						*theOverlaps	= [NSMutableArray array],
+						*theSmall	= [NSMutableArray array];
+	NSUInteger			i,
+						j;
+	NSFont				*theFont;
+	NSTextField			*theTitle;
+
+	for (i = 0; i < [theParts count]; i++)
+	{
+		r = [theParts[i] frame];
+		if ( ! NSContainsRect(theCard, r) || ! NSContainsRect(theContent, r) )
+			[theOutside addObject:[NSString stringWithFormat:@"%@ %@", NSStringFromClass([theParts[i] class]), NSStringFromRect(r)]];
+		for (j = i + 1; j < [theParts count]; j++)
+			if (NSIntersectsRect(r, [theParts[j] frame]))
+				[theOverlaps addObject:[NSString stringWithFormat:@"%@ %@ and %@ %@", NSStringFromClass([theParts[i] class]), NSStringFromRect(r),
+										NSStringFromClass([theParts[j] class]), NSStringFromRect([theParts[j] frame])]];
+		if ([theParts[i] isKindOfClass:[NSTextField class]] || [theParts[i] isKindOfClass:[NSButton class]])
+		{
+			theFont = [(NSControl *) theParts[i] font];
+			if ([theFont pointSize] < 14.0)
+				[theSmall addObject:[NSString stringWithFormat:@"%@ in %.1f-point type", NSStringFromClass([theParts[i] class]), [theFont pointSize]]];
+		}
+	}
+	Check([theParts count] >= 3 && ! NSIsEmptyRect(theCard), [NSString stringWithFormat:@"%@:  a card of %lu parts", aWhat, (unsigned long) [theParts count]]);
+	Check([theOutside count] == 0, [NSString stringWithFormat:@"%@:  every part within the card (%@)", aWhat, [theOutside componentsJoinedByString:@";  "]]);
+	Check([theOverlaps count] == 0, [NSString stringWithFormat:@"%@:  no two parts overlap (%@)", aWhat, [theOverlaps componentsJoinedByString:@";  "]]);
+	Check([theSmall count] == 0, [NSString stringWithFormat:@"%@:  no type under 14 points (%@)", aWhat, [theSmall componentsJoinedByString:@";  "]]);
+	theTitle = ([theParts count] > 0 && [theParts[0] isKindOfClass:[NSTextField class]] ? (NSTextField *) theParts[0] : nil);
+	Check(theTitle != nil && [[theTitle stringValue] isEqualToString:[[v card] title]] && [[theTitle font] pointSize] == DEEP_FIELD_CARD_TITLE_SIZE
+	   && ([[[theTitle font] fontDescriptor] symbolicTraits] & NSFontDescriptorTraitBold) != 0,
+		[NSString stringWithFormat:@"%@:  the title first, in bold %.0f-point type", aWhat, DEEP_FIELD_CARD_TITLE_SIZE]);
+	Check(NSMinX(theCard) >= 0.0 && NSMaxX(theCard) <= NSWidth(theContent) && NSWidth(theContent) <= NSWidth([v bounds]),
+		[NSString stringWithFormat:@"%@:  the card (%@) within the view's width (%.0f)", aWhat, NSStringFromRect(theCard), NSWidth([v bounds])]);
+	if ([v scrolls])
+		Check(NSMinY(theCard) == 16.0 && NSHeight(theContent) == NSMaxY(theCard) + 16.0 && NSHeight(theContent) > NSHeight([v bounds]),
+			[NSString stringWithFormat:@"%@:  a card taller than the view (%.0f) starts at its top and scrolls (%@ in %@)", aWhat,
+				NSHeight([v bounds]), NSStringFromRect(theCard), NSStringFromRect(theContent)]);
+	else
+		Check(fabs(NSMinY(theCard) - (NSHeight([v bounds]) - NSMaxY(theCard))) <= 1.0 && NSHeight(theContent) == NSHeight([v bounds]),
+			[NSString stringWithFormat:@"%@:  the card in the middle of the view's height (%@ in %.0f)", aWhat, NSStringFromRect(theCard), NSHeight([v bounds])]);
+	printf("    %s:  the card %.0f x %.0f in a view of %.0f x %.0f%s, %lu parts\n", [aWhat UTF8String], NSWidth(theCard), NSHeight(theCard),
+			NSWidth([v bounds]), NSHeight([v bounds]), [v scrolls] ? ", scrolling" : "", (unsigned long) [theParts count]);
+}
+
+static NSView *HitInField(DeepFieldWindowController *c, DeepFieldMissingView *v, NSPoint aPoint)
+{
+	//	The view that a click at aPoint of the card's view (cardView) goes to.
+	NSView	*theField	= [c fieldView];
+
+	return [theField hitTest:[[v cardView] convertPoint:aPoint toView:[theField superview]]];
+}
+
+static void WritePicture(DeepFieldWindowController *c, NSString *aFolder, NSString *aName)
+{
+	//	A PNG picture of the window's contents as drawn now, for the run's log (see support/ci/print-pictures.sh).
+	NSView				*theView	= [[c window] contentView];
+	NSBitmapImageRep	*theBitmap;
+
+	if (aFolder == nil)
+		return;
+	theBitmap = [theView bitmapImageRepForCachingDisplayInRect:[theView bounds]];
+	[theView cacheDisplayInRect:[theView bounds] toBitmapImageRep:theBitmap];
+	Check([[theBitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+				writeToFile:[aFolder stringByAppendingPathComponent:aName] atomically:YES],
+		[NSString stringWithFormat:@"the picture %@ is written", aName]);
+}
+
+static void TestCard(NSString *aPictures)
+{
+	NSUserDefaults				*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSArray<NSString *>			*theKeys		= @[@"DeepField.Field", @"DeepField.OpeningField", @"DeepField.ViewerMode", @"DeepField.ZoomSpeed"];
+	NSMutableDictionary			*theSaved		= [NSMutableDictionary dictionary];
+	DeepFieldLibrary			*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	NSString					*theFolder		= [NSTemporaryDirectory() stringByAppendingPathComponent:
+													[NSString stringWithFormat:@"test-viewer-mode-card-%d", [[NSProcessInfo processInfo] processIdentifier]]];
+	TestHost					*h				= [[TestHost alloc] init];
+	DeepFieldWindowController	*c;
+	DeepFieldMissingView		*v;
+	DeepFieldCard				*theCard;
+	DeepFieldCardState			*s;
+	NSArray<NSButton *>			*theButtons;
+	NSView						*theHit;
+	NSTextField					*theStep,
+								*theTitle;
+	NSButton					*theButton;
+	SEL							theAction		= NSSelectorFromString(@"missingFieldAction:");
+	const DeepFieldInfo			*theCEERS		= DeepFieldWithKey(@"CEERS_2023_full");
+	bool						theTargets;
+
+	printf("5.  The card for a field that isn't on this Mac (since version 6.3.8)\n");
+	for (NSString *k in theKeys)
+		if ([theDefaults objectForKey:k] != nil)
+			theSaved[k] = [theDefaults objectForKey:k];
+	for (NSString *k in theKeys)
+		[theDefaults removeObjectForKey:k];
+	[theLibrary setBundleFolder:[theFolder stringByAppendingPathComponent:@"Bundle"]];
+	[theLibrary setDownloadFolder:[theFolder stringByAppendingPathComponent:@"Downloads"]];
+	[theLibrary setCacheFolder:[theFolder stringByAppendingPathComponent:@"Prepared"]];
+	[h setFieldOfView:0.5];
+	[h setViewSize:NSMakeSize(1000.0, 600.0)];
+
+	c = [[DeepFieldWindowController alloc] initWithHost:h];
+	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 94.0 + 46.0)];	//	(the field's view:  1000 x 600)
+	v = CardViewOf(c);
+	Check(v != nil && ! [v isHidden] && NSEqualRects([v frame], [[c fieldView] bounds]),
+		@"the window opens on a field that isn't here, with its card over the whole field's view");
+	if (v == nil || [c field] == NULL || theCEERS == NULL)
+		return;
+	Check(NSEqualSizes([[c fieldView] bounds].size, NSMakeSize(1000.0, 600.0)),
+		[NSString stringWithFormat:@"the field's view is 1000 x 600 points (%@)", NSStringFromSize([[c fieldView] bounds].size)]);
+	Check([[[v card] title] isEqualToString:[NSString stringWithFormat:@"%@ isn't in this copy of the program.", @([c field]->itsName)]],
+		[NSString stringWithFormat:@"the card of a field in the program:  \"%@\"", [[v card] title]]);
+	Check([[c fieldView] message] == nil, @"the field's view shows no message of its own under the card");
+	theButtons	= CardButtonsOf(v);
+	theTargets	= ([theButtons count] > 0);
+	for (theButton in theButtons)
+		theTargets = theTargets && [theButton target] == c && [theButton action] == theAction && [theButton isEnabled];
+	Check([theButtons count] == 2 && [[theButtons[0] title] isEqualToString:@"Download"] && [theButtons[0] tag] == DeepFieldCardDownload
+	   && [[theButtons[1] title] isEqualToString:@"Add File\u2026"] && [theButtons[1] tag] == DeepFieldCardAddFile,
+		[NSString stringWithFormat:@"its buttons:  Download and Add File\u2026 (%@)", TitlesOf(theButtons)]);
+	Check(theTargets && [c respondsToSelector:theAction], @"each goes to the window's controller");
+	Check([theButtons count] > 0 && [[theButtons[0] font] pointSize] == DEEP_FIELD_CARD_TEXT_SIZE && [theButtons[0] controlSize] == NSControlSizeLarge,
+		@"the buttons are large, in 15-point type");
+	CheckCardLayout(v, @"Webb's First Deep Field");
+	WritePicture(c, aPictures, @"deep-field-card-1-in-the-program.png");
+
+	//	what a click goes to
+	if ([theButtons count] > 0)
+	{
+		theHit = HitInField(c, v, NSMakePoint(NSMidX([theButtons[0] frame]), NSMidY([theButtons[0] frame])));
+		Check(theHit == theButtons[0] || [theHit isDescendantOf:theButtons[0]],
+			[NSString stringWithFormat:@"a click on Download goes to it (%@)", NSStringFromClass([theHit class])]);
+	}
+	theHit = HitInField(c, v, NSMakePoint(NSMinX([v cardRect]) + 6.0, NSMinY([v cardRect]) + 6.0));
+	Check(theHit != nil && ! [theHit isDescendantOf:v],
+		[NSString stringWithFormat:@"a click on the card's edge goes to the field's view (%@)", NSStringFromClass([theHit class])]);
+
+	//	the card follows a change of the field's download, once the change's notice is over
+	theCard = [v card];
+	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldDownloadChangedNotification object:nil
+													  userInfo:@{@"Key": @([c field]->itsKey)}];
+	Check([v card] == theCard, @"a change of the field's download:  the card isn't made again at once");
+	RunFor(0.1);
+	Check([v card] != theCard && [[[v card] title] isEqualToString:[theCard title]], @"but right after");
+	theCard = [v card];
+	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldDownloadChangedNotification object:nil
+													  userInfo:@{@"Key": @"CEERS_2023_full"}];
+	RunFor(0.1);
+	Check([v card] == theCard, @"a change of another field's download leaves the card as it is");
+
+	//	a field that the program downloads
+	[c chooseFieldWithKey:@"CEERS_2023_full"];
+	Check( ! [v isHidden] && [[[v card] title] isEqualToString:[NSString stringWithFormat:@"%@ isn't on this Mac yet.", @(theCEERS->itsName)]],
+		[NSString stringWithFormat:@"CEERS's full mosaic:  \"%@\"", [[v card] title]]);
+	CheckCardLayout(v, @"CEERS's full mosaic");
+	WritePicture(c, aPictures, @"deep-field-card-2-download.png");
+
+	//	the same during a download, as the window would show it
+	s = [[DeepFieldCardState alloc] init];
+	[s setDownloading:true];
+	[s setFraction:0.42];
+	[s setBytesPerSecond:4e6];
+	[s setFreeBytes:50e9];
+	[s setFolder:[theLibrary downloadFolder]];
+	[v showCard:DeepFieldMissingCard(theCEERS, s) target:c action:theAction];
+	theButtons = CardButtonsOf(v);
+	Check([theButtons count] == 1 && [[theButtons[0] title] isEqualToString:@"Cancel"] && [theButtons[0] tag] == DeepFieldCardCancel,
+		[NSString stringWithFormat:@"during a download:  Cancel (%@)", TitlesOf(theButtons)]);
+	CheckCardLayout(v, @"CEERS's full mosaic, downloading");
+	WritePicture(c, aPictures, @"deep-field-card-3-downloading.png");
+
+	//	ESA's fields:  two steps
+	[c chooseFieldWithKey:@"COSMOS-Web_2025"];
+	theButtons = CardButtonsOf(v);
+	Check([theButtons count] == 2 && [[theButtons[0] title] isEqualToString:@"Open Page"] && [theButtons[0] tag] == DeepFieldCardOpenPage
+	   && [[theButtons[1] title] isEqualToString:@"Add File\u2026"] && [theButtons[1] tag] == DeepFieldCardAddFile,
+		[NSString stringWithFormat:@"COSMOS-Web:  Open Page and Add File\u2026 (%@)", TitlesOf(theButtons)]);
+	CheckCardLayout(v, @"COSMOS-Web");
+	WritePicture(c, aPictures, @"deep-field-card-4-esa.png");
+
+	//	in the smallest window:  the steps' text below their buttons, and the card scrolls
+	[[c window] setContentSize:NSMakeSize(420.0, 300.0)];
+	Check(NSEqualRects([v frame], [[c fieldView] bounds]) && NSHeight([v bounds]) == 160.0,
+		[NSString stringWithFormat:@"the smallest window:  the card's view still fills the field's view (%@)", NSStringFromRect([v frame])]);
+	Check([v scrolls], @"there the card scrolls");
+	theStep		= nil;
+	theButton	= nil;
+	for (NSView *theView in [[v cardView] subviews])
+	{
+		if (theButton == nil && [theView isKindOfClass:[NSButton class]])
+			theButton = (NSButton *) theView;
+		else
+		if (theButton != nil && theStep == nil && [theView isKindOfClass:[NSTextField class]])
+			theStep = (NSTextField *) theView;
+	}
+	Check(theButton != nil && theStep != nil && NSMinY([theStep frame]) >= NSMaxY([theButton frame])
+	   && NSMinX([theStep frame]) == NSMinX([theButton frame]),
+		@"the first step's text is below its button");
+	theTitle = ([[[v cardView] subviews] count] > 0 ? (NSTextField *) [[v cardView] subviews][0] : nil);
+	Check(theTitle != nil && NSWidth([theTitle frame]) >= 300.0 && NSWidth([theTitle frame]) <= 340.0,
+		[NSString stringWithFormat:@"the text is 340 points wide, or less a scroll bar (%.0f)", NSWidth([theTitle frame])]);
+	CheckCardLayout(v, @"COSMOS-Web in the smallest window");
+	theHit = HitInField(c, v, NSMakePoint(NSMinX([v cardRect]) + 6.0, NSMinY([v cardRect]) + 6.0));
+	Check([theHit isDescendantOf:v], [NSString stringWithFormat:@"there the card's edge takes the scroll wheel (%@)", NSStringFromClass([theHit class])]);
+	WritePicture(c, aPictures, @"deep-field-card-5-smallest-window.png");
+
+	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 94.0 + 46.0)];
+	Check( ! [v scrolls], @"back in the larger window it doesn't scroll");
+	CheckCardLayout(v, @"COSMOS-Web, again");
+
+	//	a field's image hides the card
+	[[c fieldView] setPyramid:[[DeepFieldPyramid alloc] initWithField:theCEERS imagePath:@"/nonexistent/CEERS_2023_full.png"
+														  cacheFolder:NSTemporaryDirectory()]];
+	Check([v isHidden], @"an image in the field's view hides the card");
+
+	[c closeWindow];
+	for (NSString *k in theKeys)
+	{
+		if (theSaved[k] != nil)
+			[theDefaults setObject:theSaved[k] forKey:k];
+		else
+			[theDefaults removeObjectForKey:k];
+	}
+	[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];	//	(if anything made it)
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
 	{
-		(void) argc;
-		(void) argv;
+		NSString	*thePictures	= nil;	//	since version 6.3.8:  --pictures <folder>, for pictures of the card
+		int			i;
+
+		for (i = 1; i < argc; i++)
+			if (strcmp(argv[i], "--pictures") == 0 && i + 1 < argc)
+				thePictures = @(argv[++i]);
+		if (thePictures != nil)
+			[[NSFileManager defaultManager] createDirectoryAtPath:thePictures withIntermediateDirectories:YES attributes:nil error:NULL];
 		[NSApplication sharedApplication];	//	for the window
 
-		printf("The Deep Field window's viewer mode\n");
+		printf("The Deep Field window's viewer mode, and its card for a field that isn't on this Mac\n");
 		TestLimitsAndSteps();
 		TestPointKept();
 		TestView();
 		TestWindow();
+		TestCard(thePictures);
 
 		printf("viewer mode:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

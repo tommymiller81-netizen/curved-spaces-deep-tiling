@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.7)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.8)
 =======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -204,13 +204,24 @@ and Space > Open Saved View opens it again.  Space > Saved Views...
 renames, exports and imports them or moves them to the Trash.  The Space tab
 has a button for each of the two (see "Saved views").
 
+Version 6.3.8 (not yet released) says, in the Deep Field window, how to get a
+field whose image isn't on this Mac.  In place of the field a card, in large
+type, gives the size of the field's file, where it comes from, how long its
+download takes at your connection's speed, and what you have to do:  for the
+fields that the program downloads, one click on Download (or Resume), after
+which the card shows the download's progress, the time left and Cancel, and
+the field shows by itself once its file has come;  for the two fields from
+ESA, two steps, the download in your web browser, with the link to use, and
+Add File....  The window's menu gives the size of each field not downloaded
+(see "A field that isn't on this Mac").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.7 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.8 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -1845,8 +1856,10 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
 0.0196 degree wide.
 
 -   The menu of fields, under Hubble, Webb and Roman.  A field that this copy
-    of the program does not have is marked "(not downloaded)", and the window
-    says how to get it.  Always Open on This Field, below the fields (since
+    of the program does not have is marked "(not downloaded)", with the size
+    of its file since version 6.3.8, and the window says how to get it (see
+    "A field that isn't on this Mac" below).  Always Open on This Field, below
+    the fields (since
     version 6.2.2), has the window open on the field shown each time, rather
     than on the field shown last.  On that field the item reads Stop Always
     Opening on This Field;  on another it names, in parentheses, the field that
@@ -2198,6 +2211,45 @@ answers and not with others (test 10);  when neither came, the rest of the file
 is asked for without the condition, and a file that changed in between then
 fails the check at the end, and the next download starts again.  A cancelled
 download, and one whose file fails the check, is removed.
+
+A field that isn't on this Mac.  Since version 6.3.8 the Deep Field window
+shows a card in place of a field whose image isn't on this Mac, in large type
+(18 points for its title, 15 for its text and buttons, 14 for its note at the
+bottom), and says what to do:
+
+-   For a field that the program downloads, the card gives the size of its
+    file, that it comes from NASA's website, and how long its download takes
+    at your connection's speed as last measured (by the last download of 2 MB
+    or more, or by Measure Speed in the Downloads window);  before any speed
+    is known, it says that the time left shows once the download starts.  One
+    click does the rest:  Download (Resume after a download that stopped, with
+    what came of it) downloads the file, checks it, keeps it and shows the
+    field.  During the download the card shows a progress bar, how far it has
+    come, the time left once its speed is known, and Cancel.  The download goes
+    on if you close the window or choose another field, and the field shows by
+    itself once its file is in place.  A download started on the card shows in
+    the Downloads window too, and one started there shows on the card.  If the
+    disk has too little room (a download must leave 1 GB free), the card says
+    so before you click.  How the last download or Add File... ended badly, if
+    it did, comes first.
+-   For the two fields from ESA, whose site doesn't let programs download its
+    files, the card gives two steps.  First, Open Page opens the picture's page
+    in your web browser, where you Control-click the link that the card names,
+    under Image Formats, and choose Download Linked File (Safari) or Save Link
+    As... (Chrome or Firefox):  for COSMOS-Web the "Large JPEG" (67.4 MB,
+    potm2504a.jpg), the field's image at its full size of 12,882 pixels, rather
+    than the "Fullsize Original", a TIFF file of 949.6 MB;  for MIDIS the
+    "Fullsize Original" (21.5 MB, potm2507a.tif).  These are the names that
+    ESA's pages gave on 21 December 2026.  Then Add File... asks for the file,
+    starting in your Downloads folder;  the program checks it, keeps a copy and
+    shows the field.
+-   The card's note says where the downloaded fields are kept and how much
+    space the disk has free.  Add File... is on every card, for a file
+    downloaded before, in a web browser or on another Mac.
+
+The card lies in the middle of the field's view, at most 600 points wide.  In
+a window too short for it, it starts at the top and scrolls, and on a narrow
+card each step's text goes below its button.
 
 Credits and terms.  The fields released by NASA and STScI are in the public
 domain unless stated otherwise (https://www.stsci.edu/copyright), and their
@@ -2868,8 +2920,23 @@ The modifications were made on an Apple M1 Mac.
     cheat sheet of this version;  and test 14 noticed the two new deliberate
     breakages, G21 and G22.  At every push GitHub's Mac runs test 17, in which
     the program saves, lists, renames, exports, imports and opens views itself
-    (see the tests' Read Me).  Saved views are still to be tried by hand on a
-    Mac (check 16 in the tests' Read Me).
+    (see the tests' Read Me).  Its first run failed 22 of its 94 checks, all by
+    faults of the test itself (two, fixed the same day;  see test 17 in the
+    tests' Read Me).  After the fix, on GitHub's Mac (macOS 26), all 94 checks
+    passed, the views opened came back within 1.2 x 10^-16 of the views saved
+    (the largest difference of their matrices' numbers, relative), and the
+    other tests passed;  the panel measured 986 by 1202 points with all tabs at
+    once, 698 with tabs and 572 in the Simple form, and its pictures and those
+    of the Saved Views window and the Save sheet showed nothing cut off or
+    covered.  Saved views are still to be tried by hand on a Mac (check 16 in
+    the tests' Read Me).
+-   Version 6.3.8 (not yet released).  On 21 December 2026 the new code
+    (CurvedSpacesDeepField.m and .h) compiled for a check of its types on
+    Linux with no error or warning that it did not have before, and so did
+    tests 10 and 12 with their new parts.  On GitHub's Mac test 10 checks the
+    card's texts, and test 12 the card in the window, with five pictures (see
+    the tests' Read Me).  The card is still to be tried on a Mac (check 17 in
+    the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -3712,6 +3779,32 @@ Version 6.3.7 (not yet released):
     keys;  support/breakages.py with G21 and G22.  They are not part of the
     program.
 
+Version 6.3.8 (not yet released):
+
+-   CurvedSpacesDeepField.m and .h:  the card for a field that isn't on this
+    Mac (see "A field that isn't on this Mac"):  its texts and buttons for a
+    field in a given state (DeepFieldMissingCard(), DeepFieldCardState,
+    DeepFieldCard), the names of the links on ESA's pages
+    (DeepFieldPageLink()), and its view (DeepFieldMissingView), which the
+    window shows over the field's view in place of the line that pointed to
+    the Downloads window (-showMissingCard, -missingFieldAction:).  The
+    Downloads window's controller downloads, cancels and adds files for the
+    card too (-downloadField:, -cancelDownloadOfField:,
+    -isDownloadingField:fraction:bytesPerSecond:, -messageOfField:,
+    -addFileOfField:forWindow:), and posts
+    DeepFieldDownloadChangedNotification at each change of a download, which
+    the card follows.  Add File... for ESA's fields starts in the Downloads
+    folder.  The menu gives the size of each field not downloaded, and the
+    field view's message is in 16-point type (14 before).
+-   build-mac.sh:  version 6.3.8 (build 31).  The Xcode project's Mac target
+    has version 6.3.8 (31).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view/support/mac/test-deep-field-downloads.m (test 10)
+    and test-viewer-mode.m (test 12):  the card;  support/ci/print-pictures.sh,
+    and test 12's step in .github/workflows/tests.yml:  the card's pictures
+    in the job's log.  They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -3849,9 +3942,9 @@ eight rows of objects (854 in versions 6.1 to 6.3.5, 724 before).  All tabs at
 once, in two columns, was measured at 986 by 1162 points on a 24-inch iMac
 (before version 6.3.2, whose checkbox Limit at z = 255 added 26 points to the
 Light tab), and at 986 by 1168 in version 6.3.6, on GitHub's Mac (see the
-tests' Read Me).  By the program's layout, version 6.3.7's two buttons for
-saved views on the Space tab make all tabs at once 34 points taller, 1202, and
-leave the panel with tabs as tall as before.  Where the screen is too short for
+tests' Read Me).  Version 6.3.7's two buttons for saved views on the Space tab
+make all tabs at once 34 points taller, 986 by 1202 on GitHub's Mac, and leave
+the panel with tabs as tall as before.  Where the screen is too short for
 the panel, as a 16-inch MacBook Pro's (1117 points) is for all tabs at once,
 the panel scrolls.
 

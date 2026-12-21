@@ -635,6 +635,22 @@ What the tests check
     or weak, and a Last-Modified date.  If NASA's server can't be reached,
     those checks are skipped with a warning.
 
+    Since version 6.3.8 it also checks the card that the Deep Field window
+    shows for a field that isn't on the Mac (DeepFieldMissingCard()), against
+    its texts written out in full:  for CEERS's full mosaic before any speed
+    is measured, at 5 MB a second (its download takes about 2 minutes), after
+    a download that stopped at 200 MB (Resume, and the rest's time), after a
+    download that ended badly (its message first), with 1.2 GB free on the
+    disk (it must say that a download leaves 1 GB free;  with 1.6 GB free, or
+    with 400 MB already come, it must not), and during a download (its
+    progress, held from 0 to 1, the time left at the speed so far, and
+    Cancel);  for a field of the program missing from this copy;  for each of
+    the 13 fields that the program downloads, whose card must name NASA's
+    website and the file's size;  and for ESA's two fields, whose cards must
+    give the two steps with the links on ESA's pages ("Large JPEG",
+    potm2504a.jpg;  "Fullsize Original", potm2507a.tif), each file of the
+    field's kind.  It prints the cards.
+
 11. The Deep Field window's opening field and the program's icon
     (support/mac/test-program-icon.m;  since version 6.2.2, and on a Mac only).
 
@@ -713,6 +729,26 @@ What the tests check
     viewer mode, the zoom must stop and the field follow the main view at once.
     The setting must be kept.  It needs no network, and puts the settings back
     as they were.
+
+    Since version 6.3.8 a second window, made in the same way, checks its card
+    for a field that isn't there.  The card must cover the field's whole view,
+    with no message of the view's own under it, and offer Download and Add
+    File..., large and in 15-point type, each going to the window.  In a view
+    of 1000 by 600 points the card must lie in the middle of the height, each
+    of its parts within it, none overlapping, no type under 14 points, and the
+    title first, in bold 18-point type.  A click on Download must go to it,
+    and a click on the card's edge to the field's view.  A change of the
+    field's download must make the card again, but only once the notice of
+    the change is over (so never while one of its buttons is still sending its
+    action), and a change of another field's download must not.  CEERS's full
+    mosaic, the same during a download (Cancel), and COSMOS-Web (Open Page and
+    Add File...) are checked in the same way.  In the smallest window (a
+    field's view of 420 by 160 points) the card must scroll, from its top,
+    with the steps' text below their buttons, and a click on its edge must go
+    to the card, so that the scroll wheel scrolls it;  back in a larger window
+    it must not scroll.  A field's image must hide the card.  With --pictures
+    <folder> it writes five pictures of the window, which GitHub's Mac puts
+    into the job's log (support/ci/print-pictures.sh;  see "Tests on GitHub").
 
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
@@ -1007,7 +1043,8 @@ What the tests check
     place and direction to the last digit;  the other 17 followed from its
     helper for saving one view under many names, which saved the view as it
     was when the helper was made (none yet), so that none of those views was
-    saved.
+    saved.  With both mended the same day, all 94 checks passed, and the views
+    opened came back within 1.2 x 10^-16 of the views saved.
 
 
 What the tests cannot check
@@ -1070,7 +1107,10 @@ one of GitHub's computers:
     choices, test 10, its downloads, with a request for one byte of each
     file that the program downloads from NASA;  since version 6.2.2, test
     11, the window's opening field and the program's icon, and test 12, its
-    viewer mode;  since version 6.3.3, test 15, the keys, a game controller
+    viewer mode (since version 6.3.8 with its card for a field that isn't on
+    the Mac, whose five pictures go into the job's log as the panel's do,
+    with support/ci/print-pictures.sh);  since version 6.3.3, test 15, the
+    keys, a game controller
     and the printed cheat sheet;  then make-release-files.sh, from a second
     build with stand-ins for the 11 fields' images, and
     support/ci/check-release-files.sh, which unzips the two files:  each
@@ -1513,6 +1553,29 @@ until it is fixed.
     -   Show the flat comparison:  Save This View... is dimmed in the Space
         menu and on the Space tab.
 
+17. The Deep Field window's card (since version 6.3.8).  Open Window > Deep
+    Field and, in its menu of fields, choose one marked "(not downloaded)",
+    such as CEERS, the full mosaic (535 MB).
+
+    -   In place of the field a card says that it isn't on this Mac, gives the
+        file's size and that it comes from NASA's website, how long its
+        download takes at your connection's speed (or that the time shows once
+        it starts), and that Download does the rest.  Its type is large enough
+        to read.
+    -   Click Download:  the card shows a progress bar, how far the download
+        has come, the time left and Cancel, and the Downloads window (the
+        window's Downloads... button) shows the same download.  Click Cancel:
+        the card offers Download again.  (Or let the download finish:  the
+        field then shows by itself.)
+    -   Choose COSMOS-Web:  the card gives two steps.  Open Page opens ESA's
+        page in your web browser;  under Image Formats, Control-click "Large
+        JPEG" and choose Download Linked File (Safari) or Save Link As...
+        (Chrome or Firefox).  If the page names its links otherwise, the card
+        needs updating.  Then Add File... on the card opens your Downloads
+        folder;  choose potm2504a.jpg:  the field shows.
+    -   Make the window as small as it goes:  the card scrolls, and the steps'
+        text goes below their buttons.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -1593,6 +1656,9 @@ support/ci/check-release-files.sh
 support/ci/panel-pictures.sh    the panel's pictures and its layout report
                                 (macOS;  since version 6.3.6)
 support/ci/saved-views.sh       test 17 (macOS;  since version 6.3.7)
+support/ci/print-pictures.sh    puts test 12's pictures of the Deep Field
+                                window's card into the job's log (macOS;
+                                since version 6.3.8)
 .github/workflows/tests.yml     (at the top of the repository) has GitHub
                                 run all of this at every push
 

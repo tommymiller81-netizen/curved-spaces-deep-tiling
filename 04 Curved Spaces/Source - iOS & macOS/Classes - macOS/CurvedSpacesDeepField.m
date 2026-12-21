@@ -3306,7 +3306,12 @@ static const double	gScaleBarLengths[] = {0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10
 	[itsPending removeAllObjects];
 	[itsStretchedTiles removeAllObjects];	//	step E
 	if (aPyramid != nil)
+	{
 		_center = NSMakePoint(0.5 * [aPyramid width], 0.5 * [aPyramid height]);
+		for (NSView *theSubview in [self subviews])	//	since version 6.3.8:  a field's image hides the card for a
+			if ([theSubview isKindOfClass:[DeepFieldMissingView class]])	//	missing field, however it came
+				[theSubview setHidden:YES];
+	}
 	[self setNeedsDisplay:YES];
 }
 
@@ -3584,7 +3589,8 @@ static double SnapToPixels(double x, double b)
 
 - (void)drawMessage:(NSString *)aMessage
 {
-	NSDictionary	*theAttributes	= @{NSFontAttributeName: [NSFont systemFontOfSize:14.0],
+	//	In 16-point type since version 6.3.8 (14 before).
+	NSDictionary	*theAttributes	= @{NSFontAttributeName: [NSFont systemFontOfSize:16.0],
 										NSForegroundColorAttributeName: [NSColor colorWithWhite:0.85 alpha:1.0]};
 	NSRect			theBounds		= NSInsetRect([self bounds], 24.0, 24.0),
 					theRect;
@@ -4601,6 +4607,7 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 	NSTextField					*itsZoomText;
 	DeepFieldPyramid			*itsViewerPyramid;		//	the image fitted to the view, or kept, in the viewer mode
 	double						itsSavedZoomSpeed;
+	DeepFieldMissingView		*itsMissingView;		//	since version 6.3.8:  the card for a field that isn't on this Mac
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -4656,6 +4663,11 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 		[_fieldView setHost:aHost];
 		[theContent addSubview:_fieldView];
 
+		itsMissingView = [[DeepFieldMissingView alloc] initWithFrame:[_fieldView bounds]];	//	since version 6.3.8
+		[itsMissingView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+		[itsMissingView setHidden:YES];
+		[_fieldView addSubview:itsMissingView];
+
 		[self addStretchControlsTo:theContent top:NSHeight(theFrame) - 38.0];	//	step E (after the view, which it sets)
 		[self addViewerControlsTo:theContent top:NSHeight(theFrame) - 66.0];	//	since version 6.2.2
 		[_window setInitialFirstResponder:_fieldView];	//	step F:  the keyboard
@@ -4671,6 +4683,8 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
 													 name:DeepFieldLibraryChangedNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(downloadChanged:)
+													 name:DeepFieldDownloadChangedNotification object:nil];	//	since version 6.3.8
 		[self rebuildPopUp];
 		[self setViewerMode:[[NSUserDefaults standardUserDefaults] boolForKey:kPrefViewerMode]];	//	(before the field, which then fits)
 		[self chooseFieldWithKey:[self openingKey]];	//	(HUDF_2004 at first, up to version 6.2.1)
@@ -4681,6 +4695,7 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 - (void)dealloc
 {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self];	//	since version 6.3.8 (-refreshMissingCardSoon)
 	[itsTimer invalidate];
 	[itsBlinkTimer invalidate];
 	[itsBlinkRequest cancel];
@@ -4711,7 +4726,8 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 				continue;
 			theItem = [[NSMenuItem alloc] initWithTitle:([theLibrary pathForField:&gDeepFields[i]] != nil ?
 									@(gDeepFields[i].itsName) :
-									[NSString stringWithFormat:@"%@ (not downloaded)", DeepFieldText(gDeepFields[i].itsName)])
+									[NSString stringWithFormat:@"%@ (not downloaded, %@)", DeepFieldText(gDeepFields[i].itsName),	//	(its size
+										DeepFieldBytesText(1e6 * gDeepFields[i].itsMegabytes)])										//	since 6.3.8)
 								 action:NULL keyEquivalent:@""];
 			[theItem setRepresentedObject:@(gDeepFields[i].itsKey)];
 			[theItem setIndentationLevel:1];
@@ -4881,6 +4897,7 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 	[self refreshSkyMapping];
 	[self refreshMarks];	//	(and the information line)
 	itsPreparation++;	//	any preparation under way is for another field
+	[itsMissingView setHidden:YES];	//	since version 6.3.8
 
 	thePath = [theLibrary pathForField:theField];
 	if (thePath == nil)
@@ -4890,8 +4907,12 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 			[_fieldView setMessage:[NSString stringWithFormat:@"The file of %@ isn't where it was:\n%@\n\nChoose Open Image File\u2026 to open it again.",
 									DeepFieldText(theField->itsName), DeepFieldText(theField->itsFile)]];
 		else
-			[_fieldView setMessage:[NSString stringWithFormat:@"%@ isn't in this copy of the program.\n\nChoose Downloads\u2026 to %@ it.",
-									DeepFieldText(theField->itsName), theField->itsSource == DeepFieldManual ? @"add" : @"download"]];
+		{
+			//	Since version 6.3.8:  a card that says how to get it (up to version 6.3.7, a line that
+			//	pointed to the Downloads window).
+			[_fieldView setMessage:nil];
+			[self showMissingCard];
+		}
 		[self followMainView];
 		return;
 	}
@@ -5111,6 +5132,67 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 - (void)showDownloads:(id)sender
 {
 	[[DeepFieldDownloadsController sharedController] showWindow];
+}
+
+//	Since version 6.3.8:  the card for a field that isn't on this Mac (DeepFieldMissingCard()).
+
+- (void)showMissingCard
+{
+	if (_field == NULL || [[DeepFieldLibrary sharedLibrary] pathForField:_field] != nil || _field->itsSource == DeepFieldOpened)
+	{
+		[itsMissingView setHidden:YES];
+		return;
+	}
+	[itsMissingView setFrame:[_fieldView bounds]];
+	[itsMissingView showCard:DeepFieldMissingCard(_field, [DeepFieldCardState stateOfField:_field])
+					  target:self action:@selector(missingFieldAction:)];
+	[itsMissingView setHidden:NO];
+}
+
+- (void)missingFieldAction:(id)sender
+{
+	DeepFieldDownloadsController	*theController	= [DeepFieldDownloadsController sharedController];
+
+	if (_field == NULL)
+		return;
+	switch ((DeepFieldCardAction) [sender tag])
+	{
+		case DeepFieldCardDownload:
+			(void) [theController downloadField:_field];	//	(a reason it didn't start is the field's message, on the card)
+			break;
+		case DeepFieldCardCancel:
+			[theController cancelDownloadOfField:_field];
+			break;
+		case DeepFieldCardAddFile:
+			[theController addFileOfField:_field forWindow:_window];
+			break;
+		case DeepFieldCardOpenPage:
+			[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@(_field->itsPage)]];
+			break;
+	}
+	[self refreshMissingCardSoon];
+}
+
+- (void)downloadChanged:(NSNotification *)aNotification
+{
+	//	A download began, came 1% further or ended, or a file was added:  the card follows, if it's
+	//	for that field.  (When the file is in place, -libraryChanged: shows the field.)
+	if (_field != NULL && [[[aNotification userInfo] objectForKey:@"Key"] isEqual:@(_field->itsKey)])
+		[self refreshMissingCardSoon];
+}
+
+- (void)refreshMissingCardSoon
+{
+	//	The card is made again once the action or notification under way is over:  never while one
+	//	of its buttons is still sending its action.
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshMissingCard) object:nil];
+	[self performSelector:@selector(refreshMissingCard) withObject:nil afterDelay:0.0];
+}
+
+- (void)refreshMissingCard
+{
+	if ( ! [itsMissingView isHidden] )
+		[self showMissingCard];
 }
 
 //	Added December 2026, after the try on a Mac:  the Window menu's Deep Field items go to the main
@@ -7552,7 +7634,10 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 
 									c->itsProgress[theKey] = @(aFraction);
 									if ((int) floor(100.0 * aFraction) != theOld)
+									{
 										[c refresh];
+										[c postChangeOfKey:theKey];	//	since version 6.3.8
+									}
 								}
 								completion:^(NSString *anError)
 								{
@@ -7564,29 +7649,69 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 										c->itsMessages[theKey] = [NSString stringWithFormat:@"Not downloaded:  %@", anError];
 									[c fieldDownloadEnded:theKey error:anError];
 									[c refresh];
+									[c postChangeOfKey:theKey];	//	since version 6.3.8
 								}];
 	itsDownloaders[theKey]	= theDownloader;
 	itsProgress[theKey]		= @0.0;
 	[theDownloader start];
+	[self postChangeOfKey:theKey];	//	since version 6.3.8
 	return nil;
+}
+
+- (void)postChangeOfKey:(NSString *)aKey	//	since version 6.3.8
+{
+	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldDownloadChangedNotification object:self
+													  userInfo:@{@"Key": aKey}];
+}
+
+- (NSString *)downloadField:(const DeepFieldInfo *)f
+{
+	//	Since version 6.3.8 for the Deep Field window's card too:  starts the field's download, or
+	//	keeps why it can't start as the field's message.
+	NSString	*theProblem;
+
+	if (f == NULL)
+		return @"There's no such field.";
+	theProblem = [self startDownloadOfField:f];
+	if (theProblem != nil)
+	{
+		itsMessages[@(f->itsKey)] = theProblem;
+		[self postChangeOfKey:@(f->itsKey)];
+	}
+	[self refresh];
+	return theProblem;
 }
 
 - (void)download:(id)sender
 {
-	const DeepFieldInfo	*f	= DeepFieldWithKey([sender identifier]);
-	NSString			*theProblem;
+	(void) [self downloadField:DeepFieldWithKey([sender identifier])];
+}
 
-	if (f == NULL)
-		return;
-	theProblem = [self startDownloadOfField:f];
-	if (theProblem != nil)
-		itsMessages[@(f->itsKey)] = theProblem;
-	[self refresh];
+- (void)cancelDownloadOfField:(const DeepFieldInfo *)f	//	since version 6.3.8
+{
+	if (f != NULL)
+		[(DeepFieldDownloader *) itsDownloaders[@(f->itsKey)] cancel];
+}
+
+- (bool)isDownloadingField:(const DeepFieldInfo *)f fraction:(double *)aFraction bytesPerSecond:(double *)aSpeed	//	since version 6.3.8
+{
+	DeepFieldDownloader	*theDownloader	= (f != NULL ? itsDownloaders[@(f->itsKey)] : nil);
+
+	if (aFraction != NULL)
+		*aFraction	= (theDownloader != nil ? [itsProgress[@(f->itsKey)] doubleValue] : 0.0);
+	if (aSpeed != NULL)
+		*aSpeed		= (theDownloader != nil ? [theDownloader bytesPerSecond] : 0.0);
+	return (theDownloader != nil);
+}
+
+- (NSString *)messageOfField:(const DeepFieldInfo *)f	//	since version 6.3.8
+{
+	return (f != NULL ? itsMessages[@(f->itsKey)] : nil);
 }
 
 - (void)cancelDownload:(id)sender
 {
-	[(DeepFieldDownloader *) itsDownloaders[[sender identifier]] cancel];
+	[self cancelDownloadOfField:DeepFieldWithKey([sender identifier])];
 }
 
 - (void)downloadSet:(id)sender
@@ -7736,16 +7861,26 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 
 - (void)addFile:(id)sender
 {
-	const DeepFieldInfo	*f			= DeepFieldWithKey([sender identifier]);
-	NSString			*theKey		= [sender identifier];
+	[self addFileOfField:DeepFieldWithKey([sender identifier]) forWindow:_panel];
+}
+
+- (void)addFileOfField:(const DeepFieldInfo *)f forWindow:(NSWindow *)aWindow
+{
+	//	Since version 6.3.8 for the Deep Field window's card too, in a sheet on aWindow.  For the
+	//	fields from ESA the panel opens in the Downloads folder, where a web browser usually puts
+	//	what it downloads.
+	NSString			*theKey;
 	NSOpenPanel			*theOpen	= [NSOpenPanel openPanel];
 
-	if (f == NULL)
+	if (f == NULL || aWindow == nil)
 		return;
+	theKey = @(f->itsKey);
 	[theOpen setMessage:[NSString stringWithFormat:@"Choose the file of %@ (%u × %u pixels), as downloaded from its page.",
 							DeepFieldText(f->itsName), f->itsFileWidthPx, f->itsFileHeightPx]];
 	[theOpen setPrompt:@"Add"];
-	[theOpen beginSheetModalForWindow:_panel completionHandler:^(NSModalResponse aResponse)
+	if (f->itsSource == DeepFieldManual)
+		[theOpen setDirectoryURL:[[[NSFileManager defaultManager] URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask] firstObject]];
+	[theOpen beginSheetModalForWindow:aWindow completionHandler:^(NSModalResponse aResponse)
 	{
 		NSString	*theError;
 
@@ -7760,6 +7895,7 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 			[DeepFieldDownloader forgetPartOfField:f inFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder]];
 		}
 		[self refresh];
+		[self postChangeOfKey:theKey];
 	}];
 }
 
@@ -7771,6 +7907,452 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 
 @end
 
+
+#pragma mark - the card for a field that isn't on this Mac (since version 6.3.8)
+
+#define CARD_MAX_WIDTH		600.0	//	points:  the card's text, at most
+#define CARD_PADDING		24.0	//	around the text, within the card
+#define CARD_MARGIN			16.0	//	around the card, within the view
+#define CARD_STEP_NUMBER	26.0	//	the width of a step's number
+#define CARD_GAP			10.0	//	between the card's parts
+#define CARD_STEP_SPACE		14.0	//	between a step's button and its text
+#define CARD_STEP_MIN_WIDTH	260.0	//	a step's text, beside its button, at least (or else below it)
+
+//	The links on ESA's pages to the files of the two fields from ESA, as the pages named them on
+//	21 December 2026 (https://esawebb.org/images/potm2504a/ and .../potm2507a/), and the files' names
+//	as the links give them.  COSMOS-Web's "Fullsize Original" is a TIFF of 949.6 MB;  the field is its
+//	"Large JPEG", of the same size in pixels.
+static const struct
+{
+	const char	*itsKey,
+				*itsLink,
+				*itsFile;
+} gPageLinks[] =
+{
+	{"COSMOS-Web_2025",	"Large JPEG",			"potm2504a.jpg"},
+	{"MIDIS_HUDF_2025",	"Fullsize Original",	"potm2507a.tif"}
+};
+
+NSString *DeepFieldPageLink(
+	const DeepFieldInfo	*aField,
+	NSString			**aFileName)
+{
+	unsigned int	i;
+
+	if (aFileName != NULL)
+		*aFileName = nil;
+	if (aField == NULL)
+		return nil;
+	for (i = 0; i < sizeof(gPageLinks) / sizeof(gPageLinks[0]); i++)
+		if (strcmp(aField->itsKey, gPageLinks[i].itsKey) == 0)
+		{
+			if (aFileName != NULL)
+				*aFileName = @(gPageLinks[i].itsFile);
+			return @(gPageLinks[i].itsLink);
+		}
+	return nil;
+}
+
+@implementation DeepFieldCardState
+
++ (DeepFieldCardState *)stateOfField:(const DeepFieldInfo *)aField
+{
+	DeepFieldDownloadsController	*theController	= [DeepFieldDownloadsController sharedController];
+	DeepFieldCardState				*theState		= [[DeepFieldCardState alloc] init];
+	NSString						*theFolder		= [[DeepFieldLibrary sharedLibrary] downloadFolder];
+	double							theFraction		= 0.0,
+									theSpeed		= 0.0;
+
+	[theState setDownloading:[theController isDownloadingField:aField fraction:&theFraction bytesPerSecond:&theSpeed]];
+	[theState setFraction:theFraction];
+	[theState setBytesPerSecond:theSpeed];
+	[theState setMeasuredSpeed:[DeepFieldDownloader measuredSpeed:NULL]];
+	[theState setPartialBytes:(aField != NULL && FieldComesByDownload(aField) ?
+		(double) [DeepFieldDownloader partialBytesOfField:aField url:[NSURL URLWithString:@(aField->itsURL)] inFolder:theFolder] : 0.0)];
+	[theState setFreeBytes:DeepFieldFreeBytes(theFolder)];
+	[theState setMessage:[theController messageOfField:aField]];
+	[theState setFolder:theFolder];
+	return theState;
+}
+
+@end
+
+@implementation DeepFieldCard
+@end
+
+DeepFieldCard *DeepFieldMissingCard(
+	const DeepFieldInfo	*f,
+	DeepFieldCardState	*s)
+{
+	DeepFieldCard				*theCard		= [[DeepFieldCard alloc] init];
+	NSMutableArray<NSString *>	*theParagraphs	= [NSMutableArray array];
+	NSString					*theName,
+								*theSize,
+								*theFolder,
+								*theFree,
+								*theHost,
+								*theSource,
+								*theLink,
+								*theFile,
+								*theTime;
+	double						theBytesLeft;
+	bool						thePartFlag;
+
+	[theCard setProgress:-1.0];
+	[theCard setSteps:@[]];
+	[theCard setStepButtons:@[]];
+	[theCard setStepActions:@[]];
+	[theCard setButtons:@[]];
+	[theCard setActions:@[]];
+	if (f == NULL || s == nil)
+	{
+		[theCard setTitle:@""];
+		[theCard setParagraphs:@[]];
+		return theCard;
+	}
+	theName		= DeepFieldText(f->itsName);
+	theSize		= DeepFieldBytesText(1e6 * f->itsMegabytes);
+	theFolder	= ([[s folder] length] > 0 ? [[s folder] stringByAbbreviatingWithTildeInPath] : @"the program's folder in Application Support");
+	theFree		= (isfinite([s freeBytes]) ? [NSString stringWithFormat:@"  This disk has %@ free.", DeepFieldBytesText([s freeBytes])] : @"");
+
+	if (f->itsSource == DeepFieldManual)
+	{
+		//	ESA's two:  two steps of the user's, in a web browser and then here
+		[theCard setTitle:[NSString stringWithFormat:@"%@ isn't on this Mac yet.", theName]];
+		if ([s message] != nil)
+			[theParagraphs addObject:[s message]];
+		[theParagraphs addObject:[NSString stringWithFormat:@"Its image is a file of %.1f MB on ESA's website, which doesn't let "
+								@"programs download its files.  So it takes two steps of yours:", f->itsMegabytes]];
+		theHost = [[NSURL URLWithString:@(f->itsPage)] host];
+		theLink = DeepFieldPageLink(f, &theFile);
+		[theCard setSteps:@[
+			(theLink != nil ?
+				[NSString stringWithFormat:@"Open Page shows the picture's page at %@ in your web browser.  There, under Image Formats, "
+					@"Control-click \u201C%@\u201D and choose Download Linked File (in Safari) or Save Link As\u2026 "
+					@"(in Chrome or Firefox).", theHost != nil ? theHost : @"ESA's website", theLink] :
+				[NSString stringWithFormat:@"Open Page shows the picture's page at %@ in your web browser.  Download its "
+					@"full-size image there (%u \u00D7 %u pixels, %.1f MB).", theHost != nil ? theHost : @"ESA's website",
+					f->itsFileWidthPx, f->itsFileHeightPx, f->itsMegabytes]),
+			[NSString stringWithFormat:@"Add File\u2026 asks for the file you downloaded%@, which is usually in your Downloads "
+				@"folder.  The program checks it, keeps a copy and shows the field here.",
+				theFile != nil ? [NSString stringWithFormat:@", %@", theFile] : @""]]];
+		[theCard setStepButtons:@[@"Open Page", @"Add File\u2026"]];
+		[theCard setStepActions:@[@(DeepFieldCardOpenPage), @(DeepFieldCardAddFile)]];
+		[theCard setNote:[NSString stringWithFormat:@"The program keeps its copy in %@.%@", theFolder, theFree]];
+	}
+	else
+	if ([s downloading])
+	{
+		//	a download under way:  its progress, the time left once its speed is known, and Cancel
+		[theCard setTitle:[NSString stringWithFormat:@"Downloading %@", theName]];
+		[theCard setProgress:fmin(fmax([s fraction], 0.0), 1.0)];
+		theTime = ([s bytesPerSecond] > 0.0 ?
+					DeepFieldDurationText((1.0 - [theCard progress]) * 1e6 * f->itsMegabytes / [s bytesPerSecond]) : nil);
+		[theParagraphs addObject:[NSString stringWithFormat:@"%.0f%% of %@%@.", 100.0 * [theCard progress], theSize,	//	(as the Downloads window gives it)
+								theTime != nil ? [NSString stringWithFormat:@", %@ left", theTime] : @""]];
+		[theParagraphs addObject:@"The field shows here once its file is in place.  You can go on using the program "
+								@"meanwhile, or close this window:  the download goes on."];
+		[theCard setButtons:@[@"Cancel"]];
+		[theCard setActions:@[@(DeepFieldCardCancel)]];
+		[theCard setNote:@"Cancel stops the download and removes what has come.  Window \u203A Deep Field Downloads\u2026 "
+							@"lists every field to download."];
+	}
+	else
+	{
+		//	a field that the program downloads:  one click
+		[theCard setTitle:[NSString stringWithFormat:(f->itsSource == DeepFieldBundled ?
+							@"%@ isn't in this copy of the program." : @"%@ isn't on this Mac yet."), theName]];
+		if ([s message] != nil)
+			[theParagraphs addObject:[s message]];
+		theHost		= [[NSURL URLWithString:@(f->itsURL)] host];
+		theSource	= ([theHost hasSuffix:@"nasa.gov"] ? @"NASA's website" : theHost != nil ? theHost : @"its website");
+		thePartFlag	= ([s partialBytes] > 0.0);
+		theBytesLeft	= fmax(1e6 * f->itsMegabytes - [s partialBytes], 0.0);
+		theTime		= ([s measuredSpeed] > 0.0 ? DeepFieldDurationText(theBytesLeft / [s measuredSpeed]) : nil);
+		if (thePartFlag)
+			[theParagraphs addObject:[NSString stringWithFormat:@"Its image is a file of %@ from %@.  %@ of it came in a "
+								@"download that stopped%@.", theSize, theSource, DeepFieldBytesText([s partialBytes]),
+								theTime != nil ? [NSString stringWithFormat:@";  at your connection's speed, as last measured "
+									@"(%@ a second), the rest takes %@", DeepFieldBytesText([s measuredSpeed]), theTime] : @""]];
+		else
+			[theParagraphs addObject:[NSString stringWithFormat:@"Its image is a file of %@ from %@.  %@", theSize, theSource,
+								theTime != nil ?
+									[NSString stringWithFormat:@"At your connection's speed, as last measured (%@ a second), "
+										@"its download takes %@.", DeepFieldBytesText([s measuredSpeed]), theTime] :
+									@"How long its download takes depends on your connection:  once it starts, the time "
+										@"left shows here."]];
+		[theParagraphs addObject:[NSString stringWithFormat:@"Click %@, and the program does the rest:  it downloads the %@, "
+								@"checks it, keeps it on this Mac and shows the field here.  Nothing else is needed from you.",
+								thePartFlag ? @"Resume" : @"Download", thePartFlag ? @"rest of the file" : @"file"]];
+		if (isfinite([s freeBytes]) && theBytesLeft + DL_KEEP_FREE > [s freeBytes])
+			[theParagraphs addObject:[NSString stringWithFormat:@"But this Mac's disk has only %@ free, and a download must "
+								@"leave %@ free:  make room on the disk first.", DeepFieldBytesText([s freeBytes]),
+								DeepFieldBytesText(DL_KEEP_FREE)]];
+		[theCard setButtons:@[thePartFlag ? @"Resume" : @"Download", @"Add File\u2026"]];
+		[theCard setActions:@[@(DeepFieldCardDownload), @(DeepFieldCardAddFile)]];
+		[theCard setNote:[NSString stringWithFormat:@"Downloaded fields are kept in %@.%@  Add File\u2026 adds the field's "
+							@"file if it was downloaded before, in a web browser or on another Mac.", theFolder, theFree]];
+	}
+	[theCard setParagraphs:theParagraphs];
+	return theCard;
+}
+
+//	The card's parts, from the top, on its rounded rectangle:  the document view of the card's scroll view.
+@interface DeepFieldCardContent : NSView
+@property (nonatomic)	NSRect	cardRect;	//	NSZeroRect when there's no card
+@end
+
+@implementation DeepFieldCardContent
+
+- (BOOL)isFlipped
+{
+	return YES;	//	(laid out from the top)
+}
+
+- (void)drawRect:(NSRect)aDirtyRect
+{
+	if (NSIsEmptyRect(_cardRect))
+		return;
+	[[NSColor colorWithWhite:0.15 alpha:0.96] setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:_cardRect xRadius:12.0 yRadius:12.0] fill];
+}
+
+@end
+
+@implementation DeepFieldMissingView
+{
+	__weak id				itsTarget;
+	SEL						itsAction;
+	NSScrollView			*itsScroll;		//	fills the view;  scrolls when the card is taller than the view
+	DeepFieldCardContent	*itsContent;	//	its document view
+}
+
+- (instancetype)initWithFrame:(NSRect)aFrame
+{
+	self = [super initWithFrame:aFrame];
+	if (self != nil)
+	{
+		[self setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];	//	light text and dark buttons on the black field
+		itsContent	= [[DeepFieldCardContent alloc] initWithFrame:[self bounds]];
+		itsScroll	= [[NSScrollView alloc] initWithFrame:[self bounds]];
+		[itsScroll setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+		[itsScroll setBorderType:NSNoBorder];
+		[itsScroll setDrawsBackground:NO];		//	(nor does its clip view)
+		[itsScroll setHasVerticalScroller:YES];
+		[itsScroll setAutohidesScrollers:YES];	//	(shown only when the card scrolls)
+		[itsScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
+		[itsScroll setVerticalScrollElasticity:NSScrollElasticityNone];
+		[itsScroll setDocumentView:itsContent];
+		[self addSubview:itsScroll];
+	}
+	return self;
+}
+
+- (void)showCard:(DeepFieldCard *)aCard target:(id)aTarget action:(SEL)anAction
+{
+	bool	theNewFlag	= ! [[aCard title] isEqualToString:[_card title]];	//	(a new field, or a new state of it)
+
+	_card		= aCard;
+	itsTarget	= aTarget;
+	itsAction	= anAction;
+	[self layOutCard];
+	if (theNewFlag)
+		[itsContent scrollPoint:NSZeroPoint];	//	its top (a progress shown again keeps the place)
+}
+
+- (NSView *)cardView
+{
+	return itsContent;
+}
+
+- (NSRect)cardRect
+{
+	return [itsContent cardRect];
+}
+
+- (void)resizeSubviewsWithOldSize:(NSSize)anOldSize
+{
+	[super resizeSubviewsWithOldSize:anOldSize];	//	(the scroll view fills the view)
+	[self layOutCard];								//	(the text wraps to the new width)
+}
+
+- (NSView *)hitTest:(NSPoint)aPoint
+{
+	NSView	*theView	= [super hitTest:aPoint];
+
+	//	Outside the card's controls the field's view gets the clicks and the scroll wheel, unless the card is
+	//	taller than the view, when the scroll wheel scrolls it.
+	if (theView == self
+	 || ( ! _scrolls && (theView == itsScroll || theView == [itsScroll contentView] || theView == itsContent)))
+		return nil;
+	return theView;
+}
+
+static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bool aSecondaryFlag, CGFloat aWidth)
+{
+	NSTextField	*theLabel	= [NSTextField wrappingLabelWithString:aText];
+
+	[theLabel setFont:(aBoldFlag ? [NSFont boldSystemFontOfSize:aSize] : [NSFont systemFontOfSize:aSize])];
+	[theLabel setTextColor:(aSecondaryFlag ? [NSColor secondaryLabelColor] : [NSColor labelColor])];
+	[theLabel setSelectable:NO];
+	[theLabel setPreferredMaxLayoutWidth:aWidth];
+	[theLabel setFrameSize:NSMakeSize(aWidth, ceil([[theLabel cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, aWidth, 10000.0)].height))];
+	return theLabel;
+}
+
+- (NSButton *)cardButton:(NSString *)aTitle action:(NSNumber *)anAction
+{
+	NSButton	*theButton	= [NSButton buttonWithTitle:aTitle target:itsTarget action:itsAction];
+
+	[theButton setControlSize:NSControlSizeLarge];
+	[theButton setFont:[NSFont systemFontOfSize:DEEP_FIELD_CARD_TEXT_SIZE]];
+	[theButton setTag:[anAction integerValue]];
+	[theButton sizeToFit];
+	[theButton setFrameSize:NSMakeSize(fmax(NSWidth([theButton frame]) + 16.0, 120.0), NSHeight([theButton frame]))];
+	return theButton;
+}
+
+- (void)layOutCard
+{
+	NSSize	theSize	= [itsScroll frame].size;
+
+	_scrolls = ([self layOutCardInWidth:theSize.width height:theSize.height] > theSize.height);
+	if (_scrolls && [itsScroll scrollerStyle] == NSScrollerStyleLegacy)	//	a scroll bar that takes room:  the card a little narrower
+		(void) [self layOutCardInWidth:theSize.width - [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
+																				scrollerStyle:NSScrollerStyleLegacy]
+								height:theSize.height];
+	[itsScroll setVerticalScrollElasticity:(_scrolls ? NSScrollElasticityAutomatic : NSScrollElasticityNone)];
+	if ( ! _scrolls )
+		[itsContent scrollPoint:NSZeroPoint];	//	(after a larger window, nothing left scrolled)
+}
+
+- (CGFloat)layOutCardInWidth:(CGFloat)aWidth height:(CGFloat)aHeight
+{
+	//	Lays out the card's parts in a view of the given size, in the middle or from the top;  returns the
+	//	height that they need, with the card's margins, which is more than aHeight when the card must scroll.
+	NSMutableArray<NSView *>	*theViews	= [NSMutableArray array];	//	from the top, each with its place below
+	CGFloat						w,			//	the text's width
+								x0,			//	its left side
+								y,			//	the next part's top, from the card's text's top
+								theStepWidth,
+								theRowHeight,
+								theTop,
+								theNeeded;
+	NSTextField					*theLabel;
+	NSButton					*theButton;
+	NSProgressIndicator			*theBar;
+	NSUInteger					i;
+	NSView						*theView;
+
+	for (theView in [[itsContent subviews] copy])
+		[theView removeFromSuperview];
+	[itsContent setCardRect:NSZeroRect];
+	[itsContent setNeedsDisplay:YES];
+	if (_card == nil || [[_card title] length] == 0)
+	{
+		[itsContent setFrame:NSMakeRect(0.0, 0.0, aWidth, aHeight)];
+		return 0.0;
+	}
+
+	w	= floor(fmax(fmin(aWidth - 2.0 * (CARD_MARGIN + CARD_PADDING), CARD_MAX_WIDTH), 240.0));
+	x0	= floor(0.5 * (aWidth - w));
+	y	= 0.0;
+
+	theLabel = CardLabel([_card title], DEEP_FIELD_CARD_TITLE_SIZE, true, false, w);
+	[theLabel setFrameOrigin:NSMakePoint(x0, y)];
+	[theViews addObject:theLabel];
+	y += NSHeight([theLabel frame]) + CARD_GAP + 2.0;
+
+	if ([_card progress] >= 0.0)
+	{
+		theBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(x0, y, w, 20.0)];
+		[theBar setStyle:NSProgressIndicatorStyleBar];
+		[theBar setIndeterminate:NO];
+		[theBar setMinValue:0.0];
+		[theBar setMaxValue:1.0];
+		[theBar setDoubleValue:[_card progress]];
+		[theViews addObject:theBar];
+		y += 20.0 + CARD_GAP;
+	}
+
+	for (NSString *theParagraph in [_card paragraphs])
+	{
+		theLabel = CardLabel(theParagraph, DEEP_FIELD_CARD_TEXT_SIZE, false, false, w);
+		[theLabel setFrameOrigin:NSMakePoint(x0, y)];
+		[theViews addObject:theLabel];
+		y += NSHeight([theLabel frame]) + CARD_GAP;
+	}
+
+	for (i = 0; i < [[_card steps] count] && i < [[_card stepButtons] count] && i < [[_card stepActions] count]; i++)
+	{
+		//	the step's number, its button, and what it does:  beside the button, or below it on a narrow card
+		y += 4.0;
+		theButton	= [self cardButton:[[_card stepButtons] objectAtIndex:i] action:[[_card stepActions] objectAtIndex:i]];
+		theLabel	= CardLabel([NSString stringWithFormat:@"%lu.", (unsigned long) i + 1], DEEP_FIELD_CARD_TEXT_SIZE, true, false, CARD_STEP_NUMBER);
+		[theLabel setFrameOrigin:NSMakePoint(x0, y + 5.0)];
+		[theViews addObject:theLabel];
+		[theButton setFrameOrigin:NSMakePoint(x0 + CARD_STEP_NUMBER, y)];
+		[theViews addObject:theButton];
+		theStepWidth = w - CARD_STEP_NUMBER - NSWidth([theButton frame]) - CARD_STEP_SPACE;
+		if (theStepWidth >= CARD_STEP_MIN_WIDTH)
+		{
+			theLabel = CardLabel([[_card steps] objectAtIndex:i], DEEP_FIELD_CARD_TEXT_SIZE, false, false, theStepWidth);
+			[theLabel setFrameOrigin:NSMakePoint(NSMaxX([theButton frame]) + CARD_STEP_SPACE, y + 5.0)];
+			theRowHeight = fmax(NSHeight([theButton frame]), NSHeight([theLabel frame]) + 5.0);
+		}
+		else
+		{
+			theLabel = CardLabel([[_card steps] objectAtIndex:i], DEEP_FIELD_CARD_TEXT_SIZE, false, false, w - CARD_STEP_NUMBER);
+			[theLabel setFrameOrigin:NSMakePoint(x0 + CARD_STEP_NUMBER, y + NSHeight([theButton frame]) + 6.0)];
+			theRowHeight = NSHeight([theButton frame]) + 6.0 + NSHeight([theLabel frame]);
+		}
+		[theViews addObject:theLabel];
+		y += theRowHeight + CARD_GAP + 2.0;
+	}
+
+	if ([[_card buttons] count] > 0)
+	{
+		CGFloat	x	= x0;
+
+		y += 4.0;
+		theRowHeight = 0.0;
+		for (i = 0; i < [[_card buttons] count] && i < [[_card actions] count]; i++)
+		{
+			theButton = [self cardButton:[[_card buttons] objectAtIndex:i] action:[[_card actions] objectAtIndex:i]];
+			if (i == 0 && [[_card buttons] count] > 1)
+				[theButton setBezelColor:[NSColor controlAccentColor]];	//	the main one, as a default button looks (but Return doesn't press it)
+			[theButton setFrameOrigin:NSMakePoint(x, y)];
+			[theViews addObject:theButton];
+			x += NSWidth([theButton frame]) + 12.0;
+			theRowHeight = fmax(theRowHeight, NSHeight([theButton frame]));
+		}
+		y += theRowHeight + CARD_GAP;
+	}
+
+	if ([[_card note] length] > 0)
+	{
+		y += 6.0;
+		theLabel = CardLabel([_card note], DEEP_FIELD_CARD_NOTE_SIZE, false, true, w);
+		[theLabel setFrameOrigin:NSMakePoint(x0, y)];
+		[theViews addObject:theLabel];
+		y += NSHeight([theLabel frame]) + CARD_GAP;
+	}
+	y -= CARD_GAP;	//	(no gap after the last part)
+
+	//	The card in the middle of the view, or from its top when the view is too short for it.
+	theTop		= floor(fmax(0.5 * (aHeight - y), CARD_MARGIN + CARD_PADDING));
+	theNeeded	= theTop + y + CARD_PADDING + CARD_MARGIN;
+	[itsContent setFrame:NSMakeRect(0.0, 0.0, aWidth, fmax(theNeeded, aHeight))];
+	for (theView in theViews)
+	{
+		[theView setFrameOrigin:NSMakePoint(NSMinX([theView frame]), NSMinY([theView frame]) + theTop)];
+		[itsContent addSubview:theView];
+	}
+	[itsContent setCardRect:NSMakeRect(x0 - CARD_PADDING, theTop - CARD_PADDING, w + 2.0 * CARD_PADDING, y + 2.0 * CARD_PADDING)];
+	return theNeeded;
+}
+
+@end
 
 #pragma mark - the opening field and the program's icon (since version 6.2.2)
 
