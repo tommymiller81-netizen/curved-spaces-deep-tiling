@@ -47,7 +47,9 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 //	(Modified in version 4:  a Space tab, the restore buttons, and all tabs at once.)
 #define DTP_WIDTH			512		//	version 6.0.1:  448 + 64 for the Objects tab's luminosity column
 #define DTP_HEIGHT			830		//	version 5:  590 + 30 for the Objects tab;  version 6.0.1:  + 80 for its rows;
-									//	version 6.1:  + 130 for its Tiles filled row and eight rows of several per tile
+									//	version 6.1:  + 130 for its Tiles filled row and eight rows of several per tile;
+									//	version 6.3.6:  the height in which the tabs are built, before -makeDeepTilingPanel
+									//	trims them to the tallest (itsTabsFormHeight)
 #define OBJECT_ROW_PITCH	26.0	//	version 6.0.1:  the Objects tab's rows
 
 //	Added November 2026 (version 6.0.1):  the memory a build needs, for the Tiling tab's menus.
@@ -66,7 +68,13 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define MEMORY_FRACTION_LIMIT		0.5
 #define DTP_MARGIN			 16
 #define DTP_STATUS_HEIGHT	146		//	room below the tabs for the status lines and the buttons
-#define DTP_NUM_TABS		  4		//	version 6.0.1:  Space, Tiling (with the telescope), Objects, Light
+#define DTP_NUM_TABS		  5		//	version 6.0.1:  Space, Tiling (with the telescope), Objects, Light;
+									//	version 6.3.6:  Space, View, Tiling, Objects, Light
+#define DTP_TAB_SPACE		  0		//	version 6.3.6:  the tabs, in order
+#define DTP_TAB_VIEW		  1
+#define DTP_TAB_TILING		  2
+#define DTP_TAB_OBJECTS		  3
+#define DTP_TAB_LIGHT		  4
 #define DTP_GRID_COLUMNS	  2		//	version 6.0.1:  the All view's columns
 #define DTP_PANEL_SIMPLE	  0		//	version 6.0.1:  the panel's three forms
 #define DTP_PANEL_TABS		  1
@@ -2114,6 +2122,7 @@ static bool HornBuildProgress(
 	NSPopUpButton			*itsPanelModePopUp,		//	version 6.0.1:  Simple, Tabs or All (was "Show all tabs at once")
 							*itsSimpleModePopUp;	//	the same, in the Simple panel
 	NSInteger				itsPanelMode;			//	DTP_PANEL_SIMPLE, DTP_PANEL_TABS or DTP_PANEL_ALL
+	CGFloat					itsTabsFormHeight;		//	version 6.3.6:  the panel's content height with tabs (see -makeDeepTilingPanel)
 	bool					itsBusyFlag;		//	a long computation is running
 	//	Added November 2026 (version 6.0.1):  the Simple panel, whose controls mirror the tabs'
 	//	(see -makeSimplePanel and -simpleControlChanged:).
@@ -3526,7 +3535,7 @@ CleanUpOpenSpace:
 {
 	ModelData	*md	= NULL;
 
-	//	as the Tiling tab's field-of-view slider does (see -deepTilingFieldOfViewChanged:)
+	//	as the View tab's field-of-view slider does (see -deepTilingFieldOfViewChanged:)
 	[itsModel lockModelData:&md];
 	SetFieldOfView(md, aFieldOfView);
 	[itsModel unlockModelData:&md];
@@ -3838,9 +3847,9 @@ CleanUpOpenSpace:
 	theControlWidth	= theValueX - 6.0 - theControlX;
 
 	//	==== Space (version 4) ====
-	theTab				= AddTab(itsTabView, @"Space");
-	itsTabContents[0]	= theTab;
-	y					= H - DTP_TAB_MARGIN - 22.0;
+	theTab							= AddTab(itsTabView, @"Space");
+	itsTabContents[DTP_TAB_SPACE]	= theTab;
+	y								= H - DTP_TAB_MARGIN - 22.0;
 	itsCurrentSpaceLabel = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), false);
 	y -= 6.0;
 	theSpaceButtons = [NSMutableArray arrayWithCapacity:8];
@@ -3875,7 +3884,70 @@ CleanUpOpenSpace:
 	[itsBackToCenterButton setToolTip:@"Go back to the starting point and stop."];
 	[theTab addSubview:itsBackToCenterButton];
 
-	//	Added November 2026 (version 6.0.1):  the legend in the view's bottom-left corner.
+	//	Flat comparison.  Version 6.3.6:  here in the Space tab (it was in the Tiling tab).
+	y -= 40.0;
+	theLabel = AddLabel(theTab, @"Flat comparison:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingFlatComparisonSameTiles, self);
+	itsFlatModePopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+							self, @selector(deepTilingFlatModeChanged:));
+	[itsFlatModePopUp addItemWithTitle:@"Same number of tiles"];
+	[[itsFlatModePopUp lastItem] setTag:1];
+	[itsFlatModePopUp addItemWithTitle:@"Same depth"];
+	[[itsFlatModePopUp lastItem] setTag:0];
+	[itsFlatModePopUp setToolTip:@"A cubic 3-torus with the volume of the hyperbolic space, drawn either out to the depth that holds as many tiles, or to the same depth."];
+	y -= 38.0;
+	itsFlatComparisonButton = [NSButton buttonWithTitle:@"Flat comparison"
+								target:self action:@selector(commandFlatComparison:)];
+	[itsFlatComparisonButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, W - 2.0*DTP_TAB_MARGIN + 12.0, 32.0)];
+	[theTab addSubview:itsFlatComparisonButton];
+
+	//	==== View (version 6.3.6) ====
+	//	Added December 2026 (version 6.3.6):  how the view is drawn.  The field of view, the depth and
+	//	the deep tiling around the view were in the Tiling tab, and the legend in the Space tab.
+	theTab							= AddTab(itsTabView, @"View");
+	itsTabContents[DTP_TAB_VIEW]	= theTab;
+	y								= H - DTP_TAB_MARGIN - 26.0;
+
+	//	Field of view, on a log scale from MIN_FIELD_OF_VIEW (0.01°) to 90°
+	theLabel = AddLabel(theTab, @"Field of view:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingFieldOfView, self);
+	itsFieldOfViewSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+							log10(MIN_FIELD_OF_VIEW), log10(DEFAULT_FIELD_OF_VIEW),
+							self, @selector(deepTilingFieldOfViewChanged:), kSettingFieldOfView);
+	[itsFieldOfViewSlider setToolTip:@"The angle across the larger side of the view.  Weeks' program always uses 90°.  Double-click to restore the default."];
+	itsFieldOfViewValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+
+	//	Drawing depth (no rebuild)
+	y -= 32.0;
+	theLabel = AddLabel(theTab, @"Draw out to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingDepthTrim, self);	//	version 6.0.1:  follows the limit again
+	itsDepthSlider	= AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), MIN_DEPTH_TRIM, 1.0,
+							self, @selector(deepTilingDepthChanged:), kSettingDepthTrim);
+	[itsDepthSlider setToolTip:@"The depth drawn now.  The right end is the deepest this field of view allows, and the slider follows it as you zoom.  Double-click to trim to this space's 90° depth; drag back to the right end to follow the limit again."];
+	itsDepthValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+
+	y -= 26.0;
+	itsAutoDepthCheckbox = AddCheckbox(theTab, @"Draw deeper as the view narrows (same number of tiles)",
+							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDepthChanged:));
+	AttachRestoreDefaultMenu(itsAutoDepthCheckbox, kSettingAutoDepth, self);
+	y -= 32.0;
+	itsDepthNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
+
+	//	Added November 2026 (version 5):  the automatic deep build (see -checkAutomaticDeepBuild);
+	//	version 6:  moved here from the Telescope tab;  version 6.3.6:  to the View tab.
+	y -= 26.0;
+	itsAutoDeepenCheckbox = AddCheckbox(theTab, @"Deepen automatically when the view is still",
+							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDeepenChanged:));
+	[itsAutoDeepenCheckbox setToolTip:@"When the view has been still for a second and a narrow field of view would draw deeper than the full tiling reaches, more tiles are built in the background, inside a cone around the view that narrows with distance. Moving brings back the full tiling."];
+	AttachRestoreDefaultMenu(itsAutoDeepenCheckbox, kSettingAutoDeepen, self);
+	y -= 20.0;
+	AddLabel(theTab, @"The deepest views are drawn only while you are stationary.",
+				NSMakeRect(DTP_TAB_MARGIN + 18.0, y, W - 2.0*DTP_TAB_MARGIN - 18.0, 18.0), true);
+	y -= 46.0;
+	itsAutoDeepenStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 18.0, y, W - 2.0*DTP_TAB_MARGIN - 18.0, 44.0), true);
+
+	//	Added November 2026 (version 6.0.1):  the legend in the view's bottom-left corner
+	//	(version 6.3.6:  here in the View tab;  it was in the Space tab).
 	y -= 40.0;
 	itsLegendCheckbox = AddCheckbox(theTab, @"Show legend in the view",
 								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, 0.5*W - DTP_TAB_MARGIN - 4.0, 20.0), self, @selector(deepTilingLegendChanged:));
@@ -3898,9 +3970,9 @@ CleanUpOpenSpace:
 	[theTab addSubview:itsLegendContentsPopUp];
 
 	//	==== Tiling ====
-	theTab				= AddTab(itsTabView, @"Tiling");
-	itsTabContents[1]	= theTab;
-	y					= H - DTP_TAB_MARGIN - 26.0;
+	theTab							= AddTab(itsTabView, @"Tiling");
+	itsTabContents[DTP_TAB_TILING]	= theTab;
+	y								= H - DTP_TAB_MARGIN - 26.0;
 
 	//	Build radius (rebuilds the honeycomb)
 	theLabel = AddLabel(theTab, @"Build tiling to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
@@ -3917,62 +3989,6 @@ CleanUpOpenSpace:
 	}
 	y -= 36.0;
 	itsBuildRadiusNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 32.0), true);
-
-	//	Drawing depth (no rebuild)
-	y -= 34.0;
-	theLabel = AddLabel(theTab, @"Draw out to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingDepthTrim, self);	//	version 6.0.1:  follows the limit again
-	itsDepthSlider	= AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), MIN_DEPTH_TRIM, 1.0,
-							self, @selector(deepTilingDepthChanged:), kSettingDepthTrim);
-	[itsDepthSlider setToolTip:@"The depth drawn now.  The right end is the deepest this field of view allows, and the slider follows it as you zoom.  Double-click to trim to this space's 90° depth; drag back to the right end to follow the limit again."];
-	itsDepthValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
-
-	//	Field of view, on a log scale from 0.1° to 90°
-	y -= 32.0;
-	theLabel = AddLabel(theTab, @"Field of view:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingFieldOfView, self);
-	itsFieldOfViewSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
-							log10(MIN_FIELD_OF_VIEW), log10(DEFAULT_FIELD_OF_VIEW),
-							self, @selector(deepTilingFieldOfViewChanged:), kSettingFieldOfView);
-	[itsFieldOfViewSlider setToolTip:@"The angle across the larger side of the view.  Weeks' program always uses 90°.  Double-click to restore the default."];
-	itsFieldOfViewValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
-
-	y -= 26.0;
-	itsAutoDepthCheckbox = AddCheckbox(theTab, @"Draw deeper as the view narrows (same number of tiles)",
-							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDepthChanged:));
-	AttachRestoreDefaultMenu(itsAutoDepthCheckbox, kSettingAutoDepth, self);
-	y -= 32.0;
-	itsDepthNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
-
-	//	Added November 2026 (version 5):  the automatic deep build (see -checkAutomaticDeepBuild);
-	//	version 6:  moved here from the Telescope tab.
-	y -= 26.0;
-	itsAutoDeepenCheckbox = AddCheckbox(theTab, @"Deepen automatically when the view is still",
-							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDeepenChanged:));
-	[itsAutoDeepenCheckbox setToolTip:@"When the view has been still for a second and a narrow field of view would draw deeper than the full tiling reaches, more tiles are built in the background, inside a cone around the view that narrows with distance. Moving brings back the full tiling."];
-	AttachRestoreDefaultMenu(itsAutoDeepenCheckbox, kSettingAutoDeepen, self);
-	y -= 20.0;
-	AddLabel(theTab, @"The deepest views are drawn only while you are stationary.",
-				NSMakeRect(DTP_TAB_MARGIN + 18.0, y, W - 2.0*DTP_TAB_MARGIN - 18.0, 18.0), true);
-	y -= 46.0;
-	itsAutoDeepenStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 18.0, y, W - 2.0*DTP_TAB_MARGIN - 18.0, 44.0), true);
-
-	//	Flat comparison
-	y -= 34.0;
-	theLabel = AddLabel(theTab, @"Flat comparison:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingFlatComparisonSameTiles, self);
-	itsFlatModePopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
-							self, @selector(deepTilingFlatModeChanged:));
-	[itsFlatModePopUp addItemWithTitle:@"Same number of tiles"];
-	[[itsFlatModePopUp lastItem] setTag:1];
-	[itsFlatModePopUp addItemWithTitle:@"Same depth"];
-	[[itsFlatModePopUp lastItem] setTag:0];
-	[itsFlatModePopUp setToolTip:@"A cubic 3-torus with the volume of the hyperbolic space, drawn either out to the depth that holds as many tiles, or to the same depth."];
-	y -= 38.0;
-	itsFlatComparisonButton = [NSButton buttonWithTitle:@"Flat comparison"
-								target:self action:@selector(commandFlatComparison:)];
-	[itsFlatComparisonButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, W - 2.0*DTP_TAB_MARGIN + 12.0, 32.0)];
-	[theTab addSubview:itsFlatComparisonButton];
 
 	//	Telescope.  Modified November 2026 (version 6.0.1):  here in the Tiling tab (it was a tab
 	//	of its own), with its description in the tooltips.
@@ -4001,10 +4017,56 @@ CleanUpOpenSpace:
 		itsTelescopeStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 48.0), true);
 	}
 
+	//	The walls, the colors of the faces, the observer's own images and the vertex figures.
+	//	Version 6.3.6:  here in the Tiling tab (they were in the Objects tab).
+	y -= 28.0;
+	itsShowWallsCheckbox = AddCheckbox(theTab, @"Show walls",
+								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingShowWallsChanged:));
+	AttachRestoreDefaultMenu(itsShowWallsCheckbox, kSettingShowWalls, self);
+
+	//	Added November 2026 (version 6):  the walls' thickness, 1 - Weeks' aperture.
+	y -= 28.0;
+	theLabel = AddLabel(theTab, @"Wall thickness:", NSMakeRect(DTP_TAB_MARGIN + 20.0, y + 2.0, DTP_LABEL_WIDTH - 20.0, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingAperture, self);
+	itsWallThicknessSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), 0.0, 1.0,
+							self, @selector(deepTilingWallThicknessChanged:), kSettingAperture);
+	[itsWallThicknessSlider setToolTip:@"How far each wall reaches in from the edges of its face, as a fraction of the way to the face's center.  100% closes the walls.  The left and right arrow keys change it too.  Double-click to restore the default."];
+	itsWallThicknessValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	y -= 26.0;
+	itsColorCodingCheckbox = AddCheckbox(theTab, @"Color coding",	//	version 4
+								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingColorCodingChanged:));
+	[itsColorCodingCheckbox setToolTip:@"The same as View > Color Coding."];
+	AttachRestoreDefaultMenu(itsColorCodingCheckbox, kSettingColorCoding, self);
+	y -= 24.0;
+	itsObserverCheckbox = AddCheckbox(theTab, @"Show self",
+								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingObserverChanged:));
+	AttachRestoreDefaultMenu(itsObserverCheckbox, kSettingShowSelf, self);
+	y -= 24.0;
+	itsVertexFiguresCheckbox = AddCheckbox(theTab, @"Show vertex figures",
+								NSMakeRect(DTP_TAB_MARGIN, y, 170.0, 20.0), self, @selector(deepTilingVertexFiguresChanged:));
+	AttachRestoreDefaultMenu(itsVertexFiguresCheckbox, kSettingVertexFigures, self);
+
+	//	Added November 2026 (version 6.0.1):  right-angle marks on the vertex figures, on the same line.
+	itsRightAngleMarksCheckbox = AddCheckbox(theTab, @"Right-angle marks",
+								NSMakeRect(DTP_TAB_MARGIN + 176.0, y, 148.0, 20.0), self, @selector(deepTilingRightAngleMarksChanged:));
+	[itsRightAngleMarksCheckbox setToolTip:@"Where two edges of a face meet at a right angle, the vertex figure's side in that face becomes a small square bracket lying in the face."];
+	AttachRestoreDefaultMenu(itsRightAngleMarksCheckbox, kSettingRightAngleMarks, self);
+	itsRightAngleMarksNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 326.0, y + 2.0, W - 2.0*DTP_TAB_MARGIN - 326.0, 18.0), true);
+
+	//	Vertex figure size, on a log2 scale from 1/4 to 4
+	y -= 30.0;
+	theLabel = AddLabel(theTab, @"Vertex figure size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingVertexFigureSize, self);
+	itsVertexFigureSizeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+							log2(MIN_VERTEX_FIGURE_SCALE), log2(MAX_VERTEX_FIGURE_SCALE),
+							self, @selector(deepTilingVertexFigureSizeChanged:), kSettingVertexFigureSize);
+	[itsVertexFigureSizeSlider setToolTip:@"Relative to Weeks' size.  Figures may not grow so large that they would overlap.  Double-click to restore the default."];
+	itsVertexFigureSizeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+
 	//	==== Objects ====
-	theTab				= AddTab(itsTabView, @"Objects");
-	itsTabContents[2]	= theTab;	//	version 6.0.1:  was 3
-	y					= H - DTP_TAB_MARGIN - 26.0;
+	theTab							= AddTab(itsTabView, @"Objects");
+	itsTabContents[DTP_TAB_OBJECTS]	= theTab;	//	version 6.0.1:  was 3;  version 6.3.6:  4th of 5
+	y								= H - DTP_TAB_MARGIN - 26.0;
 	//	Modified November 2026 (version 6):  one row for each placement, each with
 	//	its own kind of object and size, and the settings of several per tile below.
 	//	Modified November 2026 (version 6.0.1):  each row its own luminosity too, and up to
@@ -4175,51 +4237,6 @@ CleanUpOpenSpace:
 	y -= 52.0;	//	version 6.0.1:  three lines (was 38 and 34)
 	itsObjectSummary = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 48.0), true);
 
-	y -= 28.0;
-	itsShowWallsCheckbox = AddCheckbox(theTab, @"Show walls",
-								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingShowWallsChanged:));
-	AttachRestoreDefaultMenu(itsShowWallsCheckbox, kSettingShowWalls, self);
-
-	//	Added November 2026 (version 6):  the walls' thickness, 1 - Weeks' aperture.
-	y -= 28.0;
-	theLabel = AddLabel(theTab, @"Wall thickness:", NSMakeRect(DTP_TAB_MARGIN + 20.0, y + 2.0, DTP_LABEL_WIDTH - 20.0, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingAperture, self);
-	itsWallThicknessSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), 0.0, 1.0,
-							self, @selector(deepTilingWallThicknessChanged:), kSettingAperture);
-	[itsWallThicknessSlider setToolTip:@"How far each wall reaches in from the edges of its face, as a fraction of the way to the face's center.  100% closes the walls.  The left and right arrow keys change it too.  Double-click to restore the default."];
-	itsWallThicknessValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
-	y -= 26.0;
-	itsColorCodingCheckbox = AddCheckbox(theTab, @"Color coding",	//	version 4
-								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingColorCodingChanged:));
-	[itsColorCodingCheckbox setToolTip:@"The same as View > Color Coding."];
-	AttachRestoreDefaultMenu(itsColorCodingCheckbox, kSettingColorCoding, self);
-	y -= 24.0;
-	itsObserverCheckbox = AddCheckbox(theTab, @"Show self",
-								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingObserverChanged:));
-	AttachRestoreDefaultMenu(itsObserverCheckbox, kSettingShowSelf, self);
-	y -= 24.0;
-	itsVertexFiguresCheckbox = AddCheckbox(theTab, @"Show vertex figures",
-								NSMakeRect(DTP_TAB_MARGIN, y, 170.0, 20.0), self, @selector(deepTilingVertexFiguresChanged:));
-	AttachRestoreDefaultMenu(itsVertexFiguresCheckbox, kSettingVertexFigures, self);
-
-	//	Added November 2026 (version 6.0.1):  right-angle marks on the vertex figures, on the same line.
-	itsRightAngleMarksCheckbox = AddCheckbox(theTab, @"Right-angle marks",
-								NSMakeRect(DTP_TAB_MARGIN + 176.0, y, 148.0, 20.0), self, @selector(deepTilingRightAngleMarksChanged:));
-	[itsRightAngleMarksCheckbox setToolTip:@"Where two edges of a face meet at a right angle, the vertex figure's side in that face becomes a small square bracket lying in the face."];
-	AttachRestoreDefaultMenu(itsRightAngleMarksCheckbox, kSettingRightAngleMarks, self);
-	itsRightAngleMarksNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 326.0, y + 2.0, W - 2.0*DTP_TAB_MARGIN - 326.0, 18.0), true);
-
-	//	Vertex figure size, on a log2 scale from 1/4 to 4
-	y -= 30.0;
-	theLabel = AddLabel(theTab, @"Vertex figure size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	AttachRestoreDefaultMenu(theLabel, kSettingVertexFigureSize, self);
-	itsVertexFigureSizeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
-							log2(MIN_VERTEX_FIGURE_SCALE), log2(MAX_VERTEX_FIGURE_SCALE),
-							self, @selector(deepTilingVertexFigureSizeChanged:), kSettingVertexFigureSize);
-	[itsVertexFigureSizeSlider setToolTip:@"Relative to Weeks' size.  Figures may not grow so large that they would overlap.  Double-click to restore the default."];
-	itsVertexFigureSizeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
-
-
 	//	Added November 2026 (version 6.0.1):  the views below the rows of several per tile,
 	//	which move up when fewer rows are shown (see -layOutObjectRows).
 	{
@@ -4238,9 +4255,9 @@ CleanUpOpenSpace:
 	}
 
 	//	==== Light ====
-	theTab				= AddTab(itsTabView, @"Light");
-	itsTabContents[3]	= theTab;	//	version 6.0.1:  was 4
-	y					= H - DTP_TAB_MARGIN - 24.0;
+	theTab							= AddTab(itsTabView, @"Light");
+	itsTabContents[DTP_TAB_LIGHT]	= theTab;	//	version 6.0.1:  was 4;  version 6.3.6:  5th of 5
+	y								= H - DTP_TAB_MARGIN - 24.0;
 
 	//	Added December 2026 (version 6.1.1):  the distance law, in every geometry
 	theLabel = AddLabel(theTab, @"Distance law:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
@@ -4366,15 +4383,66 @@ CleanUpOpenSpace:
 	y -= 34.0;
 	itsDepthCueNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
 
+	//	Added December 2026 (version 6.3.6):  the tabs only as tall as the tallest tab's contents
+	//	(the Objects tab's, with all eight rows of several per tile), so that the panel with tabs is
+	//	no taller than it needs to be.  Every tab was built in the tab view's full height, from the
+	//	top down;  the tab view loses the height left over, and every tab's views move down by it.
+	//	(Before version 6.3.6 the panel kept its full height, which the four tabs needed then.)
+	{
+		NSMutableArray<NSValue *>	*theFrames[DTP_NUM_TABS];
+		CGFloat						theTallest	= 0.0,
+									theLowest,
+									theShift;
+		NSRect						theFrame;
+		NSUInteger					j;
+
+		for (i = 0; i < DTP_NUM_TABS; i++)
+		{
+			theLowest		= H;
+			theFrames[i]	= [NSMutableArray array];
+			for (NSView *theView in [itsTabContents[i] subviews])
+			{
+				theLowest = fmin(theLowest, NSMinY([theView frame]));
+				[theFrames[i] addObject:[NSValue valueWithRect:[theView frame]]];
+			}
+			theTallest = fmax(theTallest, H - theLowest + DTP_TAB_MARGIN);
+		}
+		theShift = fmax(0.0, floor(H - theTallest));
+
+		theFrame				= [itsTabView frame];
+		theFrame.size.height	-= theShift;
+		[itsTabView setFrame:theFrame];
+		for (i = 0; i < DTP_NUM_TABS; i++)
+		{
+			[itsTabContents[i] setFrame:NSMakeRect(0.0, 0.0, W, H - theShift)];
+			for (j = 0; j < [theFrames[i] count]; j++)
+			{
+				theFrame			= [[theFrames[i] objectAtIndex:j] rectValue];
+				theFrame.origin.y	-= theShift;
+				[[[itsTabContents[i] subviews] objectAtIndex:j] setFrame:theFrame];
+			}
+		}
+		if (itsObjectsLowerBaseYs != nil)
+		{
+			NSMutableArray<NSNumber *>	*theBaseYs	= [NSMutableArray array];
+
+			for (NSNumber *theBaseY in itsObjectsLowerBaseYs)
+				[theBaseYs addObject:@([theBaseY doubleValue] - theShift)];
+			itsObjectsLowerBaseYs = theBaseYs;
+		}
+		itsTabsFormHeight = DTP_HEIGHT - theShift;
+	}
+
 	[self layOutDeepTilingPanel];
 }
 
 - (void)layOutDeepTilingPanel
 {
 	//	Added November 2026 (version 4).  Modified November 2026 (version 6.0.1):  three forms.
-	//	Tabs:	the four tabs one at a time, with the status area below them.
-	//	All:	the four tabs at once in two columns (Space above Objects, Tiling above Light),
-	//			each box only as tall as its tab's contents, with the status area below
+	//	Tabs:	the tabs one at a time, with the status area below them.
+	//	All:	the tabs at once in two columns (since version 6.3.6, Space, View and Tiling on the
+	//			left, Objects and Light on the right;  before, Space above Objects and Tiling above
+	//			Light), each box only as tall as its tab's contents, with the status area below
 	//			the shorter column.
 	//	Simple:	one column of the controls used most (see -makeSimplePanel).
 	//	The panel keeps its top left corner and stays on the screen;  if the All view
@@ -4401,8 +4469,10 @@ CleanUpOpenSpace:
 					theColumn,
 					theShorter;
 
-	static NSString * const		theTitles[DTP_NUM_TABS]		= {@"Space", @"Tiling", @"Objects", @"Light"};
-	static const unsigned int	theColumns[DTP_NUM_TABS]	= {0, 1, 0, 1};	//	Space and Objects left, Tiling and Light right
+	static NSString * const		theTitles[DTP_NUM_TABS]		= {@"Space", @"View", @"Tiling", @"Objects", @"Light"};
+	static const unsigned int	theColumns[DTP_NUM_TABS]	= {0, 0, 0, 1, 1};	//	version 6.3.6:  Space, View and Tiling left,
+																				//	Objects and Light right (was Space and Objects
+																				//	left, Tiling and Light right)
 
 	if (itsDeepTilingPanel == nil || itsTabView == nil)
 		return;
@@ -4443,12 +4513,12 @@ CleanUpOpenSpace:
 	}
 	else if (itsPanelMode == DTP_PANEL_TABS)
 	{
-		theRoot = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_HEIGHT)];
+		theRoot = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, itsTabsFormHeight)];	//	version 6.3.6:  was DTP_HEIGHT
 		[theRoot addSubview:itsTabView];
 		[itsBottomView setFrameOrigin:NSZeroPoint];
 		[theRoot addSubview:itsBottomView];
 		[itsDeepTilingPanel setContentView:theRoot];
-		[itsDeepTilingPanel setContentSize:NSMakeSize(DTP_WIDTH, DTP_HEIGHT)];
+		[itsDeepTilingPanel setContentSize:NSMakeSize(DTP_WIDTH, itsTabsFormHeight)];
 
 		//	Let the tab view show its selected tab's (restored) view.
 		theSelectedIndex = [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]];
@@ -4467,7 +4537,7 @@ CleanUpOpenSpace:
 			//	(Version 6.1:  room for four rows of several per tile, as before, or for all the rows
 			//	present when there are more;  -layOutObjectRows lays the panel out again when they change.)
 			theUsed[i] = fmin(theTabSize.height, UsedHeight(itsTabContents[i])
-						+ (i == 2 ? (MAX(4u, MAX(1u, itsObjectRowsLaidOut)) - MAX(1u, itsObjectRowsLaidOut)) * OBJECT_ROW_PITCH : 0.0));
+						+ (i == DTP_TAB_OBJECTS ? (MAX(4u, MAX(1u, itsObjectRowsLaidOut)) - MAX(1u, itsObjectRowsLaidOut)) * OBJECT_ROW_PITCH : 0.0));
 			theBox = [[NSBox alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 100.0)];
 			[theBox setTitle:theTitles[i]];
 			[theBox setContentViewMargins:NSZeroSize];
@@ -4945,7 +5015,7 @@ CleanUpOpenSpace:
 	[itsCurrentSpaceLabel setStringValue:theText];
 	[itsBackToCenterButton setEnabled:(itsGeneratorFilePath != nil && ! theTelescopeFlag)];
 
-	//	Version 6.0.1:  the legend's controls, and the space's name for the legend.
+	//	Version 6.0.1:  the legend's controls (in the View tab since version 6.3.6), and the space's name for the legend.
 	{
 		bool			theLegendFlag;
 		unsigned int	theLegendItems;
@@ -4971,7 +5041,8 @@ CleanUpOpenSpace:
 		[itsLegendContentsPopUp setEnabled:theLegendFlag];
 	}
 
-	//	---- Tiling tab ----
+	//	---- The build radius (Tiling tab), the depth and the field of view (View tab), and the flat
+	//	comparison (Space tab);  before version 6.3.6, all of them in the Tiling tab ----
 
 	//	Build radius, for hyperbolic spaces.  Each item shows the expected number of tiles
 	//	and (version 4) the expected time, and items beyond the honeycomb's size limit are disabled.
@@ -5006,7 +5077,7 @@ CleanUpOpenSpace:
 
 	if (theTelescopeFlag)
 		theText = [NSString stringWithFormat:
-					@"Telescope build to %.1f: %@ tiles. (\"Back to full tiling\" on the Telescope tab restores the full build.)",
+					@"Telescope build to %.1f: %@ tiles. (\"Back to full tiling\" below restores the full build.)",	//	version 6.3.6:  was \"on the Telescope tab\"
 					theTelescopeDepth, FormatCount(theNumTiles)];
 	else
 	if (theSpaceType == SpaceHyperbolic)
@@ -5062,7 +5133,7 @@ CleanUpOpenSpace:
 											&& itsGeneratorFilePath != nil && ! theTelescopeFlag)];
 	}
 
-	//	---- Telescope tab ----
+	//	---- The telescope (Tiling tab) and Deepen automatically (View tab;  before version 6.3.6, Tiling tab) ----
 
 	//	Modified in version 4:  the depth is the user's choice (itsTelescopeDepthChoice),
 	//	kept with the space's settings, or if that's not available, the deepest available.
@@ -5103,7 +5174,7 @@ CleanUpOpenSpace:
 	[itsAutoDeepenCheckbox setState:(theAutoDeepenFlag ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 5
 	[itsAutoDeepenCheckbox setEnabled:(theSpaceType != SpaceSpherical)];
 
-	//	---- Objects tab ----
+	//	---- Objects tab, and the walls, color coding, self and vertex figures (Tiling tab since version 6.3.6) ----
 
 	//	Modified November 2026 (version 6):  each placement's row.  Kinds that need
 	//	version 3's GPU functions can't be chosen if those didn't compile on this Mac.
@@ -5636,7 +5707,8 @@ static double NarrowestFieldForDepth(
 
 - (NSString *)automaticDeepBuildStatus
 {
-	//	The Tiling tab's line about the automatic deep build (version 6:  moved from the Telescope tab).
+	//	The View tab's line about the automatic deep build (version 6:  moved from the Telescope tab to the
+	//	Tiling tab;  version 6.3.6:  to the View tab).
 	ModelData	*md	= NULL;
 	NSString	*theText;
 	unsigned int	theNumFull;
@@ -5799,7 +5871,7 @@ static double NarrowestFieldForDepth(
 		theText = @"The telescope build is for flat and hyperbolic spaces. Spherical spaces are always drawn whole.";
 	else
 	if (theConeHalfAngle >= 0.5*PI)
-		theText = @"Narrow the field of view (above) to use the telescope build.";	//	version 6.0.1:  the telescope is in the Tiling tab
+		theText = @"Narrow the field of view (View tab) to use the telescope build.";	//	version 6.3.6:  the field of view is in the View tab (was \"above\")
 	else
 		theText = [NSString stringWithFormat:
 					@"For this view the cone has half-angle %.3g°. Each depth shows the estimated number of tiles and time; the limit is %@ tiles.",
@@ -8291,7 +8363,7 @@ static NSString *FillPopoverTitle(
 		[itsModel unlockModelData:&md];
 
 		if (theTelescopeFlag)
-			theError = u"Go back to the full tiling (Telescope tab) before the flat comparison.";
+			theError = u"Go back to the full tiling (Tiling tab) before the flat comparison.";	//	version 6.3.6:  was \"Telescope tab\"
 		else
 		if (theVolume > 0.0)
 		{

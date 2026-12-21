@@ -1106,7 +1106,8 @@ check 7 at every push (see "Tests on GitHub").  What remains for a person at
 a Mac is to look at the program:  the alert of check 2, checks 3 to 6,
 check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 (since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3), check 13
-(since version 6.3.4) and check 14 (since version 6.3.5).
+(since version 6.3.4), check 14 (since version 6.3.5) and check 15 (since
+version 6.3.6).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -1172,9 +1173,10 @@ until it is fixed.
         object is redder on its far side.
     -   Narrow the field of view to 30 degrees and stop moving.  With "Draw
         deeper as the view narrows" and "Deepen automatically when the view
-        is still" on (Tiling tab), the deep tiling comes in after about a
-        second.  The objects already shown must not change.  They must not
-        change either when you move and the full tiling comes back.
+        is still" on (View tab;  Tiling tab before version 6.3.6), the deep
+        tiling comes in after about a second.  The objects already shown
+        must not change.  They must not change either when you move and the
+        full tiling comes back.
 
 5.  The view in a spherical space.  Open Poincare Dodecahedral Space (Space
     tab), and then, with Space > Change Space... (Command-O), Projective
@@ -1392,6 +1394,33 @@ until it is fixed.
         (Different in each tile, a fill below 100%, numbers per tile that
         vary) change all at once, as in every version before (see Limits in
         the main Read Me);  rows the same in every tile do not.
+
+15. The panel's five tabs (since version 6.3.6).  Show the Deep Tiling panel
+    with tabs (its Panel menu, or View > Deep Tiling Panel Layout > Tabs).
+
+    -   The panel has five tabs, Space, View, Tiling, Objects and Light, and
+        is shorter than the 854 points, with its title bar, of version
+        6.3.5.  Add kinds to Several per tile until there are eight rows:
+        they still fit, with the line below them.
+    -   Space holds the seven spaces, Change Space..., Back to the starting
+        point and the flat comparison;  View holds Field of view, Draw out
+        to, Draw deeper as the view narrows, Deepen automatically and the
+        legend;  Tiling holds Build tiling to, the telescope, Show walls,
+        Wall thickness, Color coding, Show self and the vertex figures;
+        Objects holds the rows of objects, Tiles filled and the line below
+        them;  Light is as before.  Each control does what it did, and its
+        label's menu still has Restore Default.
+    -   In no tab does anything overlap or get cut off, with one row of
+        several per tile and with eight.
+    -   Narrow the field of view, build along the view with the telescope
+        (Tiling tab), and read the line below Build tiling to:  it ends
+        "("Back to full tiling" below restores the full build.)".  At 90
+        degrees the telescope's own line reads "Narrow the field of view
+        (View tab) to use the telescope build."
+    -   All tabs at once shows Space, View and Tiling on the left and
+        Objects and Light on the right, with the status lines below the
+        shorter column, and scrolls where the screen is too short.  The
+        Simple form is as before.
 
 Put the results in "What was tested before release" in the main Read Me.
 

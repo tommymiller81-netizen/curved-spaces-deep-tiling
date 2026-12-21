@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.5)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.6)
 =======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -187,6 +187,15 @@ forth.  The order now comes from the distances rounded to about a millionth,
 and those at the same rounded distance keep the order of the frame before
 (see Limits).
 
+Version 6.3.6 (not yet released) puts the Deep Tiling panel's controls on five
+tabs, where there were four:  Space, with the spaces and the flat comparison;
+View, a new tab with the field of view, the depth drawn, the deep tiling
+around the view and the legend;  Tiling, with the build, the telescope, the
+walls and the vertex figures;  Objects, with the rows of objects alone;  and
+Light, as before.  No tab now needs the height that the Objects tab needed,
+with the walls and vertex figures below its eight rows, so the panel with tabs
+is shorter (see "The Deep Tiling panel").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
@@ -194,7 +203,7 @@ the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
 from Weeks' code").  The changes of versions 6.3, 6.3.1, 6.3.2, 6.3.3,
-6.3.4 and 6.3.5 are not in it.
+6.3.4, 6.3.5 and 6.3.6 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -289,25 +298,34 @@ The panel opens beside the main window at launch (see "Windows"), unless you
 hid it the last time.  Command-D hides it and brings it back (View > Hide Deep
 Tiling Panel and Show Deep Tiling Panel, since version 6.3.1);  closing it
 with its close button hides it too, and the program remembers that it is
-hidden.  It comes in three forms, chosen with its Panel menu or in View >
-Deep Tiling Panel Layout:  Simple, a short panel with the controls used most
-(below); Tabs, with every control on four tabs, Space, Tiling, Objects and
-Light; and All tabs at once, the four tabs side by side in two columns, Space
-and Objects on the left and Tiling and Light on the right.  Tabs is the
-default, and the form chosen is kept; the choice Show all tabs at once of
-version 6.0 becomes All tabs at once.  With
-the tabs come the buttons Restore Defaults for This Space and Restore All
-Defaults... (see "Saved settings and views") and two status lines:  how many
-tiles (and, for objects at vertices, how many objects) the current view draws,
-out of the tiles of the full tiling or of the deep tiling (see "The deep tiling
-around the view"), and the volume estimate
-Vol = pi (sinh 2r - 2r) / (number of tiles), where r = b + 1 and b is the build
-radius.
+hidden.  It comes in three forms, chosen with its Panel menu or in View > Deep
+Tiling Panel Layout:  Simple, a short panel with the controls used most
+(below); Tabs, with every control on five tabs, Space, View, Tiling, Objects
+and Light; and All tabs at once, the five tabs side by side in two columns,
+Space, View and Tiling on the left and Objects and Light on the right.  Tabs is
+the default, and the form chosen is kept; the choice Show all tabs at once of
+version 6.0 becomes All tabs at once.  With the tabs come the buttons Restore
+Defaults for This Space and Restore All Defaults... (see "Saved settings and
+views") and two status lines:  how many tiles (and, for objects at vertices,
+how many objects) the current view draws, out of the tiles of the full tiling
+or of the deep tiling (see "The deep tiling around the view"), and the volume
+estimate Vol = pi (sinh 2r - 2r) / (number of tiles), where r = b + 1 and b is
+the build radius.
 
 Each control's menu (Control-click or right-click the control, or for a
 pop-up menu its label) has the item Restore Default, which gives that one
 setting its default value.  Double-clicking a slider does the same (but for
 Draw out to; see below).
+
+Version 6.3.6 put the controls on five tabs, where there were four, so that
+each tab holds one subject and the panel with tabs needs less height.  The new
+View tab took Field of view, Draw out to, Draw deeper as the view narrows and
+Deepen automatically from the Tiling tab, and Show legend in the view and
+Legend Contents from the Space tab;  the flat comparison went from the Tiling
+tab to the Space tab;  and Show walls, Wall thickness, Color coding, Show self
+and the vertex figures went from the Objects tab to the Tiling tab, which
+leaves the Objects tab its rows of objects.  With tabs, the panel is now only
+as tall as its tallest tab needs (see "Screen" under "Computer requirements").
 
 The Simple form has the Space tab's seven buttons, Field of view, Draw out to
 (with the count of tiles in view), each placement's checkbox, kind, size and
@@ -350,6 +368,78 @@ Space tab
                     It is not available with a telescope tiling, which holds
                     only the view from where you are.
 
+  Flat comparison   The same as Space > Flat Comparison (Command-F).  Replaces
+                    the hyperbolic space with a cubic 3-torus of the same
+                    volume (the volume estimated from the tile count), so both
+                    spaces have the same number of tiles and objects per unit
+                    volume.  "Same number of tiles" draws the 3-torus out to
+                    r = [(3/4)(sinh 2D - 2D)]^(1/3), where D is the hyperbolic
+                    drawing depth, so both views hold the same number of tiles:
+                    r = 20.2 for D = 5, 39.4 for D = 6, 76.7 for D = 7 and
+                    149 for D = 8.  "Same depth" draws it out to D, as in
+                    version 2.  Choose the button again to go back to the
+                    hyperbolic space, at the depth and with the view it had.
+
+
+View tab
+
+  Field of view     The angle across the larger side of the view, from 0.01
+                    to 90 degrees (Weeks' program always uses 90; before
+                    version 6.1 the narrowest was 0.1).  The
+                    scroll wheel, or a two-finger swipe on a trackpad, changes
+                    it too, by about 10% per line.  View > Narrower Field of
+                    View (Command-=) and Wider Field of View (Command-minus)
+                    change it by a factor of 1.25, and Field of View 90
+                    degrees (Command-0) brings back Weeks' view (since
+                    version 6.3.3).  Steering with the mouse
+                    slows in proportion, so the view turns at the same speed
+                    on the screen; a slide (Shift-drag or Option-drag) keeps
+                    Weeks' length.  Below about 53 degrees the centerpieces
+                    keep their higher levels of detail out to more tiles, as
+                    in Weeks' Figure 16.3.
+
+  Draw out to       How far out tiles are drawn, from 0.25, without
+                    rebuilding.  The slider's right end is the deepest that
+                    the current field of view allows:  where a deep tiling can
+                    be built (see "Deepen automatically" below), the depth that
+                    "Draw deeper as the view narrows" gives the view, as far
+                    as a deep tiling of 6,000,000 tiles reaches; elsewhere the
+                    depth to which the tiling in place holds the view.  At the
+                    right end the slider follows that limit as you zoom; for
+                    the Seifert-Weber space built to 6 it is 6.00 at 90
+                    degrees, 10.42 at 1 degree, 12.72 at 0.1 degree and
+                    15.02 at 0.01 degree.
+                    Double-clicking the slider trims the depth to the space's
+                    90-degree depth, and dragging it back to the right end
+                    follows the limit again.  The line below says which.
+
+  Draw deeper as the view narrows (same number of tiles)
+                    With a narrower field of view, draws deeper, so that the
+                    view holds about as many tiles as the 90-degree view holds
+                    at the "Draw out to" depth.  The tile count in view is
+                    taken to be proportional to (solid angle of the view) x
+                    (volume of the ball of radius d), with ball volume
+                    (4/3) pi d^3 in flat space and pi (sinh 2d - 2d) in
+                    hyperbolic space.  It draws no deeper than the full tiling
+                    reaches, or beyond it the deep tiling (below).  The line
+                    below the checkbox shows the depth in use.
+
+  Deepen automatically when the view is still
+                    When the view has been still for a second, with the motion
+                    stopped, and "Draw deeper as the view narrows" would draw
+                    it deeper than the full tiling reaches, builds more tiles
+                    in the background, inside a cone around the view that
+                    narrows with distance (see "The deep tiling around the
+                    view").  Nothing is built at 90 degrees, which the full
+                    tiling serves.  The deepest views are drawn only while you
+                    are stationary:  moving brings back the full tiling, and so
+                    does turning off either checkbox.  The line below shows the
+                    build's progress, then the deep tiling's tiles, its depth
+                    and the fields of view it serves.  It is not used in
+                    spherical spaces, with a telescope tiling or in the flat
+                    comparison.  On by default; each space keeps its own
+                    setting.
+
   Show legend in the view
                     A box in the bottom-left corner of the view that lists the
                     items checked in Legend Contents:  the space's name, the
@@ -384,74 +474,40 @@ Tiling tab
                     Each space keeps its own setting.  It applies to
                     hyperbolic spaces only.
 
-  Draw out to       How far out tiles are drawn, from 0.25, without
-                    rebuilding.  The slider's right end is the deepest that
-                    the current field of view allows:  where a deep tiling can
-                    be built (see "Deepen automatically" below), the depth that
-                    "Draw deeper as the view narrows" gives the view, as far
-                    as a deep tiling of 6,000,000 tiles reaches; elsewhere the
-                    depth to which the tiling in place holds the view.  At the
-                    right end the slider follows that limit as you zoom; for
-                    the Seifert-Weber space built to 6 it is 6.00 at 90
-                    degrees, 10.42 at 1 degree, 12.72 at 0.1 degree and
-                    15.02 at 0.01 degree.
-                    Double-clicking the slider trims the depth to the space's
-                    90-degree depth, and dragging it back to the right end
-                    follows the limit again.  The line below says which.
+  Telescope depth, Build along this view, Back to full tiling
+                    See "Telescope" below.
 
-  Field of view     The angle across the larger side of the view, from 0.01
-                    to 90 degrees (Weeks' program always uses 90; before
-                    version 6.1 the narrowest was 0.1).  The
-                    scroll wheel, or a two-finger swipe on a trackpad, changes
-                    it too, by about 10% per line.  View > Narrower Field of
-                    View (Command-=) and Wider Field of View (Command-minus)
-                    change it by a factor of 1.25, and Field of View 90
-                    degrees (Command-0) brings back Weeks' view (since
-                    version 6.3.3).  Steering with the mouse
-                    slows in proportion, so the view turns at the same speed
-                    on the screen; a slide (Shift-drag or Option-drag) keeps
-                    Weeks' length.  Below about 53 degrees the centerpieces
-                    keep their higher levels of detail out to more tiles, as
-                    in Weeks' Figure 16.3.
+  Show walls        Shows or hides the walls of the tiles.
 
-  Draw deeper as the view narrows (same number of tiles)
-                    With a narrower field of view, draws deeper, so that the
-                    view holds about as many tiles as the 90-degree view holds
-                    at the "Draw out to" depth.  The tile count in view is
-                    taken to be proportional to (solid angle of the view) x
-                    (volume of the ball of radius d), with ball volume
-                    (4/3) pi d^3 in flat space and pi (sinh 2d - 2d) in
-                    hyperbolic space.  It draws no deeper than the full tiling
-                    reaches, or beyond it the deep tiling (below).  The line
-                    below the checkbox shows the depth in use.
+  Wall thickness    How far each wall reaches in from the edges of its face, as
+                    a fraction of the way to the face's center:  100% closes
+                    the walls, and Weeks' default is 75%.  The spaces of the
+                    Space tab start at 6.25%.  The left and right arrow keys,
+                    a game controller's direction pad, or a pinch on a
+                    trackpad, change it too (see "Keys, the game controller
+                    and the cheat sheet").
 
-  Deepen automatically when the view is still
-                    When the view has been still for a second, with the motion
-                    stopped, and "Draw deeper as the view narrows" would draw
-                    it deeper than the full tiling reaches, builds more tiles
-                    in the background, inside a cone around the view that
-                    narrows with distance (see "The deep tiling around the
-                    view").  Nothing is built at 90 degrees, which the full
-                    tiling serves.  The deepest views are drawn only while you
-                    are stationary:  moving brings back the full tiling, and so
-                    does turning off either checkbox.  The line below shows the
-                    build's progress, then the deep tiling's tiles, its depth
-                    and the fields of view it serves.  It is not used in
-                    spherical spaces, with a telescope tiling or in the flat
-                    comparison.  On by default; each space keeps its own
-                    setting.
+  Color coding      As View > Color Coding.
 
-  Flat comparison   The same as Space > Flat Comparison (Command-F).  Replaces
-                    the hyperbolic space with a cubic 3-torus of the same
-                    volume (the volume estimated from the tile count), so both
-                    spaces have the same number of tiles and objects per unit
-                    volume.  "Same number of tiles" draws the 3-torus out to
-                    r = [(3/4)(sinh 2D - 2D)]^(1/3), where D is the hyperbolic
-                    drawing depth, so both views hold the same number of tiles:
-                    r = 20.2 for D = 5, 39.4 for D = 6, 76.7 for D = 7 and
-                    149 for D = 8.  "Same depth" draws it out to D, as in
-                    version 2.  Choose the button again to go back to the
-                    hyperbolic space, at the depth and with the view it had.
+  Show self         Shows or hides the observer's own images (as View > Self).
+
+  Show vertex figures
+                    Shows or hides the vertex figures (as View > Vertex
+                    Figures).
+
+  Right-angle marks
+                    Where two edges of a face meet at a right angle, the vertex
+                    figure's side in that face becomes a small square bracket
+                    lying in the face.  Beside it, the number of right angles:
+                    24 in the cubic 3-torus, 60 in the mirrored dodecahedron,
+                    none in the other spaces of the Space tab.  On by default
+                    for the Space tab's spaces.
+
+  Vertex figure size
+                    1/4 to 4 times Weeks' size.  A figure never reaches more
+                    than 45% of the way along the shortest edge of the tile,
+                    so the figures at the two ends of an edge do not touch;
+                    the value then shows "max".
 
 
 Telescope (on the Tiling tab)
@@ -577,38 +633,6 @@ Objects tab
                     tile, Images (for irregular galaxies) and New draws (see
                     "Variety among the objects").  Restore This Row's Defaults
                     gives all of them their defaults.
-
-  Show walls        Shows or hides the walls of the tiles.
-
-  Wall thickness    How far each wall reaches in from the edges of its face, as
-                    a fraction of the way to the face's center:  100% closes
-                    the walls, and Weeks' default is 75%.  The spaces of the
-                    Space tab start at 6.25%.  The left and right arrow keys,
-                    a game controller's direction pad, or a pinch on a
-                    trackpad, change it too (see "Keys, the game controller
-                    and the cheat sheet").
-
-  Color coding      As View > Color Coding.
-
-  Show self         Shows or hides the observer's own images (as View > Self).
-
-  Show vertex figures
-                    Shows or hides the vertex figures (as View > Vertex
-                    Figures).
-
-  Right-angle marks
-                    Where two edges of a face meet at a right angle, the vertex
-                    figure's side in that face becomes a small square bracket
-                    lying in the face.  Beside it, the number of right angles:
-                    24 in the cubic 3-torus, 60 in the mirrored dodecahedron,
-                    none in the other spaces of the Space tab.  On by default
-                    for the Space tab's spaces.
-
-  Vertex figure size
-                    1/4 to 4 times Weeks' size.  A figure never reaches more
-                    than 45% of the way along the shortest edge of the tile,
-                    so the figures at the two ends of an edge do not touch;
-                    the value then shows "max".
 
 
 Light tab
@@ -1428,7 +1452,7 @@ with Hubble spikes" and "star with Webb spikes".
 The deep tiling around the view
 -------------------------------
 
-With Deepen automatically when the view is still (Tiling tab), once you have
+With Deepen automatically when the view is still (View tab), once you have
 neither moved, turned nor zoomed for a second, with the motion stopped, and
 "Draw deeper as the view narrows" would draw the view deeper than the full
 tiling reaches, the program builds more tiles on a separate thread, while the
@@ -2745,6 +2769,15 @@ The modifications were made on an Apple M1 Mac.
     Read Me).  The program has not been opened with this version:  the
     flicker of Tom's report is still to be looked for on a Mac (check 14 in
     the tests' Read Me).
+-   Version 6.3.6 (not yet released).  On 21 December 2026 the panel's code
+    (CurvedSpacesWindowController.m) compiled for a check of its types on
+    Linux, with no warning that it did not have before, and the quick set of
+    tests passed (1 minute 16 seconds), with the cheat sheet of this
+    version.  The C code is that of version 6.3.5, whose full set passed.
+    At every push GitHub builds the program on its Mac and has it draw the
+    panel's pictures (see the tests' Read Me).  The program has not been
+    opened with this version:  the five tabs are still to be looked at on a
+    Mac (check 15 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -3531,6 +3564,30 @@ Version 6.3.5 (not yet released):
     support/breakages.py with J01 to J22, and H05 and H06 rewritten for the
     new code.  They are not part of the program.
 
+Version 6.3.6 (not yet released):
+
+-   CurvedSpacesWindowController.m:  the Deep Tiling panel on five tabs
+    (DTP_NUM_TABS, and DTP_TAB_SPACE to DTP_TAB_LIGHT for their places):  the
+    new View tab with Field of view, Draw out to, Draw deeper as the view
+    narrows, Deepen automatically and the legend;  the flat comparison on the
+    Space tab;  the walls, Color coding, Show self and the vertex figures on
+    the Tiling tab.  -makeDeepTilingPanel then trims the tabs to the height
+    of the tallest tab's contents (itsTabsFormHeight), and All tabs at once
+    has Space, View and Tiling on the left and Objects and Light on the
+    right.  Three lines of the panel that named the tabs of earlier versions
+    name the present ones.  Started with the argument -PanelPicturesFolder,
+    the program writes a picture of the panel in each of its forms, prints
+    their sizes and a report of their layout, and quits
+    (-writePanelPictures, WritePictureOfView(), ReportLayoutOfView()).
+-   build-mac.sh:  version 6.3.6 (build 29).  The Xcode project's Mac target
+    has version 6.3.6 (29).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view/support/ci/panel-pictures.sh, and a step of the
+    macOS job in .github/workflows/tests.yml:  the panel's pictures and its
+    layout report from GitHub's Mac (see "Tests on GitHub" in the tests'
+    Read Me).  They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -3672,6 +3729,11 @@ points), the panel then scrolls.  Version 6.3.2's checkbox Limit at z = 255
 adds 26 points to the Light tab.  That likely makes the panel 26 points
 taller with all tabs at once, 1188, which still fits the iMac's screen;  it
 has not been measured on a Mac.
+Version 6.3.6 puts the controls on five tabs (see "The Deep Tiling panel") and
+makes the panel with tabs only as tall as its tallest tab, the Objects tab with
+eight rows of objects, which by the program's own layout makes it about 150
+points shorter than 854.  With all tabs at once its two columns are then about
+as tall as before.  These sizes have not been measured on a Mac yet.
 
 
 Limits
