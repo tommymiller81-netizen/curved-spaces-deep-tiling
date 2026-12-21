@@ -2160,6 +2160,70 @@ void SetBlackBeyondRange(
 	md->itsChangeCount++;
 }
 
+void SetDeSitterRedshiftLimit(
+	ModelData	*md,
+	bool		aLimitFlag)
+{
+	//	Added December 2026 (version 6.3.2):  see itsDeSitterRedshiftLimit.
+	md->itsDeSitterRedshiftLimit = aLimitFlag;
+	md->itsChangeCount++;
+}
+
+double DeSitterBlackCosh(
+	ModelData	*md)
+{
+	//	Added December 2026 (version 6.3.2):  with "Black beyond the range" in effect, cosh d
+	//	of the distance d from which an image's light has faded to nothing, where its redshift
+	//	reaches z_max (see RedshiftLightFactor());  INFINITY if no image fades there.  As the
+	//	renderer's itsRedshiftBlack:  the redshift colors must be on, and the distance law must
+	//	give a redshift.  CollectDeSitterObjects() leaves out the objects beyond it.
+	double	theRange;
+
+	if ( ! md->itsBlackBeyondRange
+	 || md->itsRedshiftColoring == RedshiftColoringNone )
+	{
+		return INFINITY;
+	}
+
+	theRange = md->itsRedshiftRange;	//	z_max
+	if ( ! (theRange > 0.0) )
+		return INFINITY;
+
+	switch (EffectiveDistanceLaw(md))
+	{
+		case DistanceLawDeSitter:
+		case DistanceLawDeSitterMetric:
+			return 1.0 + theRange;							//	z + 1 = cosh d
+		case DistanceLawHubble:
+			return cosh(theRange);							//	z = d
+		case DistanceLawElliptical:
+		case DistanceLawEllipticalMetric:
+			return cosh(acos(1.0 / (1.0 + theRange)));		//	z + 1 = 1/cos d
+		default:
+			return INFINITY;								//	no redshift
+	}
+}
+
+double LargestVarietySize(
+	ModelData	*md,
+	ObjectSlot	aSlot)
+{
+	//	Added December 2026 (version 6.3.2):  the largest size factor among the row's
+	//	variety entries (see itsVariety), or 1.0 for a row that isn't valid.
+	double			theLargest;
+	unsigned int	i;
+
+	if ((unsigned int) aSlot >= NUM_OBJECT_SLOTS)
+		return 1.0;
+
+	theLargest = 0.0;
+	for (i = 0; i < VARIETY_POOL_SIZE; i++)
+		if ((double) md->itsVariety[aSlot][i].itsSize > theLargest)
+			theLargest = (double) md->itsVariety[aSlot][i].itsSize;
+
+	return (theLargest > 0.0 ? theLargest : 1.0);
+}
+
 double RedshiftColorRamp(
 	double	t,					//	the redshift's color parameter (see RedshiftColorParameter())
 	bool	aBlackBeyondRange)	//	itsBlackBeyondRange

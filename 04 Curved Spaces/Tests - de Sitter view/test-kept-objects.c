@@ -1,32 +1,37 @@
 //	test-kept-objects.c
 //
 //	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).  See "Read Me - Tests.txt".
+//	Rewritten for version 6.3.2, whose de Sitter view keeps every object of the tiles that it
+//	draws, less those that two settings leave out.  (Versions 6.2 to 6.3.1 kept 1/(z + 1)³ of
+//	the objects, and these tests were about that thinning.)
 //
-//	Tests of the objects that the de Sitter view keeps in a hyperbolic space
-//	(CollectDeSitterObjects() and DeSitterObjectNumber() in CurvedSpacesDirichlet.c):
-//	1.  the numbers u that decide what is kept are uniform and independent;
-//	2.  the objects kept are exactly those of a plain count straight from the definitions,
-//	    with the same matrices, and their number has the expected mean;
-//	3.  an object that shows in the view is never left out;
-//	4.  the kept objects fill the proper volume of the static universe evenly, which is the
-//	    count dN/dz = n 4π √(z(z+2))/(z+1)³ in redshift;
+//	Tests of the objects that the de Sitter view draws in a hyperbolic space
+//	(CollectDeSitterObjects() in CurvedSpacesDirichlet.c, DeSitterBlackCosh() in CurvedSpacesOptions.c):
+//	1.  the distance from which "Black beyond the range" leaves an image no light, for each
+//	    distance law, against the laws' redshifts written out here;
+//	2.  the objects kept are exactly those of a plain count straight from the definitions, with
+//	    the same matrices:  every object of the tiles drawn, less those that "Limit at z = 255"
+//	    leaves out and those that lie wholly beyond the black end of the color range, which the
+//	    plain count works out in another way (with angles on the 3-sphere);
+//	3.  when the list is full, the objects left out are those that come last in the honeycomb's
+//	    order, near to far, and the collector says that it left some out, and only then;
+//	4.  an object that shows in the view is never left out;
 //	5.  how long it takes;
-//	6.  the kept objects by redshift follow 1/(z+1)³;
-//	7.  and so they do on the average over other sets of numbers on the same tiles;
-//	8.  a telescope tiling keeps the same objects as the full tiling, where both hold the tiles;
-//	9.  the deep tiling keeps the full tiling's objects, and the full tiling's come back with it;
-//	10. (version 6.3) rows of 64 or fewer keep the objects of version 6.2.2.
+//	6.  a telescope tiling keeps the same objects as the full tiling, where both hold the tiles,
+//	    and the plain count's objects out to the cone's depth, where the limit at z = 255 applies;
+//	7.  the deep tiling keeps the full tiling's objects and the plain count's, and the full
+//	    tiling's come back with it;
+//	8.  rows of more than 64 objects a tile (version 6.3).
 //
-//	usage:	test-kept-objects													part 1 alone
-//			test-kept-objects <space.gen> <build radius> ...				parts 2 to 6, for each space
-//			test-kept-objects other <space.gen> <build radius> <sets>		part 7
+//	usage:	test-kept-objects													part 1
+//			test-kept-objects <space.gen> <build radius> ...				parts 2 to 5, for each space
 //			test-kept-objects telescope <space.gen> <build radius> <cone depth> <cone half-angle> ...
-//																				part 8, for each space
+//																				part 6, for each space
 //			test-kept-objects deep <space.gen> <build radius> <field of view> <0 or 1> ...
-//																				part 9, for each space
+//																				part 7, for each space
 //																				(1:  some tiles empty)
-//			test-kept-objects dense <space.gen> <build radius> ...			part 10, for each space
-//			test-kept-objects spread <space.gen> ...						part 10c, for each space
+//			test-kept-objects dense <space.gen> <build radius> ...			parts 8a and 8c, for each space
+//			test-kept-objects spread <space.gen> ...						part 8b, for each space
 #include "CurvedSpaces-Common.h"
 #include "GeometryGamesUtilities-Common.h"
 #include <stdio.h>
@@ -47,271 +52,224 @@ static double Now(void)
 	return (double) t.tv_sec + 1.0e-9 * (double) t.tv_nsec;
 }
 
-static uint32_t SeedOfCell(Honeycell *aCell)
+static const char *SpaceName(const char *aPath)
 {
-	//	as ThinningSeedsTask() makes it, written out again here
-	uint64_t	theState;
-
-	theState = TileHash(&aCell->itsMatrix) ^ 0x6A09E667F3BCC909ull;
-	return (uint32_t)(SplitMix64(&theState) >> 32);
+	return (strrchr(aPath, '/') != NULL ? strrchr(aPath, '/') + 1 : aPath);
 }
 
 
 //	------------------------------------------------------------------
-//	1.  The numbers u
+//	The settings that leave objects out, written out here
 //	------------------------------------------------------------------
 
-static double ChiSquare(const unsigned int *aHistogram, unsigned int aNumBins, double aTotal)
+//	"Limit at z = 255":  no object whose center lies at z + 1 = cosh d ≥ 256.
+#define OWN_LIMIT_COSH	256.0
+
+//	The redshift that colors an image at distance d, by each law (h = d, R = 1):
+//	z + 1 = cosh d for de Sitter's, z = d for the Hubble law, z + 1 = 1/cos d for de Sitter's
+//	elliptical space (infinite from the horizon at d = π/2 on), and none (-1).  The laws with
+//	the metric's brightness keep these redshifts.
+static double OwnRedshift(DistanceLaw aLaw, double d)
 {
-	double			theExpected = aTotal / aNumBins,
-					theSum = 0.0;
+	switch (aLaw)
+	{
+		case DistanceLawDeSitter:
+		case DistanceLawDeSitterMetric:		return cosh(d) - 1.0;
+		case DistanceLawHubble:				return d;
+		case DistanceLawElliptical:
+		case DistanceLawEllipticalMetric:	return (d < 0.5 * PI ? 1.0 / cos(d) - 1.0 : INFINITY);
+		default:							return -1.0;
+	}
+}
+
+//	The law in use:  the one chosen, or by the geometry de Sitter's in a hyperbolic space,
+//	the Hubble law in a flat one, and in a spherical one de Sitter's elliptical space
+//	with the de Sitter view on and none with it off.
+static DistanceLaw OwnLaw(ModelData *md)
+{
+	if (md->itsDistanceLaw != DistanceLawByGeometry)
+		return md->itsDistanceLaw;
+	switch (md->itsSpaceType)
+	{
+		case SpaceHyperbolic:	return DistanceLawDeSitter;
+		case SpaceFlat:			return DistanceLawHubble;
+		case SpaceSpherical:	return (md->itsDeSitterView && md->itsDepthCuesAvailable ? DistanceLawElliptical : DistanceLawNone);
+		default:				return DistanceLawNone;
+	}
+}
+
+//	cosh d of the distance d from which an image has no light left, or INFINITY if none fades:
+//	"Black beyond the range" must be on, the redshift colors too (as the renderer's itsRedshiftBlack
+//	asks), and the law must give a redshift.  The light goes at z = z_max, and the redshift grows
+//	with the distance, so bisection finds the distance.
+static double OwnBlackCosh(ModelData *md)
+{
+	DistanceLaw		theLaw;
+	double			lo = 0.0, hi = 1000.0, mid;
 	unsigned int	i;
 
-	for (i = 0; i < aNumBins; i++)
-		theSum += ((double) aHistogram[i] - theExpected) * ((double) aHistogram[i] - theExpected) / theExpected;
-	return theSum;
+	if ( ! md->itsBlackBeyondRange || md->itsRedshiftColoring == RedshiftColoringNone )
+		return INFINITY;
+	theLaw = OwnLaw(md);
+	if (OwnRedshift(theLaw, 1.0) < 0.0)
+		return INFINITY;
+	if (OwnRedshift(theLaw, hi) < md->itsRedshiftRange)
+		return INFINITY;	//	no image is that far:  cosh 1000 is no number
+	for (i = 0; i < 200; i++)
+	{
+		mid = 0.5 * (lo + hi);
+		if (OwnRedshift(theLaw, mid) >= md->itsRedshiftRange)
+			hi = mid;
+		else
+			lo = mid;
+	}
+	return cosh(hi);
 }
 
-//	Added December 2026 (version 6.3):  the same checks for a row of 1,024 objects a tile,
-//	over 100,000 tiles rather than 2,000,000, with the limits widened to match.
-static void TestNumbersDense(void)
+//	Does every point of an object lie at least as far as aBlackCosh?  The proper geometry of the
+//	static universe is a hemisphere of the unit 3-sphere about the observer, where the point at
+//	distance d lies at the angle χ from the observer, tan χ = sinh d (cos χ = 1/cosh d).  The
+//	object's points lie within the angle α of its center, sin α = its Klein radius times its size
+//	(see DeSitterProperPoint() in CurvedSpacesGPUFunctions.metal).  So when α < χ its nearest
+//	point lies at the angle χ - α, and it is unseen when cos(χ - α) ≤ 1/aBlackCosh;  when α ≥ χ
+//	the observer is inside it.  *aBorderline tells when rounding may decide it either way,
+//	and *anInside when the object is seen only because the observer is inside it:  its
+//	farthest point, at the angle α - χ on the far side, would be unseen.
+static bool OwnUnseen(double aCosh, double aSine, double aBlackCosh, bool *aBorderline, bool *anInside)
 {
-	enum { NT = 100000, BINS = 100, NUM = 1024 };
-	static const double	theP[] = {0.3, 0.005};
-	static double		u[NUM];
-	unsigned int		theHistA[BINS], theHistB[BINS], theHistMin[BINS], theCounts[2],
-						i, k, p, theMinCount = 0, theBad = 0;
-	uint64_t			theState = 67890;
-	uint32_t			theSeed;
-	double				m, sumA = 0.0, sumAA = 0.0, sumB = 0.0, sumBB = 0.0, sumAB = 0.0, r,
-						theMean, theVariance, theSum[2] = {0.0, 0.0}, theSumOfSquares[2] = {0.0, 0.0},
-						theBinomialMean, theBinomialVariance, theMeanSigma, theVarianceSigma;
+	double	theChi, theAlpha, theMargin;
 
-	memset(theHistA, 0, sizeof(theHistA));
-	memset(theHistB, 0, sizeof(theHistB));
-	memset(theHistMin, 0, sizeof(theHistMin));
-	for (i = 0; i < NT; i++)
+	*aBorderline	= false;
+	*anInside		= false;
+	if ( ! (aBlackCosh < INFINITY) )
+		return false;
+	theChi		= atan(sqrt(fmax(aCosh * aCosh - 1.0, 0.0)));
+	theAlpha	= asin(fmin(fmax(aSine, 0.0), 1.0));
+	if (theAlpha >= theChi)
 	{
-		theSeed = ((i & 1) ? (uint32_t)(SplitMix64(&theState) >> 32) : (uint32_t)(i >> 1));
-		m = 2.0;
-		theCounts[0] = theCounts[1] = 0;
-		for (k = 0; k < NUM; k++)
-		{
-			u[k] = DeSitterObjectNumber(theSeed, (ObjectSlot)(ObjectSlotSeveral + i % MAX_SEVERAL_KINDS), NUM, k);
-			if ( ! (u[k] > 0.0 && u[k] < 1.0) )
-				theBad++;
-			if (u[k] < m)
-				m = u[k];
-			for (p = 0; p < 2; p++)
-				if (u[k] < theP[p])
-					theCounts[p]++;
-		}
-		for (k = 0; k < NUM; k++)
-			if (u[k] == m)
-				theMinCount++;
-		theHistA[(unsigned int)(u[0] * BINS)]++;
-		theHistB[(unsigned int)(u[NUM - 1] * BINS)]++;
-		theHistMin[(unsigned int)((1.0 - pow(1.0 - m, (double) NUM)) * BINS * 0.999999999999)]++;
-		sumA += u[0];  sumAA += u[0] * u[0];
-		sumB += u[1];  sumBB += u[1] * u[1];  sumAB += u[0] * u[1];
-		for (p = 0; p < 2; p++)
-		{
-			theSum[p]			+= theCounts[p];
-			theSumOfSquares[p]	+= (double) theCounts[p] * (double) theCounts[p];
-		}
+		*anInside = (aBlackCosh * cos(theAlpha - theChi) < 1.0 - 1.0e-9);
+		return false;
 	}
-	theMean		= sumA / NT;
-	theVariance	= sumAA / NT - theMean * theMean;
-	r			= (sumAB / NT - theMean * (sumB / NT))
-				/ sqrt(theVariance * (sumBB / NT - (sumB / NT) * (sumB / NT)));
-	printf("  n = %u (version 6.3), over 1e5 tiles:  chi2(99) first %.0f, last %.0f, smallest %.0f;  mean %.5f, variance %.5f;  r(u0,u1) %+.5f\n",
-		(unsigned int) NUM, ChiSquare(theHistA, BINS, NT), ChiSquare(theHistB, BINS, NT), ChiSquare(theHistMin, BINS, NT),
-		theMean, theVariance, r);
-	CHECK(theBad == 0, "n = 1024:  %u numbers out of range", theBad);
-	CHECK(theMinCount == NT, "n = 1024:  the smallest number isn't unique (%u of %u)", theMinCount, (unsigned int) NT);
-	CHECK(ChiSquare(theHistA, BINS, NT) < 160.0, "n = 1024:  first number not uniform");
-	CHECK(ChiSquare(theHistB, BINS, NT) < 160.0, "n = 1024:  last number not uniform");
-	CHECK(ChiSquare(theHistMin, BINS, NT) < 160.0, "n = 1024:  smallest number has the wrong law");
-	CHECK(fabs(theMean - 0.5) < 4.5 * sqrt(1.0 / 12.0 / NT), "n = 1024:  mean");
-	CHECK(fabs(theVariance - 1.0 / 12.0) < 4.5 * sqrt((1.0 / 80.0 - 1.0 / 144.0) / NT), "n = 1024:  variance");
-	CHECK(fabs(r) < 4.0 / sqrt((double) NT), "n = 1024:  objects of a tile correlated");
-	for (p = 0; p < 2; p++)
-	{
-		theMean				= theSum[p] / NT;
-		theVariance			= theSumOfSquares[p] / NT - theMean * theMean;
-		theBinomialMean		= NUM * theP[p];
-		theBinomialVariance	= NUM * theP[p] * (1.0 - theP[p]);
-		theMeanSigma		= sqrt(theBinomialVariance / NT);
-		theVarianceSigma	= sqrt((theBinomialVariance * (1.0 + 3.0 * (NUM - 2.0) * theP[p] * (1.0 - theP[p]))
-								- theBinomialVariance * theBinomialVariance) / NT);
-		printf("  n = %u:  numbers below %g in a tile, over 1e5 tiles:  mean %.4f (binomial %.4f, %+.2f sigma), variance %.4f (binomial %.4f, %+.2f sigma)\n",
-			(unsigned int) NUM, theP[p], theMean, theBinomialMean, (theMean - theBinomialMean) / theMeanSigma,
-			theVariance, theBinomialVariance, (theVariance - theBinomialVariance) / theVarianceSigma);
-		CHECK(fabs(theMean - theBinomialMean) < 4.5 * theMeanSigma, "n = 1024:  the number kept in a tile has the wrong mean");
-		CHECK(fabs(theVariance - theBinomialVariance) < 4.5 * theVarianceSigma, "n = 1024:  the number kept in a tile has the wrong variance");
-	}
+	theMargin		= aBlackCosh * cos(theChi - theAlpha) - 1.0;
+	*aBorderline	= (fabs(theMargin) < 1.0e-9);
+	return (theMargin <= 0.0);
 }
 
-static void TestNumbers(void)
+typedef struct
 {
-	static const unsigned int	theSizes[] = {1, 2, 3, 6, 12, 20, 64};
-	enum { N = 2000000, BINS = 100 };
-	unsigned int	theHistA[BINS], theHistB[BINS], theHistMin[BINS], theHist3[512];
-	unsigned int	s, n, i, k, theMinCount;
-	uint64_t		theState = 12345;
-	double			u[64], m, sumA, sumB, sumAB, sumAA, sumBB, r,
-					sumRow, sumRowRow, sumARow, sumNext, sumNextNext, sumANext, uRow, uNext;
-	uint32_t		theSeed;
+	const char			*itsName;
+	bool				itsLimit,		//	"Limit at z = 255"
+						itsBlack;		//	"Black beyond the range"
+	RedshiftColoring	itsColoring;
+	DistanceLaw			itsLaw;
+	double				itsRange,		//	z_max
+						itsKleinRadius;	//	how far the row's objects reach from their centers (see CollectDeSitterObjects())
+} Setting;
 
-	printf("1. The numbers u (DeSitterObjectNumber)\n");
-	for (s = 0; s < sizeof(theSizes)/sizeof(theSizes[0]); s++)
-	{
-		n = theSizes[s];
-		memset(theHistA, 0, sizeof(theHistA));
-		memset(theHistB, 0, sizeof(theHistB));
-		memset(theHistMin, 0, sizeof(theHistMin));
-		memset(theHist3, 0, sizeof(theHist3));
-		sumA = sumB = sumAB = sumAA = sumBB = 0.0;
-		sumRow = sumRowRow = sumARow = sumNext = sumNextNext = sumANext = 0.0;
-		theMinCount = 0;
-		for (i = 0; i < N; i++)
+//	Part 2's settings.  The black ends lie within the tiles that part 2 counts, so that objects
+//	are left out there;  the limit at z = 255 lies beyond them but for Seifert Weber R's large
+//	tiles (parts 6 and 7 reach it).
+static const Setting	gSettings[] =
+{
+	{"every object, points",										false, false, RedshiftColoringNone,		DistanceLawByGeometry,		 200.0, 0.0 },
+	{"limit at z = 255, Klein radius 0.3",							true,  false, RedshiftColoringNone,		DistanceLawByGeometry,		 200.0, 0.3 },
+	{"black beyond z = 2, points",									false, true,  RedshiftColoringSpectrum,	DistanceLawByGeometry,		   2.0, 0.0 },
+	{"black beyond z = 0.5, Klein radius 0.3",						false, true,  RedshiftColoringRedBlue,	DistanceLawDeSitter,		   0.5, 0.3 },
+	{"Hubble law, black beyond z = 1.2, Klein radius 0.4",			false, true,  RedshiftColoringSpectrum,	DistanceLawHubble,			   1.2, 0.4 },
+	{"elliptical law (metric), black beyond z = 1, limit, Klein radius 0.05",
+																	true,  true,  RedshiftColoringSpectrum,	DistanceLawEllipticalMetric,   1.0, 0.05},
+	{"black beyond z = 0.1, Klein radius 0.7 (observer inside the near objects)",
+																	false, true,  RedshiftColoringSpectrum,	DistanceLawDeSitterMetric,	   0.1, 0.7 },
+	{"black on, colors off:  nothing left out",						false, true,  RedshiftColoringNone,		DistanceLawDeSitter,		   0.3, 0.1 },
+	{"black on, no redshift (law none):  nothing left out",			false, true,  RedshiftColoringSpectrum,	DistanceLawNone,			   0.3, 0.1 },
+	{"black beyond z = 0.3, Klein radius 0.05 (far:  only the largest)",	false, true,  RedshiftColoringSpectrum,	DistanceLawDeSitter,		   0.3, 0.05},
+};
+#define NUM_SETTINGS	(sizeof(gSettings) / sizeof(gSettings[0]))
+
+static void ApplySetting(ModelData *md, const Setting *aSetting)
+{
+	SetDeSitterRedshiftLimit(md, aSetting->itsLimit);
+	SetBlackBeyondRange(md, aSetting->itsBlack);
+	SetRedshiftColoring(md, aSetting->itsColoring);
+	SetDistanceLaw(md, aSetting->itsLaw);
+	SetRedshiftRange(md, aSetting->itsRange);
+}
+
+
+//	------------------------------------------------------------------
+//	1.  The black end
+//	------------------------------------------------------------------
+
+static void TestBlackEnd(void)
+{
+	static const DistanceLaw	theLaws[] = {DistanceLawByGeometry, DistanceLawDeSitter, DistanceLawHubble, DistanceLawNone,
+											 DistanceLawElliptical, DistanceLawDeSitterMetric, DistanceLawEllipticalMetric};
+	static const double			theRanges[] = {0.1, 0.3, 1.0, 2.0, 20.0, 200.0, 1.0e4, 1.0e6};
+	static const double			theDistances[] = {0.0, 0.001, 0.3, 1.0, 1.5, 1.5707, 2.0, 6.2, 14.0};
+	static const SpaceType		theSpaces[] = {SpaceHyperbolic, SpaceFlat, SpaceSpherical, SpaceSpherical};
+	ModelData		*md;
+	unsigned int	sp, l, r, c, b, i, theCount = 0, theFinite = 0;
+	double			theProgram, theOwn, z, t;
+
+	printf("1. The distance from which \"Black beyond the range\" leaves an image no light\n");
+	CHECK(DE_SITTER_LIMIT_COSH == OWN_LIMIT_COSH, "the limit is at cosh d = %g, not 256 (z = 255)", (double) DE_SITTER_LIMIT_COSH);
+
+	//	the laws' redshifts
+	for (l = 0; l < sizeof(theLaws)/sizeof(theLaws[0]); l++)
+		for (i = 0; i < sizeof(theDistances)/sizeof(theDistances[0]); i++)
 		{
-			//	half the seeds random, half consecutive (the hardest case for a weak hash)
-			theSeed = ((i & 1) ? (uint32_t)(SplitMix64(&theState) >> 32) : (uint32_t)(i >> 1));
-			m = 2.0;
-			for (k = 0; k < n; k++)
-			{
-				u[k] = DeSitterObjectNumber(theSeed, (ObjectSlot)(i % NUM_OBJECT_SLOTS), n, k);
-				if (u[k] < m)
-					m = u[k];
-			}
-			for (k = 0; k < n; k++)
-			{
-				if ( ! (u[k] > 0.0 && u[k] < 1.0) )
-					CHECK(false, "u out of range: %g", u[k]);
-				if (u[k] == m)
-					theMinCount++;
-			}
-			theHistA[(unsigned int)(u[0] * BINS)]++;
-			theHistB[(unsigned int)(u[n - 1] * BINS)]++;
-			//	the smallest of n uniform numbers:  1 - (1 - m)^n is uniform
-			theHistMin[(unsigned int)((1.0 - pow(1.0 - m, (double) n)) * BINS * 0.999999999999)]++;
-			if (n >= 3)
-				theHist3[((unsigned int)(u[0] * 8) << 6) | ((unsigned int)(u[1] * 8) << 3) | (unsigned int)(u[2] * 8)]++;
-			sumA += u[0];  sumAA += u[0] * u[0];
-			if (n >= 2)
-			{
-				sumB += u[1];  sumBB += u[1] * u[1];  sumAB += u[0] * u[1];
-			}
-			//	another row of the same tile, and the tile with the next seed
-			uRow	= DeSitterObjectNumber(theSeed, (ObjectSlot)((i + 1) % NUM_OBJECT_SLOTS), n, 0);
-			uNext	= DeSitterObjectNumber(theSeed + 1, (ObjectSlot)(i % NUM_OBJECT_SLOTS), n, 0);
-			sumRow += uRow;  sumRowRow += uRow * uRow;  sumARow += u[0] * uRow;
-			sumNext += uNext;  sumNextNext += uNext * uNext;  sumANext += u[0] * uNext;
+			z = RedshiftOfDistance(theLaws[l], theDistances[i]);
+			theOwn = OwnRedshift(theLaws[l], theDistances[i]);
+			CHECK((z == theOwn) || fabs(z - theOwn) <= 1.0e-13 * fmax(1.0, fabs(theOwn)),
+				"law %u at d = %g:  the program's redshift %.17g, the law's %.17g", (unsigned) theLaws[l], theDistances[i], z, theOwn);
 		}
-		printf("  n = %2u:  chi2(99) first %.0f, last %.0f, smallest %.0f", n,
-			ChiSquare(theHistA, BINS, N), ChiSquare(theHistB, BINS, N), ChiSquare(theHistMin, BINS, N));
-		CHECK(ChiSquare(theHistA, BINS, N) < 160.0, "first number not uniform");
-		CHECK(ChiSquare(theHistB, BINS, N) < 160.0, "last number not uniform");
-		CHECK(ChiSquare(theHistMin, BINS, N) < 160.0, "smallest number has the wrong law");
-		CHECK(theMinCount == N, "the smallest number isn't unique (%u of %u)", theMinCount, (unsigned int) N);
-		printf(";  mean %.5f, variance %.5f", sumA / N, sumAA / N - (sumA / N) * (sumA / N));
-		CHECK(fabs(sumA / N - 0.5) < 0.001, "mean");
-		CHECK(fabs(sumAA / N - (sumA / N) * (sumA / N) - 1.0/12.0) < 0.0005, "variance");
-		if (n >= 2)
-		{
-			r = (sumAB / N - (sumA / N) * (sumB / N))
-			  / sqrt((sumAA / N - (sumA / N) * (sumA / N)) * (sumBB / N - (sumB / N) * (sumB / N)));
-			printf(";  r(u0,u1) %+.5f", r);
-			CHECK(fabs(r) < 4.0 / sqrt((double) N), "objects of a tile correlated");
-		}
-		r = (sumARow / N - (sumA / N) * (sumRow / N))
-		  / sqrt((sumAA / N - (sumA / N) * (sumA / N)) * (sumRowRow / N - (sumRow / N) * (sumRow / N)));
-		printf(";  r(rows) %+.5f", r);
-		CHECK(fabs(r) < 4.0 / sqrt((double) N), "rows correlated");
-		r = (sumANext / N - (sumA / N) * (sumNext / N))
-		  / sqrt((sumAA / N - (sumA / N) * (sumA / N)) * (sumNextNext / N - (sumNext / N) * (sumNext / N)));
-		printf(";  r(next seed) %+.5f", r);
-		CHECK(fabs(r) < 4.0 / sqrt((double) N), "neighboring seeds correlated");
-		if (n >= 3)
-		{
-			printf(";  chi2(511) of (u0,u1,u2) %.0f", ChiSquare(theHist3, 512, N));
-			CHECK(ChiSquare(theHist3, 512, N) < 660.0, "triples not uniform");
-		}
-		printf("\n");
-	}
 
-	//	The small numbers decide what is kept far away:  the fraction below P must be P.
+	md = (ModelData *) calloc(1, SizeOfModelData());
+	SetUpModelData(md);
+	md->itsDepthCuesAvailable = true;
+	for (sp = 0; sp < sizeof(theSpaces)/sizeof(theSpaces[0]); sp++)
 	{
-		static const double			theP[] = {1.0e-2, 1.0e-4, 1.0e-6};
-		static const unsigned int	theNs[] = {1, 20, 64};
-		const unsigned int			theTrials = 100000000u;
-		unsigned int				theCounts[3][3], p, q;
-		double						theExpected, theSigma, v;
-
-		memset(theCounts, 0, sizeof(theCounts));
-		for (i = 0; i < theTrials; i++)
-			for (q = 0; q < 3; q++)
-			{
-				v = DeSitterObjectNumber((uint32_t) i, ObjectSlotSeveral, theNs[q], (i * 7u + 3u) % theNs[q]);
-				for (p = 0; p < 3; p++)
-					if (v < theP[p])
-						theCounts[q][p]++;
-			}
-		for (q = 0; q < 3; q++)
-			for (p = 0; p < 3; p++)
-			{
-				theExpected	= theTrials * theP[p];
-				theSigma	= sqrt(theExpected);
-				printf("  n = %2u:  %u of 1e8 numbers below %g (expected %.0f +- %.0f)\n",
-					theNs[q], theCounts[q][p], theP[p], theExpected, theSigma);
-				CHECK(fabs(theCounts[q][p] - theExpected) < 4.5 * theSigma, "small numbers have the wrong frequency");
-			}
+		md->itsSpaceType	= theSpaces[sp];
+		md->itsDeSitterView	= (sp == 3);	//	the last:  a spherical space with the view on
+		for (l = 0; l < sizeof(theLaws)/sizeof(theLaws[0]); l++)
+		{
+			SetDistanceLaw(md, theLaws[l]);
+			CHECK(EffectiveDistanceLaw(md) == OwnLaw(md), "space type %u, law %u:  the law in use is %u, not %u",
+				(unsigned) theSpaces[sp], (unsigned) theLaws[l], (unsigned) EffectiveDistanceLaw(md), (unsigned) OwnLaw(md));
+			for (r = 0; r < sizeof(theRanges)/sizeof(theRanges[0]); r++)
+				for (c = 0; c < 3; c++)
+					for (b = 0; b < 2; b++)
+					{
+						SetRedshiftRange(md, theRanges[r]);
+						SetRedshiftColoring(md, (RedshiftColoring) c);
+						SetBlackBeyondRange(md, b != 0);
+						theProgram	= DeSitterBlackCosh(md);
+						theOwn		= OwnBlackCosh(md);
+						theCount++;
+						if (theOwn < INFINITY)
+						{
+							theFinite++;
+							CHECK(fabs(theProgram - theOwn) <= 1.0e-12 * theOwn,
+								"space type %u, law %u, z_max %g:  the black end is at cosh d = %.17g, not %.17g",
+								(unsigned) theSpaces[sp], (unsigned) theLaws[l], theRanges[r], theProgram, theOwn);
+							//	there the redshift is z_max, and an image keeps no light;  a little nearer it keeps some
+							z = RedshiftOfDistance(EffectiveDistanceLaw(md), acosh(theProgram));
+							CHECK(fabs(z - theRanges[r]) <= 1.0e-9 * theRanges[r] + 1.0e-12,
+								"law %u, z_max %g:  the redshift at the black end is %.17g", (unsigned) theLaws[l], theRanges[r], z);
+							t = RedshiftColorParameter(theRanges[r], theRanges[r]);
+							CHECK(RedshiftLightFactor(t, true) == 0.0, "z_max %g:  an image at the black end keeps %g of its light",
+								theRanges[r], RedshiftLightFactor(t, true));
+							t = RedshiftColorParameter(theRanges[r] * (1.0 - 1.0e-6), theRanges[r]);
+							CHECK(RedshiftLightFactor(t, true) > 0.0, "z_max %g:  an image a little nearer than the black end keeps no light", theRanges[r]);
+						}
+						else
+							CHECK(theProgram == INFINITY, "space type %u, law %u, z_max %g, colors %u, black %u:  a black end at cosh d = %g, where nothing fades",
+								(unsigned) theSpaces[sp], (unsigned) theLaws[l], theRanges[r], c, b, theProgram);
+					}
+		}
 	}
-
-	//	A tile's objects are kept independently of one another:  the number of a tile's n numbers
-	//	that lie below P must follow the binomial law, with the mean nP and the variance nP(1 − P).
-	{
-		static const unsigned int	theNs[] = {4, 20, 64};
-		static const double			theP[] = {0.3, 0.005};
-		const unsigned int			theTiles = 1000000u;
-		unsigned int				q, p, t, theCount;
-		double						theSum, theSumOfSquares, theMean, theVariance, theBinomialMean, theBinomialVariance,
-									theMeanSigma, theVarianceSigma;
-
-		for (q = 0; q < 3; q++)
-			for (p = 0; p < 2; p++)
-			{
-				n = theNs[q];
-				theSum = theSumOfSquares = 0.0;
-				for (t = 0; t < theTiles; t++)
-				{
-					theSeed		= (uint32_t)(SplitMix64(&theState) >> 32);
-					theCount	= 0;
-					for (k = 0; k < n; k++)
-						if (DeSitterObjectNumber(theSeed, (ObjectSlot)(t % NUM_OBJECT_SLOTS), n, k) < theP[p])
-							theCount++;
-					theSum			+= theCount;
-					theSumOfSquares	+= (double) theCount * (double) theCount;
-				}
-				theMean				= theSum / theTiles;
-				theVariance			= theSumOfSquares / theTiles - theMean * theMean;
-				theBinomialMean		= n * theP[p];
-				theBinomialVariance	= n * theP[p] * (1.0 - theP[p]);
-				theMeanSigma		= sqrt(theBinomialVariance / theTiles);
-				//	the variance of a sample variance:  (the fourth central moment − σ⁴)/N,
-				//	and the binomial law's fourth central moment is σ² (1 + 3 (n − 2) P (1 − P))
-				theVarianceSigma	= sqrt((theBinomialVariance * (1.0 + 3.0 * (n - 2.0) * theP[p] * (1.0 - theP[p]))
-										- theBinomialVariance * theBinomialVariance) / theTiles);
-				printf("  n = %2u:  numbers below %g in a tile, over 1e6 tiles:  mean %.5f (binomial %.5f, %+.2f sigma), variance %.5f (binomial %.5f, %+.2f sigma)\n",
-					n, theP[p], theMean, theBinomialMean, (theMean - theBinomialMean) / theMeanSigma,
-					theVariance, theBinomialVariance, (theVariance - theBinomialVariance) / theVarianceSigma);
-				CHECK(fabs(theMean - theBinomialMean) < 4.5 * theMeanSigma, "the number kept in a tile has the wrong mean");
-				CHECK(fabs(theVariance - theBinomialVariance) < 4.5 * theVarianceSigma, "the number kept in a tile has the wrong variance");
-			}
-	}
-
-	TestNumbersDense();
+	free(md);
+	printf("    %u settings, %u of them with a black end:  the program's black end agrees with the laws' redshifts\n", theCount, theFinite);
 }
 
 
@@ -319,204 +277,407 @@ static void TestNumbers(void)
 //	2.  The collector against a plain count
 //	------------------------------------------------------------------
 
-//	A tally of one observer's objects by z + 1 = cosh d, for parts 4 and 6:  the objects kept,
-//	and the sums over all the objects, kept or not, of their probabilities p = 1/cosh³ d,
-//	of p (1 − p) and of p².  One observer's objects are kept independently of one another,
-//	so the number kept in a bin has the mean Σp and the variance Σp(1 − p) exactly.
-#define MAX_TALLY_BINS	24
-typedef struct
-{
-	unsigned int	itsNumBins;
-	double			itsEdges[MAX_TALLY_BINS + 1],	//	in cosh d, increasing
-					itsKept[MAX_TALLY_BINS],
-					itsExpected[MAX_TALLY_BINS],	//	Σp
-					itsVariance[MAX_TALLY_BINS],	//	Σp(1 − p)
-					itsSquares[MAX_TALLY_BINS];		//	Σp²
-} Tally;
-static Tally	*gTally = NULL;	//	PlainCount() adds to this one, if any
-
-//	Part 7 repeats the plain count with other sets of numbers:  PlainCount() changes
-//	every tile's seed by this, with an exclusive or (0 for the program's own numbers).
-static uint32_t	gSeedChange = 0;
-
-static void ClearTally(Tally *aTally, unsigned int aNumBins, const double *someEdges)
-{
-	unsigned int	i;
-
-	memset(aTally, 0, sizeof(Tally));
-	aTally->itsNumBins = aNumBins;
-	for (i = 0; i <= aNumBins; i++)
-		aTally->itsEdges[i] = someEdges[i];
-}
-
-//	part 6's tally, by redshift, over one observer in each space,
-//	and each space's own chi-square for its observer
-#define NUM_Z_BINS	9
-#define MAX_SPACES	16
-static const double	gZBinEdges[NUM_Z_BINS + 1] = {1.0, 1.5, 2.0, 3.0, 5.0, 9.0, 17.0, 33.0, 65.0, 256.0};
-static Tally		gRedshiftTally;
-static double		gSpaceChi2[MAX_SPACES];
-static unsigned int	gNumSpaces = 0;
-
-//	part 4's check (c), added up over the first observer of each space
-static double		gNumbersChi2	= 0.0;
-static unsigned int	gNumbersDegrees	= 0;
-
 typedef struct
 {
 	double			itsCosh;
 	unsigned int	itsCell,
-					itsIndex,
+					itsIndex,		//	the object's anchor in its tile:  face, vertex class or point
 					itsEntry;
-	Vector			itsCenter;	//	in the observer's coordinates
-	Matrix			itsMatrix;
+	bool			itsKept,		//	by the definitions
+					itsBorderline;	//	so near the limit or the black end that rounding may decide it either way
+	Vector			itsCenter;		//	in the observer's coordinates
 } RefObject;
 
-static int CompareRef(const void *a, const void *b)
+typedef struct
 {
-	double d = ((const RefObject *) a)->itsCosh - ((const RefObject *) b)->itsCosh;
-	return (d < 0.0 ? -1 : (d > 0.0 ? +1 : 0));
+	double	itsShown,		//	the objects that the tiles drawn show
+			itsLimit,		//	left out by "Limit at z = 255"
+			itsUnseen,		//	left out as wholly beyond the black end
+			itsInside,		//	kept only because the observer is inside them
+			itsBorderline,	//	near enough to either edge that rounding may decide
+			itsKept;		//	by the collector
+} Tally;
+
+//	The buffers, made as large as a row needs.  A row's objects may number up to OBJECT_BUDGET:
+//	the plain count's and the collector's lists of so many take about 220 MB.
+#define OBJECT_BUDGET	1000000u
+static DeSitterObject	*gObjects		= NULL,
+						*gObjects2		= NULL;
+static RefObject		*gRefs			= NULL,
+						*gRefs2			= NULL;
+static unsigned int		*gMatch			= NULL;
+static unsigned char	*gUsed			= NULL;
+static unsigned int		gRoom			= 0;
+#define NO_MATCH		0xFFFFFFFFu
+
+static void MakeRoom(unsigned int aNumObjects)
+{
+	if (aNumObjects <= gRoom)
+		return;
+	free(gObjects);  free(gObjects2);  free(gRefs);  free(gRefs2);  free(gMatch);  free(gUsed);
+	gRoom		= aNumObjects + aNumObjects / 4 + 1024;
+	gObjects	= (DeSitterObject *) malloc(gRoom * sizeof(DeSitterObject));
+	gObjects2	= (DeSitterObject *) malloc(gRoom * sizeof(DeSitterObject));
+	gRefs		= (RefObject *) malloc(gRoom * sizeof(RefObject));
+	gRefs2		= (RefObject *) malloc(gRoom * sizeof(RefObject));
+	gMatch		= (unsigned int *) malloc(gRoom * sizeof(unsigned int));
+	gUsed		= (unsigned char *) malloc(gRoom);
+	if (gObjects == NULL || gObjects2 == NULL || gRefs == NULL || gRefs2 == NULL || gMatch == NULL || gUsed == NULL)
+	{
+		printf("    out of memory for %u objects\n", gRoom);
+		exit(1);
+	}
 }
 
-//	Every object of the row, straight from the definitions, with no shortcuts:
-//	which objects a tile shows, each object's number, the rule u cosh³ d < 1.
-//	Returns the number kept;  *aNumShown counts the objects shown before thinning
-//	and *anExpected adds up their probabilities 1/cosh³ d (0 from cosh d = 256 on).
-static unsigned int PlainCount(
-	ModelData *md, ObjectSlot aSlot, ObjectLocation aLocation, Matrix *aViewMatrix,
-	RefObject *someObjects, unsigned int aMax, double *aNumShown, double *anExpected, double *aVariance)
+static unsigned int RowAnchors(ModelData *md, ObjectSlot aSlot, ObjectLocation aLocation,
+	unsigned int *aGroup, unsigned int *aFirst, bool *aDifferentFlag)
 {
-	Honeycomb		*theHoneycomb = md->itsHoneycomb;
-	unsigned int	theNum = 0, theNumAnchors, theGroup = aSlot, theFirst = 0, theCount, i, k;
-	bool			theDifferentFlag = false, theFillFlag, theViewIsPlain, theTilePlain;
-	double			theLimit, theTileCosh, u, c;
-	Vector			thePoint, theWorld, theCenter, theTileCenterInView;
-	Matrix			thePlacement, theTileView;
-	uint32_t		theSeed, theScatterSeed;
-	Honeycell		*theCell;
+	//	How many objects a tile of the row may show at most, as the renderer draws them:  one at
+	//	the tile's center, one on each face, one at each vertex class, or the row's points (shared
+	//	by the rows of several per tile, or the row's own;  the same in every tile, or each tile
+	//	its own from the pool).  See CollectDeSitterObjects() and the renderer's -writeObjectFrame:….
+	unsigned int	n;
 
-	*aNumShown	= 0.0;
-	*anExpected	= 0.0;
-	*aVariance	= 0.0;
+	*aGroup			= (unsigned int) aSlot;
+	*aFirst			= 0;
+	*aDifferentFlag	= false;
 	switch (aLocation)
 	{
-		case ObjectsAtFaceCenters:	theNumAnchors = md->itsNumFaceCenters;		break;
-		case ObjectsAtVertices:		theNumAnchors = md->itsNumVertexClasses;	break;
+		case ObjectsAtFaceCenters:
+			return (md->itsNumFaceCenters < MAX_FACE_CENTERS ? md->itsNumFaceCenters : MAX_FACE_CENTERS);
+
+		case ObjectsAtVertices:
+			return (md->itsNumVertexClasses < MAX_VERTEX_CLASSES ? md->itsNumVertexClasses : MAX_VERTEX_CLASSES);
+
 		case ObjectsScattered:
-			theGroup			= PointsSlot(md, aSlot);
-			theFirst			= SeveralCapFirst(md, aSlot);
-			theDifferentFlag	= md->itsObjects[theGroup].itsDifferentPerTile;
-			theNumAnchors		= SeveralCap(md, aSlot);
-			if ( ! theDifferentFlag )
+			if ( ! IsSeveralSlot(aSlot) )
+				return 0;
+			*aGroup			= (unsigned int) PointsSlot(md, aSlot);
+			*aFirst			= SeveralCapFirst(md, aSlot);
+			*aDifferentFlag	= md->itsObjects[*aGroup].itsDifferentPerTile;
+			n				= SeveralCap(md, aSlot);
+			if (*aDifferentFlag)
 			{
-				if (theFirst >= md->itsNumScatterPoints[theGroup])
-					theNumAnchors = 0;
-				else if (theNumAnchors > md->itsNumScatterPoints[theGroup] - theFirst)
-					theNumAnchors = md->itsNumScatterPoints[theGroup] - theFirst;
+				if (md->itsScatterPoolSize[*aGroup] != SCATTER_POOL_SIZE)
+					n = 0;
 			}
-			break;
-		default:					theNumAnchors = 1;	break;
+			else
+			{
+				if (*aFirst >= md->itsNumScatterPoints[*aGroup])
+					n = 0;
+				else if (n > md->itsNumScatterPoints[*aGroup] - *aFirst)
+					n = md->itsNumScatterPoints[*aGroup] - *aFirst;
+			}
+			return (n < MAX_DENSE_OBJECTS ? n : MAX_DENSE_OBJECTS);
+
+		default:	//	ObjectsAtCellCenters
+			return 1;
 	}
+}
+
+static double TileLimit(ModelData *md)
+{
+	//	A tile counts while its center lies within the drawing depth plus the outradius of the
+	//	observer, as in CullAndSortVisibleCells().
+	return cosh(EffectiveHorizonRadius(md) + DirichletDomainOutradius(md->itsDirichletDomain));
+}
+
+static unsigned int TilesWithin(ModelData *md, Matrix *aViewMatrix, double aCoshLimit)
+{
+	Vector			theCenter;
+	unsigned int	i, n = 0;
+
+	for (i = 0; i < md->itsHoneycomb->itsNumCells; i++)
+	{
+		VectorTimesMatrix(&md->itsHoneycomb->itsCells[i].itsCellCenterInWorldSpace, aViewMatrix, &theCenter);
+		if (theCenter.v[3] < aCoshLimit)
+			n++;
+	}
+	return n;
+}
+
+static unsigned int RowBound(ModelData *md, ObjectSlot aSlot, Matrix *aViewMatrix)
+{
+	//	at most how many objects the row's tiles within reach show
+	unsigned int	theGroup, theFirst;
+	bool			theDifferentFlag;
+	double			theBound;
+
+	theBound = (double) TilesWithin(md, aViewMatrix, TileLimit(md))
+			 * (double) RowAnchors(md, aSlot, SlotDrawLocation(md, aSlot, true), &theGroup, &theFirst, &theDifferentFlag);
+	return (theBound < 4.0e9 ? (unsigned int) theBound : 4000000000u);
+}
+
+static bool AnchorPlacement(ModelData *md, ObjectLocation aLocation, unsigned int aCell, unsigned int k,
+	unsigned int aGroup, unsigned int aFirst, bool aDifferentFlag, bool aTilePlainFlag, Vector *aPoint, Matrix *aPlacement)
+{
+	//	Does the tile show its object k, and where is it in the tile's own coordinates?
+	Honeycell	*theCell = &md->itsHoneycomb->itsCells[aCell];
+	uint32_t	theSeed = theCell->itsScatterSeed;
+
+	switch (aLocation)
+	{
+		case ObjectsAtFaceCenters:
+			//	a primary face in every tile, a face glued to itself in the tiles of the view's own parity
+			if ( ! (md->itsFaceCenterKinds[k] == FaceCenterPrimary
+				 || (md->itsFaceCenterKinds[k] == FaceCenterSelfPaired && aTilePlainFlag)) )
+				return false;
+			*aPoint = md->itsFaceCenters[k];
+			ObjectAnchorPlacement(SpaceHyperbolic, aPoint, aPlacement);
+			return true;
+
+		case ObjectsAtVertices:
+			if (md->itsVertexOwnership != NULL && ((md->itsVertexOwnership[aCell] >> k) & 1) == 0)
+				return false;
+			*aPoint = md->itsVertexRepresentatives[k];
+			ObjectAnchorPlacement(SpaceHyperbolic, aPoint, aPlacement);
+			return true;
+
+		case ObjectsScattered:
+			*aPoint = (aDifferentFlag ?
+				md->itsScatterPool[aGroup][((theSeed & 0xFFFFu) + (aFirst + k) * (theSeed >> 16)) & (SCATTER_POOL_SIZE - 1)] :
+				md->itsScatterPoints[aGroup][aFirst + k]);
+			MatrixTranslationToPoint(aPlacement, SpaceHyperbolic, aPoint);
+			return true;
+
+		default:	//	ObjectsAtCellCenters
+			*aPoint = (Vector){{0.0, 0.0, 0.0, 1.0}};
+			MatrixIdentity(aPlacement);
+			return true;
+	}
+}
+
+static unsigned int TileCount(ModelData *md, ObjectLocation aLocation, ObjectSlot aSlot, unsigned int aCell,
+	unsigned int aNumAnchors, bool aFillFlag)
+{
+	//	how many of its anchors the tile fills:  all of them, or for a row of several per tile
+	//	with numbers that vary, the tile's own number, read from the honeycomb's list for a row
+	//	that may show more than the fill word's 7 bits hold (see CellSeveralCount())
+	Honeycomb		*theHoneycomb = md->itsHoneycomb;
+	Honeycell		*theCell = &theHoneycomb->itsCells[aCell];
+	unsigned int	theCount = aNumAnchors;
+
+	if (aLocation == ObjectsScattered && aFillFlag)
+	{
+		if (theHoneycomb->itsFillCounts[aSlot] != NULL)
+			theCount = ((theCell->itsFillWord & TILE_FILL_EMPTY) != 0 ? 0 : theHoneycomb->itsFillCounts[aSlot][aCell]);
+		else
+			theCount = TileFillCount(theCell->itsFillWord, aSlot - ObjectSlotSeveral);
+		if (theCount > aNumAnchors)
+			theCount = aNumAnchors;
+	}
+	return theCount;
+}
+
+//	Every object of the row, straight from the definitions, with no shortcuts:  the tiles whose
+//	centers lie within the drawing depth plus the outradius, the objects each one shows, and the
+//	two settings, worked out here in another way (OWN_LIMIT_COSH, OwnBlackCosh(), OwnUnseen()).
+//	The objects kept, and those that rounding may decide either way, go into someRefs in the
+//	honeycomb's order (tile by tile, and in a tile anchor by anchor), the order in which the
+//	collector meets them.  Returns how many;  aTally counts them all.
+static unsigned int PlainCount(
+	ModelData *md, ObjectSlot aSlot, ObjectLocation aLocation, Matrix *aViewMatrix, double aKleinRadius,
+	RefObject *someRefs, unsigned int aMax, Tally *aTally)
+{
+	Honeycomb		*theHoneycomb = md->itsHoneycomb;
+	Honeycell		*theCell;
+	unsigned int	theNum = 0, theNumAnchors, theGroup, theFirst, theCount, theEntry, i, k;
+	bool			theDifferentFlag, theFillFlag, theViewIsPlain, theTilePlain, theVarietyFlag,
+					theLimitFlag, theCut, theCutNear, theUnseen, theUnseenNear, theInside, theKept, theBorderline;
+	double			theTileLimit, theBlackCosh, c, theSine;
+	Vector			thePoint, theWorld, theCenter, theTileCenter;
+	Matrix			thePlacement;
+
+	theNumAnchors = RowAnchors(md, aSlot, aLocation, &theGroup, &theFirst, &theDifferentFlag);
 	if (theNumAnchors == 0)
 		return 0;
 
 	theFillFlag = TileFillActive(md);
 	if (theFillFlag)
 		RefreshTileFill(md);
-	theLimit		= cosh(EffectiveHorizonRadius(md) + DirichletDomainOutradius(md->itsDirichletDomain));
+	theVarietyFlag	= VarietyActive(md, aSlot);
+	theTileLimit	= TileLimit(md);
+	theLimitFlag	= md->itsDeSitterRedshiftLimit;
+	theBlackCosh	= OwnBlackCosh(md);
 	theViewIsPlain	= (aViewMatrix->itsParity == ImagePositive);
 
 	for (i = 0; i < theHoneycomb->itsNumCells; i++)
 	{
 		theCell = &theHoneycomb->itsCells[i];
-		VectorTimesMatrix(&theCell->itsCellCenterInWorldSpace, aViewMatrix, &theTileCenterInView);
-		theTileCosh = theTileCenterInView.v[3];
-		if (theTileCosh >= theLimit)
+		VectorTimesMatrix(&theCell->itsCellCenterInWorldSpace, aViewMatrix, &theTileCenter);
+		if ( ! (theTileCenter.v[3] < theTileLimit) )
 			continue;
 		if (theFillFlag && TileFillRowEmpty(theCell->itsFillWord, aSlot))
 			continue;
-		theSeed			= SeedOfCell(theCell);
-		theScatterSeed	= theCell->itsScatterSeed;
 		theTilePlain	= ((theCell->itsMatrix.itsParity == ImagePositive) == theViewIsPlain);
-		theCount		= theNumAnchors;
-		if (aLocation == ObjectsScattered && theFillFlag)
-		{
-			//	(version 6.3:  the number in full, from the honeycomb's list for a row that may show
-			//	more than the fill word's 7 bits hold, read here as CellSeveralCount() should read it)
-			if (theHoneycomb->itsFillCounts[aSlot] != NULL)
-				theCount = ((theCell->itsFillWord & TILE_FILL_EMPTY) != 0 ? 0 : theHoneycomb->itsFillCounts[aSlot][i]);
-			else
-				theCount = TileFillCount(theCell->itsFillWord, aSlot - ObjectSlotSeveral);
-			if (theCount > theNumAnchors)
-				theCount = theNumAnchors;
-		}
-		MatrixProduct(&theCell->itsMatrix, aViewMatrix, &theTileView);
+		theCount		= TileCount(md, aLocation, aSlot, i, theNumAnchors, theFillFlag);
 		for (k = 0; k < theCount; k++)
 		{
-			switch (aLocation)
-			{
-				case ObjectsAtFaceCenters:
-					if (md->itsFaceCenterKinds[k] == FaceCenterSecondary
-					 || (md->itsFaceCenterKinds[k] == FaceCenterSelfPaired && ! theTilePlain))
-						continue;
-					thePoint = md->itsFaceCenters[k];
-					ObjectAnchorPlacement(SpaceHyperbolic, &thePoint, &thePlacement);
-					break;
-				case ObjectsAtVertices:
-					if (md->itsVertexOwnership != NULL && ((md->itsVertexOwnership[i] >> k) & 1) == 0)
-						continue;
-					thePoint = md->itsVertexRepresentatives[k];
-					ObjectAnchorPlacement(SpaceHyperbolic, &thePoint, &thePlacement);
-					break;
-				case ObjectsScattered:
-					thePoint = (theDifferentFlag ?
-						md->itsScatterPool[theGroup][((theScatterSeed & 0xFFFFu) + (theFirst + k) * (theScatterSeed >> 16)) & (SCATTER_POOL_SIZE - 1)] :
-						md->itsScatterPoints[theGroup][theFirst + k]);
-					MatrixTranslationToPoint(&thePlacement, SpaceHyperbolic, &thePoint);
-					break;
-				default:
-					thePoint = (Vector){{0.0, 0.0, 0.0, 1.0}};
-					MatrixIdentity(&thePlacement);
-					break;
-			}
+			if ( ! AnchorPlacement(md, aLocation, i, k, theGroup, theFirst, theDifferentFlag, theTilePlain, &thePoint, &thePlacement) )
+				continue;
 			VectorTimesMatrix(&thePoint, &theCell->itsMatrix, &theWorld);
 			VectorTimesMatrix(&theWorld, aViewMatrix, &theCenter);
 			c = theCenter.v[3];
-			*aNumShown += 1.0;
-			*anExpected	+= 1.0 / (c * c * c);	//	version 6.3.1:  at every distance (was below cosh d = 256)
-			*aVariance	+= (1.0 / (c * c * c)) * (1.0 - 1.0 / (c * c * c));
-			u = DeSitterObjectNumber(theSeed ^ gSeedChange, aSlot, theNumAnchors, k);
-			if (gTally != NULL
-			 && c >= gTally->itsEdges[0] && c < gTally->itsEdges[gTally->itsNumBins])
-			{
-				unsigned int	theBin = 0;
-				double			theProbability = 1.0 / (c * c * c);
-				while (theBin + 1 < gTally->itsNumBins && c >= gTally->itsEdges[theBin + 1])
-					theBin++;
-				gTally->itsExpected[theBin]	+= theProbability;
-				gTally->itsVariance[theBin]	+= theProbability * (1.0 - theProbability);
-				gTally->itsSquares[theBin]	+= theProbability * theProbability;
-				if (u * c * c * c < 1.0)
-					gTally->itsKept[theBin] += 1.0;
-			}
-			if (u * c * c * c < 1.0)
+			aTally->itsShown += 1.0;
+
+			theEntry	= VarietyEntryIndex(md, aSlot, theCell->itsScatterSeed, k);
+			theSine		= aKleinRadius * (theVarietyFlag ? (double) md->itsVariety[aSlot][theEntry].itsSize : 1.0);
+
+			//	the two settings, and whether rounding may decide either
+			theCut			= (theLimitFlag && c >= OWN_LIMIT_COSH);
+			theCutNear		= (theLimitFlag && fabs(c / OWN_LIMIT_COSH - 1.0) < 1.0e-9);
+			theUnseen		= OwnUnseen(c, theSine, theBlackCosh, &theUnseenNear, &theInside);
+			if (theInside && ! theCut)
+				aTally->itsInside += 1.0;
+			theKept			= ( ! theCut && ! theUnseen );
+			if (theUnseen && ! theUnseenNear)
+				theBorderline = false;		//	left out whatever the limit does
+			else if (theCut && ! theCutNear)
+				theBorderline = false;		//	left out whatever the black end does
+			else
+				theBorderline = (theCutNear || theUnseenNear);
+
+			if (theBorderline)
+				aTally->itsBorderline += 1.0;
+			else if (theCut)
+				aTally->itsLimit += 1.0;
+			else if (theUnseen)
+				aTally->itsUnseen += 1.0;
+
+			if (theKept || theBorderline)
 			{
 				if (theNum < aMax)
 				{
-					someObjects[theNum].itsCosh		= c;
-					someObjects[theNum].itsCell		= i;
-					someObjects[theNum].itsIndex	= k;
-					someObjects[theNum].itsEntry	= VarietyEntryIndex(md, aSlot, theScatterSeed, k);
-					someObjects[theNum].itsCenter	= theCenter;
-					MatrixProduct(&thePlacement, &theTileView, &someObjects[theNum].itsMatrix);
+					someRefs[theNum].itsCosh		= (c > 1.0 ? c : 1.0);	//	as the collector rounds it
+					someRefs[theNum].itsCell		= i;
+					someRefs[theNum].itsIndex		= k;
+					someRefs[theNum].itsEntry		= theEntry;
+					someRefs[theNum].itsKept		= theKept;
+					someRefs[theNum].itsBorderline	= theBorderline;
+					someRefs[theNum].itsCenter		= theCenter;
 				}
 				theNum++;
 			}
 		}
 	}
-	if (theNum <= aMax)
-		qsort(someObjects, theNum, sizeof(RefObject), CompareRef);
 	return theNum;
+}
+
+static int CompareRefs(const void *a, const void *b)
+{
+	double	d = ((const RefObject *) a)->itsCosh - ((const RefObject *) b)->itsCosh;
+	return (d < 0.0 ? -1 : (d > 0.0 ? +1 : 0));
+}
+
+//	Pairs each object of the collector's list, sorted by distance, with an object of the plain
+//	count's list, sorted too, at the same place with the same entry of the row's variety:  the
+//	lists are made in different ways, so equal distances may differ in the last digits and
+//	objects at equal distances may come in either order.  aMatch[i] is the plain object's index,
+//	or NO_MATCH;  aUsed[j] tells whether the plain object j has its pair.  Returns how many of the
+//	collector's objects have none.
+static unsigned int MatchObjects(const DeSitterObject *someObjects, unsigned int aNumObjects,
+	const RefObject *someRefs, unsigned int aNumRefs, unsigned int *aMatch, unsigned char *aUsed)
+{
+	unsigned int	i, j, lo = 0, theUnmatched = 0;
+	double			c, theTolerance;
+
+	memset(aUsed, 0, aNumRefs);
+	for (i = 0; i < aNumObjects; i++)
+	{
+		c				= someObjects[i].itsCoshDistance;
+		theTolerance	= 1.0e-9 * c;
+		while (lo < aNumRefs && someRefs[lo].itsCosh < c - theTolerance)
+			lo++;
+		aMatch[i] = NO_MATCH;
+		for (j = lo; j < aNumRefs && someRefs[j].itsCosh <= c + theTolerance; j++)
+		{
+			if (aUsed[j] || someRefs[j].itsEntry != someObjects[i].itsEntry)
+				continue;
+			//	the object's center, where its instance matrix takes the basepoint (0, 0, 0, 1)
+			if (fabs(someRefs[j].itsCenter.v[0] - someObjects[i].itsMatrix.m[3][0]) <= theTolerance
+			 && fabs(someRefs[j].itsCenter.v[1] - someObjects[i].itsMatrix.m[3][1]) <= theTolerance
+			 && fabs(someRefs[j].itsCenter.v[2] - someObjects[i].itsMatrix.m[3][2]) <= theTolerance
+			 && fabs(someRefs[j].itsCenter.v[3] - someObjects[i].itsMatrix.m[3][3]) <= theTolerance)
+			{
+				aMatch[i]	= j;
+				aUsed[j]	= 1;
+				break;
+			}
+		}
+		if (aMatch[i] == NO_MATCH)
+			theUnmatched++;
+	}
+	return theUnmatched;
+}
+
+static double MatrixDifference(ModelData *md, ObjectSlot aSlot, ObjectLocation aLocation, Matrix *aViewMatrix,
+	const RefObject *aRef, const DeSitterObject *anObject, bool *aParityFlag)
+{
+	//	The plain instance matrix, the object's placement in its tile times the tile's matrix times
+	//	the view matrix, against the collector's:  the largest difference, over cosh d.
+	unsigned int	theGroup, theFirst, j, k;
+	bool			theDifferentFlag, theTilePlain;
+	Vector			thePoint;
+	Matrix			thePlacement, theTileView, thePlain;
+	Honeycell		*theCell = &md->itsHoneycomb->itsCells[aRef->itsCell];
+	double			theWorst = 0.0;
+
+	(void) RowAnchors(md, aSlot, aLocation, &theGroup, &theFirst, &theDifferentFlag);
+	theTilePlain = ((theCell->itsMatrix.itsParity == ImagePositive) == (aViewMatrix->itsParity == ImagePositive));
+	(void) AnchorPlacement(md, aLocation, aRef->itsCell, aRef->itsIndex, theGroup, theFirst, theDifferentFlag, theTilePlain, &thePoint, &thePlacement);
+	MatrixProduct(&theCell->itsMatrix, aViewMatrix, &theTileView);
+	MatrixProduct(&thePlacement, &theTileView, &thePlain);
+	for (j = 0; j < 4; j++)
+		for (k = 0; k < 4; k++)
+			theWorst = fmax(theWorst, fabs(anObject->itsMatrix.m[j][k] - thePlain.m[j][k]) / aRef->itsCosh);
+	*aParityFlag = (anObject->itsMatrix.itsParity == thePlain.itsParity);
+	return theWorst;
+}
+
+static void CompareWithPlainCount(ModelData *md, const char *aName, ObjectSlot aSlot, Matrix *aViewMatrix,
+	double aKleinRadius, Tally *aTally)
+{
+	ObjectLocation	theLocation = SlotDrawLocation(md, aSlot, true);
+	unsigned int	theBound, theNum, theNumRefs, theUnmatched, theMissing = 0, theNotSorted = 0, theBadParity = 0, i, j;
+	bool			theCapped, theParity;
+	double			theWorst = 0.0;
+
+	theBound = RowBound(md, aSlot, aViewMatrix);
+	CHECK(theBound <= OBJECT_BUDGET, "%s row %u:  as many as %u objects, more than the test's budget", aName, (unsigned) aSlot, theBound);
+	if (theBound > OBJECT_BUDGET)
+		return;
+	MakeRoom(theBound + 1);
+	theNum		= CollectDeSitterObjects(md, aSlot, theLocation, aViewMatrix, 0.0, 0.0, 1.0, aKleinRadius, gObjects, theBound + 1, &theCapped);
+	theNumRefs	= PlainCount(md, aSlot, theLocation, aViewMatrix, aKleinRadius, gRefs, theBound + 1, aTally);
+	CHECK( ! theCapped, "%s row %u:  the list was full", aName, (unsigned) aSlot);
+	CHECK(theNumRefs <= theBound, "%s row %u:  %u objects in the plain count, more than %u", aName, (unsigned) aSlot, theNumRefs, theBound);
+	if (theNumRefs > theBound)
+		return;
+	aTally->itsKept += theNum;
+
+	for (i = 1; i < theNum; i++)
+		if (gObjects[i].itsCoshDistance < gObjects[i - 1].itsCoshDistance)
+			theNotSorted++;
+	qsort(gRefs, theNumRefs, sizeof(RefObject), CompareRefs);
+	theUnmatched = MatchObjects(gObjects, theNum, gRefs, theNumRefs, gMatch, gUsed);
+	for (j = 0; j < theNumRefs; j++)
+		if ( ! gUsed[j] && gRefs[j].itsKept && ! gRefs[j].itsBorderline )
+			theMissing++;
+	for (i = 0; i < theNum; i++)
+		if (gMatch[i] != NO_MATCH)
+		{
+			//	(an object the plain count leaves out isn't in its list unless it's borderline)
+			if ( ! gRefs[gMatch[i]].itsKept && ! gRefs[gMatch[i]].itsBorderline )
+				theUnmatched++;
+			theWorst = fmax(theWorst, MatrixDifference(md, aSlot, theLocation, aViewMatrix, &gRefs[gMatch[i]], &gObjects[i], &theParity));
+			if ( ! theParity )
+				theBadParity++;
+		}
+	CHECK(theNotSorted == 0, "%s row %u:  the list isn't sorted by distance (%u places)", aName, (unsigned) aSlot, theNotSorted);
+	CHECK(theUnmatched == 0, "%s row %u:  %u of the collector's %u objects aren't among the plain count's", aName, (unsigned) aSlot, theUnmatched, theNum);
+	CHECK(theMissing == 0, "%s row %u:  %u of the plain count's objects are missing from the collector's %u", aName, (unsigned) aSlot, theMissing, theNum);
+	CHECK(theWorst < 1.0e-12, "%s row %u:  the instance matrices differ by %g", aName, (unsigned) aSlot, theWorst);
+	CHECK(theBadParity == 0, "%s row %u:  %u instance matrices of the wrong parity", aName, (unsigned) aSlot, theBadParity);
 }
 
 static void SetObserver(ModelData *md, uint64_t *aState, double aReach, Matrix *aViewMatrix)
@@ -534,61 +695,196 @@ static void SetObserver(ModelData *md, uint64_t *aState, double aReach, Matrix *
 	MatrixGeometricInverse(&md->itsUserBodyPlacement, aViewMatrix);
 }
 
-#define MAX_OBJECTS	400000
-
-static void CompareWithPlainCount(ModelData *md, const char *aName, ObjectSlot aSlot, Matrix *aViewMatrix,
-	double *aKeptTotal, double *anExpectedTotal, double *aVarianceTotal)
+static void SetObserverAtVertex(ModelData *md, unsigned int aWhich, Matrix *aViewMatrix)
 {
-	static DeSitterObject	theObjects[MAX_OBJECTS];
-	static RefObject		theRefs[MAX_OBJECTS];
-	ObjectLocation	theLocation = SlotDrawLocation(md, aSlot, true);
-	unsigned int	theNum, theNumRef, i, j, k, theBad = 0;
-	bool			theCapped;
-	double			theShown, theExpected, theVariance, theWorst = 0.0, theError;
-	Vector			theBase = {{0.0, 0.0, 0.0, 1.0}}, theImage;
+	//	as far from the basepoint as the observer can get:  at the farthest vertex of the
+	//	central tile (aWhich 0), or the next farthest (aWhich 1)
+	Matrix			theRotation, theTranslation;
+	unsigned int	theBest = 0, theSecond = 0, q;
 
-	theNum		= CollectDeSitterObjects(md, aSlot, theLocation, aViewMatrix, 0.0, 0.0, 1.0, 0.0, theObjects, MAX_OBJECTS, &theCapped);
-	theNumRef	= PlainCount(md, aSlot, theLocation, aViewMatrix, theRefs, MAX_OBJECTS, &theShown, &theExpected, &theVariance);
-	CHECK( ! theCapped, "%s slot %d: capped", aName, (int) aSlot);
-	CHECK(theNum == theNumRef, "%s slot %d: collector kept %u, plain count %u", aName, (int) aSlot, theNum, theNumRef);
-	if (theNum == theNumRef)
-	{
-		for (i = 0; i < theNum; i++)
-		{
-			if (i > 0 && theObjects[i].itsCoshDistance < theObjects[i-1].itsCoshDistance)
-				theBad++;
-			if (fabs(theObjects[i].itsCoshDistance - theRefs[i].itsCosh) > 1.0e-9 * theRefs[i].itsCosh
-			 || theObjects[i].itsEntry != theRefs[i].itsEntry)
-				theBad++;
-			//	the instance matrix:  the same as the plain product, and it takes the basepoint to the object's center
-			for (j = 0; j < 4; j++)
-				for (k = 0; k < 4; k++)
-				{
-					theError = fabs(theObjects[i].itsMatrix.m[j][k] - theRefs[i].itsMatrix.m[j][k]) / theRefs[i].itsCosh;
-					if (theError > theWorst)
-						theWorst = theError;
-				}
-			if (theObjects[i].itsMatrix.itsParity != theRefs[i].itsMatrix.itsParity)
-				theBad++;
-			VectorTimesMatrix(&theBase, &theObjects[i].itsMatrix, &theImage);
-			for (k = 0; k < 4; k++)
-				if (fabs(theImage.v[k] - theRefs[i].itsCenter.v[k]) > 1.0e-9 * theRefs[i].itsCosh)
-					theBad++;
-		}
-		CHECK(theBad == 0, "%s slot %d: %u mismatches", aName, (int) aSlot, theBad);
-		CHECK(theWorst < 1.0e-12, "%s slot %d: matrices differ by %g", aName, (int) aSlot, theWorst);
-	}
-	printf("    slot %2d at %s: %9.0f shown, %6u kept, expected %8.1f +- %.1f%s\n", (int) aSlot,
-		theLocation == ObjectsAtCellCenters ? "centers " : theLocation == ObjectsAtFaceCenters ? "faces   " :
-		theLocation == ObjectsAtVertices ? "vertices" : "points  ",
-		theShown, theNum, theExpected, sqrt(theExpected), (theNum == theNumRef && theBad == 0) ? "" : "   <-- MISMATCH");
-	*aKeptTotal		+= theNum;
-	*anExpectedTotal	+= theExpected;
-	*aVarianceTotal		+= theVariance;
+	for (q = 0; q < md->itsNumVertexClasses; q++)
+		if (md->itsVertexRepresentatives[q].v[3] > md->itsVertexRepresentatives[theBest].v[3])
+			theBest = q;
+	for (q = 0; q < md->itsNumVertexClasses; q++)
+		if (q != theBest && (theSecond == theBest || md->itsVertexRepresentatives[q].v[3] > md->itsVertexRepresentatives[theSecond].v[3]))
+			theSecond = q;
+	MatrixRotation(&theRotation, 0.3 + aWhich, -1.1, 0.7 * aWhich);
+	MatrixTranslationToPoint(&theTranslation, md->itsSpaceType, &md->itsVertexRepresentatives[aWhich == 0 ? theBest : theSecond]);
+	MatrixProduct(&theRotation, &theTranslation, &md->itsUserBodyPlacement);
+	MatrixGeometricInverse(&md->itsUserBodyPlacement, aViewMatrix);
 }
 
+static void ShowAllRows(ModelData *md, bool aDifferentPerTile, bool aVariety)
+{
+	unsigned int	s;
+
+	SetObjectShown(md, ObjectSlotCenter, true);
+	SetObjectShown(md, ObjectSlotFace, true);
+	SetObjectShown(md, ObjectSlotVertex, true);
+	SetNumSeveralKinds(md, MAX_SEVERAL_KINDS);
+	for (s = ObjectSlotSeveral; s < NUM_OBJECT_SLOTS; s++)
+	{
+		if (s > ObjectSlotSeveral)
+			SetOwnPoints(md, (ObjectSlot) s, (s & 1) != 0);	//	some rows with points of their own
+		SetObjectShown(md, (ObjectSlot) s, true);
+	}
+	for (s = ObjectSlotSeveral; s < NUM_OBJECT_SLOTS; s++)
+		SetObjectCount(md, (ObjectSlot) s, (s & 1) ? 64 : 9);
+	SetObjectDifferentPerTile(md, ObjectSlotSeveral, aDifferentPerTile);
+	for (s = ObjectSlotSeveral + 1; s < NUM_OBJECT_SLOTS; s++)
+		if (md->itsObjects[s].itsOwnPoints)
+			SetObjectDifferentPerTile(md, (ObjectSlot) s, (s % 4 == 1) ? ! aDifferentPerTile : aDifferentPerTile);
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		SetRowOrientation(md, (ObjectSlot) s, aVariety ? OrientationRandom : OrientationFixed);
+		SetRowSize(md, (ObjectSlot) s, aVariety ? SizeRandom : SizeNone, 0.3, 0.0);
+		SetRowOwnObjects(md, (ObjectSlot) s, aVariety && (s & 1));
+	}
+	RefreshAllScatterPoints(md);
+	RefreshAllVariety(md);
+}
+
+static void LeaveSomeTilesEmpty(ModelData *md)
+{
+	//	some tiles empty and the numbers per tile varying (after ShowAllRows())
+	SetFillPercent(md, ObjectSlotCenter, 60.0);
+	SetFillPercent(md, ObjectSlotFace, 35.0);
+	SetFillPercent(md, ObjectSlotVertex, 80.0);
+	SetFillPercent(md, ObjectSlotSeveral, 50.0);
+	SetCountScatter(md, ObjectSlotSeveral, ScatterExponential);
+	SetCountScatter(md, ObjectSlotSeveral3, ScatterUniform);
+	SetFillPercent(md, ObjectSlotSeveral4, 20.0);
+	SetFillTiles(md, ObjectSlotSeveral4, FILL_TILES_OWN);
+	RefreshAllScatterPoints(md);
+}
+
+static void FillEveryTile(ModelData *md)
+{
+	unsigned int	s;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		SetFillPercent(md, (ObjectSlot) s, 100.0);
+		SetCountScatter(md, (ObjectSlot) s, ScatterNone);
+		SetFillTiles(md, (ObjectSlot) s, FILL_TILES_SHARED);
+	}
+}
+
+static double ChooseTrim(ModelData *md, unsigned int aMaxTiles)
+{
+	//	The deepest drawing depth, in steps of 0.25 from 1 to 3, at which no more than aMaxTiles
+	//	tiles count from the basepoint, so that the plain count can take every object of every tile.
+	Matrix	theIdentity;
+	double	theTrim, theBest = 1.0, theOutradius = DirichletDomainOutradius(md->itsDirichletDomain);
+
+	MatrixIdentity(&theIdentity);
+	for (theTrim = 1.0; theTrim <= 3.0 + 1.0e-9; theTrim += 0.25)
+		if (theTrim <= EffectiveHorizonRadius(md) && TilesWithin(md, &theIdentity, cosh(theTrim + theOutradius)) <= aMaxTiles)
+			theBest = theTrim;
+	return theBest;
+}
+
+static void TestSpace(const char *aPath, double aBuildRadius, uint64_t aSeed);	//	parts 2 to 5, below
+
+
 //	------------------------------------------------------------------
-//	3.  The view:  no object that shows may be left out
+//	3.  A full list
+//	------------------------------------------------------------------
+
+static int CompareObjectsByCosh(const void *a, const void *b)
+{
+	double	d = ((const DeSitterObject *) a)->itsCoshDistance - ((const DeSitterObject *) b)->itsCoshDistance;
+	return (d < 0.0 ? -1 : (d > 0.0 ? +1 : 0));
+}
+
+static void TestFullList(ModelData *md, const char *aName, uint64_t *aState)
+{
+	//	With room for fewer objects than the row keeps, the collector keeps those it meets first:
+	//	the tiles go in the honeycomb's order, near to far from the basepoint, and the anchors of
+	//	a tile in their own order.  It sorts them by distance, and says that it left some out,
+	//	only when it did.  The plain count gives the objects in the same order.  (Part 2's setting 9
+	//	has far tiles where only the largest objects are visited, in their order in the tile.
+	//	So besides five rooms that cut the list anywhere, up to MAX_TILE_CUTS rooms cut it between
+	//	two objects of one tile, the farthest such places first, where the order in the tile decides
+	//	which object stays.)
+	#define MAX_TILE_CUTS	6
+	static const unsigned int	theSettings[] = {0, 3, 9};
+	unsigned int	t, s, v, q, i, theTotal, theRoom, theNum, theNumRefs, theNumKept, theUnmatched, theChecked = 0, theSkipped = 0,
+					theNumRooms, theTileCuts = 0;
+	unsigned int	theRooms[5 + MAX_TILE_CUTS];
+	bool			theCapped;
+	Matrix			theView;
+	Tally			theTally;
+	ObjectLocation	theLocation;
+
+	printf("3. %s:  a full list keeps the objects met first\n", aName);
+	for (t = 0; t < sizeof(theSettings)/sizeof(theSettings[0]); t++)
+	{
+		ApplySetting(md, &gSettings[theSettings[t]]);
+		for (v = 0; v < 2; v++)
+		{
+			SetObserver(md, aState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
+			for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+			{
+				theLocation = SlotDrawLocation(md, (ObjectSlot) s, true);
+				MakeRoom(RowBound(md, (ObjectSlot) s, &theView) + 1);
+				memset(&theTally, 0, sizeof(theTally));
+				theNumRefs = PlainCount(md, (ObjectSlot) s, theLocation, &theView, gSettings[theSettings[t]].itsKleinRadius, gRefs, gRoom, &theTally);
+				if (theTally.itsBorderline > 0.0)
+				{
+					theSkipped++;	//	rounding might decide an object either way
+					continue;
+				}
+				theTotal = theNumRefs;	//	every object in the list is kept
+				if (theTotal == 0)
+					continue;
+				theRooms[0] = theTotal + 7;
+				theRooms[1] = theTotal;
+				theRooms[2] = theTotal - 1;
+				theRooms[3] = theTotal / 3;
+				theRooms[4] = 1;
+				theNumRooms = 5;
+				for (i = theTotal - 1; i >= 1 && theNumRooms < 5 + MAX_TILE_CUTS; i--)
+					if (gRefs[i - 1].itsCell == gRefs[i].itsCell)	//	room for i:  the tile's next object is left out
+					{
+						theRooms[theNumRooms++] = i;
+						theTileCuts++;
+					}
+				for (q = 0; q < theNumRooms; q++)
+				{
+					theRoom = theRooms[q];
+					if (theRoom == 0)
+						continue;
+					theNum = CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, 0.0, 0.0, 1.0,
+								gSettings[theSettings[t]].itsKleinRadius, gObjects, theRoom, &theCapped);
+					theNumKept = (theTotal < theRoom ? theTotal : theRoom);
+					CHECK(theNum == theNumKept, "%s row %u, room for %u:  %u objects, not %u", aName, s, theRoom, theNum, theNumKept);
+					CHECK(theCapped == (theTotal > theRoom), "%s row %u, room for %u of %u:  says it %s",
+						aName, s, theRoom, theTotal, theCapped ? "left some out" : "left none out");
+					if (theNum != theNumKept)
+						continue;
+					//	the first theNumKept of the plain count's objects, which come in the honeycomb's order, sorted
+					memcpy(gRefs2, gRefs, theNumKept * sizeof(RefObject));
+					qsort(gRefs2, theNumKept, sizeof(RefObject), CompareRefs);
+					theUnmatched = MatchObjects(gObjects, theNum, gRefs2, theNumKept, gMatch, gUsed);
+					CHECK(theUnmatched == 0, "%s row %u, room for %u of %u:  %u objects aren't the first ones met",
+						aName, s, theRoom, theTotal, theUnmatched);
+					theChecked++;
+				}
+			}
+		}
+	}
+	printf("    %u lists checked (%u of them cut between two objects of a tile), every one the objects met first, sorted, and \"full\" exactly when some were left out",
+		theChecked, theTileCuts);
+	if (theSkipped > 0)
+		printf(" (%u rows passed over:  an object at an edge)", theSkipped);
+	printf("\n");
+	ApplySetting(md, &gSettings[0]);
+}
+
+
+//	------------------------------------------------------------------
+//	4.  The view:  no object that shows may be left out
 //	------------------------------------------------------------------
 
 static double Angle3(const double a[3], const double b[3])
@@ -646,243 +942,94 @@ static double AngleToView(const double n[3], double w, double h, double c)
 
 static void TestView(ModelData *md, const char *aName, uint64_t *aState)
 {
-	static DeSitterObject	theAll[MAX_OBJECTS], theSeen[MAX_OBJECTS];
+	//	For each view and each size of object, the list with the view must be a part of the list
+	//	without it (the same objects, the same matrices), and hold every object of that list that
+	//	reaches into the view:  an object of proper radius ρ at distance d looks asin(tanh ρ / tanh d)
+	//	in radius.  With and without the black end (part 2's setting 3), whose objects left out
+	//	depend on the size too.
 	static const double		theSizes[][3] = {{1600.0, 900.0, 1.0}, {900.0, 1600.0, 1.0}, {1200.0, 1200.0, 8.0}, {3840.0, 2160.0, 0.6}};
 	static const double		theRadii[] = {0.0, 0.02, 0.3, 0.9};
+	static const unsigned int	theSettings[] = {0, 3};
 	Matrix			theView;
-	unsigned int	s, v, r, theNumAll, theNumSeen, i, j, theTrue, theMissed, theTotalTrue = 0, theTotalSeen = 0, theTotalAll = 0;
+	unsigned int	t, s, v, r, theNumAll, theNumSeen, theBound, i, j, theTrue, theMissed,
+					theTotalTrue = 0, theTotalSeen = 0, theTotalAll = 0;
 	ObjectLocation	theLocation;
 	double			w, h, c, theSine, theTheta, theAngle, n[3], theLength, theSize;
 	bool			theCapped;
 
-	printf("3. %s: the view\n", aName);
-	for (v = 0; v < 4; v++)
+	printf("4. %s:  the view\n", aName);
+	for (t = 0; t < sizeof(theSettings)/sizeof(theSettings[0]); t++)
 	{
-		SetObserver(md, aState, 0.5 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
-		w = 0.5 * theSizes[v][0];
-		h = 0.5 * theSizes[v][1];
-		c = CharacteristicViewSize(theSizes[v][0], theSizes[v][1]) * theSizes[v][2];
-		for (r = 0; r < 4; r++)
+		ApplySetting(md, &gSettings[theSettings[t]]);
+		for (v = 0; v < 4; v++)
 		{
-			theMissed = 0;
-			for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+			SetObserver(md, aState, 0.5 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
+			w = 0.5 * theSizes[v][0];
+			h = 0.5 * theSizes[v][1];
+			c = CharacteristicViewSize(theSizes[v][0], theSizes[v][1]) * theSizes[v][2];
+			for (r = 0; r < 4; r++)
 			{
-				theLocation	= SlotDrawLocation(md, (ObjectSlot) s, true);
-				theNumAll	= CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, 0.0, 0.0, 1.0, 0.0, theAll, MAX_OBJECTS, &theCapped);
-				theNumSeen	= CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, theSizes[v][0], theSizes[v][1], theSizes[v][2], theRadii[r], theSeen, MAX_OBJECTS, &theCapped);
-				theTotalAll += theNumAll;  theTotalSeen += theNumSeen;
-				//	both lists are sorted by distance, and the second is a part of the first
-				j = 0;
-				theTrue = 0;
-				for (i = 0; i < theNumAll; i++)
+				theMissed = 0;
+				for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 				{
-					bool	theKept = (j < theNumSeen
-									&& theSeen[j].itsCoshDistance == theAll[i].itsCoshDistance
-									&& theSeen[j].itsEntry == theAll[i].itsEntry
-									//	the matrices' entries and parities, not the bytes of the two structures:
-									//	a Matrix ends in padding bytes, which no one sets
-									&& memcmp(theSeen[j].itsMatrix.m, theAll[i].itsMatrix.m, sizeof(theAll[i].itsMatrix.m)) == 0
-									&& theSeen[j].itsMatrix.itsParity == theAll[i].itsMatrix.itsParity);
-					if (theKept)
-						j++;
-					//	does the object really reach into the view?
-					theLength = sqrt(theAll[i].itsMatrix.m[3][0]*theAll[i].itsMatrix.m[3][0] + theAll[i].itsMatrix.m[3][1]*theAll[i].itsMatrix.m[3][1] + theAll[i].itsMatrix.m[3][2]*theAll[i].itsMatrix.m[3][2]);
-					theSize = (VarietyActive(md, (ObjectSlot) s) ? (double) md->itsVariety[s][theAll[i].itsEntry].itsSize : 1.0);
-					theSine = theRadii[r] * theSize;
-					if (theSine > 1.0)
-						theSine = 1.0;
-					theSine = theSine * theAll[i].itsCoshDistance / (theLength > 1.0e-300 ? theLength : 1.0e-300);	//	tanh rho / tanh d
-					theTheta = (theSine >= 1.0 ? PI : asin(theSine));
-					if (theLength > 1.0e-12)
+					theLocation	= SlotDrawLocation(md, (ObjectSlot) s, true);
+					theBound	= RowBound(md, (ObjectSlot) s, &theView) + 1;
+					MakeRoom(theBound);
+					theNumAll	= CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, 0.0, 0.0, 1.0, theRadii[r], gObjects, theBound, &theCapped);
+					CHECK( ! theCapped, "%s row %u:  the list was full", aName, s);
+					theNumSeen	= CollectDeSitterObjects(md, (ObjectSlot) s, theLocation, &theView, theSizes[v][0], theSizes[v][1], theSizes[v][2], theRadii[r], gObjects2, theBound, &theCapped);
+					theTotalAll += theNumAll;  theTotalSeen += theNumSeen;
+					//	both lists are sorted by distance, and the second is a part of the first
+					j = 0;
+					theTrue = 0;
+					for (i = 0; i < theNumAll; i++)
 					{
-						n[0] = theAll[i].itsMatrix.m[3][0] / theLength;
-						n[1] = theAll[i].itsMatrix.m[3][1] / theLength;
-						n[2] = theAll[i].itsMatrix.m[3][2] / theLength;
-						theAngle = AngleToView(n, w, h, c);
+						bool	theKept = (j < theNumSeen
+										&& gObjects2[j].itsCoshDistance == gObjects[i].itsCoshDistance
+										&& gObjects2[j].itsEntry == gObjects[i].itsEntry
+										//	the matrices' entries and parities, not the bytes of the two structures:
+										//	a Matrix ends in padding bytes, which no one sets
+										&& memcmp(gObjects2[j].itsMatrix.m, gObjects[i].itsMatrix.m, sizeof(gObjects[i].itsMatrix.m)) == 0
+										&& gObjects2[j].itsMatrix.itsParity == gObjects[i].itsMatrix.itsParity);
+						if (theKept)
+							j++;
+						//	does the object really reach into the view?
+						theLength = sqrt(gObjects[i].itsMatrix.m[3][0]*gObjects[i].itsMatrix.m[3][0] + gObjects[i].itsMatrix.m[3][1]*gObjects[i].itsMatrix.m[3][1] + gObjects[i].itsMatrix.m[3][2]*gObjects[i].itsMatrix.m[3][2]);
+						theSize = (VarietyActive(md, (ObjectSlot) s) ? (double) md->itsVariety[s][gObjects[i].itsEntry].itsSize : 1.0);
+						theSine = theRadii[r] * theSize;
+						if (theSine > 1.0)
+							theSine = 1.0;
+						theSine = theSine * gObjects[i].itsCoshDistance / (theLength > 1.0e-300 ? theLength : 1.0e-300);	//	tanh rho / tanh d
+						theTheta = (theSine >= 1.0 ? PI : asin(theSine));
+						if (theLength > 1.0e-12)
+						{
+							n[0] = gObjects[i].itsMatrix.m[3][0] / theLength;
+							n[1] = gObjects[i].itsMatrix.m[3][1] / theLength;
+							n[2] = gObjects[i].itsMatrix.m[3][2] / theLength;
+							theAngle = AngleToView(n, w, h, c);
+						}
+						else
+							theAngle = 0.0;
+						if (theAngle <= theTheta + 1.0e-9)
+						{
+							theTrue++;
+							if ( ! theKept )
+								theMissed++;
+						}
 					}
-					else
-						theAngle = 0.0;
-					if (theAngle <= theTheta + 1.0e-9)
-					{
-						theTrue++;
-						if ( ! theKept )
-							theMissed++;
-					}
+					CHECK(j == theNumSeen, "%s row %u:  the list with a view isn't part of the list without (%u of %u matched)", aName, s, j, theNumSeen);
+					theTotalTrue += theTrue;
 				}
-				CHECK(j == theNumSeen, "%s slot %u: the list with a view isn't part of the list without (%u of %u matched)", aName, s, j, theNumSeen);
-				theTotalTrue += theTrue;
+				CHECK(theMissed == 0, "%s, %s, view %u, radius %.2f:  %u objects that show were left out",
+					aName, gSettings[theSettings[t]].itsName, v, theRadii[r], theMissed);
 			}
-			CHECK(theMissed == 0, "%s view %u radius %.2f: %u objects that show were left out", aName, v, theRadii[r], theMissed);
 		}
 	}
 	printf("    %u objects kept in all, %u of them reach into a view, the view test passes %u (never leaves out one that shows)\n",
 		theTotalAll, theTotalTrue, theTotalSeen);
 	CHECK(theTotalSeen >= theTotalTrue, "view test");
 	CHECK(theTotalSeen < 1.3 * theTotalTrue + 50, "the view test keeps too many objects out of view");
-}
-
-
-//	------------------------------------------------------------------
-//	4.  The kept objects fill the proper volume evenly
-//	------------------------------------------------------------------
-
-static double ProperVolumeWithin(double aCosh)
-{
-	//	The proper volume of the static universe within the distance d, cosh d = aCosh:
-	//	a cap of the unit 3-sphere of angular radius χ, sin χ = tanh d, so cos χ = 1/cosh d,
-	//	and the volume is the integral of 4π sin² χ dχ, 2π (χ − sin χ cos χ).
-	double	theChi = acos(1.0 / aCosh);
-
-	return 2.0 * PI * (theChi - sin(theChi) * cos(theChi));
-}
-
-static void TestProperVolume(ModelData *md, const char *aName, uint64_t *aState)
-{
-	//	The eight rows of several per tile get 64 objects each, at each tile's own random points
-	//	(every row with points of its own).  Before thinning the objects are then spread evenly
-	//	through the hyperbolic (optical) space, n = 512/V to the unit volume, V being the tile's
-	//	volume.  The view keeps each with probability p = 1/cosh³ d.  The proper geometry of
-	//	the static universe is a hemisphere of the unit 3-sphere, sin χ = tanh d.  So
-	//
-	//	(a)	the sum of p over all the objects of a shell must be n times the shell's proper volume.
-	//		Nothing is random here but the objects' places, so the sum scatters by about
-	//		the root of the sum of p² only;
-	//	(b)	the number of objects kept in a shell must scatter about n times its proper volume
-	//		as a Poisson count does;  and
-	//	(c)	the number kept in a shell must scatter about the shell's own sum of p with the
-	//		variance Σp(1 − p).  Here the objects' places are given and only their numbers are
-	//		random, so (c) tells whether the numbers depend on the places.
-	//
-	//	In redshift, z + 1 = cosh d = 1/cos χ, (a) and (b) say that the kept objects follow
-	//	dN/dz = n 4π √(z(z+2))/(z+1)³, whose integral is the proper volume.
-	//
-	//	The density n is fitted to the shells' sums of p together, each weighted by its scatter
-	//	(with 0.2% of the sum added, so that the far shells, whose sums hardly scatter, count
-	//	about alike).  It must agree with 512/V for the program's estimate of V, which is good
-	//	to a few percent;  the fitted density gives the volume more closely.  (For comparison:
-	//	the Weeks manifold, which Hyperbolic First appears to be, has the volume 0.942707, and
-	//	the regular dodecahedra with dihedral angles of 90 and 72 degrees, the tiles of
-	//	the Mirrored Dodecahedron and of the Seifert-Weber space, have the volumes 4.306208
-	//	and 11.199065, by Lobachevsky's formula.  See "Read Me - Tests.txt".)
-	//
-	//	A shell counts only if the tiling is sure to hold all of its objects.  The tiles reach
-	//	the drawing depth plus 1 from the basepoint (HYPERBOLIC_TILING_RADIUS_PADDING), and
-	//	an object lies within the outradius of its tile's center, so the shells count out to
-	//	(drawing depth) + 1 − (outradius) − (the observer's distance from the basepoint),
-	//	and no farther than the drawing depth.
-	//
-	//	Each observer is tested alone:  the observers of one space share the tiles' numbers,
-	//	so their counts may not be added up.
-	enum { SHELLS = 17, OBSERVERS = 3 };
-	static RefObject	theRefs[MAX_OBJECTS];
-	Tally			theTally;
-	double			theEdges[SHELLS + 1], theVolumes[SHELLS], theShown, theExpected, theVariance,
-					theOutradius, theReach, theWeight, theSumOfSums, theSumOfVolumes, theDensity, theNominalDensity,
-					theModel, theDifference, theTolerance, theWorst, theChi2, theNumbersChi2, theLimit;
-	unsigned int	s, v, i, theNumShells;
-	Matrix			theView;
-
-	//	shells in χ:  0 to 20 degrees, then every 5 degrees to 85 degrees (z = 10.5), then out to z = 16, 32 and 64
-	theEdges[0] = 1.0;
-	for (i = 1; i <= 14; i++)
-		theEdges[i] = 1.0 / cos((15.0 + 5.0 * i) * PI / 180.0);
-	theEdges[15] = 17.0;
-	theEdges[16] = 33.0;
-	theEdges[17] = 65.0;
-	for (i = 0; i < SHELLS; i++)
-		theVolumes[i] = ProperVolumeWithin(theEdges[i + 1]) - ProperVolumeWithin(theEdges[i]);
-
-	for (s = ObjectSlotSeveral + 1; s < NUM_OBJECT_SLOTS; s++)
-		SetOwnPoints(md, (ObjectSlot) s, true);	//	first, so that no row shares the first row's 64 points
-	for (s = ObjectSlotSeveral; s < NUM_OBJECT_SLOTS; s++)
-	{
-		SetObjectCount(md, (ObjectSlot) s, MAX_SCATTERED_OBJECTS);
-		SetObjectDifferentPerTile(md, (ObjectSlot) s, true);
-	}
-	RefreshAllScatterPoints(md);
-	theNominalDensity = (double)(MAX_SEVERAL_KINDS * MAX_SCATTERED_OBJECTS) / md->itsVolumeEstimate;
-	theOutradius = DirichletDomainOutradius(md->itsDirichletDomain);
-
-	printf("4. %s: the proper volume, with %u objects in each tile (the program's estimate of the tile's volume is %.4f)\n",
-		aName, MAX_SEVERAL_KINDS * MAX_SCATTERED_OBJECTS, md->itsVolumeEstimate);
-	for (v = 0; v < OBSERVERS; v++)
-	{
-		SetObserver(md, aState, (v == 0 ? 0.0 : 0.3 * theOutradius), &theView);
-		theReach = EffectiveHorizonRadius(md) + 1.0 - theOutradius - acosh(md->itsUserBodyPlacement.m[3][3]);
-		if (theReach > EffectiveHorizonRadius(md))
-			theReach = EffectiveHorizonRadius(md);
-		theLimit = cosh(theReach);
-		for (theNumShells = 0; theNumShells < SHELLS && theEdges[theNumShells + 1] <= theLimit; theNumShells++)
-			;
-		CHECK(theNumShells >= 12, "%s: the tiling is too shallow for this test", aName);
-		if (theNumShells < 2)
-			continue;
-
-		ClearTally(&theTally, theNumShells, theEdges);
-		gTally = &theTally;
-		for (s = ObjectSlotSeveral; s < NUM_OBJECT_SLOTS; s++)
-		{
-			CHECK(SeveralCap(md, (ObjectSlot) s) == MAX_SCATTERED_OBJECTS && md->itsObjects[PointsSlot(md, (ObjectSlot) s)].itsDifferentPerTile,
-				"row %u isn't 64 objects at each tile's own points", s);
-			(void) PlainCount(md, (ObjectSlot) s, ObjectsScattered, &theView, theRefs, MAX_OBJECTS, &theShown, &theExpected, &theVariance);
-		}
-		gTally = NULL;
-
-		//	least squares for (sum of p) = n (volume), each shell weighted by its variance
-		theSumOfSums = theSumOfVolumes = 0.0;
-		for (i = 0; i < theNumShells; i++)
-		{
-			theWeight		= 1.0 / (theTally.itsSquares[i] + 0.002 * 0.002 * theTally.itsExpected[i] * theTally.itsExpected[i]);
-			theSumOfSums	+= theWeight * theTally.itsExpected[i] * theVolumes[i];
-			theSumOfVolumes	+= theWeight * theVolumes[i] * theVolumes[i];
-		}
-		theDensity = theSumOfSums / theSumOfVolumes;
-
-		if (v == 0)
-			printf("    chi from   to    z from      to     sum of p   n x volume   ratio     kept   off the sum of p by   off n x volume by\n");
-		theWorst		= 0.0;
-		theChi2			= 0.0;
-		theNumbersChi2	= 0.0;
-		for (i = 0; i < theNumShells; i++)
-		{
-			theModel		= theDensity * theVolumes[i];
-			theDifference	= theTally.itsExpected[i] - theModel;
-			theTolerance	= 5.0 * sqrt(theTally.itsSquares[i]) + 0.005 * theModel;
-			CHECK(fabs(theDifference) < theTolerance, "%s: the shell from z + 1 = %.3f to %.3f holds %.2f in probability, not %.2f",
-				aName, theEdges[i], theEdges[i + 1], theTally.itsExpected[i], theModel);
-			if (fabs(theDifference) / theTolerance > fabs(theWorst))
-				theWorst = theDifference / theTolerance;
-			theChi2 += (theTally.itsKept[i] - theModel) * (theTally.itsKept[i] - theModel) / theModel;
-			theNumbersChi2 += (theTally.itsKept[i] - theTally.itsExpected[i]) * (theTally.itsKept[i] - theTally.itsExpected[i]) / theTally.itsVariance[i];
-			if (v == 0)
-				printf("    %7.2f %6.2f %8.3f %8.3f %10.2f %10.2f   %.4f  %6.0f      %+.2f sigma          %+.2f sigma\n",
-					acos(1.0 / theEdges[i]) * 180.0 / PI, acos(1.0 / theEdges[i + 1]) * 180.0 / PI, theEdges[i] - 1.0, theEdges[i + 1] - 1.0,
-					theTally.itsExpected[i], theModel, theTally.itsExpected[i] / theModel,
-					theTally.itsKept[i],
-					(theTally.itsKept[i] - theTally.itsExpected[i]) / sqrt(theTally.itsVariance[i]),
-					(theTally.itsKept[i] - theModel) / sqrt(theModel));
-		}
-		printf("    observer %u (%.3f from the basepoint), %u shells out to z = %.1f:  n = %.3f, which is %.4f of %u/V and makes V = %.4f;\n"
-			   "        (a) the sums of p are off by %+.2f of what is allowed at most (5 x scatter + 0.5%%);\n"
-			   "        (b) kept objects against n x volume, chi2(%u) = %.1f;  (c) kept objects against the sums of p, chi2(%u) = %.1f\n",
-			v, acosh(md->itsUserBodyPlacement.m[3][3]), theNumShells, theEdges[theNumShells] - 1.0,
-			theDensity, theDensity / theNominalDensity, MAX_SEVERAL_KINDS * MAX_SCATTERED_OBJECTS,
-			(double)(MAX_SEVERAL_KINDS * MAX_SCATTERED_OBJECTS) / theDensity,
-			theWorst, theNumShells, theChi2, theNumShells, theNumbersChi2);
-		CHECK(fabs(theDensity / theNominalDensity - 1.0) < 0.03, "%s: the density is %.4f of %u/V", aName,
-			theDensity / theNominalDensity, MAX_SEVERAL_KINDS * MAX_SCATTERED_OBJECTS);
-		//	chi2 with k degrees of freedom has the mean k and the variance 2k
-		//	(the density comes from the sums of p, not from the counts, so k is the number of shells)
-		CHECK(theChi2 < theNumShells + 6.0 * sqrt(2.0 * theNumShells) + 10.0,
-			"%s: the kept objects don't fill the proper volume evenly (chi2(%u) = %.1f)", aName, theNumShells, theChi2);
-		CHECK(theNumbersChi2 < theNumShells + 6.0 * sqrt(2.0 * theNumShells) + 10.0,
-			"%s: the objects kept in the shells don't follow their probabilities (chi2(%u) = %.1f)", aName, theNumShells, theNumbersChi2);
-		if (v == 0)	//	one observer of each space:  a space's observers share its tiles' numbers
-		{
-			gNumbersChi2	+= theNumbersChi2;
-			gNumbersDegrees	+= theNumShells;
-		}
-	}
+	ApplySetting(md, &gSettings[0]);
 }
 
 
@@ -892,296 +1039,141 @@ static void TestProperVolume(ModelData *md, const char *aName, uint64_t *aState)
 
 static void TestTiming(ModelData *md, const char *aName, uint64_t *aState)
 {
-	static DeSitterObject	theObjects[MAX_OBJECTS];
+	//	As the renderer asks, at the full drawing depth:  a view of 1600 by 900 pixels, at most
+	//	DE_SITTER_MAX_OBJECTS objects a row, without the black end and with it (part 2's setting 2).
+	static const unsigned int	theSettings[] = {0, 2};
 	Matrix			theView;
-	unsigned int	s, v, theNum = 0, theRuns = 20;
+	unsigned int	t, s, v, theNum = 0, theRuns = 20;
 	double			theStart, theTime, theCullStart, theCullTime;
-	bool			theCapped;
+	bool			theCapped = false;
 
+	MakeRoom(DE_SITTER_MAX_OBJECTS);
 	SetObserver(md, aState, 0.5 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
-	(void) CollectDeSitterObjects(md, ObjectSlotCenter, ObjectsAtCellCenters, &theView, 1600.0, 900.0, 1.0, 0.05, theObjects, MAX_OBJECTS, &theCapped);	//	makes the seeds
 	theCullStart = Now();
 	for (v = 0; v < theRuns; v++)
 		CullAndSortVisibleCells(md->itsHoneycomb, &theView, 1600.0, 900.0, 1.0, EffectiveHorizonRadius(md),
 			DirichletDomainOutradius(md->itsDirichletDomain), md->itsSpaceType, true);
 	theCullTime = (Now() - theCullStart) / theRuns;
-	printf("5. %s: %u tiles;  the usual culling and sorting takes %.2f ms a frame (%u tiles in view);  the kept objects take\n",
-		aName, md->itsHoneycomb->itsNumCells, 1000.0 * theCullTime, md->itsHoneycomb->itsNumVisibleCells);
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	printf("5. %s:  %u tiles, drawing depth %.2f;  the usual culling and sorting takes %.2f ms a frame (%u tiles in view);  the kept objects take\n",
+		aName, md->itsHoneycomb->itsNumCells, EffectiveHorizonRadius(md), 1000.0 * theCullTime, md->itsHoneycomb->itsNumVisibleCells);
+	for (t = 0; t < sizeof(theSettings)/sizeof(theSettings[0]); t++)
 	{
-		//	The first call makes the row's list of tiles, if the row's settings have changed since the last one
-		//	(part 9 times that).  The frames that follow are the ones timed.
-		(void) CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView, 1600.0, 900.0, 1.0, 0.05, theObjects, MAX_OBJECTS, &theCapped);
-		theStart = Now();
-		for (v = 0; v < theRuns; v++)
-			theNum = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView, 1600.0, 900.0, 1.0, 0.05, theObjects, MAX_OBJECTS, &theCapped);
-		theTime = (Now() - theStart) / theRuns;
-		printf("    row %2u: %.3f ms (%u objects in view)\n", s, 1000.0 * theTime, theNum);
+		ApplySetting(md, &gSettings[theSettings[t]]);
+		printf("    %s:\n", gSettings[theSettings[t]].itsName);
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		{
+			//	the first call refreshes what the row's settings need;  the frames that follow are timed
+			(void) CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView, 1600.0, 900.0, 1.0, 0.05, gObjects, DE_SITTER_MAX_OBJECTS, &theCapped);
+			theStart = Now();
+			for (v = 0; v < theRuns; v++)
+				theNum = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView, 1600.0, 900.0, 1.0, 0.05, gObjects, DE_SITTER_MAX_OBJECTS, &theCapped);
+			theTime = (Now() - theStart) / theRuns;
+			printf("      row %2u:  %7.3f ms, %5u objects in view%s\n", s, 1000.0 * theTime, theNum, theCapped ? " (the list is full)" : "");
+		}
 	}
+	ApplySetting(md, &gSettings[0]);
 }
 
-static void ShowAllRows(ModelData *md, bool aDifferentPerTile, bool aVariety)
-{
-	unsigned int	s;
 
-	SetObjectShown(md, ObjectSlotCenter, true);
-	SetObjectShown(md, ObjectSlotFace, true);
-	SetObjectShown(md, ObjectSlotVertex, true);
-	SetNumSeveralKinds(md, MAX_SEVERAL_KINDS);
-	for (s = ObjectSlotSeveral; s < NUM_OBJECT_SLOTS; s++)
-	{
-		if (s > ObjectSlotSeveral)
-			SetOwnPoints(md, (ObjectSlot) s, (s & 1) != 0);	//	some rows with points of their own
-		SetObjectShown(md, (ObjectSlot) s, true);
-	}
-	for (s = ObjectSlotSeveral; s < NUM_OBJECT_SLOTS; s++)
-		SetObjectCount(md, (ObjectSlot) s, (s & 1) ? 64 : 9);
-	SetObjectDifferentPerTile(md, ObjectSlotSeveral, aDifferentPerTile);
-	for (s = ObjectSlotSeveral + 1; s < NUM_OBJECT_SLOTS; s++)
-		if (md->itsObjects[s].itsOwnPoints)
-			SetObjectDifferentPerTile(md, (ObjectSlot) s, (s % 4 == 1) ? ! aDifferentPerTile : aDifferentPerTile);
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-	{
-		SetRowOrientation(md, (ObjectSlot) s, aVariety ? OrientationRandom : OrientationFixed);
-		SetRowSize(md, (ObjectSlot) s, aVariety ? SizeRandom : SizeNone, 0.3, 0.0);
-		SetRowOwnObjects(md, (ObjectSlot) s, aVariety && (s & 1));
-	}
-	RefreshAllScatterPoints(md);
-	RefreshAllVariety(md);
-}
+//	------------------------------------------------------------------
+//	Parts 2 to 5 for one space
+//	------------------------------------------------------------------
 
-static void LeaveSomeTilesEmpty(ModelData *md)
-{
-	//	some tiles empty and the numbers per tile varying (after ShowAllRows())
-	SetFillPercent(md, ObjectSlotCenter, 60.0);
-	SetFillPercent(md, ObjectSlotFace, 35.0);
-	SetFillPercent(md, ObjectSlotVertex, 80.0);
-	SetFillPercent(md, ObjectSlotSeveral, 50.0);
-	SetCountScatter(md, ObjectSlotSeveral, ScatterExponential);
-	SetCountScatter(md, ObjectSlotSeveral3, ScatterUniform);
-	SetFillPercent(md, ObjectSlotSeveral4, 20.0);
-	SetFillTiles(md, ObjectSlotSeveral4, FILL_TILES_OWN);
-	RefreshAllScatterPoints(md);
-}
-
-static void TestSpace(const char *aPath, double aBuildRadius, unsigned int aNumObservers, uint64_t aSeed)
+static void TestSpace(const char *aPath, double aBuildRadius, uint64_t aSeed)
 {
 	ModelData		*md;
 	Matrix			theView;
 	uint64_t		theState = aSeed;
-	unsigned int	s, v, theMode;
-	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
-	double			theKept, theExpected, theVariance, theZ, theWorstZ = 0.0, theSumZ2 = 0.0, theSpaceChi2 = 0.0;
-	unsigned int	theNumZ = 0, b;
-	Tally			theSpaceTally;	//	part 6:  one observer's objects by redshift
+	unsigned int	s, v, t, theMode, theNumObservers, theFailuresBefore;
+	const char		*theName = SpaceName(aPath);
+	double			theTrim, theLargest;
+	Tally			theTally;
 
 	md = LoadSpace(aPath, aBuildRadius);
 	if (md == NULL) { gFailures++; return; }
-	ClearTally(&theSpaceTally, NUM_Z_BINS, gZBinEdges);
-	printf("2. %s: %u tiles, outradius %.4f, drawing depth %.2f, %u faces, %u vertex classes, vertex sharing %s\n",
-		theName, md->itsHoneycomb->itsNumCells, DirichletDomainOutradius(md->itsDirichletDomain),
-		EffectiveHorizonRadius(md), md->itsNumFaceCenters, md->itsNumVertexClasses, "(see below)");
+	theTrim = ChooseTrim(md, 1500);
+	SetDepthTrim(md, theTrim);
+	{
+		Matrix	theIdentity;
+		MatrixIdentity(&theIdentity);
+		printf("2. %s:  %u tiles, outradius %.4f, %u faces, %u vertex classes;  drawn to depth %.2f of %.2f, which counts %u tiles from the basepoint\n",
+			theName, md->itsHoneycomb->itsNumCells, DirichletDomainOutradius(md->itsDirichletDomain),
+			md->itsNumFaceCenters, md->itsNumVertexClasses, EffectiveHorizonRadius(md), aBuildRadius,
+			TilesWithin(md, &theIdentity, TileLimit(md)));
+	}
 
 	for (theMode = 0; theMode < 3; theMode++)
 	{
 		//	mode 0:  the same points in every tile, no variety, every tile full
 		//	mode 1:  each tile its own points, variety, every tile full
 		//	mode 2:  as mode 1, with some tiles empty and the numbers per tile varying
+		FillEveryTile(md);
 		ShowAllRows(md, theMode >= 1, theMode >= 1);
 		if (theMode == 2)
 			LeaveSomeTilesEmpty(md);
 		printf("  mode %u (%s), vertex ownership %s, fill %s\n", theMode,
-			theMode == 0 ? "same points in every tile" : theMode == 1 ? "each tile its own points, variety" : "as mode 1, some tiles empty, numbers varying",
+			theMode == 0 ? "the same points in every tile" : theMode == 1 ? "each tile its own points, variety" : "as mode 1, some tiles empty, numbers varying",
 			md->itsVertexOwnership != NULL ? "yes" : "no (manifold)", TileFillActive(md) ? "active" : "off");
-		for (v = 0; v < aNumObservers + 2; v++)
-		{
-			SetObserver(md, &theState, (v == 0 ? 0.0 : 0.6 * DirichletDomainOutradius(md->itsDirichletDomain)), &theView);
-			if (v >= aNumObservers)
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+			if (VarietyActive(md, (ObjectSlot) s))
 			{
-				//	as far from the basepoint as the observer can get:  at a vertex of the central tile,
-				//	the farthest one first
-				Matrix			theRotation, theTranslation;
-				unsigned int	theBest = 0, theSecond = 0, q;
-				for (q = 0; q < md->itsNumVertexClasses; q++)
-					if (md->itsVertexRepresentatives[q].v[3] > md->itsVertexRepresentatives[theBest].v[3])
-						theBest = q;
-				for (q = 0; q < md->itsNumVertexClasses; q++)
-					if (q != theBest && (theSecond == theBest || md->itsVertexRepresentatives[q].v[3] > md->itsVertexRepresentatives[theSecond].v[3]))
-						theSecond = q;
-				MatrixRotation(&theRotation, 0.3 + v, -1.1, 0.7 * v);
-				MatrixTranslationToPoint(&theTranslation, md->itsSpaceType, &md->itsVertexRepresentatives[v == aNumObservers ? theBest : theSecond]);
-				MatrixProduct(&theRotation, &theTranslation, &md->itsUserBodyPlacement);
-				MatrixGeometricInverse(&md->itsUserBodyPlacement, &theView);
+				unsigned int	e;
+				theLargest = LargestVarietySize(md, (ObjectSlot) s);
+				for (e = 0; e < VARIETY_POOL_SIZE; e++)
+					CHECK((double) md->itsVariety[s][e].itsSize <= theLargest, "%s row %u:  entry %u is larger (%g) than the largest size, %g",
+						theName, s, e, (double) md->itsVariety[s][e].itsSize, theLargest);
 			}
-			if (v & 1)	//	a mirror-reversed view now and then
-				theView.itsParity = (theView.itsParity == ImagePositive ? ImageNegative : ImagePositive);
-			theKept = theExpected = theVariance = 0.0;
-			printf("   observer %u (%.3f from the basepoint, view parity %s)\n", v,
-				acosh(md->itsUserBodyPlacement.m[3][3]), theView.itsParity == ImagePositive ? "+" : "-");
-			gTally = (theMode == 1 && v == 1 ? &theSpaceTally : NULL);	//	one observer in each space
-			for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-				CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, &theKept, &theExpected, &theVariance);
-			gTally = NULL;
-			//	One observer's objects are kept independently of one another, each with its own probability,
-			//	so the number kept has this mean and this variance exactly.
-			theZ = (theKept - theExpected) / sqrt(theVariance);
-			printf("    all rows: kept %.0f, expected %.1f +- %.1f  (%+.2f sigma)\n", theKept, theExpected, sqrt(theVariance), theZ);
-			CHECK(fabs(theZ) < 4.5, "%s: kept %.0f, expected %.1f +- %.1f", theName, theKept, theExpected, sqrt(theVariance));
-			if (fabs(theZ) > fabs(theWorstZ))
-				theWorstZ = theZ;
-			theSumZ2 += theZ * theZ;
-			theNumZ++;
+		printf("    setting                                                               shown      kept   limit  unseen  inside  either way\n");
+		for (t = 0; t < NUM_SETTINGS; t++)
+		{
+			ApplySetting(md, &gSettings[t]);
+			memset(&theTally, 0, sizeof(theTally));
+			theFailuresBefore = gFailures;
+			//	the basepoint, a place near the corner of the tile, and (for the first settings) more
+			theNumObservers = (t < 4 || t == 9 ? 5 : 2);
+			for (v = 0; v < theNumObservers; v++)
+			{
+				if (v == 1)
+					SetObserverAtVertex(md, 0, &theView);
+				else if (v == 4)
+					SetObserverAtVertex(md, 1, &theView);
+				else
+					SetObserver(md, &theState, (v == 0 ? 0.0 : 0.6 * DirichletDomainOutradius(md->itsDirichletDomain)), &theView);
+				if (v & 1)	//	a mirror-reversed view now and then
+					theView.itsParity = (theView.itsParity == ImagePositive ? ImageNegative : ImagePositive);
+				for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+					CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, gSettings[t].itsKleinRadius, &theTally);
+			}
+			printf("    %-68s %9.0f %9.0f %7.0f %7.0f %7.0f %6.0f%s\n", gSettings[t].itsName,
+				theTally.itsShown, theTally.itsKept, theTally.itsLimit, theTally.itsUnseen, theTally.itsInside, theTally.itsBorderline,
+				gFailures == theFailuresBefore ? "" : "   <-- FAILED");
+			//	what each setting must do here
+			if (t == 0)
+				CHECK(theTally.itsKept == theTally.itsShown, "%s, %s:  kept %.0f of %.0f", theName, gSettings[t].itsName, theTally.itsKept, theTally.itsShown);
+			if ((t >= 2 && t <= 6) || t == 9)
+				CHECK(theTally.itsUnseen > 0.0, "%s, %s:  no object left out at the black end", theName, gSettings[t].itsName);
+			if (t == 6)
+				CHECK(theTally.itsInside > 0.0, "%s, %s:  no observer inside an object", theName, gSettings[t].itsName);
+			if (t == 7 || t == 8)
+				CHECK(theTally.itsUnseen == 0.0 && theTally.itsKept == theTally.itsShown, "%s, %s:  objects left out", theName, gSettings[t].itsName);
 		}
 	}
-	//	(The observers of one space share the tiles' numbers, so their counts are not independent of one another.)
-	printf("  %s: %u observers, the count farthest from its expectation is off by %+.2f sigma (rms %.2f)\n",
-		theName, theNumZ, theWorstZ, sqrt(theSumZ2 / theNumZ));
+	ApplySetting(md, &gSettings[0]);
 
-	//	part 6:  the space's observer by redshift, alone and added to the other spaces' observers
-	for (b = 0; b < NUM_Z_BINS; b++)
-	{
-		if (theSpaceTally.itsVariance[b] > 0.0)
-			theSpaceChi2 += (theSpaceTally.itsKept[b] - theSpaceTally.itsExpected[b]) * (theSpaceTally.itsKept[b] - theSpaceTally.itsExpected[b])
-						  / theSpaceTally.itsVariance[b];
-		gRedshiftTally.itsKept[b]		+= theSpaceTally.itsKept[b];
-		gRedshiftTally.itsExpected[b]	+= theSpaceTally.itsExpected[b];
-		gRedshiftTally.itsVariance[b]	+= theSpaceTally.itsVariance[b];
-		gRedshiftTally.itsSquares[b]	+= theSpaceTally.itsSquares[b];
-	}
-	if (gNumSpaces < MAX_SPACES)
-		gSpaceChi2[gNumSpaces++] = theSpaceChi2;
-
-	//	the other tests, with each tile its own points, variety, and every tile full
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-	{
-		SetFillPercent(md, (ObjectSlot) s, 100.0);
-		SetCountScatter(md, (ObjectSlot) s, ScatterNone);
-		SetFillTiles(md, (ObjectSlot) s, FILL_TILES_SHARED);
-	}
+	//	the other parts, with each tile its own points, variety, and every tile full
+	FillEveryTile(md);
 	ShowAllRows(md, true, true);
 	CHECK( ! TileFillActive(md), "the fill should be off again");
+	TestFullList(md, theName, &theState);
 	TestView(md, theName, &theState);
-	TestProperVolume(md, theName, &theState);
+	SetDepthTrim(md, 0.0);
 	TestTiming(md, theName, &theState);
 	free(md);	//	(the tests leak the rest;  the process ends soon)
 }
 
-static void PrintTally(void)
-{
-	unsigned int	i;
-	double			theChi2 = 0.0, theSum = 0.0, theDegrees;
-
-	printf("6. Kept objects by redshift, one observer in each space, every row (exact expectations)\n");
-	printf("    z + 1 from    to     kept   expected  +-\n");
-	for (i = 0; i < NUM_Z_BINS; i++)
-	{
-		printf("    %8.1f %6.1f %8.0f %9.1f %6.1f  (%+.2f sigma)\n", gZBinEdges[i], gZBinEdges[i + 1],
-			gRedshiftTally.itsKept[i], gRedshiftTally.itsExpected[i], sqrt(gRedshiftTally.itsVariance[i]),
-			(gRedshiftTally.itsKept[i] - gRedshiftTally.itsExpected[i]) / sqrt(gRedshiftTally.itsVariance[i]));
-		theChi2 += (gRedshiftTally.itsKept[i] - gRedshiftTally.itsExpected[i]) * (gRedshiftTally.itsKept[i] - gRedshiftTally.itsExpected[i])
-				 / gRedshiftTally.itsVariance[i];
-	}
-	printf("    chi2(%d) = %.1f for the spaces added up", NUM_Z_BINS, theChi2);
-	CHECK(theChi2 < 30.0, "the kept objects don't follow 1/(z+1)^3");
-
-	//	the spaces one by one
-	if (gNumSpaces > 1)
-	{
-		printf(";  the spaces one by one:  chi2(%d) =", NUM_Z_BINS);
-		for (i = 0; i < gNumSpaces; i++)
-		{
-			printf("%s %.1f", i > 0 ? "," : "", gSpaceChi2[i]);
-			theSum += gSpaceChi2[i];
-		}
-		theDegrees = (double)(NUM_Z_BINS * gNumSpaces);
-		printf(", in all chi2(%.0f) = %.1f", theDegrees, theSum);
-		CHECK(theSum < theDegrees + 5.0 * sqrt(2.0 * theDegrees), "the kept objects don't follow 1/(z+1)^3 in the spaces one by one");
-	}
-	printf("\n");
-
-	//	part 4's check (c), over the shells of the first observer of each space
-	if (gNumbersDegrees > 0)
-	{
-		theDegrees = (double) gNumbersDegrees;
-		printf("   (part 4, check (c), over the shells of the first observer of each space:  chi2(%.0f) = %.1f, %+.2f sigma)\n",
-			theDegrees, gNumbersChi2, (gNumbersChi2 - theDegrees) / sqrt(2.0 * theDegrees));
-		CHECK(gNumbersChi2 < theDegrees + 5.0 * sqrt(2.0 * theDegrees), "the objects kept in the shells don't follow their probabilities");
-	}
-}
 
 //	------------------------------------------------------------------
-//	7.  Other sets of numbers on the same tiles
-//	------------------------------------------------------------------
-
-static void TestOtherNumbers(const char *aPath, double aBuildRadius, unsigned int aNumSets)
-{
-	//	The numbers of a space's tiles are one sample, and part 6 can tell only whether that one
-	//	sample is a likely one.  Here the plain count is repeated with other sets of numbers on
-	//	the same tiles, for one observer and every row:  each tile's seed is changed by the same
-	//	constant, so every object gets a new number.  Over the sets, the number kept in each
-	//	range of redshift must have the mean Σp and the variance Σp(1 − p).
-	static RefObject	theRefs[MAX_OBJECTS];
-	ModelData		*md;
-	Matrix			theView;
-	Tally			theTally;
-	uint64_t		theState = 20261207u;
-	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
-	double			theSums[NUM_Z_BINS], theSumsOfSquares[NUM_Z_BINS], theExpected[NUM_Z_BINS], theVariance[NUM_Z_BINS],
-					theShown, theRowExpected, theRowVariance, theMean, theDeviation, theSpread, theChi2 = 0.0, theDegrees, theOff;
-	unsigned int	s, b, k;
-
-	md = LoadSpace(aPath, aBuildRadius);
-	if (md == NULL || aNumSets < 2) { gFailures++; return; }
-	ShowAllRows(md, true, true);
-	SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
-	memset(theSums, 0, sizeof(theSums));
-	memset(theSumsOfSquares, 0, sizeof(theSumsOfSquares));
-	for (k = 1; k <= aNumSets; k++)
-	{
-		gSeedChange = k * 0x9E3779B9u;
-		ClearTally(&theTally, NUM_Z_BINS, gZBinEdges);
-		gTally = &theTally;
-		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-			(void) PlainCount(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView,
-				theRefs, MAX_OBJECTS, &theShown, &theRowExpected, &theRowVariance);
-		gTally = NULL;
-		for (b = 0; b < NUM_Z_BINS; b++)
-		{
-			theSums[b]			+= theTally.itsKept[b];
-			theSumsOfSquares[b]	+= theTally.itsKept[b] * theTally.itsKept[b];
-			theExpected[b]		= theTally.itsExpected[b];
-			theVariance[b]		= theTally.itsVariance[b];
-			theChi2 += (theTally.itsKept[b] - theExpected[b]) * (theTally.itsKept[b] - theExpected[b]) / theVariance[b];
-		}
-	}
-	gSeedChange = 0;
-
-	printf("7. %s: %u tiles, drawing depth %.2f, one observer %.3f from the basepoint, every row, %u other sets of numbers\n",
-		theName, md->itsHoneycomb->itsNumCells, EffectiveHorizonRadius(md), acosh(md->itsUserBodyPlacement.m[3][3]), aNumSets);
-	printf("    z + 1 from    to   mean kept   expected   (mean off by)    its spread   expected\n");
-	for (b = 0; b < NUM_Z_BINS; b++)
-	{
-		theMean			= theSums[b] / aNumSets;
-		theDeviation	= (theMean - theExpected[b]) / sqrt(theVariance[b] / aNumSets);
-		theSpread		= sqrt((theSumsOfSquares[b] - aNumSets * theMean * theMean) / (aNumSets - 1));
-		printf("    %8.1f %6.1f %10.2f %10.2f   (%+.2f sigma)  %10.2f %10.2f\n", gZBinEdges[b], gZBinEdges[b + 1],
-			theMean, theExpected[b], theDeviation, theSpread, sqrt(theVariance[b]));
-		CHECK(fabs(theDeviation) < 4.5, "%s: over %u sets, %.2f kept on the average from z + 1 = %.1f to %.1f, expected %.2f",
-			theName, aNumSets, theMean, gZBinEdges[b], gZBinEdges[b + 1], theExpected[b]);
-	}
-	//	Every count of every set against its mean and variance:  chi2 with (ranges x sets) degrees of freedom,
-	//	whose mean is that number and whose variance is twice it.  Too small would be as wrong as too large.
-	theDegrees	= (double)(NUM_Z_BINS * aNumSets);
-	theOff		= (theChi2 - theDegrees) / sqrt(2.0 * theDegrees);
-	printf("    all the counts of all the sets:  chi2(%.0f) = %.1f  (%+.2f sigma)\n", theDegrees, theChi2, theOff);
-	CHECK(fabs(theOff) < 5.0, "%s: the counts scatter %s than independent objects' counts would", theName, theOff > 0.0 ? "more" : "less");
-	free(md);
-}
-
-
-
-//	------------------------------------------------------------------
-//	8.  A telescope tiling keeps the same objects
+//	Objects kept in every row
 //	------------------------------------------------------------------
 
 typedef struct
@@ -1202,64 +1194,196 @@ static int CompareKeptRecords(const void *a, const void *b)
 	return (p->itsCosh < q->itsCosh ? -1 : (p->itsCosh > q->itsCosh ? +1 : 0));
 }
 
-static unsigned int GatherKeptObjects(ModelData *md, Matrix *aViewMatrix, KeptRecord *someRecords, unsigned int aMax,
-	double aCoshLimit, unsigned int *aNumBeyond)
+static KeptRecord *GatherKeptObjects(ModelData *md, Matrix *aViewMatrix, double aCoshLimit, unsigned int *aNum)
 {
-	//	the objects that the collector keeps in every row, nearer than aCoshLimit, sorted by row and distance
-	static DeSitterObject	theObjects[MAX_OBJECTS];
-	unsigned int	n = 0, s, i, k, theNum;
-	Vector			theBase = {{0.0, 0.0, 0.0, 1.0}}, theImage;
+	//	The objects that the collector keeps in every row with the current settings, in every
+	//	direction, nearer than aCoshLimit, sorted by row and distance.  The caller frees them.
+	KeptRecord		*theRecords;
+	unsigned int	n = 0, s, i, k, theNum, theBound, theTotal = 0;
 	bool			theCapped;
 
-	*aNumBeyond = 0;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		theTotal += RowBound(md, (ObjectSlot) s, aViewMatrix);
+	theRecords = (KeptRecord *) malloc((theTotal + 1) * sizeof(KeptRecord));
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
+		theBound = RowBound(md, (ObjectSlot) s, aViewMatrix) + 1;
+		MakeRoom(theBound);
 		theNum = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), aViewMatrix,
-					0.0, 0.0, 1.0, 0.0, theObjects, MAX_OBJECTS, &theCapped);
-		CHECK( ! theCapped, "slot %u: capped", s);
-		for (i = 0; i < theNum; i++)
+					0.0, 0.0, 1.0, 0.0, gObjects, theBound, &theCapped);
+		CHECK( ! theCapped, "row %u:  the list was full", s);
+		for (i = 0; i < theNum && n <= theTotal; i++)
 		{
-			if ( ! (theObjects[i].itsCoshDistance < aCoshLimit) )
-			{
-				(*aNumBeyond)++;
+			if ( ! (gObjects[i].itsCoshDistance < aCoshLimit) )
 				continue;
-			}
-			if (n >= aMax)
-			{
-				CHECK(false, "too many objects");
-				break;
-			}
-			VectorTimesMatrix(&theBase, &theObjects[i].itsMatrix, &theImage);
-			someRecords[n].itsRow	= s;
-			someRecords[n].itsEntry	= theObjects[i].itsEntry;
-			someRecords[n].itsCosh	= theObjects[i].itsCoshDistance;
+			theRecords[n].itsRow	= s;
+			theRecords[n].itsEntry	= gObjects[i].itsEntry;
+			theRecords[n].itsCosh	= gObjects[i].itsCoshDistance;
 			for (k = 0; k < 4; k++)
-				someRecords[n].itsCenter[k] = theImage.v[k];
+				theRecords[n].itsCenter[k] = gObjects[i].itsMatrix.m[3][k];
 			n++;
 		}
 	}
-	qsort(someRecords, n, sizeof(KeptRecord), CompareKeptRecords);
-	return n;
+	qsort(theRecords, n, sizeof(KeptRecord), CompareKeptRecords);
+	*aNum = n;
+	return theRecords;
 }
+
+static unsigned int FindKeptObjects(const KeptRecord *someRecords, unsigned int aNum, const KeptRecord *someOthers, unsigned int aNumOthers,
+	double *aWorst, unsigned int *aNumUnused)
+{
+	//	How many of someRecords aren't among someOthers, at the same place, with the same row and entry?
+	//	(Both are sorted by row and distance;  see MatchObjects() on why not one by one.)
+	unsigned char	*theUsed = (unsigned char *) calloc(aNumOthers + 1, 1);
+	unsigned int	i, j, k, lo = 0, theMissing = 0;
+	double			c, theTolerance, theError;
+	bool			theFound;
+
+	*aWorst = 0.0;
+	for (i = 0; i < aNum; i++)
+	{
+		c				= someRecords[i].itsCosh;
+		theTolerance	= 1.0e-9 * c;
+		while (lo < aNumOthers
+		 && (someOthers[lo].itsRow < someRecords[i].itsRow
+		  || (someOthers[lo].itsRow == someRecords[i].itsRow && someOthers[lo].itsCosh < c - theTolerance)))
+			lo++;
+		theFound = false;
+		for (j = lo; j < aNumOthers && someOthers[j].itsRow == someRecords[i].itsRow && someOthers[j].itsCosh <= c + theTolerance && ! theFound; j++)
+		{
+			if (theUsed[j] || someOthers[j].itsEntry != someRecords[i].itsEntry)
+				continue;
+			theError = 0.0;
+			for (k = 0; k < 4; k++)
+				theError = fmax(theError, fabs(someOthers[j].itsCenter[k] - someRecords[i].itsCenter[k]) / c);
+			if (theError < 1.0e-9)
+			{
+				theFound	= true;
+				theUsed[j]	= 1;
+				*aWorst		= fmax(*aWorst, theError);
+			}
+		}
+		if ( ! theFound )
+			theMissing++;
+	}
+	*aNumUnused = 0;
+	for (j = 0; j < aNumOthers; j++)
+		if ( ! theUsed[j] )
+			(*aNumUnused)++;
+	free(theUsed);
+	return theMissing;
+}
+
+static void ShowLightRows(ModelData *md)
+{
+	//	For the plain count on the large tilings:  the tiles' centers, and two rows of several per
+	//	tile, one at each tile's own point with variety, the other at two points of its own, the same
+	//	in every tile, with sizes that vary.  No faces or vertices, which part 2 and the tests with
+	//	the full tiling cover.
+	unsigned int	s;
+
+	FillEveryTile(md);
+	SetObjectShown(md, ObjectSlotCenter, true);
+	SetObjectShown(md, ObjectSlotFace, false);
+	SetObjectShown(md, ObjectSlotVertex, false);
+	SetNumSeveralKinds(md, 2);
+	SetObjectShown(md, ObjectSlotSeveral, true);
+	SetObjectShown(md, ObjectSlotSeveral2, true);
+	SetOwnPoints(md, ObjectSlotSeveral2, true);
+	SetObjectCount(md, ObjectSlotSeveral, 1);
+	SetObjectCount(md, ObjectSlotSeveral2, 2);
+	SetObjectDifferentPerTile(md, ObjectSlotSeveral, true);
+	SetObjectDifferentPerTile(md, ObjectSlotSeveral2, false);
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		SetRowOrientation(md, (ObjectSlot) s, OrientationRandom);
+		SetRowSize(md, (ObjectSlot) s, (s == ObjectSlotCenter ? SizeNone : SizeRandom), 0.3, 0.0);
+		SetRowOwnObjects(md, (ObjectSlot) s, false);
+	}
+	RefreshAllScatterPoints(md);
+	RefreshAllVariety(md);
+}
+
+static void CompareFarObjects(ModelData *md, const char *aName, Matrix *aViewMatrix, const char *aWhat)
+{
+	//	The collector against the plain count, out to the tiling's drawing depth, in every row that
+	//	fits the test's budget:  with every object, with the limit at z = 255, with the black end
+	//	half a unit short of the drawing depth, and with both the limit and the black end near it.
+	//	The objects there are small:  near the horizon an object keeps a point nearer than the
+	//	black end at z_max whenever its Klein radius times its size exceeds 1/(1 + z_max)
+	//	(cos(χ − α) tends to sin α), and the tests above take the larger ones.
+	Setting			theSettings[4];
+	unsigned int	t, s, theFailuresBefore, theNumRows = 0, theNumSkipped = 0;
+	double			theDepth = EffectiveHorizonRadius(md);
+	Tally			theTally;
+
+	theSettings[0] = gSettings[0];
+	theSettings[1] = gSettings[1];
+	theSettings[2] = (Setting) {"black half a unit short of the drawing depth, Klein radius 0.001", false, true,
+								RedshiftColoringSpectrum, DistanceLawDeSitter, cosh(theDepth - 0.5) - 1.0, 0.001};
+	theSettings[3] = (Setting) {"limit at z = 255 and black beyond z = 200, Klein radius 0.0005", true, true,
+								RedshiftColoringRedBlue, DistanceLawDeSitter, 200.0, 0.0005};
+	printf("    %s, out to depth %.2f (the limit at z = 255 lies at d = %.2f):\n", aWhat, theDepth, acosh(OWN_LIMIT_COSH));
+	printf("    setting                                                               shown      kept   limit  unseen  inside  either way\n");
+	for (t = 0; t < 4; t++)
+	{
+		ApplySetting(md, &theSettings[t]);
+		memset(&theTally, 0, sizeof(theTally));
+		theFailuresBefore = gFailures;
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		{
+			if ( ! md->itsObjects[s].itsShown && ! (s == ObjectSlotCenter || s == ObjectSlotFace || s == ObjectSlotVertex) )
+				continue;
+			if (RowBound(md, (ObjectSlot) s, aViewMatrix) > OBJECT_BUDGET)
+			{
+				if (t == 0)
+					theNumSkipped++;
+				continue;
+			}
+			if (t == 0)
+				theNumRows++;
+			CompareWithPlainCount(md, aName, (ObjectSlot) s, aViewMatrix, theSettings[t].itsKleinRadius, &theTally);
+		}
+		printf("    %-68s %9.0f %9.0f %7.0f %7.0f %7.0f %6.0f%s\n", theSettings[t].itsName,
+			theTally.itsShown, theTally.itsKept, theTally.itsLimit, theTally.itsUnseen, theTally.itsInside, theTally.itsBorderline,
+			gFailures == theFailuresBefore ? "" : "   <-- FAILED");
+		if (t == 1 || t == 3)
+			CHECK(theDepth + DirichletDomainOutradius(md->itsDirichletDomain) < acosh(OWN_LIMIT_COSH) || theTally.itsLimit > 0.0,
+				"%s:  the limit at z = 255 left nothing out", aName);
+		if (t == 2)
+			CHECK(theTally.itsUnseen > 0.0, "%s:  the black end left nothing out", aName);
+	}
+	printf("    (%u rows compared", theNumRows);
+	if (theNumSkipped > 0)
+		printf(";  %u with more objects than the test's budget, which the tests with fewer tiles cover", theNumSkipped);
+	printf(")\n");
+	ApplySetting(md, &gSettings[0]);
+}
+
+
+//	------------------------------------------------------------------
+//	6.  A telescope tiling keeps the same objects
+//	------------------------------------------------------------------
 
 static void TestTelescope(const char *aPath, double aBuildRadius, double aConeDepth, double aConeHalfAngle, uint64_t aSeed)
 {
-	//	A tile's numbers come from the tile alone (see TileHash()), so a tile keeps the same objects
-	//	in every tiling that holds it.  The telescope tiling holds the ball of tiles that the full
-	//	tiling holds (out to the build radius plus 1, for build radii up to 5) and a cone of tiles
-	//	beyond it.  So, for one observer and every row:
-	//	(a)	on the telescope tiling the collector must keep exactly the objects of the plain count;
-	//	(b)	out to the distance to which the ball is sure to hold every object,
-	//		(build radius) + 1 − (outradius) − (the observer's distance from the basepoint),
-	//		and no farther than the full tiling's drawing depth, the two tilings must keep
-	//		the same objects at the same places.
-	static KeptRecord	theFull[MAX_OBJECTS], theTelescope[MAX_OBJECTS];
+	//	A tile shows the same objects in every tiling that holds it:  its fill and its points come
+	//	from the tile alone (see TileHash()).  The telescope tiling holds the ball of tiles that the
+	//	full tiling holds (out to the build radius plus 1, for build radii up to 5) and a cone of
+	//	tiles beyond it.  For one observer:
+	//	(a)	out to the distance to which the ball is sure to hold every object,
+	//		(build radius) + 1 - (outradius) - (the observer's distance from the basepoint),
+	//		and no farther than 2.5, the two tilings must keep the same objects at the same places
+	//		in every row;
+	//	(b)	on the telescope tiling the collector must keep exactly the plain count's objects
+	//		out to the cone's depth, where the limit at z = 255 cuts.
+	KeptRecord		*theFull, *theTelescope;
 	ModelData		*md;
-	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+	const char		*theName = SpaceName(aPath);
 	uint64_t		theState = aSeed;
 	Matrix			theView;
-	double			theOutradius, theObserverDistance, theReach, theKept, theExpected, theVariance, theWorst = 0.0, theError;
-	unsigned int	theNumFull, theNumTelescope, theNumFullTiles, theNumBeyond, i, k, s, theBad = 0;
+	double			theOutradius, theObserverDistance, theReach, theWorst = 0.0;
+	unsigned int	theNumFull, theNumTelescope, theNumFullTiles, theMissing, theUnused;
 	ErrorText		theErrorText;
 
 	md = LoadSpace(aPath, aBuildRadius);
@@ -1272,74 +1396,50 @@ static void TestTelescope(const char *aPath, double aBuildRadius, double aConeDe
 	theReach			= EffectiveHorizonRadius(md) + 1.0 - theOutradius - theObserverDistance;
 	if (theReach > EffectiveHorizonRadius(md))
 		theReach = EffectiveHorizonRadius(md);
+	if (theReach > 2.5)
+		theReach = 2.5;
 	theReach			-= 1.0e-6;	//	a margin for rounding
 	theNumFullTiles		= md->itsHoneycomb->itsNumCells;
-	theNumFull			= GatherKeptObjects(md, &theView, theFull, MAX_OBJECTS, cosh(theReach), &theNumBeyond);
+	SetDepthTrim(md, theReach);
+	theFull				= GatherKeptObjects(md, &theView, cosh(theReach), &theNumFull);
+	SetDepthTrim(md, 0.0);
 
 	theErrorText = BuildTelescopeTiling(md, aConeDepth, aConeHalfAngle);
-	CHECK(theErrorText == NULL, "%s: the telescope tiling wasn't built", theName);
-	if (theErrorText != NULL) { free(md); return; }
+	CHECK(theErrorText == NULL, "%s:  the telescope tiling wasn't built", theName);
+	if (theErrorText != NULL) { free(theFull); free(md); return; }
 	MatrixGeometricInverse(&md->itsUserBodyPlacement, &theView);
-	printf("8. %s: full tiling built to %.1f, %u tiles;  telescope tiling to %.1f with half-angle %.2f, %u tiles, drawing depth %.2f;  observer %.3f from the basepoint\n",
+	printf("6. %s:  full tiling built to %.1f, %u tiles;  telescope tiling to %.1f with half-angle %.2f, %u tiles, drawing depth %.2f;  observer %.3f from the basepoint\n",
 		theName, aBuildRadius, theNumFullTiles, aConeDepth, aConeHalfAngle, md->itsHoneycomb->itsNumCells,
 		EffectiveHorizonRadius(md), theObserverDistance);
 
 	//	(a)
-	theKept = theExpected = theVariance = 0.0;
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-		CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, &theKept, &theExpected, &theVariance);
-	printf("    telescope tiling, all rows: kept %.0f, expected %.1f +- %.1f  (%+.2f sigma)\n",
-		theKept, theExpected, sqrt(theVariance), (theKept - theExpected) / sqrt(theVariance));
-	CHECK(fabs(theKept - theExpected) < 4.5 * sqrt(theVariance), "%s, telescope tiling: kept %.0f, expected %.1f +- %.1f",
-		theName, theKept, theExpected, sqrt(theVariance));
+	SetDepthTrim(md, theReach);
+	theTelescope = GatherKeptObjects(md, &theView, cosh(theReach), &theNumTelescope);
+	SetDepthTrim(md, 0.0);
+	theMissing = FindKeptObjects(theFull, theNumFull, theTelescope, theNumTelescope, &theWorst, &theUnused);
+	CHECK(theMissing == 0 && theUnused == 0, "%s:  within %.3f the full tiling keeps %u objects and the telescope tiling %u;  %u of the first and %u of the second have no match",
+		theName, theReach, theNumFull, theNumTelescope, theMissing, theUnused);
+	CHECK(theNumFull >= 1000, "%s:  only %u objects to compare", theName, theNumFull);
+	printf("    (a) within d = %.3f of the observer the full tiling keeps %u objects in its rows and the telescope tiling %u:  %s (places agree to %.1e)\n",
+		theReach, theNumFull, theNumTelescope, (theMissing == 0 && theUnused == 0) ? "the same objects" : "NOT THE SAME OBJECTS", theWorst);
+	free(theFull);
+	free(theTelescope);
 
 	//	(b)
-	theNumTelescope = GatherKeptObjects(md, &theView, theTelescope, MAX_OBJECTS, cosh(theReach), &theNumBeyond);
-	CHECK(theNumFull == theNumTelescope, "%s: within %.3f the full tiling keeps %u objects and the telescope tiling %u",
-		theName, theReach, theNumFull, theNumTelescope);
-	if (theNumFull == theNumTelescope)
-		for (i = 0; i < theNumFull; i++)
-		{
-			if (theFull[i].itsRow != theTelescope[i].itsRow || theFull[i].itsEntry != theTelescope[i].itsEntry)
-				theBad++;
-			for (k = 0; k < 4; k++)
-			{
-				theError = fabs(theFull[i].itsCenter[k] - theTelescope[i].itsCenter[k]) / theFull[i].itsCosh;
-				if (theError > theWorst)
-					theWorst = theError;
-			}
-		}
-	CHECK(theBad == 0, "%s: %u objects of the two tilings differ", theName, theBad);
-	CHECK(theWorst < 1.0e-9, "%s: the objects' places in the two tilings differ by %g", theName, theWorst);
-	CHECK(theNumFull >= 100, "%s: only %u objects to compare", theName, theNumFull);
-	printf("    within d = %.3f of the observer the full tiling keeps %u objects and the telescope tiling %u:  %s (places agree to %.1e);\n"
-		   "    the telescope tiling keeps %u more beyond that distance\n",
-		theReach, theNumFull, theNumTelescope,
-		(theNumFull == theNumTelescope && theBad == 0) ? "the same objects" : "NOT THE SAME OBJECTS", theWorst, theNumBeyond);
+	ShowLightRows(md);
+	printf("    (b) the plain count on the telescope tiling, %u tiles within reach,", TilesWithin(md, &theView, TileLimit(md)));
+	CompareFarObjects(md, theName, &theView, "the tiles' centers and two rows of one or two a tile");
 	free(md);
 }
 
 
 //	------------------------------------------------------------------
-//	9.  The deep tiling keeps the same objects
+//	7.  The deep tiling keeps the same objects
 //	------------------------------------------------------------------
 
 //	the view's size in pixels, which the renderer sets when it draws
 #define DEEP_VIEW_WIDTH		1600.0
 #define DEEP_VIEW_HEIGHT	1000.0
-
-static bool SameKeptObject(const KeptRecord *a, const KeptRecord *b, double *anError)
-{
-	//	the same row, the same entry of the row's variety and the same place?
-	unsigned int	k;
-
-	*anError = 0.0;
-	if (a->itsRow != b->itsRow || a->itsEntry != b->itsEntry)
-		return false;
-	for (k = 0; k < 4; k++)
-		*anError = fmax(*anError, fabs(a->itsCenter[k] - b->itsCenter[k]) / a->itsCosh);
-	return (*anError < 1.0e-9);
-}
 
 static void TestDeepTiling(const char *aPath, double aBuildRadius, double aFieldOfView, bool aSomeTilesEmpty, uint64_t aSeed)
 {
@@ -1348,35 +1448,27 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 	//	beyond the full tiling around the line of sight (see InstallHornTiling()).  A large horn
 	//	comes in two stages, the second replacing the first.  The full tiling comes back when the
 	//	horn is of no more use (see RestoreFullTiling()).  The steps here are the window
-	//	controller's.  For one observer and every row:
-	//	(a)	on the deep tiling the collector must keep exactly the objects of the plain count;
-	//	(b)	every object that the full tiling keeps must be kept in the deep tiling, at the same
-	//		place, and the deep tiling must keep no others out to the distance to which the
-	//		full tiling is sure to hold every object:  (the full tiling's radius) − (outradius)
-	//		− (the observer's distance from the basepoint), and no farther than the full
-	//		tiling's drawing depth;
-	//	(c)	the objects that the deep tiling adds are those of the tiles that it adds, so their
-	//		number must have the mean and the variance that the two plain counts give for them;
-	//	(d)	with the full tiling back, the collector must keep exactly what it kept before.
-	static KeptRecord		theFull[MAX_OBJECTS], theDeep[MAX_OBJECTS], theBack[MAX_OBJECTS];
-	static RefObject		theRefs[MAX_OBJECTS];
-	static unsigned char	theUsed[MAX_OBJECTS];
+	//	controller's.  For one observer:
+	//	(a)	out to the distance to which the full tiling is sure to hold every object,
+	//		(the full tiling's radius) - (outradius) - (the observer's distance from the basepoint),
+	//		and no farther than the full tiling's drawing depth or 2.5, the deep tiling must keep
+	//		the full tiling's objects at the same places in every row, and no others;
+	//	(b)	on the deep tiling the collector must keep exactly the plain count's objects,
+	//		out to the deep tiling's drawing depth, in every row that fits the test's budget;
+	//	(c)	with the full tiling back, the collector must keep exactly what it kept before.
+	KeptRecord		*theFull, *theDeep, *theBack;
 	ModelData		*md;
-	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+	const char		*theName = SpaceName(aPath);
 	uint64_t		theState = aSeed;
 	Matrix			theView;
 	HornShape		theHorn;
 	HornBuildInputs	*theInputs = NULL;
 	Honeycomb		*theHornTiles = NULL;
 	ErrorText		theErrorText;
-	double			theOutradius, theObserverDistance, theReach, theFullDepth, theDeepDepth,
-					theShown, theRowExpected, theRowVariance, theFullExpected = 0.0, theFullVariance = 0.0,
-					theKept = 0.0, theExpected = 0.0, theVariance = 0.0, theAddedExpected, theAddedSpread,
-					theWorst = 0.0, theError, theStart, theFirstTime, theLaterTime;
-	unsigned int	theNumFull, theNumDeep, theNumAgain, theNumBack, theNumFullTiles, theNumBeyond, theStage = 0, theNumStages = 0,
-					theNumBuilds, theNumWithinFull = 0, theNumWithinDeep = 0, theNumMissing = 0, theNumAdded,
-					theNumChanged = 0, i, j, k, s;
-	bool			theFound;
+	double			theOutradius, theObserverDistance, theReach, theFullDepth, theDeepDepth, theWorst = 0.0, theStart, theFirstTime, theLaterTime;
+	unsigned int	theNumFull, theNumDeep, theNumBack, theNumFullTiles, theStage = 0, theNumStages = 0,
+					theNumBuilds, theMissing, theUnused, theNumChanged = 0, i, k, s, theNum = 0, theCount;
+	bool			theCapped;
 
 	md = LoadSpace(aPath, aBuildRadius);
 	if (md == NULL) { gFailures++; return; }
@@ -1392,22 +1484,20 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 	md->itsViewHeightPx	= DEEP_VIEW_HEIGHT;
 	SetAutoDepthFlag(md, true);
 	SetFieldOfView(md, aFieldOfView);
-	CHECK( ! md->itsHornInstalled, "%s: a deep tiling before any was built", theName);
+	CHECK( ! md->itsHornInstalled, "%s:  a deep tiling before any was built", theName);
 	theFullDepth	= EffectiveHorizonRadius(md);
 	theReach		= FullTilingRadius(md) - theOutradius - theObserverDistance;
 	if (theReach > theFullDepth)
 		theReach = theFullDepth;
+	if (theReach > 2.5)
+		theReach = 2.5;
 	theReach		-= 1.0e-6;	//	a margin for rounding
 	theNumFullTiles	= md->itsHoneycomb->itsNumCells;
-	theNumFull		= GatherKeptObjects(md, &theView, theFull, MAX_OBJECTS, HUGE_VAL, &theNumBeyond);
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-	{
-		(void) PlainCount(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView,
-			theRefs, MAX_OBJECTS, &theShown, &theRowExpected, &theRowVariance);
-		theFullExpected	+= theRowExpected;
-		theFullVariance	+= theRowVariance;
-	}
-	printf("9. %s, %s: full tiling built to %.1f, %u tiles, drawing depth %.2f;  observer %.3f from the basepoint;  field of view %g degrees\n",
+	SetDepthTrim(md, theReach);
+	theFull			= GatherKeptObjects(md, &theView, HUGE_VAL, &theNumFull);
+	SetDepthTrim(md, 0.0);
+	CHECK(EffectiveHorizonRadius(md) == theFullDepth, "%s:  the drawing depth didn't come back", theName);
+	printf("7. %s, %s:  full tiling built to %.1f, %u tiles, drawing depth %.2f;  observer %.3f from the basepoint;  field of view %g degrees\n",
 		theName, aSomeTilesEmpty ? "some tiles empty" : "every tile full", aBuildRadius, theNumFullTiles, theFullDepth,
 		theObserverDistance, aFieldOfView);
 
@@ -1422,91 +1512,72 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 		if (theErrorText == NULL)
 			theErrorText = RunHornBuild(theInputs, &theHornTiles);
 		FreeHornBuild(&theInputs);
-		CHECK(theErrorText == NULL && theHornTiles != NULL, "%s: stage %u of the horn wasn't built", theName, theStage);
+		CHECK(theErrorText == NULL && theHornTiles != NULL, "%s:  stage %u of the horn wasn't built", theName, theStage);
 		if (theErrorText != NULL || theHornTiles == NULL)
 			break;
 		CHECK(HornBuildServesView(md, &theHorn, &md->itsUserBodyPlacement, DEEP_VIEW_WIDTH, DEEP_VIEW_HEIGHT),
-			"%s: the horn doesn't serve the view it was built for", theName);
-		printf("   stage %u of %u: a horn to depth %.2f, %u tiles beyond the full tiling\n",
+			"%s:  the horn doesn't serve the view it was built for", theName);
+		printf("   stage %u of %u:  a horn to depth %.2f, %u tiles beyond the full tiling\n",
 			theStage, theNumStages, theHorn.itsMaxDepth, theHornTiles->itsNumCells);
 		InstallHornTiling(md, &theHornTiles, &theHorn, &md->itsUserBodyPlacement);
 	}
-	CHECK(theStage == 0, "%s: the deep tiling took more than two stages", theName);
-	CHECK(md->itsHornInstalled, "%s: no deep tiling", theName);
-	if ( ! md->itsHornInstalled ) { free(md); return; }
+	CHECK(theStage == 0, "%s:  the deep tiling took more than two stages", theName);
+	CHECK(md->itsHornInstalled, "%s:  no deep tiling", theName);
+	if ( ! md->itsHornInstalled ) { free(theFull); free(md); return; }
 	theDeepDepth = EffectiveHorizonRadius(md);
-	printf("   deep tiling: %u tiles, drawing depth %.2f\n", md->itsHoneycomb->itsNumCells, theDeepDepth);
-	CHECK(theDeepDepth > theFullDepth, "%s: the deep tiling draws no deeper (%.3f) than the full tiling (%.3f)",
+	printf("   deep tiling:  %u tiles, drawing depth %.2f\n", md->itsHoneycomb->itsNumCells, theDeepDepth);
+	CHECK(theDeepDepth > theFullDepth, "%s:  the deep tiling draws no deeper (%.3f) than the full tiling (%.3f)",
 		theName, theDeepDepth, theFullDepth);
 
-	//	The first frame on a new tiling makes the tiles' numbers and each row's list of tiles.
-	//	How long does it take, and how long does a later frame take?  (All eleven rows, in every direction.)
-	theStart		= Now();
-	theNumDeep		= GatherKeptObjects(md, &theView, theDeep, MAX_OBJECTS, HUGE_VAL, &theNumBeyond);
-	theFirstTime	= Now() - theStart;
-	theStart		= Now();
-	theNumAgain		= GatherKeptObjects(md, &theView, theDeep, MAX_OBJECTS, HUGE_VAL, &theNumBeyond);
-	theLaterTime	= Now() - theStart;
-	CHECK(theNumAgain == theNumDeep, "%s: the deep tiling keeps %u objects in one frame and %u in the next", theName, theNumDeep, theNumAgain);
-	printf("   the kept objects of all the rows take %.1f ms in the first frame on the deep tiling, and %.1f ms in the next\n",
-		1000.0 * theFirstTime, 1000.0 * theLaterTime);
+	//	How long does a frame take on the deep tiling, the first one and the next?  (Every row, as
+	//	the renderer asks:  in the view, at most DE_SITTER_MAX_OBJECTS objects a row.)
+	MakeRoom(DE_SITTER_MAX_OBJECTS);
+	for (k = 0; k < 2; k++)
+	{
+		theStart	= Now();
+		theCount	= 0;
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		{
+			theNum = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView,
+						DEEP_VIEW_WIDTH, DEEP_VIEW_HEIGHT, 1.0 / tan(0.5 * aFieldOfView * PI / 180.0), 0.05, gObjects, DE_SITTER_MAX_OBJECTS, &theCapped);
+			theCount += theNum;
+		}
+		if (k == 0)
+			theFirstTime = Now() - theStart;
+		else
+			theLaterTime = Now() - theStart;
+	}
+	printf("   the objects in view of all the rows (%u) take %.1f ms in the first frame on the deep tiling, and %.1f ms in the next\n",
+		theCount, 1000.0 * theFirstTime, 1000.0 * theLaterTime);
 
 	//	(a)
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-		CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, &theKept, &theExpected, &theVariance);
-	printf("    deep tiling, all rows: kept %.0f, expected %.1f +- %.1f  (%+.2f sigma)\n",
-		theKept, theExpected, sqrt(theVariance), (theKept - theExpected) / sqrt(theVariance));
-	CHECK(fabs(theKept - theExpected) < 4.5 * sqrt(theVariance), "%s, deep tiling: kept %.0f, expected %.1f +- %.1f",
-		theName, theKept, theExpected, sqrt(theVariance));
+	SetDepthTrim(md, theReach);
+	theDeep = GatherKeptObjects(md, &theView, HUGE_VAL, &theNumDeep);
+	SetDepthTrim(md, 0.0);
+	theMissing = FindKeptObjects(theFull, theNumFull, theDeep, theNumDeep, &theWorst, &theUnused);
+	CHECK(theMissing == 0 && theUnused == 0, "%s:  within %.3f the full tiling keeps %u objects and the deep tiling %u;  %u of the first and %u of the second have no match",
+		theName, theReach, theNumFull, theNumDeep, theMissing, theUnused);
+	CHECK(theNumFull >= 200, "%s:  only %u objects within %.3f to compare", theName, theNumFull, theReach);
+	printf("    (a) drawn to depth %.3f, the full tiling keeps %u objects in its rows and the deep tiling %u:  %s (places agree to %.1e)\n",
+		theReach, theNumFull, theNumDeep, (theMissing == 0 && theUnused == 0) ? "the same objects" : "NOT THE SAME OBJECTS", theWorst);
+	free(theDeep);
 
 	//	(b)
-	memset(theUsed, 0, sizeof(theUsed));
-	for (i = 0; i < theNumFull; i++)
-	{
-		theFound = false;
-		for (j = 0; j < theNumDeep && ! theFound; j++)
-			if ( ! theUsed[j] && SameKeptObject(&theFull[i], &theDeep[j], &theError) )
-			{
-				theFound	= true;
-				theUsed[j]	= 1;
-				if (theError > theWorst)
-					theWorst = theError;
-			}
-		if ( ! theFound )
-			theNumMissing++;
-		if (theFull[i].itsCosh < cosh(theReach))
-			theNumWithinFull++;
-	}
-	for (j = 0; j < theNumDeep; j++)
-		if (theDeep[j].itsCosh < cosh(theReach))
-			theNumWithinDeep++;
-	CHECK(theNumMissing == 0, "%s: %u of the full tiling's %u objects are not kept in the deep tiling", theName, theNumMissing, theNumFull);
-	CHECK(theNumWithinDeep == theNumWithinFull, "%s: within %.3f the full tiling keeps %u objects and the deep tiling %u",
-		theName, theReach, theNumWithinFull, theNumWithinDeep);
-	CHECK(theNumWithinFull >= 20, "%s: only %u objects within %.3f to compare", theName, theNumWithinFull, theReach);
+	printf("    (b) the plain count on the deep tiling, %u tiles within reach,", TilesWithin(md, &theView, TileLimit(md)));
+	CompareFarObjects(md, theName, &theView, "every row");
 
-	//	(c)
-	theNumAdded			= (theNumDeep >= theNumFull ? theNumDeep - theNumFull : 0);
-	theAddedExpected	= theExpected - theFullExpected;
-	theAddedSpread		= sqrt(fmax(theVariance - theFullVariance, 0.0));
-	CHECK(theNumDeep >= theNumFull, "%s: the deep tiling keeps fewer objects (%u) than the full tiling (%u)", theName, theNumDeep, theNumFull);
-	CHECK(fabs((double) theNumAdded - theAddedExpected) <= 4.5 * theAddedSpread + 1.0e-6,
-		"%s: the deep tiling adds %u objects, expected %.1f +- %.1f", theName, theNumAdded, theAddedExpected, theAddedSpread);
-	if (theAddedExpected >= 10.0)
-		CHECK(theNumAdded > 0, "%s: the deep tiling adds no objects, expected %.1f", theName, theAddedExpected);
-	printf("    the full tiling keeps %u objects and the deep tiling %u:  %s (places agree to %.1e), and %u more (expected %.1f +- %.1f);\n"
-		   "    within d = %.3f of the observer the full tiling keeps %u and the deep tiling %u\n",
-		theNumFull, theNumDeep, theNumMissing == 0 ? "each of the full tiling's" : "NOT EACH OF THE FULL TILING'S", theWorst,
-		theNumAdded, theAddedExpected, theAddedSpread, theReach, theNumWithinFull, theNumWithinDeep);
-
-	//	(d)  "Draw deeper as the view narrows" goes off, and the full tiling comes back
+	//	(c)  "Draw deeper as the view narrows" goes off, and the full tiling comes back
 	SetAutoDepthFlag(md, false);
-	CHECK(HornShouldGiveWay(md), "%s: the deep tiling should give way", theName);
+	CHECK(HornShouldGiveWay(md), "%s:  the deep tiling should give way", theName);
 	RestoreFullTiling(md);
-	CHECK( ! md->itsHornInstalled && md->itsHoneycomb->itsNumCells == theNumFullTiles && EffectiveHorizonRadius(md) == theFullDepth,
-		"%s: the full tiling didn't come back as it was", theName);
-	theNumBack = GatherKeptObjects(md, &theView, theBack, MAX_OBJECTS, HUGE_VAL, &theNumBeyond);
-	CHECK(theNumBack == theNumFull, "%s: with the full tiling back the collector keeps %u objects, before %u", theName, theNumBack, theNumFull);
+	CHECK( ! md->itsHornInstalled && md->itsHoneycomb->itsNumCells == theNumFullTiles,
+		"%s:  the full tiling didn't come back as it was", theName);
+	SetAutoDepthFlag(md, true);
+	CHECK(EffectiveHorizonRadius(md) == theFullDepth, "%s:  the drawing depth didn't come back as it was", theName);
+	SetDepthTrim(md, theReach);
+	theBack = GatherKeptObjects(md, &theView, HUGE_VAL, &theNumBack);
+	SetDepthTrim(md, 0.0);
+	CHECK(theNumBack == theNumFull, "%s:  with the full tiling back the collector keeps %u objects, before %u", theName, theNumBack, theNumFull);
 	if (theNumBack == theNumFull)
 		for (i = 0; i < theNumFull; i++)
 		{
@@ -1521,189 +1592,20 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 						break;
 					}
 		}
-	CHECK(theNumChanged == 0, "%s: with the full tiling back %u objects differ from before", theName, theNumChanged);
-	printf("    with the full tiling back: %u objects, %s\n", theNumBack,
+	CHECK(theNumChanged == 0, "%s:  with the full tiling back %u objects differ from before", theName, theNumChanged);
+	printf("    (c) with the full tiling back:  %u objects, %s\n", theNumBack,
 		(theNumBack == theNumFull && theNumChanged == 0) ? "the same as before in every digit" : "NOT THE SAME AS BEFORE");
+	free(theFull);
+	free(theBack);
 	free(md);
 }
 
+
 //	------------------------------------------------------------------
-//	10.  Rows of more than 64 objects a tile (added December 2026, version 6.3)
+//	8.  Rows of more than 64 objects a tile (added December 2026, version 6.3)
 //	------------------------------------------------------------------
 
-//	10a.  Rows of 64 or fewer keep exactly the objects that version 6.2.2 kept.
-//	The objects that the rows keep, for three observers, in the whole sky and in a view,
-//	go into one number, a fingerprint, for each of three settings of the rows.  The
-//	fingerprints were computed with the code of version 6.2.2 (on 14 December 2026)
-//	and are written below.  The fingerprint takes the number of objects each row keeps,
-//	and each object's entry of its row's variety, its distance (cosh d to 4 decimals)
-//	and the parity of its image:  numbers that a different rounding on another
-//	processor would change only for an object within 1e-12 of a boundary.
-//
-//	The rows at the faces and at the vertices are left out.  On GitHub's Mac their objects
-//	differ from Linux's with the code of version 6.2.2 too (part 2's counts of them differ,
-//	on the same tilings):  the first face of each glued pair in the Dirichlet domain's list
-//	of faces takes the object at the face, and the order of that list can change with the
-//	processor's rounding.  Version 6.3 changes nothing in those rows.  When a fingerprint
-//	differs, a short number for each row (the faces' and vertices' included) is printed,
-//	to show which rows differ.
-
-static void MixInto(uint64_t *aHash, uint64_t aValue)
-{
-	uint64_t	theState;
-
-	theState	= *aHash ^ aValue;
-	*aHash		= SplitMix64(&theState);
-}
-
-static void SetRowsForMode(ModelData *md, unsigned int aMode)
-{
-	//	mode 0:  the same points in every tile, no variety, every tile full
-	//	mode 1:  each tile its own points, variety, every tile full
-	//	mode 2:  as mode 1, with some tiles empty and the numbers per tile varying
-	//	(as in part 2, but each mode starting from every tile full)
-	unsigned int	s;
-
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-	{
-		SetFillPercent(md, (ObjectSlot) s, 100.0);
-		SetCountScatter(md, (ObjectSlot) s, ScatterNone);
-		SetFillTiles(md, (ObjectSlot) s, FILL_TILES_SHARED);
-	}
-	ShowAllRows(md, aMode >= 1, aMode >= 1);
-	if (aMode == 2)
-		LeaveSomeTilesEmpty(md);
-}
-
-static uint64_t KeptFingerprint(ModelData *md, uint64_t aSeed,
-	uint64_t someRowHashes[NUM_OBJECT_SLOTS])	//	output, each row's alone, for a printout
-{
-	static DeSitterObject	theObjects[MAX_OBJECTS];
-	uint64_t		theHash		= 0x6A09E667F3BCC908ull,
-					theState	= aSeed,
-					theRowHash;
-	Matrix			theView;
-	unsigned int	v, s, f, i, n;
-	bool			theCapped;
-
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-		someRowHashes[s] = 0x6A09E667F3BCC908ull;
-	for (v = 0; v < 3; v++)
-	{
-		SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
-		if (v == 2)	//	a mirror-reversed view
-			theView.itsParity = (theView.itsParity == ImagePositive ? ImageNegative : ImagePositive);
-		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-			for (f = 0; f < 2; f++)
-			{
-				n = CollectDeSitterObjects(md, (ObjectSlot) s, SlotDrawLocation(md, (ObjectSlot) s, true), &theView,
-						(f ? 1600.0 : 0.0), (f ? 900.0 : 0.0), 1.0, (f ? 0.05 : 0.0), theObjects, MAX_OBJECTS, &theCapped);
-				theRowHash = ((uint64_t) v << 16) | ((uint64_t) s << 8) | f;
-				MixInto(&theRowHash, n);
-				MixInto(&theRowHash, theCapped);
-				for (i = 0; i < n; i++)
-				{
-					MixInto(&theRowHash, theObjects[i].itsEntry);
-					MixInto(&theRowHash, (uint64_t)(int64_t) floor(theObjects[i].itsCoshDistance * 1.0e4));
-					MixInto(&theRowHash, (uint64_t) theObjects[i].itsMatrix.itsParity);
-				}
-				MixInto(&someRowHashes[s], theRowHash);
-				if (s != ObjectSlotFace && s != ObjectSlotVertex)	//	see above
-					MixInto(&theHash, theRowHash);
-			}
-	}
-	return theHash;
-}
-
-static void PrintRowHashes(const char *aTitle, const uint64_t someRowHashes[NUM_OBJECT_SLOTS])
-{
-	unsigned int	s;
-
-	printf("      %s, each row's (center, faces, vertices, several 1 to 8):", aTitle);
-	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
-		printf(" %04X", (unsigned int)(someRowHashes[s] >> 48));
-	printf("\n");
-}
-
-typedef struct
-{
-	const char		*itsSpace;
-	double			itsBuildRadius;
-	unsigned int	itsMode;
-	uint64_t		itsFingerprint;
-} Fingerprint;
-
-//	Computed with the code of version 6.2.2 (commit ee1ce01) on Linux, with the de Sitter view off;
-//	version 6.2.2 gave the same with the view on.
-static const Fingerprint	gFingerprints622[] =
-{
-	{"Hyperbolic First.gen", 4.5, 0, 0xA82809323652DD7Eull},
-	{"Hyperbolic First.gen", 4.5, 1, 0x6C07340F2EA2DAE5ull},
-	{"Hyperbolic First.gen", 4.5, 2, 0x7A923FB351E30B9Aull},
-	{"Hyperbolic First.gen", 5.0, 0, 0x7164E1766AE49B6Full},
-	{"Hyperbolic First.gen", 5.0, 1, 0xB3E928437A758F7Aull},
-	{"Hyperbolic First.gen", 5.0, 2, 0x20C5333C58FF855Dull},
-	{"Mirrored Dodecahedron.gen", 5.0, 0, 0xA645DF59BDAB325Full},
-	{"Mirrored Dodecahedron.gen", 5.0, 1, 0x4D06C51AD5FB68A5ull},
-	{"Mirrored Dodecahedron.gen", 5.0, 2, 0x276CBB30B27C7DB3ull},
-	{"Seifert Weber R.gen", 5.5, 0, 0x0043859A9020364Aull},
-	{"Seifert Weber R.gen", 5.5, 1, 0x59326324AEBF1256ull},
-	{"Seifert Weber R.gen", 5.5, 2, 0xEBD06BB5106B835Eull},
-	{"Hyperbolic Second.gen", 5.0, 0, 0x708BC9D10C30FA11ull},
-	{"Hyperbolic Second.gen", 5.0, 1, 0xBAB4E8EDBBE370C7ull},
-	{"Hyperbolic Second.gen", 5.0, 2, 0xF1CEC5462BFC90A0ull},
-	{"Hyperbolic Third.gen", 5.0, 0, 0x11270B2493ABA18Eull},
-	{"Hyperbolic Third.gen", 5.0, 1, 0xD9DB0957FDC0BF85ull},
-	{"Hyperbolic Third.gen", 5.0, 2, 0xB649D103E84FA29Eull}
-};
-
-static void TestSameAsBefore(ModelData *md, const char *aName, double aBuildRadius)
-{
-	unsigned int	theMode,
-					i;
-	uint64_t		theOff,
-					theOn,
-					theOffRows[NUM_OBJECT_SLOTS],
-					theOnRows[NUM_OBJECT_SLOTS];
-	const Fingerprint	*theExpected;
-
-	printf("10a. %s built to depth %.1f:  rows of 64 or fewer, fingerprints of the objects kept\n", aName, aBuildRadius);
-	for (theMode = 0; theMode < 3; theMode++)
-	{
-		SetRowsForMode(md, theMode);
-		theOff	= KeptFingerprint(md, 20261214u + theMode, theOffRows);
-		SetDeSitterView(md, true);
-		theOn	= KeptFingerprint(md, 20261214u + theMode, theOnRows);
-		SetDeSitterView(md, false);
-		theExpected = NULL;
-		for (i = 0; i < sizeof(gFingerprints622)/sizeof(gFingerprints622[0]); i++)
-			if (strcmp(gFingerprints622[i].itsSpace, aName) == 0
-			 && fabs(gFingerprints622[i].itsBuildRadius - aBuildRadius) < 1.0e-9
-			 && gFingerprints622[i].itsMode == theMode)
-			{
-				theExpected = &gFingerprints622[i];
-			}
-		printf("    mode %u:  view off 0x%016llX, view on 0x%016llX, version 6.2.2 %s%s\n", theMode,
-			(unsigned long long) theOff, (unsigned long long) theOn,
-			theExpected != NULL ? "" : "(none recorded for this tiling)",
-			theExpected != NULL && theOff == theExpected->itsFingerprint && theOn == theExpected->itsFingerprint ? "the same" :
-				(theExpected != NULL ? "DIFFERENT" : ""));
-		if (theExpected == NULL || theOff != theExpected->itsFingerprint || theOn != theExpected->itsFingerprint)
-		{
-			PrintRowHashes("view off", theOffRows);
-			PrintRowHashes("view on ", theOnRows);
-		}
-		if (theExpected != NULL)
-		{
-			CHECK(theOff == theExpected->itsFingerprint, "%s, mode %u, view off:  not the objects of version 6.2.2 (0x%016llX)",
-				aName, theMode, (unsigned long long) theExpected->itsFingerprint);
-			CHECK(theOn  == theExpected->itsFingerprint, "%s, mode %u, view on:  not the objects of version 6.2.2 (0x%016llX)",
-				aName, theMode, (unsigned long long) theExpected->itsFingerprint);
-		}
-	}
-}
-
-//	10b.  The numbers per tile with the view off and on.  Outside the de Sitter view a row
+//	8a.  The numbers per tile with the view off and on.  Outside the de Sitter view a row
 //	may ask for at most 64, and the rows that share the points 64 together;  in the view of
 //	a hyperbolic space, 1,024.  A row keeps its number when the view goes off, and the views
 //	draw it fitted to their own limit, cut from the last rows as before.  With the view on,
@@ -1733,12 +1635,6 @@ static void SetSeveralRowsOnly(ModelData *md, unsigned int aNumRows)
 		SetObjectShown(md, (ObjectSlot) s, true);
 		SetObjectCount(md, (ObjectSlot) s, 1);
 	}
-}
-
-static int CompareObjectsByCosh(const void *a, const void *b)
-{
-	double	d = ((const DeSitterObject *) a)->itsCoshDistance - ((const DeSitterObject *) b)->itsCoshDistance;
-	return (d < 0.0 ? -1 : (d > 0.0 ? +1 : 0));
 }
 
 static unsigned int CoincidentObjects(DeSitterObject *someObjects, unsigned int aNumObjects)
@@ -1786,15 +1682,14 @@ static double MeanTileCount(ModelData *md, ObjectSlot aSlot, unsigned int *aLarg
 
 static void TestDenseCounts(ModelData *md, const char *aName)
 {
-	static DeSitterObject	theObjects[MAX_OBJECTS];
 	unsigned int	theNum1, theNum2, theCoincident, theCapVaryOff, theCapVaryOn, theCapOff, theCapOn,
-					theLargestOff, theLargestOn, theTilesOff, theTilesOn;
+					theLargestOff, theLargestOn, theTilesOff, theTilesOn, theBound;
 	double			theMeanOff, theMeanOn;
 	uint64_t		theState = 5551212u;
 	Matrix			theView;
 	bool			theCapped, theAdded;
 
-	printf("10b. %s:  the numbers per tile with the de Sitter view off and on\n", aName);
+	printf("8a. %s:  the numbers per tile with the de Sitter view off and on\n", aName);
 	SetDeSitterView(md, false);
 	SetSeveralRowsOnly(md, 1);
 	SetObjectEvenlySpread(md, ObjectSlotSeveral, false);
@@ -1886,24 +1781,31 @@ static void TestDenseCounts(ModelData *md, const char *aName)
 	SetCountScatter(md, ObjectSlotSeveral, ScatterNone);
 
 	//	different in each tile:  1000 + 24 objects of the shared rows, all at different points
+	//	(drawn to depth 1.5, so that every object of the tiles drawn fits the list)
 	SetObjectCount(md, ObjectSlotSeveral, 1000);
 	SetObjectCount(md, ObjectSlotSeveral2, 1024);
 	SetObjectDifferentPerTile(md, ObjectSlotSeveral, true);
 	RefreshAllScatterPoints(md);
+	SetDepthTrim(md, 1.5);
 	SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
+	theBound = RowBound(md, ObjectSlotSeveral, &theView) + RowBound(md, ObjectSlotSeveral2, &theView) + 2;
+	MakeRoom(theBound);
 	theNum1 = CollectDeSitterObjects(md, ObjectSlotSeveral, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0,
-				theObjects, MAX_OBJECTS, &theCapped);
+				gObjects, theBound, &theCapped);
+	CHECK( ! theCapped, "the first shared row:  the list was full");
 	theNum2 = CollectDeSitterObjects(md, ObjectSlotSeveral2, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0,
-				theObjects + theNum1, MAX_OBJECTS - theNum1, &theCapped);
-	theCoincident = CoincidentObjects(theObjects, theNum1 + theNum2);
-	printf("    rows of 1000 and 24 objects a tile, different in each tile:  %u and %u objects kept, %u pairs at the same place\n",
+				gObjects + theNum1, theBound - theNum1, &theCapped);
+	CHECK( ! theCapped, "the second shared row:  the list was full");
+	theCoincident = CoincidentObjects(gObjects, theNum1 + theNum2);
+	printf("    rows of 1000 and 24 objects a tile, different in each tile, drawn to depth 1.5:  %u and %u objects kept, %u pairs at the same place\n",
 		theNum1, theNum2, theCoincident);
 	CHECK(theNum1 > 0 && theNum2 > 0 && theCoincident == 0, "the shared rows' objects:  %u pairs at the same place", theCoincident);
+	SetDepthTrim(md, 0.0);
 	SetObjectDifferentPerTile(md, ObjectSlotSeveral, false);
 	SetDeSitterView(md, false);
 }
 
-//	10c.  Evenly spread points, more than 64 (Mitchell's best candidate):  inside the Dirichlet
+//	8b.  Evenly spread points, more than 64 (Mitchell's best candidate):  inside the Dirichlet
 //	domain, the same each time for the same seed, and farther apart than random points, counting
 //	the points' images in the neighboring tiles.
 
@@ -1952,7 +1854,7 @@ static void TestDensePoints(ModelData *md, const char *aName)
 	unsigned int	i, theOutside = 0;
 	double			theTime, theSmallest, theMean, theRandomSmallest, theRandomMean;
 
-	printf("10c. %s:  1024 evenly spread points (the best of 12 random candidates each)\n", aName);
+	printf("8b. %s:  1024 evenly spread points (the best of 12 random candidates each)\n", aName);
 	theTime		= Now();
 	theError	= MakeScatterPoints(md->itsDirichletDomain, md->itsSpaceType, 1024, true, 4242u, theSpread);
 	theTime		= Now() - theTime;
@@ -1976,12 +1878,57 @@ static void TestDensePoints(ModelData *md, const char *aName)
 	CHECK(theMean > 1.2 * theRandomMean, "%s:  the spread points are %.4f apart on average (random points %.4f)", aName, theMean, theRandomMean);
 }
 
-//	10d.  Rows of up to 1,024 objects a tile against the plain count (part 2's), which takes
+//	8c.  Rows of up to 1,024 objects a tile against the plain count (part 2's), which takes
 //	every object of every tile straight from the definitions:  the same objects, in three ways
 //	(one row the same in every tile;  rows different in each tile, shared and with points of
 //	their own;  the same with some tiles empty and numbers per tile that vary, more than
-//	the tile's 7-bit count holds).  A tiling 1 less deep than the other parts', since the plain
-//	count takes every object of every tile.  Then the time that a frame takes for each row.
+//	the tile's 7-bit count holds), each with every object and with the black end.  Drawn to
+//	depth 1.5, so that the plain count can take every object of every tile.  Then the time
+//	that a frame takes for each row.  (Version 6.3.2:  and with a setting whose far tiles keep
+//	a few of the largest objects of a row's variety, which the collector visits alone there,
+//	lists cut between two objects of a tile;  see CheckTileCuts().)
+
+//	With room for i objects, where the plain count's i-th and (i + 1)-th objects lie in one tile,
+//	the collector must keep the first i that the plain count meets, so the order of a tile's
+//	objects counts:  in a far tile, where only the largest objects of a row's variety are
+//	visited, they must still come in their order in the tile (see SortIndices() in
+//	CurvedSpacesDirichlet.c).  Tries up to aMaxCuts such places, the last first, which lie in
+//	the farthest tiles, and returns how many it tried:  none if an object lies so near an edge
+//	that rounding might decide it.
+static unsigned int CheckTileCuts(ModelData *md, const char *aName, ObjectSlot aSlot, Matrix *aViewMatrix,
+	double aKleinRadius, unsigned int aMaxCuts)
+{
+	ObjectLocation	theLocation = SlotDrawLocation(md, aSlot, true);
+	unsigned int	theBound, theNumRefs, theNum, theUnmatched, i, theTried = 0;
+	bool			theCapped;
+	Tally			theTally;
+
+	theBound = RowBound(md, aSlot, aViewMatrix);
+	if (theBound > OBJECT_BUDGET)
+		return 0;
+	MakeRoom(theBound + 1);
+	memset(&theTally, 0, sizeof(theTally));
+	theNumRefs = PlainCount(md, aSlot, theLocation, aViewMatrix, aKleinRadius, gRefs, theBound + 1, &theTally);
+	if (theTally.itsBorderline > 0.0 || theNumRefs < 2)
+		return 0;
+	for (i = theNumRefs - 1; i >= 1 && theTried < aMaxCuts; i--)
+	{
+		if (gRefs[i - 1].itsCell != gRefs[i].itsCell)
+			continue;
+		theTried++;
+		theNum = CollectDeSitterObjects(md, aSlot, theLocation, aViewMatrix, 0.0, 0.0, 1.0, aKleinRadius, gObjects, i, &theCapped);
+		CHECK(theNum == i && theCapped, "%s row %u, room for %u of %u:  %u objects, %s",
+			aName, (unsigned) aSlot, i, theNumRefs, theNum, theCapped ? "said full" : "not said full");
+		if (theNum != i)
+			continue;
+		memcpy(gRefs2, gRefs, i * sizeof(RefObject));
+		qsort(gRefs2, i, sizeof(RefObject), CompareRefs);
+		theUnmatched = MatchObjects(gObjects, theNum, gRefs2, i, gMatch, gUsed);
+		CHECK(theUnmatched == 0, "%s row %u, room for %u of %u, cut between two objects of a tile:  %u objects aren't the first ones met",
+			aName, (unsigned) aSlot, i, theNumRefs, theUnmatched);
+	}
+	return theTried;
+}
 
 static void SetDenseMode(ModelData *md, unsigned int aMode)
 {
@@ -2018,21 +1965,28 @@ static void SetDenseMode(ModelData *md, unsigned int aMode)
 
 static void TestDenseAgainstPlain(const char *aPath, double aBuildRadius)
 {
-	static DeSitterObject	theObjects[MAX_OBJECTS];
 	static const char * const	theModes[3] = {"one row of 1024, the same evenly spread points in every tile",
 										   "rows of 500 and 200 sharing points and 1024 with points of their own, different in each tile",
 										   "the same with 60% and 40% of the tiles filled, numbers that vary, up to 824 and 1024"};
+	//	Version 6.3.2:  a setting whose far tiles keep several of their largest objects, which the
+	//	collector visits alone there (see CheckTileCuts()):  with Klein radius 0.05, as part 2's
+	//	setting 9 has it, such a tile keeps one at most.
+	static const Setting	theFarSetting = {"black beyond z = 0.3, Klein radius 0.1 (far tiles keep a few of their largest)",
+												false, true, RedshiftColoringSpectrum, DistanceLawDeSitter, 0.3, 0.1};
+	const Setting	*theSettings[3] = {&gSettings[0], &gSettings[3], &theFarSetting};
 	ModelData		*md;
-	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
-	unsigned int	theMode, v, s, n, theLargest, theTiles;
+	const char		*theName = SpaceName(aPath);
+	unsigned int	theMode, t, v, s, n, theLargest, theTiles, theFailuresBefore, theCuts;
 	uint64_t		theState = 271828u;
 	Matrix			theView;
-	double			theKept, theExpected, theVariance, theTime, theFirst, theMean;
+	double			theTime, theFirst, theMean;
 	bool			theCapped;
+	Tally			theTally;
 
 	md = LoadSpace(aPath, aBuildRadius);
 	if (md == NULL) { gFailures++; return; }
-	printf("10d. %s built to depth %.1f:  rows of up to 1024 a tile against the plain count\n", theName, aBuildRadius);
+	SetDepthTrim(md, 1.5);
+	printf("8c. %s, drawn to depth %.2f:  rows of up to 1024 a tile against the plain count\n", theName, EffectiveHorizonRadius(md));
 	SetDeSitterView(md, true);
 	for (theMode = 0; theMode < 3; theMode++)
 	{
@@ -2050,44 +2004,60 @@ static void TestDenseAgainstPlain(const char *aPath, double aBuildRadius)
 			CHECK(theTiles > 20 && fabs(theMean - 484.5) < 0.5 + 5.0 * 267.0 / sqrt(theTiles) && theLargest > 127 && theLargest <= 824,
 				"%s:  row 1 shows %.1f a tile on average, at most %u", theName, theMean, theLargest);
 		}
-		for (v = 0; v < 2; v++)
+		for (t = 0; t < sizeof(theSettings)/sizeof(theSettings[0]); t++)
 		{
-			//	(The two observers see mostly the same far objects, so each one's count is checked on its own.)
-			theKept = theExpected = theVariance = 0.0;
-			SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
-			for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
+			ApplySetting(md, theSettings[t]);
+			memset(&theTally, 0, sizeof(theTally));
+			theFailuresBefore = gFailures;
+			theCuts = 0;
+			for (v = 0; v < 2; v++)
 			{
-				if (v == 0)
+				SetObserver(md, &theState, 0.6 * DirichletDomainOutradius(md->itsDirichletDomain), &theView);
+				for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + SeveralKindsPresent(md); s++)
 				{
-					//	the time of a frame, after the first, which prepares the lists
-					theFirst = Now();
-					n = CollectDeSitterObjects(md, (ObjectSlot) s, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0, theObjects, MAX_OBJECTS, &theCapped);
-					theFirst = Now() - theFirst;
-					theTime = Now();
-					n = CollectDeSitterObjects(md, (ObjectSlot) s, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0, theObjects, MAX_OBJECTS, &theCapped);
-					theTime = Now() - theTime;
-					printf("      row %u:  %u objects kept in the whole sky;  the first frame took %.1f ms, the next %.2f ms\n",
-						s - ObjectSlotSeveral + 1, n, 1000.0 * theFirst, 1000.0 * theTime);
+					if (v == 0 && t == 0)
+					{
+						//	the time of a frame, after the first, which prepares the lists
+						MakeRoom(RowBound(md, (ObjectSlot) s, &theView) + 1);
+						theFirst = Now();
+						n = CollectDeSitterObjects(md, (ObjectSlot) s, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0, gObjects, gRoom, &theCapped);
+						theFirst = Now() - theFirst;
+						theTime = Now();
+						n = CollectDeSitterObjects(md, (ObjectSlot) s, ObjectsScattered, &theView, 0.0, 0.0, 1.0, 0.0, gObjects, gRoom, &theCapped);
+						theTime = Now() - theTime;
+						printf("      row %u:  %u objects kept in the whole sky;  the first frame took %.1f ms, the next %.2f ms\n",
+							s - ObjectSlotSeveral + 1, n, 1000.0 * theFirst, 1000.0 * theTime);
+					}
+					CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, theSettings[t]->itsKleinRadius, &theTally);
+					if (t == 2)	//	version 6.3.2:  the far tiles' order
+						theCuts += CheckTileCuts(md, theName, (ObjectSlot) s, &theView, theSettings[t]->itsKleinRadius, 6);
 				}
-				CompareWithPlainCount(md, theName, (ObjectSlot) s, &theView, &theKept, &theExpected, &theVariance);
 			}
-			printf("      all rows, observer %u:  kept %.0f, expected %.1f +- %.1f (%+.2f sigma)\n",
-				v + 1, theKept, theExpected, sqrt(theVariance), (theKept - theExpected) / sqrt(theVariance));
-			CHECK(fabs(theKept - theExpected) < 5.0 * sqrt(theVariance), "%s, %s, observer %u:  kept %.0f, expected %.1f",
-				theName, theModes[theMode], v + 1, theKept, theExpected);
+			printf("      %s, two observers:  %.0f objects shown, %.0f kept, %.0f left out at the black end, %.0f either way",
+				theSettings[t]->itsName, theTally.itsShown, theTally.itsKept, theTally.itsUnseen, theTally.itsBorderline);
+			if (t == 2)
+				printf(";  %u lists cut between two objects of a tile", theCuts);
+			printf("%s\n", gFailures == theFailuresBefore ? "" : "   <-- FAILED");
+			if (t == 0)
+				CHECK(theTally.itsKept == theTally.itsShown && theTally.itsShown > 0.0, "%s, %s:  kept %.0f of %.0f",
+					theName, theModes[theMode], theTally.itsKept, theTally.itsShown);
+			else
+				CHECK(theTally.itsUnseen > 0.0, "%s, %s:  nothing left out at the black end", theName, theModes[theMode]);
+			if (t == 2)
+				CHECK(theCuts > 0, "%s, %s:  no list was cut between two objects of a tile", theName, theModes[theMode]);
 		}
 	}
+	ApplySetting(md, &gSettings[0]);
 	free(md);
 }
 
 static void TestDenseRows(const char *aPath, double aBuildRadius)
 {
 	ModelData		*md;
-	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+	const char		*theName = SpaceName(aPath);
 
 	md = LoadSpace(aPath, aBuildRadius);
 	if (md == NULL) { gFailures++; return; }
-	TestSameAsBefore(md, theName, aBuildRadius);
 	TestDenseCounts(md, theName);
 	free(md);
 	TestDenseAgainstPlain(aPath, aBuildRadius - 1.0);
@@ -2096,7 +2066,7 @@ static void TestDenseRows(const char *aPath, double aBuildRadius)
 static void TestSpreadPoints(const char *aPath)
 {
 	ModelData		*md;
-	const char		*theName = strrchr(aPath, '/') ? strrchr(aPath, '/') + 1 : aPath;
+	const char		*theName = SpaceName(aPath);
 
 	md = LoadSpace(aPath, 1.0);	//	the Dirichlet domain is all it needs
 	if (md == NULL) { gFailures++; return; }
@@ -2104,53 +2074,43 @@ static void TestSpreadPoints(const char *aPath)
 	free(md);
 }
 
+static int Finish(void)
+{
+	printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
+	return (gFailures == 0 ? 0 : 1);
+}
+
 int main(int argc, char **argv)
 {
 	int	i;
 
-	ClearTally(&gRedshiftTally, NUM_Z_BINS, gZBinEdges);
 	if (argc >= 3 && strcmp(argv[1], "spread") == 0)
 	{
 		for (i = 2; i < argc; i++)
 			TestSpreadPoints(argv[i]);
-		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
-		return (gFailures == 0 ? 0 : 1);
+		return Finish();
 	}
 	if (argc >= 4 && strcmp(argv[1], "dense") == 0)
 	{
 		for (i = 2; i + 1 < argc; i += 2)
 			TestDenseRows(argv[i], atof(argv[i + 1]));
-		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
-		return (gFailures == 0 ? 0 : 1);
+		return Finish();
 	}
 	if (argc >= 6 && strcmp(argv[1], "deep") == 0)
 	{
 		for (i = 2; i + 3 < argc; i += 4)
 			TestDeepTiling(argv[i], atof(argv[i + 1]), atof(argv[i + 2]), atoi(argv[i + 3]) != 0, 900u + (unsigned int) i);
-		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
-		return (gFailures == 0 ? 0 : 1);
+		return Finish();
 	}
 	if (argc >= 6 && strcmp(argv[1], "telescope") == 0)
 	{
 		for (i = 2; i + 3 < argc; i += 4)
 			TestTelescope(argv[i], atof(argv[i + 1]), atof(argv[i + 2]), atof(argv[i + 3]), 777u + (unsigned int) i);
-		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
-		return (gFailures == 0 ? 0 : 1);
-	}
-	if (argc == 5 && strcmp(argv[1], "other") == 0)
-	{
-		TestOtherNumbers(argv[2], atof(argv[3]), (unsigned int) atoi(argv[4]));
-		printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
-		return (gFailures == 0 ? 0 : 1);
+		return Finish();
 	}
 	if (argc < 2)
-	{
-		TestNumbers();
-	}
+		TestBlackEnd();
 	for (i = 1; i + 1 < argc; i += 2)
-		TestSpace(argv[i], atof(argv[i + 1]), 3, 20261207u + i);
-	if (argc >= 3)
-		PrintTally();
-	printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
-	return (gFailures == 0 ? 0 : 1);
+		TestSpace(argv[i], atof(argv[i + 1]), 20261207u + i);
+	return Finish();
 }

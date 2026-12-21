@@ -57,6 +57,8 @@ void SetUpModelData(ModelData *md)
 	md->itsVertexOwnership			= NULL;
 	md->itsNumVertexObjectsDrawn	= 0;
 	md->itsVertexObjectsCapped		= false;
+	md->itsNumDeSitterObjectsDrawn	= 0;	//	version 6.3.2
+	md->itsDeSitterCappedRows		= 0;
 
 	//	Added November 2026 (version 3).
 	md->itsFogLength				= DEFAULT_FOG_LENGTH;
@@ -68,6 +70,7 @@ void SetUpModelData(ModelData *md)
 	md->itsRedshiftColoring			= RedshiftColoringNone;
 	md->itsDistanceLaw				= DistanceLawByGeometry;	//	version 6.1.1
 	md->itsBlackBeyondRange			= false;	//	version 6.2
+	md->itsDeSitterRedshiftLimit	= false;	//	version 6.3.2
 	md->itsDeSitterView				= false;	//	version 6.2
 	md->itsDepthCuesAvailable		= true;	//	the renderer clears it if it must use the version 2.1 GPU functions
 	md->itsVertexFigureScale		= 1.0;

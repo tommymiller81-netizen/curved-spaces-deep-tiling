@@ -646,6 +646,7 @@ static NSString * const	kSettingRedshiftColors			= @"RedshiftColors";
 static NSString * const	kSettingDimmingReference		= @"FullBrightnessTo";	//	version 6:  D₀
 static NSString * const	kSettingDistanceLaw				= @"DistanceLaw";		//	version 6.1.1:  by geometry (default), de Sitter, Hubble law or none (version 6.2:  or elliptical, or either de Sitter law with the metric's D_L)
 static NSString * const	kSettingDeSitterView			= @"DeSitterView";		//	version 6.2:  the de Sitter view (off by default)
+static NSString * const	kSettingDeSitterLimit			= @"DeSitterLimit255";	//	version 6.3.2:  the de Sitter view leaves out every object from z + 1 = 256 on (off by default)
 static NSString * const	kSettingRedshiftRange			= @"RedshiftRange";		//	version 6:  z_max (replaces version 3's DeSitterRadius)
 static NSString * const	kSettingBlackBeyondRange		= @"BlackBeyondRange";	//	version 6.2:  the redshift colors end in black at z_max (off by default)
 static NSString * const	kSettingBrightness				= @"Brightness";
@@ -1486,6 +1487,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		kSettingRedshiftColors:		@((int) md->itsRedshiftColoring),
 		kSettingDistanceLaw:		@((int) md->itsDistanceLaw),		//	version 6.1.1
 		kSettingDeSitterView:		@(md->itsDeSitterView),			//	version 6.2
+		kSettingDeSitterLimit:		@(md->itsDeSitterRedshiftLimit),	//	version 6.3.2
 		kSettingDimmingReference:	@(md->itsDimmingReference),	//	version 6
 		kSettingRedshiftRange:		@(md->itsRedshiftRange),
 		kSettingBlackBeyondRange:	@(md->itsBlackBeyondRange),	//	version 6.2
@@ -1607,6 +1609,7 @@ static void WriteModelSettings(
 			md->itsDistanceLaw = (DistanceLaw) n;
 	}
 	if (SETTING(kSettingDeSitterView))		md->itsDeSitterView				= [v boolValue];	//	version 6.2;  spaces saved earlier take the default, off
+	if (SETTING(kSettingDeSitterLimit))		md->itsDeSitterRedshiftLimit	= [v boolValue];	//	version 6.3.2;  spaces saved earlier take the default, off
 	if (SETTING(kSettingDimmingReference))	md->itsDimmingReference		= ClampDouble([v doubleValue], MIN_DIMMING_REFERENCE, MAX_DIMMING_REFERENCE);	//	version 6
 	if (SETTING(kSettingRedshiftRange))		md->itsRedshiftRange			= ClampDouble([v doubleValue], MIN_REDSHIFT_RANGE, MAX_REDSHIFT_RANGE);
 	if (SETTING(kSettingBlackBeyondRange))	md->itsBlackBeyondRange			= [v boolValue];	//	version 6.2;  spaces saved earlier take the default, off
@@ -2012,6 +2015,7 @@ static bool HornBuildProgress(
 					*itsLegendCheckbox,				//	version 6.0.1
 					*itsDimmingCheckbox,
 					*itsDeSitterViewCheckbox,		//	version 6.2
+					*itsDeSitterLimitCheckbox,		//	version 6.3.2
 					*itsBlackBeyondRangeCheckbox,	//	version 6.2
 					*itsBrightnessResetButton,
 					*itsLightBackgroundCheckbox,
@@ -4097,10 +4101,18 @@ CleanUpOpenSpace:
 	y -= 30.0;
 	itsDeSitterViewCheckbox = AddCheckbox(theTab, @"de Sitter view", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH + 4.0, 20.0),
 							self, @selector(deepTilingDeSitterViewChanged:));
-	[itsDeSitterViewCheckbox setToolTip:@"Shows a hyperbolic space as de Sitter's static universe, with h = d and R = 1.  The program's hyperbolic geometry is the one that light follows.  Rulers at rest measure lengths that are cosh d times shorter at distance d.  So an object of a fixed proper size has an image of size 1/tanh d, not 1/sinh d, and objects spread evenly through the tiling are (z + 1)³ times too many.  With the view on, each object keeps its proper size, and is kept with probability 1/(z + 1)³.  The walls stay where they are.  A spherical space is shown as de Sitter's elliptical space, out to the horizon at d = π/2.  Flat spaces stay as they are."];
+	[itsDeSitterViewCheckbox setToolTip:@"Shows a hyperbolic space as de Sitter's static universe, with h = d and R = 1.  The program's hyperbolic geometry is the one that light follows.  Rulers at rest measure lengths that are cosh d times shorter at distance d.  So an object of a fixed proper size has an image of size 1/tanh d, not 1/sinh d, and objects spread evenly through the tiling are (z + 1)³ times as many to the unit of proper volume at the redshift z as near the observer.  With the view on, each object keeps its proper size.  Every object of the tiles drawn is drawn, so far away the images overlap and fill the sky;  with \"Black beyond the range\" those whose light has shifted past z_max are not seen.  The walls stay where they are.  A spherical space is shown as de Sitter's elliptical space, out to the horizon at d = π/2.  Flat spaces stay as they are."];
 	AttachRestoreDefaultMenu(itsDeSitterViewCheckbox, kSettingDeSitterView, self);
 	itsDeSitterViewNote = AddLabel(theTab, @"", NSMakeRect(theControlX, y - 8.0, W - theControlX - DTP_TAB_MARGIN, 30.0), true);
 	y -= 4.0;	//	room for the note's second line
+
+	//	Added December 2026 (version 6.3.2):  "Limit at z = 255", below the note, for hyperbolic spaces only
+	y -= 26.0;
+	itsDeSitterLimitCheckbox = AddCheckbox(theTab, @"Limit at z = 255",
+							NSMakeRect(theControlX, y + 2.0, W - theControlX - DTP_TAB_MARGIN, 20.0),
+							self, @selector(deepTilingDeSitterLimitChanged:));
+	[itsDeSitterLimitCheckbox setToolTip:@"In the de Sitter view of a hyperbolic space, leaves out every object whose center lies at z + 1 = cosh d ≥ 256 (d ≥ 6.24), as versions 6.2 and 6.3 did.  Off by default, so that objects are drawn as far as the tiling is drawn."];
+	AttachRestoreDefaultMenu(itsDeSitterLimitCheckbox, kSettingDeSitterLimit, self);
 
 	y -= 32.0;
 	itsFogCheckbox = AddCheckbox(theTab, @"Fog", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
@@ -4627,6 +4639,7 @@ CleanUpOpenSpace:
 	RedshiftColoring	theColoring;
 	DistanceLaw			theLaw;			//	version 6.1.1
 	bool				theDeSitterFlag,	//	version 6.2
+						theDeSitterLimitFlag,	//	version 6.3.2
 						theBlackFlag;		//	version 6.2
 	ObjectSettings		theObjects[NUM_OBJECT_SLOTS];	//	version 5;  version 6:  by placement
 	const ObjectSettings	*theSeveral;
@@ -4696,6 +4709,7 @@ CleanUpOpenSpace:
 	theColoring						= md->itsRedshiftColoring;
 	theLaw							= EffectiveDistanceLaw(md);	//	version 6.1.1:  the default resolved by geometry
 	theDeSitterFlag					= md->itsDeSitterView;		//	version 6.2
+	theDeSitterLimitFlag			= md->itsDeSitterRedshiftLimit;	//	version 6.3.2
 	theBlackFlag					= md->itsBlackBeyondRange;	//	version 6.2
 	theBrightness					= md->itsBrightness;
 	theLightFlag					= md->itsLightBackgroundFlag;
@@ -5061,7 +5075,7 @@ CleanUpOpenSpace:
 	{
 		case SpaceHyperbolic:
 			theText = (theDeSitterFlag ?
-				@"Image sizes go as 1/tanh\u00A0d. Each object is kept with probability 1/(z\u00A0+\u00A01)³." :
+				@"Image sizes go as 1/tanh\u00A0d. Every object is drawn, so far away the images fill the sky." :	//	version 6.3.2:  no thinning
 				@"");
 			break;
 		case SpaceSpherical:
@@ -5077,6 +5091,11 @@ CleanUpOpenSpace:
 			break;
 	}
 	[itsDeSitterViewNote setStringValue:theText];
+
+	//	Version 6.3.2:  "Limit at z = 255", for the de Sitter view of a hyperbolic space
+	[itsDeSitterLimitCheckbox setState:(theDeSitterLimitFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsDeSitterLimitCheckbox setEnabled:(theCuesFlag && theDeSitterFlag && theSpaceType == SpaceHyperbolic)];
+	[itsDeSitterLimitCheckbox setHidden:(theSpaceType != SpaceHyperbolic)];
 
 	[itsRedshiftPopUp selectItemWithTag:theColoring];
 	[itsRedshiftPopUp setEnabled:(theCuesFlag && theLaw != DistanceLawNone)];
@@ -5506,9 +5525,12 @@ static double NarrowestFieldForDepth(
 	ModelData		*md					= NULL;
 	unsigned int	theNumTiles			= 0,
 					theNumVisible		= 0,
-					theNumVertexObjects;
+					theNumVertexObjects,
+					theNumDeSitterObjects,	//	version 6.3.2
+					theNumCappedRows;		//	version 6.3.2
 	bool			theVertexFlag,
 					theCappedFlag,
+					theDeSitterFlag,		//	version 6.3.2
 					theTelescopeFlag,
 					theHornFlag;
 	double			theFieldOfView,
@@ -5550,6 +5572,9 @@ static double NarrowestFieldForDepth(
 							&& ! DrawsBackHemisphere(md));	//	version 6.2:  not in the de Sitter view
 	theNumVertexObjects		= md->itsNumVertexObjectsDrawn;
 	theCappedFlag			= md->itsVertexObjectsCapped;
+	theDeSitterFlag			= (DeSitterViewActive(md) && md->itsSpaceType == SpaceHyperbolic);	//	version 6.3.2
+	theNumDeSitterObjects	= md->itsNumDeSitterObjectsDrawn;
+	theNumCappedRows		= (unsigned int) __builtin_popcount(md->itsDeSitterCappedRows);
 	theHornFlag				= md->itsHornInstalled;	//	version 5
 	theFieldOfView			= md->itsFieldOfView;
 	theAperture				= md->itsAperture;	//	version 6
@@ -5577,6 +5602,14 @@ static double NarrowestFieldForDepth(
 	theText = [NSString stringWithFormat:@"Tiles drawn in this view: %@ of %@%@",
 				FormatCount(theNumVisible), FormatCount(theNumTiles),
 				(theHornFlag ? @" in the deep tiling" : @"")];	//	version 5
+	if (theDeSitterFlag)	//	version 6.3.2:  the de Sitter view keeps every object of the tiles it draws;
+	{						//		this line counts its every row, the objects at vertices with the rest
+		//	(The limit is DE_SITTER_MAX_OBJECTS a row;  the Read Me says so, as the label has room for one short line more.)
+		theText = [theText stringByAppendingFormat:@"\nObjects in the de Sitter view: %@%@",
+					FormatCount(theNumDeSitterObjects),
+					(theNumCappedRows > 0 ? @" (limit reached; the farthest are left out)" : @"")];
+	}
+	else
 	if (theVertexFlag)
 		theText = [theText stringByAppendingFormat:@"\nObjects at vertices in this view: %@%@",
 					FormatCount(theNumVertexObjects),
@@ -5918,6 +5951,7 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingRedshiftColors])		SetRedshiftColoring(md, (RedshiftColoring)[aValue intValue]);
 	else if ([aKey isEqualToString:kSettingDistanceLaw])		SetDistanceLaw(md, (DistanceLaw)[aValue intValue]);	//	version 6.1.1
 	else if ([aKey isEqualToString:kSettingDeSitterView])		SetDeSitterView(md, b);	//	version 6.2
+	else if ([aKey isEqualToString:kSettingDeSitterLimit])		SetDeSitterRedshiftLimit(md, b);	//	version 6.3.2
 	else if ([aKey isEqualToString:kSettingDimmingReference])	SetDimmingReference(md, v);	//	version 6
 	else if ([aKey isEqualToString:kSettingRedshiftRange])		SetRedshiftRange(md, v);
 	else if ([aKey isEqualToString:kSettingBlackBeyondRange])	SetBlackBeyondRange(md, b);	//	version 6.2
@@ -7723,6 +7757,18 @@ static NSString *FillPopoverTitle(
 
 	[itsModel lockModelData:&md];
 	SetDistanceLaw(md, (DistanceLaw) [[itsDistanceLawPopUp selectedItem] tag]);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingDeSitterLimitChanged:(id)sender
+{
+	//	Added December 2026 (version 6.3.2):  "Limit at z = 255" (see itsDeSitterRedshiftLimit in ModelData).
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetDeSitterRedshiftLimit(md, [itsDeSitterLimitCheckbox state] == NSControlStateValueOn);
 	[itsModel unlockModelData:&md];
 
 	[self refreshDeepTilingPanel];

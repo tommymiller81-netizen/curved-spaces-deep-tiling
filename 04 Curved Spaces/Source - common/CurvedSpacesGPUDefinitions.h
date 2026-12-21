@@ -102,7 +102,7 @@ enum
 //									DeSitterProperPlacement()), and the vertex function draws each vertex
 //									where the optical geometry has its place.  In every space the objects
 //									get no inverse-square factor, because their apparent size carries it.
-//	(The view's density, 1/(z + 1)³, is the renderer's work:  see CollectDeSitterObjects().)
+//	(Which objects are drawn is the renderer's work:  see CollectDeSitterObjects().)
 #define GPU_DE_SITTER_PROPER_SIZE	1u
 
 typedef struct

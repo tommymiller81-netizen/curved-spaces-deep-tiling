@@ -93,6 +93,9 @@ static void TestSpace(const char *aPath, double aBuildRadius, uint64_t aSeed)
 	md = LoadSpace(aPath, aBuildRadius);
 	if (md == NULL) { gFailures++; return; }
 	md->itsDepthCuesAvailable = true;
+	//	Version 6.3.2:  the view keeps every object of the tiles that it draws, so the tiles
+	//	are drawn to depth 2, where each row's objects fit the list (MAX_OBJECTS).
+	SetDepthTrim(md, 2.0);
 	ShowAllRows(md);
 	memset(&theGuard, 0x5A, sizeof(theGuard));
 

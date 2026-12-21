@@ -196,16 +196,16 @@ run_everything()
 		DEEP_TILINGS=("$SPACES/Hyperbolic First.gen" 3.0 30 0  "$SPACES/Hyperbolic First.gen" 3.0 30 1  "$SPACES/Mirrored Dodecahedron.gen" 2.0 40 0  "$SPACES/Seifert Weber R.gen" 3.0 40 0  "$SPACES/Hyperbolic First.gen" 5.5 30 0)
 		SPREAD_SPACES=("$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$SPACES/Seifert Weber R.gen"  "$SPACES/Hyperbolic Second.gen" "$SPACES/Hyperbolic Third.gen")
 		NUM_DRAWS=6000
-		run_test "1. The numbers that decide which objects are kept"			"$OUT/test-kept-objects"
 	fi
-	run_test "2. The objects kept, in real spaces"								"$OUT/test-kept-objects" "${SOME_SPACES[@]}" "${MORE_SPACES[@]}"
-	if [ "$MODE" = "full" ]
-	then
-		run_test "   The same with other sets of numbers"							"$OUT/test-kept-objects" other "$SPACES/Hyperbolic First.gen" 4.5 20
-	fi
+	#	(Version 6.3.2:  the de Sitter view keeps every object of the tiles that it draws, less those
+	#	that "Limit at z = 255" and "Black beyond the range" leave out;  test 1 checks the black end.)
+	run_test "1. Where \"Black beyond the range\" leaves an image no light, for each distance law" \
+																				"$OUT/test-kept-objects"
+	run_test "2. The objects kept, against a count from the definitions, in real spaces" \
+																				"$OUT/test-kept-objects" "${SOME_SPACES[@]}" "${MORE_SPACES[@]}"
 	run_test "   The same objects in a telescope tiling"						"$OUT/test-kept-objects" telescope "${TELESCOPES[@]}"
 	run_test "   The same objects in the deep tiling"							"$OUT/test-kept-objects" deep "${DEEP_TILINGS[@]}"
-	run_test "   Rows of more than 64 objects a tile, and those of 64 or fewer as before" \
+	run_test "   Rows of more than 64 objects a tile, and the numbers per tile with the view off and on" \
 																				"$OUT/test-kept-objects" dense "${SOME_SPACES[@]}" "${MORE_SPACES[@]}"
 	run_test "   More than 64 evenly spread points"									"$OUT/test-kept-objects" spread "${SPREAD_SPACES[@]}"
 	run_test "3. The kept objects as the renderer's instance buffers take them"	"$OUT/test-instance-buffers" "${SOME_SPACES[@]}"

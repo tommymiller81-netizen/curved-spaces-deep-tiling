@@ -2567,6 +2567,8 @@ void InstallLoadedSpace(
 	aLoadedSpace->itsVertexOwnership			= NULL;
 	md->itsNumVertexObjectsDrawn				= 0;
 	md->itsVertexObjectsCapped					= false;
+	md->itsNumDeSitterObjectsDrawn				= 0;	//	version 6.3.2
+	md->itsDeSitterCappedRows					= 0;
 
 	md->itsVertexFigureScaleLimit	= aLoadedSpace->itsVertexFigureScaleLimit;
 

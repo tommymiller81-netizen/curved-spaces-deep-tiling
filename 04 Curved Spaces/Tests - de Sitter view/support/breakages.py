@@ -30,11 +30,15 @@
 #	fragment functions with those settings off, which only the comparison before
 #	and after can notice (C01 to C04).  Version 6.3 (14 December 2026) adds the
 #	rows of up to 1,024 objects a tile in the de Sitter view (D01 to D11):  the
-#	limits and the counts the views draw, the numbers per tile in full, the blocks
-#	of objects the thinning passes over, and the evenly spread points.  Version 6.3.1
-#	(20 December 2026) adds the depth of hyperbolic spaces (E01 to E03):  the tiles'
-#	matrices sheared in double precision, made plain again on the GPU, and the de
-#	Sitter view's w - z without cancellation.
+#	limits and the counts the views draw, the numbers per tile in full, and the
+#	evenly spread points.  Version 6.3.1 (20 December 2026) adds the depth of
+#	hyperbolic spaces (E01 to E03):  the tiles' matrices sheared in double precision,
+#	made plain again on the GPU, and the de Sitter view's w - z without cancellation.
+#	Version 6.3.2 (21 December 2026) takes out the de Sitter view's thinning by
+#	1/(z + 1)³, and with it D02 and D03 (the blocks of objects the thinning passed
+#	over), and adds the settings that leave objects out (F01 to F11):  the black end
+#	of the color range for each object and each tile, the observer inside an object,
+#	the limit at z = 255, and the far tiles where only the largest objects are visited.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -91,8 +95,6 @@ BREAKAGES = [
  ("C03 fragment: dark background a little too dim (settings off)", GPU, "\t\t\ttmpFragmentColor.rgb = (in.depthCue * theLight) * tmpFragmentColor.rgb;", "\t\t\ttmpFragmentColor.rgb = (in.depthCue * theLight * 0.999h) * tmpFragmentColor.rgb;", 1),
  ("C04 star: spikes a little too bright", GPU, "\t\treturn half4(in.color.rgb * half(min(theIntensity, 64.0f)), 0.0h);", "\t\treturn half4(in.color.rgb * half(min(theIntensity, 63.0f)), 0.0h);", 1),
  ("D01 counts of 64 or fewer drawn to 1024 (view on)", OPT, "return (DenseRowsAllowed(md) && ! CountsFitScattered(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", "return (DenseRowsAllowed(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", 1),
- ("D02 thinning passes over blocks that keep some", DIRICH, "&& (double) theTileBlocks[k / THINNING_BLOCK] >= theBlockLimit)", "&& (double) theTileBlocks[k / THINNING_BLOCK] >= 0.5 * theBlockLimit)", 1),
- ("D03 a block's smallest number misses its first", DIRICH, "for (k = b * THINNING_BLOCK; k < theBlockEnd; k++)", "for (k = b * THINNING_BLOCK + 1; k < theBlockEnd; k++)", 1),
  ("D04 no numbers in full beyond 127 a tile", DIRICH, "&& thePlan->itsCap > TILE_FILL_COUNT_MASK);", "&& thePlan->itsCap > TILE_FILL_COUNT_MASK && false);", 1),
  ("D05 CellSeveralCount reads only the 7 bits", DIRICH, "\tif (theCounts != NULL)\n", "\tif (false)\n", 1),
  ("D06 points not remade when the view changes", OPT, "\tmd->itsDeSitterView = aDeSitterView;\n\tRefreshSeveralPoints(md, false);\n", "\tmd->itsDeSitterView = aDeSitterView;\n", 1),
@@ -104,6 +106,17 @@ BREAKAGES = [
  ("E01 the tiles' matrices not sheared", PROJ, "theMatrix[i][3] = aMatrix[i][3] - aMatrix[i][2];", "theMatrix[i][3] = aMatrix[i][3];", 1),
  ("E02 one column not made plain again", GPU, "\taMatrix[3].w += aMatrix[3].z;\n", "", 1),
  ("E03 the de Sitter view's w - z as |U| - U.z", GPU, "\treturn (aProperPosition.z > 0.0f ?", "\treturn (false ?", 1),
+ ("F01 objects wholly beyond the black end kept", DIRICH, "\t\t\tif (DeSitterObjectUnseen(theCosh, theSine, theBlackCosh))\t//\tversion 6.3.2\n", "\t\t\tif (false)\n", 1),
+ ("F02 no object seen from inside it", DIRICH, "\tif ( ! (theSinh > aSine * aCosh) )\t//\ttanh d ≤ sin α:  the observer is inside the object\n\t\treturn false;\n", "", 1),
+ ("F03 the tiles passed over without the variety's sizes", DIRICH, "\ttheLargestSine\t= aKleinRadius * (theVarietyFlag ? LargestVarietySize(md, aSlot) : 1.0);\n", "\ttheLargestSine\t= aKleinRadius;\n", 1),
+ ("F04 Hubble law:  the black end at z + 1 = cosh d", OPT, "\t\t\treturn cosh(theRange);\t\t\t\t\t\t\t//\tz = d", "\t\t\treturn 1.0 + theRange;", 1),
+ ("F05 the black end with the redshift colors off", OPT, "\tif ( ! md->itsBlackBeyondRange\n\t || md->itsRedshiftColoring == RedshiftColoringNone )\n", "\tif ( ! md->itsBlackBeyondRange )\n", 1),
+ ("F06 the limit at z = 255 ignored", DIRICH, "\ttheLimitCosh\t= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);\n", "\ttheLimitCosh\t= INFINITY;\n", 1),
+ ("F07 the limit at z = 255 always on", DIRICH, "\ttheLimitCosh\t= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);\n", "\ttheLimitCosh\t= DE_SITTER_LIMIT_COSH;\n", 1),
+ ("F08 far tiles:  the size needed half again too large", DIRICH, "theSizeNeeded = (1.0 - 1.0e-9) * theSineNeeded / aKleinRadius;", "theSizeNeeded = 1.5 * theSineNeeded / aKleinRadius;", 1),
+ ("F09 far tiles:  the entries' inverse right to 3 bits", DIRICH, "\t\ttheInverse\t*= 2u - u * theInverse;\n", "", 3),
+ ("F10 far tiles:  the objects not in their order", DIRICH, "\t\t\t\t\t\tSortIndices(theCandidates, theNumCandidates);\n", "", 1),
+ ("F11 the variety's entries without the row's first point", DIRICH, "\ttheEntryFirst\t\t= (IsSeveralSlot(aSlot) && theOwnEntriesFlag ? SeveralCapFirst(md, aSlot) : 0);\n", "\ttheEntryFirst\t\t= 0;\n", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

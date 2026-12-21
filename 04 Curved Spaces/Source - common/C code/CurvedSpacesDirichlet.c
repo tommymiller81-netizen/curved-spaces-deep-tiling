@@ -293,6 +293,7 @@ static bool					CellIsVisible(Honeycell *aHoneycell, Matrix *aViewMatrix, SpaceT
 								double anAdjustedDirichletDomainRadius, double someCullingPlanes[4][4]);	//	added November 2026
 static unsigned int			NumCellsWithin(Honeycomb *aHoneycomb, SpaceType aSpaceType, double aStopValue);	//	added November 2026
 static __cdecl signed int	CompareDeSitterObjects(const void *p1, const void *p2);	//	added December 2026 (version 6.2)
+static __cdecl signed int	CompareSizedEntries(const void *p1, const void *p2);	//	added December 2026 (version 6.3.2)
 
 
 ErrorText ConstructDirichletDomain(
@@ -1870,16 +1871,8 @@ static Honeycomb *AllocateHoneycomb(
 		theHoneycomb->itsFillSignature		= 0;
 		for (i = 0; i < MAX_FILL_GROUPS; i++)
 			theHoneycomb->itsFillGroupEven[i] = NULL;
-		theHoneycomb->itsThinningSeeds		= NULL;	//	added December 2026 (version 6.2)
 		for (i = 0; i < MAX_THINNING_ROWS; i++)
-		{
-			theHoneycomb->itsThinningCells[i]			= NULL;
-			theHoneycomb->itsNumThinningCells[i]		= 0;
-			theHoneycomb->itsThinningCellsObjects[i]	= 0;
-			theHoneycomb->itsThinningCellsReach[i]		= 0.0;
-			theHoneycomb->itsThinningBlocks[i]			= NULL;	//	added December 2026 (version 6.3)
-			theHoneycomb->itsFillCounts[i]				= NULL;
-		}
+			theHoneycomb->itsFillCounts[i] = NULL;	//	added December 2026 (version 6.3)
 	}
 	else
 		goto CleanUpAllocateHoneycomb;
@@ -1930,13 +1923,8 @@ void FreeHoneycomb(Honeycomb **aHoneycomb)
 		FREE_MEMORY_SAFELY((*aHoneycomb)->itsVisibleCells);
 		for (i = 0; i < MAX_FILL_GROUPS; i++)	//	added December 2026 (version 6.1)
 			FREE_MEMORY_SAFELY((*aHoneycomb)->itsFillGroupEven[i]);
-		FREE_MEMORY_SAFELY((*aHoneycomb)->itsThinningSeeds);	//	added December 2026 (version 6.2)
 		for (i = 0; i < MAX_THINNING_ROWS; i++)
-		{
-			FREE_MEMORY_SAFELY((*aHoneycomb)->itsThinningCells[i]);
-			FREE_MEMORY_SAFELY((*aHoneycomb)->itsThinningBlocks[i]);	//	added December 2026 (version 6.3)
-			FREE_MEMORY_SAFELY((*aHoneycomb)->itsFillCounts[i]);
-		}
+			FREE_MEMORY_SAFELY((*aHoneycomb)->itsFillCounts[i]);	//	added December 2026 (version 6.3)
 		FREE_MEMORY_SAFELY(*aHoneycomb);
 	}
 }
@@ -5497,369 +5485,154 @@ double NearestEdgeInView(
 
 //	The de Sitter view's objects in a hyperbolic space (see itsDeSitterView in ModelData).
 //
-//	The view keeps each object with probability 1/cosh³ d, d being the distance from
-//	the observer to the object's center, at every distance (version 6.3.1:  before, none
-//	from z + 1 = cosh d = 256 on).  Each object has a number u, uniform from 0 to 1,
-//	fixed by its tile, its row (ObjectSlot) and its index in its tile, and the object
-//	is kept while
+//	Version 6.3.2:  the view keeps every object of the tiles that it draws, as the usual
+//	view does, and draws each at its proper size.  (From version 6.2 to version 6.3.1 it
+//	kept each object with probability 1/cosh³ d, d being the distance from the observer to
+//	the object's center, so that the objects kept were spread evenly through the proper
+//	geometry;  up to version 6.3 it kept none from cosh d = 256 on.)  Spread evenly through
+//	the optical geometry, the objects at distance d are cosh³ d = (z + 1)³ times as many to
+//	the unit of proper volume as near the observer, so that far away they overlap and hide
+//	the sky behind them.  Two settings leave objects out:
 //
-//		u cosh³ d < 1.
+//		-	"Limit at z = 255" (itsDeSitterRedshiftLimit) leaves out every object whose center
+//			lies at cosh d ≥ DE_SITTER_LIMIT_COSH = 256, as versions 6.2 and 6.3 did, and
+//		-	"Black beyond the range", while it applies, leaves out every object that has no
+//			point nearer than the distance from which an image's light has faded to nothing
+//			(see DeSitterBlackCosh()):  such an object could not be seen.
 //
-//	So the objects kept at any moment are spread evenly through the proper geometry
-//	of the observer's static universe, and as the observer moves they come and go one
-//	at a time.  (The numbers depend on where a tile sits relative to the central tile,
-//	as the tiles' scattered points and their fill do, so all the tiles get new numbers
-//	when the observer crosses a face of the central tile.)
+//	The proper geometry is a hemisphere of the unit 3-sphere, where the point at distance d
+//	lies at the angle χ from the observer with cos χ = 1/cosh d and sin χ = tanh d.  An
+//	object whose points lie within the Klein radius k of its center, in its own coordinates,
+//	keeps them within the angle α of its center there, with sin α = k (see
+//	DeSitterProperPlacement()).  So when α < χ its nearest point lies at the angle χ − α,
+//	where
 //
-//	A tile's numbers come from its thinning seed (the honeycomb's itsThinningSeeds),
-//	which comes from TileHash(), so that the same tile gets the same numbers in the full
-//	tiling, the telescope's and the deep tiling's horn.  Far tiles are many and keep
-//	almost nothing, so the n numbers of a row in a tile are drawn in an order that lets
-//	most tiles be passed over after a single random number E, uniform from 0 to 1:
+//		cos(χ − α) = (cos α + sinh d sin α) / cosh d,
 //
-//		- the smallest of the n numbers is  m = 1 − (1 − E)^(1/n),
-//		- another random number says which object has it, each being equally likely, and
-//		- the other objects' numbers are uniform from m to 1.
-//
-//	Numbers drawn this way are n independent uniform numbers.  If P is at least the
-//	probability of every object of the tile, the tile keeps nothing when m ≥ P, and
-//	because (1 − P)^n ≥ 1 − nP, that is certain as soon as E ≥ nP.
-//
-//	The observer stays in the central tile, within the Dirichlet domain's outradius
-//	of the basepoint, so a tile's distance from the basepoint gives a P that holds
-//	wherever the observer goes.  The cells that pass the two tests with that P are
-//	listed once for each row (the honeycomb's itsThinningCells), and each frame
-//	looks at the listed cells only:  a few thousand of them, however deep the tiling.
+//	and when α ≥ χ the observer is inside it.
 
-#define THINNING_CELLS_PER_TASK		0x4000
+static bool DeSitterObjectUnseen(
+	double	aCosh,		//	cosh d, d being the distance from the observer to the object's center
+	double	aSine,		//	sin α, in [0, 1]:  the object's proper angular radius α
+	double	aBlackCosh)	//	from DeSitterBlackCosh(), or INFINITY
+{
+	//	Does every point of the object lie at least as far as cosh d = aBlackCosh?
+	double	theCosine,
+			theSinh;
 
-//	The lists of cells allow for an observer this far beyond the outradius from
-//	the basepoint, as a margin for rounding.  (Farther out the view would only lose
-//	some of its farthest objects.)
-#define THINNING_OBSERVER_MARGIN	0.0625
+	if ( ! (aBlackCosh < INFINITY) )
+		return false;
+	if (aSine <= 0.0)
+		return aCosh >= aBlackCosh;
+	theSinh = sqrt(aCosh * aCosh - 1.0);
+	if ( ! (theSinh > aSine * aCosh) )	//	tanh d ≤ sin α:  the observer is inside the object
+		return false;
+	theCosine = sqrt(1.0 - aSine * aSine);
+
+	//	cos(χ − α) ≤ 1/aBlackCosh
+	return (theCosine + theSinh * aSine) * aBlackCosh <= aCosh;
+}
+
+//	Version 6.3.2:  when the sizes of a row's objects vary (see itsVariety in ModelData),
+//	a far tile may hold a few objects large enough to reach nearer than the black end and
+//	many that lie wholly beyond it.  An object at distance d has a point nearer than
+//	cosh d = B when α > χ − β, with cos β = 1/B, that is, when
+//
+//		sin α > sin(χ − β) = (sinh d − √(B² − 1)) / (B cosh d).
+//
+//	The right side grows with d, so in a tile whose objects lie no nearer than d it holds
+//	for none of the objects whose sizes fall short of it there.  CollectDeSitterObjects()
+//	visits only the tile's objects whose entries of the row's variety are large enough,
+//	found from the entries themselves (see ObjectsWithEntry()), when they are few.
+
+#define MAX_DE_SITTER_CANDIDATES	64	//	the most objects of a tile visited that way
 
 typedef struct
 {
-	Honeycomb	*itsHoneycomb;
-} ThinningSeedsJob;
+	float		itsSize;	//	the entry's size factor
+	uint32_t	itsEntry;	//	its index in the row's variety
+} SizedEntry;
 
-static void ThinningSeedsTask(
-	void			*aJob,
-	unsigned int	aTask)
+static unsigned int ObjectsWithEntry(
+	uint32_t		anEntry,			//	an entry of the row's variety
+	bool			anOwnEntriesFlag,	//	does each tile have its own objects (see OwnObjectsPerTile())?
+	uint32_t		aTileSeed,			//	the tile's itsScatterSeed
+	unsigned int	aFirst,				//	the row's first point, as in VarietyEntryIndex()
+	unsigned int	aCount,				//	the tile's objects k = 0, 1, …, aCount − 1
+	unsigned int	*someIndices,		//	output:  the objects that take anEntry, in increasing order
+	unsigned int	aMaxNumIndices)
 {
-	Honeycomb		*theHoneycomb	= ((ThinningSeedsJob *) aJob)->itsHoneycomb;
-	unsigned int	theStart		= aTask * THINNING_CELLS_PER_TASK,
-					theEnd			= theStart + THINNING_CELLS_PER_TASK,
-					i;
-	uint64_t		theState;
+	//	Which of the tile's objects take anEntry, as VarietyEntryIndex() gives the entries?
+	//	Returns how many, or aMaxNumIndices + 1 when they don't all fit.
+	//
+	//	Without each tile's own objects, object k takes entry k mod N, N being VARIETY_POOL_SIZE,
+	//	a power of 2.  With them, object k takes (s + (f + k) t) mod N, where s and t are the
+	//	low and high 16 bits of the tile's seed and f is aFirst.  Let g be the largest power of 2
+	//	that divides t mod N (g = N when t mod N = 0), and M = N/g.  Then (f + k) t ≡ e − s (mod N)
+	//	has solutions only when g divides e − s, and they are f + k ≡ ((e − s)/g) (t/g)⁻¹ (mod M),
+	//	t/g being odd.
+	uint32_t		theStep,
+					theTarget,
+					g,
+					u,
+					theInverse;
+	unsigned int	theStart,
+					M,
+					k,
+					theNum;
 
-	if (theEnd > theHoneycomb->itsNumCells)
-		theEnd = theHoneycomb->itsNumCells;
-
-	for (i = theStart; i < theEnd; i++)
+	if ( ! anOwnEntriesFlag )
 	{
-		//	The hash gets mixed once more, so that the seed has nothing in common
-		//	with the tile's scatter seed (see TileScatterSeed()).
-		theState = TileHash(&theHoneycomb->itsCells[i].itsMatrix) ^ 0x6A09E667F3BCC909ull;
-		theHoneycomb->itsThinningSeeds[i] = (uint32_t)(SplitMix64(&theState) >> 32);
+		theStart	= anEntry;
+		M			= VARIETY_POOL_SIZE;
 	}
-}
-
-static bool PrepareThinningSeeds(
-	Honeycomb	*aHoneycomb)
-{
-	//	The cells' thinning seeds, computed on all the cores when the de Sitter view
-	//	first needs them.  Returns false if there is no memory for them.
-	ThinningSeedsJob	theJob;
-
-	if (aHoneycomb->itsThinningSeeds != NULL)
-		return true;
-	if (aHoneycomb->itsNumCells == 0)
-		return false;
-
-	aHoneycomb->itsThinningSeeds = (uint32_t *) GET_MEMORY(aHoneycomb->itsNumCells * sizeof(uint32_t));
-	if (aHoneycomb->itsThinningSeeds == NULL)
-		return false;
-
-	theJob.itsHoneycomb = aHoneycomb;
-	ParallelFor(&theJob, ThinningSeedsTask,
-		(aHoneycomb->itsNumCells + THINNING_CELLS_PER_TASK - 1) / THINNING_CELLS_PER_TASK);
-
-	return true;
-}
-
-static double UnitFraction(
-	uint64_t	aHash)
-{
-	//	Uniform from 0 to 1, and never 0 or 1 themselves.
-	return ((double)(aHash >> 11) + 0.5) * (1.0 / 9007199254740992.0);
-}
-
-static uint64_t ThinningRowKey(
-	uint32_t	aThinningSeed,
-	ObjectSlot	aSlot)
-{
-	//	Different for every tile seed and row.
-	return ((uint64_t) aThinningSeed << 32)
-		 ^ ((uint64_t)((unsigned int) aSlot + 1u) * 0x9E3779B97F4A7C15ull);
-}
-
-static double ThinningGate(
-	uint64_t	aRowKey)
-{
-	//	E
-	uint64_t	theState;
-
-	theState = aRowKey;
-	return UnitFraction(SplitMix64(&theState));
-}
-
-static double ThinningSmallest(
-	double			aGate,			//	E
-	unsigned int	aNumObjects)	//	n ≥ 1
-{
-	//	m = 1 − (1 − E)^(1/n), written so that a small m keeps its precision.
-	if (aNumObjects <= 1)
-		return aGate;
-	return - expm1(log1p( - aGate) / (double) aNumObjects);
-}
-
-static unsigned int ThinningSmallestIndex(
-	uint64_t		aRowKey,
-	unsigned int	aNumObjects)	//	n ≥ 1
-{
-	//	Which object has the smallest number:  the random number after the gate's.
-	uint64_t	theState;
-
-	theState = aRowKey;
-	(void) SplitMix64(&theState);
-	return (unsigned int)(SplitMix64(&theState) % aNumObjects);
-}
-
-static double ThinningNumber(
-	uint64_t		aRowKey,
-	double			aSmallest,		//	m
-	unsigned int	aSmallestIndex,
-	unsigned int	anIndex)
-{
-	//	u for object anIndex.
-	uint64_t	theState;
-
-	if (anIndex == aSmallestIndex)
-		return aSmallest;
-	theState = aRowKey ^ ((uint64_t)(anIndex + 1u) * 0xD1B54A32D192ED03ull);
-	(void) SplitMix64(&theState);
-	return aSmallest + (1.0 - aSmallest) * UnitFraction(SplitMix64(&theState));
-}
-
-static bool ThinningTilePasses(
-	uint64_t		aRowKey,
-	unsigned int	aNumObjects,	//	n ≥ 1
-	double			aBound,			//	P
-	double			*aSmallest)		//	output if true:  m
-{
-	//	May the tile keep one of the row's n objects, if none has a probability over P?
-	double	theGate,
-			theSmallest;
-
-	theGate = ThinningGate(aRowKey);
-	if (theGate >= (double) aNumObjects * aBound)
-		return false;
-	theSmallest = ThinningSmallest(theGate, aNumObjects);
-	if (theSmallest >= aBound)
-		return false;
-	*aSmallest = theSmallest;
-	return true;
-}
-
-static double ThinningBound(
-	double	aLeastCosh)	//	no object of the tile lies nearer the observer than this, as cosh d
-{
-	//	P:  no object of the tile is kept with a greater probability.
-	//	(Version 6.3.1:  at every distance;  before, 0 from cosh d = 256 on.)
-	return (aLeastCosh > 1.0 ? 1.0 / (aLeastCosh * aLeastCosh * aLeastCosh) : 1.0);
-}
-
-//	Added December 2026 (version 6.3):  a row of more than MAX_SCATTERED_OBJECTS in a tile.
-//	Most tiles that pass the tests above keep only a few of the row's objects, if any, yet
-//	the numbers of all of them would have to be drawn to find those few.  So for each listed
-//	cell the row's objects go in blocks of THINNING_BLOCK, in their order, and each block's
-//	smallest number u is kept, rounded down to a multiple of 1/65536 (the honeycomb's
-//	itsThinningBlocks[]).  A frame passes over a block whose smallest number is at least
-//	the tile's bound P:  none of its objects could be kept.  The objects kept are the same,
-//	in the same order.
-
-#define THINNING_BLOCK					32
-#define THINNING_BLOCK_CELLS_PER_TASK	256
-
-typedef struct
-{
-	Honeycomb		*itsHoneycomb;
-	ObjectSlot		itsSlot;
-	unsigned int	itsNumObjects,	//	n
-					itsNumBlocks,
-					*itsList,
-					itsNumListed;
-	uint16_t		*itsBlocks;		//	output
-} ThinningBlocksJob;
-
-static void ThinningBlocksTask(
-	void			*aJob,
-	unsigned int	aTask)
-{
-	ThinningBlocksJob	*theJob			= (ThinningBlocksJob *) aJob;
-	unsigned int		theStart		= aTask * THINNING_BLOCK_CELLS_PER_TASK,
-						theEnd			= theStart + THINNING_BLOCK_CELLS_PER_TASK,
-						theSmallestIndex,
-						theListIndex,
-						b,
-						k,
-						theBlockEnd;
-	uint64_t			theKey;
-	double				theSmallest,
-						theBlockSmallest,
-						theNumber;
-	uint16_t			*theBlocks;
-
-	if (theEnd > theJob->itsNumListed)
-		theEnd = theJob->itsNumListed;
-
-	for (theListIndex = theStart; theListIndex < theEnd; theListIndex++)
+	else
 	{
-		theKey				= ThinningRowKey(theJob->itsHoneycomb->itsThinningSeeds[theJob->itsList[theListIndex]], theJob->itsSlot);
-		theSmallest			= ThinningSmallest(ThinningGate(theKey), theJob->itsNumObjects);
-		theSmallestIndex	= ThinningSmallestIndex(theKey, theJob->itsNumObjects);
-		theBlocks			= theJob->itsBlocks + (size_t) theListIndex * theJob->itsNumBlocks;
-		for (b = 0; b < theJob->itsNumBlocks; b++)
-		{
-			theBlockSmallest	= 1.0;
-			theBlockEnd			= (b + 1) * THINNING_BLOCK;
-			if (theBlockEnd > theJob->itsNumObjects)
-				theBlockEnd = theJob->itsNumObjects;
-			for (k = b * THINNING_BLOCK; k < theBlockEnd; k++)
-			{
-				theNumber = ThinningNumber(theKey, theSmallest, theSmallestIndex, k);
-				if (theNumber < theBlockSmallest)
-					theBlockSmallest = theNumber;
-			}
-			theBlockSmallest = floor(theBlockSmallest * 65536.0);
-			theBlocks[b] = (uint16_t)(theBlockSmallest < 65535.0 ? (theBlockSmallest > 0.0 ? theBlockSmallest : 0.0) : 65535.0);
-		}
-	}
-}
+		theStep		= (aTileSeed >> 16) & (VARIETY_POOL_SIZE - 1);
+		theTarget	= (anEntry - (aTileSeed & 0xFFFFu)) & (VARIETY_POOL_SIZE - 1);
+		g			= (theStep != 0 ? theStep & (~theStep + 1u) : VARIETY_POOL_SIZE);
+		M			= VARIETY_POOL_SIZE / g;
+		if ((theTarget & (g - 1)) != 0)
+			return 0;
 
-static void PrepareThinningCells(
-	Honeycomb		*aHoneycomb,	//	with its thinning seeds
-	ObjectSlot		aSlot,
-	unsigned int	aNumObjects,	//	n ≥ 1
-	double			aReach,			//	no object lies farther than this from its tile's center
-	double			anOutradius)	//	the Dirichlet domain's
-{
-	//	Lists the cells that may keep an object of the row while the observer stays within
-	//	anOutradius + THINNING_OBSERVER_MARGIN of the basepoint (see above):  a cell at distance t
-	//	from the basepoint then has no object nearer the observer than t − a, with a the sum
-	//	of the outradius, the margin and the reach, and cosh(t − a) ≥ cosh(t) exp(−a).
-	//	If there is no memory for the list, itsThinningCells[aSlot] stays NULL,
-	//	and CollectDeSitterObjects() looks at every cell.
-	//	(Version 6.3:  for more than MAX_SCATTERED_OBJECTS in a tile, the cells' blocks too;
-	//	see above.  Without the memory for them, itsThinningBlocks[aSlot] stays NULL,
-	//	and CollectDeSitterObjects() looks at every object of a tile that passes.)
-	unsigned int		*theList,
-						*theLongerList,
-						theCapacity,
-						theCount,
-						i;
-	double				theFactor,
-						theSmallest;
-	ThinningBlocksJob	theBlocksJob;
-
-	if (aHoneycomb->itsThinningCells[aSlot] != NULL
-	 && aHoneycomb->itsThinningCellsObjects[aSlot] == aNumObjects
-	 && aHoneycomb->itsThinningCellsReach[aSlot] == aReach)
-	{
-		return;
+		//	the inverse of the odd number u modulo 2³², right to 3 bits at first
+		//	(u² ≡ 1 mod 8), and each step doubles the bits that are right
+		//	(when t mod N = 0, u = 0 and M = 1, so that every object takes entry s)
+		u			= theStep / g;
+		theInverse	= u;
+		theInverse	*= 2u - u * theInverse;
+		theInverse	*= 2u - u * theInverse;
+		theInverse	*= 2u - u * theInverse;
+		theStart	= ((theTarget / g) * theInverse - aFirst) & (M - 1);
 	}
 
-	FREE_MEMORY_SAFELY(aHoneycomb->itsThinningCells[aSlot]);
-	FREE_MEMORY_SAFELY(aHoneycomb->itsThinningBlocks[aSlot]);	//	version 6.3
-	aHoneycomb->itsNumThinningCells[aSlot] = 0;
-
-	theCapacity	= 4096;
-	theList		= (unsigned int *) GET_MEMORY(theCapacity * sizeof(unsigned int));
-	if (theList == NULL)
-		return;
-
-	theFactor	= exp( - (anOutradius + THINNING_OBSERVER_MARGIN + aReach));
-	theCount	= 0;
-	for (i = 0; i < aHoneycomb->itsNumCells; i++)
+	theNum = 0;
+	for (k = theStart; k < aCount; k += M)
 	{
-		if ( ! ThinningTilePasses(	ThinningRowKey(aHoneycomb->itsThinningSeeds[i], aSlot),
-									aNumObjects,
-									ThinningBound(aHoneycomb->itsCells[i].itsCellCenterInWorldSpace.v[3] * theFactor),
-									&theSmallest) )
-		{
-			continue;
-		}
-
-		if (theCount == theCapacity)
-		{
-			//	twice the room
-			theLongerList = (theCapacity <= 0x7FFFFFFF / sizeof(unsigned int) ?
-								(unsigned int *) GET_MEMORY(2 * theCapacity * sizeof(unsigned int)) : NULL);
-			if (theLongerList == NULL)
-			{
-				FREE_MEMORY_SAFELY(theList);
-				return;
-			}
-			memcpy(theLongerList, theList, theCount * sizeof(unsigned int));
-			FREE_MEMORY_SAFELY(theList);
-			theList		= theLongerList;
-			theCapacity	*= 2;
-		}
-		theList[theCount++] = i;
+		if (theNum >= aMaxNumIndices)
+			return aMaxNumIndices + 1;
+		someIndices[theNum++] = k;
 	}
 
-	aHoneycomb->itsThinningCells[aSlot]			= theList;
-	aHoneycomb->itsNumThinningCells[aSlot]		= theCount;
-	aHoneycomb->itsThinningCellsObjects[aSlot]	= aNumObjects;
-	aHoneycomb->itsThinningCellsReach[aSlot]	= aReach;
-
-	//	Version 6.3:  the blocks of a row of more than MAX_SCATTERED_OBJECTS
-	if (aNumObjects > MAX_SCATTERED_OBJECTS && theCount > 0)
-	{
-		theBlocksJob.itsHoneycomb	= aHoneycomb;
-		theBlocksJob.itsSlot		= aSlot;
-		theBlocksJob.itsNumObjects	= aNumObjects;
-		theBlocksJob.itsNumBlocks	= (aNumObjects + THINNING_BLOCK - 1) / THINNING_BLOCK;
-		theBlocksJob.itsList		= theList;
-		theBlocksJob.itsNumListed	= theCount;
-		theBlocksJob.itsBlocks		= (theCount <= 0xFFFFFFFFu / (sizeof(uint16_t) * theBlocksJob.itsNumBlocks) ?
-										(uint16_t *) GET_MEMORY((size_t) theCount * theBlocksJob.itsNumBlocks * sizeof(uint16_t)) : NULL);
-		if (theBlocksJob.itsBlocks != NULL)
-		{
-			ParallelFor(&theBlocksJob, ThinningBlocksTask,
-				(theCount + THINNING_BLOCK_CELLS_PER_TASK - 1) / THINNING_BLOCK_CELLS_PER_TASK);
-			aHoneycomb->itsThinningBlocks[aSlot] = theBlocksJob.itsBlocks;
-		}
-	}
+	return theNum;
 }
 
-double DeSitterObjectNumber(
-	uint32_t		aThinningSeed,	//	the tile's (see itsThinningSeeds)
-	ObjectSlot		aSlot,
-	unsigned int	aNumObjects,	//	n, the most objects the row may show in a tile
-	unsigned int	anIndex)		//	0 to n − 1
+static void SortIndices(
+	unsigned int	*someIndices,
+	unsigned int	aNum)
 {
-	//	The number u of one object (see above), as CollectDeSitterObjects() computes it.
-	uint64_t	theKey;
+	//	a few objects' numbers in increasing order
+	unsigned int	i,
+					j,
+					theIndex;
 
-	if (aNumObjects == 0)
-		return 1.0;
-	theKey = ThinningRowKey(aThinningSeed, aSlot);
-	return ThinningNumber(	theKey,
-							ThinningSmallest(ThinningGate(theKey), aNumObjects),
-							ThinningSmallestIndex(theKey, aNumObjects),
-							anIndex);
+	for (i = 1; i < aNum; i++)
+	{
+		theIndex = someIndices[i];
+		for (j = i; j > 0 && someIndices[j - 1] > theIndex; j--)
+			someIndices[j] = someIndices[j - 1];
+		someIndices[j] = theIndex;
+	}
 }
 
 unsigned int CollectDeSitterObjects(
@@ -5888,6 +5661,9 @@ unsigned int CollectDeSitterObjects(
 	//	asin(tanh ρ / tanh d) in radius, so it may show when its center lies no farther
 	//	outside a side of the view than that:  x·N ≥ − tanh ρ cosh d for the side's
 	//	inward unit normal N and the center x in the observer's coordinates.
+	//	The tiles go in the honeycomb's order, near to far from the basepoint, so that when
+	//	aMaxNumObjects are reached the objects left out are those of the farthest tiles.
+	//	(Version 6.3.2:  every object, without the thinning;  see above.)
 	Honeycomb		*theHoneycomb;
 	Honeycell		*theCell;
 	Vector			*theTileCenter,
@@ -5896,46 +5672,53 @@ unsigned int CollectDeSitterObjects(
 					theObjectCenter;
 	Matrix			thePlacement,
 					theTileView;
+	SizedEntry		theBySize[VARIETY_POOL_SIZE];
+	unsigned int	theCandidates[MAX_DE_SITTER_CANDIDATES],
+					theNumCandidates,
+					theNumToVisit,
+					e,
+					m,
+					n;
 	double			thePlanes[4][4],
 					theOutradius,
 					theReach,
 					theReachFactor,
 					theTileLimit,
 					theTileCosh,
-					theBound,
-					theSmallest,
-					theNumber,
+					theLeastCosh,
+					theLimitCosh,
+					theBlackCosh,
+					theLargestSine,
+					theBlackRoot,
+					theSineNeeded,
+					theSizeNeeded,
+					theSine,
 					theCosh,
 					theSize,
 					theMargin;
-	uint64_t		theKey,
-					theAllClasses,
+	uint64_t		theAllClasses,
 					theMask;
 	unsigned int	theNumAnchors,
 					theGroup,
 					theFirst,
-					*theList,
-					theNumListed,
 					theNumObjects,
-					theSmallestIndex,
 					theCount,
 					theSeed,
 					theEntry,
-					theListIndex,
-					theNumBlocks,
+					theEntryFirst,
 					i,
 					j,
 					k;
-	uint16_t		*theBlocks,
-					*theTileBlocks;
-	double			theBlockLimit;
 	bool			theDifferentFlag,
 					theFillFlag,
 					theVarietyFlag,
+					theOwnEntriesFlag,
 					theFrustumFlag,
 					theViewIsPlain,
 					theTilePlainFlag,
 					theTileViewReady,
+					theSizeOrderFlag,
+					theCandidatesFlag,
 					theCappedFlag;
 
 	if (aCappedFlag != NULL)
@@ -5998,11 +5781,8 @@ unsigned int CollectDeSitterObjects(
 			theNumAnchors = 1;
 			break;
 	}
-	if (theNumAnchors == 0
-	 || ! PrepareThinningSeeds(theHoneycomb))
-	{
+	if (theNumAnchors == 0)
 		return 0;
-	}
 
 	//	Which tiles show the row, and how many of its objects?
 	theFillFlag = TileFillActive(md);
@@ -6010,6 +5790,11 @@ unsigned int CollectDeSitterObjects(
 		RefreshTileFill(md);
 
 	theVarietyFlag = VarietyActive(md, aSlot);
+
+	//	Version 6.3.2:  the objects' entries of the row's variety, as VarietyEntryIndex()
+	//	takes them, with the row's first point found once rather than for each object.
+	theOwnEntriesFlag	= OwnObjectsPerTile(md, aSlot);
+	theEntryFirst		= (IsSeveralSlot(aSlot) && theOwnEntriesFlag ? SeveralCapFirst(md, aSlot) : 0);
 
 	//	The tiles whose centers lie within the drawing depth plus the outradius of
 	//	the observer count, as in CullAndSortVisibleCells().  An object's center lies
@@ -6021,15 +5806,28 @@ unsigned int CollectDeSitterObjects(
 	theReachFactor	= exp( - theReach);
 	theTileLimit	= cosh(EffectiveHorizonRadius(md) + theOutradius);
 
-	//	The cells that may keep an object of the row wherever in the central tile
-	//	the observer is, or every cell if there is no memory for the list.
-	PrepareThinningCells(theHoneycomb, aSlot, theNumAnchors, theReach, theOutradius);
-	theList			= theHoneycomb->itsThinningCells[aSlot];
-	theNumListed	= (theList != NULL ? theHoneycomb->itsNumThinningCells[aSlot] : theHoneycomb->itsNumCells);
+	//	Version 6.3.2:  the objects that the settings leave out (see above).  The largest
+	//	angular radius α of the row's objects, with the largest size of the row's variety,
+	//	lets a tile be passed over when even such an object at its nearest would be unseen.
+	theLimitCosh	= (md->itsDeSitterRedshiftLimit ? DE_SITTER_LIMIT_COSH : INFINITY);
+	theBlackCosh	= DeSitterBlackCosh(md);
+	theLargestSine	= aKleinRadius * (theVarietyFlag ? LargestVarietySize(md, aSlot) : 1.0);
+	if (theLargestSine > 1.0)
+		theLargestSine = 1.0;
 
-	//	Version 6.3:  the listed cells' blocks of objects, for a row of more than MAX_SCATTERED_OBJECTS
-	theBlocks		= (theList != NULL ? theHoneycomb->itsThinningBlocks[aSlot] : NULL);
-	theNumBlocks	= (theNumAnchors + THINNING_BLOCK - 1) / THINNING_BLOCK;
+	//	With variety, the row's entries from the largest size down (see ObjectsWithEntry() above).
+	theSizeOrderFlag	= (theVarietyFlag && theBlackCosh < INFINITY && aKleinRadius > 0.0 && theNumAnchors > 1);
+	theBlackRoot		= 0.0;
+	if (theSizeOrderFlag)
+	{
+		for (e = 0; e < VARIETY_POOL_SIZE; e++)
+		{
+			theBySize[e].itsSize	= md->itsVariety[aSlot][e].itsSize;
+			theBySize[e].itsEntry	= e;
+		}
+		qsort(theBySize, VARIETY_POOL_SIZE, sizeof(SizedEntry), CompareSizedEntries);
+		theBlackRoot = sqrt((theBlackCosh - 1.0) * (theBlackCosh + 1.0));
+	}
 
 	theFrustumFlag = (anImageWidth > 0.0 && anImageHeight > 0.0);
 	if (theFrustumFlag)
@@ -6039,9 +5837,8 @@ unsigned int CollectDeSitterObjects(
 	theNumObjects	= 0;
 	theCappedFlag	= false;
 
-	for (theListIndex = 0; theListIndex < theNumListed && ! theCappedFlag; theListIndex++)
+	for (i = 0; i < theHoneycomb->itsNumCells && ! theCappedFlag; i++)
 	{
-		i				= (theList != NULL ? theList[theListIndex] : theListIndex);
 		theCell			= &theHoneycomb->itsCells[i];
 		theTileCenter	= &theCell->itsCellCenterInWorldSpace;
 
@@ -6054,13 +5851,15 @@ unsigned int CollectDeSitterObjects(
 		if (theTileCosh >= theTileLimit)
 			continue;
 
-		//	P, at least the probability of each of the tile's objects for this observer,
-		//	and the row's numbers in this tile
-		theBound	= ThinningBound(theTileCosh * theReachFactor);
-		theKey		= ThinningRowKey(theHoneycomb->itsThinningSeeds[i], aSlot);
-		if ( ! ThinningTilePasses(theKey, theNumAnchors, theBound, &theSmallest) )
+		//	Version 6.3.2:  a tile none of whose objects the settings could keep
+		theLeastCosh = theTileCosh * theReachFactor;
+		if (theLeastCosh < 1.0)
+			theLeastCosh = 1.0;
+		if (theLeastCosh >= theLimitCosh
+		 || DeSitterObjectUnseen(theLeastCosh, theLargestSine, theBlackCosh))
+		{
 			continue;
-		theSmallestIndex = ThinningSmallestIndex(theKey, theNumAnchors);
+		}
 
 		//	the objects that the tile shows
 		if (theFillFlag && TileFillRowEmpty(theCell->itsFillWord, aSlot))
@@ -6078,19 +5877,40 @@ unsigned int CollectDeSitterObjects(
 			theMask &= md->itsVertexOwnership[i];
 		theSeed				= theCell->itsScatterSeed;
 		theTileViewReady	= false;
-		theTileBlocks		= (theBlocks != NULL ? theBlocks + (size_t) theListIndex * theNumBlocks : NULL);
-		theBlockLimit		= theBound * 65536.0;
 
-		for (k = 0; k < theCount; k++)
+		//	Version 6.3.2:  when only a few of the row's entries are large enough for an object
+		//	of the tile to reach nearer than the black end, only the objects that take them
+		//	(see ObjectsWithEntry() above;  every other object is unseen even at the tile's
+		//	least distance, and a margin of 10⁻⁹ leaves rounding to the test below)
+		theCandidatesFlag = false;
+		if (theSizeOrderFlag && theCount > 1)
 		{
-			//	Version 6.3:  pass over a block of objects that keeps nothing (see PrepareThinningCells())
-			if (theTileBlocks != NULL
-			 && k % THINNING_BLOCK == 0
-			 && (double) theTileBlocks[k / THINNING_BLOCK] >= theBlockLimit)
+			theSineNeeded = (sqrt((theLeastCosh - 1.0) * (theLeastCosh + 1.0)) - theBlackRoot)
+						  / (theBlackCosh * theLeastCosh);
+			if (theSineNeeded > 0.0)
 			{
-				k += THINNING_BLOCK - 1;
-				continue;
+				theSizeNeeded = (1.0 - 1.0e-9) * theSineNeeded / aKleinRadius;
+				for (m = 0; m < theCount && m < VARIETY_POOL_SIZE && (double) theBySize[m].itsSize > theSizeNeeded; m++)
+					;
+				if (m < theCount)
+				{
+					theNumCandidates = 0;
+					for (n = 0; n < m && theNumCandidates <= MAX_DE_SITTER_CANDIDATES; n++)
+						theNumCandidates += ObjectsWithEntry(theBySize[n].itsEntry, theOwnEntriesFlag, theSeed, theEntryFirst, theCount,
+												theCandidates + theNumCandidates, MAX_DE_SITTER_CANDIDATES - theNumCandidates);
+					if (theNumCandidates <= MAX_DE_SITTER_CANDIDATES)
+					{
+						SortIndices(theCandidates, theNumCandidates);
+						theCandidatesFlag = true;
+					}
+				}
 			}
+		}
+		theNumToVisit = (theCandidatesFlag ? theNumCandidates : theCount);
+
+		for (n = 0; n < theNumToVisit; n++)
+		{
+			k = (theCandidatesFlag ? theCandidates[n] : n);
 
 			switch (aLocation)
 			{
@@ -6119,10 +5939,6 @@ unsigned int CollectDeSitterObjects(
 					break;
 			}
 
-			theNumber = ThinningNumber(theKey, theSmallest, theSmallestIndex, k);
-			if (theNumber >= theBound)
-				continue;
-
 			//	the object's center in the observer's coordinates, and cosh d
 			if (thePoint != NULL)
 			{
@@ -6132,18 +5948,24 @@ unsigned int CollectDeSitterObjects(
 			else
 				VectorTimesMatrix(theTileCenter, aViewMatrix, &theObjectCenter);
 			theCosh = theObjectCenter.v[3];
-			if ( ! (theNumber * theCosh * theCosh * theCosh < 1.0) )	//	version 6.3.1:  at every distance (was none from cosh d = 256 on)
+			if (theCosh < 1.0)	//	rounding
+				theCosh = 1.0;
+			if (theCosh >= theLimitCosh)	//	version 6.3.2:  "Limit at z = 255"
 				continue;
 
-			//	its entry of the row's variety, and whether it may show in the view
-			theEntry = VarietyEntryIndex(md, aSlot, theSeed, k);
+			//	its entry of the row's variety, its size, and whether it may be seen and show in the view
+			theEntry	= (theOwnEntriesFlag ?
+							(theSeed & 0xFFFFu) + (theEntryFirst + k) * (theSeed >> 16) : k)
+						& (VARIETY_POOL_SIZE - 1);
+			theSize		= (theVarietyFlag ? (double) md->itsVariety[aSlot][theEntry].itsSize : 1.0);
+			theSine		= aKleinRadius * theSize;
+			if (theSine > 1.0)
+				theSine = 1.0;
+			if (DeSitterObjectUnseen(theCosh, theSine, theBlackCosh))	//	version 6.3.2
+				continue;
 			if (theFrustumFlag)
 			{
-				theSize		= (theVarietyFlag ? (double) md->itsVariety[aSlot][theEntry].itsSize : 1.0);
-				theMargin	= aKleinRadius * theSize;
-				if (theMargin > 1.0)
-					theMargin = 1.0;
-				theMargin	*= theCosh;
+				theMargin = theSine * theCosh;
 				for (j = 0; j < 4; j++)
 					if (theObjectCenter.v[0] * thePlanes[j][0]
 					  + theObjectCenter.v[1] * thePlanes[j][1]
@@ -6215,6 +6037,20 @@ static __cdecl signed int CompareDeSitterObjects(
 	return 0;
 }
 
+static __cdecl signed int CompareSizedEntries(
+	const void	*p1,
+	const void	*p2)
+{
+	//	Added December 2026 (version 6.3.2):  the larger size first, and equal sizes
+	//	by their entries, so that the order is always the same.
+	const SizedEntry	*a = (const SizedEntry *) p1,
+						*b = (const SizedEntry *) p2;
+
+	if (a->itsSize != b->itsSize)
+		return (a->itsSize > b->itsSize ? -1 : +1);
+	return (a->itsEntry < b->itsEntry ? -1 : (a->itsEntry > b->itsEntry ? +1 : 0));
+}
+
 void DeSitterProperPlacement(
 	Matrix	*anOpticalPlacement,	//	input:  an object's placement in the observer's coordinates,
 									//		an isometry of hyperbolic space (see DeSitterObject's itsMatrix)
@@ -6241,10 +6077,11 @@ void DeSitterProperPlacement(
 	//		(c.xyz, 1) / c.w.
 	//
 	//	They are orthonormal because M preserves the Lorentz inner product.
-	//	(The first three lose up to cosh² d of M's precision, d being the object's distance.
-	//	Double precision stays ahead of the GPU's single precision out to d = 10, where
-	//	cosh² d is 1.2 × 10⁸;  version 6.2 kept no object beyond d = 6.24, and the view
-	//	keeps one beyond d = 10 with a probability under 10⁻¹².)
+	//	(Version 6.3.2:  in double precision they come out orthonormal to within about
+	//	10⁻¹⁶ cosh d, d being the object's distance, as measured:  1.3 × 10⁻¹⁰ at d = 13.45,
+	//	among the farthest tiles of the narrowest views, far within the GPU's single
+	//	precision.  The view now keeps objects as far as the tiles reach;  versions 6.2
+	//	to 6.3.1 kept few beyond d = 6.)
 	double			*c,
 					theFactor;
 	unsigned int	i,

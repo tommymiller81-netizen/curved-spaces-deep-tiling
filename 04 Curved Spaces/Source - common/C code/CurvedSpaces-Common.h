@@ -214,7 +214,7 @@ typedef struct
 } MatrixList;
 
 #define MAX_FILL_GROUPS	12	//	added December 2026 (version 6.1):  1 + NUM_OBJECT_SLOTS (see FillGroup())
-#define MAX_THINNING_ROWS	(MAX_FILL_GROUPS - 1)	//	added December 2026 (version 6.2):  NUM_OBJECT_SLOTS
+#define MAX_THINNING_ROWS	(MAX_FILL_GROUPS - 1)	//	added December 2026 (version 6.2):  NUM_OBJECT_SLOTS (the name stays from the thinning, gone in version 6.3.2)
 
 typedef struct
 {
@@ -258,22 +258,9 @@ typedef struct
 	//	are the high 16 bits of the cells' itsFillNumbers.
 	uint16_t		*itsFillGroupEven[MAX_FILL_GROUPS];
 
-	//	Added December 2026 (version 6.2):  for the de Sitter view (see CollectDeSitterObjects()),
-	//	a number for each cell, from the cell's TileHash(), or NULL until the view first needs them;
-	//	and for each row of objects (each ObjectSlot) the cells that may keep one of the row's
-	//	objects while the observer stays in the central tile, in the honeycomb's order, along with
-	//	the number of objects to a tile and the reach that the list was made for, or NULL.
-	uint32_t		*itsThinningSeeds;
-	unsigned int	*itsThinningCells[MAX_THINNING_ROWS],
-					itsNumThinningCells[MAX_THINNING_ROWS],
-					itsThinningCellsObjects[MAX_THINNING_ROWS];
-	double			itsThinningCellsReach[MAX_THINNING_ROWS];
-
-	//	Added December 2026 (version 6.3):  for a row of more than MAX_SCATTERED_OBJECTS in a tile,
-	//	the smallest number u of each block of THINNING_BLOCK objects of each listed cell
-	//	(rounded down to a multiple of 1/65536), so that a frame can pass over the blocks
-	//	that keep nothing (see PrepareThinningCells()), or NULL.
-	uint16_t		*itsThinningBlocks[MAX_THINNING_ROWS];
+	//	(Versions 6.2 to 6.3.1 kept here, for the de Sitter view's thinning, a number for each cell
+	//	and for each row the cells that might keep one of its objects, with their blocks of objects.
+	//	Version 6.3.2 has no thinning.)
 
 	//	Added December 2026 (version 6.3):  for each row of several per tile (by its ObjectSlot)
 	//	that may show more than TILE_FILL_COUNT_MASK in a tile while the tiles differ, each cell's
@@ -1037,6 +1024,11 @@ struct ModelData
 	//	MAX_VERTEX_OBJECTS cut the list short.
 	unsigned int	itsNumVertexObjectsDrawn;
 	bool			itsVertexObjectsCapped;
+	//	Added December 2026 (version 6.3.2), written in the same way:  how many objects the
+	//	de Sitter view of a hyperbolic space drew in the latest frame, all its rows together,
+	//	and the rows (bit s for ObjectSlot s) whose objects DE_SITTER_MAX_OBJECTS cut short.
+	unsigned int	itsNumDeSitterObjectsDrawn;
+	uint32_t		itsDeSitterCappedRows;
 
 	//	Added November 2026 (version 3);  modified (version 6).
 	//
@@ -1093,15 +1085,13 @@ struct ModelData
 	//	the observer with sin χ = tanh h, the horizon (h = ∞) at χ = π/2.  Lengths at h are
 	//	cosh h times shorter in the proper geometry than in the optical one.  So an object
 	//	of proper size ℓ subtends ℓ / tanh h, not ℓ / sinh h, and objects spread evenly
-	//	through the optical geometry are (z + 1)³ = cosh³ h times too many per proper volume.
-	//	While the view is on, in a hyperbolic space
-	//
-	//		- each object is drawn at its proper size and shape, cut off at the horizon
-	//		  (the GPU functions find each of its vertices in the proper geometry;
-	//		  see "The de Sitter view" in CurvedSpacesGPUFunctions.metal), and
-	//		- each object is kept with probability 1/cosh³ h, h being its distance
-	//		  from the observer now (see CollectDeSitterObjects()),
-	//
+	//	through the optical geometry are (z + 1)³ = cosh³ h times as many per proper volume
+	//	at h as near the observer.  While the view is on, in a hyperbolic space each object is
+	//	drawn at its proper size and shape, cut off at the horizon (the GPU functions find
+	//	each of its vertices in the proper geometry;  see "The de Sitter view" in
+	//	CurvedSpacesGPUFunctions.metal), every object of the tiles drawn (see
+	//	CollectDeSitterObjects();  versions 6.2 to 6.3.1 kept each with probability
+	//	1/cosh³ h, h being its distance from the observer now),
 	//	while the walls, the vertex figures and the observer's own images stay where the
 	//	optical geometry puts them.  A spherical space is taken as de Sitter's elliptical
 	//	space, whose geometry is already the proper one, so there the view changes only
@@ -1109,6 +1099,11 @@ struct ModelData
 	//	shows beyond the horizon at d = π/2.  Flat spaces stay as they are.
 	//	See DeSitterViewActive().
 	bool			itsDeSitterView;
+
+	//	Added December 2026 (version 6.3.2):  "Limit at z = 255", off by default.  In the de Sitter
+	//	view of a hyperbolic space, leaves out every object whose center lies at z + 1 = cosh h
+	//	≥ DE_SITTER_LIMIT_COSH = 256 (h ≥ 6.24), as versions 6.2 and 6.3 always did.
+	bool			itsDeSitterRedshiftLimit;
 
 	//	Draw on a white background instead of a black one?  The depth cues
 	//	then fade each image towards white instead of towards black,
@@ -1326,6 +1321,9 @@ extern double		RedshiftColorParameter(double aRedshift, double aRedshiftRange);	
 extern void			RedshiftColorRGB(RedshiftColoring aRedshiftColoring, double t, double anRGB[3]);
 extern bool			DistanceLawUsesMetricBrightness(DistanceLaw aDistanceLaw);			//	version 6.2
 extern void			SetBlackBeyondRange(ModelData *md, bool aBlackBeyondRange);			//	version 6.2
+extern void			SetDeSitterRedshiftLimit(ModelData *md, bool aLimitFlag);			//	version 6.3.2
+extern double		DeSitterBlackCosh(ModelData *md);									//	version 6.3.2
+extern double		LargestVarietySize(ModelData *md, ObjectSlot aSlot);				//	version 6.3.2
 extern double		RedshiftColorRamp(double t, bool aBlackBeyondRange);				//	version 6.2
 extern double		RedshiftLightFactor(double t, bool aBlackBeyondRange);				//	version 6.2
 extern void			SetVertexFigureScale(ModelData *md, double aScale);
@@ -1445,15 +1443,24 @@ extern unsigned int	TileFillCount(uint64_t aFillWord, unsigned int aRow);
 extern bool			TileFillRowEmpty(uint64_t aFillWord, ObjectSlot aSlot);
 extern unsigned int	CellSeveralCount(Honeycomb *aHoneycomb, unsigned int aCell, unsigned int aRow);	//	version 6.3
 //	Added December 2026 (version 6.2):  the de Sitter view's objects (see CollectDeSitterObjects()).
-//	(Version 6.3.1:  DE_SITTER_MAX_COSH, the cosh d = z + 1 = 256 from which version 6.2 kept
-//	no object, is gone:  the view keeps objects at every distance.)
+//	(Version 6.3.1:  DE_SITTER_MAX_COSH, the cosh d = z + 1 = 256 from which versions 6.2 and 6.3 kept
+//	no object, is gone.  Version 6.3.2:  it comes back as the setting "Limit at z = 255";  see
+//	itsDeSitterRedshiftLimit.)
+#define DE_SITTER_LIMIT_COSH	256.0	//	version 6.3.2:  with itsDeSitterRedshiftLimit, no object from z + 1 = cosh d = 256 on
+//	The most objects of one row that the de Sitter view draws in a hyperbolic space;  beyond it the
+//	objects of the tiles farthest from the central tile are the ones left out, and the Deep Tiling
+//	panel says so (see itsDeSitterCappedRows).  (Version 6.2:  16384, in the renderer.  Version 6.3:
+//	32768, as a row may have 1,024 objects in a tile.  Version 6.3.2:  here, for the panel too.  The
+//	view now keeps every object of the tiles that it draws, so a row of many objects in each tile
+//	reaches the limit in a deep view;  a Mac draws 32,768 Earths, each with all its triangles,
+//	slowly enough already.)
+#define DE_SITTER_MAX_OBJECTS	32768
 typedef struct
 {
 	Matrix		itsMatrix;			//	the object's placement in its tile, then the tile's matrix, then the view matrix
 	double		itsCoshDistance;	//	cosh d, d being the distance from the observer to the object's center
 	uint32_t	itsEntry;			//	the object's entry in its row's variety (see VarietyEntryIndex())
 } DeSitterObject;
-extern double		DeSitterObjectNumber(uint32_t aThinningSeed, ObjectSlot aSlot, unsigned int aNumObjects, unsigned int anIndex);
 extern unsigned int	CollectDeSitterObjects(ModelData *md, ObjectSlot aSlot, ObjectLocation aLocation, Matrix *aViewMatrix,
 						double anImageWidth, double anImageHeight, double aZoomFactor, double aKleinRadius,
 						DeSitterObject *someObjects, unsigned int aMaxNumObjects, bool *aCappedFlag);

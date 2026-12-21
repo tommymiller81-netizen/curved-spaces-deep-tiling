@@ -25,14 +25,8 @@
 //	The visible tiles come sorted near to far, so the farthest objects are the ones left out.
 #define MAX_VERTEX_OBJECTS	(1u << 22)
 
-//	Added December 2026 (version 6.2):  the most objects of one placement that the de Sitter view
-//	draws in a hyperbolic space.  The view keeps about π²/V objects for each object that
-//	the placement puts in a tile, V being the tile's volume, so only a space with very small
-//	tiles and many objects in each comes near it.  Beyond it, the objects of the tiles farthest
-//	from the central tile are the ones left out.  (Version 6.3:  32768, was 16384, as a row may
-//	have 1,024 objects in a tile:  about 10,700 in the smallest of the program's spaces,
-//	Hyperbolic First, of volume 0.94.)
-#define DE_SITTER_MAX_OBJECTS	32768
+//	Added December 2026 (version 6.2):  DE_SITTER_MAX_OBJECTS, the most objects of one placement
+//	that the de Sitter view draws in a hyperbolic space, is in CurvedSpaces-Common.h since version 6.3.2.
 
 
 //	How big should the possible centerpieces be?
@@ -4245,6 +4239,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	if (aFrame->itsDeSitterInstances && md->itsHoneycomb != NULL)
 		theObjects = (DeSitterObject *) malloc(DE_SITTER_MAX_OBJECTS * sizeof(DeSitterObject));
 
+	//	Version 6.3.2:  for the Deep Tiling panel, all the rows together
+	md->itsNumDeSitterObjectsDrawn	= 0;
+	md->itsDeSitterCappedRows		= 0;
+
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		if (theObjects == NULL || ! aFrame->itsShown[s])
@@ -4257,19 +4255,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	from its center.  A point's image has a size of its own on the screen, a star's with
 		//	its spikes, so the objects of a kind that draws points (a quasar has its nucleus) are kept
 		//	in every direction, and the GPU clips them just as it clips the tiles' points.
+		//	(Version 6.3.2:  the mesh's reach is found for every kind, a quasar's halo and host galaxy
+		//	too, as CollectDeSitterObjects() also uses it to leave out the objects that lie wholly
+		//	beyond the black end of the color range.)
 		t				= aFrame->itsKind[s];
 		theFrustumFlag	= ! KindDrawsPoints(t);
 		theKleinRadius	= 0.0;
-		if (theFrustumFlag)
+		for (p = 0; p < NumObjectParts(t) && p < 2; p++)
 		{
-			for (p = 0; p < NumObjectParts(t) && p < 2; p++)
-			{
-				thePartRadius = MeshSetKleinRadius(aFrame->itsMeshSets[s][p]);
-				if (thePartRadius > theKleinRadius)
-					theKleinRadius = thePartRadius;
-			}
-			theKleinRadius *= 1.0625;	//	a margin for rounding
+			thePartRadius = MeshSetKleinRadius(aFrame->itsMeshSets[s][p]);
+			if (thePartRadius > theKleinRadius)
+				theKleinRadius = thePartRadius;
 		}
+		theKleinRadius *= 1.0625;	//	a margin for rounding
 
 		theNumObjects = CollectDeSitterObjects(md, (ObjectSlot) s, aFrame->itsLocation[s], aViewMatrix,
 							(theFrustumFlag ? anImageSize.width  : 0.0),
@@ -4281,6 +4279,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			md->itsNumVertexObjectsDrawn	= theNumObjects;
 			md->itsVertexObjectsCapped		= theCappedFlag;
 		}
+		md->itsNumDeSitterObjectsDrawn += theNumObjects;	//	version 6.3.2
+		if (theCappedFlag)
+			md->itsDeSitterCappedRows |= (uint32_t)1 << s;
 
 		theSet = aFrame->itsDeSitterSets[s];
 		if (theSet == nil)

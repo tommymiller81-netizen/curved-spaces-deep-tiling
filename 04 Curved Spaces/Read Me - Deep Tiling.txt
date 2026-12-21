@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.1)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.2)
 =======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -79,11 +79,12 @@ follows the geometry, as in version 6.1), and the de Sitter view, a switch on
 the Light tab that is off by default.  With the view on, a hyperbolic space is
 shown as de Sitter's static universe:  each object keeps its proper size, so
 that the size of its image goes as 1/tanh d and not as 1/sinh d, and each
-object is kept with probability 1/(z + 1)^3, so that the objects shown are
-spread evenly through the proper volume.  A spherical space is shown as de
-Sitter's elliptical space, out to its horizon.  With the view off the program
-draws as before.  The menu also offers de Sitter's two laws with a second
-luminosity distance, (z + 1)^2 times as large, which is never the default.
+object was kept with probability 1/(z + 1)^3, so that the objects shown were
+spread evenly through the proper volume (version 6.3.2 draws them all).  A
+spherical space is shown as de Sitter's elliptical space, out to its horizon.
+With the view off the program draws as before.  The menu also offers de
+Sitter's two laws with a second luminosity distance, (z + 1)^2 times as
+large, which is never the default.
 A checkbox, Black beyond the range (Olbers), lets the images fade to nothing
 as their redshift nears the end of the Redshift color range, and the part
 "The dark night sky" is about Olbers' paradox.  Version 6.2 also shows the
@@ -134,10 +135,10 @@ speed that can be changed or reversed as it goes (see "The Deep Field window").
 
 Version 6.3 (not yet released) lets a row of Several per tile show up to 1,024
 objects in a tile in the de Sitter view of a hyperbolic space, where every
-view showed at most 64.  The view keeps few of a tile's objects, so it can
-afford many more.  The other views still draw at most 64 of a row in a tile,
-and rows of 64 or fewer show the same objects as in version 6.2.2 (see "Many
-objects per tile" in "The de Sitter view").
+view showed at most 64.  The view then kept few of a tile's objects, so it
+could afford many more.  The other views still draw at most 64 of a row in a
+tile, and rows of 64 or fewer show the same objects as in version 6.2.2 (see
+"Many objects per tile" in "The de Sitter view").
 
 Version 6.3.1 (not yet released) ends the flicker of far images in the
 narrowest views of a hyperbolic space:  their depth is now worked out in a way
@@ -146,13 +147,26 @@ Command-D hides the Deep Tiling panel and shows it again, and the program
 remembers whether it is hidden.  The de Sitter view keeps objects beyond
 z + 1 = 256, where it kept none before.
 
+Version 6.3.2 (not yet released) has the de Sitter view draw every object of
+the tiles that it draws, where it kept each with the probability 1/(z + 1)^3
+before.  The objects are then spread evenly through the tiling, as in the
+other views, and far away their images overlap and fill the sky.  With Black
+beyond the range on, the view leaves out the objects that lie wholly beyond
+the black end of the redshift colors, which would not be seen.  A checkbox,
+Limit at z = 255, off by default, leaves out the objects from z + 1 = 256 on,
+as versions 6.2 and 6.3 did (see "Which objects are kept" in "The de Sitter
+view").  The panel counts the objects that the view draws.  A deep view with
+rows of many objects in each tile draws many more objects than before, up to
+32,768 of a row, and takes longer to draw (see Limits).
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 and 6.3.1 are not in it.
+from Weeks' code").  The changes of versions 6.3, 6.3.1 and 6.3.2 are not in
+it.
 
 
 Building without Xcode (build-mac.sh)
@@ -625,14 +639,23 @@ Light tab
 
   de Sitter view    Shows a hyperbolic space as de Sitter's static universe,
                     with R = 1 and h = d:  each object keeps its proper size,
-                    so that the size of its image goes as 1/tanh d, and each
-                    object is kept with probability 1/(z + 1)^3.  Shows a
+                    so that the size of its image goes as 1/tanh d, and every
+                    object of the tiles drawn is drawn (versions 6.2 to 6.3.1
+                    kept each with probability 1/(z + 1)^3).  Shows a
                     spherical space as his elliptical space, out to the
                     horizon at d = pi/2.  The note beside the checkbox says
                     what the view does in the space on display.  Off by
                     default; each space keeps its own setting.  It is not
                     available in flat spaces, which stay as they are.  See
                     "The de Sitter view".
+
+  Limit at z = 255  Below the de Sitter view's note, in hyperbolic spaces
+                    only, and dimmed while the view is off.  Off by default.
+                    With it on, the view leaves out every object whose
+                    center lies at z + 1 = cosh d >= 256 (d >= 6.24), as
+                    versions 6.2 and 6.3 did.  Each space keeps its own
+                    setting.  See "Which objects are kept" under "The de
+                    Sitter view".
 
   Fog, fog length   Extinction by a uniform fog with attenuation length lambda,
                     from 1/4 to 256.  The formula is the same in all three
@@ -947,65 +970,97 @@ smaller than the object's proper radius in radians:  an object of radius 0.1
 (the Earth) looks at least 5.7 degrees in radius, however far it is.  The
 part of an object that lies beyond the horizon is not drawn.
 
-Density.  The tiling spreads the objects evenly through the optical geometry.
-Objects that are spread evenly through the proper volume are rarer than that
-by the factor (z + 1)^3.  So the view keeps each object with the probability
-1/(z + 1)^3, where z is the redshift of the object's center, and leaves out
-the others.  The objects kept then number the same n to the unit of proper
-volume everywhere, n = (objects per tile) / Vol, where Vol is the volume of a
-tile (the panel shows an estimate of it), and their count by redshift is
+Density.  The tiling spreads the objects evenly through the optical geometry,
+and since version 6.3.2 the view draws all of them.  With n objects to the
+unit of optical volume, n = (objects per tile) / Vol, where Vol is the volume
+of a tile (the panel shows an estimate of it), their count by redshift is
 
-    dN/dz = n 4 pi sqrt(z (z + 2)) / (z + 1)^3,
+    dN/dz = n 4 pi sqrt(z (z + 2)),
 
-whose integral over all redshifts is n pi^2.  So the whole static universe
-holds pi^2 / Vol objects for each object per tile, on the average:  with one
-object in each tile, about 10 in Hyperbolic First, Second and Third, 2.3 in
-the mirrored dodecahedron and 0.9 in the Seifert-Weber space.  The view is
-sparse.  A row of 64 objects per tile shows 64 times as many, and a row may
-have up to 1,024 a tile in this view (see "Many objects per tile" below).
+which grows without limit.  Those within the distance d number
+n pi (sinh 2d - 2d), about (n pi / 2) e^(2d), and to the unit of proper volume
+they are (z + 1)^3 times as many at the redshift z as near the observer.  No
+image is smaller than its object's proper radius in radians (see "Sizes"), so
+far away the images overlap and, in a view drawn deep enough, cover the whole
+sky.  How far that is depends on the objects' sizes and numbers.  How much of
+that far sky is seen depends on its redshift (see "Which objects are kept" and
+"The dark night sky").
 
-Which objects are kept.  Each object has a number u of its own, uniform from
-0 to 1, computed from its tile's position, its row and its place in the row.
-The object is kept while u (z + 1)^3 < 1.  A tile keeps the same objects in
-the full tiling, in a telescope tiling and in the deep tiling.  As you move,
-the objects come and go one at a time:  each shows while you are near enough
-for its number.  When you cross a face of the tile you are in, the tiling is
-centered on the next tile, every object gets a new number, and the objects
-shown change all at once.  Objects are kept at every distance since version
-6.3.1;  before, none was kept from z + 1 = 256 on (d = 6.24), which left out
-0.5% of the proper volume.
+Versions 6.2 to 6.3.1 kept each object with the probability 1/(z + 1)^3, z
+being the redshift of the object's center, so that the objects kept numbered
+the same n to the unit of proper volume everywhere, as objects spread evenly
+through the proper volume would.  Their count by redshift was
+dN/dz = n 4 pi sqrt(z (z + 2)) / (z + 1)^3, whose integral over all redshifts
+is n pi^2:  pi^2 / Vol objects in the whole static universe for each object
+per tile, about 10 in Hyperbolic First, Second and Third, 2.3 in the mirrored
+dodecahedron and 0.9 in the Seifert-Weber space.  That view was sparse.
+Version 6.3.2 leaves the density to the tiling, as the other views do, and
+leaves it to the redshift whether a far object is seen.
 
-What the view changes.  The objects of every row keep their proper size and
-are thinned, whatever their kind and placement.  A row's fill, numbers per
-tile and variety apply as before:  a tile that the fill leaves empty stays
-empty, so the fill and the view's density multiply.  Points (point sources, a
-quasar's nucleus, the stars) keep their size on the screen and are thinned as
-the other objects are.  The objects are few, so each is drawn in full detail
-whatever its size on the screen, and every galaxy cluster shows all of its
-galaxies.  The walls, the vertex figures and your own images (Show self) are
-drawn as before, where the optical geometry has them.  Each point of an object
-is drawn in its own direction at its own light-travel distance, so the walls
-and the objects hide one another as they should.  The panel's count of the
-objects at vertices in the view counts the objects kept.
+Which objects are kept.  The view draws every object of the tiles whose
+centers lie within the drawing depth plus Rout of the observer, Rout being
+the outradius of the Dirichlet domain, wherever the object may show in the
+view.  Two settings of the Light tab leave objects out, and so does the
+view's limit of 32,768 objects of a row (see Limits):
 
-Many objects per tile (since version 6.3).  Since the view keeps so few, its
-rows of Several per tile may have up to 1,024 objects a tile in a hyperbolic
-space, where the other views draw at most 64.  The Number menu then offers 96
-to 1,024;  the rows that share the points may have 1,024 a tile together, and
-a row with points of its own 1,024.  A row keeps its number when the view is
-turned off, and the other views draw it cut back to 64, as before;  the
-Objects tab's summary then adds "More per tile, as set, in the de Sitter view
-of a hyperbolic space."  Rows of 64 or fewer show the same objects as in
-version 6.2.2, with the view on and off.  A row of 1,024 a tile keeps about
-10,700 objects in the whole sky of Hyperbolic First, 2,400 in the mirrored
-dodecahedron and 900 in the Seifert-Weber space.  To find them quickly, the
-view keeps the smallest number u of each block of 32 objects of a tile, and
-passes over a block whose smallest number is too large for the tile's
-distance.  On one core of the test computer, a frame then took 2.5 to 9
-milliseconds for such a row in the whole sky, after a first frame of 20 to
-124 milliseconds on a new tiling.  More than 64 evenly spread points are
-chosen by Mitchell's best candidate (see "Where the objects go"), which took
-0.2 to 0.4 s for 1,024 points.
+-   Black beyond the range.  The view leaves out an object that lies wholly
+    beyond the black end of the redshift colors, every point of it at
+    z >= z_max, where no light of it would be seen.  The test takes a ball
+    about the object's center that holds the whole object, at the largest
+    size of its row's variety, so an object that reaches nearer than the
+    black end is kept, although its center may lie beyond it, and the images
+    fade to nothing just where they would if every object were drawn.
+    Because an object keeps its proper size, a large one reaches far back
+    from the horizon.  With de Sitter's law, an object of radius rho (see
+    "Sizes") with tanh rho > 1/(z_max + 1) keeps a part nearer than z_max
+    however far it is, so it is never left out, and that part shows.
+    The Earth at size 1, with tanh rho = 0.1, does so for every z_max above
+    9, and the Redshift color range is 200 by default.  To see the far sky go
+    dark, set the range below that, or use smaller objects.
+
+-   Limit at z = 255, off by default.  With it on, the view leaves out every
+    object whose center lies at z + 1 = cosh d >= 256 (d = 6.24), as
+    versions 6.2 and 6.3 did.  That is 0.5% of the proper volume, but in a
+    deep view most of the objects.
+
+A tile keeps the same objects in the full tiling, in a telescope tiling and
+in the deep tiling.  When you cross a face of the tile you are in, the tiling
+is centered on the next tile:  rows whose tiles differ (Different in each
+tile, a fill below 100%, numbers per tile that vary) then change all at once,
+as they do with the view off, and rows that are the same in every tile look
+the same.  (Versions 6.2 to 6.3.1 also gave every object a new number for
+the thinning, so that the objects shown changed all at once in every row.)
+
+What the view changes.  The objects of every row keep their proper size,
+whatever their kind and placement.  A row's fill, numbers per tile and
+variety apply as before:  a tile that the fill leaves empty stays empty.
+Points (point sources, a quasar's nucleus, the stars) keep their size on the
+screen.  Each object is drawn in full detail whatever its size on the screen,
+and every galaxy cluster shows all of its galaxies, so a deep view with many
+objects takes longer to draw (see Limits).  The walls, the vertex figures and
+your own images (Show self) are drawn as before, where the optical geometry
+has them.  Each point of an object is drawn in its own direction at its own
+light-travel distance, so the walls and the objects hide one another as they
+should.  The panel's line "Objects in the de Sitter view" counts the objects
+that the view drew in the latest frame, all its rows together, and adds
+"(limit reached; the farthest are left out)" when a row had more than the
+view draws (see Limits).
+
+Many objects per tile (since version 6.3).  The view's rows of Several per
+tile may have up to 1,024 objects a tile in a hyperbolic space, where the
+other views draw at most 64.  (Version 6.3 allowed it because the view then
+kept few of them.)  The Number menu then offers 96 to 1,024;  the rows that
+share the points may have 1,024 a tile together, and a row with points of its
+own 1,024.  A row keeps its number when the view is turned off, and the other
+views draw it cut back to 64, as before;  the Objects tab's summary then adds
+"More per tile, as set, in the de Sitter view of a hyperbolic space."  Rows
+of 64 or fewer have their objects at the same places as in version 6.2.2,
+with the view on and off.  Since version 6.3.2 the view draws every object of
+such a row, so a row of 1,024 a tile reaches the view's limit of 32,768
+objects of a row as soon as 32 tiles' worth lie in the view, and the farthest
+are then left out (see Limits).  More than 64 evenly spread points are chosen
+by Mitchell's best candidate (see "Where the objects go"), which took 0.2 to
+0.4 s for 1,024 points.
 
 Brightness.  With de Sitter's law the luminosity distance is D_L = tanh d,
 and the solid angle of a small image of fixed proper size goes as 1/tanh^2 d.
@@ -1094,14 +1149,21 @@ light, and about 1 percent of it comes from beyond z = 1, where the first
 law gives one third.  This reckoning was made for this program.  It is not
 taken from de Sitter.
 
-The view shows the limit in space:  its objects are few, and with the
-redshift colors on, the far ones are red.  With Black beyond the range
-(Light tab), the images beyond the Redshift color range are not seen.  Set
-the range to the redshift at which the light is to count as infrared, and
-the far objects drop out of the picture as they do for a telescope that sees
-visible light.  The program does not show the limit in time.  With the
-Hubble law it draws every image out to the depth of the tiling, as though
-the objects had always shone.
+The reckoning above is for objects spread evenly through the proper volume,
+which the view showed in versions 6.2 to 6.3.1:  its objects were few, and
+with the redshift colors on, the far ones were red.  Since version 6.3.2 the
+view draws every object of the tiling, so the objects are spread evenly
+through the optical geometry, and their number grows with the drawing depth
+D, about as e^(2D).  Far away their images overlap and, in a view drawn deep
+enough, cover the sky;  with the redshift colors on, the far ones are red.
+With Black beyond the range (Light tab), the images beyond the Redshift color
+range are not seen.  Set the range to the redshift at which the light is to
+count as infrared, and the far objects drop out of the picture as they do for
+a telescope that sees visible light, all but the large ones, whose near sides
+reach back from the horizon to a lower redshift (see "Which objects are
+kept").  The program does not show the limit in time.  With the Hubble law it
+draws every image out to the depth of the tiling, as though the objects had
+always shone.
 
 The source.  The line element, the rays of light as straight lines of the
 hyperbolic space, and the redshift are de Sitter's (1917, his system B, on
@@ -1111,8 +1173,9 @@ l / (R sinh(h/R)).  That is Weeks' law, and it holds when l is a length of
 the optical geometry.  When l is measured by rulers at the object, for which
 the line element makes lengths cosh(h/R) times shorter, the apparent diameter
 is l / (R tanh(h/R)) = l / (R sin chi), which is the view's law.  That last
-step, the density 1/(z + 1)^3 and the rule for the brightness are derivations
-made for this program.  They are not statements of de Sitter's.
+step, the factor (z + 1)^3 between the optical and the proper volume and the
+rule for the brightness are derivations made for this program.  They are not
+statements of de Sitter's.
 
     de Sitter, W. (1917), On Einstein's theory of gravitation and its
     astronomical consequences.  Third paper, Monthly Notices of the Royal
@@ -3084,6 +3147,50 @@ Version 6.3.1 (not yet released):
     test-kept-objects.c without the limit at z + 1 = 256.  They are not part
     of the program.
 
+Version 6.3.2 (not yet released):
+
+-   CurvedSpacesDirichlet.c:  CollectDeSitterObjects() keeps every object of
+    the tiles within the drawing depth plus the outradius that may show in
+    the view, less those that lie wholly beyond the black end of the color
+    range (DeSitterObjectUnseen()) and, with Limit at z = 255, those from
+    z + 1 = 256 on.  It works out each object's entry of its row's variety
+    without a call for each object, and with a black end and variety it
+    visits in a far tile only the objects large enough to reach nearer than
+    the black end (ObjectsWithEntry(), SortIndices(), CompareSizedEntries()).
+    The thinning is gone:  ThinningSeedsTask(), PrepareThinningSeeds(),
+    UnitFraction(), ThinningRowKey(), ThinningGate(), ThinningSmallest(),
+    ThinningSmallestIndex(), ThinningNumber(), ThinningTilePasses(),
+    ThinningBound(), ThinningBlocksTask(), PrepareThinningCells() and
+    DeSitterObjectNumber(), and the honeycomb's lists for them.  The comment
+    on DeSitterProperPlacement() gives the measured precision of its
+    matrices.
+-   CurvedSpaces-Common.h:  itsDeSitterRedshiftLimit (Limit at z = 255),
+    DE_SITTER_LIMIT_COSH (256), DE_SITTER_MAX_OBJECTS (32,768, moved here from
+    the renderer), itsNumDeSitterObjectsDrawn and itsDeSitterCappedRows;  the
+    honeycomb's fields for the thinning are gone.
+-   CurvedSpacesOptions.c:  SetDeSitterRedshiftLimit(), DeSitterBlackCosh()
+    (the distance, as cosh d, from which Black beyond the range leaves an
+    image no light, for each distance law) and LargestVarietySize().
+-   CurvedSpacesInit.c, CurvedSpacesFileIO.c:  the new fields' first values;
+    Limit at z = 255 off.
+-   CurvedSpacesGPUFunctions.metal, CurvedSpacesGPUDefinitions.h:  comments
+    only.
+-   CurvedSpacesRenderer.m:  the reach of every kind's mesh, for the test of
+    the black end;  the objects drawn and the rows cut short, for the panel.
+-   CurvedSpacesWindowController.m:  the checkbox Limit at z = 255 (setting
+    DeSitterLimit255), the de Sitter view's tool tip and note, and the
+    panel's line "Objects in the de Sitter view".
+-   build-mac.sh:  version 6.3.2 (build 25).  The Xcode project's Mac target
+    has version 6.3.2 (25).
+-   Tests - de Sitter view/test-kept-objects.c, rewritten:  the black end for
+    each distance law, the objects kept against a plain count from the
+    definitions in five spaces, the list when it is full, the objects of the
+    view, the time, the telescope and deep tilings, and rows of more than 64;
+    test-instance-buffers.c with a shallower drawing depth, so that no row
+    reaches the limit;  run-tests.sh;  support/breakages.py without D02 and
+    D03, the thinning's, and with F01 to F11.  They are not part of the
+    program.
+
 
 Timings and memory
 ------------------
@@ -3221,7 +3328,10 @@ Sitter view and Black beyond the range, add 32, 34 and 26 points).  With all
 tabs at once it needs a screen at least that tall, such as a 24-inch iMac's
 at its default resolution (1260 points), where the panel was measured at 986
 by 1162 points.  On a shorter screen, such as a 16-inch MacBook Pro's (1117
-points), the panel then scrolls.
+points), the panel then scrolls.  Version 6.3.2's checkbox Limit at z = 255
+adds 26 points to the Light tab.  That likely makes the panel 26 points
+taller with all tabs at once, 1188, which still fits the iMac's screen;  it
+has not been measured on a Mac.
 
 
 Limits
@@ -3286,50 +3396,65 @@ Limits
 -   The first time a large field is shown, preparing it takes about half a
     minute and 3.8 to 5.5 GB of memory (the CEERS full mosaic, on an Apple M1;
     one run of three took 167 s).
--   The de Sitter view shows few objects:  in the whole static universe,
-    about pi^2 / Vol for each object per tile (see "The de Sitter view").  The
-    numbers of galaxies in a real deep field are out of its reach.
+-   Since version 6.3.2 the de Sitter view draws every object of the tiles
+    in reach, up to 32,768 of a row (see below).  Versions 6.2 to 6.3.1 kept
+    1/(z + 1)^3 of them and showed few:  in the whole static universe, about
+    pi^2 / Vol for each object per tile.
 -   In the de Sitter view no image is smaller than the object's proper size in
     radians.  So a narrow field of view shows no small images of far objects
-    there, as it does with the view off.
+    there, as it does with the view off, and far away the images overlap.
 -   The de Sitter view keeps the objects of the tiles whose centers lie
     within the drawing depth plus Rout of the observer, where Rout is the
-    outradius of the Dirichlet domain (and before version 6.3.1 none from
-    z + 1 = 256 on).  So it shows the objects out to the drawing depth D, and
-    some beyond it.  The proper volume beyond D is the share (4/pi) / cosh D
-    of the whole:  0.6% at D = 6, 1.7% at D = 5 and 4.7% at D = 4.
+    outradius of the Dirichlet domain (and none from z + 1 = 256 on with
+    Limit at z = 255, as before version 6.3.1).  So it shows the objects out
+    to the drawing depth D, and some beyond it.  The proper volume beyond D
+    is the share (4/pi) / cosh D of the whole:  0.6% at D = 6, 1.7% at D = 5
+    and 4.7% at D = 4.
 -   In the de Sitter view the farthest objects can be missing where the
     tiling ends.  The full tiling holds every object out to the distance
     b + 1 - Rout - s from an observer at the distance s from the center of the
-    tile, where b is the build radius.  Measured with 512 objects at random
-    places in each tile, at the default build radii and with the drawing
-    depth equal to the build radius, as shares of the numbers expected:  an
-    observer at the center of the tile lacks none of the objects within the
-    drawing depth in Hyperbolic First, Second and Third, less than 0.001% in
-    the mirrored dodecahedron and 0.014% in the Seifert-Weber space.  An
-    observer at the farthest vertex of the tile lacks 0.01% in Hyperbolic
-    First, Second and Third, 0.12% in the mirrored dodecahedron and 0.7% in
-    the Seifert-Weber space.  In all these cases the view shows 98.7% to
-    99.5% of the objects that the whole static universe would hold.
+    tile, where b is the build radius.  With the drawing depth equal to the
+    build radius, an observer at the center of the tile then lacks none of
+    the objects within the drawing depth in Hyperbolic First, Second and
+    Third, whose Rout is 0.72 to 0.75, and may lack some of the farthest in
+    the mirrored dodecahedron (Rout = 1.23) and the Seifert-Weber space
+    (1.90);  an observer far from the center may lack some in every space.
+    Version 6.2 measured the shares lacking for its view, which kept
+    1/(z + 1)^3 of the objects:  at most 0.7%, in the Seifert-Weber space from
+    the farthest vertex of the tile.  With every object drawn, the far objects
+    are most of them, so the shares are larger;  they have not been measured
+    again.
 -   In the de Sitter view, when you cross a face of the tile you are in, the
-    objects shown change all at once (see "The de Sitter view").
--   The deep tiling around the view adds almost no objects to the de Sitter
-    view.  The tiles that it adds lie beyond the full tiling, where an object
-    is rarely kept:  1 in 400,000 at d = 5, 1 in 8 million at d = 6 and 1 in
-    165 million at d = 7 (none from d = 6.24 on before version 6.3.1).  The
-    walls are drawn deeper, as before.
--   In the de Sitter view the first frame on a new tiling takes longer than
-    the frames after it, because each tile gets its number and each row its
-    list of tiles.  With eleven rows shown, the first frame on a deep tiling
-    of 1.4 million tiles took 0.46 s on one core of the test computer, and
-    the next one 0.003 s.
+    rows whose tiles differ change all at once (see "Which objects are kept"
+    in "The de Sitter view").
+-   Since version 6.3.2 the deep tiling around the view adds its tiles'
+    objects to the de Sitter view, as it adds their walls, and the rows soon
+    reach the limit of 32,768 objects (below).  Before, it added almost none,
+    as the view kept an object beyond the full tiling only rarely (1 in
+    400,000 at d = 5).
+-   In the de Sitter view each frame goes through the tiles in reach, row by
+    row, and sorts each row's objects by distance.  On one core of the test
+    computer, in Hyperbolic First built to 4.5 and drawn to that depth (7,091
+    tiles in view), a row of one object per tile (7,664 objects in view) took
+    3.4 milliseconds a frame, and each row of several per tile, with 32,302 to
+    32,768 objects in view, took 10 to 17 milliseconds.  Built to 5.0 and drawn
+    to that depth (18,894 tiles in view), a row took 9.7 to 18 milliseconds,
+    and on a deep tiling of 1,393,402 tiles eleven rows, each with the full
+    32,768 objects in view, took 315 milliseconds a frame.  With Black beyond
+    the range at z_max = 2, the rows took 1.5 to 14 milliseconds at depth 4.5
+    and 6.4 to 16 at 5.0, as the objects wholly beyond the black end are passed
+    over.  Each object is then drawn in full detail (see "What the view
+    changes").  So a deep view with several dense rows draws slowly.  Fewer
+    rows, fewer objects per tile, a shallower drawing depth (Draw out to) or,
+    with Black beyond the range, a lower Redshift color range make the frames
+    faster.
 -   The de Sitter view draws at most 32,768 objects of one row (16,384
-    before version 6.3).  One object per tile gives pi^2 / Vol objects, so
-    1,024 per tile give about 10,700 in Hyperbolic First, the program's space
-    with the smallest tiles, and the limit is reached only in a space whose
-    tiles are about a third of that size.  Beyond the limit the objects of
-    the farthest tiles are left out.  The panel says so for the objects at
-    vertices only.
+    before version 6.3).  Beyond the limit the objects of the farthest tiles
+    are left out, and the panel's line "Objects in the de Sitter view" adds
+    "(limit reached; the farthest are left out)".  With every object drawn
+    (since version 6.3.2), a row of one object per tile reaches the limit
+    when the view holds the objects of 32,768 tiles, and a row of 1,024 per
+    tile when it holds those of 32.
 -   The depth buffer's values have 32 bits.  Since version 6.3.1 a
     hyperbolic space gets them in a way that keeps their precision at every
     distance (see "Version 6.3.1" in "Changes from Weeks' code").  Two images

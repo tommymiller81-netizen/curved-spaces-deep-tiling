@@ -659,8 +659,9 @@ static bool TileShowsObject(
 //	the observer's images are drawn as before.  The part of an object beyond the horizon,
 //	where U.w < 0, is clipped away.
 //
-//	The view's density, 1/(z + 1)³ times the tiling's, is the renderer's work:
-//	CollectDeSitterObjects() chooses the objects to draw.
+//	Which objects to draw is the renderer's work:  CollectDeSitterObjects() chooses them
+//	(since version 6.3.2 every object of the tiles drawn;  versions 6.2 to 6.3.1 kept
+//	1/(z + 1)³ of them).
 //
 //	A spherical space is de Sitter's elliptical space, and its geometry is already
 //	the proper one.  There the view draws the space out to the horizon at distance π/2,

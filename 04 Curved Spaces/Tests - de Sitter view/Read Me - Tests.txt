@@ -1,5 +1,5 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3)
-=====================================================================
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.2)
+=======================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
 "Read Me - Deep Tiling.txt").  They run the program's own C code and its own
@@ -30,254 +30,189 @@ It needs clang and python3.  On macOS the Command Line Tools or Xcode provide
 both.  On Linux it also needs the blocks runtime (the package
 libblocksruntime-dev on Debian and Ubuntu).
 
-The numbers below are from 9 December 2026, on one core of a Linux computer
-(x86-64, clang 18.1.3), those of version 6.3 from 14 December 2026 and those
-of test 13 from 20 December 2026, on the same kind of computer.  Every test
-passed.  With version 6.3's tests the full set took 5 minutes 22 seconds and
-the short set half a minute;  test 13 adds 13 seconds to each.  On macOS the
-numbers differ a little (see "Tests on GitHub").
+The numbers below are from 21 December 2026 (version 6.3.2), on one core of
+a Linux computer (x86-64, clang 18.1.3), but for those of tests 6 to 12,
+which run on a Mac only and give their own dates.  Every test passed.  The
+full set took 4 minutes 54 seconds and the short set 1 minute 12 seconds.
+On macOS the numbers differ a little (see "Tests on GitHub").
 
 
 What the tests check
 --------------------
 
-1.  The numbers that decide which objects are kept (test-kept-objects.c,
-    part 1).
+1.  Where "Black beyond the range" leaves an image no light
+    (test-kept-objects.c, part 1;  since version 6.3.2).
 
-    The view keeps an object while u cosh^3 d < 1.  Here d is the object's
-    distance and u is the object's own number, uniform from 0 to 1.  The test
-    draws the numbers of two million tiles for rows of 1, 2, 3, 6, 12, 20 and
-    64 objects.  It checks that the numbers are uniform, that the smallest
-    number of a tile follows the law of a smallest number, and that the
-    numbers of two objects, of two rows, and of two tiles with neighboring
-    seeds are not correlated.
+    With "Black beyond the range" on, an image keeps no light from the end of
+    the Redshift color range, z_max, on, and the view leaves out the objects
+    that lie wholly beyond that end.  The program finds the end as a
+    distance, cosh d, for the distance law in use (DeSitterBlackCosh()).  The
+    test writes the laws' redshifts out again (z + 1 = cosh d for de Sitter's
+    law, z = d for the Hubble law, z + 1 = 1/cos d for the elliptical law,
+    the same for the two laws with the metric's luminosity distance, and none
+    for None) and finds the end by bisection.  It tries the seven choices of
+    the Distance law menu in a hyperbolic, a flat and a spherical space, and
+    in a spherical space with the view on, with eight ranges from 0.1 to
+    1,000,000, the three color settings, and the checkbox off and on:  1,344
+    settings, 348 of them with a black end.  The two agree to 1 part in a
+    million million.  There is no end where the checkbox is off, the colors
+    are off or the law gives no redshift.  At the end an image keeps no
+    light, and a little nearer it keeps some.
 
-    Far objects are kept only when u is very small.  Of 100 million numbers,
-    the share below 0.01, 0.0001 and 0.000001 is checked, for rows of 1, 20
-    and 64 objects.  Example:  10,089 of 100 million numbers lie below 0.0001
-    in rows of 64, where 10,000 are expected, give or take 100.
+2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 8).
 
-    The objects of a tile must be kept independently of one another.  So the
-    number of a tile's numbers below a bound P must follow the binomial law.
-    Its mean and variance are checked over a million tiles, for rows of 4, 20
-    and 64 objects and P = 0.3 and 0.005.  All lie within 2 standard
-    deviations.
+    Since version 6.3.2 the view keeps every object of the tiles in reach,
+    less those that two settings leave out:  "Limit at z = 255", and "Black
+    beyond the range", which leaves out the objects that lie wholly beyond
+    the black end.  (Versions 6.2 to 6.3.1 kept each object with the
+    probability 1/(z + 1)^3, and these tests were about that thinning:  the
+    uniformity and independence of the objects' numbers, the density in
+    shells of proper distance, and the counts by redshift.  Those checks went
+    with the thinning, and so did the check that rows of 64 or fewer keep
+    the objects of version 6.2.2, which was about the objects that the
+    thinning kept.  Version 6.3.2 does not change how the objects' places
+    are made.)
 
-    Rows of 1,024 objects (since version 6.3):  the same checks over 100,000
-    tiles, the binomial law for P = 0.3 and 0.005 included.  On 14 December
-    2026 one of the figures, the mean number below 0.3 in a tile, lay 2.7
-    standard deviations below the binomial law's (307.07 against 307.20);
-    the test allows 4.5.  A run of a million tiles outside the tests found
-    the share below 0.3, 0.005, 0.5 and 0.9 within 0.8 standard deviation of
-    each, so that one was chance.
-
-2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 10).
-
-    Parts 2 to 6 use the program's five hyperbolic sample spaces:  Hyperbolic
+    Parts 2 to 5 use the program's five hyperbolic sample spaces:  Hyperbolic
     First, Second and Third and the Mirrored Dodecahedron with tilings built
     to depth 5.0, and Seifert Weber R to depth 5.5.  They have 60,137 to
-    271,151 tiles.
+    271,151 tiles.  The short set uses Hyperbolic First built to depth 4.5.
 
     Part 2.  The program's routine (CollectDeSitterObjects) must keep exactly
     the objects that a plain count keeps.  The plain count takes every object
     of every tile straight from the definitions, with none of the routine's
-    shortcuts.  Each space is tried with three settings of the rows and five
-    observers:  one at the center of the tile, two at random, and two at
-    vertices of the tile, where the observer is farthest from the center.
-    Some views are mirror-reversed.  That makes 75 cases with 11 rows of
-    objects each.  In all 825 the two lists are the same, object for object,
-    and their matrices agree to 1 part in a million million.
+    shortcuts, and finds what the black end leaves out in another way:  with
+    angles on the hemisphere of the 3-sphere that is the proper geometry,
+    where an object's nearest point lies at the angle chi - alpha from the
+    observer, chi being its center's angle and alpha its own angular radius.
+    So that the plain count can take every object, the part draws each space
+    to the depth at which at most 1,500 tiles count:  2.5 in Hyperbolic
+    First, Second and Third and 2.75 in the others, with 949 to 1,365 tiles.
+    Each space is tried with the rows set in three ways (the same points in
+    every tile;  each tile its own points, with variety;  and that with some
+    tiles empty and numbers that vary), with ten settings, and with five
+    observers for half of the settings and two for the others:  at the
+    center of the tile, at the two vertices of the tile farthest from its
+    center, and at random.  Some views are mirror-reversed.
 
-    The number kept is also compared with its expectation, the sum of the
-    objects' probabilities p = 1/cosh^3 d.  Over the 75 cases the difference
-    ranges from -2.19 to +2.70 standard deviations, with a root mean square
-    of 1.16.  The 15 cases of a space are not independent of one another:
-    its observers see the same tiles with the same numbers.
+    The settings:  every object, as points;  the limit at z = 255;  black
+    beyond z = 2;  black beyond z = 0.5;  the Hubble law, black beyond
+    z = 1.2;  the elliptical law with the metric's luminosity distance, black
+    beyond z = 1, with the limit;  black beyond z = 0.1, with objects so large
+    that the observer is inside the nearest;  black beyond z = 0.3, with
+    objects so small that in the far tiles only the largest of a row's
+    variety can reach nearer than the black end;  and the black end with the
+    colors off and with no redshift, which must leave nothing out.  In every
+    case of every space the routine's list is the plain count's, object for
+    object, with the same distance, entry and matrix.  That makes 525 cases
+    of 11 rows each.  Over them the plain count takes 145 million objects,
+    the routine and the plain count keep the same 66 million, and their
+    matrices agree to 1 part in a million million.  No object lay so near the
+    limit or the black end that rounding could decide it either way.  The
+    limit at z = 255 lies beyond the depth of this part, except in Seifert
+    Weber R, whose large tiles reach past d = 6.24:  there it leaves out a
+    few hundred objects of each setting that has it.  Parts 6 and 7 reach it
+    in Hyperbolic First and the Mirrored Dodecahedron too.
 
-    Part 3.  With a view (a width, a height and a zoom), the routine may
+    Part 3.  When a row has more objects than the list holds (32,768 in the
+    program), the routine must keep those that come first in the tiles'
+    order, which runs from near to far, sorted by distance, and must say that
+    it left some out, and only then.  The test tries lists with room for 7
+    more than all, for all, for one less, for a third and for one.  When a
+    list ends between two objects of one tile, the order of the tile's
+    objects decides which one stays, so the test also tries up to six lists
+    that end there, the farthest such places first.  With three settings
+    (every object, black beyond z = 0.5, and the small objects of black
+    beyond z = 0.3) and two observers:  558 to 683 lists in each space, 266
+    to 355 of them ending between two objects of a tile, every one right.
+
+    Part 4.  With a view (a width, a height and a zoom), the routine may
     leave out objects that cannot show.  It must never leave out one that
-    shows.  Four views and four object sizes are tried in each space.  Over
-    these 16 trials in Hyperbolic First, 43,992 objects are kept, 14,670 of
-    them reach into the view, and the routine passes 15,325.  None that shows
-    is left out in any space.
+    shows.  Four views and four object sizes are tried in each space, with
+    every object and with black beyond z = 0.5.  In Hyperbolic First the
+    routine keeps 5,938,282 objects in the whole sky over these 32 trials,
+    2,319,070 of them reach into a view, and with the views it passes
+    2,447,664, 5.5% more than show.  None that shows is left out in any
+    space.
 
-    Part 4.  The kept objects must fill the proper volume of the static
-    universe evenly.  The proper geometry is a hemisphere of the unit
-    3-sphere, where the proper distance chi has sin(chi) = tanh d.  Every tile
-    gets 512 objects at random places.  They are counted in shells of proper
-    distance.  The first shell reaches chi = 20 degrees.  The next are 5
-    degrees thick, out to 85 degrees (z = 10.5).  Three more reach z = 16, 32
-    and 64.  A shell is used only where the tiling is sure to hold all of its
-    objects, and each of three observers is tested alone.  There are three
-    checks.
+    Part 5 prints how long the routine takes in a frame, with the space drawn
+    to its full depth, for a view of 1600 by 900 pixels.  The times depend on
+    the computer.  On this one a row took 1.5 to 23 milliseconds a frame in
+    tilings of 60,137 to 271,151 tiles.  The rows that fill the list of
+    32,768 objects took 8 to 23 milliseconds, and the tiles' centers 1.5 to
+    16.  With black beyond z = 2 a row took 1.0 to 17 milliseconds.  The
+    program's usual culling and sorting of the tiles took 1.4 to 20
+    milliseconds a frame in the same tilings.  In version 6.2, which kept few
+    of the far objects, a row of 64 objects a tile took 0.3 to 1.1
+    milliseconds.
 
-    (a) The sum of the probabilities p of all the objects in a shell, kept or
-        not, must be the density n times the shell's proper volume.  In
-        redshift this is the count dN/dz = n 4 pi sqrt(z(z+2))/(z+1)^3.  The
-        near shells hold few objects (the first shell's sum is 8 to 100), so
-        their sums scatter, by up to 44 percent in the largest tile.  From
-        z = 2.9 on the sums agree with n times the volume to within 0.7
-        percent in every space.  (These figures are for the first observer
-        of each space, whose table the test prints.)
+    Part 6.  A tile must keep the same objects in every tiling that holds it.
+    This part builds a telescope tiling in three spaces:  the ball of tiles
+    of the full tiling, and a cone of tiles beyond it.  The full tilings are
+    built to depth 5.0.  The cones reach depth 6.5 with a half-angle of 0.4
+    radian in Hyperbolic First and the Mirrored Dodecahedron, and depth 7.0
+    with 0.3 radian in Seifert Weber R.  The telescope tilings have 481,753,
+    108,965 and 55,688 tiles.  Out to 2.5 from the observer, where the full
+    tiling is sure to hold every object, the two tilings keep the same
+    62,764, 13,322 and 5,125 objects of all the rows, at places that agree to
+    2.1e-14.  On the telescope tiling, out to the cone's depth, the routine
+    keeps exactly the objects of the plain count with four settings:  every
+    object;  the limit at z = 255, which there leaves out 594,930, 250,684 and
+    453,044 of the 1,586,952, 435,860 and 612,568 objects;  black half a unit
+    short of the drawing depth, with small objects;  and the limit with black
+    beyond z = 200.  The rows compared are the tiles' centers and two rows of
+    one and two objects a tile, and in Seifert Weber R also the faces and the
+    vertices.  In the other two spaces those rows have more objects than the
+    test's budget.
 
-    (b) The number of objects kept in a shell must scatter about n times the
-        volume as a Poisson count does.  For the 15 observers chi-square is
-        7.1 to 23.8, with 15 to 17 degrees of freedom.
-
-    (c) The number kept in a shell must scatter about the shell's own sum of
-        p, with the variance sum of p(1 - p).  Here the objects' places are
-        given and only their numbers are random, so this check tells whether
-        the numbers depend on the places.  For the 15 observers chi-square is
-        8.5 to 23.6, with 15 to 17 degrees of freedom.  Over the first
-        observer of each space it is 79.6 with 83 degrees of freedom.
-
-    The density n is fitted to the sums of check (a), and 512/n is then the
-    volume of a tile.  The fit gives 0.9423 to 0.9425 for Hyperbolic First,
-    4.3033 to 4.3067 for the Mirrored Dodecahedron and 11.205 to 11.226 for
-    Seifert Weber R.  For comparison:  the Weeks manifold has the volume
-    0.942707 (the value in Wikipedia's article "Weeks manifold";  Hyperbolic
-    First has that volume and is taken here to be that manifold).  The
-    regular hyperbolic dodecahedra with dihedral angles of 90 and 72 degrees
-    have the volumes 4.306208 and 11.199065.  Those two were computed for
-    this note from Lobachevsky's formula and were not looked up.  The fit
-    gives 0.9811 to 0.9813 for Hyperbolic Second and 1.0146 to 1.0147 for
-    Hyperbolic Third.  Those two were not compared with published volumes.
-
-    The program's own estimate of a tile's volume counts tiles in a ball.  It
-    is off by 1.3 percent for the Mirrored Dodecahedron (4.2506) and by 1.8
-    percent for Seifert Weber R (11.3998).  The test allows the fitted
-    density to differ from that estimate by 3 percent.
-
-    Part 5 prints how long the routine takes in a frame, once its lists of
-    tiles are made (part 9 times the first frame).  The times depend on the
-    computer.  On this one a row of 64 objects in each tile took 0.3 to 1.1
-    milliseconds a frame, in tilings of 60,137 to 271,151 tiles.  The
-    program's usual culling and sorting of the tiles took 1.6 to 16
-    milliseconds a frame in the same tilings.
-
-    Part 6.  For one observer in each space, with every row shown (objects
-    at tile centers, face centers and vertices, and eight rows of several
-    per tile), the objects kept are counted in nine ranges of redshift and
-    compared with their expectations.  The five spaces one by one give
-    chi-squares of 13.2, 7.6, 16.1, 19.3 and 8.9, each with 9 degrees of
-    freedom.  Their sum, 65.1 with 45 degrees of freedom, is on the high
-    side:  chance gives a sum that high about once in 40 times.  With the
-    five spaces' counts added up range by range, chi-square is 25.9 with 9
-    degrees of freedom.  Chance gives a value that high about once in 500
-    times.  The test allows up to 30.
-
-    Because of that value, the question was tested four more ways.  The share
-    of very small numbers is right (test 1).  The number kept in a tile is
-    binomial (test 1).  Check (c) of part 4, which has many more objects,
-    finds nothing.  And part 7, below, repeats the count with other numbers
-    and finds nothing.  The 25.9 is taken here to be chance.  It is reported
-    so that the reader can judge.
-
-    Part 7.  The numbers of a space's tiles are one sample.  This part gives
-    every object a new number, 20 times over, in Hyperbolic First built to
-    depth 4.5 (99,867 tiles), with the rows as in part 6.  Over the 20 sets,
-    the mean number kept in each of the nine ranges of redshift lies within 1
-    standard deviation of its expectation.  All 180 counts together give a
-    chi-square of 190.5 with 180 degrees of freedom.
-
-    Part 8.  A tile's numbers come from the tile alone, so a tile must keep
-    the same objects in every tiling that holds it.  This part builds a
-    telescope tiling in three spaces:  the ball of tiles of the full tiling,
-    and a cone of tiles beyond it.  The full tilings are built to depth 5.0.
-    The cones reach depth 6.5 with a half-angle of 0.4 radian in Hyperbolic
-    First and the Mirrored Dodecahedron, and depth 7.0 with 0.3 radian in
-    Seifert Weber R.  The telescope tilings have 481,753, 108,965 and 55,688
-    tiles.
-
-    On the telescope tiling the routine again keeps exactly the objects of
-    the plain count:  2,722, 621 and 220 of them, at -2.01, +1.16 and -0.47
-    standard deviations from their expectations.  (The -2.01 is in
-    Hyperbolic First, with the same tiles' numbers as in part 2, so it is
-    not independent of that space's counts there.)  Out to the distance to
-    which the ball is sure to hold every object, the full tiling and the
-    telescope tiling keep the same 2,688, 602 and 206 objects, at places
-    that agree to 1.5e-14.  The telescope tiling keeps 34, 19 and 14 more
-    beyond that distance.
-
-    Part 9.  The deep tiling is the full tiling followed by a horn of tiles
+    Part 7.  The deep tiling is the full tiling followed by a horn of tiles
     around the line of sight (see "The deep tiling around the view" in the
     main Read Me).  The program builds it once a narrow view is still, and
     brings the full tiling back when you move.  The test takes the same steps
     with the program's own routines, for a view of 1600 by 1000 pixels and
-    one observer.  There are four checks.
+    one observer.  There are three checks.
 
-    (a) On the deep tiling the routine must keep exactly the objects of the
-        plain count.
+    (a) Every object that the full tiling keeps, out to the distance to
+        which the full tiling is sure to hold every object, the deep tiling
+        must keep too, at the same place, and no other.
 
-    (b) Every object that the full tiling keeps must be kept in the deep
-        tiling, at the same place.  Out to the distance to which the full
-        tiling is sure to hold every object, the deep tiling must keep no
-        others.
+    (b) On the deep tiling the routine must keep exactly the objects of the
+        plain count, with the four settings of part 6.
 
-    (c) The objects that the deep tiling adds are those of the tiles that it
-        adds.  Their number must have the mean and the scatter that the two
-        plain counts give.
-
-    (d) With the full tiling back, the routine must keep what it kept
+    (c) With the full tiling back, the routine must keep what it kept
         before, the same in every digit.
 
     Five cases are tried.  "Depth" is the depth the full tiling is built to,
-    and "field" the field of view in degrees.
+    "field" the field of view in degrees, (a) the number of objects that
+    check (a) compares, and (b) the number of the plain count's objects, in
+    every row but in the last case, where only the tiles' centers fit the
+    test's budget.
 
-                                           tiles            objects kept
-        space             depth field    full       deep    full   deep  more
-        Hyperbolic First    3.0    30    4,851     10,633  2,568  2,603    35
+                                             tiles                objects
+        space             depth field     full       deep       (a)       (b)
+        Hyperbolic First    3.0    30    4,851     10,633   298,656 1,437,248
         the same, some
-          tiles empty       3.0    30    4,851     10,489  2,004  2,026    22
-        Mirrored Dodec.     2.0    40      123        744    474    490    16
-        Seifert Weber R     3.0    40      465      3,509    213    224    11
-        Hyperbolic First    5.5    30  737,573  1,393,402  2,738  2,739     1
+          tiles empty       3.0    30    4,851     10,489   236,831 1,085,792
+        Mirrored Dodec.     2.0    40      123        744    12,172    53,777
+        Seifert Weber R     3.0    40      465      3,509     9,768   284,592
+        Hyperbolic First    5.5    30  737,573  1,393,402   300,288   780,852
 
-    All four checks pass in the five cases.  The places agree exactly.  The
-    numbers expected in the last column are 35.1, 25.9, 18.3, 12.5 and 1.3,
-    give or take 5.9, 5.1, 4.3, 3.5 and 1.1.  In the last case the horn
-    comes in two stages, as the program builds a horn of more than 400,000
-    tiles.
+    All three checks pass in the five cases.  The places agree exactly.  The
+    limit at z = 255 leaves out objects in the last two cases.  In the last
+    case the horn comes in two stages, as the program builds a horn of more
+    than 400,000 tiles.
 
-    The first four cases use shallow full tilings, so that the deep tiling
-    adds enough objects to test.  The program's own tilings are built to
-    depth 5.0 or 6.0 by default.  At such depths the deep tiling adds almost
-    nothing to the view, as the last case shows:  an object at d = 5.5 is
-    kept with probability 1/cosh^3 d, which is 1 in 1.8 million.
+    With all eleven rows shown, the objects in the view took 3.4 to 51
+    milliseconds a frame on the deep tilings of the first four cases, and
+    315 milliseconds on the last, where each of the eleven lists was full
+    (360,448 objects).  In version 6.2, which kept few of the far objects,
+    all eleven rows took 3 milliseconds a frame on that deep tiling, in
+    every direction.
 
-    The first frame on a new tiling takes longer than the frames after it,
-    because each tile gets its number and each row its list of tiles.  With
-    all eleven rows shown, the first frame on the deep tiling of 1,393,402
-    tiles took 461 milliseconds, and the next one 3 milliseconds.  In the
-    four smaller cases the first frame took 1 to 6 milliseconds.
-
-    Part 10 (since version 6.3, which allows up to 1,024 objects of a row in
+    Part 8 (since version 6.3, which allows up to 1,024 objects of a row in
     a tile in the de Sitter view).
 
-    (a) Rows of 64 or fewer must keep exactly the objects that version 6.2.2
-        kept.  The part sets the rows as in part 2, in its three ways, and
-        takes the objects that the rows keep for three observers, in the
-        whole sky and in a view of 1600 by 900 pixels, once with the de
-        Sitter view off and once with it on.  The objects of each way go into
-        one number, a fingerprint:  each row's number of objects, and each
-        object's entry of its row's variety, its distance (cosh d to four
-        decimals) and the parity of its image.  The fingerprints that the
-        code of version 6.2.2 gives on Linux were computed on 14 December
-        2026 and are written in the test, for the six tilings that the full
-        set and the short set use.  The new code must give the same ones,
-        with the view off and with it on.
-
-        The rows at the faces and at the vertices are left out of the
-        fingerprints.  On GitHub's Mac their objects differ from Linux's
-        with the code of version 6.2.2 too (part 2's counts of them differ,
-        on the same tilings):  the first face of each glued pair in the
-        Dirichlet domain's list of faces takes the object at the face, and
-        the order of that list can change with the processor's rounding.
-        Version 6.3 changes nothing in those rows.  When a fingerprint
-        differs, the test prints a short number for each row, faces and
-        vertices included, to show which rows differ.
-
-    (b) The numbers per tile with the de Sitter view off and on.  With the
+    (a) The numbers per tile with the de Sitter view off and on.  With the
         view off a row may show at most 64 objects a tile, and with it on, in
         a hyperbolic space, 1,024.  A row of 1,024 keeps that number when the
         view is turned off and on again, and the views draw it as 64 and
@@ -287,12 +222,12 @@ What the tests check
         tile to tile may show the same numbers with the view on as off.  With
         numbers that vary uniformly from 0 to twice the row's number, a row of
         1,024 must show 48 a tile on average with the view off (the smaller of
-        64 and 128 u, for u uniform from 0 to 1) and 768 with it on.  In
-        Hyperbolic First built to depth 5.0 it showed 48.2 and 768.6, over
-        about 270,000 tiles.  Rows of 1,000 and 24 that differ from tile to
-        tile must keep no two objects at the same place.
+        64 and 128 u, for u uniform from 0 to 1) and 768 with it on.  In the
+        five spaces it showed 48.1 to 48.3 and 766.9 to 769.7, over 59,893 to
+        271,109 tiles.  Rows of 1,000 and 24 that differ from tile to tile
+        must keep no two objects at the same place.
 
-    (c) More than 64 evenly spread points, chosen by Mitchell's best
+    (b) More than 64 evenly spread points, chosen by Mitchell's best
         candidate (run-tests.sh's "More than 64 evenly spread points", in
         three spaces in the short set and five in the full set):  1,024 points
         must lie in the Dirichlet domain, come out the same each time, and lie
@@ -300,12 +235,12 @@ What the tests check
         points' images in the neighboring tiles included, must be at least
         twice as far as for random points, and on average 1.2 times as far.
         The least distances were 0.055 to 0.121, against 0.0006 to 0.023 for
-        random points, and the points took 0.19 to 0.30 s.  The Mirrored
+        random points, and the points took 0.26 to 0.39 s.  The Mirrored
         Dodecahedron is in the short set because of its mirror faces:  before
         each candidate was kept away from its own images too, two points came
         within 0.0002 of each other across a mirror face.
 
-    (d) Rows of up to 1,024 a tile against the plain count, as in part 2:
+    (c) Rows of up to 1,024 a tile against the plain count, as in part 2:
         every object that the view keeps must be one that the plain count
         keeps, and the other way around, with the same distance, entry and
         matrix.  The rows are set in three ways:  one row of 1,024, the same
@@ -315,13 +250,18 @@ What the tests check
         numbers that vary, so that a tile may show up to 824 of the first
         row.  Those numbers must reach beyond 127, which a tile's 7-bit count
         cannot hold, and average 484.5 (the smaller of 824 and 1,000 u):  in
-        Hyperbolic First they averaged 482.5 over 22,063 tiles.  Two observers
-        each, at depths 1.0 less than in part 2.  Each observer's number kept
-        must lie within 5 standard deviations of the number expected:  in
-        Hyperbolic First a row of 1,024 kept 10,554 objects, 1.0 standard
-        deviation above the 10,457.5 expected.  For a row of 1,024 in every
-        tile the first frame took 20 to 82 milliseconds, and the next 2.5 to
-        9.
+        the five spaces they averaged 479.7 to 488.3.  The tilings are built
+        to depth 1.0 less than in part 2 and drawn to depth 1.5, with two
+        observers each and three settings:  every object;  black beyond
+        z = 0.5;  and black beyond z = 0.3 with objects of Klein radius 0.1,
+        whose far tiles keep a few of their largest objects, the only ones
+        that the routine visits there (see "Version 6.3.2" in the main Read
+        Me's "Changes from Weeks' code").  With that setting the test also
+        takes lists that end between two objects of a tile, as part 3 does:
+        12 to 36 for each way of setting the rows in each space.  Every list
+        is the plain count's.  The row of 1,024 in every tile kept 79,872 to
+        138,240 objects in the whole sky, and a frame took 19 to 53
+        milliseconds after the first.
 
 3.  The kept objects as the renderer takes them (test-instance-buffers.c).
 
@@ -332,7 +272,10 @@ What the tests check
     mirror-reversed images from near to far, and all of them from far to
     near.  It checks that nothing is written past the end of a buffer, and
     that bands of equal proper depth (1, 2, 5 or 16 of them) hold the right
-    objects.  56,337 checks in three spaces, all passed.
+    objects.  Since version 6.3.2, whose view keeps every object of the
+    tiles that it draws, the spaces are drawn to depth 2, where each row's
+    objects fit the test's list.  3,446,565 checks in three spaces, all
+    passed.
 
 4.  The GPU functions with the view off (test-gpu-view-off.cpp).
 
@@ -361,9 +304,13 @@ What the tests check
     geometry, its place on the screen, its depth, the cut at the horizon, its
     redshift and its dimming.  It also checks that a vertex of an object
     lands on the screen where a point of a wall at the same place lands, with
-    the same depth.  1,824,626 checks, all passed.  The largest difference in
-    a vertex's position is 2.3e-07, in the GPU's clip coordinates, which are
-    of order 1.  That is the rounding of single precision.
+    the same depth.  138,131,166 checks, all passed.  (Since version 6.3.2
+    the view keeps every object of the tiles that it draws, so the test
+    takes many more:  41,736 to 43,890 in each space, the nearest and the
+    farthest 40 of each list and every 23rd of the rest.  With version 6.2's
+    objects it made 1,824,626 checks.)  The largest difference in a vertex's
+    position is 3.4e-07, in the GPU's clip coordinates, which are of order
+    1.  That is the rounding of single precision.
 
     It also measures the size law.  A ball of fixed proper size is drawn at
     several distances.  Its angular radius on the screen is compared with
@@ -373,7 +320,7 @@ What the tests check
 
     It checks spherical spaces with the view:  z + 1 = 1/cos d,
     D_L = sin d (D_L is the luminosity distance), and the far clipping plane
-    at the horizon, d = pi/2.  23,946 checks.
+    at the horizon, d = pi/2.  23,830 checks.
 
     It checks the two distance laws with the second luminosity distance,
     the last two of the Distance law menu.  The C functions must give the
@@ -394,15 +341,15 @@ What the tests check
     colors are of either kind, on either background, with several laws.  At
     places all over each triangle the color that the fragment function gives
     is compared with a separate calculation from that place's own distance.
-    Of 200,694 fragments, 53,110 came out black and 23,069 partly faded.
+    Of 201,121 fragments, 54,172 came out black and 22,769 partly faded.
     With the setting off, the color must be the one that the redshift at the
     triangle's corners gives, as before.  A wall whose corners lie beyond
     the range and whose middle lies within it must be black at the corners
     and lit in the middle.  Where there is no redshift to color by, the
     setting must change nothing.  Points and stars must fade by the same
-    rule, and the legend's line must say "black beyond".  2,261,913 checks.
+    rule, and the legend's line must say "black beyond".  2,266,967 checks.
 
-    In all, test 5 makes 4,162,920 checks, and all pass.
+    In all, test 5 makes 140,474,398 checks, and all pass.
 
 6.  The Deep Field window's images opened from files
     (support/mac/test-deep-field-files.m;  since the changes after version
@@ -808,17 +755,28 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 45 breakages.  31 are of what version 6.2 added on 9 December
+The list has 54 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
-11 (D01 to D11) are of version 6.3's rows of up to 1,024 objects a tile:  the
-limits and the counts that the views draw, the tiles' numbers in full, the
-blocks of objects that the thinning passes over, and the evenly spread
-points.  3 (E01 to E03) are of version 6.3.1's depth of hyperbolic spaces:
-the tiles' matrices sheared, made plain again on the GPU, and the de Sitter
-view's w - z.  The 31 were noticed on 9 December, the 11 on 14 December and
-the 3 on 20 December 2026.
+9 (D01 and D04 to D11) are of version 6.3's rows of up to 1,024 objects a
+tile:  the limits and the counts that the views draw, the tiles' numbers in
+full, and the evenly spread points.  (D02 and D03, of the blocks of objects
+that the thinning passed over, went with the thinning in version 6.3.2.)
+3 (E01 to E03) are of version 6.3.1's depth of hyperbolic spaces:  the
+tiles' matrices sheared, made plain again on the GPU, and the de Sitter
+view's w - z.  11 (F01 to F11) are of version 6.3.2's settings that leave
+objects out:  the black end of the color range, for each object and for
+each tile, with the observer inside an object, for the Hubble law and with
+the colors off;  the limit at z = 255, ignored and always on;  and the far
+tiles where only the largest objects are visited.  The 31 were noticed on 9
+December, the 11 of version 6.3 on 14 December, the 3 on 20 December and the
+11 on 21 December 2026, when the whole list was run again and every one was
+noticed but F10.  A far tile then kept at most one object of those it
+visits alone, so their order could not show.  Part 8c now has a setting
+whose far tiles keep several, and lists cut between two objects of a tile,
+and F10 was noticed too.
+
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
 or dropped.
@@ -999,14 +957,16 @@ until it is fixed.
         1024 per tile".  With the view off, or in a space that is not
         hyperbolic, the items beyond 64 are dimmed and their tool tip says
         why, and the line reads "... of at most 64 per tile".
-    -   Set a row to 1,024.  The view fills with objects, about 10,700 of
-        them in the whole sky.  As you move, the program should stay smooth;
-        note the frame rate if it does not.
+    -   Set a row to 1,024.  The view fills with objects.  Since version
+        6.3.2, which draws every object, the row reaches the limit of 32,768
+        objects, and the line "Objects in the de Sitter view" below the tabs
+        adds "(limit reached; the farthest are left out)".  Note the frame
+        rate as you move.
     -   Turn the view off.  The row keeps 1,024 in its menu, the summary
         shows 64 and adds "More per tile, as set, in the de Sitter view of a
         hyperbolic space.", and the legend does not.  Turn it on again:  the
         objects are those shown before.
-    -   With rows of 64 or fewer, everything looks as in version 6.2.2.
+    -   With the view off, rows of 64 or fewer look as in version 6.2.2.
 
 10. The narrowest views and the panel (since version 6.3.1).  Open Hyperbolic
     First, show the Earth at the tile centers, and turn on "Draw deeper as
@@ -1024,6 +984,26 @@ until it is fixed.
         its close button, quit and open the program:  it stays hidden until
         Command-D.  View > Deep Tiling Panel Layout chooses the panel's form,
         and shows the panel.
+
+11. Every object in the de Sitter view (since version 6.3.2).  Open
+    Hyperbolic First, show the Earth at the tile centers, and turn "de Sitter
+    view" on (Light tab).
+
+    -   The note beside the checkbox reads "Image sizes go as 1/tanh d. Every
+        object is drawn, so far away the images fill the sky."  Below it,
+        "Limit at z = 255" is off.  It is dimmed with the view off, and
+        hidden in spherical and flat spaces.
+    -   Below the tabs, the line "Objects in the de Sitter view: N" follows
+        the view:  N changes as you turn.
+    -   The far Earths overlap and fill the sky.  Turn on "Black beyond the
+        range" with a Redshift color range of 5:  the far sky goes dark.  With
+        the default, 200, the far Earths stay lit, as their near sides lie
+        nearer than z = 9 (see "Which objects are kept" in the main Read Me).
+    -   With the drawing depth beyond 6.24, turn on "Limit at z = 255":  the
+        objects beyond that distance go, and the count drops.
+    -   Note the frame rate with several rows of many objects per tile, at
+        the full depth.
+    -   With the view off, nothing has changed from version 6.3.1.
 
 Put the results in "What was tested before release" in the main Read Me.
 
@@ -1049,6 +1029,7 @@ test-kept-objects.c             tests 1 and 2
 test-instance-buffers.c         test 3
 test-gpu-view-off.cpp           test 4
 test-gpu-view-on.cpp            test 5
+test-gpu-reversed-depth.cpp     test 13 (since version 6.3.1)
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
