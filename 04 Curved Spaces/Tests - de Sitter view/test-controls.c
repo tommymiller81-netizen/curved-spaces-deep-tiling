@@ -162,6 +162,17 @@ static void TestCommands(void)
 	}
 	CHECK(ShortcutsAreEqual(theKeys.itsKeys[CommandSettings], Key(',', CMD)), "Settings isn't Command-comma");
 	CHECK(ShortcutsAreEqual(theKeys.itsKeys[CommandCheatSheet], Key('/', CMD)), "Cheat Sheet isn't Command-/");
+
+	//	Version 6.3.7:  the saved views' keys, beside Save Image's Command-S, in the Space menu.
+	CHECK(ShortcutsAreEqual(theKeys.itsKeys[CommandSaveView], Key('s', SHIFT | CMD)), "Save This View isn't Shift-Command-S");
+	CHECK(ShortcutsAreEqual(theKeys.itsKeys[CommandSavedViews], Key('s', OPT | CMD)), "Saved Views isn't Option-Command-S");
+	CHECK(gCommandInfo[CommandSaveView].itsMenu == MenuSpace && gCommandInfo[CommandSavedViews].itsMenu == MenuSpace
+		&& strcmp(gCommandInfo[CommandSaveView].itsAction, "commandSaveView:") == 0
+		&& strcmp(gCommandInfo[CommandSavedViews].itsAction, "commandSavedViews:") == 0,
+		"Save This View and Saved Views aren't the Space menu's commandSaveView: and commandSavedViews:");
+	CHECK(strcmp(gCommandInfo[CommandSaveView].itsName, "space.save-view") == 0
+		&& strcmp(gCommandInfo[CommandSavedViews].itsName, "space.saved-views") == 0,
+		"the saved views' commands aren't named space.save-view and space.saved-views");
 }
 
 

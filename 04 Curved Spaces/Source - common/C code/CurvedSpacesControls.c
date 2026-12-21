@@ -41,6 +41,8 @@ const CommandInfo	gCommandInfo[NumCommands] =
 	//	Space
 	{"space.change",				"Change Space\u2026",					MenuSpace,	NULL,	"commandChooseSpace:",			-1,	{'o', CMD}		},
 	{"space.flat-comparison",		"Flat Comparison",						MenuSpace,	NULL,	"commandFlatComparison:",		-1,	{'f', CMD}		},
+	{"space.save-view",				"Save This View\u2026",					MenuSpace,	NULL,	"commandSaveView:",				-1,	{'s', SHIFT | CMD}},	//	version 6.3.7
+	{"space.saved-views",			"Saved Views\u2026",					MenuSpace,	NULL,	"commandSavedViews:",			-1,	{'s', OPT | CMD}	},	//	version 6.3.7
 	{"space.restore-defaults",		"Restore Defaults for This Space",		MenuSpace,	NULL,	"commandRestoreSpaceDefaults:",	-1,	NONE			},
 	{"space.restore-all-defaults",	"Restore All Defaults\u2026",			MenuSpace,	NULL,	"commandRestoreAllDefaults:",	-1,	NONE			},
 

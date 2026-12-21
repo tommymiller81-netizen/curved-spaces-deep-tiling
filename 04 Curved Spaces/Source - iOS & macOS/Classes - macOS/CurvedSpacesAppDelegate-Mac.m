@@ -6,12 +6,14 @@
 //	Modified November 2026:  added the Flat Comparison and Deep Tiling Controls… menu items.
 //	Modified December 2026 (version 6.3.3):  added Settings…, the field-of-view items and Help > Cheat Sheet;
 //	every menu key now comes from the settings (CurvedSpacesSettings.m), and a game controller flies too.
+//	Modified December 2026 (version 6.3.7):  added the Space menu's saved views (CurvedSpacesSavedViews.m).
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
 #import "CurvedSpacesDeepField.h"		//	the program's icon (version 6.2.2)
 #import "CurvedSpacesSettings.h"		//	version 6.3.3
 #import "CurvedSpacesGamepad.h"			//	version 6.3.3
+#import "CurvedSpacesSavedViews.h"		//	version 6.3.7
 #import "GeometryGamesUtilities-Mac.h"
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -207,12 +209,14 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 					*theMenu,
 					*theSubmenu,
 					*theIconMenu,	//	version 6.2.2
-					*theLayoutMenu;	//	version 6.3.1
+					*theLayoutMenu,	//	version 6.3.1
+					*theSavedViewsMenu;	//	version 6.3.7
 	NSMenuItem		*theItemWithKeyModifier,
 					*theWindowItem,	//	version 6
 					*theIconItem,	//	version 6.2.2
 					*theLayoutItem,	//	version 6.3.1
-					*theHiddenItem;	//	version 6.3.3
+					*theHiddenItem,	//	version 6.3.3
+					*theSavedViewsItem;	//	version 6.3.7
 	unsigned int	i;
 	
 	static const struct
@@ -304,6 +308,19 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Flat Comparison"
 			action:@selector(commandFlatComparison:) keyEquivalent:@"f"];
+		//	Added December 2026 (version 6.3.7, English only):  a view saved with its space and settings,
+		//	to come back to (see CurvedSpacesSavedViews.h).  Open Saved View lists the newest ones;
+		//	its items are made each time the menu opens (-menuNeedsUpdate: in CurvedSpacesSavedViews.m).
+		[theMenu addItem:[NSMenuItem separatorItem]];
+		[theMenu addItemWithTitle:@"Save This View\u2026"
+			action:@selector(commandSaveView:) keyEquivalent:@""];
+		theSavedViewsMenu = [[NSMenu alloc] initWithTitle:@"Open Saved View"];
+		[theSavedViewsMenu setDelegate:[CurvedSpacesSavedViews sharedViews]];
+		theSavedViewsItem = [[NSMenuItem alloc] initWithTitle:@"Open Saved View" action:NULL keyEquivalent:@""];
+		[theSavedViewsItem setSubmenu:theSavedViewsMenu];
+		[theMenu addItem:theSavedViewsItem];
+		[theMenu addItemWithTitle:@"Saved Views\u2026"
+			action:@selector(commandSavedViews:) keyEquivalent:@""];
 		//	Added November 2026 (version 4, English only)
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		[theMenu addItemWithTitle:@"Restore Defaults for This Space"

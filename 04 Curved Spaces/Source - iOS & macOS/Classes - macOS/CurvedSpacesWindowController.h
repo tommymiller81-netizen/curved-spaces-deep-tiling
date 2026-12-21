@@ -5,6 +5,7 @@
 //
 //	Modified November 2026:  added -commandDeepTilingPanel: and -commandFlatComparison:.
 //	Modified December 2026 (version 6.3.3):  added the field-of-view commands of the View menu.
+//	Modified December 2026 (version 6.3.7):  added the saved views' commands of the Space menu.
 
 #import "GeometryGamesWindowController.h"
 #import "CurvedSpaces-Common.h"	//	for #defined symbols
@@ -51,6 +52,9 @@
 - (void)commandNarrowerFieldOfView:(id)sender;	//	added December 2026 (version 6.3.3)
 - (void)commandWiderFieldOfView:(id)sender;		//	added December 2026 (version 6.3.3)
 - (void)commandNormalFieldOfView:(id)sender;	//	added December 2026 (version 6.3.3)
+- (void)commandSaveView:(id)sender;				//	added December 2026 (version 6.3.7)
+- (void)commandSavedViews:(id)sender;			//	added December 2026 (version 6.3.7)
+- (void)commandOpenSavedView:(id)sender;		//	added December 2026 (version 6.3.7):  an item of Open Saved View
 
 - (void)languageDidChange;
 

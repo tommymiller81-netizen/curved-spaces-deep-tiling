@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.6)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.7)
 =======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -196,14 +196,21 @@ Light, as before.  No tab now needs the height that the Objects tab needed,
 with the walls and vertex figures below its eight rows, so the panel with tabs
 is shorter (see "The Deep Tiling panel").
 
+Version 6.3.7 (not yet released) saves views.  Space > Save This View...
+(Shift-Command-S) keeps the space on display, all its settings, where you are
+and which way you look, and a picture of the view, under a name of your choice,
+and Space > Open Saved View opens it again.  Space > Saved Views...
+(Option-Command-S) shows every view saved, with its picture, and opens,
+renames, exports and imports them or moves them to the Trash.  The Space tab
+has a button for each of the two (see "Saved views").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3, 6.3.1, 6.3.2, 6.3.3,
-6.3.4, 6.3.5 and 6.3.6 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.7 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -379,6 +386,12 @@ Space tab
                     149 for D = 8.  "Same depth" draws it out to D, as in
                     version 2.  Choose the button again to go back to the
                     hyperbolic space, at the depth and with the view it had.
+
+  Save This View... and Saved Views...
+                    The same as Space > Save This View... (Shift-Command-S) and
+                    Space > Saved Views... (Option-Command-S), since version
+                    6.3.7 (see "Saved views").  Save This View... is dimmed
+                    while the flat comparison is shown.
 
 
 View tab
@@ -1539,19 +1552,20 @@ Defaults for This Space return to the starting view.
 Saved settings and views
 ------------------------
 
-Each space keeps its own settings -- everything on the Tiling, Objects and
-Light tabs, including each placement's settings (with each row's fill and
-variety), the color coding and the wall thickness, and the legend -- and its
-view, your position and direction.  They are saved in the program's preferences
-as you go, about twice a second, and restored when the space is opened again,
-from the Space tab or with Change Space..., and at the next launch, which
-reopens the space you had last.  A restored view starts with the motion
-stopped.  A space opened for the first time gets the defaults and the starting
-view (see "The starting view").  Neither a telescope tiling, nor the flat
-comparison, nor the deep tiling around the view is restored:  the space opens
-with its full tiling.  While the flat comparison is shown, the hyperbolic
-space's settings and view are not saved, and going back restores the view it
-had.
+Each space keeps its own settings -- everything on the View, Tiling, Objects
+and Light tabs, including each placement's settings (with each row's fill and
+variety), the color coding, the wall thickness and the legend -- and its view,
+your position and direction.  They are saved in the program's preferences as
+you go, about twice a second, and restored when the space is opened again, from
+the Space tab or with Change Space..., and at the next launch, which reopens
+the space you had last.  A restored view starts with the motion stopped.  A
+space opened for the first time gets the defaults and the starting view (see
+"The starting view").  Neither a telescope tiling, nor the flat comparison, nor
+the deep tiling around the view is restored:  the space opens with its full
+tiling.  While the flat comparison is shown, the hyperbolic space's settings
+and view are not saved, and going back restores the view it had.  To keep a
+view under a name and come back to it later, see "Saved views" (since version
+6.3.7).
 
 The spaces of the Space tab have defaults that differ from Weeks' in seven
 settings:  Show self is off, Fog is off, Inverse-square dimming is on, the wall
@@ -1597,6 +1611,67 @@ place), DeepField.Field (the Deep Field window's field), and
 DeepField.OpenedImages (the images opened from files, with their scales).
 
 
+Saved views
+-----------
+
+Since version 6.3.7 you can save a view under a name, to come back to it later,
+and keep as many as you like, of one space or of several.  Space > Save This
+View... (Shift-Command-S, or the button on the Space tab) asks for the name,
+with a picture of the view, and offers one such as "Hyperbolic First, view 1".
+A saved view holds the space, all the settings that the space keeps as you go
+(see "Saved settings and views"), where you are and which way you look, and the
+picture.  Any name will do:  a slash or a colon becomes a hyphen, a line break
+or a tab a space, dots at the start are left out, and a name longer than 150
+characters is cut short.  A name already in use gets a number, " 2", " 3" and
+so on, so that no view is ever replaced by another.
+
+Space > Open Saved View lists the 15 views saved last, newest first, and opens
+the one chosen;  when there are more, the item below them opens the Saved Views
+window.  Space > Saved Views... (Option-Command-S, or the button on the Space
+tab) opens that window.  It lists every view with its picture, its name, its
+space and when it was saved, newest first (click a column's title to sort by
+it).  Double-click a view, or select it and click Open or press Return, to open
+it.  Rename... gives the view selected a new name;  Move to Trash
+(Command-Delete) puts the views selected in the Trash, from which the Finder
+can put them back;  and Show in Finder shows their files.  Export... writes a
+copy of the view selected to a file of your choice, or of the views selected to
+a folder, to keep elsewhere or to give to someone with the program, and
+Import... adds such files to the list.  A file that isn't a view of this
+program, that a later version saved in a form that this one doesn't know, or
+that lacks its space, settings or view is not imported, and the program says
+why.
+
+Opening a view first saves the state of the space on display, as the program
+does as you go, then opens the view's space with the view's settings, in its
+place and looking its way, with the motion stopped.  From there the space goes
+on as usual:  what it keeps as you go is now the view's, and the deep tiling
+around the view builds again once the view is still.  A view saved with a
+telescope tiling opens with the full tiling, at the depth it had before the
+telescope, and then builds the telescope tiling along the view, to the same
+depth.  Where that depth can't be built there (the Tiling tab dims a depth
+whose tiles would be too many, or would need too much memory, for the view's
+shape and this Mac), the space stays with the full tiling, and the program says
+so.  A view whose space is not in this copy of the program, such as one opened
+with Change Space... from a file that has since moved, is not opened, and the
+program names the file it lacks.
+
+Save This View... is dimmed while the flat comparison is shown, since that is
+not a space of its own, and while a computation runs.  The views are files, one
+for each, in the folder
+
+    ~/Library/Application Support/Curved Spaces Deep Tiling/Saved Views
+
+named after the views, with the extension .csview.  Each is a property list
+(XML) that holds the space's file (its place in the program's folder Sample
+Spaces, such as "Deep Tiling/3-Torus.gen", or its full path if it is
+elsewhere), the space's name, the settings and the view in the form that the
+preferences keep them, the view's size in points, a JPEG picture at most 800
+pixels across, the program's version, the date, and the format's name and
+version ("Curved Spaces Deep Tiling saved view", 1).  So a view can go to
+another Mac as a file.  The Saved Views window's size and place are kept in the
+preferences, under "NSWindow Frame DeepTilingSavedViewsWindow".
+
+
 Keys, the game controller and the cheat sheet
 ---------------------------------------------
 
@@ -1624,6 +1699,8 @@ the keyboard (click it first):
   Command-Q         Quit Curved Spaces Deep Tiling
   Command-O         Space > Change Space...
   Command-F         Space > Flat Comparison
+  Shift-Command-S   Space > Save This View...
+  Option-Command-S  Space > Saved Views...
   Option-Command-F  View > Fog
   Command-I         View > Inverse-Square Dimming
   Command-B         View > Light Background
@@ -1643,12 +1720,13 @@ the keyboard (click it first):
   Command-/         Help > Cheat Sheet
 
 Command-H, Option-Command-H, Command-Q, Command-O, Command-F, Command-D,
-Command-C, Command-S, Command-R and Command-M are the keys of earlier
-versions;  the others are new.  The other menu items have no key until one is
-set.  A held flying key repeats at the rate set in macOS (System Settings >
-Keyboard), but for Stop, which acts once each time its key goes down.  A
-flying key set without Shift, Option or Control works with them held too, as
-the arrow keys always have, unless that combination is set for another
+Command-C, Command-S, Command-R and Command-M are the keys of earlier versions;
+the others are new in version 6.3.3, but for Shift-Command-S and
+Option-Command-S, new in version 6.3.7.  The other menu items have no key until
+one is set.  A held flying key repeats at the rate set in macOS (System
+Settings > Keyboard), but for Stop, which acts once each time its key goes
+down.  A flying key set without Shift, Option or Control works with them held
+too, as the arrow keys always have, unless that combination is set for another
 command.
 
 The game controller.  An Xbox controller, or another that macOS knows (a
@@ -1749,9 +1827,9 @@ where the screen has room for them:  to its right or left, or above or below
 it, How to Fly next to the panel.  When the main window, moved or resized,
 covers one of them, that one moves beside it again once the window has been
 still for 0.3 s.  Where no free place is large enough, a panel covers as little
-of the main window as it can; the Deep Tiling panel with tabs, 854 points tall,
-does not fit above or below a window that fills the top or bottom half of a
-24-inch iMac's screen.
+of the main window as it can;  the Deep Tiling panel with tabs, 698 points tall
+(854 before version 6.3.6), does not fit above or below a window that fills the
+top or bottom half of a 24-inch iMac's screen.
 
 
 The Deep Field window
@@ -2772,12 +2850,26 @@ The modifications were made on an Apple M1 Mac.
 -   Version 6.3.6 (not yet released).  On 21 December 2026 the panel's code
     (CurvedSpacesWindowController.m) compiled for a check of its types on
     Linux, with no warning that it did not have before, and the quick set of
-    tests passed (1 minute 16 seconds), with the cheat sheet of this
-    version.  The C code is that of version 6.3.5, whose full set passed.
-    At every push GitHub builds the program on its Mac and has it draw the
-    panel's pictures (see the tests' Read Me).  The program has not been
-    opened with this version:  the five tabs are still to be looked at on a
-    Mac (check 15 in the tests' Read Me).
+    tests passed (1 minute 16 seconds), with the cheat sheet of this version.
+    The C code is that of version 6.3.5, whose full set passed.  On GitHub's
+    Mac (macOS 26, a screen of 1024 by 768 points) every test passed, and the
+    program drew the panel's pictures:  512 by 698 points with tabs, 156 fewer
+    than before, 512 by 572 in the Simple form, as before, and 986 by 1168 with
+    all tabs at once.  In the pictures no control covers another or is cut off;
+    the overlaps that the layout report lists are frames that meet by a few
+    points where the controls draw nothing.  The five tabs are still to be
+    tried on a Mac (check 15 in the tests' Read Me).
+-   Version 6.3.7 (not yet released).  On 21 December 2026 the new code
+    (CurvedSpacesSavedViews.m, and the parts of CurvedSpacesWindowController.m
+    and CurvedSpacesAppDelegate-Mac.m for saved views) compiled for a check of
+    its types on Linux without an error, and with no warning in the two older
+    files that they did not have before;  the quick set of tests passed
+    (1 minute 15 seconds), with test 14's checks of the two new keys and the
+    cheat sheet of this version;  and test 14 noticed the two new deliberate
+    breakages, G21 and G22.  At every push GitHub's Mac runs test 17, in which
+    the program saves, lists, renames, exports, imports and opens views itself
+    (see the tests' Read Me).  Saved views are still to be tried by hand on a
+    Mac (check 16 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -3588,6 +3680,38 @@ Version 6.3.6 (not yet released):
     layout report from GitHub's Mac (see "Tests on GitHub" in the tests'
     Read Me).  They are not part of the program.
 
+Version 6.3.7 (not yet released):
+
+-   CurvedSpacesSavedViews.h and CurvedSpacesSavedViews.m (new):  the saved
+    views, each a property list in the folder Saved Views (see "Saved views"):
+    their names and files, their pictures (SavedViewPicture()), the sheet of
+    Save This View..., the menu Open Saved View, and the Saved Views window
+    with its list, Open, Rename..., Move to Trash, Show in Finder, Export...
+    and Import....
+-   CurvedSpacesWindowController.m and .h:  the commands Save This View...,
+    Saved Views... and Open Saved View (commandSaveView:, commandSavedViews:,
+    commandOpenSavedView:);  what a view holds (-contentsForSavedView, with the
+    space's file and name, the settings, with the depth and trim from before a
+    telescope tiling and the telescope's depth, the view, the view's size and
+    its picture) and how it opens (-openSavedView:named:, which saves the state
+    of the space on display, opens the view's space with the view's settings
+    and view, and builds its telescope tiling again);  the Space tab's two
+    buttons;  and, with the argument -SavedViewsTestFolder, a test of all this
+    in the program itself, which prints its checks and quits
+    (-runSavedViewsTest).
+-   CurvedSpacesAppDelegate-Mac.m:  the Space menu's three new items.
+-   CurvedSpacesControls.c and .h:  the commands Save This View... and Saved
+    Views..., with their keys, Shift-Command-S and Option-Command-S, which the
+    Settings window can change like the others.
+-   build-mac.sh:  version 6.3.7 (build 30), and the new file.  The Xcode
+    project's Mac target has the new files and version 6.3.7 (30).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version and the two keys.
+-   Tests - de Sitter view/support/ci/saved-views.sh, and a step of the macOS
+    job in .github/workflows/tests.yml:  test 17;  test-controls.c:  the two
+    keys;  support/breakages.py with G21 and G22.  They are not part of the
+    program.
+
 
 Timings and memory
 ------------------
@@ -3718,22 +3842,18 @@ the prepared images then take 1.6 GB of disk in the Caches folder for the 11
 fields, and 0.8 GB more for the CEERS full mosaic (see "The Deep Field
 window").
 
-Screen.  The Deep Tiling panel is 572 points tall in its Simple form, 854 with
-tabs (eight rows of objects fit; 724 before version 6.1) and 1162 with all tabs
-at once (1070 in version 6.1; the Light tab's new rows, Distance law, de
-Sitter view and Black beyond the range, add 32, 34 and 26 points).  With all
-tabs at once it needs a screen at least that tall, such as a 24-inch iMac's
-at its default resolution (1260 points), where the panel was measured at 986
-by 1162 points.  On a shorter screen, such as a 16-inch MacBook Pro's (1117
-points), the panel then scrolls.  Version 6.3.2's checkbox Limit at z = 255
-adds 26 points to the Light tab.  That likely makes the panel 26 points
-taller with all tabs at once, 1188, which still fits the iMac's screen;  it
-has not been measured on a Mac.
-Version 6.3.6 puts the controls on five tabs (see "The Deep Tiling panel") and
-makes the panel with tabs only as tall as its tallest tab, the Objects tab with
-eight rows of objects, which by the program's own layout makes it about 150
-points shorter than 854.  With all tabs at once its two columns are then about
-as tall as before.  These sizes have not been measured on a Mac yet.
+Screen.  The Deep Tiling panel is 572 points tall in its Simple form.  With
+tabs it is 698 points tall since version 6.3.6, which puts the controls on five
+tabs and makes the panel only as tall as its tallest tab, the Objects tab with
+eight rows of objects (854 in versions 6.1 to 6.3.5, 724 before).  All tabs at
+once, in two columns, was measured at 986 by 1162 points on a 24-inch iMac
+(before version 6.3.2, whose checkbox Limit at z = 255 added 26 points to the
+Light tab), and at 986 by 1168 in version 6.3.6, on GitHub's Mac (see the
+tests' Read Me).  By the program's layout, version 6.3.7's two buttons for
+saved views on the Space tab make all tabs at once 34 points taller, 1202, and
+leave the panel with tabs as tall as before.  Where the screen is too short for
+the panel, as a 16-inch MacBook Pro's (1117 points) is for all tabs at once,
+the panel scrolls.
 
 
 Limits
@@ -3922,4 +4042,13 @@ Limits
 -   Black beyond the range cuts by redshift alone.  The program has no
     spectra:  it does not work out how much of an object's light a given
     redshift leaves in the visible band.
+-   A saved view (since version 6.3.7) keeps neither the deep tiling around the
+    view, which builds again once the view is still, nor the size of the
+    window:  a view saved in a larger or smaller window opens in the window as
+    it is, with the same field of view across its larger side.  The flat
+    comparison can't be saved.  The Finder does not open a saved view with a
+    double-click, and Quick Look shows no picture of it:  open it from the
+    Saved Views window, after Import... if it comes from elsewhere.  A view of
+    a space opened from a file outside the program keeps that file's path, and
+    opens only while the file is there.
 -   The new interface text is in English only.

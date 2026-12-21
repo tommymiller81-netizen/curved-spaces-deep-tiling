@@ -7,6 +7,8 @@
 //	(see "Read Me - Deep Tiling.txt").  Distributed under the same terms.
 //	Modified December 2026 (version 6.3.3):  the View menu's field-of-view commands
 //	and the game controller (-gamepadStepWithState:memory:timeStep:).
+//	Modified December 2026 (version 6.3.7):  saved views (-commandSaveView: and the rest;
+//	see CurvedSpacesSavedViews.h).
 
 #include <stdatomic.h>	//	added November 2026 (version 5)
 #import "CurvedSpacesWindowController.h"
@@ -18,6 +20,7 @@
 #import "CurvedSpacesDeepField.h"			//	version 6.1:  the Deep Field window
 #import "CurvedSpacesSettings.h"			//	version 6.3.3:  the keys and the game controller's settings
 #import "CurvedSpacesGamepad.h"			//	version 6.3.3:  the game controller
+#import "CurvedSpacesSavedViews.h"		//	version 6.3.7:  saved views
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -97,6 +100,8 @@ static NSString				*FormatLargeCount(double aCount);	//	added November 2026 (ver
 static NSView				*AddTab(NSTabView *aTabView, NSString *aLabel);
 static void					WritePictureOfView(NSView *aView, NSString *aPath);	//	version 6.3.6
 static unsigned int			ReportLayoutOfView(NSView *aView, NSString *aName);	//	version 6.3.6
+static NSView				*FindSubview(NSView *aView, BOOL (^aTest)(NSView *aSubview));	//	version 6.3.7
+static NSButton				*FindButtonTitled(NSView *aView, NSString *aTitle);	//	version 6.3.7
 static NSPopUpButton		*AddPopUp(NSView *aParentView, NSRect aFrame, id aTarget, SEL anAction);
 static NSPopUpButton		*AddPanelModePopUp(NSView *aParentView, NSRect aFrame, id aTarget);	//	version 6.0.1
 static CGFloat				UsedHeight(NSView *aTabContents);									//	version 6.0.1
@@ -110,6 +115,8 @@ static CGFloat				LinearToSRGB(double c);
 static NSArray<NSDictionary *>	*ListedSpaces(void);
 static NSString				*SpaceKeyForPath(NSString *aPath);
 static NSString				*PathForSpaceKey(NSString *aKey);
+static NSString				*SpaceFileForPath(NSString *aPath);			//	version 6.3.7:  saved views
+static NSString				*PathOfSavedViewSpace(id aSpaceFile);		//	version 6.3.7
 static void					AttachRestoreDefaultMenu(NSView *aControl, NSString *aKey, id aTarget);
 static NSString				*DescribeBuildTime(double aSeconds);
 static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
@@ -1321,6 +1328,7 @@ static NSString * const	kPrefShowAllTabs		= @"DeepTilingShowAllTabs";	//	version
 static NSString * const	kPrefPanelMode			= @"DeepTilingPanelMode";	//	version 6.0.1:  DTP_PANEL_SIMPLE, _TABS or _ALL
 static NSString * const	kPrefPanelHidden		= @"DeepTilingPanelHidden";	//	version 6.3.1:  hidden with Command-D or its close button
 static NSString * const	kArgPanelPictures		= @"PanelPicturesFolder";	//	version 6.3.6:  an argument only (see -writePanelPictures)
+static NSString * const	kArgSavedViewsTest		= @"SavedViewsTestFolder";	//	version 6.3.7:  an argument only (see -runSavedViewsTest)
 static NSString * const	kPrefStatesVersion		= @"DeepTilingStatesVersion";	//	version 6:  see StatesResetForVersion6()
 static NSString * const	kMainWindowFrameName	= @"DeepTilingMainWindow";		//	version 6:  the main window's saved frame
 static NSString * const	kPrefMovieSize			= @"DeepTilingMovieSize";		//	version 6:  1920 or 3840 pixels across
@@ -1892,8 +1900,10 @@ static bool HornBuildProgress(
 }
 
 
-@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget>	//	version 6.1:  the Deep Field window's host;
-																						//	version 6.3.3:  the game controller's target
+@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget, CurvedSpacesSavedViewsOwner>
+																						//	version 6.1:  the Deep Field window's host;
+																						//	version 6.3.3:  the game controller's target;
+																						//	version 6.3.7:  what opens saved views
 
 - (void)showSpaceSelectionWindow;
 - (NSFont *)spaceSelectionTitleFont;
@@ -1910,6 +1920,10 @@ static bool HornBuildProgress(
 - (void)showDeepTilingPanel;
 - (void)deepTilingPanelWillClose:(NSNotification *)aNotification;	//	version 6.3.1
 - (void)writePanelPictures;											//	version 6.3.6
+- (NSDictionary *)contentsForSavedView;								//	version 6.3.7 from here on
+- (bool)openSavedView:(NSDictionary *)aContents named:(NSString *)aName;
+- (void)showSavedViewProblem:(NSString *)aTitle text:(NSString *)aText;
+- (void)runSavedViewsTest;
 - (void)refreshDeepTilingPanel;
 - (void)reloadCurrentSpace;
 - (ErrorText)loadFlatComparison;
@@ -2116,6 +2130,8 @@ static bool HornBuildProgress(
 							*itsSpaceNote;
 	NSButton				*itsChangeSpaceButton,
 							*itsBackToCenterButton,
+							*itsSaveViewButton,			//	version 6.3.7:  Save This View...
+							*itsSavedViewsButton,		//	and Saved Views..., in the Space tab
 							*itsColorCodingCheckbox,
 							*itsRestoreSpaceDefaultsButton,
 							*itsRestoreAllDefaultsButton;
@@ -2123,6 +2139,8 @@ static bool HornBuildProgress(
 							*itsSimpleModePopUp;	//	the same, in the Simple panel
 	NSInteger				itsPanelMode;			//	DTP_PANEL_SIMPLE, DTP_PANEL_TABS or DTP_PANEL_ALL
 	CGFloat					itsTabsFormHeight;		//	version 6.3.6:  the panel's content height with tabs (see -makeDeepTilingPanel)
+	NSMutableArray<NSString *>	*itsSavedViewsTestMessages;	//	version 6.3.7:  while -runSavedViewsTest runs, the messages
+															//	that would have been shown (see -showSavedViewProblem:text:)
 	bool					itsBusyFlag;		//	a long computation is running
 	//	Added November 2026 (version 6.0.1):  the Simple panel, whose controls mirror the tabs'
 	//	(see -makeSimplePanel and -simpleControlChanged:).
@@ -2198,6 +2216,10 @@ static bool HornBuildProgress(
 		//	is started with -PanelPicturesFolder <folder> (see -writePanelPictures).
 		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgPanelPictures] != nil)
 			[self performSelector:@selector(writePanelPictures) withObject:nil afterDelay:2.0];
+		//	Version 6.3.7:  the test of saved views, for the tests on GitHub, when the program
+		//	is started with -SavedViewsTestFolder <folder> (see -runSavedViewsTest).
+		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgSavedViewsTest] != nil)
+			[self performSelector:@selector(runSavedViewsTest) withObject:nil afterDelay:2.5];
 		[[NSNotificationCenter defaultCenter] addObserver:self	//	version 4:  save the space's state at quit
 										selector:@selector(deepTilingApplicationWillTerminate:)
 										name:NSApplicationWillTerminateNotification object:nil];
@@ -2350,6 +2372,13 @@ static bool HornBuildProgress(
 	if (theAction == @selector(commandRestoreSpaceDefaults:))
 		return (itsGeneratorFilePath != nil);
 	if (theAction == @selector(commandRestoreAllDefaults:))
+		return YES;
+	//	Added December 2026 (version 6.3.7):  saved views.  A view isn't saved during the flat
+	//	comparison, whose view belongs to the hyperbolic space it stands in for.
+	if (theAction == @selector(commandSaveView:))
+		return (itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil);
+	if (theAction == @selector(commandSavedViews:)
+	 || theAction == @selector(commandOpenSavedView:))
 		return YES;
 	if (theAction == @selector(deepTilingRestoreDefault:))
 		return YES;
@@ -3775,6 +3804,610 @@ CleanUpOpenSpace:
 	[NSApp terminate:nil];
 }
 
+- (void)runSavedViewsTest
+{
+	//	Added December 2026 (version 6.3.7):  test 17 of "Read Me - Tests.txt", on GitHub's Mac
+	//	(support/ci/saved-views.sh), when the program is started with the argument
+	//	-SavedViewsTestFolder <folder>, which no saved setting can give.  The views go into
+	//	<folder>/Saved Views, which must be new, never into the user's own folder.  Through the
+	//	program's own methods, the test saves views and opens them again from another space (the
+	//	space, every setting, and the place and direction to the last digit), with a telescope
+	//	tiling built again, and checks the names that views get, renaming (also when only the case
+	//	of the letters changes), exporting and importing, the files that are refused, the list in
+	//	Space > Open Saved View, the Saved Views window and its buttons, the Save sheet, and moving
+	//	views to the Trash (the computer's own Trash:  on GitHub, a Mac used once).  It writes
+	//	pictures of the Saved Views window and of the Save sheet into <folder>, prints
+	//	"saved views:  N checks, M failed" and quits.  The messages that the program would show
+	//	are printed instead (see -showSavedViewProblem:text:).
+	CurvedSpacesSavedViews	*theViews		= [CurvedSpacesSavedViews sharedViews];
+	NSFileManager			*theManager		= [NSFileManager defaultManager];
+	ModelData				*md				= NULL;
+	id						theArgument,
+							theFileType		= nil;
+	NSString				*theFolder,
+							*theViewsFolder,
+							*theSamples,
+							*theTorus,
+							*thePoincare,
+							*thePathA,
+							*thePathT		= nil,
+							*thePath,
+							*theNewPath,
+							*theReason		= nil,
+							*theName,
+							*theExported,
+							*theImported,
+							*theLastMade	= nil;
+	NSError					*theError		= nil;
+	NSDictionary			*theContentsA,
+							*theContentsT,
+							*theReadA,
+							*theReadT		= nil,
+							*theViewNow;
+	NSMutableDictionary		*theOdd;
+	NSMutableArray<NSString *>	*theBadFiles;
+	NSArray<NSDictionary *>	*theList;
+	NSArray<NSString *>		*theFiles;
+	NSMenuItem				*theSaveItem,
+							*theListItem,
+							*theOpenItem	= nil,
+							*theItem;
+	NSMenu					*theOpenMenu;
+	NSTableView				*theTable;
+	NSWindow				*theSheet;
+	NSTextField				*theField;
+	NSBitmapImageRep		*theRep;
+	NSData					*thePicture,
+							*theData;
+	NSSize					theViewSize,
+							thePixels;
+	NSEventModifierFlags	theMask;
+	NSString				*theKey;
+	UTType					*theType;
+	Matrix					theIncrement;
+	NSInteger				theTag;
+	NSUInteger				i,
+							theCount,
+							theMessages;
+	bool					theFlag,
+							theSorted;
+	double					theDepth,
+							theAspect;
+	__block unsigned int	theChecks		= 0,
+							theFailures		= 0;
+	void					(^Check)(bool aPassed, NSString *aWhat);
+	void					(^Spin)(double aSeconds);
+	void					(^CheckOpened)(NSDictionary *aContents, NSString *aHow, bool aTelescopeFlag);
+	NSString				*(^SaveNamed)(NSString *aName);
+
+	theArgument = [[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgSavedViewsTest];
+	if ( ! [theArgument isKindOfClass:[NSString class]] )
+		return;
+	if (itsBusyFlag)	//	the first space is still being built
+	{
+		[self performSelector:@selector(runSavedViewsTest) withObject:nil afterDelay:1.0];
+		return;
+	}
+
+	Check = ^(bool aPassed, NSString *aWhat)
+	{
+		theChecks++;
+		if ( ! aPassed )
+		{
+			theFailures++;
+			fprintf(stderr, "saved views:  FAILED:  %s\n", [aWhat UTF8String]);
+		}
+	};
+	Spin = ^(double aSeconds)
+	{
+		[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:aSeconds]];
+	};
+
+	theFolder		= [(NSString *) theArgument stringByStandardizingPath];
+	theViewsFolder	= [theFolder stringByAppendingPathComponent:@"Saved Views"];
+	if ([theManager fileExistsAtPath:theViewsFolder])
+	{
+		fprintf(stderr, "saved views:  FAILED:  %s is there already;  the test needs a new folder\n", [theViewsFolder UTF8String]);
+		fprintf(stderr, "saved views:  0 checks, 1 failed\n");
+		[NSApp terminate:nil];
+		return;
+	}
+	(void) [theManager createDirectoryAtPath:theFolder withIntermediateDirectories:YES attributes:nil error:NULL];
+	[theViews setFolder:theViewsFolder];
+	itsSavedViewsTestMessages = [NSMutableArray array];
+
+	CheckOpened = ^(NSDictionary *aContents, NSString *aHow, bool aTelescopeFlag)
+	{
+		ModelData				*md2		= NULL;
+		NSDictionary			*theSaved	= [aContents objectForKey:kSavedViewSettings],
+								*theNow		= [self currentSettings],
+								*theView;
+		NSMutableArray<NSString *>	*theDifferent	= [NSMutableArray array];
+		double					theSpeed;
+		bool					theSame;
+
+		[self->itsModel lockModelData:&md2];
+		theView		= ViewOfModelData(md2);
+		theSpeed	= md2->itsUserSpeed;
+		[self->itsModel unlockModelData:&md2];
+
+		//	With a telescope tiling, the full tiling's drawing depth and trim wait for Back.
+		for (NSString *theSetting in theSaved)
+		{
+			if (aTelescopeFlag && [theSetting isEqualToString:kSettingDrawDepth])
+				theSame = [[theSaved objectForKey:theSetting] isEqual:@(self->itsDepthBeforeTelescope)];
+			else if (aTelescopeFlag && [theSetting isEqualToString:kSettingDepthTrim])
+				theSame = [[theSaved objectForKey:theSetting] isEqual:@(self->itsTrimBeforeTelescope)];
+			else
+				theSame = [[theSaved objectForKey:theSetting] isEqual:[theNow objectForKey:theSetting]];
+			if ( ! theSame )
+				[theDifferent addObject:theSetting];
+		}
+		Check([SpaceFileForPath(self->itsGeneratorFilePath) isEqualToString:[aContents objectForKey:kSavedViewSpace]]
+			&& [[self->itsWindow title] isEqualToString:[aContents objectForKey:kSavedViewSpaceName]],
+			[NSString stringWithFormat:@"%@:  its space, %@", aHow, [aContents objectForKey:kSavedViewSpace]]);
+		Check([theDifferent count] == 0 && [theNow count] == [theSaved count],
+			[NSString stringWithFormat:@"%@:  all %lu settings as saved (%lu now;  different:  %@)", aHow,
+				(unsigned long) [theSaved count], (unsigned long) [theNow count], [theDifferent componentsJoinedByString:@", "]]);
+		Check([theView isEqual:[aContents objectForKey:kSavedViewView]] && theSpeed == 0.0,
+			[NSString stringWithFormat:@"%@:  the place and direction to the last digit, standing still", aHow]);
+	};
+	SaveNamed = ^NSString *(NSString *aName)
+	{
+		NSError		*theSaveError	= nil;
+		NSString	*theSavedPath;
+
+		theSavedPath = [theViews saveContents:theContentsA named:aName error:&theSaveError];
+		if (theSavedPath == nil)
+			fprintf(stderr, "saved views:  saving a view named \"%s\" failed:  %s\n",
+				[aName UTF8String], [[theSaveError localizedDescription] UTF8String]);
+		return [[theSavedPath lastPathComponent] stringByDeletingPathExtension];
+	};
+
+	fprintf(stderr, "saved views:  the test's folder is %s\n", [theViewsFolder UTF8String]);
+
+	//	---- A space to start from ----
+
+	theSamples	= [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"];
+	theTorus	= [theSamples stringByAppendingPathComponent:@"Deep Tiling/3-Torus.gen"];
+	thePoincare	= [theSamples stringByAppendingPathComponent:[@"Deep Tiling/Poincaré Dodecahedral Space.gen" precomposedStringWithCanonicalMapping]];
+	[self openSpaceWithSavedState:theTorus];
+	Check([SpaceFileForPath(itsGeneratorFilePath) isEqualToString:@"Deep Tiling/3-Torus.gen"], @"3-Torus opens for the test");
+
+	//	---- The commands:  the Space menu and the Space tab ----
+
+	theSaveItem	= MenuItemForCommand([NSApp mainMenu], CommandSaveView);
+	theListItem	= MenuItemForCommand([NSApp mainMenu], CommandSavedViews);
+	for (theItem in [[theSaveItem menu] itemArray])
+		if ([[theItem title] isEqualToString:@"Open Saved View"])
+			theOpenItem = theItem;
+	theOpenMenu = [theOpenItem submenu];
+	Check(theSaveItem != nil && [[theSaveItem title] isEqualToString:@"Save This View\u2026"], @"Space > Save This View\u2026");
+	Check(theListItem != nil && [[theListItem title] isEqualToString:@"Saved Views\u2026"] && [theListItem menu] == [theSaveItem menu],
+		@"Space > Saved Views\u2026");
+	Check(theOpenMenu != nil && [theOpenMenu delegate] == theViews, @"Space > Open Saved View, which lists the saved views");
+	Check(gCommandInfo[CommandSaveView].itsDefaultKey.itsKey == 's'
+		&& gCommandInfo[CommandSaveView].itsDefaultKey.itsModifiers == (KEY_SHIFT | KEY_COMMAND)
+		&& gCommandInfo[CommandSavedViews].itsDefaultKey.itsKey == 's'
+		&& gCommandInfo[CommandSavedViews].itsDefaultKey.itsModifiers == (KEY_OPTION | KEY_COMMAND),
+		@"the keys are Shift-Command-S and Option-Command-S");
+	theKey = KeyEquivalentForShortcut(gCommandInfo[CommandSaveView].itsDefaultKey, &theMask);
+	Check(theSaveItem != nil && [[theSaveItem keyEquivalent] isEqualToString:theKey] && [theSaveItem keyEquivalentModifierMask] == theMask,
+		@"Save This View\u2026 shows its key");
+	theKey = KeyEquivalentForShortcut(gCommandInfo[CommandSavedViews].itsDefaultKey, &theMask);
+	Check(theListItem != nil && [[theListItem keyEquivalent] isEqualToString:theKey] && [theListItem keyEquivalentModifierMask] == theMask,
+		@"Saved Views\u2026 shows its key");
+	Check(theSaveItem != nil && theListItem != nil && [self validateMenuItem:theSaveItem] && [self validateMenuItem:theListItem],
+		@"both are enabled with a space on display");
+	[self refreshDeepTilingPanel];
+	Check([itsSaveViewButton action] == @selector(commandSaveView:) && [itsSaveViewButton isEnabled]
+		&& [itsSavedViewsButton action] == @selector(commandSavedViews:) && [itsSavedViewsButton isEnabled]
+		&& [[itsSaveViewButton superview] isDescendantOf:itsTabContents[DTP_TAB_SPACE]],
+		@"the Space tab's Save This View\u2026 and Saved Views\u2026");
+	itsHyperbolicFilePath = theTorus;	//	stands in for the flat comparison's hyperbolic space, for one line
+	theFlag = (theSaveItem != nil && ! [self validateMenuItem:theSaveItem] && [self contentsForSavedView] == nil);
+	itsHyperbolicFilePath = nil;
+	Check(theFlag, @"no view is saved during the flat comparison");
+
+	//	---- No views yet ----
+
+	Check([[theViews savedViewList] count] == 0, @"no saved views at first");
+	[theViews menuNeedsUpdate:theOpenMenu];
+	Check([theOpenMenu numberOfItems] == 1 && [[[theOpenMenu itemAtIndex:0] title] isEqualToString:@"No Saved Views"]
+		&& [[theOpenMenu itemAtIndex:0] action] == NULL, @"Open Saved View says No Saved Views");
+	[self commandSavedViews:self];
+	Spin(0.5);
+	theTable = (NSTableView *) FindSubview([[theViews window] contentView], ^BOOL(NSView *aSubview){ return [aSubview isKindOfClass:[NSTableView class]]; });
+	Check([[theViews window] isVisible] && theTable != nil && [theTable numberOfRows] == 0, @"the Saved Views window, empty at first");
+	WritePictureOfView([[theViews window] contentView], [theFolder stringByAppendingPathComponent:@"saved-views-1-empty.png"]);
+	[[theViews window] orderOut:nil];
+
+	//	---- A view of 3-Torus, turned, moved, with other settings ----
+
+	theContentsA = [self currentSettings];
+	[itsModel lockModelData:&md];
+	SetFieldOfView(md, 37.5);
+	WriteModelSettings(md, @{	kSettingFog:		@( ! [[theContentsA objectForKey:kSettingFog] boolValue] ),
+								kSettingShowWalls:	@( ! [[theContentsA objectForKey:kSettingShowWalls] boolValue] )	});
+	MatrixRotation(&theIncrement, 0.31, -0.47, 0.13);
+	MatrixProduct(&theIncrement, &md->itsUserBodyPlacement, &md->itsUserBodyPlacement);
+	MatrixTranslation(&theIncrement, md->itsSpaceType, 0.07, -0.05, 0.11);
+	MatrixProduct(&theIncrement, &md->itsUserBodyPlacement, &md->itsUserBodyPlacement);
+	StayInDirichletDomain(md->itsDirichletDomain, &md->itsUserBodyPlacement);
+	md->itsUserSpeed			= 0.0;
+	md->itsPrePauseUserSpeed	= 0.0;
+	md->itsChangeCount++;
+	[itsModel unlockModelData:&md];
+	[self refreshDeepTilingPanel];
+
+	theContentsA = [self contentsForSavedView];
+	[itsModel lockModelData:&md];
+	theViewNow = ViewOfModelData(md);
+	[itsModel unlockModelData:&md];
+	Check(theContentsA != nil, @"the view's contents are made");
+	Check([[theContentsA objectForKey:kSavedViewSpace] isEqual:@"Deep Tiling/3-Torus.gen"]
+		&& [[theContentsA objectForKey:kSavedViewSpaceName] isEqual:@"3-Torus"], @"they name the space's file and the space");
+	Check([[theContentsA objectForKey:kSavedViewSettings] isEqual:[self currentSettings]]
+		&& [[[theContentsA objectForKey:kSavedViewSettings] objectForKey:kSettingFieldOfView] isEqual:@(37.5)],
+		@"they keep every setting (the field of view is 37.5\u00B0)");
+	Check([[theContentsA objectForKey:kSavedViewView] isEqual:theViewNow], @"they keep the place and direction");
+	Check([theContentsA objectForKey:kSavedViewTelescopeDepth] == nil, @"no telescope depth without a telescope tiling");
+	theViewSize	= [itsCurvedSpacesView bounds].size;
+	thePixels	= [itsCurvedSpacesView convertSizeToBacking:theViewSize];
+	Check([[theContentsA objectForKey:kSavedViewViewSize] isEqual:@[@(theViewSize.width), @(theViewSize.height)]],
+		@"they keep the view's size");
+	thePicture	= [theContentsA objectForKey:kSavedViewPicture];
+	theRep		= ([thePicture isKindOfClass:[NSData class]] ? [NSBitmapImageRep imageRepWithData:thePicture] : nil);
+	Check(theRep != nil && [thePicture length] > 3 && memcmp([thePicture bytes], "\xFF\xD8\xFF", 3) == 0,
+		@"a picture of the view, in JPEG");
+	theAspect = (thePixels.height > 0.0 ? thePixels.width / thePixels.height : 0.0);
+	Check(theRep != nil && [theRep pixelsHigh] > 0
+		&& (NSInteger) MAX([theRep pixelsWide], [theRep pixelsHigh])
+			== (NSInteger) MIN((CGFloat) SAVED_VIEW_PICTURE_SIZE, round(MAX(thePixels.width, thePixels.height)))
+		&& fabs((double) [theRep pixelsWide] / (double) [theRep pixelsHigh] - theAspect) < 0.01 * theAspect + 2.0 / [theRep pixelsHigh],
+		[NSString stringWithFormat:@"the picture is %ld by %ld pixels:  at most %d across, with the view's shape (%.0f by %.0f)",
+			(long) [theRep pixelsWide], (long) [theRep pixelsHigh], SAVED_VIEW_PICTURE_SIZE, thePixels.width, thePixels.height]);
+
+	//	---- Saving it, and its file ----
+
+	thePathA = [theViews saveContents:theContentsA named:@"Test: one/two" error:&theError];
+	Check([[thePathA lastPathComponent] isEqualToString:@"Test- one-two.csview"]
+		&& [[thePathA stringByDeletingLastPathComponent] isEqualToString:theViewsFolder],
+		[NSString stringWithFormat:@"\u201CTest: one/two\u201D is saved as Test- one-two.csview in the folder (%@)", thePathA]);
+	theData = (thePathA != nil ? [NSData dataWithContentsOfFile:thePathA] : nil);
+	Check([theData length] > 5 && memcmp([theData bytes], "<?xml", 5) == 0, @"the file is a property list in XML");
+	theReadA = (thePathA != nil ? [theViews contentsOfFile:thePathA reason:&theReason] : nil);
+	Check(theReadA != nil, [NSString stringWithFormat:@"the file is read back (%@)", theReason]);
+	Check([[theReadA objectForKey:kSavedViewFormat] isEqual:kSavedViewFormatName]
+		&& [[theReadA objectForKey:kSavedViewFormatVersion] isEqual:@(SAVED_VIEW_FORMAT_VERSION)],
+		@"the file says what it is, and its format's version");
+	Check([[theReadA objectForKey:kSavedViewProgramVersion] isEqual:[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]],
+		[NSString stringWithFormat:@"the file names the version that saved it (%@)", [theReadA objectForKey:kSavedViewProgramVersion]]);
+	Check([[theReadA objectForKey:kSavedViewDate] isKindOfClass:[NSDate class]]
+		&& fabs([[theReadA objectForKey:kSavedViewDate] timeIntervalSinceNow]) < 600.0, @"the file says when it was saved");
+	for (theKey in @[kSavedViewSpace, kSavedViewSpaceName, kSavedViewSettings, kSavedViewView, kSavedViewViewSize, kSavedViewPicture])
+		Check([[theReadA objectForKey:theKey] isEqual:[theContentsA objectForKey:theKey]],
+			[NSString stringWithFormat:@"the file gives back the view's %@ unchanged", theKey]);
+
+	//	---- Opening it again, from another space, three ways ----
+
+	[self openSpaceWithSavedState:thePoincare];
+	Check([SpaceFileForPath(itsGeneratorFilePath) isEqualToString:[@"Deep Tiling/Poincaré Dodecahedral Space.gen" precomposedStringWithCanonicalMapping]],
+		@"the Poincar\u00E9 dodecahedral space opens, for a change");
+	theMessages = [itsSavedViewsTestMessages count];
+	Check(theReadA != nil && [self openSavedView:theReadA named:@"Test- one-two"], @"the view opens");
+	CheckOpened(theReadA, @"the view opened", false);
+
+	[self openSpaceWithSavedState:thePoincare];
+	[theViews menuNeedsUpdate:theOpenMenu];
+	theItem = ([theOpenMenu numberOfItems] > 0 ? [theOpenMenu itemAtIndex:0] : nil);
+	Check([[theItem title] isEqualToString:@"Test- one-two"] && [theItem action] == @selector(commandOpenSavedView:)
+		&& [[theItem representedObject] isEqual:thePathA] && [theOpenMenu numberOfItems] == 1,
+		@"Open Saved View lists the view");
+	fprintf(stderr, "saved views:  the menu's items go to %s\n",
+		[NSStringFromClass([[NSApp targetForAction:@selector(commandOpenSavedView:) to:nil from:theItem] class]) UTF8String]);
+	if (theItem != nil)
+		[self commandOpenSavedView:theItem];
+	CheckOpened(theReadA, @"the view opened from Open Saved View", false);
+
+	[self openSpaceWithSavedState:thePoincare];
+	[self commandSavedViews:self];
+	[theViews selectViewAtPath:thePathA];
+	[NSApp sendAction:NSSelectorFromString(@"openSelectedView:") to:theViews from:nil];
+	CheckOpened(theReadA, @"the view opened from the Saved Views window", false);
+	[[theViews window] orderOut:nil];
+	Check([itsSavedViewsTestMessages count] == theMessages, @"no message while opening it");
+
+	//	---- A telescope tiling ----
+
+	[itsModel lockModelData:&md];
+	SetFieldOfView(md, 10.0);
+	[itsModel unlockModelData:&md];
+	[self refreshDeepTilingPanel];
+	theTag = -1;
+	for (theItem in [itsTelescopeDepthPopUp itemArray])
+		if ([theItem isEnabled])
+		{
+			theTag = [theItem tag];
+			break;
+		}
+	Check(theTag > 0, @"a telescope tiling can be built at 10\u00B0");
+	if (theTag > 0)
+	{
+		itsTelescopeDepthChoice = 0.1 * (double) theTag;
+		[self refreshDeepTilingPanel];
+		Check([[itsTelescopeDepthPopUp selectedItem] tag] == theTag && [itsTelescopeBuildButton isEnabled], @"its depth is chosen");
+		[self telescopeBuild:self];
+		[itsModel lockModelData:&md];
+		theFlag		= md->itsTelescopeFlag;
+		theDepth	= md->itsTelescopeDepth;
+		[itsModel unlockModelData:&md];
+		Check(theFlag && theDepth == 0.1 * (double) theTag, [NSString stringWithFormat:@"the telescope tiling is built out to %g", 0.1 * (double) theTag]);
+
+		theContentsT = [self contentsForSavedView];
+		Check([[theContentsT objectForKey:kSavedViewTelescopeDepth] isEqual:@(theDepth)], @"the view keeps the telescope's depth");
+		Check([[[theContentsT objectForKey:kSavedViewSettings] objectForKey:kSettingDrawDepth] isEqual:@(itsDepthBeforeTelescope)]
+			&& [[[theContentsT objectForKey:kSavedViewSettings] objectForKey:kSettingDepthTrim] isEqual:@(itsTrimBeforeTelescope)],
+			@"and the full tiling's drawing depth and trim");
+		thePathT = [theViews saveContents:theContentsT named:@"Telescope view" error:&theError];
+		theReadT = (thePathT != nil ? [theViews contentsOfFile:thePathT reason:&theReason] : nil);
+		Check(theReadT != nil, @"the telescope view is saved");
+
+		[self telescopeBack:self];
+		[itsModel lockModelData:&md];
+		theFlag = md->itsTelescopeFlag;
+		[itsModel unlockModelData:&md];
+		Check( ! theFlag, @"Back to the full tiling");
+
+		[self openSpaceWithSavedState:thePoincare];
+		theMessages = [itsSavedViewsTestMessages count];
+		Check(theReadT != nil && [self openSavedView:theReadT named:@"Telescope view"], @"the telescope view opens");
+		[itsModel lockModelData:&md];
+		theFlag = (md->itsTelescopeFlag && md->itsTelescopeDepth == theDepth);
+		[itsModel unlockModelData:&md];
+		Check(theFlag && [itsSavedViewsTestMessages count] == theMessages,
+			[NSString stringWithFormat:@"with its telescope tiling built again, out to %g", theDepth]);
+		if (theReadT != nil)
+			CheckOpened(theReadT, @"the telescope view opened", true);
+
+		//	A depth that can't be built (none is offered between two of the list's):  the view
+		//	opens with the full tiling, and says so.
+		theOdd = [theReadT mutableCopy];
+		[theOdd setObject:@(theDepth + 0.5) forKey:kSavedViewTelescopeDepth];
+		theMessages = [itsSavedViewsTestMessages count];
+		theFlag = (theReadT != nil && [self openSavedView:theOdd named:@"Odd telescope"]);
+		[itsModel lockModelData:&md];
+		theFlag = (theFlag && ! md->itsTelescopeFlag);
+		[itsModel unlockModelData:&md];
+		Check(theFlag && [itsSavedViewsTestMessages count] == theMessages + 1
+			&& [[itsSavedViewsTestMessages lastObject] containsString:@"telescope tiling out to"],
+			@"a telescope depth that can't be built:  the full tiling, and a message");
+	}
+
+	//	A view whose space isn't there doesn't open, and says so;  the space on display stays.
+	theOdd = [theReadA mutableCopy];
+	[theOdd setObject:@"Deep Tiling/No Such Space.gen" forKey:kSavedViewSpace];
+	thePath		= itsGeneratorFilePath;
+	theMessages	= [itsSavedViewsTestMessages count];
+	Check(theReadA != nil && ! [self openSavedView:theOdd named:@"Missing space"] && [itsGeneratorFilePath isEqualToString:thePath]
+		&& [itsSavedViewsTestMessages count] == theMessages + 1
+		&& [[itsSavedViewsTestMessages lastObject] containsString:@"No Such Space.gen"],
+		@"a view whose space isn't there doesn't open, and says why");
+
+	//	---- Names ----
+
+	Check([SaveNamed(@"..hidden") isEqualToString:@"hidden"], @"a name's leading dots are left out");
+	Check([SaveNamed(@"  ") isEqualToString:@"Untitled view"], @"an empty name becomes Untitled view");
+	Check([SaveNamed(@"") isEqualToString:@"Untitled view 2"], @"and the next one Untitled view 2");
+	Check([SaveNamed(@"Line\nbreak\ttab") isEqualToString:@"Line break tab"], @"line breaks and tabs become spaces");
+	theName = [@"" stringByPaddingToLength:300 withString:@"a" startingAtIndex:0];
+	Check([SaveNamed(theName) length] == 150, @"a long name is cut to 150 characters");
+	theName = [@"" stringByPaddingToLength:240 withString:@"\u65E5\u672C" startingAtIndex:0];
+	theNewPath = SaveNamed(theName);
+	Check([theNewPath lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 200 && [theNewPath length] >= 60 && [theName hasPrefix:theNewPath],
+		@"a name of wide characters is cut, between characters, to at most 200 bytes");
+	Check([SaveNamed(@"Twice") isEqualToString:@"Twice"] && [SaveNamed(@"Twice") isEqualToString:@"Twice 2"],
+		@"a name that is taken gets a number");
+	Check([[theViews defaultNameForSpace:@"3-Torus"] isEqualToString:@"3-Torus, view 1"], @"the first name offered for a view of 3-Torus");
+	(void) SaveNamed(@"3-Torus, view 1");
+	Check([[theViews defaultNameForSpace:@"3-Torus"] isEqualToString:@"3-Torus, view 2"], @"then the next");
+
+	//	---- Renaming ----
+
+	thePath		= [theViewsFolder stringByAppendingPathComponent:@"Twice 2.csview"];
+	theNewPath	= [theViews renameViewAtPath:thePath to:@"Renamed" error:&theError];
+	Check([[theNewPath lastPathComponent] isEqualToString:@"Renamed.csview"] && [theManager fileExistsAtPath:theNewPath]
+		&& ! [theManager fileExistsAtPath:thePath], @"renaming a view");
+	thePath		= theNewPath;
+	theNewPath	= (thePath != nil ? [theViews renameViewAtPath:thePath to:@"RENAMED" error:&theError] : nil);
+	theFiles	= [theManager contentsOfDirectoryAtPath:theViewsFolder error:NULL];
+	Check([[theNewPath lastPathComponent] isEqualToString:@"RENAMED.csview"] && [theFiles containsObject:@"RENAMED.csview"]
+		&& ! [theFiles containsObject:@"Renamed.csview"], @"renaming when only the case of the letters changes");
+	thePath		= theNewPath;
+	Check(thePath != nil && [[theViews renameViewAtPath:thePath to:@" RENAMED " error:&theError] isEqualToString:thePath],
+		@"renaming to the same name changes nothing");
+	theNewPath	= (thePath != nil ? [theViews renameViewAtPath:thePath to:@"Twice" error:&theError] : nil);
+	Check([[theNewPath lastPathComponent] isEqualToString:@"Twice 2.csview"], @"renaming to a name that is taken gives it a number");
+	Check(theNewPath != nil && [[[theViews contentsOfFile:theNewPath reason:NULL] objectForKey:kSavedViewSettings]
+		isEqual:[theContentsA objectForKey:kSavedViewSettings]], @"a renamed view is the same view");
+
+	//	---- Exporting and importing ----
+
+	theExported = [[theFolder stringByAppendingPathComponent:@"Exported"] stringByAppendingPathComponent:@"Test- one-two.csview"];
+	(void) [theManager createDirectoryAtPath:[theExported stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:NULL];
+	(void) [[@"an older file" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:theExported atomically:YES];
+	Check(thePathA != nil && [theViews exportViewAtPath:thePathA toPath:theExported error:&theError]
+		&& [[NSData dataWithContentsOfFile:theExported] isEqual:[NSData dataWithContentsOfFile:thePathA]],
+		@"exporting a view writes its file, over a file of that name");
+	theImported = [theViews importFile:theExported error:&theError];
+	Check([[theImported stringByDeletingLastPathComponent] isEqualToString:theViewsFolder]
+		&& [[theImported lastPathComponent] isEqualToString:@"Test- one-two 2.csview"]
+		&& [[NSData dataWithContentsOfFile:theImported] isEqual:[NSData dataWithContentsOfFile:theExported]],
+		@"importing copies the file into the folder, with a number when its name is taken");
+
+	//	---- Files that are refused ----
+
+	theBadFiles = [NSMutableArray array];
+	thePath = [theFolder stringByAppendingPathComponent:@"Not a view.csview"];
+	(void) [[@"This is not a saved view." dataUsingEncoding:NSUTF8StringEncoding] writeToFile:thePath atomically:YES];
+	[theBadFiles addObject:thePath];
+	theError = nil;
+	Check([theViews importFile:thePath error:&theError] == nil
+		&& [[theError localizedDescription] containsString:@"isn't a view saved by Curved Spaces Deep Tiling."],
+		@"a file that isn't a view isn't imported, and the message says why");
+	theOdd = [theReadA mutableCopy];
+	[theOdd setObject:@(SAVED_VIEW_FORMAT_VERSION + 1) forKey:kSavedViewFormatVersion];
+	thePath = [theFolder stringByAppendingPathComponent:@"Newer.csview"];
+	(void) [[NSPropertyListSerialization dataWithPropertyList:theOdd format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL]
+				writeToFile:thePath atomically:YES];
+	[theBadFiles addObject:thePath];
+	theError = nil;
+	Check(theReadA != nil && [theViews importFile:thePath error:&theError] == nil
+		&& [[theError localizedDescription] containsString:@"later version"], @"a view that a later version saved isn't imported");
+	theOdd = [theReadA mutableCopy];
+	[theOdd removeObjectForKey:kSavedViewView];
+	thePath = [theFolder stringByAppendingPathComponent:@"Damaged.csview"];
+	(void) [[NSPropertyListSerialization dataWithPropertyList:theOdd format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL]
+				writeToFile:thePath atomically:YES];
+	[theBadFiles addObject:thePath];
+	theError = nil;
+	Check(theReadA != nil && [theViews importFile:thePath error:&theError] == nil
+		&& [[theError localizedDescription] containsString:@"is damaged"], @"a damaged view isn't imported");
+	theReason = nil;
+	Check([theViews contentsOfFile:[theFolder stringByAppendingPathComponent:@"No such file.csview"] reason:&theReason] == nil
+		&& [theReason isEqualToString:@"can't be read."], @"a file that isn't there can't be read");
+
+	theCount = [[theViews savedViewList] count];
+	for (thePath in theBadFiles)
+		(void) [theManager copyItemAtPath:thePath toPath:[theViewsFolder stringByAppendingPathComponent:[thePath lastPathComponent]] error:NULL];
+	Check([[theViews savedViewList] count] == theCount, @"the files in the folder that this version can't open aren't listed");
+	theItem = [[NSMenuItem alloc] initWithTitle:@"Newer" action:@selector(commandOpenSavedView:) keyEquivalent:@""];
+	[theItem setRepresentedObject:[theViewsFolder stringByAppendingPathComponent:@"Newer.csview"]];
+	theMessages = [itsSavedViewsTestMessages count];
+	[self commandOpenSavedView:theItem];
+	Check([itsSavedViewsTestMessages count] == theMessages + 1 && [[itsSavedViewsTestMessages lastObject] containsString:@"later version"],
+		@"opening a view that a later version saved says why it can't");
+
+	//	---- The file's type, as Import... asks for it ----
+
+	theType = [UTType typeWithFilenameExtension:kSavedViewExtension];
+	if (thePathA != nil)
+		(void) [[NSURL fileURLWithPath:thePathA] getResourceValue:&theFileType forKey:NSURLContentTypeKey error:NULL];
+	Check(theType != nil && [theFileType isKindOfClass:[UTType class]] && [(UTType *) theFileType conformsToType:theType],
+		[NSString stringWithFormat:@"a saved view's file is of the type that Import\u2026 asks for (%@, %@)",
+			[theType identifier], ([theFileType isKindOfClass:[UTType class]] ? [(UTType *) theFileType identifier] : @"none")]);
+
+	//	---- The list, newest first, and Open Saved View with more views than it shows ----
+
+	theList = [theViews savedViewList];
+	for (i = [theList count]; i < SAVED_VIEWS_IN_MENU + 2; i++)
+	{
+		theName = SaveNamed([NSString stringWithFormat:@"Menu test %lu", (unsigned long) i]);
+		if (theName != nil)
+			theLastMade = [[theViewsFolder stringByAppendingPathComponent:theName] stringByAppendingPathExtension:kSavedViewExtension];
+	}
+	theList		= [theViews savedViewList];
+	theSorted	= true;
+	for (i = 0; i + 1 < [theList count]; i++)
+	{
+		NSComparisonResult	theOrder	= [[[theList objectAtIndex:i] objectForKey:kSavedViewEntryDate]
+											compare:[[theList objectAtIndex:i + 1] objectForKey:kSavedViewEntryDate]];
+
+		if (theOrder == NSOrderedAscending
+		 || (theOrder == NSOrderedSame
+		  && [[[theList objectAtIndex:i] objectForKey:kSavedViewEntryName]
+				localizedStandardCompare:[[theList objectAtIndex:i + 1] objectForKey:kSavedViewEntryName]] == NSOrderedDescending))
+			theSorted = false;
+	}
+	Check([theList count] >= SAVED_VIEWS_IN_MENU + 2 && theSorted,
+		[NSString stringWithFormat:@"the list of %lu views is newest first, then by name", (unsigned long) [theList count]]);
+	[theViews menuNeedsUpdate:theOpenMenu];
+	theFlag = ((NSUInteger) [theOpenMenu numberOfItems] == SAVED_VIEWS_IN_MENU + 2);
+	for (i = 0; theFlag && i < SAVED_VIEWS_IN_MENU; i++)
+		theFlag = ([[[theOpenMenu itemAtIndex:(NSInteger) i] title] isEqualToString:[[theList objectAtIndex:i] objectForKey:kSavedViewEntryName]]
+				&& [[[theOpenMenu itemAtIndex:(NSInteger) i] representedObject] isEqual:[[theList objectAtIndex:i] objectForKey:kSavedViewEntryPath]]
+				&& [[theOpenMenu itemAtIndex:(NSInteger) i] action] == @selector(commandOpenSavedView:));
+	Check(theFlag && [[theOpenMenu itemAtIndex:SAVED_VIEWS_IN_MENU] isSeparatorItem]
+		&& [[[theOpenMenu itemAtIndex:SAVED_VIEWS_IN_MENU + 1] title] isEqualToString:
+			[NSString stringWithFormat:@"%lu More in Saved Views\u2026", (unsigned long) ([theList count] - SAVED_VIEWS_IN_MENU)]]
+		&& [[theOpenMenu itemAtIndex:SAVED_VIEWS_IN_MENU + 1] action] == @selector(commandSavedViews:),
+		@"Open Saved View lists the 15 newest views, then how many more the Saved Views window has");
+
+	//	---- The Saved Views window ----
+
+	[self commandSavedViews:self];
+	[theViews selectViewAtPath:(thePathT != nil ? thePathT : thePathA)];
+	Spin(0.5);
+	theTable = (NSTableView *) FindSubview([[theViews window] contentView], ^BOOL(NSView *aSubview){ return [aSubview isKindOfClass:[NSTableView class]]; });
+	Check((NSUInteger) [theTable numberOfRows] == [theList count] && [[theTable selectedRowIndexes] count] == 1,
+		@"the Saved Views window lists every view, with one selected");
+	Check([FindButtonTitled([[theViews window] contentView], @"Open") isEnabled]
+		&& [FindButtonTitled([[theViews window] contentView], @"Rename\u2026") isEnabled]
+		&& [FindButtonTitled([[theViews window] contentView], @"Move to Trash") isEnabled]
+		&& [FindButtonTitled([[theViews window] contentView], @"Export\u2026") isEnabled]
+		&& [FindButtonTitled([[theViews window] contentView], @"Import\u2026") isEnabled]
+		&& [FindButtonTitled([[theViews window] contentView], @"Show in Finder") isEnabled],
+		@"its buttons, all enabled for one view");
+	theField = ([theTable numberOfRows] > 0 ? [(NSTableCellView *) [theTable viewAtColumn:1 row:0 makeIfNecessary:YES] textField] : nil);
+	Check([[theField font] pointSize] >= 15.0 && [[[(NSTableCellView *) [theTable viewAtColumn:2 row:0 makeIfNecessary:YES] textField] font] pointSize] >= 14.0,
+		@"its type is large:  15 points for the names, 14 for the rest");
+	WritePictureOfView([[theViews window] contentView], [theFolder stringByAppendingPathComponent:@"saved-views-2-list.png"]);
+
+	//	Move to Trash, in the window.
+	thePath = (theLastMade != nil ? theLastMade : [theViewsFolder stringByAppendingPathComponent:@"hidden.csview"]);
+	[theViews selectViewAtPath:thePath];
+	[NSApp sendAction:NSSelectorFromString(@"trashSelectedViews:") to:theViews from:nil];
+	Check( ! [theManager fileExistsAtPath:thePath] && (NSUInteger) [theTable numberOfRows] == [theList count] - 1,
+		@"Move to Trash in the window takes the view out of the folder and the list");
+	[[theViews window] orderOut:nil];
+
+	//	---- The Save sheet ----
+
+	theCount	= [[theViews savedViewList] count];
+	theName		= [theViews defaultNameForSpace:[self baseWindowTitle]];
+	[self commandSaveView:self];
+	Spin(0.5);
+	theSheet	= [itsWindow attachedSheet];
+	theField	= (NSTextField *) FindSubview([theSheet contentView], ^BOOL(NSView *aSubview){
+					return [aSubview isKindOfClass:[NSTextField class]] && [(NSTextField *) aSubview isEditable]; });
+	Check(theSheet != nil && [[theField stringValue] isEqualToString:theName],
+		[NSString stringWithFormat:@"Save This View\u2026 asks for a name, offering \u201C%@\u201D", theName]);
+	Check(theSheet != nil && FindSubview([theSheet contentView], ^BOOL(NSView *aSubview){ return [aSubview isKindOfClass:[NSImageView class]]; }) != nil,
+		@"with the picture");
+	if (theSheet != nil)
+		WritePictureOfView([theSheet contentView], [theFolder stringByAppendingPathComponent:@"saved-views-3-save-sheet.png"]);
+	if (theSheet != nil)
+		[itsWindow endSheet:theSheet returnCode:NSAlertSecondButtonReturn];
+	Spin(0.5);
+	Check([itsWindow attachedSheet] == nil && [[theViews savedViewList] count] == theCount, @"Cancel saves nothing");
+
+	[self commandSaveView:self];
+	Spin(0.5);
+	theSheet	= [itsWindow attachedSheet];
+	theField	= (NSTextField *) FindSubview([theSheet contentView], ^BOOL(NSView *aSubview){
+					return [aSubview isKindOfClass:[NSTextField class]] && [(NSTextField *) aSubview isEditable]; });
+	[theField setStringValue:@"Saved through the sheet"];
+	if (theSheet != nil)
+		[itsWindow endSheet:theSheet returnCode:NSAlertFirstButtonReturn];
+	Spin(0.5);
+	Check([itsWindow attachedSheet] == nil && [[theViews savedViewList] count] == theCount + 1
+		&& [theManager fileExistsAtPath:[theViewsFolder stringByAppendingPathComponent:@"Saved through the sheet.csview"]],
+		@"Save saves the view under the name given");
+
+	//	---- The Trash, directly ----
+
+	thePath = [theViewsFolder stringByAppendingPathComponent:@"Twice.csview"];
+	Check([theViews trashViewAtPath:thePath error:&theError] && ! [theManager fileExistsAtPath:thePath],
+		@"a view goes to the Trash");
+
+	theFiles = [theManager contentsOfDirectoryAtPath:theViewsFolder error:NULL];
+	fprintf(stderr, "saved views:  %lu files in the test's folder at the end, %lu of them views;  %lu messages that the program would have shown\n",
+		(unsigned long) [theFiles count], (unsigned long) [[theViews savedViewList] count], (unsigned long) [itsSavedViewsTestMessages count]);
+	fprintf(stderr, "saved views:  %u checks, %u failed\n", theChecks, theFailures);
+	itsSavedViewsTestMessages = nil;
+	[NSApp terminate:nil];
+}
+
 - (void)makeDeepTilingPanel
 {
 	NSView						*theTab;
@@ -3900,6 +4533,21 @@ CleanUpOpenSpace:
 								target:self action:@selector(commandFlatComparison:)];
 	[itsFlatComparisonButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, W - 2.0*DTP_TAB_MARGIN + 12.0, 32.0)];
 	[theTab addSubview:itsFlatComparisonButton];
+
+	//	Added December 2026 (version 6.3.7):  saved views, as in the Space menu.  The row fits in the
+	//	height that the Objects tab gives every tab (see the end of this method), so the panel
+	//	is no taller for it.
+	y -= 34.0;
+	itsSaveViewButton = [NSButton buttonWithTitle:@"Save This View…"
+								target:self action:@selector(commandSaveView:)];
+	[itsSaveViewButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsSaveViewButton setToolTip:@"Keep this view, with its space and all its settings, to come back to it later (Space menu)."];
+	[theTab addSubview:itsSaveViewButton];
+	itsSavedViewsButton = [NSButton buttonWithTitle:@"Saved Views…"
+								target:self action:@selector(commandSavedViews:)];
+	[itsSavedViewsButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsSavedViewsButton setToolTip:@"The views you have saved, with their pictures:  open, rename, export or import them."];
+	[theTab addSubview:itsSavedViewsButton];
 
 	//	==== View (version 6.3.6) ====
 	//	Added December 2026 (version 6.3.6):  how the view is drawn.  The field of view, the depth and
@@ -5014,6 +5662,7 @@ CleanUpOpenSpace:
 		theText = [NSString stringWithFormat:@"Now showing:  %@", theSpaceName];
 	[itsCurrentSpaceLabel setStringValue:theText];
 	[itsBackToCenterButton setEnabled:(itsGeneratorFilePath != nil && ! theTelescopeFlag)];
+	[itsSaveViewButton setEnabled:(itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil)];	//	version 6.3.7
 
 	//	Version 6.0.1:  the legend's controls (in the View tab since version 6.3.6), and the space's name for the legend.
 	{
@@ -6004,6 +6653,201 @@ static double NarrowestFieldForDepth(
 	[self stopRecordingVideoAndWait:true];	//	version 6:  so the movie file is complete
 
 	[self saveCurrentSpaceState];
+}
+
+
+#pragma mark -
+#pragma mark Saved views (added December 2026, version 6.3.7)
+
+//	Space > Save This View... keeps what is on display in a file of its own, with a picture,
+//	and Space > Open Saved View or the Saved Views window brings it back (CurvedSpacesSavedViews.m
+//	keeps the files).  A view keeps the space's file, all the settings that the space's own saved
+//	state keeps, the place and direction (the same matrix), and the telescope tiling's depth if
+//	one was on display.  Unlike the space's own saved state, which changes as you go, a saved view
+//	stays as it was saved.
+
+- (NSDictionary *)contentsForSavedView
+{
+	//	The contents of a saved view of what is on display (see CurvedSpacesSavedViews.h), or nil
+	//	during a long computation, before a space is open, or during the flat comparison (whose
+	//	settings and view belong to the hyperbolic space it stands in for, as in -saveCurrentSpaceState).
+	ModelData			*md		= NULL;
+	NSMutableDictionary	*theSettings,
+						*theContents;
+	NSDictionary		*theView;
+	NSData				*thePicture;
+	NSSize				theViewSize;
+	bool				theSpaceFlag,
+						theTelescopeFlag;
+	double				theTelescopeDepth;
+
+	if (itsBusyFlag || itsGeneratorFilePath == nil || itsHyperbolicFilePath != nil)
+		return nil;
+
+	theSettings = [self currentSettings];
+
+	[itsModel lockModelData:&md];
+	theSpaceFlag		= (md->itsSpaceType != SpaceNone && md->itsHoneycomb != NULL);
+	theView				= ViewOfModelData(md);
+	theTelescopeFlag	= md->itsTelescopeFlag;
+	theTelescopeDepth	= md->itsTelescopeDepth;
+	[itsModel unlockModelData:&md];
+	if ( ! theSpaceFlag )
+		return nil;
+
+	//	A telescope tiling is kept as the full tiling's drawing depth and trim, with the telescope's
+	//	depth:  opening the view builds the full tiling, then the telescope tiling along the view
+	//	(as Back to the full tiling, then Build along this view, would).
+	if (theTelescopeFlag)
+	{
+		[theSettings setObject:@(itsDepthBeforeTelescope)	forKey:kSettingDrawDepth];
+		[theSettings setObject:@(itsTrimBeforeTelescope)	forKey:kSettingDepthTrim];
+	}
+
+	//	The picture, as Copy Image makes it, made small (the model's lock isn't held here:
+	//	the picture takes it).
+	theViewSize	= [itsCurvedSpacesView bounds].size;
+	thePicture	= SavedViewPicture([itsCurvedSpacesView imageAsPNGWithAlphaChannel:false]);
+
+	theContents = [NSMutableDictionary dictionaryWithCapacity:8];
+	[theContents setObject:SpaceFileForPath(itsGeneratorFilePath)			forKey:kSavedViewSpace];
+	[theContents setObject:[self baseWindowTitle]							forKey:kSavedViewSpaceName];
+	[theContents setObject:theSettings										forKey:kSavedViewSettings];
+	[theContents setObject:theView											forKey:kSavedViewView];
+	[theContents setObject:@[@(theViewSize.width), @(theViewSize.height)]	forKey:kSavedViewViewSize];
+	if (theTelescopeFlag)
+		[theContents setObject:@(theTelescopeDepth)							forKey:kSavedViewTelescopeDepth];
+	if (thePicture != nil)
+		[theContents setObject:thePicture									forKey:kSavedViewPicture];
+
+	return theContents;
+}
+
+- (void)commandSaveView:(id)sender
+{
+	NSDictionary	*theContents;
+
+	theContents = [self contentsForSavedView];
+	if (theContents == nil)
+	{
+		NSBeep();
+		return;
+	}
+	[[CurvedSpacesSavedViews sharedViews] askNameAndSaveContents:theContents
+		spaceName:[theContents objectForKey:kSavedViewSpaceName] window:itsWindow];
+}
+
+- (void)commandSavedViews:(id)sender
+{
+	[[CurvedSpacesSavedViews sharedViews] showWindowForOwner:self];
+}
+
+- (void)commandOpenSavedView:(id)sender
+{
+	//	From an item of Space > Open Saved View, whose represented object is the view's file.
+	NSString		*thePath,
+					*theName,
+					*theReason	= nil;
+	NSDictionary	*theContents;
+
+	if (itsBusyFlag || ! [sender respondsToSelector:@selector(representedObject)])
+		return;
+	thePath = [sender representedObject];
+	if ( ! [thePath isKindOfClass:[NSString class]] )
+		return;
+	theName = [[thePath lastPathComponent] stringByDeletingPathExtension];
+
+	theContents = [[CurvedSpacesSavedViews sharedViews] contentsOfFile:thePath reason:&theReason];
+	if (theContents == nil)
+	{
+		[self showSavedViewProblem:@"The view can't be opened."
+			text:[NSString stringWithFormat:@"\u201C%@\u201D %@", theName, theReason]];
+		return;
+	}
+	(void) [self openSavedView:theContents named:theName];
+}
+
+- (bool)canOpenSavedView
+{
+	return ( ! itsBusyFlag );
+}
+
+- (bool)openSavedView:(NSDictionary *)aContents named:(NSString *)aName
+{
+	//	Opens the view's space with its settings, in its place, and builds its telescope tiling
+	//	again if it had one.  As with Change Space, the space on display keeps its own state, and
+	//	a long build shows its progress and may be stopped, which leaves the space on display as
+	//	it was.  Returns false if the view didn't open.
+	NSString			*thePath;
+	NSMutableDictionary	*theSettings;
+	id					theTelescopeDepth;
+	double				theDepth;
+
+	if (itsBusyFlag || aContents == nil)
+		return false;
+
+	thePath = PathOfSavedViewSpace([aContents objectForKey:kSavedViewSpace]);
+	if (thePath == nil)
+	{
+		[self showSavedViewProblem:[NSString stringWithFormat:@"The view \u201C%@\u201D can't be opened.", aName]
+			text:[NSString stringWithFormat:@"Its space, %@, isn't in this copy of Curved Spaces Deep Tiling.",
+					[[[aContents objectForKey:kSavedViewSpace] description] lastPathComponent]]];
+		return false;
+	}
+
+	//	Remember where the user was in the space on display.
+	[self saveCurrentSpaceState];
+
+	//	The view's settings, read as a space's saved state is read (so that a view saved by an
+	//	earlier version opens as its space would), over the space's defaults for any setting
+	//	that the view doesn't have.
+	theSettings = [[self defaultSettingsForSpaceKey:SpaceKeyForPath(thePath)] mutableCopy];
+	[theSettings addEntriesFromDictionary:SettingsWithDepthTrim(SettingsWithPointSourceKind(SettingsWithObjectSlots(
+		[aContents objectForKey:kSavedViewSettings])))];
+
+	if ( ! [self openSpace:thePath settings:theSettings view:[aContents objectForKey:kSavedViewView]] )
+		return false;	//	stopped, or failed (-openSpace:settings:view: says why)
+
+	//	The telescope tiling, built along the view as Build along this view would build it.
+	//	If that depth can't be built here now (another field of view's shape, less memory),
+	//	the view stays with the full tiling, and the user is told.
+	theTelescopeDepth = [aContents objectForKey:kSavedViewTelescopeDepth];
+	if ([theTelescopeDepth isKindOfClass:[NSNumber class]] && [theTelescopeDepth doubleValue] > 0.0)
+	{
+		theDepth				= [theTelescopeDepth doubleValue];
+		itsTelescopeDepthChoice	= theDepth;
+		[self refreshDeepTilingPanel];
+		if ([itsTelescopeDepthPopUp selectedItem] != nil
+		 && [[itsTelescopeDepthPopUp selectedItem] tag] == (NSInteger) lround(10.0 * theDepth)
+		 && [itsTelescopeBuildButton isEnabled])
+			[self telescopeBuild:self];
+		else
+			[self showSavedViewProblem:[NSString stringWithFormat:@"The view \u201C%@\u201D opened with the full tiling.", aName]
+				text:[NSString stringWithFormat:@"It was saved with a telescope tiling out to %g, which can't be built here now. "
+						@"The Tiling tab builds the telescope tilings that can be.", theDepth]];
+	}
+
+	[itsWindow makeKeyAndOrderFront:nil];
+
+	return true;
+}
+
+- (void)showSavedViewProblem:(NSString *)aTitle text:(NSString *)aText
+{
+	NSAlert	*theAlert;
+
+	//	While the test on GitHub runs (-runSavedViewsTest), the message is kept and printed instead.
+	if (itsSavedViewsTestMessages != nil)
+	{
+		[itsSavedViewsTestMessages addObject:[NSString stringWithFormat:@"%@  %@", aTitle, aText]];
+		fprintf(stderr, "saved views:  the program would say:  %s  %s\n", [aTitle UTF8String], [aText UTF8String]);
+		return;
+	}
+
+	theAlert = [[NSAlert alloc] init];
+	[theAlert setMessageText:aTitle];
+	[theAlert setInformativeText:aText];
+	[theAlert beginSheetModalForWindow:itsWindow completionHandler:nil];
 }
 
 - (double)calibrationForKey:(NSString *)aCalibrationKey
@@ -8694,6 +9538,36 @@ static void WritePictureOfView(
 	[[theBitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:aPath atomically:YES];
 }
 
+static NSView *FindSubview(
+	NSView	*aView,
+	BOOL	(^aTest)(NSView *aSubview))
+{
+	//	Added December 2026 (version 6.3.7):  the first view within aView, depth first, that passes
+	//	aTest, or nil (for -runSavedViewsTest).
+	NSView	*theFound;
+
+	for (NSView *theSubview in [aView subviews])
+	{
+		if (aTest(theSubview))
+			return theSubview;
+		theFound = FindSubview(theSubview, aTest);
+		if (theFound != nil)
+			return theFound;
+	}
+	return nil;
+}
+
+static NSButton *FindButtonTitled(
+	NSView		*aView,
+	NSString	*aTitle)
+{
+	//	Added December 2026 (version 6.3.7):  for -runSavedViewsTest.
+	return (NSButton *) FindSubview(aView, ^BOOL(NSView *aSubview)
+	{
+		return [aSubview isKindOfClass:[NSButton class]] && [[(NSButton *) aSubview title] isEqualToString:aTitle];
+	});
+}
+
 static NSString *DescriptionOfView(
 	NSView	*aView)
 {
@@ -9058,6 +9932,53 @@ static NSString *PathForSpaceKey(
 	thePath	= [thePaths objectForKey:theKey];
 
 	return (thePath != nil ? thePath : theKey);
+}
+
+static NSString *SpaceFileForPath(
+	NSString	*aPath)
+{
+	//	Added December 2026 (version 6.3.7):  a space's file as a saved view keeps it:  its path
+	//	within the Sample Spaces folder ("Deep Tiling/3-Torus.gen"), or for a file elsewhere its
+	//	full path, in Unicode's composed form.  Unlike SpaceKeyForPath(), a file keeps its own
+	//	path, so that the view opens that same file, under the same name.
+	NSString	*theFile;
+	NSRange		theRange;
+
+	if (aPath == nil)
+		return nil;
+
+	theFile		= [aPath precomposedStringWithCanonicalMapping];
+	theRange	= [theFile rangeOfString:@"Sample Spaces/" options:NSBackwardsSearch];
+	if (theRange.location != NSNotFound)
+		theFile = [theFile substringFromIndex:NSMaxRange(theRange)];
+
+	return theFile;
+}
+
+static NSString *PathOfSavedViewSpace(
+	id	aSpaceFile)	//	as SpaceFileForPath() gives it, read from a saved view's file
+{
+	//	Added December 2026 (version 6.3.7):  where a saved view's space is now, or nil if it
+	//	isn't there:  the file itself if it is a full path, or else the file in this copy's
+	//	Sample Spaces folder, or else where a later version has moved it (PathForSpaceKey()).
+	NSFileManager	*theManager	= [NSFileManager defaultManager];
+	NSString		*theFolder,
+					*thePath;
+
+	if ( ! [aSpaceFile isKindOfClass:[NSString class]] || [(NSString *) aSpaceFile length] == 0 )
+		return nil;
+	if ([(NSString *) aSpaceFile isAbsolutePath])
+		return ([theManager fileExistsAtPath:aSpaceFile] ? (NSString *) aSpaceFile : nil);
+
+	theFolder	= [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"];
+	thePath		= [theFolder stringByAppendingPathComponent:aSpaceFile];
+	if ([theManager fileExistsAtPath:thePath])
+		return thePath;
+	thePath		= [theFolder stringByAppendingPathComponent:PathForSpaceKey(aSpaceFile)];
+	if ([theManager fileExistsAtPath:thePath])
+		return thePath;
+
+	return nil;
 }
 
 static void AttachRestoreDefaultMenu(

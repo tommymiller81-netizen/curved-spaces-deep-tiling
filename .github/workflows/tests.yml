@@ -129,6 +129,15 @@ jobs:
           bash "$TESTS/support/ci/report.sh" "Panel pictures on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'panel pictures:'
 
+      - name: Test the saved views (test 17)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/saved-views.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/saved-views" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Saved views on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'saved views:  [0-9]+ checks|pictures written|ran for about|warning:'
+
       - name: Compile the GPU functions as the program does when it starts
         if: ${{ !cancelled() }}
         env:

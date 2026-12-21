@@ -90,6 +90,8 @@ typedef enum
 
 	CommandChangeSpace,
 	CommandFlatComparison,
+	CommandSaveView,				//	version 6.3.7
+	CommandSavedViews,				//	version 6.3.7
 	CommandRestoreSpaceDefaults,
 	CommandRestoreAllDefaults,
 

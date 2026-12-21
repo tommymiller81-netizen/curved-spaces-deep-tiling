@@ -42,6 +42,8 @@
 #	Version 6.3.3 (21 December 2026) adds the keys and the game controller (G01 to G20):
 #	how a key press is read and which keys may be set, the flying keys, the sticks,
 #	triggers and buttons, the saved settings, and the cheat sheet.  Test 14 notices them.
+#	Version 6.3.7 (21 December 2026) adds the saved views' keys (G21, G22), which test 14
+#	notices too;  the saved views themselves are tested on GitHub's Mac (test 17).
 #	Version 6.3.4 (21 December 2026) takes all the de Sitter view's rows in one pass over the
 #	tiles, in blocks of tiles at once on a Mac's cores (H01 to H13):  the tiles passed over as
 #	out of view, with each entry's size, the last tile the pass looks at, the sort near to far,
@@ -150,6 +152,8 @@ BREAKAGES = [
  ("G18 comment lines in the settings read as settings", CTRL, "if (i == theLength || theLine[i] == '#')", "if (i == theLength)", 1),
  ("G19 the cheat sheet's type never smaller", CTRL, "\tif ( ! (theLines > SHEET_LINES) )\n\t\treturn 1.0;", "\tif (true)\n\t\treturn 1.0;", 1),
  ("G20 the cheat sheet doesn't escape &", CTRL, "\t\t\tcase '&':\tAppend(aText, \"&amp;\");\t\tbreak;\n", "", 1),
+ ("G21 Save This View with another key", CTRL, "\"commandSaveView:\",\t\t\t\t-1,\t{'s', SHIFT | CMD}}", "\"commandSaveView:\",\t\t\t\t-1,\t{'v', SHIFT | CMD}}", 1),
+ ("G22 Saved Views with Save Image's key", CTRL, "\"commandSavedViews:\",\t\t\t-1,\t{'s', OPT | CMD}\t}", "\"commandSavedViews:\",\t\t\t-1,\t{'s', CMD}\t}", 1),
  ("H01 a tile out of view without its objects' reach", DIRICH, "sinh(theReach) * sqrt((1.0 - theLargestSine) * (1.0 + theLargestSine)) : 0.0);", "0.0 * sinh(theReach) : 0.0);", 1),
  ("H02 a tile out of view:  the margin turned around", DIRICH, "< - (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", "< + (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", 1),
  ("H03 each entry's view test with the largest entry's reach", DIRICH, "< - (theRow->itsEntryOffsets[theEntry] + 1.0e-9 * theTileCosh))", "< - (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", 1),
