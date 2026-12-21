@@ -976,28 +976,40 @@ request from another copy of the repository.  It runs three jobs, each on
 one of GitHub's computers:
 
 -   Tests on Linux:  the full set.
--   Tests and build on macOS:  the full set;  then build-mac.sh, which compiles
-    and links the whole program;  then, since version 6.2.1, the built
-    program's icon file, which must unpack to the ten images of the Mac's icon
-    set, each of its size, and since version 6.2.2 the folder Program Icons,
-    its three pictures of 1024 pixels (support/ci/check-icon.sh);  then the
-    program's three sets of GPU functions through Metal's own compiler, in the
-    way the program compiles them when it starts.  (The small tool
-    support/mac/compile-gpu-functions.m does that.  It opens no window.)  Then,
-    since the changes after version 6.2.1, test 6, the Deep Field window's
-    images opened from files, and test 7, its sky cutouts, with a few small
-    requests to CDS's services, and since step C test 8, its redshift marks,
-    with a few small requests to NED and hips2fits, and since step E test 9,
-    its brightness and log stretch.
-    Since the download choices, test 10, its downloads, with a request for one
-    byte of each file that the program downloads from NASA;  since version
-    6.2.2, test 11, the window's opening field and the program's icon, and test
-    12, its viewer mode;  since version 6.3.3, test 15, the keys, a game
-    controller and the printed cheat sheet;  then make-release-files.sh, from a
-    second build with stand-ins for the 11 fields' images, and
-    support/ci/check-release-files.sh, which unzips the two files:  each must
-    hold the program, signed, the one with the fields 11 images and the other
-    none, with the same executable but for its signature.
+-   Tests and build on macOS:  the full set;  then build-mac.sh, which
+    compiles and links the whole program;  then, since version 6.2.1, the
+    built program's icon file, which must unpack to the ten images of the
+    Mac's icon set, each of its size, and since version 6.2.2 the folder
+    Program Icons, its three pictures of 1024 pixels
+    (support/ci/check-icon.sh);  since version 6.3.6, pictures of the Deep
+    Tiling panel in each of its forms (support/ci/panel-pictures.sh:  the
+    program, started with the argument -PanelPicturesFolder, writes a
+    picture of the Simple form, of each tab and of all the tabs at once, and
+    quits;  the pictures go into the job's log in base64, between the lines
+    "PANEL PICTURE" and "END OF PANEL PICTURE", so that the panel's layout
+    can be looked at without a Mac.  The program also prints the size of
+    each form and tab, and lists any two visible controls whose frames
+    overlap and any that reach outside their tab, in lines that begin
+    "PANEL LAYOUT".  A frame can be larger than what the control draws, so a
+    listed overlap needs a look at the picture.  None of this checks
+    anything:  a run that writes no picture gives a warning);  then the
+    program's three sets of GPU functions through Metal's own compiler, in
+    the way the program compiles them when it starts.  (The small tool
+    support/mac/compile-gpu-functions.m does that.  It opens no window.)
+    Then, since the changes after version 6.2.1, test 6, the Deep Field
+    window's images opened from files, and test 7, its sky cutouts, with a
+    few small requests to CDS's services, and since step C test 8, its
+    redshift marks, with a few small requests to NED and hips2fits, and
+    since step E test 9, its brightness and log stretch.  Since the download
+    choices, test 10, its downloads, with a request for one byte of each
+    file that the program downloads from NASA;  since version 6.2.2, test
+    11, the window's opening field and the program's icon, and test 12, its
+    viewer mode;  since version 6.3.3, test 15, the keys, a game controller
+    and the printed cheat sheet;  then make-release-files.sh, from a second
+    build with stand-ins for the 11 fields' images, and
+    support/ci/check-release-files.sh, which unzips the two files:  each
+    must hold the program, signed, the one with the fields 11 images and the
+    other none, with the same executable but for its signature.
 -   Deliberate breakages:  support/breakages.py (see the next section).
 
 The results show on the repository's Actions page, and as a green check mark
@@ -1015,8 +1027,9 @@ test 3 made 55,707 checks and test 5 made 4,147,391, a few fewer than on
 Linux:  a tile's number comes from its matrix, rounded, so two processors
 can keep slightly different objects.
 
-GitHub's computers do not run the program itself.  What it draws, and the
-panel, must still be looked at on a Mac.
+GitHub's computers run the program itself only for the panel's pictures
+(since version 6.3.6).  What it draws, and how the panel works, must still
+be looked at on a Mac.
 
 
 The deliberate breakages

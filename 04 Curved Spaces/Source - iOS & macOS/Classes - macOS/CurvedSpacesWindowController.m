@@ -87,6 +87,8 @@ static NSString				*FormatCount(unsigned long aCount);
 static NSString				*FormatLargeCount(double aCount);	//	added November 2026 (version 4)
 //	Added November 2026 (version 3)
 static NSView				*AddTab(NSTabView *aTabView, NSString *aLabel);
+static void					WritePictureOfView(NSView *aView, NSString *aPath);	//	version 6.3.6
+static unsigned int			ReportLayoutOfView(NSView *aView, NSString *aName);	//	version 6.3.6
 static NSPopUpButton		*AddPopUp(NSView *aParentView, NSRect aFrame, id aTarget, SEL anAction);
 static NSPopUpButton		*AddPanelModePopUp(NSView *aParentView, NSRect aFrame, id aTarget);	//	version 6.0.1
 static CGFloat				UsedHeight(NSView *aTabContents);									//	version 6.0.1
@@ -1310,6 +1312,7 @@ static NSString * const	kPrefLastSpace			= @"DeepTilingLastSpace";
 static NSString * const	kPrefShowAllTabs		= @"DeepTilingShowAllTabs";	//	version 4 to 6.0:  read once, for kPrefPanelMode
 static NSString * const	kPrefPanelMode			= @"DeepTilingPanelMode";	//	version 6.0.1:  DTP_PANEL_SIMPLE, _TABS or _ALL
 static NSString * const	kPrefPanelHidden		= @"DeepTilingPanelHidden";	//	version 6.3.1:  hidden with Command-D or its close button
+static NSString * const	kArgPanelPictures		= @"PanelPicturesFolder";	//	version 6.3.6:  an argument only (see -writePanelPictures)
 static NSString * const	kPrefStatesVersion		= @"DeepTilingStatesVersion";	//	version 6:  see StatesResetForVersion6()
 static NSString * const	kMainWindowFrameName	= @"DeepTilingMainWindow";		//	version 6:  the main window's saved frame
 static NSString * const	kPrefMovieSize			= @"DeepTilingMovieSize";		//	version 6:  1920 or 3840 pixels across
@@ -1898,6 +1901,7 @@ static bool HornBuildProgress(
 - (void)makeDeepTilingPanel;
 - (void)showDeepTilingPanel;
 - (void)deepTilingPanelWillClose:(NSNotification *)aNotification;	//	version 6.3.1
+- (void)writePanelPictures;											//	version 6.3.6
 - (void)refreshDeepTilingPanel;
 - (void)reloadCurrentSpace;
 - (ErrorText)loadFlatComparison;
@@ -2181,6 +2185,10 @@ static bool HornBuildProgress(
 		//	Version 6.3.1:  unless the panel was hidden when the program was last used.
 		if ( ! [[NSUserDefaults standardUserDefaults] boolForKey:kPrefPanelHidden] )
 			[self performSelector:@selector(showDeepTilingPanel) withObject:nil afterDelay:0.5];
+		//	Version 6.3.6:  pictures of the panel, for the tests on GitHub, when the program
+		//	is started with -PanelPicturesFolder <folder> (see -writePanelPictures).
+		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgPanelPictures] != nil)
+			[self performSelector:@selector(writePanelPictures) withObject:nil afterDelay:2.0];
 		[[NSNotificationCenter defaultCenter] addObserver:self	//	version 4:  save the space's state at quit
 										selector:@selector(deepTilingApplicationWillTerminate:)
 										name:NSApplicationWillTerminateNotification object:nil];
@@ -3698,6 +3706,64 @@ CleanUpOpenSpace:
 
 	[self refreshDeepTilingPanel];
 	[itsDeepTilingPanel orderFront:nil];
+}
+
+- (void)writePanelPictures
+{
+	//	Added December 2026 (version 6.3.6):  pictures of the Deep Tiling panel in each of its
+	//	forms, for the tests on GitHub, where nobody can look at the panel (see "Tests on GitHub"
+	//	in "Read Me - Tests.txt").  Only when the program is started with the argument
+	//	-PanelPicturesFolder <folder>, which no saved setting can give:  the program then writes
+	//	panel-simple.png, a picture of each tab (panel-tab-1-Space.png and so on) and
+	//	panel-all.png into the folder, prints each form's size and a report of its layout
+	//	(ReportLayoutOfView()), and quits.  The panel's form isn't saved.
+	id				theFolder;
+	NSInteger		theTab;
+	unsigned int	theCount	= 0;
+
+	theFolder = [[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgPanelPictures];
+	if ( ! [theFolder isKindOfClass:[NSString class]] || itsDeepTilingPanel == nil )
+		return;
+	[self showDeepTilingPanel];
+	fprintf(stderr, "PANEL LAYOUT screen:  %.0f by %.0f points, %.0f by %.0f without the menu bar and the Dock\n",
+		NSWidth([[itsDeepTilingPanel screen] frame]), NSHeight([[itsDeepTilingPanel screen] frame]),
+		NSWidth([[itsDeepTilingPanel screen] visibleFrame]), NSHeight([[itsDeepTilingPanel screen] visibleFrame]));
+
+	itsPanelMode = DTP_PANEL_SIMPLE;
+	[self layOutDeepTilingPanel];
+	[self refreshDeepTilingPanel];
+	WritePictureOfView([itsDeepTilingPanel contentView], [theFolder stringByAppendingPathComponent:@"panel-simple.png"]);
+	fprintf(stderr, "PANEL LAYOUT the Simple form:  the panel %.0f by %.0f points\n",
+		NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]));
+	theCount += ReportLayoutOfView(itsSimpleView, @"the Simple form's view");
+
+	itsPanelMode = DTP_PANEL_TABS;
+	[self layOutDeepTilingPanel];
+	fprintf(stderr, "PANEL LAYOUT the tabs:  the panel %.0f by %.0f points;  the tab view %.1f by %.1f, its tabs' contents %.1f by %.1f\n",
+		NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]),
+		NSWidth([itsTabView frame]), NSHeight([itsTabView frame]),
+		NSWidth([itsTabView contentRect]), NSHeight([itsTabView contentRect]));
+	for (theTab = 0; theTab < [itsTabView numberOfTabViewItems]; theTab++)
+	{
+		[itsTabView selectTabViewItemAtIndex:theTab];
+		[self refreshDeepTilingPanel];
+		WritePictureOfView([itsDeepTilingPanel contentView], [theFolder stringByAppendingPathComponent:
+			[NSString stringWithFormat:@"panel-tab-%ld-%@.png", (long) theTab + 1, [[itsTabView tabViewItemAtIndex:theTab] label]]]);
+		theCount += ReportLayoutOfView([[itsTabView tabViewItemAtIndex:theTab] view],
+			[NSString stringWithFormat:@"tab %ld, %@", (long) theTab + 1, [[itsTabView tabViewItemAtIndex:theTab] label]]);
+	}
+	theCount += ReportLayoutOfView(itsBottomView, @"the status area below the tabs");
+
+	itsPanelMode = DTP_PANEL_ALL;
+	[self layOutDeepTilingPanel];
+	[self refreshDeepTilingPanel];
+	WritePictureOfView(itsAllTabsView, [theFolder stringByAppendingPathComponent:@"panel-all.png"]);
+	fprintf(stderr, "PANEL LAYOUT all the tabs at once:  the panel %.0f by %.0f points\n",
+		NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]));
+	theCount += ReportLayoutOfView(itsAllTabsView, @"all the tabs at once (their boxes and the status area)");
+
+	fprintf(stderr, "panel pictures:  the layout report lists %u overlaps or views outside their part (see PANEL LAYOUT above)\n", theCount);
+	[NSApp terminate:nil];
 }
 
 - (void)makeDeepTilingPanel
@@ -8537,6 +8603,97 @@ static NSView *AddTab(
 	[theItem setView:theView];
 
 	return theView;
+}
+
+static void WritePictureOfView(
+	NSView		*aView,
+	NSString	*aPath)
+{
+	//	Added December 2026 (version 6.3.6):  a PNG picture of the view as drawn now
+	//	(see -writePanelPictures).
+	NSBitmapImageRep	*theBitmap;
+
+	if (aView == nil)
+		return;
+	theBitmap = [aView bitmapImageRepForCachingDisplayInRect:[aView bounds]];
+	if (theBitmap == nil)
+		return;
+	[aView cacheDisplayInRect:[aView bounds] toBitmapImageRep:theBitmap];
+	[[theBitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:aPath atomically:YES];
+}
+
+static NSString *DescriptionOfView(
+	NSView	*aView)
+{
+	//	Added December 2026 (version 6.3.6):  a view's kind, text and frame, for ReportLayoutOfView().
+	NSString	*theText	= @"";
+	NSRect		theFrame	= [aView frame];
+
+	if ([aView isKindOfClass:[NSPopUpButton class]])
+		theText = ([(NSPopUpButton *) aView pullsDown] ? [[(NSPopUpButton *) aView itemAtIndex:0] title] : [(NSPopUpButton *) aView titleOfSelectedItem]);
+	else if ([aView isKindOfClass:[NSButton class]])
+		theText = [(NSButton *) aView title];
+	else if ([aView isKindOfClass:[NSBox class]])
+		theText = [(NSBox *) aView title];
+	else if ([aView isKindOfClass:[NSTextField class]])
+		theText = [(NSTextField *) aView stringValue];
+	if (theText == nil)
+		theText = @"";
+	if ([theText length] > 40)
+		theText = [[theText substringToIndex:40] stringByAppendingString:@"…"];
+
+	return [NSString stringWithFormat:@"%@ \"%@\" (x %.1f, y %.1f, %.1f by %.1f)", NSStringFromClass([aView class]), theText,
+				theFrame.origin.x, theFrame.origin.y, theFrame.size.width, theFrame.size.height];
+}
+
+static unsigned int ReportLayoutOfView(
+	NSView		*aView,
+	NSString	*aName)
+{
+	//	Added December 2026 (version 6.3.6):  for -writePanelPictures, prints the size of a part of the
+	//	Deep Tiling panel (a tab, the Simple form, or all the tabs at once), the height its visible views
+	//	take (UsedHeight()), and every two visible views that overlap or any that reach outside it.
+	//	Returns the number of overlaps and views outside.  A view's frame is not always what it draws
+	//	(a label's frame can be wider than its text), so a reported overlap needs a look at the picture.
+	NSArray<NSView *>	*theViews;
+	NSRect				a,
+						b;
+	NSUInteger			i,
+						j;
+	unsigned int		theCount	= 0;
+
+	if (aView == nil)
+		return 0;
+	theViews = [aView subviews];
+	fprintf(stderr, "PANEL LAYOUT %s:  %.1f by %.1f, %lu views, the visible ones from the top down to %.1f\n",
+		[aName UTF8String], NSWidth([aView frame]), NSHeight([aView frame]), (unsigned long) [theViews count],
+		UsedHeight(aView) - DTP_TAB_MARGIN);
+	for (i = 0; i < [theViews count]; i++)
+	{
+		if ([[theViews objectAtIndex:i] isHidden])
+			continue;
+		a = [[theViews objectAtIndex:i] frame];
+		if ( ! NSContainsRect(NSInsetRect([aView bounds], -0.5, -0.5), a) )
+		{
+			fprintf(stderr, "    outside:  %s\n", [DescriptionOfView([theViews objectAtIndex:i]) UTF8String]);
+			theCount++;
+		}
+		for (j = i + 1; j < [theViews count]; j++)
+		{
+			if ([[theViews objectAtIndex:j] isHidden])
+				continue;
+			b = [[theViews objectAtIndex:j] frame];
+			if (NSIntersectsRect(NSInsetRect(a, 0.5, 0.5), NSInsetRect(b, 0.5, 0.5)))
+			{
+				fprintf(stderr, "    overlap:  %s\n              %s\n",
+					[DescriptionOfView([theViews objectAtIndex:i]) UTF8String],
+					[DescriptionOfView([theViews objectAtIndex:j]) UTF8String]);
+				theCount++;
+			}
+		}
+	}
+
+	return theCount;
 }
 
 static NSPopUpButton *AddPanelModePopUp(
