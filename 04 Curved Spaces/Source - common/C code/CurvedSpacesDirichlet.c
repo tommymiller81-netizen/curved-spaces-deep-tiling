@@ -290,11 +290,13 @@ static Honeycomb			*AllocateHoneycomb(unsigned int aNumCells, unsigned int aNumV
 static void					MakeCullingHyperplanes(double anImageWidth, double anImageHeight, double aZoomFactor, double someCullingPlanes[4][4]);
 static bool					BoundingSphereIntersectsViewFrustum(double aCellCenterInCameraSpace[4], double anAdjustedDirichletDomainRadius, double someCullingPlanes[4][4]);
 static __cdecl signed int	CompareCellCenterDistances(const void *p1, const void *p2);
+static __cdecl signed int	CompareCellsKeepingOrder(const void *p1, const void *p2);	//	added December 2026 (version 6.3.5)
 static bool					CellIsVisible(Honeycell *aHoneycell, Matrix *aViewMatrix, SpaceType aSpaceType, double aTilingRadius,
 								double anAdjustedDirichletDomainRadius, double someCullingPlanes[4][4]);	//	added November 2026
 static unsigned int			NumCellsWithin(Honeycomb *aHoneycomb, SpaceType aSpaceType, double aStopValue);	//	added November 2026
 static __cdecl signed int	CompareDeSitterRecords(const void *p1, const void *p2);	//	added December 2026 (version 6.3.4)
 static __cdecl signed int	CompareSizedEntries(const void *p1, const void *p2);	//	added December 2026 (version 6.3.2)
+static void					FreeDeSitterOrder(struct DeSitterOrder **anOrder);		//	added December 2026 (version 6.3.5)
 
 
 ErrorText ConstructDirichletDomain(
@@ -1780,6 +1782,10 @@ static void HoneycombCellsTask(
 
 		//	Added November 2026 (version 5):  the tile's choice of scattered objects.
 		theJob->itsHoneycomb->itsCells[i].itsScatterSeed = TileScatterSeed(&theJob->itsHolonomyGroup->itsMatrices[i]);
+
+		//	Added December 2026 (version 6.3.5):  in no sort yet (see CullAndSortVisibleCells()).
+		theJob->itsHoneycomb->itsCells[i].itsOrderRank	= 0;
+		theJob->itsHoneycomb->itsCells[i].itsOrderRound	= 0;
 	}
 }
 
@@ -1874,6 +1880,8 @@ static Honeycomb *AllocateHoneycomb(
 			theHoneycomb->itsFillGroupEven[i] = NULL;
 		for (i = 0; i < MAX_THINNING_ROWS; i++)
 			theHoneycomb->itsFillCounts[i] = NULL;	//	added December 2026 (version 6.3)
+		theHoneycomb->itsOrderRound		= 0;	//	added December 2026 (version 6.3.5)
+		theHoneycomb->itsDeSitterOrder	= NULL;
 	}
 	else
 		goto CleanUpAllocateHoneycomb;
@@ -1926,6 +1934,7 @@ void FreeHoneycomb(Honeycomb **aHoneycomb)
 			FREE_MEMORY_SAFELY((*aHoneycomb)->itsFillGroupEven[i]);
 		for (i = 0; i < MAX_THINNING_ROWS; i++)
 			FREE_MEMORY_SAFELY((*aHoneycomb)->itsFillCounts[i]);	//	added December 2026 (version 6.3)
+		FreeDeSitterOrder(&(*aHoneycomb)->itsDeSitterOrder);	//	added December 2026 (version 6.3.5)
 		FREE_MEMORY_SAFELY(*aHoneycomb);
 	}
 }
@@ -2023,6 +2032,12 @@ ErrorText MergeHoneycombs(
 	for (i = 0, k = aFirst->itsNumCells; i < aSecond->itsNumCells; i++)
 		if ( ! theDuplicates[i] )
 			(*aMerged)->itsCells[k++] = aSecond->itsCells[i];
+	//	Added December 2026 (version 6.3.5):  the merged tiling's cells in no sort yet (see CullAndSortVisibleCells()).
+	for (k = 0; k < (*aMerged)->itsNumCells; k++)
+	{
+		(*aMerged)->itsCells[k].itsOrderRank	= 0;
+		(*aMerged)->itsCells[k].itsOrderRound	= 0;
+	}
 	//	Added December 2026 (version 6.1):  the cells keep their fill numbers, if both had them
 	//	(see RefreshTileFill()).  The rows' own groups' even numbers get computed again when needed.
 	(*aMerged)->itsFillRandomReady	= (aFirst->itsFillRandomReady && aSecond->itsFillRandomReady);
@@ -2860,12 +2875,17 @@ void CullAndSortVisibleCells(
 	double		aZoomFactor,	//	1.0 for Weeks' 90° view (added November 2026, version 3)
 	double		aHorizonRadius,
 	double		aDirichletDomainRadius,
+	double		anObjectReach,	//	added December 2026 (version 6.3.5):  how far the objects drawn about a tile
+								//		reach beyond its sphere of radius aDirichletDomainRadius (see below)
 	SpaceType	aSpaceType,
-	bool		aSortFlag)	//	added November 2026 (version 3):  false skips the final sort
+	bool		aSortFlag,		//	added November 2026 (version 3):  false skips the final sort
+	bool		aKeepOrderFlag)	//	added December 2026 (version 6.3.5):  tiles at the same rounded distance
+								//		in the order of the last sort that kept it (see below)
 {
 	double			theCullingHyperplanes[4][4];
 	double			theTilingRadius,
-					theAdjustedDirichletDomainRadius;
+					theAdjustedDirichletDomainRadius,
+					theReach;		//	added December 2026 (version 6.3.5)
 	double			theStopDistance,
 					theStopValue;	//	added November 2026
 	Honeycell		*theHoneycell;
@@ -2873,6 +2893,8 @@ void CullAndSortVisibleCells(
 	unsigned int	theNumCandidates,	//	added November 2026 (version 3)
 					theNumBlocks,
 					*theBlockCounts;
+	uint32_t		theRound;			//	added December 2026 (version 6.3.5)
+	int				(*theComparison)(const void *, const void *);
 
 	if (aHoneycomb != NULL)
 	{
@@ -2890,6 +2912,17 @@ void CullAndSortVisibleCells(
 		//	units of the observer.
 		theTilingRadius = aHorizonRadius + aDirichletDomainRadius;
 		
+		//	Added December 2026 (version 6.3.5):  the objects that a tile carries, at its center, at
+		//	its face centers and vertices or scattered through it, may reach past the tile's sphere,
+		//	so that a tile whose own sphere lies just outside the view may still show the parts of its
+		//	objects that stick out into it.  Weeks' code and versions 3 to 6.3.4 tested the tile's own
+		//	sphere, and as the view moved, the objects that reach past it, a spiral galaxy in a corner
+		//	of its tile most of all, came and went at the edges of the view.  So the tests of the view's
+		//	sides take a sphere larger by anObjectReach, which the renderer works out from the objects
+		//	drawn in this frame (see ReachBeyondTile()).  The horizon stays as it was:  a tile is drawn
+		//	when its center lies within aHorizonRadius + aDirichletDomainRadius of the observer.
+		theReach = (anObjectReach > 0.0 ? anObjectReach : 0.0);	//	INFINITY would keep every tile in range
+
 		//	For best efficiency in BoundingSphereIntersectsViewFrustum(),
 		//	pre-compute sine/ø/sinh of aDirichletDomainRadius.
 		switch (aSpaceType)
@@ -2911,11 +2944,11 @@ void CullAndSortVisibleCells(
 				break;
 				
 			case SpaceFlat:
-				theAdjustedDirichletDomainRadius = aDirichletDomainRadius;
+				theAdjustedDirichletDomainRadius = aDirichletDomainRadius + theReach;	//	version 6.3.5:  the objects' reach too
 				break;
 				
 			case SpaceHyperbolic:
-				theAdjustedDirichletDomainRadius = sinh(aDirichletDomainRadius);
+				theAdjustedDirichletDomainRadius = sinh(aDirichletDomainRadius + theReach);	//	version 6.3.5:  the objects' reach too
 				break;
 		}
 		
@@ -3044,6 +3077,46 @@ void CullAndSortVisibleCells(
 		//		the time spent in qsort() is small compared
 		//		to the time spent in culling (above).
 		//
+		//
+		//	Added December 2026 (version 6.3.5):  the cells come near to far by their distances rounded
+		//	to the nearest multiple of CELL_DISTANCE_STEP (see CellIsVisible()), and cells at the same rounded
+		//	distance in a lasting order:  with aKeepOrderFlag, which the renderer gives, in the order of
+		//	the honeycomb's last sort that kept it, and those that it didn't show after them in the
+		//	honeycomb's order;  otherwise all in the honeycomb's order.  The rounding takes in the rounding
+		//	of the moment, about 10^-15 of the distance, which used to set the order of cells equally far
+		//	from the observer (see CompareCellCenterDistances()).  The order kept takes in the rest:  two
+		//	cells whose distances differ by less than the step lie now in one step and now in two, from
+		//	one frame to the next, and with the honeycomb's order for cells in one step the order would
+		//	change back and forth wherever the honeycomb's order and the distances' disagree.  Such cells
+		//	are common on a long straight flight in a hyperbolic space that started on a mirror of the
+		//	tiling:  the rounding of each frame carries the observer off the mirror by about 10^-16, and the
+		//	space's curvature makes that grow by a factor of e with each unit flown, so that after some
+		//	15 units the cells that the mirror made equally far differ by 10^-9 to 10^-6.  With the order
+		//	kept, two cells change places only when their rounded distances say so, which they do once
+		//	as the two pass each other, but not again unless the cells' distances themselves change back.
+		//	(Each cell keeps its place and the number of the sort, which counts the honeycomb's sorts.)
+		if (aKeepOrderFlag)
+		{
+			theRound = aHoneycomb->itsOrderRound + 1;
+			if (theRound == 0)	//	after 2³² sorts
+				theRound = 1;
+			for (i = 0; i < aHoneycomb->itsNumVisibleCells; i++)
+			{
+				theHoneycell = aHoneycomb->itsVisibleCells[i];
+				if (theHoneycell->itsOrderRound == 0
+				 || theHoneycell->itsOrderRound != aHoneycomb->itsOrderRound)
+				{
+					theHoneycell->itsOrderRank = UINT32_MAX;	//	not in the last sort:  after the others
+				}
+			}
+			theComparison = CompareCellsKeepingOrder;
+		}
+		else
+		{
+			theRound		= 0;	//	unused
+			theComparison	= CompareCellCenterDistances;
+		}
+
 		//	Modified November 2026 (version 3):  The telescope build skips the sort.
 		//	While it is in use the observer stays inside the Dirichlet domain,
 		//	so the order of distance from the basepoint is nearly right.
@@ -3052,7 +3125,7 @@ void CullAndSortVisibleCells(
 			qsort(	aHoneycomb->itsVisibleCells,
 					aHoneycomb->itsNumVisibleCells,
 					sizeof(Honeycell *),
-					CompareCellCenterDistances);
+					theComparison);
 		}
 		else
 		{
@@ -3063,7 +3136,18 @@ void CullAndSortVisibleCells(
 					(aHoneycomb->itsNumVisibleCells < NUM_NEAR_CELLS_SORTED ?
 						aHoneycomb->itsNumVisibleCells : NUM_NEAR_CELLS_SORTED),
 					sizeof(Honeycell *),
-					CompareCellCenterDistances);
+					theComparison);
+		}
+
+		//	Added December 2026 (version 6.3.5):  each visible cell's place, for the next sort.
+		if (aKeepOrderFlag)
+		{
+			for (i = 0; i < aHoneycomb->itsNumVisibleCells; i++)
+			{
+				aHoneycomb->itsVisibleCells[i]->itsOrderRank	= i;
+				aHoneycomb->itsVisibleCells[i]->itsOrderRound	= theRound;
+			}
+			aHoneycomb->itsOrderRound = theRound;
 		}
 	}
 }
@@ -3079,12 +3163,16 @@ static bool CellIsVisible(
 	double		someCullingPlanes[4][4])
 {
 	Vector	theCellCenterInCameraSpace;
+	double	theDistance;	//	added December 2026 (version 6.3.5)
 
 	VectorTimesMatrix(	&aHoneycell->itsCellCenterInWorldSpace,
 						aViewMatrix,
 						&theCellCenterInCameraSpace);
 
-	aHoneycell->itsDistanceCameraToCellCenter = VectorGeometricDistance(&theCellCenterInCameraSpace);
+	//	Version 6.3.5:  the distance kept for the sort is rounded to the nearest multiple of CELL_DISTANCE_STEP
+	//	(see RoundedCellDistance()), while the horizon takes the distance itself, as before.
+	theDistance = VectorGeometricDistance(&theCellCenterInCameraSpace);
+	aHoneycell->itsDistanceCameraToCellCenter = RoundedCellDistance(theDistance);
 
 	//	See the technical note in Weeks' original loop:  the z test is cheap
 	//	and eliminates almost half the cells before the frustum test.
@@ -3095,7 +3183,7 @@ static bool CellIsVisible(
 		(
 			theCellCenterInCameraSpace.v[2] > - anAdjustedDirichletDomainRadius
 		 &&
-			aHoneycell->itsDistanceCameraToCellCenter < aTilingRadius
+			theDistance < aTilingRadius
 		 &&
 			BoundingSphereIntersectsViewFrustum(theCellCenterInCameraSpace.v,
 												anAdjustedDirichletDomainRadius,
@@ -3257,18 +3345,58 @@ static __cdecl signed int CompareCellCenterDistances(
 	const void	*p1,
 	const void	*p2)
 {
-	double	theDifference;
+	//	Modified December 2026 (version 6.3.5):  near to far by the rounded distances, and tiles
+	//	at the same rounded distance in the honeycomb's order (the cells lie in one array).
+	//	Tiles equally far from the observer are common:  symmetry makes them so wherever the observer
+	//	stands at the basepoint, flies straight out from it along an axis of the tile, or turns there
+	//	in a flat space.  Their distances then differ only by rounding, which changes from frame to
+	//	frame, and Weeks' code and every version up to 6.3.4, which sorted by the distances as they
+	//	came, drew such tiles in one order in one frame and in the other order in the next.  The partly transparent
+	//	objects are drawn back to front by tile, so where two such tiles' galaxies overlap on the
+	//	screen, the one in front changed from frame to frame, and the overlap flickered.
+	const Honeycell	*a = *((Honeycell * const *) p1),
+					*b = *((Honeycell * const *) p2);
 
-	theDifference = (*((Honeycell **) p1))->itsDistanceCameraToCellCenter
-				  - (*((Honeycell **) p2))->itsDistanceCameraToCellCenter;
+	if (a->itsDistanceCameraToCellCenter != b->itsDistanceCameraToCellCenter)
+		return (a->itsDistanceCameraToCellCenter < b->itsDistanceCameraToCellCenter ? -1 : +1);
 
-	if (theDifference < 0.0)
-		return -1;
+	return (a < b ? -1 : (a > b ? +1 : 0));
+}
 
-	if (theDifference > 0.0)
-		return +1;
+static __cdecl signed int CompareCellsKeepingOrder(
+	const void	*p1,
+	const void	*p2)
+{
+	//	Added December 2026 (version 6.3.5):  near to far by the rounded distances, and tiles at the same
+	//	rounded distance in the order of the last sort, those that it didn't show (itsOrderRank = UINT32_MAX)
+	//	after the others in the honeycomb's order (see CullAndSortVisibleCells()).
+	const Honeycell	*a = *((Honeycell * const *) p1),
+					*b = *((Honeycell * const *) p2);
 
-	return 0;
+	if (a->itsDistanceCameraToCellCenter != b->itsDistanceCameraToCellCenter)
+		return (a->itsDistanceCameraToCellCenter < b->itsDistanceCameraToCellCenter ? -1 : +1);
+
+	if (a->itsOrderRank != b->itsOrderRank)
+		return (a->itsOrderRank < b->itsOrderRank ? -1 : +1);
+
+	return (a < b ? -1 : (a > b ? +1 : 0));
+}
+
+double RoundedCellDistance(
+	double	aDistance)
+{
+	//	Added December 2026 (version 6.3.5):  aDistance rounded to the nearest multiple of
+	//	CELL_DISTANCE_STEP = 2^-20, about 10^-6, far more than the rounding in a distance
+	//	worked out in 64 bits, about 10^-15 to 10^-14, and far less than any difference that
+	//	matters to the drawing.  Multiplying by a power of 2 is exact, so two tiles equally far
+	//	from the observer get the same rounded distance unless their distances lie on either side
+	//	of a point halfway between two multiples of the step, which happens in about one frame in
+	//	10^8 for each such pair, and then for that frame alone.  The nearest multiple, not the one
+	//	below:  in a flat space, tiles often lie at whole distances (2, 3, ...), which are multiples
+	//	of the step, and the rounding of the moment would put such a tile now just below a multiple
+	//	and now on it, in one step and the next by turns, while the turns of the view left its true
+	//	distance as it was.  Halfway points take many more bits to write than such distances do.
+	return ldexp(floor(ldexp(aDistance, CELL_DISTANCE_STEP_BITS) + 0.5), - CELL_DISTANCE_STEP_BITS);
 }
 
 
@@ -6001,9 +6129,93 @@ static bool MakeRoomForDeSitterTiles(
 	return true;
 }
 
-static void SortDeSitterRecords(
+//	Added December 2026 (version 6.3.5):  the order of the de Sitter view's objects from one pass to the
+//	next (see SortDeSitterRow()).  An object is known by its tile's place in the honeycomb and its number
+//	in the tile.  For each row the honeycomb keeps the objects of the last pass that kept the order,
+//	by tile and number as the pass met them, each with its place in the row's list, near to far.
+typedef struct
+{
+	uint32_t	itsCell,	//	the tile's place in the honeycomb
+				itsObject,	//	the object's number in its tile
+				itsRank;	//	its place in its row's list
+} DeSitterOrderEntry;
+
+struct DeSitterOrder
+{
+	DeSitterOrderEntry	*itsEntries[NUM_OBJECT_SLOTS],	//	each row's objects of the last pass
+						*itsSpare[NUM_OBJECT_SLOTS];	//	and room for the next pass's
+	unsigned int		itsNumEntries[NUM_OBJECT_SLOTS],
+						itsRoom[NUM_OBJECT_SLOTS],
+						itsSpareRoom[NUM_OBJECT_SLOTS];
+};
+
+#define DE_SITTER_NO_RANK	0xFFFFFFFFu	//	an object that the last pass didn't keep
+
+static void FreeDeSitterOrder(
+	struct DeSitterOrder	**anOrder)
+{
+	unsigned int	s;
+
+	if (anOrder == NULL || *anOrder == NULL)
+		return;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		FREE_MEMORY_SAFELY((*anOrder)->itsEntries[s]);
+		FREE_MEMORY_SAFELY((*anOrder)->itsSpare[s]);
+	}
+	FREE_MEMORY_SAFELY(*anOrder);
+}
+
+static bool MakeRoomForOrderEntries(
+	DeSitterOrderEntry	**someEntries,	//	input and output:  the entries, or NULL for none yet
+	unsigned int		*aRoom,			//	input and output:  how many they have room for
+	unsigned int		aNeed)			//	room for at least this many entries
+{
+	//	Version 6.3.5:  room for aNeed entries, the room doubling as needed.
+	DeSitterOrderEntry	*theEntries;
+	unsigned int		theRoom;
+
+	if (aNeed <= *aRoom)
+		return true;
+	if (aNeed > 0x7FFFFFFFu / sizeof(DeSitterOrderEntry))
+		return false;
+
+	theRoom = (*aRoom < DE_SITTER_FIRST_ROOM ? DE_SITTER_FIRST_ROOM : *aRoom);
+	while (theRoom < aNeed)
+		theRoom = (theRoom <= 0x7FFFFFFFu / sizeof(DeSitterOrderEntry) / 2 ? 2 * theRoom : aNeed);
+
+	FREE_MEMORY_SAFELY(*someEntries);	//	what they held is no longer needed
+	*aRoom		= 0;
+	theEntries	= (DeSitterOrderEntry *) GET_MEMORY((size_t) theRoom * sizeof(DeSitterOrderEntry));
+	if (theEntries == NULL)
+		return false;
+
+	*someEntries	= theEntries;
+	*aRoom			= theRoom;
+	return true;
+}
+
+static __cdecl signed int CompareSortKeys(
+	const void	*p1,
+	const void	*p2)
+{
+	//	Version 6.3.5:  for a long run of the sort's keys (see SortDeSitterRecords()).
+	uint64_t	a = *(const uint64_t *) p1,
+				b = *(const uint64_t *) p2;
+
+	return (a < b ? -1 : (a > b ? +1 : 0));
+}
+
+#define DE_SITTER_SHORT_RUN	32	//	version 6.3.5:  a run of keys this long or shorter gets an insertion sort
+
+static bool SortDeSitterRecords(
 	DeSitterRecord	*someRecords,
-	unsigned int	aNum)
+	unsigned int	aNum,
+	const uint32_t	*somePreviousRanks,	//	version 6.3.5:  for each record, by the order met, its place in the last
+										//		pass's list, or DE_SITTER_NO_RANK;  NULL keeps the order met
+	uint32_t		*someNewRanks)		//	version 6.3.5:  output, may be NULL:  for each record, by the order met,
+										//		its place in the sorted list
 {
 	//	Version 6.3.4:  near to far, and objects at the same distance in the order met.
 	//	A record's tile has its place in the collection in the order met, and the objects of
@@ -6012,46 +6224,73 @@ static void SortDeSitterRecords(
 	//	a time from the lowest, gives it:  cosh d ≥ 1, whose bits as an unsigned integer come in
 	//	the same order as the numbers, and each pass keeps the order of the one before among
 	//	equal bits.  (Versions 6.2 to 6.3.3 sorted the objects themselves with qsort(), each
-	//	with its matrix.)  Without memory for the radix sort, qsort() gives the same order.
-	//	The counts of all eight passes come from one look at the records, since a pass
-	//	moves the records but changes no count.
-	DeSitterRecord	*theSpare,
+	//	with its matrix.)  The counts of all the passes come from one look at the records,
+	//	since a pass moves the records but changes no count.
+	//
+	//	Version 6.3.5:  the sort takes the bits of cosh d rounded to 20 bits of fraction (with
+	//	DE_SITTER_SORT_HALF and DE_SITTER_SORT_MASK), so that objects equally far from the observer,
+	//	whose cosh d differ only by the rounding of the moment, don't change places from one frame
+	//	to the next (see CompareCellCenterDistances() on the flicker that the rounding caused).
+	//	The radix sort moves keys of 64 bits, the 32 bits of cosh d that it takes and the record's
+	//	place in the order met, so four passes suffice, and the records then follow their keys.  With
+	//	somePreviousRanks, each run of records at the same rounded cosh d then comes in the order of
+	//	the last pass, the records that it didn't keep after the others in the order met (see
+	//	SortDeSitterRow() for why).
+	//
+	//	Returns false if it had no memory for its keys:  the records then come in the order of
+	//	CompareDeSitterRecords(), and someNewRanks stays as it was.
+	uint64_t		*theKeys,
 					*theFrom,
 					*theTo,
-					*theSwap;
-	unsigned int	theCounts[8][256],
+					*theSwap,
+					theBits,
+					theHigh,
+					theKey;
+	DeSitterRecord	*theSorted;
+	unsigned int	theCounts[4][256],
 					theSum,
 					theCount,
+					theStart,
+					theStop,
 					p,
 					b,
-					n;
-	uint64_t		theBits;
+					n,
+					i,
+					j;
 
 	if (aNum < 2)
-		return;
-
-	theSpare = (DeSitterRecord *) GET_MEMORY(aNum * sizeof(DeSitterRecord));
-	if (theSpare == NULL)
 	{
-		qsort(someRecords, aNum, sizeof(DeSitterRecord), CompareDeSitterRecords);
-		return;
+		if (aNum == 1 && someNewRanks != NULL)
+			someNewRanks[0] = 0;
+		return true;
 	}
 
+	theKeys		= (uint64_t *) GET_MEMORY(2 * (size_t) aNum * sizeof(uint64_t));
+	theSorted	= (DeSitterRecord *) GET_MEMORY((size_t) aNum * sizeof(DeSitterRecord));
+	if (theKeys == NULL || theSorted == NULL)
+	{
+		FREE_MEMORY_SAFELY(theKeys);
+		FREE_MEMORY_SAFELY(theSorted);
+		qsort(someRecords, aNum, sizeof(DeSitterRecord), CompareDeSitterRecords);
+		return false;
+	}
+
+	//	Each key:  the 32 bits of cosh d that count, and below them the record's place in the order met.
 	memset(theCounts, 0, sizeof(theCounts));
 	for (n = 0; n < aNum; n++)
 	{
 		memcpy(&theBits, &someRecords[n].itsCosh, sizeof(theBits));
-		for (p = 0; p < 8; p++)
-			theCounts[p][(theBits >> (8 * p)) & 0xFF]++;
+		theKeys[n] = ((theBits + DE_SITTER_SORT_HALF) & DE_SITTER_SORT_MASK) | (uint64_t) n;
+		for (p = 0; p < 4; p++)
+			theCounts[p][(theKeys[n] >> (32 + 8 * p)) & 0xFF]++;
 	}
 
-	theFrom	= someRecords;
-	theTo	= theSpare;
-	for (p = 0; p < 8; p++)
+	theFrom	= theKeys;
+	theTo	= theKeys + aNum;
+	for (p = 0; p < 4; p++)
 	{
-		//	A pass in which every record has the same eight bits would change nothing.
-		memcpy(&theBits, &theFrom[0].itsCosh, sizeof(theBits));
-		if (theCounts[p][(theBits >> (8 * p)) & 0xFF] == aNum)
+		//	A pass in which every key has the same eight bits would change nothing.
+		if (theCounts[p][(theFrom[0] >> (32 + 8 * p)) & 0xFF] == aNum)
 			continue;
 
 		theSum = 0;
@@ -6062,20 +6301,151 @@ static void SortDeSitterRecords(
 			theSum			+= theCount;
 		}
 		for (n = 0; n < aNum; n++)
-		{
-			memcpy(&theBits, &theFrom[n].itsCosh, sizeof(theBits));
-			theTo[theCounts[p][(theBits >> (8 * p)) & 0xFF]++] = theFrom[n];
-		}
+			theTo[theCounts[p][(theFrom[n] >> (32 + 8 * p)) & 0xFF]++] = theFrom[n];
 
 		theSwap	= theFrom;
 		theFrom	= theTo;
 		theTo	= theSwap;
 	}
 
-	if (theFrom != someRecords)
-		memcpy(someRecords, theFrom, aNum * sizeof(DeSitterRecord));
+	//	Version 6.3.5:  each run of keys at the same rounded cosh d in the order of the last pass.
+	//	For the while, a key holds the record's place in the last pass's list in place of cosh d:
+	//	sorted as numbers, the keys then come in that order, and those of records that the last pass
+	//	didn't keep (DE_SITTER_NO_RANK) after the others in the order met.
+	if (somePreviousRanks != NULL)
+	{
+		for (theStart = 0; theStart < aNum; theStart = theStop)
+		{
+			theHigh = theFrom[theStart] & DE_SITTER_SORT_MASK;
+			for (theStop = theStart + 1; theStop < aNum && (theFrom[theStop] & DE_SITTER_SORT_MASK) == theHigh; theStop++)
+				;
+			if (theStop - theStart < 2)
+				continue;
 
-	FREE_MEMORY_SAFELY(theSpare);
+			for (i = theStart; i < theStop; i++)
+			{
+				n			= (unsigned int) (theFrom[i] & 0xFFFFFFFFu);
+				theFrom[i]	= ((uint64_t) somePreviousRanks[n] << 32) | (uint64_t) n;
+			}
+			if (theStop - theStart <= DE_SITTER_SHORT_RUN)
+			{
+				for (i = theStart + 1; i < theStop; i++)
+				{
+					theKey = theFrom[i];
+					for (j = i; j > theStart && theFrom[j - 1] > theKey; j--)
+						theFrom[j] = theFrom[j - 1];
+					theFrom[j] = theKey;
+				}
+			}
+			else
+				qsort(&theFrom[theStart], theStop - theStart, sizeof(uint64_t), CompareSortKeys);
+			for (i = theStart; i < theStop; i++)
+				theFrom[i] = theHigh | (theFrom[i] & 0xFFFFFFFFu);
+		}
+	}
+
+	//	The records in their keys' order.
+	for (n = 0; n < aNum; n++)
+	{
+		i				= (unsigned int) (theFrom[n] & 0xFFFFFFFFu);
+		theSorted[n]	= someRecords[i];
+		if (someNewRanks != NULL)
+			someNewRanks[i] = n;
+	}
+	memcpy(someRecords, theSorted, (size_t) aNum * sizeof(DeSitterRecord));
+
+	FREE_MEMORY_SAFELY(theKeys);
+	FREE_MEMORY_SAFELY(theSorted);
+
+	return true;
+}
+
+static void SortDeSitterRow(
+	DeSitterCollection		*aCollection,
+	ObjectSlot				aSlot,
+	struct DeSitterOrder	*anOrder)	//	the order of the last pass that kept it, which this pass's then
+										//		replaces, or NULL to keep objects at the same rounded cosh d
+										//		in the order met
+{
+	//	Added December 2026 (version 6.3.5):  the row's objects near to far (see SortDeSitterRecords()),
+	//	and with anOrder, objects at the same rounded cosh d in the order of the last pass, those that it
+	//	didn't keep after the others in the order met.  The rounding takes in the rounding of the moment,
+	//	which used to set the order of objects equally far from the observer.  The order kept takes in
+	//	the rest:  two objects whose cosh d differ by less than the step lie now in one step and now in
+	//	two, from one frame to the next, and with the order met for objects in one step the order would
+	//	change back and forth wherever the order met and the distances' disagree.  Such objects are
+	//	common on a long straight flight that started on a mirror of the tiling (see
+	//	CullAndSortVisibleCells()):  in Mirrored Dodecahedron, after 15 to 25 units of flight, the order
+	//	met made thousands of such changes in 3,000 frames.  With the order kept, two objects change
+	//	places only when their rounded cosh d say so, which they do once as the two pass each other.
+	//	The objects of the row, each with its place in the list, then replace the last pass's in anOrder.
+	//	With no memory for that, anOrder forgets the row's order.
+	DeSitterRow			*theRow	= &aCollection->itsRows[aSlot];
+	DeSitterOrderEntry	*theOld,
+						*theNew,
+						*theSwap;
+	uint32_t			*theRanks;
+	unsigned int		theNum	= theRow->itsNumRecords,
+						theNumOld,
+						theSwapRoom,
+						i,
+						j;
+
+	if (anOrder == NULL)
+	{
+		(void) SortDeSitterRecords(theRow->itsRecords, theNum, NULL, NULL);
+		return;
+	}
+
+	theRanks = (theNum > 0 ? (uint32_t *) GET_MEMORY(2 * (size_t) theNum * sizeof(uint32_t)) : NULL);
+	if (theNum > 0
+	 && (theRanks == NULL || ! MakeRoomForOrderEntries(&anOrder->itsSpare[aSlot], &anOrder->itsSpareRoom[aSlot], theNum)))
+	{
+		FREE_MEMORY_SAFELY(theRanks);
+		(void) SortDeSitterRecords(theRow->itsRecords, theNum, NULL, NULL);
+		anOrder->itsNumEntries[aSlot] = 0;
+		return;
+	}
+
+	//	The records come in the order met:  by tile in the honeycomb's order, and in a tile by number.
+	//	The last pass's objects come in that order too, so one walk through both finds each record's
+	//	place in the last pass's list.
+	theOld		= anOrder->itsEntries[aSlot];
+	theNumOld	= anOrder->itsNumEntries[aSlot];
+	theNew		= anOrder->itsSpare[aSlot];
+	for (i = 0, j = 0; i < theNum; i++)
+	{
+		theNew[i].itsCell	= aCollection->itsTiles[theRow->itsRecords[i].itsTile].itsCell;
+		theNew[i].itsObject	= theRow->itsRecords[i].itsObject;
+		theNew[i].itsRank	= DE_SITTER_NO_RANK;
+		while (j < theNumOld
+		 && (theOld[j].itsCell < theNew[i].itsCell
+		  || (theOld[j].itsCell == theNew[i].itsCell && theOld[j].itsObject < theNew[i].itsObject)))
+		{
+			j++;
+		}
+		theRanks[i] = (j < theNumOld && theOld[j].itsCell == theNew[i].itsCell && theOld[j].itsObject == theNew[i].itsObject ?
+						theOld[j].itsRank : DE_SITTER_NO_RANK);
+	}
+
+	if (SortDeSitterRecords(theRow->itsRecords, theNum, theRanks, theRanks + theNum))
+	{
+		for (i = 0; i < theNum; i++)
+			theNew[i].itsRank = theRanks[theNum + i];
+
+		//	This pass's order replaces the last one's.
+		theSwap							= anOrder->itsEntries[aSlot];
+		anOrder->itsEntries[aSlot]		= anOrder->itsSpare[aSlot];
+		anOrder->itsSpare[aSlot]		= theSwap;
+		theSwapRoom						= anOrder->itsRoom[aSlot];
+		anOrder->itsRoom[aSlot]			= anOrder->itsSpareRoom[aSlot];
+		anOrder->itsSpareRoom[aSlot]	= theSwapRoom;
+		anOrder->itsNumEntries[aSlot]	= theNum;
+	}
+	else
+		anOrder->itsNumEntries[aSlot] = 0;
+
+	FREE_MEMORY_SAFELY(theRanks);
 }
 
 typedef struct
@@ -6487,7 +6857,9 @@ DeSitterCollection *CollectDeSitterRows(
 	double						anImageHeight,
 	double						aZoomFactor,
 	const DeSitterRowRequest	someRequests[NUM_OBJECT_SLOTS],
-	unsigned int				aMaxNumObjects)	//	the most objects kept in each row
+	unsigned int				aMaxNumObjects,	//	the most objects kept in each row
+	bool						aKeepOrderFlag)	//	added December 2026 (version 6.3.5):  objects at the same rounded
+												//		cosh d in the order of the last pass that kept it (see SortDeSitterRow())
 {
 	//	The objects of the rows requested that the de Sitter view keeps (see above) and that may
 	//	show in the view, each with its entry of the row's variety, in one pass over the tiles.
@@ -6517,6 +6889,7 @@ DeSitterCollection *CollectDeSitterRows(
 	DeSitterCollection	*theCollection;
 	DeSitterRow			*theRows;
 	DeSitterBlock		*theBlocks;
+	struct DeSitterOrder	*theOrder;	//	added December 2026 (version 6.3.5)
 	DeSitterPass		thePass;
 	const DeSitterPass	*thePassPointer;
 	Honeycomb			*theHoneycomb;
@@ -6680,12 +7053,33 @@ DeSitterCollection *CollectDeSitterRows(
 		return NULL;
 	}
 
-	//	each row's objects near to far, the rows at once on the computer's cores
-	dispatch_apply(NUM_OBJECT_SLOTS, DISPATCH_APPLY_AUTO, ^(size_t r)
+	//	Version 6.3.5:  the order of the last pass that kept it, which the honeycomb keeps
+	//	(see SortDeSitterRow()).  With no memory for it, the objects come in the order met.
+	theOrder = NULL;
+	if (aKeepOrderFlag)
 	{
-		if (theRows[r].itsActive)
-			SortDeSitterRecords(theRows[r].itsRecords, theRows[r].itsNumRecords);
-	});
+		if (theHoneycomb->itsDeSitterOrder == NULL)
+		{
+			theHoneycomb->itsDeSitterOrder = (struct DeSitterOrder *) GET_MEMORY(sizeof(struct DeSitterOrder));
+			if (theHoneycomb->itsDeSitterOrder != NULL)
+				memset(theHoneycomb->itsDeSitterOrder, 0, sizeof(struct DeSitterOrder));
+		}
+		theOrder = theHoneycomb->itsDeSitterOrder;
+	}
+
+	//	each row's objects near to far, the rows at once on the computer's cores
+	{
+		DeSitterCollection		*theCollectionPointer	= theCollection;
+		struct DeSitterOrder	*theOrderPointer		= theOrder;
+
+		dispatch_apply(NUM_OBJECT_SLOTS, DISPATCH_APPLY_AUTO, ^(size_t r)
+		{
+			if (theRows[r].itsActive)
+				SortDeSitterRow(theCollectionPointer, (ObjectSlot) r, theOrderPointer);
+			else if (theOrderPointer != NULL)
+				theOrderPointer->itsNumEntries[r] = 0;	//	version 6.3.5:  a row not collected forgets its order
+		});
+	}
 
 	return theCollection;
 }
@@ -6840,7 +7234,7 @@ unsigned int CollectDeSitterObjects(
 	theRequests[aSlot].itsKleinRadius	= aKleinRadius;
 	theRequests[aSlot].itsInViewOnly	= true;	//	in view if the view has a size
 
-	theCollection	= CollectDeSitterRows(md, aViewMatrix, anImageWidth, anImageHeight, aZoomFactor, theRequests, aMaxNumObjects);
+	theCollection	= CollectDeSitterRows(md, aViewMatrix, anImageWidth, anImageHeight, aZoomFactor, theRequests, aMaxNumObjects, false);
 	theNumObjects	= DeSitterRowObjects(theCollection, aSlot, someObjects, aCappedFlag);
 	FreeDeSitterCollection(&theCollection);
 
@@ -6852,12 +7246,18 @@ static __cdecl signed int CompareDeSitterRecords(
 	const void	*p2)
 {
 	//	Version 6.3.4:  near to far, and at the same distance in the order met
-	//	(see SortDeSitterRecords()).
+	//	(see SortDeSitterRecords()).  Version 6.3.5:  by the bits of cosh d that the radix sort takes.
 	const DeSitterRecord	*a = (const DeSitterRecord *) p1,
 							*b = (const DeSitterRecord *) p2;
+	uint64_t				theBitsA,
+							theBitsB;
 
-	if (a->itsCosh != b->itsCosh)
-		return (a->itsCosh < b->itsCosh ? -1 : +1);
+	memcpy(&theBitsA, &a->itsCosh, sizeof(theBitsA));
+	memcpy(&theBitsB, &b->itsCosh, sizeof(theBitsB));
+	theBitsA = (theBitsA + DE_SITTER_SORT_HALF) & DE_SITTER_SORT_MASK;
+	theBitsB = (theBitsB + DE_SITTER_SORT_HALF) & DE_SITTER_SORT_MASK;
+	if (theBitsA != theBitsB)
+		return (theBitsA < theBitsB ? -1 : +1);
 	if (a->itsTile != b->itsTile)
 		return (a->itsTile < b->itsTile ? -1 : +1);
 	return (a->itsObject < b->itsObject ? -1 : (a->itsObject > b->itsObject ? +1 : 0));

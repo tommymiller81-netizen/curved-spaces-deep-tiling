@@ -46,6 +46,11 @@
 #	tiles, in blocks of tiles at once on a Mac's cores (H01 to H13):  the tiles passed over as
 #	out of view, with each entry's size, the last tile the pass looks at, the sort near to far,
 #	the objects' matrices, and the blocks' objects joined in the tiles' order.
+#	Version 6.3.5 (21 December 2026) mends a flicker (J01 to J22):  the usual view's tiles near
+#	to far by their distances rounded to the nearest 2^-20, equally far tiles in the order of the
+#	frame before and those new to the view after them, the view's sides widened by how far the
+#	objects reach past their tiles, the rules for that reach, and the de Sitter view's objects
+#	in a lasting order, as the usual view's tiles.  Tests 16 and 2 (part 10) notice them.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -149,8 +154,8 @@ BREAKAGES = [
  ("H02 a tile out of view:  the margin turned around", DIRICH, "< - (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", "< + (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", 1),
  ("H03 each entry's view test with the largest entry's reach", DIRICH, "< - (theRow->itsEntryOffsets[theEntry] + 1.0e-9 * theTileCosh))", "< - (theRow->itsViewOffset + 1.0e-9 * theTileCosh))", 1),
  ("H04 the last tile without the observer's distance from the basepoint", DIRICH, "\t\t\t\t\t\t+ acosh(aViewMatrix->m[3][3] > 1.0 ? aViewMatrix->m[3][3] : 1.0) + 1.0e-6);", "\t\t\t\t\t\t+ 1.0e-6);", 1),
- ("H05 the sort without the highest eight bits", DIRICH, "\tfor (p = 0; p < 8; p++)\n\t{\n\t\t//\tA pass in which", "\tfor (p = 0; p < 7; p++)\n\t{\n\t\t//\tA pass in which", 1),
- ("H06 only the first row sorted", DIRICH, "\t\tif (theRows[r].itsActive)\n\t\t\tSortDeSitterRecords(", "\t\tif (theRows[r].itsActive && r == 0)\n\t\t\tSortDeSitterRecords(", 1),
+ ("H05 the sort without the highest eight bits", DIRICH, "\tfor (p = 0; p < 4; p++)\n\t{\n\t\t//\tA pass in which", "\tfor (p = 0; p < 3; p++)\n\t{\n\t\t//\tA pass in which", 1),
+ ("H06 only the first row sorted", DIRICH, "\t\t\tif (theRows[r].itsActive)\n\t\t\t\tSortDeSitterRow(", "\t\t\tif (theRows[r].itsActive && r == 0)\n\t\t\t\tSortDeSitterRow(", 1),
  ("H07 objects on faces and at vertices placed without their turn", DIRICH, "\t\t\tif (theRow->itsLocation == ObjectsScattered)\n\t\t\t\tMatrixTranslationToPoint(&thePlacements[a]", "\t\t\tif (true)\n\t\t\t\tMatrixTranslationToPoint(&thePlacements[a]", 1),
  ("H08 the matrices with the object's number for its point", DIRICH, "MatrixProduct(&thePlacements[DeSitterAnchorIndex(theRow, theTile->itsSeed, theRecord->itsObject)],", "MatrixProduct(&thePlacements[theRecord->itsObject],", 1),
  ("H09 the matrices' blocks all from the first object", DIRICH, "\t\ttheStart\t= (unsigned int) b * DE_SITTER_MATRIX_BLOCK;\n", "\t\ttheStart\t= 0;\n", 1),
@@ -158,6 +163,28 @@ BREAKAGES = [
  ("H11 a block's objects joined past the row's room", DIRICH, "\t\ttheTake\t\t= (aBlock->itsNumRecords[s] < theRoomLeft ? aBlock->itsNumRecords[s] : theRoomLeft);\n", "\t\ttheTake\t\t= aBlock->itsNumRecords[s];\n", 1),
  ("H12 the blocks all walk the first block's tiles", DIRICH, "theBlockStart\t= theFirstTile + (unsigned int) aBlock * theBlockTiles;", "theBlockStart\t= theFirstTile;", 1),
  ("H13 a block's tiles not placed after the blocks before", DIRICH, "theRow->itsRecords[theRow->itsNumRecords].itsTile\t= theTileBase + theRecord->itsTile;", "theRow->itsRecords[theRow->itsNumRecords].itsTile\t= theRecord->itsTile;", 1),
+ ("J01 the usual view's distances not rounded", DIRICH, "\treturn ldexp(floor(ldexp(aDistance, CELL_DISTANCE_STEP_BITS) + 0.5), - CELL_DISTANCE_STEP_BITS);", "\treturn aDistance;", 1),
+ ("J02 the usual view's distances rounded down", DIRICH, "floor(ldexp(aDistance, CELL_DISTANCE_STEP_BITS) + 0.5)", "floor(ldexp(aDistance, CELL_DISTANCE_STEP_BITS))", 1),
+ ("J03 equally far tiles in the honeycomb's order", DIRICH, "\tif (a->itsOrderRank != b->itsOrderRank)\n\t\treturn (a->itsOrderRank < b->itsOrderRank ? -1 : +1);", "\tif (false)\n\t\treturn 0;", 1),
+ ("J04 tiles new to the view before the last frame's", DIRICH, "theHoneycell->itsOrderRank = UINT32_MAX;", "theHoneycell->itsOrderRank = 0;", 1),
+ ("J05 the tiles' places not kept for the next frame", DIRICH, "aHoneycomb->itsVisibleCells[i]->itsOrderRank\t= i;", "aHoneycomb->itsVisibleCells[i]->itsOrderRank\t= 0;", 1),
+ ("J06 places from older frames taken as the last one's", DIRICH, "\t\t\t\t || theHoneycell->itsOrderRound != aHoneycomb->itsOrderRound)", "\t\t\t\t || false)", 1),
+ ("J07 the view's sides without the objects' reach", DIRICH, "theReach = (anObjectReach > 0.0 ? anObjectReach : 0.0);", "theReach = 0.0;", 1),
+ ("J08 a flat space's sides without the reach", DIRICH, "theAdjustedDirichletDomainRadius = aDirichletDomainRadius + theReach;", "theAdjustedDirichletDomainRadius = aDirichletDomainRadius;", 1),
+ ("J09 a hyperbolic space's reach added after the sinh", DIRICH, "theAdjustedDirichletDomainRadius = sinh(aDirichletDomainRadius + theReach);", "theAdjustedDirichletDomainRadius = sinh(aDirichletDomainRadius) + theReach;", 1),
+ ("J10 the reach without the variety's largest size", OPT, "aKleinRadius * (VarietyActive(md, aSlot) ? LargestVarietySize(md, aSlot) : 1.0));", "aKleinRadius);", 1),
+ ("J11 objects at the faces taken as at the center", OPT, "\treturn anObjectReach;\n}", "\treturn (anObjectReach > anOutradius ? anObjectReach - anOutradius : 0.0);\n}", 1),
+ ("J12 an object at the center reaching past in full", OPT, "\t\treturn (anObjectReach > anOutradius ? anObjectReach - anOutradius : 0.0);", "\t\treturn anObjectReach;", 1),
+ ("J13 no cap on a hyperbolic space's reach", OPT, "return (aKleinRadius < tanh(MAX_OBJECT_REACH) ? atanh(aKleinRadius) : MAX_OBJECT_REACH);", "return atanh(aKleinRadius);", 1),
+ ("J14 a spherical space's reach taken as flat", OPT, "\t\t\treturn atan(aKleinRadius);", "\t\t\treturn aKleinRadius;", 1),
+ ("J15 the reach without the observer", OPT, "\tif (anObserverKleinRadius > 0.0)\n\t\ttheReach = fmax(", "\tif (false)\n\t\ttheReach = fmax(", 1),
+ ("J16 the rows' reach without the margin", OPT, "ObjectReach(md, (ObjectSlot) s, REACH_ROUNDING_MARGIN * someKleinRadii[s])", "ObjectReach(md, (ObjectSlot) s, someKleinRadii[s])", 1),
+ ("J17 the de Sitter view's sort rounds down", DIRICH, "theKeys[n] = ((theBits + DE_SITTER_SORT_HALF) & DE_SITTER_SORT_MASK) | (uint64_t) n;", "theKeys[n] = (theBits & DE_SITTER_SORT_MASK) | (uint64_t) n;", 1),
+ ("J18 the de Sitter view's order not kept", DIRICH, "\t\ttheOrder = theHoneycomb->itsDeSitterOrder;", "\t\ttheOrder = NULL;", 1),
+ ("J19 the last pass's places never found", DIRICH, "theOld[j].itsRank : DE_SITTER_NO_RANK);", "DE_SITTER_NO_RANK : DE_SITTER_NO_RANK);", 1),
+ ("J20 this pass's order forgotten", DIRICH, "\t\tanOrder->itsNumEntries[aSlot]\t= theNum;", "\t\tanOrder->itsNumEntries[aSlot]\t= 0;", 1),
+ ("J21 the objects' places kept the wrong way round", DIRICH, "\t\t\tsomeNewRanks[i] = n;", "\t\t\tsomeNewRanks[n] = i;", 1),
+ ("J22 objects new to the list before the others", DIRICH, "theFrom[i]\t= ((uint64_t) somePreviousRanks[n] << 32) | (uint64_t) n;", "theFrom[i]\t= ((uint64_t) (somePreviousRanks[n] + 1u) << 32) | (uint64_t) n;", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

@@ -3,8 +3,9 @@
 #	run-tests.sh
 #
 #	Builds and runs the tests of the de Sitter view (version 6.2), with tests 1 to 5,
-#	13 (version 6.3.1) and 14 (version 6.3.3:  the keys, the game controller and the
-#	cheat sheet).  Tests 6 to 12 and 15 run on a Mac only (support/mac).
+#	13 (version 6.3.1), 14 (version 6.3.3:  the keys, the game controller and the
+#	cheat sheet) and 16 (version 6.3.5:  the tiles in view and their order).
+#	Tests 6 to 12 and 15 run on a Mac only (support/mac).
 #	"Read Me - Tests.txt", in this folder, says what each test checks.
 #
 #	The tests run the program's own C code and its own GPU source on the
@@ -106,8 +107,8 @@ build_everything()
 		wait "$thePID" || { echo "A file did not compile.";  exit 1; }
 	done
 
-	#	the three tests of the C code (version 6.3.3:  test-controls)
-	for theTest in test-kept-objects test-instance-buffers test-controls
+	#	the four tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view)
+	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view
 	do
 		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" "$HERE/$theTest.c" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 			"${LIBRARIES[@]}" -o "$OUT/$theTest"
@@ -180,6 +181,8 @@ run_everything()
 	build_everything
 
 	#	Each space comes with the depth to build its tiling to.
+	FLAT_SPACE="$COMMON/Resources/Sample Spaces/Deep Tiling/3-Torus.gen"
+	SPHERICAL_SPACE="$COMMON/Resources/Sample Spaces/Deep Tiling/Poincaré Dodecahedral Space.gen"
 	if [ "$MODE" = "quick" ]
 	then
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 4.5)
@@ -187,6 +190,13 @@ run_everything()
 		TELESCOPES=("$SPACES/Hyperbolic First.gen" 4.5 6.0 0.4)
 		DEEP_TILINGS=("$SPACES/Hyperbolic First.gen" 3.0 30 0)
 		SPREAD_SPACES=("$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$SPACES/Seifert Weber R.gen")
+		#	Version 6.3.5:  each space comes with its build radius, the frames to fly or turn, and the frames to fly far.
+		ORDER_SPACES=("$SPACES/Mirrored Dodecahedron.gen" 4.5 120 1800)
+		#	Version 6.3.5, test 16:  each space comes with its build radius, the drawing depth, the frames
+		#	to fly or turn and the frames to fly far;  or with its build radius, the drawing depth, the
+		#	number of observers, and 1 for more views.
+		TILE_ORDERS=("$SPACES/Mirrored Dodecahedron.gen" 4.5 3.0 120 1800  "$FLAT_SPACE" 6.0 4.0 120 600)
+		TILE_VIEWS=("$SPACES/Hyperbolic First.gen" 4.5 3.0 2 0  "$FLAT_SPACE" 6.0 4.0 2 0  "$SPHERICAL_SPACE" 3.0 3.0 1 0)
 		NUM_DRAWS=600
 	else
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
@@ -197,6 +207,10 @@ run_everything()
 		#	and 0 if every tile is full or 1 if some tiles are empty.  (The last one's horn comes in two stages.)
 		DEEP_TILINGS=("$SPACES/Hyperbolic First.gen" 3.0 30 0  "$SPACES/Hyperbolic First.gen" 3.0 30 1  "$SPACES/Mirrored Dodecahedron.gen" 2.0 40 0  "$SPACES/Seifert Weber R.gen" 3.0 40 0  "$SPACES/Hyperbolic First.gen" 5.5 30 0)
 		SPREAD_SPACES=("$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$SPACES/Seifert Weber R.gen"  "$SPACES/Hyperbolic Second.gen" "$SPACES/Hyperbolic Third.gen")
+		ORDER_SPACES=("$SPACES/Mirrored Dodecahedron.gen" 4.5 300 3600  "$SPACES/Hyperbolic First.gen" 4.5 300 0)
+		TILE_ORDERS=("$SPACES/Mirrored Dodecahedron.gen" 4.5 3.0 300 3600  "$SPACES/Hyperbolic First.gen" 4.5 3.0 300 1800  "$FLAT_SPACE" 6.0 4.0 300 1800)
+		TILE_VIEWS=("$SPACES/Hyperbolic First.gen" 5.0 3.5 4 1  "$SPACES/Mirrored Dodecahedron.gen" 4.5 3.0 4 1  "$SPACES/Seifert Weber R.gen" 5.0 3.0 4 1 \
+					"$FLAT_SPACE" 6.0 4.0 4 1  "$SPHERICAL_SPACE" 3.0 3.0 2 1)
 		NUM_DRAWS=6000
 	fi
 	#	(Version 6.3.2:  the de Sitter view keeps every object of the tiles that it draws, less those
@@ -212,6 +226,8 @@ run_everything()
 	run_test "   More than 64 evenly spread points"									"$OUT/test-kept-objects" spread "${SPREAD_SPACES[@]}"
 	#	Version 6.3.4:  all the rows in one pass over the tiles, in blocks of tiles.
 	run_test "   All the rows in one pass, against each row alone"					"$OUT/test-kept-objects" rows "${SOME_SPACES[@]}" "${MORE_SPACES[@]}"
+	#	Version 6.3.5:  objects equally far from the observer keep their order from frame to frame.
+	run_test "   Equally far objects keep their order as you fly or turn"			"$OUT/test-kept-objects" order "${ORDER_SPACES[@]}"
 	run_test "3. The kept objects as the renderer's instance buffers take them"	"$OUT/test-instance-buffers" "${SOME_SPACES[@]}"
 	run_test "4. The GPU functions with the view off, before and after"			compare_view_off "$NUM_DRAWS"
 	run_test "5. The GPU functions with the view on"							"$OUT/test-gpu-view-on" "${SOME_SPACES[@]}"
@@ -226,6 +242,10 @@ run_everything()
 	run_test "14. The keys, the game controller and the cheat sheet"			"$OUT/test-controls" \
 		"$ALL_SPACES/Deep Tiling/3-Torus.gen" "$ALL_SPACES/Deep Tiling/Poincaré Dodecahedral Space.gen" \
 		"$ALL_SPACES/Hyperbolic/Hyperbolic First.gen" "$PROGRAM/Cheat Sheet - Deep Tiling.html" "$VERSION"
+	#	Version 6.3.5:  the usual view's tiles, which ones are drawn and in what order.
+	run_test "16. The tiles in view, and their order as you fly or turn"		"$OUT/test-tiles-in-view" order "${TILE_ORDERS[@]}"
+	run_test "    The tiles whose objects reach into the view"					"$OUT/test-tiles-in-view" view "${TILE_VIEWS[@]}"
+	run_test "    How far the objects reach"									"$OUT/test-tiles-in-view" rules
 
 	echo
 	if [ "$FAILED" = "0" ]

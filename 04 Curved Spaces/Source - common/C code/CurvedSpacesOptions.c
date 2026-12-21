@@ -2224,6 +2224,97 @@ double LargestVarietySize(
 	return (theLargest > 0.0 ? theLargest : 1.0);
 }
 
+double KleinRadiusToDistance(
+	SpaceType	aSpaceType,
+	double		aKleinRadius)	//	|xyz|/w of a point, with the center at (0,0,0,1)
+{
+	//	Added December 2026 (version 6.3.5):  how far from the center a point lies, as a distance
+	//	in the space, when |xyz|/w = aKleinRadius:  |xyz|/w is tanh of the distance in a hyperbolic
+	//	space, the distance itself in a flat space and tan of it in a spherical space.
+	//	In a hyperbolic space the distance stops at MAX_OBJECT_REACH (see CurvedSpaces-Common.h),
+	//	which it reaches at |xyz|/w = tanh(MAX_OBJECT_REACH), and keeps at 1 and beyond, where
+	//	a point would lie at or past the sphere at infinity.  INFINITY passes through elsewhere.
+	if ( ! (aKleinRadius > 0.0) )
+		return 0.0;
+
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:
+			return (aKleinRadius < tanh(MAX_OBJECT_REACH) ? atanh(aKleinRadius) : MAX_OBJECT_REACH);
+		case SpaceFlat:
+			return aKleinRadius;
+		case SpaceSpherical:
+			return atan(aKleinRadius);
+		default:
+			return 0.0;
+	}
+}
+
+double ObjectReach(
+	ModelData	*md,
+	ObjectSlot	aSlot,
+	double		aKleinRadius)	//	how far the row's mesh reaches from its center at its own size, as |xyz|/w
+{
+	//	Added December 2026 (version 6.3.5):  how far the row's objects reach from their centers,
+	//	as a distance in the space (see CullAndSortVisibleCells()).  An object's variety scales its
+	//	mesh's x, y and z about its center and leaves w as it is (see CurvedSpacesVertexFunction),
+	//	and an elliptical galaxy's disk with them, so |xyz|/w grows by the entry's size factor,
+	//	and the largest of the row's entries gives the farthest reach.
+	if (md == NULL || ! (aKleinRadius > 0.0))
+		return 0.0;
+
+	return KleinRadiusToDistance(md->itsSpaceType,
+				aKleinRadius * (VarietyActive(md, aSlot) ? LargestVarietySize(md, aSlot) : 1.0));
+}
+
+double ReachBeyondTile(
+	ObjectLocation	aLocation,		//	where the row's objects sit in each tile
+	double			anObjectReach,	//	how far they reach from their own centers (see ObjectReach())
+	double			anOutradius)	//	the radius of the tile's sphere (the Dirichlet domain's outradius)
+{
+	//	Added December 2026 (version 6.3.5):  how much larger than the tile's own sphere a sphere
+	//	about the tile's center must be to hold the row's objects as well.  An object at the tile's
+	//	center reaches past the tile's sphere only by as much as it is larger.  The other objects
+	//	have their centers in the Dirichlet domain, at its face centers and vertices or at points
+	//	scattered through it, all within anOutradius of the tile's center, so they reach past
+	//	the tile's sphere by as much as they reach from their own centers.
+	if ( ! (anObjectReach > 0.0) )
+		return 0.0;
+
+	if (aLocation == ObjectsAtCellCenters)
+		return (anObjectReach > anOutradius ? anObjectReach - anOutradius : 0.0);
+
+	return anObjectReach;
+}
+
+double TileReach(
+	ModelData				*md,
+	const double			someKleinRadii[NUM_OBJECT_SLOTS],	//	how far each row's meshes reach, at the row's size, as |xyz|/w;
+																//		0 for a row that draws no meshes in the tiles
+	const ObjectLocation	someLocations[NUM_OBJECT_SLOTS],	//	where each row's objects sit in the tiles
+	double					anObserverKleinRadius,				//	how far the observer's mesh reaches;  0 when it isn't shown
+	double					anOutradius)						//	the Dirichlet domain's outradius
+{
+	//	Added December 2026 (version 6.3.5):  how much farther than the tiles' own spheres the objects
+	//	drawn in the tiles may reach, for CullAndSortVisibleCells():  the largest reach of the rows
+	//	(see ReachBeyondTile()) and of the observer, whom Show self draws in every tile, at its place
+	//	in the Dirichlet domain.  Each mesh's reach first grows by REACH_ROUNDING_MARGIN, for rounding.
+	unsigned int	s;
+	double			theReach;
+
+	theReach = 0.0;
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		if (someKleinRadii[s] > 0.0)
+			theReach = fmax(theReach, ReachBeyondTile(	someLocations[s],
+														ObjectReach(md, (ObjectSlot) s, REACH_ROUNDING_MARGIN * someKleinRadii[s]),
+														anOutradius));
+
+	if (anObserverKleinRadius > 0.0)
+		theReach = fmax(theReach, KleinRadiusToDistance(md->itsSpaceType, REACH_ROUNDING_MARGIN * anObserverKleinRadius));
+
+	return theReach;
+}
+
 double RedshiftColorRamp(
 	double	t,					//	the redshift's color parameter (see RedshiftColorParameter())
 	bool	aBlackBeyondRange)	//	itsBlackBeyondRange

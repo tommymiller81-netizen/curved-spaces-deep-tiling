@@ -21,6 +21,16 @@ static unsigned int		gFailures = 0;
 static unsigned long	gChecks = 0;
 #define CHECK(cond, ...)	do { gChecks++; if (!(cond)) { gFailures++; if (gFailures < 40) { printf("    FAIL: "); printf(__VA_ARGS__); printf("\n"); } } } while (0)
 
+static uint64_t SortBits(double aCosh)
+{
+	//	Version 6.3.5:  the bits of cosh d by which the collector sorts a row:  rounded to the nearest
+	//	2^-20 of cosh d (see DE_SITTER_SORT_MASK)
+	uint64_t	theBits;
+
+	memcpy(&theBits, &aCosh, sizeof(theBits));
+	return (theBits + DE_SITTER_SORT_HALF) & DE_SITTER_SORT_MASK;
+}
+
 static void SetObserver(ModelData *md, uint64_t *aState, double aReach, bool aMirror, Matrix *aViewMatrix)
 {
 	//	a random orientation and a random place within aReach of the basepoint, brought back
@@ -123,7 +133,7 @@ static void TestSpace(const char *aPath, double aBuildRadius, uint64_t aSeed)
 			for (i = 0; i < theNum; i++)
 			{
 				if (i > 0)
-					CHECK(theObjects[i].itsCoshDistance >= theObjects[i-1].itsCoshDistance, "%s row %u: not sorted", theName, s);
+					CHECK(SortBits(theObjects[i].itsCoshDistance) >= SortBits(theObjects[i-1].itsCoshDistance), "%s row %u: not sorted", theName, s);	//	version 6.3.5:  as the sort takes them
 				DeSitterProperPlacement(&theObjects[i].itsMatrix, theProper);
 				if (theObjects[i].itsMatrix.itsParity == ImagePositive)
 				{

@@ -414,6 +414,7 @@ static Mesh							*MakeMeshFromArrays(id<MTLDevice> aDevice,
 										bool aCubeMapFlag);
 static unsigned int					GetNumLevelsOfDetail(MeshSet *aMeshSet);
 static double						MeshSetKleinRadius(MeshSet *aMeshSet);	//	version 6.2
+static bool							ReadMeshKleinRadius(Mesh *aMesh, double *aKleinRadius);	//	version 6.3.5
 static id<MTLRenderPipelineState>	MakeStarPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
 										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType);	//	version 6.1, step 8
 static id<MTLRenderPipelineState>	MakePointPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
@@ -460,7 +461,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 - (ViewProjectionMatrixSet)makeViewProjectionMatrixSetForImageSize:(CGSize)anImageSize modelData:(ModelData *)md;
 - (void)writeUniformsIntoBuffer:(id<MTLBuffer>)aUniformsBuffer forImageSize:(CGSize)anImageSize matrixSet:(ViewProjectionMatrixSet)aMatrixSet modelData:(ModelData *)md;
-- (void)writeSortedVisibleTilesIntoBufferSet:(TilingBufferSet *)aTilingBufferSet forImageSize:(CGSize)anImageSize matrixSet:(ViewProjectionMatrixSet)aMatrixSet modelData:(ModelData *)md;
+- (void)writeSortedVisibleTilesIntoBufferSet:(TilingBufferSet *)aTilingBufferSet forImageSize:(CGSize)anImageSize matrixSet:(ViewProjectionMatrixSet)aMatrixSet
+	objectReach:(double)anObjectReach modelData:(ModelData *)md;	//	version 6.3.5:  objectReach
+- (double)objectReachForFrame:(ObjectFrameData *)aFrame modelData:(ModelData *)md;	//	version 6.3.5
 - (void)encodeLegendWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder renderPassDescriptor:(MTLRenderPassDescriptor *)aRenderPassDescriptor
 	modelData:(ModelData *)md;	//	version 6.0.1
 
@@ -1065,13 +1068,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[theDictionary setValue:	itsUniformBuffer[anInflightBufferIndex]
 					 forKey:	@"uniform buffer"];
 
-	[self writeSortedVisibleTilesIntoBufferSet:	itsTilingBufferSet[anInflightBufferIndex]
-								forImageSize:	itsOnscreenNativeSizePx
-								matrixSet:		theViewProjectionMatrixSet
-								modelData:		md];
-	[theDictionary setValue:	itsTilingBufferSet[anInflightBufferIndex]
-					 forKey:	@"tiling buffer set"];
-
+	//	Modified December 2026 (version 6.3.5):  the objects' meshes for this frame come first,
+	//	so that the test of which tiles lie in the view knows how far the objects reach
+	//	(see -objectReachForFrame:…).  Neither step depends on the tiles in view.
 	[self updateMeshesAndTexturesAsNeededUsingModelData:md];
 
 	//	Modified November 2026 (version 5):  every kind of object shown,
@@ -1079,6 +1078,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[self writeObjectFrame:itsObjectFrames[anInflightBufferIndex] modelData:md];
 	[theDictionary setValue:	itsObjectFrames[anInflightBufferIndex]
 					 forKey:	@"object frame"];
+
+	[self writeSortedVisibleTilesIntoBufferSet:	itsTilingBufferSet[anInflightBufferIndex]
+								forImageSize:	itsOnscreenNativeSizePx
+								matrixSet:		theViewProjectionMatrixSet
+								objectReach:	[self objectReachForFrame:itsObjectFrames[anInflightBufferIndex] modelData:md]
+								modelData:		md];
+	[theDictionary setValue:	itsTilingBufferSet[anInflightBufferIndex]
+					 forKey:	@"tiling buffer set"];
 	[self writeAnchoredObjectsIntoBufferSet:	itsVertexTilingBufferSet[anInflightBufferIndex]
 									   slot:	ObjectSlotVertex
 								 viewMatrix:	&theViewProjectionMatrixSet.itsViewMatrix
@@ -1130,25 +1137,27 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[theDictionary setValue:	theOneShotUniformBuffer
 					 forKey:	@"uniform buffer"];
 
+	//	Modified December 2026 (version 6.3.5):  the objects' meshes first, as for the screen.
+	[self updateMeshesAndTexturesAsNeededUsingModelData:md];
+
+	//	Modified November 2026 (version 5):  every kind of object shown.
+	theOneShotObjectFrame = [[ObjectFrameData alloc] init];
+	[self writeObjectFrame:theOneShotObjectFrame modelData:md];
+	[theDictionary setValue:	theOneShotObjectFrame
+					 forKey:	@"object frame"];
+
 	theOneShotTilingBufferSet = MakeEmptyTilingBufferSet();
 	[self writeSortedVisibleTilesIntoBufferSet:	theOneShotTilingBufferSet
 								forImageSize:	anImageSize
 								matrixSet:		theViewProjectionMatrixSet
+								objectReach:	[self objectReachForFrame:theOneShotObjectFrame modelData:md]
 								modelData:		md];
 	[theDictionary setValue:	theOneShotTilingBufferSet
 					 forKey:	@"tiling buffer set"];
 
-	[self updateMeshesAndTexturesAsNeededUsingModelData:md];
-
-	//	Modified November 2026 (version 5):  every kind of object shown.
 	{
 		TilingBufferSet	*theOneShotVertexTilingBufferSet,
 						*theOneShotFaceTilingBufferSet;	//	version 6
-
-		theOneShotObjectFrame = [[ObjectFrameData alloc] init];
-		[self writeObjectFrame:theOneShotObjectFrame modelData:md];
-		[theDictionary setValue:	theOneShotObjectFrame
-						 forKey:	@"object frame"];
 
 		theOneShotVertexTilingBufferSet = MakeEmptyTilingBufferSet();
 		[self writeAnchoredObjectsIntoBufferSet:	theOneShotVertexTilingBufferSet
@@ -1328,6 +1337,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 - (void)writeSortedVisibleTilesIntoBufferSet:	(TilingBufferSet *)aTilingBufferSet
 								forImageSize:	(CGSize)anImageSize
 								matrixSet:		(ViewProjectionMatrixSet)aMatrixSet
+								objectReach:	(double)anObjectReach	//	version 6.3.5 (see -objectReachForFrame:…)
 								modelData:		(ModelData *)md
 {
 	unsigned int	theRequiredPlainBufferLengthInBytes,
@@ -1412,6 +1422,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	(Modified November 2026, version 5:  the automatic deep build's horn, also built
 	//	for an observer who stays put, skips the full sort too;  its coverage depends
 	//	on the view's shape, kept in md for EffectiveHorizonRadius().)
+	//	(Modified December 2026, version 6.3.5:  a tile is kept when its objects may reach
+	//	into the view, though its own sphere lies outside it;  see -objectReachForFrame:… .
+	//	And tiles equally far from the observer keep their order from frame to frame;
+	//	see CullAndSortVisibleCells().)
 	md->itsViewWidthPx	= anImageSize.width;
 	md->itsViewHeightPx	= anImageSize.height;
 	CullAndSortVisibleCells(md->itsHoneycomb,
@@ -1421,8 +1435,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							FieldOfViewZoomFactor(md->itsFieldOfView),
 							EffectiveHorizonRadius(md),
 							DirichletDomainOutradius(md->itsDirichletDomain),
+							anObjectReach,
 							md->itsSpaceType,
-							! (md->itsTelescopeFlag || md->itsHornInstalled));
+							! (md->itsTelescopeFlag || md->itsHornInstalled),
+							true);
 
 	//	There should always be a cell containing the origin,
 	//	and it should be visible.  Nevertheless the code below
@@ -3858,6 +3874,66 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	}
 }
 
+//	Added December 2026 (version 6.3.5).
+- (double)objectReachForFrame:(ObjectFrameData *)aFrame modelData:(ModelData *)md
+{
+	//	How far beyond its own sphere a tile's drawing may reach, for the test of which tiles
+	//	lie in the view (see CullAndSortVisibleCells()).  Each placement shown reaches as far as
+	//	its meshes reach in this frame, at the row's size and at every level of detail, and the
+	//	observer, whom Show self draws in every tile, as far as its own mesh reaches;  TileReach()
+	//	adds the rest (the variety's sizes, where the objects sit in the tiles, a margin for
+	//	rounding).  The images of points (point sources, stars, a quasar's nucleus) are the GPU's
+	//	to clip, as before, and in the de Sitter view of a hyperbolic space the objects come from
+	//	their own pass, which tests each of them against the view (see -writeDeSitterObjectsIntoFrame:…).
+	//	A mesh that can't be read keeps every tile in range.  -writeObjectFrame:… must have written aFrame.
+	double			theKleinRadii[NUM_OBJECT_SLOTS],
+					theObserverRadius,
+					theMeshRadius;
+	ObjectLocation	theLocations[NUM_OBJECT_SLOTS];
+	unsigned int	s,
+					p,
+					theLevel;
+	CenterpieceType	t;
+
+	if (md->itsDirichletDomain == NULL)
+		return 0.0;
+
+	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+	{
+		theKleinRadii[s]	= 0.0;
+		theLocations[s]		= aFrame->itsLocation[s];
+
+		if ( ! aFrame->itsShown[s] || aFrame->itsDeSitterInstances )
+			continue;
+
+		t = aFrame->itsKind[s];
+		if (t == CenterpiecePointSource || KindIsStar(t))	//	points only (see -writeObjectFrame:…)
+			continue;
+
+		for (p = 0; p < NumObjectParts(t) && p < 2; p++)
+		{
+			if (aFrame->itsMeshSets[s][p] == nil)
+				continue;
+			for (theLevel = 0; theLevel < MAX_NUM_LOD_LEVELS; theLevel++)
+			{
+				if ( ! ReadMeshKleinRadius(aFrame->itsMeshSets[s][p]->itsMeshes[theLevel], &theMeshRadius) )
+					return INFINITY;
+				if (theMeshRadius > theKleinRadii[s])
+					theKleinRadii[s] = theMeshRadius;
+			}
+		}
+	}
+
+	theObserverRadius = 0.0;
+	if (md->itsShowObserver && itsUntransformedObserverMeshSet != nil)
+	{
+		if ( ! ReadMeshKleinRadius(itsUntransformedObserverMeshSet->itsMeshes[0], &theObserverRadius) )
+			return INFINITY;
+	}
+
+	return TileReach(md, theKleinRadii, theLocations, theObserverRadius, DirichletDomainOutradius(md->itsDirichletDomain));
+}
+
 //	Added November 2026:  objects at vertices.
 //	Modified November 2026 (version 6):  and at face centers, each turned along the line
 //	from its tile's center through its point (see ObjectAnchorPlacement()).
@@ -4279,7 +4355,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	}
 	theCollection = (theObjects != NULL ?
 						CollectDeSitterRows(md, aViewMatrix, anImageSize.width, anImageSize.height,
-							FieldOfViewZoomFactor(md->itsFieldOfView), theRequests, DE_SITTER_MAX_OBJECTS) :
+							FieldOfViewZoomFactor(md->itsFieldOfView), theRequests, DE_SITTER_MAX_OBJECTS,
+							true) :	//	version 6.3.5:  equally far objects keep their order (see SortDeSitterRow())
 						NULL);
 
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
@@ -5933,39 +6010,54 @@ static double MeshSetKleinRadius(
 {
 	//	Added December 2026 (version 6.2):  how far aMeshSet's finest mesh reaches from the object's
 	//	center (0,0,0,1), as |xyz|/w, for the de Sitter view's test of what may show (see
-	//	CollectDeSitterRows()).  A glow's vertices all carry the glow's center in pos, with their
-	//	places on the glow's disk in tex.xy and the glow's radius in tex.z (see AddGlowToArrays()),
-	//	and the disk reaches no farther than the center's |xyz|/w plus the radius times |tex.xy|,
-	//	at any size that the object's variety gives it (the tanh of a length is less than the length).
-	//	Returns 0 for no mesh, and 1, which leaves every object in the view, for a mesh that can't be read.
-	Mesh					*theMesh;
+	//	CollectDeSitterRows()), which draws every object at its finest.  Returns 0 for no mesh,
+	//	and 1, which leaves every object in the view, for a mesh that can't be read.
+	//	(Version 6.3.5:  the work is ReadMeshKleinRadius()'s.)
+	double	theRadius;
+
+	if (aMeshSet == nil)
+		return 0.0;
+
+	return (ReadMeshKleinRadius(aMeshSet->itsMeshes[0], &theRadius) ? theRadius : 1.0);
+}
+
+static bool ReadMeshKleinRadius(
+	Mesh	*aMesh,			//	may be nil
+	double	*aKleinRadius)	//	output
+{
+	//	Added December 2026 (version 6.3.5, from version 6.2's MeshSetKleinRadius()):  how far
+	//	aMesh reaches from the object's center (0,0,0,1), as |xyz|/w.  A glow's vertices all carry
+	//	the glow's center in pos, with their places on the glow's disk in tex.xy and the glow's
+	//	radius in tex.z (see AddGlowToArrays()), and the disk reaches no farther than the center's
+	//	|xyz|/w plus the radius times |tex.xy|, at any size that the object's variety gives it
+	//	(the tanh of a length is less than the length).  Gives 0 for no mesh.  Returns false,
+	//	with *aKleinRadius = 0, for a mesh that can't be read.
 	CurvedSpacesVertexData	*theVertices;
 	NSUInteger				theNumVertices,
 							i;
 	double					theRadius,
 							theReach;
 
-	if (aMeshSet == nil)
-		return 0.0;
-	theMesh = aMeshSet->itsMeshes[0];
-	if (theMesh == nil || theMesh->itsVertexBuffer == nil)
-		return 0.0;
+	*aKleinRadius = 0.0;
 
-	theVertices = (CurvedSpacesVertexData *) [theMesh->itsVertexBuffer contents];
+	if (aMesh == nil || aMesh->itsVertexBuffer == nil)
+		return true;
+
+	theVertices = (CurvedSpacesVertexData *) [aMesh->itsVertexBuffer contents];
 	if (theVertices == NULL)
-		return 1.0;
-	theNumVertices = [theMesh->itsVertexBuffer length] / sizeof(CurvedSpacesVertexData);
+		return false;
+	theNumVertices = [aMesh->itsVertexBuffer length] / sizeof(CurvedSpacesVertexData);
 
 	theRadius = 0.0;
 	for (i = 0; i < theNumVertices; i++)
 	{
 		if ( ! (theVertices[i].pos.w > 0.0f) )
-			return 1.0;
+			return false;
 		theReach = sqrt((double) theVertices[i].pos.x * (double) theVertices[i].pos.x
 					  + (double) theVertices[i].pos.y * (double) theVertices[i].pos.y
 					  + (double) theVertices[i].pos.z * (double) theVertices[i].pos.z)
 				 / (double) theVertices[i].pos.w;
-		if (theMesh->itsEllipticalFlag)
+		if (aMesh->itsEllipticalFlag)
 			theReach += (double) theVertices[i].tex.z
 					  * sqrt((double) theVertices[i].tex.x * (double) theVertices[i].tex.x
 						   + (double) theVertices[i].tex.y * (double) theVertices[i].tex.y);
@@ -5973,7 +6065,8 @@ static double MeshSetKleinRadius(
 			theRadius = theReach;
 	}
 
-	return theRadius;
+	*aKleinRadius = theRadius;
+	return true;
 }
 
 

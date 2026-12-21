@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.4)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.5)
 =======================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -40,8 +40,10 @@ only and give their own dates.  Every test passed.  The full set took
 4 minutes 54 seconds and the short set 1 minute 12 seconds.  With version
 6.3.3, which adds test 14, they took 4 minutes 13 seconds and 1 minute
 10 seconds, and with version 6.3.4, which adds part 9 of test 2, the full
-set took 4 minutes 28 seconds (times vary a little from run to run).  On
-macOS the numbers differ a little (see "Tests on GitHub").
+set took 4 minutes 28 seconds (times vary a little from run to run).  With
+version 6.3.5, which adds test 16 and part 10 of test 2, the full set took
+4 minutes 34 seconds and the short set 1 minute 8 seconds.  On macOS the
+numbers differ a little (see "Tests on GitHub").
 
 
 What the tests check
@@ -66,7 +68,7 @@ What the tests check
     are off or the law gives no redshift.  At the end an image keeps no
     light, and a little nearer it keeps some.
 
-2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 9).
+2.  The objects kept, in real spaces (test-kept-objects.c, parts 2 to 10).
 
     Since version 6.3.2 the view keeps every object of the tiles in reach,
     less those that two settings leave out:  "Limit at z = 255", and "Black
@@ -306,6 +308,53 @@ What the tests check
     with 7,470 rows (2,510 of them full) and 17,042,396 objects, every row
     the same as the row alone, and 1,770 rows not asked for.  The short set
     runs it in Hyperbolic First built to depth 4.5.
+
+    Since version 6.3.5 the sort takes cosh d rounded to the nearest 2^-20
+    of it (about 10^-6), and objects in one such step keep the order of the
+    frame before, or the order met (part 10).  So within a step a nearer
+    object may come after a farther one, and the comparisons with the plain
+    count in parts 2 to 8 take objects in one step in either order.
+
+    Part 10 (since version 6.3.5):  equally far objects keep their order
+    from frame to frame.  The observer starts at the center of the tile,
+    where symmetry makes many objects equally far, and flies straight ahead,
+    turns in place, or both, at 60 frames a second, and last flies straight
+    ahead ten times as fast, far enough for the rounding of each frame to
+    carry it a hair off the tiling's mirrors.  Each frame takes a row's
+    objects as the renderer does, in a pass that keeps their order.  In each
+    frame the objects must come near to far by cosh d as the sort rounds it;
+    two objects next to each other at the same rounded cosh d must come in
+    the order that they had in the frame before, when both were in it;  an
+    object that the frame before didn't have must come after those at its
+    rounded cosh d that it had;  and no two objects next to each other may
+    change places in one frame and change back in the next, which is what a
+    flicker is, unless their distances themselves did so.  Flying while
+    turning, the observer goes on a curve, and two distances can change
+    order and change back within two frames, as the drawing then should;
+    such a change back passes only if each of the two frames drew the two
+    objects in the order of their distances, by more than the arithmetic's
+    noise (10^-13 of cosh d).  Flying straight or turning in place, two
+    distances can't change order twice (flying straight, the difference of
+    two objects' cosh d goes as a cosh t + b sinh t, which is zero at most
+    once), so there the test allows no change back at all.  The first full
+    run of version 6.3.5 counted one as a flicker (Mirrored Dodecahedron,
+    several objects a tile, flying and turning:  two objects at cosh d near
+    20.5 whose cosh d differed by -5.2 x 10^-5, +3.3 x 10^-6 and
+    -8.7 x 10^-6 in three frames in a row);  the test now tells the two
+    apart.  An object is known from one frame to the next by its place in
+    the tiling (its center's x/w, y/w and z/w, to 10^-6).  When the observer
+    leaves the tile, the program brings it back by one of the tiling's own
+    motions (StayInDirichletDomain()), so that each object then lies in
+    another tile:  the checks start afresh there.  The full set runs it in
+    Mirrored Dodecahedron, whose mirrors make many objects equally far (300
+    frames for each motion and 3,600 for the long flight), and in Hyperbolic
+    First (300 frames), with the rows at the tiles' centers, at their face
+    centers and several per tile:  840,898 pairs of objects at one rounded
+    cosh d that both frames had, 661 objects new to the list after known
+    ones, and no change back but one that the distances themselves made,
+    flying and turning.  In the short set's settings, version 6.3.4's order
+    made up to 882 changes back in one motion and row, and a sort by the
+    rounded cosh d alone made 266 and 1,897 on the long flight.
 
 3.  The kept objects as the renderer takes them (test-instance-buffers.c).
 
@@ -837,6 +886,65 @@ What the tests check
     (at 15.2 points) to 8% (at 9.9 points) taller;  why isn't known (see
     the test's source).
 
+16. The tiles in view, and their order as you fly or turn
+    (test-tiles-in-view.c;  since version 6.3.5).
+
+    The usual view's choice of tiles and their order
+    (CullAndSortVisibleCells() in CurvedSpacesDirichlet.c), and the rules
+    for how far the objects reach past their tiles (CurvedSpacesOptions.c).
+    Version 6.3.5 mended a flicker with both (see "Version 6.3.5" in the
+    main Read Me).
+
+    Part 1:  the tiles' order.  The observer starts at the center of the
+    tile and flies straight ahead, turns in place, does both, and last flies
+    far, as in part 10 of test 2, and each frame chooses and sorts the tiles
+    as the renderer does.  In each frame the tiles must come near to far by
+    their distances rounded to the nearest 2^-20;  each rounded distance
+    must be the test's own rounding of the distance that it works out (or of
+    one within 10^-12 of it);  tiles at the same rounded distance must come
+    in the order of the frame before, and those that the frame before didn't
+    show after them in the honeycomb's order;  and no two tiles may change
+    places and change back from one frame to the next, but across a return
+    to the central tile, or as their distances themselves did (as in part 10
+    of test 2).  The full set runs it in Mirrored Dodecahedron, Hyperbolic
+    First and the 3-torus (flat):  468,923 runs of equally far tiles known
+    from the frame before, and no change back.  With the distances rounded
+    down, as version 6.3.5 first had them, the 3-torus turning in place made
+    one change back:  in a flat space tiles often lie at whole distances,
+    which lie on the steps.
+
+    Part 2:  the tiles in view.  For observers at the center of the tile and
+    at random places and directions, in up to four views (1,600 by 900 and
+    900 by 1,600 pixels, zoomed 1, 3.73 and 22.9 times), and for rows of
+    objects at the tiles' centers (a large object, Klein radius 0.9), at the
+    face centers (0.25, with sizes up to 2), at the vertices (0.3) and
+    scattered through the tiles (0.2), the test works out the objects' reach
+    as the renderer does, and then:
+    -   which tiles the rule keeps, with the view's sides found here from
+        the program's projection matrix:  the program must keep just those
+        (a tile within 10^-9 of a bound may go either way);
+    -   that no tile left out has a point of its objects on the screen:  the
+        center and 26 points around it at the object's reach, at each place
+        where the tile draws an object, put through the program's own
+        projection matrix;
+    -   how many of the tiles that versions up to 6.3.4 would have left out
+        have such points on the screen:  those were the objects that came
+        and went at the edges of the view, and some must turn up, or the
+        test tests nothing;
+    -   that with an endless reach every tile within the drawing depth plus
+        the tile's radius is kept, and in a spherical space every tile.
+    The full set runs it in Hyperbolic First, Mirrored Dodecahedron, the
+    Seifert-Weber space, the 3-torus and the Poincare dodecahedral space:
+    2,706 tiles that versions up to 6.3.4 would have left out had points of
+    their objects on the screen, and the program left out none such.
+
+    Part 3:  the rules, against their definitions:  KleinRadiusToDistance()
+    in each geometry (at most 3.0 in a hyperbolic space;  0 for a radius of
+    0 or less, or not a number), ObjectReach() with and without variety,
+    with sizes below 1 and with irregular galaxies, ReachBeyondTile() for
+    each placement, and TileReach() with rows, variety and the observer,
+    each with the margin for rounding.  74 checks.
+
 
 What the tests cannot check
 ---------------------------
@@ -922,7 +1030,7 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 87 breakages.  31 are of what version 6.2 added on 9 December
+The list has 109 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -956,7 +1064,18 @@ the rows sorted, the objects' places in their tiles and their matrices, and
 the blocks of tiles:  how many objects a block keeps, how they are joined,
 which tiles each block walks and where their tiles go.  All 13 were noticed
 on 21 December 2026, H03 once part 4 had its fifth size, and so were F01,
-F06, F07, F08 and F10, rewritten for the new code.
+F06, F07, F08 and F10, rewritten for the new code.  22 (J01 to J22) are of
+version 6.3.5's mending of a flicker:  the usual view's tiles near to far by
+their distances rounded to the nearest 2^-20 (not rounded, or rounded
+down), equally far tiles in the order of the frame before and those new to
+the view after them (each in four ways), the view's sides made larger by the
+objects' reach (left out, in a flat and in a hyperbolic space), the rules
+for that reach (six ways), and the de Sitter view's objects in a lasting
+order (the sort rounding down, the order not kept, not found, forgotten,
+kept the wrong way round, and the new objects put first).  Tests 16 and 2
+(part 10) noticed all 22 on 21 December 2026, J22 once part 10 checked that
+objects new to the list come after those known, and so were H05 and H06,
+rewritten for the new code.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
@@ -973,8 +1092,8 @@ Since 9 December 2026 GitHub makes check 1, the compiling in check 2, and
 check 7 at every push (see "Tests on GitHub").  What remains for a person at
 a Mac is to look at the program:  the alert of check 2, checks 3 to 6,
 check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
-(since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3) and check
-13 (since version 6.3.4).
+(since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3), check 13
+(since version 6.3.4) and check 14 (since version 6.3.5).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -1244,6 +1363,22 @@ until it is fixed.
     -   Shift-Command-D gives Window > Deep Field, and Shift-Command-O Open
         Image in Deep Field..., and the menus show them as before (version
         6.3.4 sets them as Interface Builder does).
+
+14. The flicker of 20 December (since version 6.3.5).  Open Hyperbolic
+    First, set a wide field of view (90 degrees or more) and a small drawing
+    depth (Draw out to 2 or 3), show the Earth as the centerpiece and spiral
+    galaxies several per tile, and then the other way around, with the de
+    Sitter view off and then on.
+
+    -   Turn slowly in place, and fly slowly:  no galaxy at the edges of the
+        view comes and goes, and where two galaxies overlap, the one in front
+        stays in front.  (Versions up to 6.3.4 may show both there.)
+    -   Open Mirrored Dodecahedron, show objects at the face centers, and fly
+        straight ahead from the start for a minute:  the same.
+    -   When you fly out of the tile you are in, rows whose tiles differ
+        (Different in each tile, a fill below 100%, numbers per tile that
+        vary) change all at once, as in every version before (see Limits in
+        the main Read Me);  rows the same in every tile do not.
 
 Put the results in "What was tested before release" in the main Read Me.
 

@@ -220,10 +220,12 @@ typedef struct
 {
 	Matrix			itsMatrix;
 	Vector			itsCellCenterInWorldSpace;
-	double			itsDistanceCameraToCellCenter;
+	double			itsDistanceCameraToCellCenter;	//	version 6.3.5:  rounded to the nearest multiple of CELL_DISTANCE_STEP
 	uint32_t		itsScatterSeed;	//	added November 2026 (version 5):  see TileScatterSeed()
 	uint32_t		itsFillNumbers;	//	added December 2026 (version 6.1):  see RefreshTileFill()
 	uint64_t		itsFillWord;	//	version 6.1:  which rows of objects the tile shows, and its numbers several per tile
+	uint32_t		itsOrderRank,	//	added December 2026 (version 6.3.5):  the cell's place among the visible cells in
+					itsOrderRound;	//		the honeycomb's sort of number itsOrderRound (see CullAndSortVisibleCells())
 } Honeycell;
 typedef struct
 {
@@ -267,6 +269,14 @@ typedef struct
 	//	number, which the cell's itsFillWord can't hold, or NULL (see RefreshTileFill() and
 	//	CellSeveralCount()).
 	uint16_t		*itsFillCounts[MAX_THINNING_ROWS];
+
+	//	Added December 2026 (version 6.3.5):  what the sorts that keep the order of equally far tiles
+	//	and objects remember from one frame to the next:  the number of the last sort of the visible
+	//	cells that kept it (each cell keeps its place in that sort;  see CullAndSortVisibleCells()),
+	//	and the de Sitter view's objects of its last pass that kept it, each with its place in its row
+	//	(see CollectDeSitterRows()), or NULL.
+	uint32_t				itsOrderRound;
+	struct DeSitterOrder	*itsDeSitterOrder;
 } Honeycomb;
 
 //	Added November 2026 (version 3):  coloring by redshift.
@@ -1455,6 +1465,16 @@ extern unsigned int	CellSeveralCount(Honeycomb *aHoneycomb, unsigned int aCell, 
 //	reaches the limit in a deep view;  a Mac draws 32,768 Earths, each with all its triangles,
 //	slowly enough already.)
 #define DE_SITTER_MAX_OBJECTS	32768
+//	Added December 2026 (version 6.3.5):  a row's objects come near to far by cosh d rounded to 20 of its
+//	52 bits of fraction, a step of 2^-20 or about 10^-6 of cosh d, and objects at the same rounded cosh d in
+//	the order of the last pass when CollectDeSitterRows() is asked to keep it, the others in the order met,
+//	for the reason given at CELL_DISTANCE_STEP (see SortDeSitterRecords()).  The bits of cosh d (a double
+//	≥ 1, or a hair less) as an unsigned integer, plus DE_SITTER_SORT_HALF, with DE_SITTER_SORT_MASK, give
+//	the rounded value's bits, which come in the same order as the numbers:  cosh d rounded to the nearest
+//	step, so that a whole number, or any number with few bits, lies in the middle of its step and not
+//	at its edge, where the rounding of the moment would put it in one step and the next by turns.
+#define DE_SITTER_SORT_MASK		(~(uint64_t) 0xFFFFFFFF)
+#define DE_SITTER_SORT_HALF		((uint64_t) 0x80000000)
 typedef struct
 {
 	Matrix		itsMatrix;			//	the object's placement in its tile, then the tile's matrix, then the view matrix
@@ -1475,7 +1495,8 @@ typedef struct
 } DeSitterRowRequest;
 typedef struct DeSitterCollection	DeSitterCollection;
 extern DeSitterCollection	*CollectDeSitterRows(ModelData *md, Matrix *aViewMatrix, double anImageWidth, double anImageHeight,
-								double aZoomFactor, const DeSitterRowRequest someRequests[NUM_OBJECT_SLOTS], unsigned int aMaxNumObjects);
+								double aZoomFactor, const DeSitterRowRequest someRequests[NUM_OBJECT_SLOTS], unsigned int aMaxNumObjects,
+								bool aKeepOrderFlag);	//	version 6.3.5:  aKeepOrderFlag (see SortDeSitterRow())
 extern unsigned int			DeSitterRowObjects(DeSitterCollection *aCollection, ObjectSlot aSlot, DeSitterObject *someObjects, bool *aCappedFlag);
 extern void					FreeDeSitterCollection(DeSitterCollection **aCollection);
 #define DE_SITTER_TILES_PER_BLOCK	1024	//	the tiles CollectDeSitterRows() walks on one core at a time
@@ -1510,7 +1531,37 @@ extern void			FreeVertexFigureMesh(
 						unsigned int *aNumMeshVertices, double (**someMeshVertexPositions)[4], double (**someMeshVertexTexCoords)[3], double (**someMeshVertexColors)[4],
 						unsigned int *aNumMeshFacets, unsigned int (**someMeshFacets)[3]);
 extern void			CullAndSortVisibleCells(Honeycomb *aHoneycomb, Matrix *aViewMatrix, double anImageWidth, double anImageHeight, double aZoomFactor,
-						double aHorizonRadius, double aDirichletDomainRadius, SpaceType aSpaceType, bool aSortFlag);
+						double aHorizonRadius, double aDirichletDomainRadius, double anObjectReach, SpaceType aSpaceType, bool aSortFlag,
+						bool aKeepOrderFlag);
+//	Added December 2026 (version 6.3.5):  the visible tiles come near to far by their distances rounded
+//	to the nearest multiple of CELL_DISTANCE_STEP.  With aKeepOrderFlag, tiles at the same rounded distance come
+//	in the order of the honeycomb's last sort that kept it, and those that it didn't show after them in the
+//	honeycomb's order;  without it, all in the honeycomb's order.  Tiles equally far from the observer, as
+//	symmetry often makes them, then keep their order from one frame to the next instead of taking whatever
+//	order the rounding of the moment gives them, and so do tiles whose distances differ by less than the
+//	step, as when the rounding of a long straight flight has carried the observer a hair off a mirror of
+//	the tiling (see CullAndSortVisibleCells()).  The step, 2^-20 or about 10^-6, lies far above that
+//	rounding, about 10^-15 to 10^-14, and far below any difference in distance that the drawing could show.
+#define CELL_DISTANCE_STEP_BITS	20
+#define CELL_DISTANCE_STEP		(1.0 / 1048576.0)	//	2^-CELL_DISTANCE_STEP_BITS
+extern double		RoundedCellDistance(double aDistance);
+//	Added December 2026 (version 6.3.5):  how far the objects drawn about a tile reach beyond the tile's
+//	sphere, for the test of which tiles lie in the view (see CullAndSortVisibleCells() and the renderer's
+//	-objectReachForFrame:…).  KleinRadiusToDistance() turns a mesh's reach from its center, as |xyz|/w,
+//	into a distance in the space;  ObjectReach() does so at the largest size that the row's variety gives
+//	an object;  ReachBeyondTile() gives how far such an object may reach past the tile's sphere, from
+//	where it sits in the tile;  TileReach() takes the largest such reach of the rows and of the observer,
+//	with each mesh's reach first made larger by REACH_ROUNDING_MARGIN, for rounding, as the de Sitter view
+//	does.  In a hyperbolic space a reach stops at MAX_OBJECT_REACH:  an object larger than that (|xyz|/w
+//	above tanh 3, about 0.995, or at or past the sphere at infinity, where a variety's large sizes can take
+//	a large object) would otherwise keep every tile in range in the view.
+#define MAX_OBJECT_REACH		3.0
+#define REACH_ROUNDING_MARGIN	1.0625
+extern double		KleinRadiusToDistance(SpaceType aSpaceType, double aKleinRadius);
+extern double		ObjectReach(ModelData *md, ObjectSlot aSlot, double aKleinRadius);
+extern double		ReachBeyondTile(ObjectLocation aLocation, double anObjectReach, double anOutradius);
+extern double		TileReach(ModelData *md, const double someKleinRadii[NUM_OBJECT_SLOTS], const ObjectLocation someLocations[NUM_OBJECT_SLOTS],
+						double anObserverKleinRadius, double anOutradius);
 extern MatrixList	*GetDirichletDomainFacePairings(DirichletDomain *aDirichletDomain);	//	added November 2026 (version 3)
 extern double		VertexFigureScaleLimit(DirichletDomain *aDirichletDomain);				//	added November 2026 (version 3)
 extern ErrorText	RescaleVertexFigures(DirichletDomain *aDirichletDomain, double aScale);	//	added November 2026 (version 3)

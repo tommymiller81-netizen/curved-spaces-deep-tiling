@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.4)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.5)
 =======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -171,14 +171,30 @@ where version 6.3.3 went through them once for each row, passes over the
 tiles that lie out of view with all their objects, and shares the work among
 the Mac's cores.  The view draws the same objects as before (see Limits).
 
+Version 6.3.5 (not yet released) mends a flicker that showed most with a
+wide field of view and a small drawing depth.  It had two causes.  A tile was
+left out when its sphere lay just outside the view, although the objects
+drawn about it could still reach into the view:  a large object at the
+tile's center, or objects at its faces, at its vertices or scattered through
+it, near the sphere's edge.  As the view moved, such objects came and went at
+its edges.  The view's sides now take each tile's sphere made larger by how
+far its objects reach past it.  And tiles at the same distance from you, or
+in the de Sitter view objects at the same distance, came in an order set by
+the rounding errors of each frame, which change from frame to frame.  The
+galaxies are partly transparent and drawn from far to near, so where two
+such galaxies overlapped on the screen, the one in front changed back and
+forth.  The order now comes from the distances rounded to about a millionth,
+and those at the same rounded distance keep the order of the frame before
+(see Limits).
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3, 6.3.1, 6.3.2, 6.3.3 and
-6.3.4 are not in it.
+from Weeks' code").  The changes of versions 6.3, 6.3.1, 6.3.2, 6.3.3,
+6.3.4 and 6.3.5 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -2713,6 +2729,22 @@ The modifications were made on an Apple M1 Mac.
     not been opened with this version:  the frame rate of deep de Sitter
     views and the keys Shift-Command-D and Shift-Command-O are still to be
     looked at on a Mac (check 13 in the tests' Read Me), with check 12.
+-   Version 6.3.5 (not yet released).  On 21 December 2026, on one core of a
+    Linux computer, the full set of tests passed (4 minutes 34 seconds),
+    with the new test 16 (the tiles in view and their order as you fly or
+    turn, and how far the objects reach) and part 10 of test-kept-objects.c
+    (equally far objects keep their order), and all 22 of the new deliberate
+    breakages were noticed, and so were H05 and H06, rewritten for the new
+    code.  In Mirrored Dodecahedron, flying straight ahead from the center
+    of the tile at 0.1 a second for 36,000 frames (60 units), pairs of the
+    objects at the tiles' face centers traded places and traded back 13,145
+    times in all with version 6.3.4's order, and never with this version's.
+    The first full run failed one check of part 10, the test's own fault:
+    it counted as a flicker two objects that traded places and traded back
+    as their distances themselves did, flying while turning (see the tests'
+    Read Me).  The program has not been opened with this version:  the
+    flicker of Tom's report is still to be looked for on a Mac (check 14 in
+    the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -3456,6 +3488,49 @@ Version 6.3.4 (not yet released):
     support/mac/test-controls-mac.m (see test 15 in the tests' Read Me).
     They are not part of the program.
 
+Version 6.3.5 (not yet released):
+
+-   CurvedSpacesDirichlet.c:  CullAndSortVisibleCells() takes anObjectReach,
+    how far the objects drawn about a tile reach past its sphere, and tests
+    the view's sides with the sphere made larger by it:  R + reach in a flat
+    space and sinh(R + reach) in a hyperbolic one (a spherical space keeps
+    every tile, as before).  The test of the drawing depth is unchanged.
+    The tiles come near to far by their distances rounded to the nearest
+    multiple of 2^-20 (RoundedCellDistance()), and with aKeepOrderFlag, which
+    the renderer gives, tiles at the same rounded distance come in the order
+    of the last sort, and those that it didn't show after them in the
+    honeycomb's order (CompareCellsKeepingOrder();  each Honeycell keeps its
+    place in the last sort and the number of that sort).  The de Sitter
+    view's rows are sorted by cosh d rounded to the nearest 2^-20 of it, and
+    with the same flag of CollectDeSitterRows(), objects at the same rounded
+    cosh d come in the order of the last pass, and those that it didn't keep
+    after them in the order met (SortDeSitterRow();  the honeycomb keeps each
+    row's objects, by tile and number, with their places, in a struct
+    DeSitterOrder).
+-   CurvedSpacesOptions.c:  how far the objects reach (KleinRadiusToDistance(),
+    ObjectReach(), ReachBeyondTile(), TileReach()):  from |xyz|/w of a mesh,
+    made larger by the row's largest variety size and by 1/16 for rounding;
+    an object at the tile's center reaches past the tile's sphere by as much
+    as it is larger than the sphere, the others by their whole reach;  in a
+    hyperbolic space at most 3.0.
+-   CurvedSpaces-Common.h:  CELL_DISTANCE_STEP_BITS, DE_SITTER_SORT_HALF,
+    MAX_OBJECT_REACH and REACH_ROUNDING_MARGIN, the new fields of Honeycell
+    and Honeycomb, and the new routines.
+-   CurvedSpacesRenderer.m:  the objects' reach for each frame, from the
+    meshes drawn in the tiles (their largest |xyz|/w, read once for each
+    mesh) and Show self;  the flags that keep the order.
+-   build-mac.sh:  version 6.3.5 (build 28).  The Xcode project's Mac target
+    has version 6.3.5 (28).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view/test-tiles-in-view.c:  test 16;
+    test-kept-objects.c:  part 10 (equally far objects keep their order),
+    and the comparison with the plain count, which since this version takes
+    objects in one step of the rounding in either order;
+    test-instance-buffers.c:  the sort's rounding;  run-tests.sh;
+    support/breakages.py with J01 to J22, and H05 and H06 rewritten for the
+    new code.  They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -3628,6 +3703,35 @@ Limits
     positions of the images and of their corners as the GPU computes them lie
     within 2.3e-4 of a pixel of those computed in double precision, at fields
     of view from 0.1 down to 0.01 degree (0.0225 arcsecond per pixel).
+-   Since version 6.3.5 a tile is drawn when its sphere, made larger by how
+    far its objects reach past it, meets the view (and its center lies within
+    the drawing depth plus Rout, as before).  The reach is worked out in each
+    frame from the meshes drawn:  an object at the tile's center reaches past
+    the sphere by as much as it is larger than the sphere;  objects at the
+    face centers, at the vertices or scattered, and you yourself with Show
+    self, by as much as they reach from their own centers.  In a hyperbolic
+    space the reach counts at most 3.0, so an object that reaches farther (at
+    the largest sizes of a variety, say) may still come and go at the edges
+    of the view.  The larger spheres draw more tiles.  With a 90-degree view
+    of 1,600 by 900 pixels, averaged over 20 places and directions:  in
+    Hyperbolic First drawn to 5.0 (18,742 tiles), 0.6% more for objects that
+    reach 0.1 (the Earth at size 1), 2.1% more for 0.35 and 8.1% for 1.0;  in
+    the Seifert-Weber space drawn to 6.0, 0.4%, 1.6% and 6.9%;  in the
+    3-torus drawn to 6.0, which shows only 255 tiles, 5.5%, 20% and 61%.
+-   The partly transparent objects (the galaxies) write no depth and are drawn
+    from far to near, tile by tile, and in the de Sitter view object by
+    object, so where two overlap on the screen the nearer one shows in front.
+    Tiles, or objects, at the same distance from you could come in either
+    order.  Since version 6.3.5 the order comes from the distances rounded to
+    the nearest 2^-20 (in the de Sitter view, cosh d rounded to the nearest
+    2^-20 of it), and those at the same rounded distance keep the order of
+    the frame before, so that two of them don't trade places back and forth
+    as you fly or turn.  They can trade places once:  when you cross a face
+    of the tile you are in, as the tiling is then centered on the next tile,
+    and in the rare frame when the rounding of the moment puts their
+    distances on either side of a point halfway between two steps.  Two
+    whose distances themselves trade places and trade back, as can happen
+    within a frame or two when you fly while turning, may do the same.
 -   HYPERBOLIC_TILING_RADIUS_PADDING (1.0) is unchanged.  Tiles whose
     centers lie between b + 1 and b + (Dirichlet domain outradius) are not
     generated, so a few tiles appear abruptly near the horizon, as in the
@@ -3689,9 +3793,10 @@ Limits
     the farthest vertex of the tile.  With every object drawn, the far objects
     are most of them, so the shares are larger;  they have not been measured
     again.
--   In the de Sitter view, when you cross a face of the tile you are in, the
-    rows whose tiles differ change all at once (see "Which objects are kept"
-    in "The de Sitter view").
+-   When you cross a face of the tile you are in, with the de Sitter view on
+    or off, the rows whose tiles differ (Different in each tile, a fill below
+    100%, numbers per tile that vary) change all at once (see "Which objects
+    are kept" in "The de Sitter view").
 -   Since version 6.3.2 the deep tiling around the view adds its tiles'
     objects to the de Sitter view, as it adds their walls, and the rows soon
     reach the limit of 32,768 objects (below).  Before, it added almost none,

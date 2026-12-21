@@ -24,7 +24,12 @@
 //	8.  rows of more than 64 objects a tile (version 6.3);
 //	9.  all the rows in one pass over the tiles, which goes in blocks of tiles (version 6.3.4:
 //	    CollectDeSitterRows()), give each row the very objects that the row alone gets in one
-//	    walk over the tiles, in the same order and with the same matrices.
+//	    walk over the tiles, in the same order and with the same matrices;
+//	10. frame after frame, as the observer flies or turns, objects equally far from the observer, or
+//	    nearly so, keep their order, so that no two change places and change back unless their
+//	    distances themselves do (version 6.3.5:  the sort takes cosh d rounded to the nearest 2^-20 of
+//	    it, about 10^-6 (see DE_SITTER_SORT_MASK), and objects at the same rounded cosh d in the order
+//	    of the frame before;  see SortDeSitterRow()).
 //
 //	usage:	test-kept-objects													part 1
 //			test-kept-objects <space.gen> <build radius> ...				parts 2 to 5, for each space
@@ -36,6 +41,8 @@
 //			test-kept-objects dense <space.gen> <build radius> ...			parts 8a and 8c, for each space
 //			test-kept-objects spread <space.gen> ...						part 8b, for each space
 //			test-kept-objects rows <space.gen> <build radius> ...			part 9, for each space
+//			test-kept-objects order <space.gen> <build radius> <frames> <frames flying far> ...
+//																				part 10, for each space
 #include "CurvedSpaces-Common.h"
 #include "GeometryGamesUtilities-Common.h"
 #include <stdio.h>
@@ -574,24 +581,49 @@ static int CompareRefs(const void *a, const void *b)
 	return (d < 0.0 ? -1 : (d > 0.0 ? +1 : 0));
 }
 
+static uint64_t SortBits(double aCosh)
+{
+	//	Version 6.3.5:  the bits of cosh d by which the collector sorts a row:  rounded to the nearest
+	//	2^-20 of cosh d (see DE_SITTER_SORT_MASK)
+	uint64_t	theBits;
+
+	memcpy(&theBits, &aCosh, sizeof(theBits));
+	return (theBits + DE_SITTER_SORT_HALF) & DE_SITTER_SORT_MASK;
+}
+
+static double LowestOfStep(double aCosh)
+{
+	//	Version 6.3.5:  the smallest cosh d that the sort rounds to the same value as aCosh
+	uint64_t	theBits = SortBits(aCosh) - DE_SITTER_SORT_HALF;
+	double		theLowest;
+
+	memcpy(&theLowest, &theBits, sizeof(theLowest));
+	return theLowest;
+}
+
 //	Pairs each object of the collector's list, sorted by distance, with an object of the plain
 //	count's list, sorted too, at the same place with the same entry of the row's variety:  the
 //	lists are made in different ways, so equal distances may differ in the last digits and
-//	objects at equal distances may come in either order.  aMatch[i] is the plain object's index,
-//	or NO_MATCH;  aUsed[j] tells whether the plain object j has its pair.  Returns how many of the
-//	collector's objects have none.
+//	objects at equal distances may come in either order.  (Version 6.3.5:  the collector sorts
+//	by cosh d rounded to the nearest 2^-20 of it, and objects that round alike keep the order
+//	of the frame before, or the order met, so within one such step a nearer object may come
+//	after a farther one.  So the search for an object's pair starts below the lowest value of
+//	its step, which no later object in the collector's list lies below.)  aMatch[i] is the
+//	plain object's index, or NO_MATCH;  aUsed[j] tells whether the plain object j has its pair.
+//	Returns how many of the collector's objects have none.
 static unsigned int MatchObjects(const DeSitterObject *someObjects, unsigned int aNumObjects,
 	const RefObject *someRefs, unsigned int aNumRefs, unsigned int *aMatch, unsigned char *aUsed)
 {
 	unsigned int	i, j, lo = 0, theUnmatched = 0;
-	double			c, theTolerance;
+	double			c, theTolerance, theLowest;
 
 	memset(aUsed, 0, aNumRefs);
 	for (i = 0; i < aNumObjects; i++)
 	{
 		c				= someObjects[i].itsCoshDistance;
 		theTolerance	= 1.0e-9 * c;
-		while (lo < aNumRefs && someRefs[lo].itsCosh < c - theTolerance)
+		theLowest		= LowestOfStep(c);
+		while (lo < aNumRefs && someRefs[lo].itsCosh < theLowest - theTolerance)
 			lo++;
 		aMatch[i] = NO_MATCH;
 		for (j = lo; j < aNumRefs && someRefs[j].itsCosh <= c + theTolerance; j++)
@@ -661,7 +693,7 @@ static void CompareWithPlainCount(ModelData *md, const char *aName, ObjectSlot a
 	aTally->itsKept += theNum;
 
 	for (i = 1; i < theNum; i++)
-		if (gObjects[i].itsCoshDistance < gObjects[i - 1].itsCoshDistance)
+		if (SortBits(gObjects[i].itsCoshDistance) < SortBits(gObjects[i - 1].itsCoshDistance))	//	version 6.3.5:  as the sort takes them
 			theNotSorted++;
 	qsort(gRefs, theNumRefs, sizeof(RefObject), CompareRefs);
 	theUnmatched = MatchObjects(gObjects, theNum, gRefs, theNumRefs, gMatch, gUsed);
@@ -1073,7 +1105,8 @@ static void TestTiming(ModelData *md, const char *aName, uint64_t *aState)
 	theCullStart = Now();
 	for (v = 0; v < theRuns; v++)
 		CullAndSortVisibleCells(md->itsHoneycomb, &theView, 1600.0, 900.0, 1.0, EffectiveHorizonRadius(md),
-			DirichletDomainOutradius(md->itsDirichletDomain), md->itsSpaceType, true);
+			DirichletDomainOutradius(md->itsDirichletDomain), 0.0, md->itsSpaceType, true, true);	//	version 6.3.5:  no objects' reach,
+																										//		and the order kept, as the renderer keeps it
 	theCullTime = (Now() - theCullStart) / theRuns;
 	printf("5. %s:  %u tiles, drawing depth %.2f;  the usual culling and sorting takes %.2f ms a frame (%u tiles in view);  the kept objects take\n",
 		aName, md->itsHoneycomb->itsNumCells, EffectiveHorizonRadius(md), 1000.0 * theCullTime, md->itsHoneycomb->itsNumVisibleCells);
@@ -1090,15 +1123,15 @@ static void TestTiming(ModelData *md, const char *aName, uint64_t *aState)
 		printf("    %s:\n", gSettings[theSettings[t]].itsName);
 
 		//	all the rows in one pass:  the first pass refreshes what the rows' settings need;
-		//	the frames that follow are timed
-		theCollection = CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theRequests, DE_SITTER_MAX_OBJECTS);
+		//	the frames that follow are timed (version 6.3.5:  with the order kept, as the renderer keeps it)
+		theCollection = CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theRequests, DE_SITTER_MAX_OBJECTS, true);
 		FreeDeSitterCollection(&theCollection);
 		thePassTime	= 0.0;
 		theStart	= Now();
 		for (v = 0; v < theRuns; v++)
 		{
 			thePassStart	= Now();
-			theCollection	= CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theRequests, DE_SITTER_MAX_OBJECTS);
+			theCollection	= CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theRequests, DE_SITTER_MAX_OBJECTS, true);
 			thePassTime		+= Now() - thePassStart;
 			theTotal		= 0;
 			for (s = 0; s < NUM_OBJECT_SLOTS; s++)
@@ -2209,7 +2242,7 @@ static void CompareRowsTogether(
 	for (b = 0; b < aNumBlockSizes; b++)
 	{
 		gDeSitterTilesPerBlock	= someBlockSizes[b];
-		theCollections[b]		= CollectDeSitterRows(md, aViewMatrix, aView[0], aView[1], aView[2], theRequests, aMaxNumObjects);
+		theCollections[b]		= CollectDeSitterRows(md, aViewMatrix, aView[0], aView[1], aView[2], theRequests, aMaxNumObjects, false);
 	}
 	gDeSitterTilesPerBlock = UINT_MAX;	//	one block:  one walk over the tiles
 
@@ -2280,7 +2313,7 @@ static void TestRowsTogether(const char *aPath, double aBuildRadius, uint64_t aS
 	//	no row asked for:  nothing to collect
 	memset(theNone, 0, sizeof(theNone));
 	MatrixIdentity(&theView);
-	CHECK(CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theNone, DE_SITTER_MAX_OBJECTS) == NULL, "%s:  a pass with no rows", theName);
+	CHECK(CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theNone, DE_SITTER_MAX_OBJECTS, false) == NULL, "%s:  a pass with no rows", theName);
 	CHECK(DeSitterRowObjects(NULL, ObjectSlotCenter, gObjects, NULL) == 0, "%s:  the objects of no pass", theName);
 
 	for (theDepth = 0; theDepth < 2; theDepth++)
@@ -2344,6 +2377,335 @@ static void TestRowsTogether(const char *aPath, double aBuildRadius, uint64_t aS
 }
 
 
+//	------------------------------------------------------------------
+//	10.  Equally far objects keep their order from frame to frame (version 6.3.5)
+//	------------------------------------------------------------------
+
+//	An object is known from one frame to the next by where it is in the space:  its center's
+//	coordinates in the tiling's own frame, x/w, y/w and z/w, each rounded to 10⁻⁶.  The slot keeps all
+//	three, since a hash of them alone may take two places for one:  this test's first hash did, for
+//	places that are mirror images of each other, which Mirrored Dodecahedron is full of.  (Two objects
+//	at the very same place, as the two tiles of a face glued to itself by a half turn give, are one
+//	place here, and a frame that has both leaves the place's rank unknown.)
+#define ORDER_SLOTS	(1u << 20)
+typedef struct
+{
+	long long	itsCoordinates[3];	//	x/w, y/w and z/w in units of 10⁻⁶
+} OrderPlace;
+typedef struct
+{
+	OrderPlace	itsPlace;
+	bool		itsUsedFlag;	//	false for a free slot
+	int			itsRank[3],		//	the object's place in the list of frame f, at [f % 3], or -1 if unknown ...
+				itsFrame[3];	//	... if itsFrame[f % 3] == f
+	double		itsCosh[3];		//	... and the cosh d of the object as drawn in frame f
+} OrderSlot;
+static OrderSlot	*gOrderSlots		= NULL;
+static unsigned int	gNumOrderSlotsUsed	= 0;
+
+static void ClearOrderSlots(void)
+{
+	memset(gOrderSlots, 0, ORDER_SLOTS * sizeof(OrderSlot));
+	gNumOrderSlotsUsed = 0;
+}
+
+static OrderPlace ObjectPlace(const Matrix *anObjectMatrix, const Matrix *aBodyPlacement)
+{
+	double			w[4];
+	OrderPlace		thePlace;
+	unsigned int	j, k;
+
+	for (k = 0; k < 4; k++)
+	{
+		w[k] = 0.0;
+		for (j = 0; j < 4; j++)
+			w[k] += anObjectMatrix->m[3][j] * aBodyPlacement->m[j][k];
+	}
+	for (k = 0; k < 3; k++)
+		thePlace.itsCoordinates[k] = llround(w[k] / w[3] * 1.0e6);
+	return thePlace;
+}
+
+static uint64_t MixBits(uint64_t x)
+{
+	//	the last steps of splitmix64:  every bit of x stirs every bit of the result
+	x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+	x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+	return x ^ (x >> 31);
+}
+
+static OrderSlot *OrderSlotOf(OrderPlace aPlace)
+{
+	uint64_t		theHash = 0;
+	unsigned int	i, k;
+
+	for (k = 0; k < 3; k++)
+		theHash = MixBits(theHash ^ (uint64_t) aPlace.itsCoordinates[k] ^ (0x9E3779B97F4A7C15ull * (k + 1)));
+	i = (unsigned int) (theHash & (ORDER_SLOTS - 1));
+	while (gOrderSlots[i].itsUsedFlag
+	 && memcmp(&gOrderSlots[i].itsPlace, &aPlace, sizeof(OrderPlace)) != 0)
+	{
+		i = (i + 1) & (ORDER_SLOTS - 1);
+	}
+	if ( ! gOrderSlots[i].itsUsedFlag)
+	{
+		gOrderSlots[i].itsUsedFlag	= true;
+		gOrderSlots[i].itsPlace		= aPlace;
+		for (k = 0; k < 3; k++)
+			gOrderSlots[i].itsFrame[k] = -1;
+		gNumOrderSlotsUsed++;
+	}
+	return &gOrderSlots[i];
+}
+
+static void NoteRank(OrderSlot *aSlot, int aFrame, int aRank)
+{
+	if (aSlot->itsFrame[aFrame % 3] == aFrame)
+		aSlot->itsRank[aFrame % 3] = -1;	//	a second object at the place:  which is which can't be known
+	else
+	{
+		aSlot->itsRank[aFrame % 3]	= aRank;
+		aSlot->itsFrame[aFrame % 3]	= aFrame;
+	}
+}
+
+static int RankAt(const OrderSlot *aSlot, int aFrame)
+{
+	return (aFrame >= 0 && aSlot->itsFrame[aFrame % 3] == aFrame ? aSlot->itsRank[aFrame % 3] : -1);
+}
+
+static bool InFrame(const OrderSlot *aSlot, int aFrame)
+{
+	//	whether frame aFrame had an object at the place, even two (whose rank is then unknown)
+	return (aFrame >= 0 && aSlot->itsFrame[aFrame % 3] == aFrame);
+}
+
+static bool NearerAsDrawn(const OrderSlot *aNearer, const OrderSlot *aFarther, int aFrame)
+{
+	//	whether, as drawn in frame aFrame (which had both objects), the first object was nearer than the
+	//	second by more than the arithmetic's noise
+	double	c0 = aNearer->itsCosh[aFrame % 3],
+			c1 = aFarther->itsCosh[aFrame % 3];
+
+	return (c0 < c1 - 1.0e-13 * c1);
+}
+
+static void TestOrder(const char *aPath, double aBuildRadius, unsigned int aNumFrames, unsigned int aNumLongFrames)
+{
+	//	The observer starts at the basepoint, where symmetry makes many objects equally far, and flies
+	//	straight ahead, or turns in place, or both, at 60 frames a second, and last flies straight ahead
+	//	ten times as fast, far enough for the rounding of each frame to carry it a hair off the tiling's
+	//	mirrors (see SortDeSitterRow()).  Each frame takes the row's objects as the renderer does, in a
+	//	pass that keeps their order.  Then in each frame:
+	//	  - the objects come near to far by cosh d as the sort takes it (SortBits());
+	//	  - two objects next to each other at the same rounded cosh d come in the order that they had in
+	//	    the frame before, when both were in it;
+	//	  - an object that the frame before didn't have comes after those at its rounded cosh d that it
+	//	    had;
+	//	  - no two objects next to each other changed places in the frame before and change back now,
+	//	    which is what makes a flicker, unless their distances themselves did.  Flying while turning,
+	//	    the observer goes on a curve, and two distances may change order and change back within two
+	//	    frames, as the drawing then should;  so a change back counts as a flicker unless the frame
+	//	    before and this one each drew the two objects in the order of their distances, by more than
+	//	    the arithmetic's noise.  Flying straight, the difference of two objects' cosh d goes as
+	//	    a cosh t + b sinh t, which is zero at most once:  there the distances can't change back.
+	//	Versions 6.3.2 to 6.3.4 sorted by cosh d as it came, and in Mirrored Dodecahedron such changes
+	//	came by the hundred;  sorting by a rounded cosh d alone, they came by the thousand on the long
+	//	flight.  An object is known from one frame to the next by where it lies in the tiling (see
+	//	ObjectPlace());  the renderer's own pass knows it by its tile and its number in the tile.
+	//	When the observer leaves the central tile, StayInDirichletDomain() brings it back by one of the
+	//	tiling's own motions, so that each object then lies in another tile and at another place in
+	//	the tiling:  neither the pass nor this test knows it again, and the order of equally far objects
+	//	may change once (and only once:  the next frame keeps it).  So the checks start afresh there.
+	static const double	theMotions[][3] = {{0.1, 0.0, 1.0}, {0.0, 0.003, 1.0}, {0.1, 0.003, 1.0}, {1.0, 0.0, 0.0}};	//	speed, turn per frame, short or long
+	static const char	*theMotionNames[] = {"flying straight ahead", "turning in place", "flying and turning", "flying far"};
+	static const ObjectSlot	theRows[] = {ObjectSlotCenter, ObjectSlotFace, ObjectSlotSeveral};
+	ModelData			*md;
+	const char			*theName = SpaceName(aPath);
+	Matrix				theView,
+						theTurn;
+	OrderSlot			**theSlots;
+	DeSitterRowRequest	theRequests[NUM_OBJECT_SLOTS];
+	DeSitterCollection	*theCollection;
+	Matrix				theExpected;
+	unsigned int		m, r, f, i, j, n, theFrames, theNumTies, theNumNear, theNumKept, theNumChanges, theNumBacks, theNumTrueBacks,
+						theMost, theNumReturns, theNumNewFirst, theNumNewAfter, theAllTies = 0, theAllNear = 0, theAllKept = 0,
+						theAllNewAfter = 0;
+	int					a, b;
+	bool				theCapped,
+						theKnownInRun,
+						theNewInRun;
+	double				theWorstNoise,
+						theDifference;
+
+	md = LoadSpace(aPath, aBuildRadius);
+	if (md == NULL) { gFailures++; return; }
+	if (gOrderSlots == NULL)
+		gOrderSlots = (OrderSlot *) malloc(ORDER_SLOTS * sizeof(OrderSlot));
+	theSlots = (OrderSlot **) malloc(DE_SITTER_MAX_OBJECTS * sizeof(OrderSlot *));
+	if (gOrderSlots == NULL || theSlots == NULL) { printf("    out of memory\n"); exit(1); }
+
+	SetDepthTrim(md, ChooseTrim(md, 400));
+	FillEveryTile(md);
+	ShowAllRows(md, false, false);
+	ApplySetting(md, &gSettings[0]);
+	MakeRoom(DE_SITTER_MAX_OBJECTS);
+	printf("10. %s, drawn to depth %.2f, %u frames each (flying far:  %u):\n", theName, EffectiveHorizonRadius(md), aNumFrames, aNumLongFrames);
+
+	for (m = 0; m < sizeof(theMotions)/sizeof(theMotions[0]); m++)
+		for (r = 0; r < sizeof(theRows)/sizeof(theRows[0]); r++)
+		{
+			memset(theRequests, 0, sizeof(theRequests));
+			theRequests[theRows[r]].itsWanted		= true;
+			theRequests[theRows[r]].itsLocation		= SlotDrawLocation(md, theRows[r], true);
+			theRequests[theRows[r]].itsKleinRadius	= 0.05;
+			theRequests[theRows[r]].itsInViewOnly	= true;
+
+			ClearOrderSlots();
+			MatrixIdentity(&md->itsUserBodyPlacement);
+			md->itsUserSpeed = theMotions[m][0];
+			MatrixIdentity(&theTurn);
+			theTurn.m[0][0] = cos(theMotions[m][1]);	theTurn.m[0][2] = -sin(theMotions[m][1]);
+			theTurn.m[2][0] = sin(theMotions[m][1]);	theTurn.m[2][2] =  cos(theMotions[m][1]);
+			theFrames = (theMotions[m][2] != 0.0 ? aNumFrames : aNumLongFrames);
+			theNumTies = theNumNear = theNumKept = theNumChanges = theNumBacks = theNumTrueBacks = theMost = theNumReturns
+				= theNumNewFirst = theNumNewAfter = 0;
+			theWorstNoise = 0.0;
+			for (f = 0; f < theFrames; f++)
+			{
+				//	the frame's step, and whether StayInDirichletDomain() brought the observer back
+				theExpected = md->itsUserBodyPlacement;
+				theExpected.m[3][0] = cosh(theMotions[m][0] / 60.0) * md->itsUserBodyPlacement.m[3][0] + sinh(theMotions[m][0] / 60.0) * md->itsUserBodyPlacement.m[2][0];
+				theExpected.m[3][1] = cosh(theMotions[m][0] / 60.0) * md->itsUserBodyPlacement.m[3][1] + sinh(theMotions[m][0] / 60.0) * md->itsUserBodyPlacement.m[2][1];
+				theExpected.m[3][2] = cosh(theMotions[m][0] / 60.0) * md->itsUserBodyPlacement.m[3][2] + sinh(theMotions[m][0] / 60.0) * md->itsUserBodyPlacement.m[2][2];
+				theExpected.m[3][3] = cosh(theMotions[m][0] / 60.0) * md->itsUserBodyPlacement.m[3][3] + sinh(theMotions[m][0] / 60.0) * md->itsUserBodyPlacement.m[2][3];
+				SimulationUpdate(md, 1.0 / 60.0);
+				for (j = 0; j < 4; j++)
+					if (fabs(md->itsUserBodyPlacement.m[3][j] - theExpected.m[3][j]) > 1.0e-6 * (1.0 + fabs(theExpected.m[3][j])))
+						break;
+				if (j < 4)
+				{
+					theNumReturns++;
+					ClearOrderSlots();	//	the checks start afresh (see above)
+				}
+				if (theMotions[m][1] != 0.0)
+				{
+					MatrixProduct(&theTurn, &md->itsUserBodyPlacement, &md->itsUserBodyPlacement);
+					FastGramSchmidt(&md->itsUserBodyPlacement, md->itsSpaceType);
+				}
+				MatrixGeometricInverse(&md->itsUserBodyPlacement, &theView);
+				theCollection	= CollectDeSitterRows(md, &theView, 1600.0, 900.0, 1.0, theRequests, DE_SITTER_MAX_OBJECTS, true);
+				n				= DeSitterRowObjects(theCollection, theRows[r], gObjects, &theCapped);
+				FreeDeSitterCollection(&theCollection);
+				CHECK( ! theCapped, "%s row %u, %s, frame %u:  the list was full", theName, (unsigned) theRows[r], theMotionNames[m], f);
+				if (n > theMost)
+					theMost = n;
+				if (gNumOrderSlotsUsed > ORDER_SLOTS / 2)
+					ClearOrderSlots();	//	the places of the frames before pile up
+				for (i = 0; i < n; i++)
+				{
+					theSlots[i] = OrderSlotOf(ObjectPlace(&gObjects[i].itsMatrix, &md->itsUserBodyPlacement));
+					NoteRank(theSlots[i], (int) f, (int) i);
+					theSlots[i]->itsCosh[f % 3] = gObjects[i].itsMatrix.m[3][3];	//	the center as drawn:  (x, y, z, cosh d)
+				}
+				//	objects new to the list after the others at their rounded cosh d
+				theKnownInRun = theNewInRun = false;
+				for (i = 0; i < n && f >= 1; i++)
+				{
+					if (i == 0 || SortBits(gObjects[i].itsCoshDistance) != SortBits(gObjects[i - 1].itsCoshDistance))
+						theKnownInRun = theNewInRun = false;
+					if ( ! InFrame(theSlots[i], (int) f - 1) )
+					{
+						if (theKnownInRun)
+							theNumNewAfter++;
+						theNewInRun = true;
+					}
+					else if (RankAt(theSlots[i], (int) f - 1) >= 0)
+					{
+						if (theNewInRun)
+							theNumNewFirst++;
+						theKnownInRun = true;
+					}
+				}
+				for (i = 0; i + 1 < n; i++)
+				{
+					if (SortBits(gObjects[i + 1].itsCoshDistance) < SortBits(gObjects[i].itsCoshDistance))
+					{
+						CHECK(false, "%s row %u, %s, frame %u:  objects %u and %u not near to far",
+							theName, (unsigned) theRows[r], theMotionNames[m], f, i, i + 1);
+					}
+					if (theSlots[i] == theSlots[i + 1])
+						continue;	//	two objects at one place (on a face, say):  their order can't show
+
+					//	at the same rounded cosh d:  equally far (as good as the same cosh d), or nearly so
+					if (SortBits(gObjects[i].itsCoshDistance) == SortBits(gObjects[i + 1].itsCoshDistance))
+					{
+						theDifference = fabs(gObjects[i + 1].itsCoshDistance - gObjects[i].itsCoshDistance) / gObjects[i].itsCoshDistance;
+						if (theDifference < 1.0e-13)
+						{
+							theNumTies++;
+							theWorstNoise = fmax(theWorstNoise, theDifference);
+						}
+						else
+							theNumNear++;
+						a = RankAt(theSlots[i], (int) f - 1);
+						b = RankAt(theSlots[i + 1], (int) f - 1);
+						if (a >= 0 && b >= 0)
+						{
+							theNumKept++;
+							CHECK(a < b, "%s row %u, %s, frame %u:  objects %u and %u at the same rounded cosh d (%.17g and %.17g) "
+								"not in the order of the frame before (%d and %d)", theName, (unsigned) theRows[r], theMotionNames[m],
+								f, i, i + 1, gObjects[i].itsCoshDistance, gObjects[i + 1].itsCoshDistance, a, b);
+						}
+					}
+
+					//	changes of order, and changes back
+					if (f >= 1
+					 && RankAt(theSlots[i], (int) f - 1) >= 0 && RankAt(theSlots[i + 1], (int) f - 1) >= 0
+					 && RankAt(theSlots[i], (int) f - 1) > RankAt(theSlots[i + 1], (int) f - 1))
+					{
+						theNumChanges++;
+						if (f >= 2
+						 && RankAt(theSlots[i], (int) f - 2) >= 0 && RankAt(theSlots[i + 1], (int) f - 2) >= 0
+						 && RankAt(theSlots[i], (int) f - 2) < RankAt(theSlots[i + 1], (int) f - 2))
+						{
+							if (NearerAsDrawn(theSlots[i + 1], theSlots[i], (int) f - 1)
+							 && NearerAsDrawn(theSlots[i], theSlots[i + 1], (int) f))
+								theNumTrueBacks++;	//	the distances themselves changed order and changed back
+							else
+								theNumBacks++;
+						}
+					}
+				}
+			}
+			theAllTies += theNumTies;
+			theAllKept += theNumKept;
+			theAllNewAfter += theNumNewAfter;
+			if (theMotions[m][2] == 0.0)
+				theAllNear += theNumNear;
+			CHECK(theNumBacks == 0, "%s row %u, %s:  %u times two objects changed places and changed back",
+				theName, (unsigned) theRows[r], theMotionNames[m], theNumBacks);
+			CHECK(theNumTrueBacks == 0 || (theMotions[m][0] != 0.0 && theMotions[m][1] != 0.0),
+				"%s row %u, %s:  %u times the distances of two objects changed order and changed back, which they can't "
+				"without both flying and turning", theName, (unsigned) theRows[r], theMotionNames[m], theNumTrueBacks);
+			CHECK(theNumNewFirst == 0, "%s row %u, %s:  %u times an object new to the list came before one that the frame "
+				"before had, at the same rounded cosh d", theName, (unsigned) theRows[r], theMotionNames[m], theNumNewFirst);
+			printf("    row %u, %-22s up to %5u objects, back in the central tile %2u times;  at one rounded cosh d:  %6u pairs "
+				"equally far (to %.0e), %6u nearly so, %6u of them both in the frame before;  %7u changes of order, %u of them back again "
+				"(and %u as the distances themselves went)\n",
+				(unsigned) theRows[r], theMotionNames[m], theMost, theNumReturns, theNumTies, theWorstNoise, theNumNear, theNumKept,
+				theNumChanges, theNumBacks, theNumTrueBacks);
+		}
+	CHECK(theAllTies > 0 && theAllKept > 0, "%s:  no two objects were ever equally far, so this part tested nothing", theName);
+	CHECK(theAllNewAfter > 0, "%s:  no object new to the list was ever as far as one known from the frame before, "
+		"so the order of such objects went untested", theName);
+	printf("    objects new to the list after others at the same rounded cosh d that the frame before had:  %u\n", theAllNewAfter);
+	CHECK(aNumLongFrames == 0 || theAllNear > 0, "%s:  the long flight never came near a mirror's pairs, so it tested nothing", theName);
+
+	free(theSlots);
+	free(md);	//	(the tests leak the rest;  the process ends soon)
+}
+
 static int Finish(void)
 {
 	printf("%s (%u failures)\n", gFailures == 0 ? "ALL PASSED" : "FAILED", gFailures);
@@ -2354,6 +2716,12 @@ int main(int argc, char **argv)
 {
 	int	i;
 
+	if (argc >= 6 && strcmp(argv[1], "order") == 0)
+	{
+		for (i = 2; i + 3 < argc; i += 4)
+			TestOrder(argv[i], atof(argv[i + 1]), (unsigned int) atoi(argv[i + 2]), (unsigned int) atoi(argv[i + 3]));
+		return Finish();
+	}
 	if (argc >= 4 && strcmp(argv[1], "rows") == 0)
 	{
 		for (i = 2; i + 1 < argc; i += 2)
