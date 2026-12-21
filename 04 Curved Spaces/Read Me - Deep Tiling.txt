@@ -2928,8 +2928,11 @@ The modifications were made on an Apple M1 Mac.
     other tests passed;  the panel measured 986 by 1202 points with all tabs at
     once, 698 with tabs and 572 in the Simple form, and its pictures and those
     of the Saved Views window and the Save sheet showed nothing cut off or
-    covered.  Saved views are still to be tried by hand on a Mac (check 16 in
-    the tests' Read Me).
+    covered.  GitHub's deliberate breakages, on Linux, ran past their job's
+    limit of 45 minutes on a slower computer than usual:  104 of the 111 had
+    been noticed, and none missed, when the job was stopped.  Since version
+    6.3.8 the limit is 90 minutes.  Saved views are still to be tried by hand
+    on a Mac (check 16 in the tests' Read Me).
 -   Version 6.3.8 (not yet released).  On 21 December 2026 the new code
     (CurvedSpacesDeepField.m and .h) compiled for a check of its types on
     Linux with no error or warning that it did not have before, and so did

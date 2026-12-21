@@ -327,7 +327,11 @@ jobs:
     name: Deliberate breakages
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    #   The 111 breakages, four at a time, took 34 to 37 minutes on 21 December
+    #   2026, and 45 minutes were not enough on a slower computer the same day
+    #   (104 noticed, none missed, when the job was stopped).  The limit only
+    #   ends a run that hangs.
+    timeout-minutes: 90
     steps:
       - name: Get the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1

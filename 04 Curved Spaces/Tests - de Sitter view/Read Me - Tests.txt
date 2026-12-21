@@ -1201,6 +1201,11 @@ Save Image's key, Command-S, which two commands may not share.  Test 14 noticed
 both on 21 December 2026.  The saved views themselves are Mac code, which test
 17 runs on GitHub's Mac.
 
+On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
+December 2026.  Later that day a slower computer ran past the job's limit of
+45 minutes, with 104 of them noticed and none missed, so since version 6.3.8
+the limit is 90 minutes.  It only ends a run that hangs.
+
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
 or dropped.
