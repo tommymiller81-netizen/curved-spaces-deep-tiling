@@ -2935,20 +2935,20 @@ The modifications were made on an Apple M1 Mac.
     6.3.8 the limit is 90 minutes.  Saved views are still to be tried by hand
     on a Mac (check 16 in the tests' Read Me).
 -   Version 6.3.8 (not yet released).  On 21 December 2026 the new code
-    (CurvedSpacesDeepField.m and .h) compiled for a check of its types on
-    Linux with no error or warning that it did not have before, and so did
-    tests 10 and 12 with their new parts.  On GitHub's Mac test 10 checks the
-    card's texts, and test 12 the card in the window, with five pictures (see
-    the tests' Read Me).  On GitHub's Mac (macOS 26) test 10 passed its 177
-    checks, and the other tests there passed, but test 12 failed 1 of its 128
-    checks, by a fault of the test itself:  it asked for a field's view 160
-    points high in the smallest window, where the field's credit, below it,
-    takes more lines (mended the same day;  see test 12 in the tests' Read
-    Me).  The five pictures of the card showed nothing cut off or covered, and
-    in the smallest window the card scrolled, as it should.  On Linux the tests
-    passed, and GitHub's deliberate breakages, all 111, were noticed (in 39
-    minutes).  The card is still to be tried on a Mac (check 17 in the tests'
-    Read Me).
+    (CurvedSpacesDeepField.m and .h) compiled for a check of its types on Linux
+    with no error or warning that it did not have before, and so did tests 10
+    and 12 with their new parts.  On GitHub's Mac test 10 checks the card's
+    texts, and test 12 the card in the window, with five pictures (see the
+    tests' Read Me).  On GitHub's Mac (macOS 26) test 10 passed its 177 checks,
+    and the other tests there passed, but test 12 failed 1 of its 128 checks,
+    by a fault of the test itself:  it asked for a field's view 160 points high
+    in the smallest window, where the field's credit, below it, takes more
+    lines (mended the same day, after which all 129 passed;  see test 12 in the
+    tests' Read Me).  The five pictures of the card showed nothing cut off or
+    covered, and in the smallest window the card scrolled, as it should.  On
+    Linux the tests passed, and GitHub's deliberate breakages, all 111, were
+    noticed (in 39 minutes).  The card is still to be tried on a Mac (check 17
+    in the tests' Read Me).
 
 
 Changes from Weeks' code

@@ -759,7 +759,9 @@ What the tests check
     six for COSMOS-Web, and the view was 112 points high.  The card scrolled
     there as it should, and its picture shows it.  The test was mended the same
     day:  it now asks for a view at most 160 points high that reaches from the
-    bar above the field down to the line below.
+    bar above the field down to the line below.  With it mended, and a check
+    added that the view lies between the bars, all 129 checks passed on
+    GitHub's Mac the same day.
 
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
