@@ -3138,11 +3138,17 @@ The modifications were made on an Apple M1 Mac.
     16 seconds), and so did the quick set (1 minute 23 seconds);  test 4 found
     the GPU functions' results for its made-up draws, which have no light
     model, identical to those before the view.  The 44 new deliberate
-    breakages, L01 to L44, were all noticed, by test 18.  The renderer, with
+    breakages, L01 to L44, were all noticed, by test 18;  on GitHub all 160
+    breakages ran in 54 minutes, and every one was noticed.  The renderer, with
     the dots' pipelines and passes, compiled for a check of its types on
-    Linux with no error and no new warning.  The GPU functions with the dots
-    are still to go through Metal's own compiler on GitHub's Mac, and the
-    dots are still to be seen on a Mac (check 20 in the tests' Read Me).
+    Linux with no error and no new warning.  On GitHub's Mac (macOS 26.7.3)
+    the same day the GPU functions with the dots went through Metal's own
+    compiler (8 functions), test 18 passed there too, with Apple's compiler,
+    and the program's runs for the panel's pictures and for test 17 wrote no
+    warning that the dots are off, so Metal made the dots' part there (see
+    "What the tests cannot check" in the tests' Read Me);  every other test
+    there passed.  The dots are still to be seen on a Mac (check 20 in the
+    tests' Read Me).
 
 
 Changes from Weeks' code
