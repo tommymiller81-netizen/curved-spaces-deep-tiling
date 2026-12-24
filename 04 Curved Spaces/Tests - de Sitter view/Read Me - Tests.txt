@@ -1222,10 +1222,22 @@ What the tests check
     perspective Earth's light against its light worked out point by point
     and the gyroscope's against its images drawn in perspective.  The
     numbers are at the top of the header.  support/dots/check-dot-light.sh
-    works the table out again and compares it with the header, whose 64,346
-    numbers must agree to within 10^-6 of each:  on 24 December 2026 they
-    agreed exactly, in 104 seconds.  GitHub runs it in the job "Tests on
-    Linux".  After a change to the meshes or the images,
+    works the table out again and compares it with the header:  its 20
+    defines must agree to within 10^-6 of each, and each of the table's
+    64,320 numbers to within 10^-5 of the largest number of its kind (the
+    same number of the entries of the same block), or 10^-3 for the
+    gyroscope's.  Its light comes from drawing its images pixel by pixel,
+    and a pixel on a triangle's edge, or between two of its parts at the
+    same depth, goes one way or the other with the last bit of the
+    arithmetic, which another numpy may do differently.  On 24 December 2026
+    the table agreed exactly here (numpy 2.5.3), in 104 seconds.  On GitHub
+    (numpy 1.26.4) the gyroscope's numbers came out up to 2.4 x 10^-5 of the
+    largest of their kind apart, and the first run, which asked for 10^-6 of
+    each number, failed for it;  Earth's coarsest mesh's came out 7 x 10^-8
+    apart, and the rest the same.  A trial change of 10^-3 in one of Earth's
+    numbers, of 5 x 10^-3 in one of the gyroscope's or of 10^-5 in a define
+    was caught.  GitHub runs it in the job "Tests on Linux".  After a change
+    to the meshes or the images,
 
         bash support/dots/check-dot-light.sh write
 

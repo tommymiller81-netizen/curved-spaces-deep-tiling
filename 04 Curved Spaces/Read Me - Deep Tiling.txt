@@ -3130,9 +3130,12 @@ The modifications were made on an Apple M1 Mac.
     perspective), the handover from the mesh, the fragments, the depth, the
     faint dots, the glows, and each kind's own axes and size from the C code
     (see test 18 in the tests' Read Me).  The light table, worked out again
-    from the program's meshes and images, agreed with CurvedSpacesDotLight.h
-    in all its 64,346 numbers.  The full set of tests passed (5 minutes 16
-    seconds), and so did the quick set (1 minute 23 seconds);  test 4 found
+    from the program's meshes and images, agreed with CurvedSpacesDotLight.h:
+    exactly here, and on GitHub, with an older numpy, to within 2.4 x 10^-5
+    of the largest number of its kind, in the gyroscope's numbers, whose
+    light comes from drawing it pixel by pixel (see "The steady dots' light
+    table" in the tests' Read Me).  The full set of tests passed (5 minutes
+    16 seconds), and so did the quick set (1 minute 23 seconds);  test 4 found
     the GPU functions' results for its made-up draws, which have no light
     model, identical to those before the view.  The 44 new deliberate
     breakages, L01 to L44, were all noticed, by test 18.  The renderer, with

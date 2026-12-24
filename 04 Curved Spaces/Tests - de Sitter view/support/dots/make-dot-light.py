@@ -41,7 +41,8 @@
 #	the light worked out directly between their points, and the glow's King profile against its closed form;
 #	and in perspective, F as the GPU reads it back against F worked out directly, Earth's light against its
 #	light worked out point by point, and the gyroscope's against its images drawn in perspective.
-#	With "check" it works everything out again and compares it with the header, which must agree.
+#	With "check" it works everything out again and compares it with the header, which must agree
+#	(but for rounding, and for the gyroscope a few pixels of its drawing:  see the check at the end).
 #	It needs numpy and Pillow.
 
 import math
@@ -711,15 +712,47 @@ def Main():
 		print("FAILED:  " + theFailure)
 
 	if theCheckFlag:
+		#	The header against the table just worked out.  Its defines (sizes, counts and first entries)
+		#	must agree to within 10^-6 of each, and each number of the table to within a small part of
+		#	the largest number of its kind (the same component of the same block):  10^-5 where the light
+		#	is a sum over the images, the faces or the grid, which another computer or another numpy gives
+		#	the same but for rounding, and 10^-3 for the gyroscope's, whose light comes from drawing its
+		#	images pixel by pixel, where a pixel on a triangle's edge, or between two of its parts at the
+		#	same depth, goes one way or the other with the last bit of the arithmetic.  (On 24 December
+		#	2026 numpy 1.26.4 and 2.5.3 gave the gyroscope's numbers up to 2.4 x 10^-5 of the largest of
+		#	their kind apart, Earth's coarsest mesh's 7 x 10^-8, and the rest the same.)
 		theOld = open(theHeader).read()
-		def Numbers(aText):
-			return [float(t) for t in re.findall(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?", aText.split("#ifndef")[1])]
-		a, b = Numbers(theOld), Numbers(theText)
-		theWorst = (max(abs(x - y) / max(abs(x), abs(y), 1e-6) for x, y in zip(a, b)) if len(a) == len(b) and len(a) > 0 else float("inf"))
-		theSame = (len(a) == len(b) and theWorst < 1e-6)
-		print("the header:  %d numbers, %s" % (len(b), ("all agree (largest relative difference %.1g)" % theWorst) if theSame
-														else "DIFFERENT:  run make-dot-light.py again and look at the change"))
-		sys.exit(0 if (theSame and not theFailures) else 1)
+		def Defines(aText):
+			return [(m.group(1), float(m.group(2))) for m in re.finditer(r"#define (DOT_\w+)\s+([-+0-9.eE]+)", aText)]
+		def Entries(aText):
+			return [tuple(float(v) for v in m.groups())
+					for m in re.finditer(r"\{([-+0-9.eE]+), ([-+0-9.eE]+), ([-+0-9.eE]+), ([-+0-9.eE]+)\}", aText)]
+		da, db	= Defines(theOld), Defines(theText)
+		ea, eb	= Entries(theOld), Entries(theText)
+		theProblems, theWorst = [], (0.0, "")
+		if ([n for n, _ in da] != [n for n, _ in db]
+		 or any(abs(x - y) > 1e-6 * max(abs(x), abs(y)) for (_, x), (_, y) in zip(da, db))):
+			theProblems.append("its defines differ")
+		if len(ea) != len(eb) or len(eb) != len(theEntries):
+			theProblems.append("%d entries, where %d were worked out" % (len(ea), len(theEntries)))
+		else:
+			theStarts = sorted(theFirsts.items(), key=lambda kv: kv[1]) + [("", len(eb))]
+			theKinds = {"GALAXY": "Weeks' galaxy", "IRREGULAR": "the irregular galaxy", "EARTH_3": "Earth's coarsest mesh",
+						"EARTH_2": "Earth's level 2", "EARTH_1": "Earth's level 1", "EARTH_0": "Earth's finest mesh",
+						"GYROSCOPE": "the gyroscope"}
+			for (theName, f), (_, g) in zip(theStarts, theStarts[1:]):
+				theTolerance = (1e-3 if theName == "GYROSCOPE" else 1e-5)
+				for c in range(4):
+					theScale	= max(max(abs(e[c]) for e in ea[f:g]), max(abs(e[c]) for e in eb[f:g]), 1e-30)
+					d			= max(abs(x[c] - y[c]) for x, y in zip(ea[f:g], eb[f:g])) / theScale
+					if d > theTolerance:
+						theProblems.append("%s:  number %d of an entry off by %.2g of the largest" % (theKinds[theName], c + 1, d))
+					theWorst = max(theWorst, (d, theKinds[theName]))
+		print("the header:  %d numbers (%d defines and %d entries of four), %s" % (len(db) + 4 * len(eb), len(db), len(eb),
+			  ("all agree (the largest difference %.2g of the largest number of its kind, in %s)" % theWorst if theWorst[0] > 0.0
+			   else "all agree exactly") if not theProblems
+			  else "DIFFERENT:  " + ";  ".join(theProblems[:6]) + ".  Run make-dot-light.py again and look at the change."))
+		sys.exit(0 if (not theProblems and not theFailures) else 1)
 
 	if theFailures:
 		sys.exit(1)
