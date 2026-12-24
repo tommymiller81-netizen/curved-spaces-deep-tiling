@@ -677,6 +677,16 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[self setUpTextures];
 	[self setUpSamplers];
 
+	//	Added December 2026 (version 6.3.9):  with the version 3 GPU functions, the steady dots
+	//	should be there.  If Metal couldn't make their part, the program runs on without them
+	//	(see -dotsAvailable), and says so in the log, which GitHub's Mac shows from the program's
+	//	runs for tests 15 and 17 (see "Read Me - Tests.txt").
+#if ! (defined(CENTERPIECE_DISPLACEMENT) || defined(SHAPE_OF_SPACE_CH_7) || defined(SHAPE_OF_SPACE_CH_15) || defined(SHAPE_OF_SPACE_CH_16))
+	if (itsDepthCuesAvailable && ! [self dotsAvailable])
+		NSLog(@"warning:  the steady dots are off:  Metal could not make %@.",
+			(itsDotLightBuffer == nil || itsDotQuadMesh == nil) ? @"their light table's buffer or their quad" : @"their pipeline states");
+#endif
+
 	//	There's no urgent need to redraw the space immediately,
 	//	but it seems like a good thing to do anyhow,
 	//	so if there are ever any problems, they'll be visible immediately.

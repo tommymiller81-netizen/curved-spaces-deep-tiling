@@ -1270,7 +1270,11 @@ mesh's light model, the objects' frames and radii, the faintest dot that the
 color buffer keeps (-dotLeastPeakWithModelData:) and the passes that draw the
 dots, which check 20 looks at.  Nor does any test run the GPU's own blending
 of the dots:  test 18 checks the colors and alphas that their fragments give,
-for blending with premultiplied colors.
+for blending with premultiplied colors.  The runs for the panel's pictures and
+for test 17 do make the dots' pipelines, their light table's buffer and their
+quad, with Metal on GitHub's Mac:  if Metal can't make one of them, the
+program runs on without the dots and writes a line that starts with
+"warning:  the steady dots are off" in its log, which those steps show.
 
 So the program must be looked at on a Mac before a release.  The section
 "Checks to make on a Mac" lists what to look for.

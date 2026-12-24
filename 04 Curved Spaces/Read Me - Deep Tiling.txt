@@ -4044,8 +4044,9 @@ Version 6.3.9 (not yet released):
     light model (KindHasDots() and SetObjectDotLights()), each placement's
     frame and radius in each frame, the faintest dot that the color buffer
     keeps (-dotLeastPeakWithModelData:), and the dots' draws, after the
-    opaque meshes and right after each transparent image.  The Xcode project
-    lists CurvedSpacesDotLight.h.
+    opaque meshes and right after each transparent image;  if Metal can't
+    make the dots' part, a warning in the log (-setUpGraphicsWithModelData:).
+    The Xcode project lists CurvedSpacesDotLight.h.
 -   CurvedSpacesRenderer.m:  -setSlotPlacementForFrame:... sets
     GPU_PLACEMENT_OBJECTS.  The choice of meshes that gives every object of
     the de Sitter view the finest mesh now tests GPU_DE_SITTER_PROPER_SIZE
