@@ -4576,6 +4576,43 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 @implementation DeepFieldRedshiftList
 @end
 
+//	Since version 6.3.9 (see the header).
+
+bool DeepFieldFrameIsReachable(
+	NSRect			aFrame,
+	const NSRect	*someVisibleFrames,
+	unsigned int	aNumScreens)
+{
+	NSRect			theBar	= NSMakeRect(NSMinX(aFrame), NSMaxY(aFrame) - DEEP_FIELD_TITLE_BAR,
+									NSWidth(aFrame), DEEP_FIELD_TITLE_BAR),
+					theOverlap;
+	double			theWidth	= fmin(DEEP_FIELD_REACHABLE_WIDTH, NSWidth(aFrame));
+	unsigned int	i;
+
+	if (NSWidth(aFrame) <= 0.0 || NSHeight(aFrame) < DEEP_FIELD_TITLE_BAR)
+		return false;
+	for (i = 0; i < aNumScreens; i++)
+	{
+		theOverlap = NSIntersectionRect(theBar, someVisibleFrames[i]);
+		if (NSWidth(theOverlap) >= theWidth - 0.5 && NSHeight(theOverlap) >= DEEP_FIELD_TITLE_BAR - 0.5)
+			return true;
+	}
+	return false;
+}
+
+bool DeepFieldWindowIsReachable(
+	NSWindow	*aWindow)
+{
+	NSArray<NSScreen *>	*theScreens	= [NSScreen screens];
+	NSRect				theFrames[16];
+	unsigned int		theCount	= 0;
+
+	for (NSScreen *theScreen in theScreens)
+		if (theCount < 16)
+			theFrames[theCount++] = [theScreen visibleFrame];
+	return DeepFieldFrameIsReachable([aWindow frame], theFrames, theCount);
+}
+
 @implementation DeepFieldWindowController
 {
 	__weak id<DeepFieldHost>	itsHost;
@@ -5201,7 +5238,7 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 
 - (void)commandDeepField:(id)sender
 {
-	[self closeWindow];	//	as the item does from the main window while this window shows
+	[self showOrCloseWindow];	//	as the item does from the main window (since version 6.3.9;  was:  closed it)
 }
 
 - (void)commandDeepFieldDownloads:(id)sender
@@ -5236,8 +5273,14 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 
 - (void)openImageFile:(id)sender
 {
-	NSOpenPanel	*theOpen	= [NSOpenPanel openPanel];
+	NSOpenPanel	*theOpen;
 
+	if ([_window attachedSheet] != nil)	//	since version 6.3.9:  a question already on the window comes to the front, not a second one
+	{
+		[self showWindow];
+		return;
+	}
+	theOpen = [NSOpenPanel openPanel];
 	[theOpen setAllowedContentTypes:@[UTTypeImage]];
 	[theOpen setAllowsMultipleSelection:NO];
 	[theOpen setCanChooseDirectories:NO];
@@ -6580,6 +6623,21 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		if ([_fieldView viewerMode])	//	since version 6.2.2:  the field fits the view at its first size
 			[_fieldView showWholeField];
 	}
+	//	Since version 6.3.9:  wherever the window was, it comes to the front where it can be seen:
+	//	out of the Dock, onto the desktop shown now (ordered out first, it comes back there;  not
+	//	when it fills the screen, which is a desktop of its own, or holds a question), and onto a screen.
+	if ([_window isMiniaturized])
+		[_window deminiaturize:nil];
+	else
+	if ([_window isVisible] && ! [_window isOnActiveSpace]
+	 && ! ([_window styleMask] & NSWindowStyleMaskFullScreen) && [_window attachedSheet] == nil)
+		[_window orderOut:nil];
+	if ( ! ([_window styleMask] & NSWindowStyleMaskFullScreen) && ! DeepFieldWindowIsReachable(_window) )
+	{
+		[itsHost deepFieldPlaceWindow:_window];
+		if ( ! DeepFieldWindowIsReachable(_window) )
+			[_window center];
+	}
 	[_window makeKeyAndOrderFront:nil];
 	[self followMainView];
 	if (itsTimer == nil)
@@ -6605,6 +6663,22 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 - (bool)isVisible
 {
 	return [_window isVisible];
+}
+
+- (bool)isInSight	//	since version 6.3.9
+{
+	return [_window isVisible]
+		&& ! [_window isMiniaturized]
+		&& [_window isOnActiveSpace]
+		&& ([_window occlusionState] & NSWindowOcclusionStateVisible) != 0;
+}
+
+- (void)showOrCloseWindow	//	since version 6.3.9
+{
+	if ([self isInSight])
+		[self closeWindow];
+	else
+		[self showWindow];
 }
 
 - (void)windowWillClose:(NSNotification *)aNotification
@@ -7271,6 +7345,9 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 		[_panel setTitle:@"Deep Field Downloads"];
 		[_panel setReleasedWhenClosed:NO];
 		[_panel setHidesOnDeactivate:NO];
+		//	Since version 6.3.9:  it comes to the desktop (Space) shown now when it's asked for, and may
+		//	show over a main window that fills the screen.
+		[_panel setCollectionBehavior:(NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary)];
 		[_panel setDelegate:self];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
 													 name:DeepFieldLibraryChangedNotification object:nil];
@@ -7281,7 +7358,7 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 - (void)showWindow
 {
 	[self refresh];
-	if ( ! [_panel isVisible] )
+	if ( ! [_panel isVisible] || ! DeepFieldWindowIsReachable(_panel) )	//	since version 6.3.9:  or off the screens
 		[_panel center];
 	[_panel makeKeyAndOrderFront:nil];
 }

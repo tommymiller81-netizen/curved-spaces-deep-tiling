@@ -276,7 +276,7 @@ jobs:
           bash "$TESTS/support/ci/report.sh" "Opening field and icon on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'program icon:|ALL OF THE CHECKS PASSED|warning:'
 
-      - name: Test the Deep Field window's viewer mode and its card for a missing field (test 12)
+      - name: Test the Deep Field window's viewer mode, its card for a missing field and that it comes to the front (test 12)
         if: ${{ !cancelled() }}
         run: |
           set +e
@@ -295,8 +295,9 @@ jobs:
           #   Since version 6.3.8:  the pictures of the window's card for a field that isn't on the Mac,
           #   into the log only, to look at (they check nothing;  the test checks that they're written).
           bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/card-pictures" "card pictures"
+          #   Since version 6.3.9 its notes too:  a check of the window in front that this runner couldn't make.
           bash "$TESTS/support/ci/report.sh" "Viewer mode on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
-              'viewer mode:|ALL OF THE CHECKS PASSED|warning:'
+              'viewer mode:|note:|ALL OF THE CHECKS PASSED|warning:'
 
       - name: Test the keys, the game controller and the printed cheat sheet (test 15)
         if: ${{ !cancelled() }}

@@ -785,6 +785,33 @@ What the tests check
     added that the view lies between the bars, all 129 checks passed on
     GitHub's Mac the same day.
 
+    Since version 6.3.9 a sixth part checks that the window comes to the front
+    when it's asked for.  The rule for a title bar that can be reached
+    (DeepFieldFrameIsReachable()) is checked on two screens side by side, in
+    nine cases worked out by hand:  a window well within a screen, far off
+    both, with its title bar above the screen's visible part, across the two,
+    with 100 or only 80 points of its title bar on a screen, 60 points wide
+    with all or not all of its title bar there, and with no screen.  Then the
+    test shows windows for a few seconds, as a program in the menu bar's
+    corner does (with no icon in the Dock).  A third window, its card's, made
+    in the same way at 480 by 300 points, must not be in sight before it's
+    shown, and the Window menu's Deep Field item (-showOrCloseWindow) must
+    show it with its title bar on a screen.  Wholly covered by another window
+    put in front of it, it must not be in sight, and the item must then bring
+    it in front of that window, in sight, without closing it;  in sight, the
+    item must close it.  Minimized, it must not be in sight, and the item must
+    bring it back from the Dock.  Moved off every screen while closed, it must
+    come back onto one.  The Downloads window must have the collection
+    behaviors that bring it to the desktop shown now and over a main window
+    that fills the screen, show on a screen, and come back onto one from off
+    every screen.  The checks of a covered window need the window server to
+    say when a window is in sight, and those of a minimized window need the
+    Dock:  where the Mac can't do that, the test says so in a line that starts
+    with "note:", which GitHub's summary shows, and doesn't count the checks
+    it couldn't make.  With all of them, test 12 has 154 checks.  A window on
+    another desktop (Space) can't be made by a test, so that case is left to
+    check 19 below.
+
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
 
@@ -1273,7 +1300,7 @@ check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 (since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3), check 13
 (since version 6.3.4), check 14 (since version 6.3.5), check 15 (since
 version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
-6.3.8) and check 18 (since version 6.3.9).
+6.3.8), check 18 and check 19 (since version 6.3.9).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -1648,6 +1675,27 @@ until it is fixed.
         with the dimming on, the galaxies are dimmer the farther they are,
         by (z + 1)^4.
     -   Turn the de Sitter view on:  everything looks as in version 6.3.8.
+
+19. The Deep Field window comes to the front (since version 6.3.9).  Open
+    Window > Deep Field, then click the main window.
+
+    -   Put another program's window over the whole Deep Field window (Finder,
+        say), click the main window and choose Window > Deep Field:  the Deep
+        Field window comes to the front, over the other window.  Choose it
+        again:  the window closes.  (Up to version 6.3.8 the first choice
+        closed the hidden window, and nothing seemed to happen.)
+    -   Minimize the Deep Field window (its yellow button) and choose Window >
+        Deep Field:  it comes back from the Dock.
+    -   With the Deep Field window open, go to another desktop (Control-Right
+        Arrow, if you have two desktops), open the program there from the Dock
+        and choose Window > Deep Field:  the window comes to that desktop.
+    -   Hide the Deep Field window behind another window and choose Window >
+        Open Image in Deep Field...:  the window comes to the front with the
+        question.  Choose the item again before answering:  the same question
+        comes to the front, and no second one opens.  Cancel it.
+    -   Choose Window > Deep Field Downloads... on another desktop, and with the
+        main window filling the screen:  the Downloads window shows where you
+        are.
 
 Put the results in "What was tested before release" in the main Read Me.
 

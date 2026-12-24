@@ -358,6 +358,15 @@ extern NSPoint	DeepFieldCenterKeeping(NSPoint anImagePoint, NSPoint aViewPoint, 
 - (void)showActualPixels;
 @end
 
+//	Since version 6.3.9:  whether enough of a window's title bar (the top DEEP_FIELD_TITLE_BAR points of its
+//	frame) lies on the visible part of a screen, given as the screens' visible frames, for the window to be
+//	seen and dragged:  the bar's whole height, along DEEP_FIELD_REACHABLE_WIDTH points of it or its whole
+//	width if that's less.  DeepFieldWindowIsReachable() asks it of a window, on this Mac's screens.
+#define DEEP_FIELD_TITLE_BAR		24.0
+#define DEEP_FIELD_REACHABLE_WIDTH	100.0
+extern bool	DeepFieldFrameIsReachable(NSRect aFrame, const NSRect *someVisibleFrames, unsigned int aNumScreens);
+extern bool	DeepFieldWindowIsReachable(NSWindow *aWindow);
+
 @interface DeepFieldWindowController : NSObject <NSWindowDelegate>
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost;
 @property (nonatomic, readonly)	NSWindow			*window;
@@ -373,6 +382,14 @@ extern NSPoint	DeepFieldCenterKeeping(NSPoint anImagePoint, NSPoint aViewPoint, 
 - (void)showWindow;
 - (void)closeWindow;
 - (bool)isVisible;
+//	Since version 6.3.9:  whether the window is in sight:  open, not minimized into the Dock, on the
+//	desktop (Space) shown now, and not wholly behind other windows.  showOrCloseWindow, which the Window
+//	menu's Deep Field item calls, closes the window when it's in sight and otherwise brings it to the front,
+//	so that the item no longer closes a window that can't be seen (before, it closed any open window, and
+//	then seemed to do nothing).  showWindow brings the window back from the Dock and from another desktop,
+//	and puts it where a screen shows its title bar if none did.
+- (bool)isInSight;
+- (void)showOrCloseWindow;
 - (void)chooseFieldWithKey:(NSString *)aKey;
 - (void)matchFieldOfView:(id)sender;
 - (void)followMainView;

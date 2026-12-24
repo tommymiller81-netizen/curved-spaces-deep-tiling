@@ -227,6 +227,15 @@ every view.  Up to version 6.3.8, with the de Sitter view off, Inverse-square
 dimming dimmed the objects twice, by the shrinking of their images and by
 the factor (see "Inverse-square dimming" under "Light tab").
 
+Version 6.3.9 also brings the Deep Field window to the front when you ask
+for it.  Window > Deep Field closed the window whenever it was open, even
+when it was hidden behind other windows, in the Dock or on another desktop,
+and so seemed to do nothing;  now it closes the window only when you can see
+it, and otherwise brings it to the front.  Open Image in Deep Field... and
+Sky Cutout in Deep Field... bring the window to the front too, with their
+questions, and Deep Field Downloads... brings its window to the desktop
+you're on (see "Windows").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
@@ -1896,6 +1905,21 @@ still for 0.3 s.  Where no free place is large enough, a panel covers as little
 of the main window as it can;  the Deep Tiling panel with tabs, 698 points tall
 (854 before version 6.3.6), does not fit above or below a window that fills the
 top or bottom half of a 24-inch iMac's screen.
+
+Since version 6.3.9, Window > Deep Field closes the Deep Field window only
+when you can see it, that is, when some of it shows on the desktop (Space)
+you're on.  When the window is open but out of sight, wholly behind other
+windows, minimized in the Dock or on another desktop, the item brings it to
+the front instead, on the desktop you're on;  choose the item again to close
+it.  (Up to version 6.3.8 the item closed any open window, and then seemed to
+do nothing when the window was hidden.)  Open Image in Deep Field... and Sky
+Cutout in Deep Field... bring the window to the front too, so that their
+questions can be seen, and Open Image in Deep Field..., chosen again while its
+question waits, brings that question to the front rather than asking a second
+time.  Deep Field Downloads... brings its window to the desktop you're on, and
+may show it over a main window that fills the screen.  A window whose title
+bar is off every screen (100 points of it must show) comes back onto one when
+it's asked for.
 
 
 The Deep Field window
@@ -3903,12 +3927,29 @@ Version 6.3.9 (not yet released):
     itself, where it tested for any flag.
 -   CurvedSpacesWindowController.m:  the tips of Inverse-square dimming (new),
     Full brightness to, the Distance law and the rows' luminosity.
+-   CurvedSpacesDeepField.h and .m:  the Deep Field window's -isInSight
+    (open, not minimized, on the desktop shown now and not wholly behind
+    other windows) and -showOrCloseWindow, which closes it when it's in sight
+    and otherwise shows it;  -showWindow brings it out of the Dock, onto the
+    desktop shown now (ordered out first, unless it fills the screen or holds
+    a question) and onto a screen (DeepFieldFrameIsReachable() and
+    DeepFieldWindowIsReachable(), new);  -openImageFile: brings a question
+    already on the window to the front rather than asking again;  the window's
+    own Deep Field item calls -showOrCloseWindow.  The Downloads window:  the
+    collection behaviors MoveToActiveSpace and FullScreenAuxiliary, and back
+    onto a screen when it's asked for.
+-   CurvedSpacesWindowController.m:  -commandDeepField: calls
+    -showOrCloseWindow, where it closed any open window;
+    -commandOpenImageInDeepField: and -commandSkyCutoutInDeepField: show the
+    window even when it's open.
 -   build-mac.sh:  version 6.3.9 (build 32).  The Xcode project's Mac target
     has version 6.3.9 (32).
 -   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
     version.
 -   Tests - de Sitter view/test-gpu-view-on.cpp (test 5, part 8) and
-    support/breakages.py, with K01 to K05.  They are not part of the program.
+    support/breakages.py, with K01 to K05;  support/mac/test-viewer-mode.m
+    (test 12, part 6) and its step in .github/workflows/tests.yml.  They are
+    not part of the program.
 
 
 Timings and memory

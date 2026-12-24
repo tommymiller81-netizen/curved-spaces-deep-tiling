@@ -16,12 +16,22 @@
 //		over the whole field's view, its buttons and where they go, its layout (each part within the card,
 //		none overlapping, no type under 14 points, in the middle of the view), where a click goes, that it
 //		follows a change of the field's download, and in the smallest window that it scrolls, with the
-//		steps' text below their buttons;  with --pictures <folder>, pictures of it for the run's log.
+//		steps' text below their buttons;  with --pictures <folder>, pictures of it for the run's log;
+//	-	since version 6.3.9, that the window comes to the front when it's asked for:  the rule for a title
+//		bar that can be reached on a screen, against cases worked out by hand;  that the Window menu's Deep
+//		Field item (showOrCloseWindow) brings the window in front of another window that hides it wholly,
+//		instead of closing it, and closes it when it's in sight;  that it brings the window back from the
+//		Dock, and back onto a screen from off every screen;  and that the Downloads window comes to the
+//		desktop shown now and back onto a screen.
 //
 //	It needs no network and no field's image:  the field view is given a field's record (its size) without
 //	the image, and the window, whose fields' folders are set to a temporary folder, shows a field that isn't
-//	there.  It makes a window but doesn't show it.  It writes only its own settings (the defaults of the
-//	name test-viewer-mode), and puts back those it changes, and with --pictures, the pictures.
+//	there.  Until its sixth part it makes a window but doesn't show it;  the sixth part shows the window,
+//	another window over it and the Downloads window for a few seconds, as a program in the menu bar's
+//	corner does (with no icon in the Dock), and notes, without failing, a check it couldn't make because
+//	the Mac's window server didn't do what the check needs (a display that's off, no Dock).  It writes only
+//	its own settings (the defaults of the name test-viewer-mode), and puts back those it changes, and with
+//	--pictures, the pictures.
 //
 //	To build and run it, in Terminal, from the folder "04 Curved Spaces":
 //
@@ -625,6 +635,147 @@ static void TestCard(NSString *aPictures)
 	[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];	//	(if anything made it)
 }
 
+#pragma mark the window comes to the front when it's asked for (since version 6.3.9)
+
+static bool WaitFor(bool (^aCondition)(void), double aSeconds)
+{
+	//	Runs the run loop until aCondition holds, for at most aSeconds, and says whether it holds.
+	NSDate	*theEnd	= [NSDate dateWithTimeIntervalSinceNow:aSeconds];
+
+	while ( ! aCondition() && [theEnd timeIntervalSinceNow] > 0.0 )
+		RunFor(0.05);
+	return aCondition();
+}
+
+static bool IsInFrontOf(NSWindow *aWindow, NSWindow *anotherWindow)
+{
+	//	Whether both windows are among this program's windows on the screen, aWindow nearer the front.
+	NSArray<NSNumber *>	*theNumbers	= [NSWindow windowNumbersWithOptions:0];	//	from the front
+	NSUInteger			a			= [theNumbers indexOfObject:@([aWindow windowNumber])],
+						b			= [theNumbers indexOfObject:@([anotherWindow windowNumber])];
+
+	return a != NSNotFound && b != NSNotFound && a < b;
+}
+
+static void TestComingToFront(void)
+{
+	const NSRect				theScreens[2]	= {NSMakeRect(0.0, 0.0, 1440.0, 875.0), NSMakeRect(1440.0, 0.0, 1920.0, 1055.0)};
+	NSUserDefaults				*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSArray<NSString *>			*theKeys		= @[@"DeepField.Field", @"DeepField.OpeningField", @"DeepField.ViewerMode", @"DeepField.ZoomSpeed"];
+	NSMutableDictionary			*theSaved		= [NSMutableDictionary dictionary];
+	DeepFieldLibrary			*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	NSString					*theFolder		= [NSTemporaryDirectory() stringByAppendingPathComponent:
+													[NSString stringWithFormat:@"test-viewer-mode-front-%d", [[NSProcessInfo processInfo] processIdentifier]]];
+	TestHost					*h				= [[TestHost alloc] init];
+	DeepFieldWindowController	*c;
+	DeepFieldDownloadsController	*d;
+	NSWindow					*w,
+								*theCover;
+	NSWindowCollectionBehavior	b;
+
+	printf("6.  The window comes to the front when it's asked for (since version 6.3.9)\n");
+
+	//	The rule for a title bar that can be reached, on two screens side by side (their visible parts).
+	Check(DeepFieldFrameIsReachable(NSMakeRect(100.0, 100.0, 600.0, 400.0), theScreens, 2), @"a window well within a screen can be reached");
+	Check( ! DeepFieldFrameIsReachable(NSMakeRect(-30000.0, -30000.0, 600.0, 400.0), theScreens, 2), @"one far off every screen can't");
+	Check( ! DeepFieldFrameIsReachable(NSMakeRect(100.0, 860.0, 600.0, 400.0), theScreens, 2), @"nor one whose title bar is above the screen's visible part");
+	Check(DeepFieldFrameIsReachable(NSMakeRect(1340.0, 400.0, 600.0, 400.0), theScreens, 2), @"one across two screens can");
+	Check(DeepFieldFrameIsReachable(NSMakeRect(1340.0, 400.0, 600.0, 400.0), theScreens, 1), @"and so can one with 100 points of its title bar on a screen");
+	Check( ! DeepFieldFrameIsReachable(NSMakeRect(1360.0, 400.0, 600.0, 400.0), theScreens, 1), @"but not one with only 80 points there");
+	Check(DeepFieldFrameIsReachable(NSMakeRect(1380.0, 400.0, 60.0, 400.0), theScreens, 1), @"a window 60 points wide, with its whole title bar on the screen, can");
+	Check( ! DeepFieldFrameIsReachable(NSMakeRect(1390.0, 400.0, 60.0, 400.0), theScreens, 1), @"but not with 10 points of it off the screen");
+	Check( ! DeepFieldFrameIsReachable(NSMakeRect(100.0, 100.0, 600.0, 400.0), theScreens, 0), @"and none can with no screen");
+
+	if ([[NSScreen screens] count] == 0)
+	{
+		printf("    note:  this Mac has no screen, so the window wasn't shown and the checks that show it weren't made\n");
+		return;
+	}
+
+	//	The window, shown.  Like a program in the menu bar's corner, this test may show windows.
+	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+	for (NSString *k in theKeys)
+		if ([theDefaults objectForKey:k] != nil)
+			theSaved[k] = [theDefaults objectForKey:k];
+	for (NSString *k in theKeys)
+		[theDefaults removeObjectForKey:k];
+	[theLibrary setBundleFolder:[theFolder stringByAppendingPathComponent:@"Bundle"]];
+	[theLibrary setDownloadFolder:[theFolder stringByAppendingPathComponent:@"Downloads"]];
+	[theLibrary setCacheFolder:[theFolder stringByAppendingPathComponent:@"Prepared"]];
+	[h setFieldOfView:0.5];
+	[h setViewSize:NSMakeSize(480.0, 300.0)];
+	c = [[DeepFieldWindowController alloc] initWithHost:h];
+	w = [c window];
+	Check( ! [c isInSight], @"the window isn't in sight before it's shown");
+	[c showOrCloseWindow];
+	Check([w isVisible] && ! [w isMiniaturized], @"asked for, it shows");
+	Check(DeepFieldWindowIsReachable(w), [NSString stringWithFormat:@"with its title bar on a screen (%@)", NSStringFromRect([w frame])]);
+
+	//	Wholly behind another window, it's brought to the front, not closed;  in sight, it's closed.
+	if ( ! WaitFor(^bool{ return [c isInSight]; }, 5.0) )
+		printf("    note:  this Mac's window server never said that the window was in sight (is its display off?), so the checks of a window behind another weren't made\n");
+	else
+	{
+		theCover = [[NSWindow alloc] initWithContentRect:NSInsetRect([w frame], -60.0, -60.0) styleMask:NSWindowStyleMaskBorderless
+												backing:NSBackingStoreBuffered defer:NO];
+		[theCover setReleasedWhenClosed:NO];
+		[theCover setBackgroundColor:[NSColor darkGrayColor]];
+		[theCover orderFront:nil];
+		Check(IsInFrontOf(theCover, w), @"another window in front of it");
+		Check(WaitFor(^bool{ return ! [c isInSight]; }, 5.0), @"wholly behind that window, it isn't in sight");
+		[c showOrCloseWindow];
+		Check([w isVisible], @"then the Deep Field item doesn't close it");
+		Check(IsInFrontOf(w, theCover), @"but brings it in front of the other window");
+		Check(WaitFor(^bool{ return [c isInSight]; }, 5.0), @"where it's in sight");
+		[c showOrCloseWindow];
+		Check( ! [w isVisible], @"and in sight, the item closes it");
+		[theCover orderOut:nil];
+	}
+
+	//	Minimized, it's brought back from the Dock.
+	[c showWindow];
+	[w miniaturize:nil];
+	if ( ! WaitFor(^bool{ return [w isMiniaturized]; }, 5.0) )
+		printf("    note:  this Mac didn't put the window in the Dock, so the checks of a minimized window weren't made\n");
+	else
+	{
+		Check( ! [c isInSight], @"minimized, it isn't in sight");
+		[c showOrCloseWindow];
+		Check(WaitFor(^bool{ return ! [w isMiniaturized] && [w isVisible]; }, 5.0), @"and the Deep Field item brings it back from the Dock");
+	}
+	[c closeWindow];
+
+	//	Off every screen, it's put back on one.
+	[w setFrameOrigin:NSMakePoint(-30000.0, -30000.0)];
+	Check( ! DeepFieldWindowIsReachable(w), @"moved off every screen while closed, its title bar can't be reached");
+	[c showOrCloseWindow];
+	Check([w isVisible] && DeepFieldWindowIsReachable(w),
+		[NSString stringWithFormat:@"asked for again, it comes back onto a screen (%@)", NSStringFromRect([w frame])]);
+	[c closeWindow];
+
+	//	The Downloads window.
+	d = [DeepFieldDownloadsController sharedController];
+	b = [[d panel] collectionBehavior];
+	Check((b & NSWindowCollectionBehaviorMoveToActiveSpace) != 0 && (b & NSWindowCollectionBehaviorFullScreenAuxiliary) != 0,
+		@"the Downloads window comes to the desktop shown now, and may show over a main window that fills the screen");
+	[d showWindow];
+	Check([[d panel] isVisible] && DeepFieldWindowIsReachable([d panel]), @"asked for, it shows on a screen");
+	[[d panel] setFrameOrigin:NSMakePoint(-30000.0, -30000.0)];
+	[d showWindow];
+	Check([[d panel] isVisible] && DeepFieldWindowIsReachable([d panel]),
+		[NSString stringWithFormat:@"and asked for again when off every screen, it comes back onto one (%@)", NSStringFromRect([[d panel] frame])]);
+	[[d panel] orderOut:nil];
+
+	for (NSString *k in theKeys)
+	{
+		if (theSaved[k] != nil)
+			[theDefaults setObject:theSaved[k] forKey:k];
+		else
+			[theDefaults removeObjectForKey:k];
+	}
+	[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];	//	(if anything made it)
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
@@ -645,6 +796,7 @@ int main(int argc, const char *argv[])
 		TestView();
 		TestWindow();
 		TestCard(thePictures);
+		TestComingToFront();	//	since version 6.3.9
 
 		printf("viewer mode:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

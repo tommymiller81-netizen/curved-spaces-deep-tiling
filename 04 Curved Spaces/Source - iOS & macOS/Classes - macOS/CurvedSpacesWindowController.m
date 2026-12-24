@@ -3507,12 +3507,12 @@ CleanUpOpenSpace:
 {
 	//	Added December 2026 (version 6.1, step 9):  shows or closes the Deep Field window,
 	//	which shows a real deep field at the main view's angular scale (see CurvedSpacesDeepField.m).
+	//	Since version 6.3.9 it closes the window only when the window is in sight, and otherwise brings it
+	//	to the front, from behind other windows, the Dock or another desktop (it closed any open window, and
+	//	then seemed to do nothing when the window was hidden).
 	if (itsDeepField == nil)
 		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
-	if ([itsDeepField isVisible])
-		[itsDeepField closeWindow];
-	else
-		[itsDeepField showWindow];
+	[itsDeepField showOrCloseWindow];
 }
 
 - (void)commandDeepFieldDownloads:(id)sender
@@ -3525,10 +3525,11 @@ CleanUpOpenSpace:
 {
 	//	Added December 2026 (step A of the image-viewer plan):  opens the Deep Field window if need be,
 	//	then asks for an image file to show in it at the main view's scale.
+	//	Since version 6.3.9 the window comes to the front even when it's open, so that the question,
+	//	a sheet on it, is seen (it stayed where it was, which could be behind other windows).
 	if (itsDeepField == nil)
 		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
-	if ( ! [itsDeepField isVisible] )
-		[itsDeepField showWindow];
+	[itsDeepField showWindow];
 	[itsDeepField openImageFile:sender];
 }
 
@@ -3538,8 +3539,7 @@ CleanUpOpenSpace:
 	//	then asks for a place on the sky and a sky map to cut its picture from.
 	if (itsDeepField == nil)
 		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
-	if ( ! [itsDeepField isVisible] )
-		[itsDeepField showWindow];
+	[itsDeepField showWindow];	//	since version 6.3.9:  in front even when it's open, as above
 	[itsDeepField askForSkyCutout:sender];
 }
 
