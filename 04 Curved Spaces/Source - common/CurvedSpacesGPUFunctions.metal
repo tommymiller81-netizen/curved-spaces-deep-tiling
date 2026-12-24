@@ -80,6 +80,11 @@ constant bool	gEllipticalGalaxyValue	[[ function_constant(3) ]];
 constant bool	gEllipticalGalaxy		= is_function_constant_defined(gEllipticalGalaxyValue) ? gEllipticalGalaxyValue : false;
 constant bool	gUsePlainTextureSample	= gUsePlainTexture && ! gEllipticalGalaxy;
 
+//	Added December 2026 (version 6.3.9):  the steady dots' pipelines (see "The steady dots" below).
+//	The constant is optional, so a pipeline made without it draws as before.
+constant bool	gDotModeValue	[[ function_constant(5) ]];
+constant bool	gDotMode		= is_function_constant_defined(gDotModeValue) ? gDotModeValue : false;
+
 
 struct VertexInput
 {
@@ -450,14 +455,28 @@ static float4 GalaxyNormalize(float4 aVector, float4 aFallback, float aCurvature
 	return (theNormSquared > 1.0e-20f ? aVector * rsqrt(theNormSquared) : aFallback);
 }
 
-static float4 EllipticalGalaxyVertex(
+//	Added December 2026 (version 6.3.9):  the galaxy's frame, which EllipticalGalaxyVertex() below
+//	(and since version 6.3.9 the steady dots too) takes its disk from:  the center put on the sphere
+//	or hyperboloid, the unit tangent vector there towards the observer, and two more across the line
+//	of sight, e1 and e2, along which the disk has radius 1 and itsRatio (version 6.1:  a flattened galaxy).
+//	Version 6.3.9 split it off from EllipticalGalaxyVertex(), doing the same work in the same order.
+struct EllipticalGalaxyFrameData
+{
+	float4	itsCenter,
+			itsToObserver,
+			itsE1,
+			itsE2;
+	float	itsRatio;
+};
+
+static EllipticalGalaxyFrameData EllipticalGalaxyFrame(
 	float4		aCenter,		//	the galaxy's center, in the tile's coordinates
-	float3		aCorner,		//	(u, v, radius)
 	float4x4	aTileToView,	//	takes the tile's coordinates to the observer's
 	float		aCurvature,		//	+1, 0 or -1
 	float4		anAxis,			//	added December 2026 (version 6.1):  the galaxy's short axis, a tangent vector at aCenter
 	float		aFlattening)	//		and its axis ratio, 1 for a round galaxy
 {
+	EllipticalGalaxyFrameData	theFrame;
 	float4	theObserver,
 			theToObserver,
 			theAxes[3],
@@ -468,9 +487,7 @@ static float4 EllipticalGalaxyVertex(
 			theSky,
 			theOld;
 	float3	theWeights;
-	float	theRadius,
-			theTangent,
-			theRatio,
+	float	theRatio,
 			theCos,
 			theSin2;
 
@@ -557,17 +574,45 @@ static float4 EllipticalGalaxyVertex(
 		}
 	}
 
-	//	The vertex of the disk, in projective coordinates.
-	theRadius = aCorner.z;
+	theFrame.itsCenter		= aCenter;
+	theFrame.itsToObserver	= theToObserver;
+	theFrame.itsE1			= e1;
+	theFrame.itsE2			= e2;
+	theFrame.itsRatio		= theRatio;
+
+	return theFrame;
+}
+
+//	Added December 2026 (version 6.3.9):  tan_κ, the projective coordinates' length of the geodesic
+//	of length aLength from a point (tan, the identity or tanh in spherical, flat and hyperbolic space).
+static float CurvedTangent(float aLength, float aCurvature)
+{
 	if (aCurvature > 0.5f)
-		theTangent = tan(theRadius);
+		return tan(aLength);
 	else
 	if (aCurvature < -0.5f)
-		theTangent = tanh(theRadius);
+		return tanh(aLength);
 	else
-		theTangent = theRadius;
+		return aLength;
+}
 
-	return aCenter + theTangent * (aCorner.x * e1 + theRatio * aCorner.y * e2);
+static float4 EllipticalGalaxyVertex(
+	float4		aCenter,		//	the galaxy's center, in the tile's coordinates
+	float3		aCorner,		//	(u, v, radius)
+	float4x4	aTileToView,	//	takes the tile's coordinates to the observer's
+	float		aCurvature,		//	+1, 0 or -1
+	float4		anAxis,			//	added December 2026 (version 6.1):  the galaxy's short axis, a tangent vector at aCenter
+	float		aFlattening)	//		and its axis ratio, 1 for a round galaxy
+{
+	EllipticalGalaxyFrameData	theFrame;
+	float						theTangent;
+
+	theFrame = EllipticalGalaxyFrame(aCenter, aTileToView, aCurvature, anAxis, aFlattening);
+
+	//	The vertex of the disk, in projective coordinates.
+	theTangent = CurvedTangent(aCorner.z, aCurvature);
+
+	return theFrame.itsCenter + theTangent * (aCorner.x * theFrame.itsE1 + theFrame.itsRatio * aCorner.y * theFrame.itsE2);
 }
 
 static half EllipticalGalaxyGlow(
@@ -843,6 +888,526 @@ static float DeSitterReversedW(
 				theNorm - aProperPosition.z);
 }
 
+//	Added December 2026 (version 6.3.9):  the steady dots.
+//
+//	An image larger than a pixel keeps its light per pixel as it shrinks (see GPU_PLACEMENT_OBJECTS),
+//	so its light falls as its area does.  Drawn as a mesh, an image smaller than a pixel shows only
+//	where its triangles cover some of the pixel's four samples:  right on average, but in quarter steps
+//	that come and go as it moves or turns, so distant images twinkle.  So a draw of a placement's objects
+//	with a light model (itsDotLight, see GPU_DOT_LIGHT_NONE) shares the light of each image whose radius
+//	on the screen r is less than GPU_DOT_START_RADIUS_PX between its mesh and a steady dot, a Gaussian
+//	sprite with all of the image's light.  The dot's share w rises smoothly from 0 there to 1 at
+//	GPU_DOT_FULL_RADIUS_PX (for a glow, whose radius is the edge of its King profile, from
+//	GPU_DOT_GLOW_START_RADIUS_PX to GPU_DOT_GLOW_FULL_RADIUS_PX), and the mesh keeps the rest,
+//	1 - w, through its depth cue;  it is left out once w = 1.  The renderer draws the dots after
+//	the meshes, the same instances with the same data, with pipelines made with gDotMode, for which
+//	this vertex function puts the vertices of a dot's mesh (the dot quad, or a glow's own 16-gon)
+//	around the image's center, and CurvedSpacesDotFragmentFunction() shades them.
+//
+//	The image's size and light are worked out at its center, to first order:  the object's own axes,
+//	which the placement, the variety and itsDotFrame take to tangent vectors at its center, and from
+//	there to the screen along the two directions across the line of sight, in pixels per unit length
+//	(DotScreenStep()).  That gives the 2 x 3 matrix G from the object's own units to pixels.  Its largest
+//	stretch times the object's radius is r, and the cross product N of its rows points along the line
+//	of sight, with length the area on the screen of a unit area of the object seen face-on.  The light
+//	is then |N| times the light seen from that direction, in the object's own units without perspective,
+//	which the light table holds (see GPU_DOT_LIGHT_NONE):  |N.z| L for a flat galaxy, a sum over the
+//	faces for Earth's coarsest mesh, a grid of directions for its finer ones and the gyroscope.
+//	In perspective an object's nearer parts look larger and its farther ones smaller, which in a hyperbolic
+//	space doesn't go away with distance, so that light is then corrected by the image's depth slope b
+//	(for a flat image) or by 1/D (for a solid one), as GPU_DOT_LIGHT_NONE describes.
+//	A glow's light is its color times the King profile's light over its disk, times the area of the
+//	disk's image.  The work is done in the tile's coordinates, as for the elliptical galaxy, so it keeps
+//	its precision far out.
+//
+//	The dot has the depth cue, redshift color and tint that its image has at its center, and on a white
+//	background fades towards white as the mesh does.  Its light, w times all that, is spread over the
+//	pixels by a Gaussian of radius σ = r/√2, whose peak is the mean brightness of a disk of radius r
+//	(for a glow σ = 0.176 r, whose peak is the King profile's center), but no less than
+//	GPU_DOT_MIN_SIGMA_PX, so that its light hardly changes with its place in its pixel.
+//	The dots add their light (alpha 0 on a black background) and hide nothing behind them, which is
+//	right to first order for images smaller than a pixel.  A solid object's dot takes the depth of
+//	the object's nearest point, so that its own fading mesh doesn't hide it.
+//
+//	A color buffer of 8 bits a channel keeps no light below about half a step, so a faint dot spread
+//	over a few pixels would be lost there.  So when a dot's light at its center would be less than
+//	the renderer's itsDotLeastPeak, a share p of such dots is drawn, p times brighter, so that their
+//	light adds up on average;  each object's random number is fixed (see DotRandom()), so that
+//	the dots that show stay steady.
+
+//	A dot's image:  where it is and how large.
+struct DotShapeData
+{
+	float	itsRadiusPx;	//	the image's radius on the screen, in pixels (0 if it isn't in front of the observer)
+	float4	itsCenter,		//	the image's center, in the tile's coordinates, on the sphere or hyperboloid
+			itsBase,		//		and its clip coordinates
+			itsDepthPoint;	//	the point whose depth the dot takes, in the tile's coordinates
+	float3	itsAxis;		//	a solid object:  N, towards the observer, in the object's own axes
+	float	itsArea;		//	a glow:  the area on the screen of the image of its unit disk, in pixels²
+	float3	itsRowX,		//	a solid object:  G's rows, the screen's pixels per unit along the object's own axes
+			itsRowY,
+			itsDepthSlope;	//		b, the clip w's change per unit along its own axes over the center's clip w
+	float	itsInverseDistance;	//		and 1/D, D being the observer's distance in the projective model, in its own units
+};
+
+//	A dot's light, before its depth cue, redshift and tint.
+struct DotLightData
+{
+	float4	itsLight;		//	red, green, blue (premultiplied, linear) and alpha, summed over the image, in pixels
+	float	itsMax;			//	the sum of the largest of each fragment's red, green and blue
+};
+
+static bool DotsAvailable(
+	constant ObjectPlacementData		&placement,
+	constant CurvedSpacesUniformData	&uniforms)
+{
+	//	The full clipping box only (not a spherical space's front and back halves),
+	//	and not the Shape of Space figures.
+	return placement.itsDotLight != GPU_DOT_LIGHT_NONE
+		&& uniforms.itsImageWidthPx > 0.0f
+		&& uniforms.itsImageHeightPx > 0.0f
+		&& gShapeOfSpaceFigure == 0
+		&& (gFogAndClipBoxType == ShaderSphericalFogBoxFull
+		 || gFogAndClipBoxType == ShaderEuclideanFogBoxFull
+		 || gFogAndClipBoxType == ShaderHyperbolicFogBoxFull
+		 || gFogAndClipBoxType == ShaderNoFogBoxFull);
+}
+
+static float4x4 DotProjection(
+	constant CurvedSpacesUniformData	&uniforms)
+{
+	//	The dots are drawn in the full clipping box only (see DotsAvailable()).
+	return uniforms.itsProjectionMatrixForBoxFull;
+}
+
+static float2 DotScreenStep(
+	float4	aBase,			//	a point's clip coordinates, with w > 0
+	float4	aStep,			//	their change for a unit step
+	float2	aHalfImage)		//	half the image's width and height, in pixels
+{
+	//	The point's move on the screen, in pixels:  the derivative of (aBase + t aStep).xy / (aBase + t aStep).w at t = 0.
+	return aHalfImage * (aStep.xy * aBase.w - aBase.xy * aStep.w) / (aBase.w * aBase.w);
+}
+
+static float DotLargestStretch(
+	float	a,	//	the Gram matrix [a b; b c] of a matrix's two rows
+	float	b,
+	float	c)
+{
+	//	The matrix's largest singular value.
+	float	h = 0.5f * (a - c);
+
+	return sqrt(max(0.5f * (a + c) + sqrt(h * h + b * b), 0.0f));
+}
+
+static float DotWeight(
+	float	aRadiusPx,	//	the image's radius on the screen
+	float	aStart,		//	where the dot starts to take over
+	float	aFull)		//	where it has all the light
+{
+	//	The dot's share of the image's light:  0 for r ≥ aStart, rising smoothly to 1 at r ≤ aFull.
+	float	t;
+
+	t = clamp((aStart - aRadiusPx) / (aStart - aFull), 0.0f, 1.0f);
+
+	return t * t * (3.0f - 2.0f * t);
+}
+
+static DotShapeData DotSolidShape(
+	float4		aCenter,		//	the object's center, in the tile's coordinates
+	float4		anAxis0,		//	its own axes there:  tangent vectors at its center
+	float4		anAxis1,
+	float4		anAxis2,
+	float		aRadius,		//	the radius of its image's light, in its own units
+	float		aReach,			//	the distance from its center to its farthest point, in projective coordinates
+	float4x4	aTileToView,	//	the plain matrix
+	float4x4	aProjection,
+	float2		aHalfImage,
+	float		aCurvature)
+{
+	DotShapeData				theShape;
+	EllipticalGalaxyFrameData	theFrame;
+	float2						j1,
+								j2;
+	float3						q1,
+								q2,
+								gx,
+								gy,
+								n;
+	float						theSign;
+	float4						theView;
+
+	//	The line of sight, and two unit vectors across it, at the object's center (see EllipticalGalaxyFrame()).
+	theFrame = EllipticalGalaxyFrame(aCenter, aTileToView, aCurvature, float4(0.0f, 0.0f, 1.0f, 0.0f), 1.0f);
+
+	theShape.itsCenter		= theFrame.itsCenter;
+	theShape.itsBase		= aProjection * (aTileToView * theFrame.itsCenter);
+	theShape.itsDepthPoint	= theFrame.itsCenter + aReach * theFrame.itsToObserver;
+	theShape.itsRadiusPx	= 0.0f;
+	theShape.itsAxis		= float3(0.0f, 0.0f, 1.0f);
+	theShape.itsArea		= 0.0f;
+	theShape.itsRowX		= float3(0.0f);
+	theShape.itsRowY		= float3(0.0f);
+	theShape.itsDepthSlope	= float3(0.0f);
+	theShape.itsInverseDistance	= 0.0f;
+	if ( ! (theShape.itsBase.w > 0.0f) )	//	not in front of the observer
+		return theShape;
+
+	//	The screen's pixels per unit length along e1 and e2, and the object's axes' parts along them.
+	j1 = DotScreenStep(theShape.itsBase, aProjection * (aTileToView * theFrame.itsE1), aHalfImage);
+	j2 = DotScreenStep(theShape.itsBase, aProjection * (aTileToView * theFrame.itsE2), aHalfImage);
+	q1 = float3(GalaxyDot(anAxis0, theFrame.itsE1, aCurvature), GalaxyDot(anAxis1, theFrame.itsE1, aCurvature), GalaxyDot(anAxis2, theFrame.itsE1, aCurvature));
+	q2 = float3(GalaxyDot(anAxis0, theFrame.itsE2, aCurvature), GalaxyDot(anAxis1, theFrame.itsE2, aCurvature), GalaxyDot(anAxis2, theFrame.itsE2, aCurvature));
+
+	//	G's rows, the image's radius, and N, made to point towards the observer.
+	gx = j1.x * q1 + j2.x * q2;
+	gy = j1.y * q1 + j2.y * q2;
+	theShape.itsRadiusPx = aRadius * DotLargestStretch(dot(gx, gx), dot(gx, gy), dot(gy, gy));
+	n = cross(gx, gy);
+	theSign = n.x * GalaxyDot(anAxis0, theFrame.itsToObserver, aCurvature)
+			+ n.y * GalaxyDot(anAxis1, theFrame.itsToObserver, aCurvature)
+			+ n.z * GalaxyDot(anAxis2, theFrame.itsToObserver, aCurvature);
+	theShape.itsAxis = (theSign >= 0.0f ? n : -n);
+
+	//	For the perspective factor (see GPU_DOT_FLAT_GRID_SIDE):  b, and 1/D.  The observer is at the projective
+	//	distance |xyz|/|w| of the center's place in the observer's own coordinates (d, tanh d or tan d),
+	//	which is D times the length of the object's own unit (its axes all have the same length).
+	theShape.itsRowX		= gx;
+	theShape.itsRowY		= gy;
+	theShape.itsDepthSlope	= float3(	(aProjection * (aTileToView * anAxis0)).w,
+										(aProjection * (aTileToView * anAxis1)).w,
+										(aProjection * (aTileToView * anAxis2)).w) / theShape.itsBase.w;
+	theView = aTileToView * theFrame.itsCenter;
+	theShape.itsInverseDistance = sqrt(max(GalaxyDot(anAxis0, anAxis0, aCurvature), 0.0f))
+								* abs(theView.w) / max(length(theView.xyz), 1.0e-30f);
+
+	return theShape;
+}
+
+static DotShapeData DotGlowShape(
+	float4		aCenter,		//	the glow's center, in the tile's coordinates
+	float		aRadius,		//	its radius, the edge of its King profile
+	float4		anAxis,			//	its short axis
+	float		aFlattening,	//		and its axis ratio
+	float4x4	aTileToView,	//	the plain matrix
+	float4x4	aProjection,
+	float2		aHalfImage,
+	float		aCurvature)
+{
+	DotShapeData				theShape;
+	EllipticalGalaxyFrameData	theFrame;
+	float						theTangent;
+	float2						j1,
+								j2;
+
+	//	The disk that EllipticalGalaxyVertex() draws.
+	theFrame = EllipticalGalaxyFrame(aCenter, aTileToView, aCurvature, anAxis, aFlattening);
+
+	theShape.itsCenter		= theFrame.itsCenter;
+	theShape.itsBase		= aProjection * (aTileToView * theFrame.itsCenter);
+	theShape.itsDepthPoint	= theFrame.itsCenter;
+	theShape.itsRadiusPx	= 0.0f;
+	theShape.itsAxis		= float3(0.0f, 0.0f, 1.0f);
+	theShape.itsArea		= 0.0f;
+	theShape.itsRowX		= float3(0.0f);	//	a glow's disk faces the observer, so it needs no perspective factor
+	theShape.itsRowY		= float3(0.0f);
+	theShape.itsDepthSlope	= float3(0.0f);
+	theShape.itsInverseDistance	= 0.0f;
+	if ( ! (theShape.itsBase.w > 0.0f) )	//	not in front of the observer
+		return theShape;
+
+	//	The image of the unit disk (u, v) is S (u, v), with S's columns j1 and j2.
+	theTangent	= CurvedTangent(aRadius, aCurvature);
+	j1			= theTangent * DotScreenStep(theShape.itsBase, aProjection * (aTileToView * theFrame.itsE1), aHalfImage);
+	j2			= (theTangent * theFrame.itsRatio) * DotScreenStep(theShape.itsBase, aProjection * (aTileToView * theFrame.itsE2), aHalfImage);
+	theShape.itsRadiusPx	= DotLargestStretch(j1.x * j1.x + j2.x * j2.x, j1.x * j1.y + j2.x * j2.y, j1.y * j1.y + j2.y * j2.y);
+	theShape.itsArea		= abs(j1.x * j2.y - j1.y * j2.x);
+
+	return theShape;
+}
+
+static float2 DotOctahedronPoint(
+	float3	v)	//	a direction
+{
+	//	The point (u, w) of the square [-1, 1]² that the octahedron |x| + |y| + |z| = 1 unfolds to
+	//	(as OctahedronPoint() in make-dot-light.py):  the upper half (z ≥ 0) to the diamond
+	//	|u| + |w| ≤ 1, the lower half folded out to the corners.
+	float3	p;
+
+	p = v / max(abs(v.x) + abs(v.y) + abs(v.z), 1.0e-30f);
+	if (p.z < 0.0f)
+		return float2(	(1.0f - abs(p.y)) * (p.x >= 0.0f ? 1.0f : -1.0f),
+						(1.0f - abs(p.x)) * (p.y >= 0.0f ? 1.0f : -1.0f));
+	else
+		return float2(p.x, p.y);
+}
+
+static DotLightData DotFacesLight(
+	const device float4	*dotLight,
+	uint				aFirst,		//	the first face's place in the table
+	uint				aCount,		//	the number of faces
+	float3				v,			//	the unit vector towards the observer, in the object's own axes
+	float				aKappa)		//	1/D, D the observer's distance in the projective model, in its own units
+{
+	//	The faces' light seen in perspective, at the scale of the object's center (see GPU_DOT_LARGEST_KAPPA):
+	//	each face's light times (n.v - aKappa h) t^-3 (1 + 6 aKappa² v.S.v / t²), t = 1 - aKappa v.c, while the
+	//	observer is in front of its plane (as FacesPerspectiveLight() in make-dot-light.py).  With aKappa = 0,
+	//	the sum of max(0, n.v) L.
+	DotLightData	theLight;
+	uint			theFace,
+					theEntry;
+	float4			theNormal,
+					theCenter,
+					theMoments,
+					theMoreMoments;
+	float			theFront,
+					t,
+					vSv,
+					theFactor;
+
+	theLight.itsLight	= float4(0.0f);
+	theLight.itsMax		= 0.0f;
+	for (theFace = 0u; theFace < aCount; theFace++)
+	{
+		theEntry	= aFirst + GPU_DOT_FACE_ENTRIES * theFace;
+		theNormal	= dotLight[theEntry];
+		theCenter	= dotLight[theEntry + 2u];
+		theFront	= dot(theNormal.xyz, v) - aKappa * theCenter.w;
+		if (theFront > 0.0f)
+		{
+			theMoments		= dotLight[theEntry + 3u];
+			theMoreMoments	= dotLight[theEntry + 4u];
+			t			= max(1.0f - aKappa * dot(theCenter.xyz, v), 0.1f);	//	at least 0.4 for kappa up to GPU_DOT_LARGEST_KAPPA
+			vSv			= v.x * v.x * theMoments.x + v.y * v.y * theMoments.y + v.z * v.z * theMoments.z
+						+ 2.0f * (v.x * v.y * theMoments.w + v.x * v.z * theMoreMoments.x + v.y * v.z * theMoreMoments.y);
+			theFactor	= theFront / (t * t * t) * (1.0f + 6.0f * aKappa * aKappa * vSv / (t * t));
+			theLight.itsLight	+= theFactor * dotLight[theEntry + 1u];
+			theLight.itsMax		+= theFactor * theNormal.w;
+		}
+	}
+
+	return theLight;
+}
+
+static DotLightData DotGridPointLight(
+	const device float4	*dotLight,
+	uint				anEntry,	//	the grid point's place in the table
+	float				aKappa)
+{
+	//	L0 + aKappa L1 + aKappa² L2 at the grid point (see GPU_DOT_LIGHT_GRID).
+	DotLightData	theLight;
+	float4			theMax;
+
+	theMax				= dotLight[anEntry + 3u];
+	theLight.itsLight	= dotLight[anEntry] + aKappa * (dotLight[anEntry + 1u] + aKappa * dotLight[anEntry + 2u]);
+	theLight.itsMax		= theMax.x + aKappa * (theMax.y + aKappa * theMax.z);
+
+	return theLight;
+}
+
+static float DotFlatPerspective(
+	const device float4	*dotLight,
+	uint				aBlock,		//	the image's block in the table
+	float2				b)			//	the clip w's change per unit along the square's own x and y over its center's
+{
+	//	The flat image's perspective factor F(b) (see GPU_DOT_FLAT_GRID_SIDE):  the bilinear interpolation
+	//	of log F at the four grid points around b, b taken to the grid's edge beyond it (as FlatGridLight()
+	//	in make-dot-light.py).
+	float	h,
+			x,
+			y,
+			fx,
+			fy,
+			L[4];
+	uint	i,
+			j,
+			k,
+			n;
+
+	h	= 2.0f * GPU_DOT_FLAT_GRID_REACH / float(GPU_DOT_FLAT_GRID_SIDE - 1);
+	x	= (clamp(b.x, -GPU_DOT_FLAT_GRID_REACH, GPU_DOT_FLAT_GRID_REACH) + GPU_DOT_FLAT_GRID_REACH) / h;
+	y	= (clamp(b.y, -GPU_DOT_FLAT_GRID_REACH, GPU_DOT_FLAT_GRID_REACH) + GPU_DOT_FLAT_GRID_REACH) / h;
+	i	= uint(clamp(floor(x), 0.0f, float(GPU_DOT_FLAT_GRID_SIDE - 2)));
+	j	= uint(clamp(floor(y), 0.0f, float(GPU_DOT_FLAT_GRID_SIDE - 2)));
+	fx	= x - float(i);
+	fy	= y - float(j);
+	for (k = 0u; k < 4u; k++)
+	{
+		n		= (j + (k >> 1)) * GPU_DOT_FLAT_GRID_SIDE + i + (k & 1u);	//	the grid point's number
+		L[k]	= dotLight[aBlock + 3u + n / 4u][n % 4u];
+	}
+
+	return exp((1.0f - fy) * ((1.0f - fx) * L[0] + fx * L[1]) + fy * ((1.0f - fx) * L[2] + fx * L[3]));
+}
+
+static float DotRatio(
+	float	aNear,
+	float	aFar)
+{
+	//	the faces' light in perspective over their light without (1 where that is 0)
+	return (aFar > 0.0f ? aNear / aFar : 1.0f);
+}
+
+static DotLightData DotTableLight(
+	constant ObjectPlacementData	&placement,
+	const device float4				*dotLight,
+	DotShapeData					aShape,		//	the dot's shape (see DotSolidShape())
+	uint							aSlice)		//	a flat galaxy's image
+{
+	DotLightData	theLight,
+					a,
+					b,
+					c,
+					e,
+					theNear,
+					theFar;
+	float			theScale,
+					theKappa,
+					theRadius,
+					theFactor,
+					x,
+					y,
+					fx,
+					fy;
+	float3			v;
+	float2			theOctahedronPoint;
+	float4			theHeader;
+	uint			theImage,
+					theEntry,
+					theGrid,
+					theFaces,
+					m,
+					i,
+					j;
+
+	theLight.itsLight	= float4(0.0f);
+	theLight.itsMax		= 0.0f;
+	theScale			= length(aShape.itsAxis);
+	if ( ! (theScale > 0.0f) )
+		return theLight;
+	v			= aShape.itsAxis / theScale;
+	theKappa	= min(aShape.itsInverseDistance, GPU_DOT_LARGEST_KAPPA);
+
+	switch (placement.itsDotLight)
+	{
+		case GPU_DOT_LIGHT_FLAT:
+			//	A flat square in the object's xy-plane:  its light seen face-on, times |N.z|,
+			//	times its perspective factor F.
+			theImage			= (placement.itsDotCount > 1u ? min(aSlice, placement.itsDotCount - 1u) : 0u);
+			theEntry			= placement.itsDotFirst + GPU_DOT_FLAT_ENTRIES * theImage;
+			theFactor			= abs(aShape.itsAxis.z) * DotFlatPerspective(dotLight, theEntry, aShape.itsDepthSlope.xy);
+			theLight.itsLight	= theFactor * dotLight[theEntry];
+			theLight.itsMax		= theFactor * dotLight[theEntry + 1u].x;
+			break;
+
+		case GPU_DOT_LIGHT_FACES:
+			//	A convex mesh:  each face's light, in perspective.
+			theLight			= DotFacesLight(dotLight, placement.itsDotFirst, placement.itsDotCount, v, theKappa);
+			theLight.itsLight	*= theScale;
+			theLight.itsMax		*= theScale;
+			break;
+
+		case GPU_DOT_LIGHT_GRID:
+			//	The bilinear interpolation of the light at the four grid points around the direction
+			//	(as GridPerspectiveLight() in make-dot-light.py), times the faces' light in perspective
+			//	over their light without, if the grid has faces.
+			theHeader			= dotLight[placement.itsDotFirst];
+			theGrid				= placement.itsDotFirst + 1u;
+			m					= max(placement.itsDotCount, 1u);
+			theOctahedronPoint	= DotOctahedronPoint(v);
+			x					= (theOctahedronPoint.x + 1.0f) * 0.5f * float(m);
+			y					= (theOctahedronPoint.y + 1.0f) * 0.5f * float(m);
+			i					= uint(clamp(floor(x), 0.0f, float(m - 1u)));
+			j					= uint(clamp(floor(y), 0.0f, float(m - 1u)));
+			fx					= x - float(i);
+			fy					= y - float(j);
+			a = DotGridPointLight(dotLight, theGrid + GPU_DOT_GRID_ENTRIES * ( j        * (m + 1u) + i     ), theKappa);
+			b = DotGridPointLight(dotLight, theGrid + GPU_DOT_GRID_ENTRIES * ( j        * (m + 1u) + i + 1u), theKappa);
+			c = DotGridPointLight(dotLight, theGrid + GPU_DOT_GRID_ENTRIES * ((j + 1u) * (m + 1u) + i     ), theKappa);
+			e = DotGridPointLight(dotLight, theGrid + GPU_DOT_GRID_ENTRIES * ((j + 1u) * (m + 1u) + i + 1u), theKappa);
+			theRadius			= theKappa * theHeader.x;
+			theFactor			= theScale / (1.0f - min(theRadius * theRadius, 0.36f));
+			theLight.itsLight	= theFactor * ((1.0f - fy) * ((1.0f - fx) * a.itsLight + fx * b.itsLight)
+										 +        fy  * ((1.0f - fx) * c.itsLight + fx * e.itsLight));
+			theLight.itsMax		= theFactor * ((1.0f - fy) * ((1.0f - fx) * a.itsMax   + fx * b.itsMax  )
+										 +        fy  * ((1.0f - fx) * c.itsMax   + fx * e.itsMax  ));
+			theFaces			= uint(theHeader.y);
+			if (theFaces > 0u)
+			{
+				theEntry	= theGrid + GPU_DOT_GRID_ENTRIES * (m + 1u) * (m + 1u);
+				theNear		= DotFacesLight(dotLight, theEntry, theFaces, v, theKappa);
+				theFar		= DotFacesLight(dotLight, theEntry, theFaces, v, 0.0f);
+				theLight.itsLight	*= float4(	DotRatio(theNear.itsLight.x, theFar.itsLight.x),
+												DotRatio(theNear.itsLight.y, theFar.itsLight.y),
+												DotRatio(theNear.itsLight.z, theFar.itsLight.z),
+												DotRatio(theNear.itsLight.w, theFar.itsLight.w));
+				theLight.itsMax		*= DotRatio(theNear.itsMax, theFar.itsMax);
+			}
+			break;
+
+		default:
+			break;
+	}
+
+	return theLight;
+}
+
+static float4 DotColor(
+	DotLightData						aLight,
+	float								aDepthCue,	//	see DepthCueFactor()
+	float								aRedshift,	//	the redshift's color parameter t, negative for none
+	half3								aTint,
+	constant CurvedSpacesUniformData	&uniforms)
+{
+	//	The dot's light, premultiplied, as CurvedSpacesFragmentFunction() would have made the image's
+	//	fragments, summed:  colored by redshift (the largest of each fragment's red, green and blue
+	//	times the redshift's color), tinted, and dimmed by the depth cue or faded towards a white background.
+	float3	theColor;
+	float	theLight,
+			theCue;
+
+	if (aRedshift >= 0.0f)
+		theColor = aLight.itsMax * float3(RedshiftColor(half(aRedshift), uniforms));
+	else
+		theColor = aLight.itsLight.rgb;
+	theColor *= float3(aTint);
+
+	theLight = float(RedshiftLightFactor(half(aRedshift), uniforms));
+	if (uniforms.itsLightBackground != 0.0f)
+	{
+		theCue = min(aDepthCue, 1.0f) * theLight;
+		return float4(theCue * theColor + float3((1.0f - theCue) * aLight.itsLight.a), aLight.itsLight.a);
+	}
+	else
+	{
+		return float4((aDepthCue * theLight) * theColor, 0.0f);
+	}
+}
+
+static uint DotMix(uint x)
+{
+	//	A 32-bit integer hash (Chris Wellons's "lowbias32").
+	x ^= x >> 16;
+	x *= 0x7FEB352Du;
+	x ^= x >> 15;
+	x *= 0x846CA68Bu;
+	x ^= x >> 16;
+	return x;
+}
+
+static float DotRandom(
+	uint	a,
+	uint	b,
+	uint	c)
+{
+	//	A number in [0, 1) fixed by a, b and c:  the tile's seed (see TileScatterSeed()),
+	//	the object in its tile, and its placement with the center of the dot's mesh in its object,
+	//	which is the same for all the dot's corners and differs for the galaxy cluster's galaxies.
+	//	The quasar's three glows share its center and so their number:  a faint quasar's glows show
+	//	nested, each only with those more likely to be drawn, and the likeliest first.
+	return float(DotMix(a ^ DotMix(b ^ DotMix(c))) >> 8) * (1.0f / 16777216.0f);
+}
+
 vertex VertexOutput CurvedSpacesVertexFunction(
 	VertexInput							in				[[ stage_in							]],
 	const device float4x4				*tilingGroup	[[ buffer(BufferIndexTilingGroup)	]],	//	includes view matrix (and antipodal map where appropriate)
@@ -853,6 +1418,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	constant ObjectPlacementData		&placement		[[ buffer(BufferIndexPlacementData)	]],
 	const device uint2					*tileFills		[[ buffer(BufferIndexTileFills)		]],	//	version 6.1
 	const device ObjectVarietyData		*variety		[[ buffer(BufferIndexVariety)		]],	//	version 6.1
+	const device float4					*dotLight		[[ buffer(BufferIndexDotLight)		]],	//	version 6.3.9:  see "The steady dots"
 //	Modified November 2026:  uint instead of ushort, so a single draw call
 //	can draw more than 65,535 tiles (needed for deep hyperbolic tilings).
 	uint								iid				[[ instance_id						]])
@@ -884,7 +1450,29 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	bool			theProperSizeFlag,	//	added December 2026 (version 6.2) from here on
 					theDeSitterObject,
 					theShearedFlag,		//	added December 2026 (version 6.3.1)
-					thePlacementFlag;	//	added December 2026 (version 6.3.9)
+					thePlacementFlag,	//	added December 2026 (version 6.3.9) from here on
+					theVarietyFlag,
+					theDotFlag;
+	DotShapeData	theDot;
+	DotLightData	theDotLight;
+	float4x4		theProjection;
+	float4			theDotAxes[3],
+					theDotColor,
+					theDepthPosition;
+	float3			theDotFrame[3];
+	float2			theHalfImage,
+					theOffset,
+					theShift,
+					theLightCenter;
+	float			theDotWeight,
+					theDotRadius,
+					theReach,
+					theSigma,
+					thePeak,
+					theShare,
+					theDepth;
+	uint			theDotSeed,
+					i;
 
 	//	Added December 2026 (version 6.2):  does the draw's objects keep their proper size,
 	//	and is this a hyperbolic space, where the vertex function has to put them in their places?
@@ -947,6 +1535,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	theTint				= half3(1.0h);
 	theFlattening		= 1.0f;
 	out.slice			= 0u;	//	version 6.1, step 8
+	theVarietyFlag		= (placement.itsVarietyMode != GPU_VARIETY_NONE);	//	version 6.3.9
 	if (placement.itsVarietyMode != GPU_VARIETY_NONE)
 	{
 		theEntry			= VarietyEntry(placement.itsVarietyMode, (placement.itsCount > 0 ? theObject : theIndex), theTile, tileSeeds);
@@ -978,6 +1567,176 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	theShearedFlag = (uniforms.itsReversedDepth != 0.0f && ! theDeSitterObject);
 	if (theShearedFlag)
 		theTileToView = UnshearedMatrix(theTileToView);
+
+	//	Added December 2026 (version 6.3.9):  the steady dots (see "The steady dots" above).
+	//	How large is the image on the screen, and what share of its light goes to its dot?
+	theDotFlag		= DotsAvailable(placement, uniforms) && ! theDeSitterObject;
+	theDotWeight	= 0.0f;
+	if (theDotFlag)
+	{
+		theProjection	= DotProjection(uniforms);
+		theHalfImage	= 0.5f * float2(uniforms.itsImageWidthPx, uniforms.itsImageHeightPx);
+		if (placement.itsDotLight == GPU_DOT_LIGHT_GLOWS)
+		{
+			//	Each glow of the mesh by itself, as the elliptical galaxy's disk is drawn.
+			theDot			= DotGlowShape(theCenter, theCorner.z, theAxis, theFlattening,
+								theTileToView, theProjection, theHalfImage, uniforms.itsCurvature);
+			theDotWeight	= DotWeight(theDot.itsRadiusPx, GPU_DOT_GLOW_START_RADIUS_PX, GPU_DOT_GLOW_FULL_RADIUS_PX);
+		}
+		else
+		{
+			//	The object as a whole, about its center:  its own axes (itsDotFrame's columns) turned
+			//	and scaled by its variety, and taken by its placement to its center in the tile.
+			theReach = 0.0f;
+			for (i = 0u; i < 3u; i++)
+			{
+				theDotFrame[i] = float3(placement.itsDotFrame[3u * i], placement.itsDotFrame[3u * i + 1u], placement.itsDotFrame[3u * i + 2u]);
+				if (theVarietyFlag)
+					theDotFrame[i] = theTurn * theDotFrame[i];
+				theReach		= max(theReach, length(theDotFrame[i]));
+				theDotAxes[i]	= float4(theDotFrame[i], 0.0f);
+				if (placement.itsCount > 0)
+					theDotAxes[i] = placements[theObject] * theDotAxes[i];
+			}
+			theDotRadius = placement.itsDotRadius;	//	a flat galaxy's light:  the radius within which nine tenths of it lie
+			if (placement.itsDotLight == GPU_DOT_LIGHT_FLAT)
+				theDotRadius = dotLight[placement.itsDotFirst
+							 + GPU_DOT_FLAT_ENTRIES * (placement.itsDotCount > 1u ? min(out.slice, placement.itsDotCount - 1u) : 0u) + 1u].y;
+			theDot			= DotSolidShape(
+								(placement.itsCount > 0 ? placements[theObject] * float4(0.0f, 0.0f, 0.0f, 1.0f) : float4(0.0f, 0.0f, 0.0f, 1.0f)),
+								theDotAxes[0], theDotAxes[1], theDotAxes[2], theDotRadius, 1.01f * placement.itsDotRadius * theReach,
+								theTileToView, theProjection, theHalfImage, uniforms.itsCurvature);
+			theDotWeight	= DotWeight(theDot.itsRadiusPx, GPU_DOT_START_RADIUS_PX, GPU_DOT_FULL_RADIUS_PX);
+		}
+		if ( ! (theDot.itsRadiusPx > 0.0f) )	//	not in front of the observer:  no dot
+			theDotWeight = 0.0f;
+	}
+
+	//	The dot itself, in the pipelines made with gDotMode.
+	if (gDotMode)
+	{
+		if ( ! theDotFlag || ! (theDotWeight > 0.0f) )
+		{
+			out.position	= float4(4.0f, 4.0f, 2.0f, 1.0f);	//	outside the clipping box:  no dot
+			out.texCoords	= float3(0.0f, 0.0f, 1.0f);
+			out.color		= half4(0.0h);
+			out.depthCue	= 1.0h;
+			out.redshift	= -1.0h;
+			out.tint		= half3(1.0h);
+			out.viewPosition	= float4(0.0f);
+			out.modelPosition	= float4(0.0f);
+			return out;
+		}
+
+		//	Its light, as the image's at its center.
+		if (DepthCuesWanted())
+		{
+			theDistance	= ViewDistance(theTileToView * theDot.itsCenter, theDot.itsCenter);
+			theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity, ! (theProperSizeFlag || thePlacementFlag));
+			theRedshift	= RedshiftParameter(theDistance, uniforms);
+		}
+		else
+		{
+			theDepthCue	= 1.0f;
+			theRedshift	= -1.0f;
+		}
+		if (placement.itsDotLight == GPU_DOT_LIGHT_GLOWS)
+		{
+			//	The glow's color (on a white background the elliptical galaxy's darker brown, as below),
+			//	times the King profile's light over the unit disk, times the area of the disk's image.
+			theBrightness				= max(in.col.r, max(in.col.g, in.col.b));
+			theDotLight.itsLight		= (uniforms.itsLightBackground != 0.0f ?
+											float4(float3(half3(0.40h, 0.25h, 0.10h) * theBrightness), float(theBrightness)) :
+											float4(in.col));
+			theDotLight.itsLight		*= GPU_DOT_KING_LIGHT * theDot.itsArea;
+			theDotLight.itsMax			= max(theDotLight.itsLight.r, max(theDotLight.itsLight.g, theDotLight.itsLight.b));
+			theSigma					= GPU_DOT_GLOW_SIGMA_PER_RADIUS * theDot.itsRadiusPx;
+		}
+		else
+		{
+			theDotLight	= DotTableLight(placement, dotLight, theDot, out.slice);
+			theSigma	= GPU_DOT_SIGMA_PER_RADIUS * theDot.itsRadiusPx;
+		}
+		theSigma	= max(theSigma, GPU_DOT_MIN_SIGMA_PX);
+		theDotColor	= theDotWeight * DotColor(theDotLight, theDepthCue, theRedshift, theTint, uniforms);
+
+		//	A faint dot that the color buffer would lose:  drawn brighter, or left out, by its own fixed chance
+		//	(which needs the tiles' own seeds, the same in every frame).
+		if (uniforms.itsDotLeastPeak > 0.0f && placement.itsDotSeeds != 0u)
+		{
+			thePeak = (uniforms.itsLightBackground != 0.0f ?
+						max(theDotColor.a - theDotColor.r, max(theDotColor.a - theDotColor.g, theDotColor.a - theDotColor.b)) :
+						max(theDotColor.r, max(theDotColor.g, theDotColor.b)))
+					/ (2.0f * M_PI_F * theSigma * theSigma);
+			if (thePeak < uniforms.itsDotLeastPeak)
+			{
+				theShare	= thePeak / uniforms.itsDotLeastPeak;
+				theDotSeed	= tileSeeds[theTile];
+				if ( ! (DotRandom(theDotSeed,
+								  theIndex + 0x10000u * theObject,
+								  placement.itsFillRow + 0x100u * uint(int(floor(4096.0f * (in.pos.x + 3.0f * in.pos.y + 7.0f * in.pos.z))))
+								 ) < theShare) )
+				{
+					out.position	= float4(4.0f, 4.0f, 2.0f, 1.0f);
+					out.texCoords	= float3(0.0f, 0.0f, 1.0f);
+					out.color		= half4(0.0h);
+					out.depthCue	= 1.0h;
+					out.redshift	= -1.0h;
+					out.tint		= half3(1.0h);
+					out.viewPosition	= float4(0.0f);
+					out.modelPosition	= float4(0.0f);
+					return out;
+				}
+				theDotColor /= theShare;
+			}
+		}
+
+		//	Its vertex:  the dot quad's corner (±1, ±1), or a glow's 16-gon's, GPU_DOT_REACH σ from the center
+		//	on the screen, at the depth of the object's nearest point (a glow's center).  A flat image's dot
+		//	is centered on its light's center (u, v), which G takes to the screen.
+		theOffset = in.tex.xy * (GPU_DOT_REACH * theSigma);
+		theShift = float2(0.0f);
+		if (placement.itsDotLight == GPU_DOT_LIGHT_FLAT)
+		{
+			theLightCenter	= dotLight[placement.itsDotFirst
+							+ GPU_DOT_FLAT_ENTRIES * (placement.itsDotCount > 1u ? min(out.slice, placement.itsDotCount - 1u) : 0u) + 1u].zw;
+			theShift		= float2(	dot(theDot.itsRowX.xy, theLightCenter),
+										dot(theDot.itsRowY.xy, theLightCenter));
+		}
+		if ( ! ((theTileToView * theDot.itsDepthPoint).z > 0.0f) )	//	never for an image this small, but just in case
+			theDot.itsDepthPoint = theDot.itsCenter;
+		theDepthPosition = theTileToView * theDot.itsDepthPoint;
+		if (uniforms.itsReversedDepth != 0.0f)	//	see "The reversed depth" above
+			theDepth = uniforms.itsReversedDepth * (tilingGroup[theTile] * theDot.itsDepthPoint).w / theDepthPosition.z;
+		else
+			theDepth = (theProjection * theDepthPosition).z / (theProjection * theDepthPosition).w;
+		out.position = float4(theDot.itsBase.xy + ((theOffset + theShift) / theHalfImage) * theDot.itsBase.w,
+							  theDepth * theDot.itsBase.w,
+							  theDot.itsBase.w);
+
+		out.texCoords		= float3(theOffset.x, theOffset.y, theSigma);	//	the fragment's place relative to the center, in pixels, and σ
+		out.color			= half4(0.0h);
+		out.depthCue		= 1.0h;
+		out.redshift		= -1.0h;
+		out.tint			= half3(1.0h);
+		out.viewPosition	= theDotColor;		//	the dot's light, for CurvedSpacesDotFragmentFunction()
+		out.modelPosition	= float4(0.0f);
+		return out;
+	}
+
+	//	The mesh is left out once its dot has all the light.
+	if (theDotWeight >= 1.0f)
+	{
+		out.position	= float4(4.0f, 4.0f, 2.0f, 1.0f);
+		out.texCoords	= float3(0.0f);
+		out.color		= half4(0.0h);
+		out.depthCue	= 0.0h;
+		out.redshift	= -1.0h;
+		out.tint		= half3(1.0h);
+		out.viewPosition	= float4(0.0f, 0.0f, 0.0f, 1.0f);
+		out.modelPosition	= float4(0.0f, 0.0f, 0.0f, 1.0f);
+		return out;
+	}
 
 	//	Added November 2026 (version 4):  the elliptical galaxy's disk faces the observer.
 	if (gEllipticalGalaxy && ! theDeSitterObject)	//	version 6.2:  see below for the de Sitter view
@@ -1137,6 +1896,12 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	out.redshift = (gShapeOfSpaceFigure == 0 ? half(theRedshift) : -1.0h);
 	out.tint	 = (gShapeOfSpaceFigure == 0 ? theTint : half3(1.0h));	//	version 6.1
 
+	//	Added December 2026 (version 6.3.9):  while its dot takes over, the mesh keeps the rest
+	//	of the light, 1 - w, fading towards the background color (see "The steady dots" above).
+	//	(On a white background the fragment function takes the depth cue no higher than 1.)
+	if (theDotWeight > 0.0f)
+		out.depthCue = half((uniforms.itsLightBackground != 0.0f ? min(theDepthCue, 1.0f) : theDepthCue) * (1.0f - theDotWeight));
+
 	return out;
 }
 
@@ -1233,6 +1998,39 @@ fragment half4 CurvedSpacesFragmentFunction(
 	}
 
 	return tmpFragmentColor;
+}
+
+
+//	Added December 2026 (version 6.3.9):  a steady dot (see "The steady dots" above).
+//	The pipelines made with gDotMode draw the dots with this fragment function, blending
+//	premultiplied colors over what is there (on a black background, whose dots have alpha 0,
+//	that adds their light), with the depth test but without writing the depth.
+//	CurvedSpacesVertexFunction() passes the fragment's place relative to the dot's center,
+//	in pixels, and σ in texCoords, and the dot's light in viewPosition (see VertexOutput).
+struct DotFragmentInput
+{
+	float3	texCoords		[[ user(texcoords)		]];	//	(x, y, σ), in pixels
+	float4	viewPosition	[[ user(viewposition)	]];	//	the dot's light, premultiplied, summed over its pixels
+};
+
+fragment half4 CurvedSpacesDotFragmentFunction(
+	DotFragmentInput	in	[[ stage_in ]])
+{
+	float	theSigmaSquared;
+	float4	theColor;
+
+	//	The light that falls on this pixel:  a Gaussian of standard deviation σ about the dot's center,
+	//	its integral 1.  (The share that lies more than GPU_DOT_REACH σ from the center, which the dot's
+	//	mesh leaves out, is e^(-8) = 0.03% or less.)
+	theSigmaSquared	= in.texCoords.z * in.texCoords.z;
+	theColor		= in.viewPosition
+					* (exp(-0.5f * dot(in.texCoords.xy, in.texCoords.xy) / theSigmaSquared) / (2.0f * M_PI_F * theSigmaSquared));
+
+	//	A dot on a white background covers at most the whole pixel.
+	if (theColor.a > 1.0f)
+		theColor /= theColor.a;
+
+	return half4(theColor);
 }
 
 

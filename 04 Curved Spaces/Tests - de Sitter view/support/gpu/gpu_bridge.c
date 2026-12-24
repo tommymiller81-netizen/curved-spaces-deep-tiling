@@ -294,3 +294,19 @@ double BridgeReversedDepthFactor(void)
 {
 	return ReversedDepthFactor();
 }
+
+void BridgeDotFrameAndRadius(
+	int				aKind,
+	double			aScale,
+	int				aSpaceType,
+	const double	anOrientation[4][4],
+	float			aDotFrame[9],
+	float			*aDotRadius)
+{
+	static const CenterpieceType	theKinds[5] = {CenterpieceEarth, CenterpieceGalaxy, CenterpieceGyroscope,
+													CenterpieceIrregularGalaxy, CenterpieceEllipticalGalaxy};
+
+	DotFrameAndRadius(theKinds[aKind], aScale,
+		(aSpaceType == 1 ? SpaceSpherical : aSpaceType == 2 ? SpaceFlat : SpaceHyperbolic),
+		anOrientation, aDotFrame, aDotRadius);
+}

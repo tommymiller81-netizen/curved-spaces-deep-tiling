@@ -5,6 +5,7 @@
 //	Modified November 2026: deeper hyperbolic tiling (see "Read Me - Deep Tiling.txt").
 
 #include "CurvedSpaces-Common.h"
+#include "CurvedSpacesDotLight.h"	//	version 6.3.9:  the objects' sizes for DotFrameAndRadius()
 #include <math.h>	//	added November 2026 (version 3)
 #include <stdarg.h>	//	version 6.0.1:  AppendLegendLine()
 #include <stdio.h>	//	version 6.0.1:  snprintf() and vsnprintf() for LegendText()
@@ -692,6 +693,83 @@ void ObjectAnchorPlacement(
 
 	MatrixTranslationToPoint(&theTranslation, aSpaceType, aPoint);
 	MatrixProduct(&theRotation, &theTranslation, aPlacement);
+}
+
+static double DotScaledRadius(
+	double		aRadius,	//	a distance from the object's center, in the projective model
+	double		aScale,
+	SpaceType	aSpaceType)
+{
+	//	Where the renderer's ScaleCenterpieceVertex() takes a point at aRadius from the center.
+	if (aScale == 1.0)
+		return aRadius;
+	switch (aSpaceType)
+	{
+		case SpaceHyperbolic:
+			return tanh(aScale * atanh(fmin(aRadius, 0.999999)));
+		case SpaceSpherical:
+			return tan(fmin(aScale * atan(aRadius), 0.49 * PI));
+		default:
+			return aScale * aRadius;
+	}
+}
+
+//	Added December 2026 (version 6.3.9):  the steady dots (see "The steady dots"
+//	in CurvedSpacesGPUFunctions.metal).
+void DotFrameAndRadius(
+	CenterpieceType	aKind,
+	double			aScale,				//	the size slider's factor (see ScaleCenterpieceVertex() in the renderer)
+	SpaceType		aSpaceType,
+	const double	anOrientation[4][4],	//	the turn that the renderer gives the object's mesh
+	float			aDotFrame[9],		//	output:  the object's own axes in the tile, scaled (see ObjectPlacementData)
+	float			*aDotRadius)		//	output:  the distance to its farthest point, in its own units so scaled
+{
+	//	The renderer turns each vertex of the object's mesh (a row vector times anOrientation)
+	//	after ScaleCenterpieceVertex() has scaled its distance from the center, which isn't
+	//	quite a uniform scaling in a curved space.  The dot takes a uniform scaling, the one
+	//	that the image's light comes from:  the ratio at a typical distance from the center
+	//	(DOT_GYROSCOPE_SCALE_RADIUS for the gyroscope, whose light comes mostly from its middle,
+	//	otherwise its farthest point).  The farthest point is then at aDotRadius in its own units,
+	//	so that the image's edge, and the depth that the dot takes, are right.
+	double			theScaleRadius,
+					theFarthest,
+					theFactor;
+	unsigned int	i,
+					j;
+
+	switch (aKind)
+	{
+		case CenterpieceEarth:
+			theScaleRadius	= DOT_EARTH_RADIUS;
+			theFarthest		= DOT_EARTH_RADIUS;
+			break;
+
+		case CenterpieceGyroscope:
+			theScaleRadius	= DOT_GYROSCOPE_SCALE_RADIUS;
+			theFarthest		= DOT_GYROSCOPE_RADIUS;
+			break;
+
+		case CenterpieceGalaxy:
+		case CenterpieceIrregularGalaxy:
+			theScaleRadius	= DOT_GALAXY_RADIUS;
+			theFarthest		= DOT_GALAXY_RADIUS;
+			break;
+
+		default:	//	the glows take their own sizes, and the other kinds have no dots
+			theScaleRadius	= 0.0;
+			theFarthest		= 0.0;
+			break;
+	}
+
+	theFactor = (theScaleRadius > 0.0 ? DotScaledRadius(theScaleRadius, aScale, aSpaceType) / theScaleRadius : aScale);
+	if ( ! (theFactor > 0.0) )
+		theFactor = 1.0;
+
+	//	The object's axis i is row i of anOrientation, the columns of the GPU functions' 3 x 3 matrix.
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			aDotFrame[3*i + j] = (float) (theFactor * anOrientation[i][j]);
+	*aDotRadius = (float) (DotScaledRadius(theFarthest, aScale, aSpaceType) / theFactor);
 }
 
 void SetUpObjectSettings(

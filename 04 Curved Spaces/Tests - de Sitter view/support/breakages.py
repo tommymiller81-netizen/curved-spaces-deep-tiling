@@ -59,6 +59,14 @@
 #	Test 5 (part 8) notices them.  The renderer's part, which sets the flag on every draw of a
 #	placement's objects (-setSlotPlacementForFrame:… in CurvedSpacesRenderer.m), is Objective-C, which
 #	these tests on Linux don't build, so no breakage here can reach it.
+#	Version 6.3.9 also draws images smaller than about two pixels as steady dots (L01 to L44):  the
+#	handover from the mesh to the dot, the image's size and the observer's distance as the dot works them
+#	out, each kind's light in perspective from the light table (faces, flat images, grids), the glows'
+#	light on black and on white, the dot's Gaussian, its σ and its corners, the flat image's dot on its
+#	light's center, the depth point and the depths, the faint dots, the constants that these rest on,
+#	each kind's own axes and radius from the C code (L41 to L43), and the dot's own depth cue (L44).
+#	Test 18 notices them.  The renderer's part (the dot pipelines, the light table's buffer, passing on
+#	the frames and radii) is Objective-C again.  (K01 and K03 break the mesh's depth cue alone.)
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -196,11 +204,56 @@ BREAKAGES = [
  ("J21 the objects' places kept the wrong way round", DIRICH, "\t\t\tsomeNewRanks[i] = n;", "\t\t\tsomeNewRanks[n] = i;", 1),
  ("J22 objects new to the list before the others", DIRICH, "theFrom[i]\t= ((uint64_t) somePreviousRanks[n] << 32) | (uint64_t) n;", "theFrom[i]\t= ((uint64_t) (somePreviousRanks[n] + 1u) << 32) | (uint64_t) n;", 1),
  #	version 6.3.9:  a placement's objects get no inverse-square factor in any view
- ("K01 a placement's objects dimmed by the inverse square again with the view off", GPU, "! (theProperSizeFlag || thePlacementFlag));", "! theProperSizeFlag);", 1),
+ ("K01 a placement's objects dimmed by the inverse square again with the view off", GPU, "\t\t\t\t\t\t! (theProperSizeFlag || thePlacementFlag));\t//\tversion 6.0.1:", "\t\t\t\t\t\t! theProperSizeFlag);\t//\tversion 6.0.1:", 1),
  ("K02 the objects' flag read as the de Sitter view's", GPU, "thePlacementFlag\t= (placement.itsDeSitter & GPU_PLACEMENT_OBJECTS) != 0u;", "thePlacementFlag\t= (placement.itsDeSitter & GPU_DE_SITTER_PROPER_SIZE) != 0u;", 1),
- ("K03 no inverse-square factor for any draw, the walls' too", GPU, "! (theProperSizeFlag || thePlacementFlag));", "false);", 1),
+ ("K03 no inverse-square factor for any draw, the walls' too", GPU, "\t\t\t\t\t\t! (theProperSizeFlag || thePlacementFlag));\t//\tversion 6.0.1:", "\t\t\t\t\t\tfalse);\t//\tversion 6.0.1:", 1),
  ("K04 points and stars without the inverse-square law in a placement's draw", GPU, "DepthCueFactor(theDistance, uniforms, theLuminosity, true);", "DepthCueFactor(theDistance, uniforms, theLuminosity, (placement.itsDeSitter & GPU_PLACEMENT_OBJECTS) == 0u);", 1),
  ("K05 the objects' flag the same bit as the de Sitter view's", GPUH, "#define GPU_PLACEMENT_OBJECTS\t\t2u", "#define GPU_PLACEMENT_OBJECTS\t\t1u", 1),
+	#	version 6.3.9:  the steady dots (see "The steady dots" in CurvedSpacesGPUFunctions.metal)
+ ("L01 the dot's share not smoothed", GPU, "\treturn t * t * (3.0f - 2.0f * t);\n}\n\nstatic DotShapeData DotSolidShape(", "\treturn t;\n}\n\nstatic DotShapeData DotSolidShape(", 1),
+ ("L02 the mesh keeps all its light while its dot takes over", GPU, "theDepthCue) * (1.0f - theDotWeight));", "theDepthCue));", 1),
+ ("L03 the mesh drawn when its dot has all the light", GPU, "\tif (theDotWeight >= 1.0f)\n", "\tif (false)\n", 1),
+ ("L04 the dot's light not weighted by its share", GPU, "theDotColor\t= theDotWeight * DotColor(", "theDotColor\t= DotColor(", 1),
+ ("L05 a glow handed over at a solid's radii", GPU, "DotWeight(theDot.itsRadiusPx, GPU_DOT_GLOW_START_RADIUS_PX, GPU_DOT_GLOW_FULL_RADIUS_PX);", "DotWeight(theDot.itsRadiusPx, GPU_DOT_START_RADIUS_PX, GPU_DOT_FULL_RADIUS_PX);", 1),
+ ("L06 the image's radius from the smallest stretch", GPU, "return sqrt(max(0.5f * (a + c) + sqrt(h * h + b * b), 0.0f));", "return sqrt(max(0.5f * (a + c) - sqrt(h * h + b * b), 0.0f));", 1),
+ ("L07 N not turned towards the observer", GPU, "theShape.itsAxis = (theSign >= 0.0f ? n : -n);", "theShape.itsAxis = n;", 1),
+ ("L08 b without the divide by the center's w", GPU, "(aProjection * (aTileToView * anAxis2)).w) / theShape.itsBase.w;", "(aProjection * (aTileToView * anAxis2)).w);", 1),
+ ("L09 1/D without the center's w", GPU, "* abs(theView.w) / max(length(theView.xyz), 1.0e-30f);", "/ max(length(theView.xyz), 1.0e-30f);", 1),
+ ("L10 the faces' light in perspective as t^-2", GPU, "theFactor\t= theFront / (t * t * t) * (1.0f", "theFactor\t= theFront / (t * t) * (1.0f", 1),
+ ("L11 the faces' light without its second-order term", GPU, "theFactor\t= theFront / (t * t * t) * (1.0f + 6.0f * aKappa * aKappa * vSv / (t * t));", "theFactor\t= theFront / (t * t * t);", 1),
+ ("L12 a face's front with the wrong side of its plane", GPU, "theFront\t= dot(theNormal.xyz, v) - aKappa * theCenter.w;", "theFront\t= dot(theNormal.xyz, v) + aKappa * theCenter.w;", 1),
+ ("L13 no perspective:  1/D taken as 0", GPU, "theKappa\t= min(aShape.itsInverseDistance, GPU_DOT_LARGEST_KAPPA);", "theKappa\t= 0.0f;", 1),
+ ("L14 a flat image's light without |N.z|", GPU, "theFactor\t\t\t= abs(aShape.itsAxis.z) * DotFlatPerspective(", "theFactor\t\t\t= length(aShape.itsAxis) * DotFlatPerspective(", 1),
+ ("L15 a flat image's light without its perspective factor", GPU, "theFactor\t\t\t= abs(aShape.itsAxis.z) * DotFlatPerspective(dotLight, theEntry, aShape.itsDepthSlope.xy);", "theFactor\t\t\t= abs(aShape.itsAxis.z);", 1),
+ ("L16 the flat grid's weights the wrong way round", GPU, "return exp((1.0f - fy) * ((1.0f - fx) * L[0] + fx * L[1]) + fy * ((1.0f - fx) * L[2] + fx * L[3]));", "return exp((1.0f - fx) * ((1.0f - fy) * L[0] + fy * L[1]) + fx * ((1.0f - fy) * L[2] + fy * L[3]));", 1),
+ ("L17 the flat grid read across its rows", GPU, "n\t\t= (j + (k >> 1)) * GPU_DOT_FLAT_GRID_SIDE + i + (k & 1u);", "n\t\t= (i + (k & 1u)) * GPU_DOT_FLAT_GRID_SIDE + j + (k >> 1);", 1),
+ ("L18 the grid's light without 1/(1 - kappa^2 R^2)", GPU, "theFactor\t\t\t= theScale / (1.0f - min(theRadius * theRadius, 0.36f));", "theFactor\t\t\t= theScale;", 1),
+ ("L19 the grid's light without its faces' ratio", GPU, "\t\t\tif (theFaces > 0u)\n", "\t\t\tif (false)\n", 1),
+ ("L20 the faces' ratio upside down", GPU, "return (aFar > 0.0f ? aNear / aFar : 1.0f);", "return (aNear > 0.0f ? aFar / aNear : 1.0f);", 1),
+ ("L21 the grid's lower half folded wrong", GPU, "\tif (p.z < 0.0f)\n\t\treturn float2(\t(1.0f - abs(p.y))", "\tif (p.z > 0.0f)\n\t\treturn float2(\t(1.0f - abs(p.y))", 1),
+ ("L22 a glow's light without the King profile's", GPU, "theDotLight.itsLight\t\t*= GPU_DOT_KING_LIGHT * theDot.itsArea;", "theDotLight.itsLight\t\t*= theDot.itsArea;", 1),
+ ("L23 a glow's dot on white not in the darker brown", GPU, "float4(float3(half3(0.40h, 0.25h, 0.10h) * theBrightness), float(theBrightness)) :", "float4(in.col) :", 1),
+ ("L24 a glow's area without its flattening", GPU, "j2\t\t\t= (theTangent * theFrame.itsRatio) * DotScreenStep(", "j2\t\t\t= theTangent * DotScreenStep(", 1),
+ ("L25 the dot's Gaussian twice too bright", GPU, "/ (2.0f * M_PI_F * theSigmaSquared));", "/ (M_PI_F * theSigmaSquared));", 1),
+ ("L26 the dot drawn only 2 sigma out", GPU, "theOffset = in.tex.xy * (GPU_DOT_REACH * theSigma);", "theOffset = in.tex.xy * (2.0f * theSigma);", 1),
+ ("L27 the dot's sigma without its least", GPU, "\t\ttheSigma\t= max(theSigma, GPU_DOT_MIN_SIGMA_PX);\n", "", 1),
+ ("L28 a solid's dot sigma = r/2", GPUH, "#define GPU_DOT_SIGMA_PER_RADIUS\t\t0.70710678f", "#define GPU_DOT_SIGMA_PER_RADIUS\t\t0.5f", 1),
+ ("L29 a flat image's dot not on its light's center", GPU, "+ ((theOffset + theShift) / theHalfImage) * theDot.itsBase.w,", "+ (theOffset / theHalfImage) * theDot.itsBase.w,", 1),
+ ("L30 a flat image's dot at the object's reach, not its light's radius", GPU, "\t\t\tif (placement.itsDotLight == GPU_DOT_LIGHT_FLAT)\n\t\t\t\ttheDotRadius = dotLight[", "\t\t\tif (false)\n\t\t\t\ttheDotRadius = dotLight[", 1),
+ ("L31 the depth point at the object's center", GPU, "theShape.itsDepthPoint\t= theFrame.itsCenter + aReach * theFrame.itsToObserver;", "theShape.itsDepthPoint\t= theFrame.itsCenter;", 1),
+ ("L32 the dot's reversed depth with the plain w", GPU, "theDepth = uniforms.itsReversedDepth * (tilingGroup[theTile] * theDot.itsDepthPoint).w / theDepthPosition.z;", "theDepth = uniforms.itsReversedDepth * theDepthPosition.w / theDepthPosition.z;", 1),
+ ("L33 the dot's depth at its center", GPU, "theDepth = (theProjection * theDepthPosition).z / (theProjection * theDepthPosition).w;", "theDepth = theDot.itsBase.z / theDot.itsBase.w;", 1),
+ ("L34 faint dots not made brighter", GPU, "\t\t\t\ttheDotColor /= theShare;\n", "", 1),
+ ("L35 a faint dot's corners decide apart", GPU, "(in.pos.x + 3.0f * in.pos.y + 7.0f * in.pos.z)", "(in.pos.x + in.tex.x + 3.0f * in.pos.y + 7.0f * in.pos.z)", 1),
+ ("L36 a faint quasar's glows not nested", GPU, "(in.pos.x + 3.0f * in.pos.y + 7.0f * in.pos.z)", "(in.pos.x + 3.0f * in.pos.y + 7.0f * in.pos.z + 11.0f * in.tex.z)", 1),
+ ("L37 a faint dot's chance from twice its peak", GPU, "\t\t\t\t\t/ (2.0f * M_PI_F * theSigma * theSigma);", "\t\t\t\t\t/ (M_PI_F * theSigma * theSigma);", 1),
+ ("L38 a dot on white without its alpha's white", GPU, "return float4(theCue * theColor + float3((1.0f - theCue) * aLight.itsLight.a), aLight.itsLight.a);", "return float4(theCue * theColor, aLight.itsLight.a);", 1),
+ ("L39 a glow's sigma per radius 0.2", GPUH, "#define GPU_DOT_GLOW_SIGMA_PER_RADIUS\t0.17628285f", "#define GPU_DOT_GLOW_SIGMA_PER_RADIUS\t0.2f", 1),
+ ("L40 the King profile's light 0.2", GPUH, "#define GPU_DOT_KING_LIGHT\t\t\t\t0.195254031f", "#define GPU_DOT_KING_LIGHT\t\t\t\t0.2f", 1),
+ ("L41 a dot's frame:  the turn's columns, not its rows", OPT, "aDotFrame[3*i + j] = (float) (theFactor * anOrientation[i][j]);", "aDotFrame[3*i + j] = (float) (theFactor * anOrientation[j][i]);", 1),
+ ("L42 a dot's radius not scaled with the object", OPT, "*aDotRadius = (float) (DotScaledRadius(theFarthest, aScale, aSpaceType) / theFactor);", "*aDotRadius = (float) theFarthest;", 1),
+ ("L43 the gyroscope's scale taken at its farthest point", OPT, "\t\t\ttheScaleRadius\t= DOT_GYROSCOPE_SCALE_RADIUS;", "\t\t\ttheScaleRadius\t= DOT_GYROSCOPE_RADIUS;", 1),
+ ("L44 a dot dimmed by the inverse square, which its image is not", GPU, "theDepthCue\t= DepthCueFactor(theDistance, uniforms, theLuminosity, ! (theProperSizeFlag || thePlacementFlag));", "theDepthCue\t= DepthCueFactor(theDistance, uniforms, theLuminosity, true);", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

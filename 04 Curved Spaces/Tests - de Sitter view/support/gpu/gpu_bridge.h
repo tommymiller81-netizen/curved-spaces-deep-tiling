@@ -70,6 +70,12 @@ int		BridgeTelescopeTileViews(const char *aPath, double aBuildRadius, unsigned l
 void	BridgeTileViewToGPU(const double aMatrix[4][4], int aReversedDepthFlag, float aGPUMatrix[16]);
 double	BridgeReversedDepthFactor(void);
 
+//	Added December 2026 (version 6.3.9):  DotFrameAndRadius() (CurvedSpacesOptions.c), an object's own axes
+//	and radius for its steady dot (test-gpu-dots.cpp).  aKind:  0 Earth, 1 Weeks' galaxy, 2 the gyroscope,
+//	3 the irregular galaxy, 4 the elliptical galaxy;  aSpaceType as for BridgeProjection().
+void	BridgeDotFrameAndRadius(int aKind, double aScale, int aSpaceType, const double anOrientation[4][4],
+			float aDotFrame[9], float *aDotRadius);
+
 #ifdef __cplusplus
 }
 #endif

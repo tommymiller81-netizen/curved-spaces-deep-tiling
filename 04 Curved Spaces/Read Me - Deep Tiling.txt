@@ -227,6 +227,17 @@ every view.  Up to version 6.3.8, with the de Sitter view off, Inverse-square
 dimming dimmed the objects twice, by the shrinking of their images and by
 the factor (see "Inverse-square dimming" under "Light tab").
 
+With version 6.3.9 an object's image smaller than about two pixels across
+becomes a steady dot with the image's light.  Drawn as a mesh, such an image
+covers a pixel's four samples in quarter steps, so far objects twinkled as
+they moved or turned.  The dot's light is the image's, worked out from the
+program's own meshes and images as seen from your direction (a galaxy's tilt
+and Earth's continents included, and in perspective the nearer side's larger
+image), and the mesh hands its light over to the dot smoothly as the image
+shrinks from 2 pixels in radius to 1.  On the dark background the dots add
+their light where they overlap, and each dot's light falls as its image's
+area does (see "The steady dots").
+
 Version 6.3.9 also brings the Deep Field window to the front when you ask
 for it.  Window > Deep Field closed the window whenever it was open, even
 when it was hidden behind other windows, in the Dock or on another desktop,
@@ -797,7 +808,8 @@ Light tab
                     brightness is the same at every distance.  The
                     inverse-square law shows only once the image is smaller
                     than a pixel, whose light is then the image's light, and
-                    falls with the image's area (see Limits).  A point has no
+                    falls with the image's area (since version 6.3.9 drawn as
+                    a steady dot:  see "The steady dots").  A point has no
                     area to carry the law, so it takes the factor at every
                     distance.  With the last two laws the objects are divided
                     by (z + 1)^4 instead (see "The other luminosity distance"
@@ -1535,6 +1547,67 @@ within a pixel, so that a star moving across the screen does not twinkle.
 
 In the legend and the line below the Objects tab's rows, the stars are "star
 with Hubble spikes" and "star with Webb spikes".
+
+
+The steady dots
+---------------
+
+Since version 6.3.9 an object's image smaller than about two pixels across is
+drawn as a steady dot, a small soft spot with the image's own light.  Drawn as
+a mesh, such an image covers some of each pixel's four samples
+(multisampling), so its light changes in quarter steps as it moves or turns,
+and far objects twinkle.  As the image shrinks from 2 pixels in radius to 1,
+its light passes smoothly from the mesh to the dot, the two together giving
+the image's light at every size;  below 1 pixel only the dot is drawn.  For
+the glows of the elliptical galaxy, the quasar and the far galaxy cluster,
+whose radius is the edge of their King profile, the same happens from 3
+pixels to 1.5.
+
+The dot's light is the light that the image would have:  the object's light as
+seen from your direction, times the area of its image on the screen.  It comes
+from a table worked out from the program's own meshes and images, read as the
+GPU reads them (CurvedSpacesDotLight.h, written by support/dots/
+make-dot-light.py in the tests' folder):  for the spiral galaxy and each of
+the irregular galaxy's images, a square seen at a slant;  for Earth, each face
+of its coarsest mesh, or a grid of directions for its finer ones;  for the
+gyroscope, a grid of directions, with the parts that others hide left out.  So
+a far Earth's dot brightens and dims as its continents turn, and a galaxy's
+dot dims as it turns edge-on, as their images would.  In perspective an
+object's nearer side looks larger than its far side, and in a hyperbolic space
+that doesn't go away with distance, so the table holds that too.  The dot
+takes the depth cue, redshift color, tint and Black beyond the range that the
+image's center takes, and no inverse-square factor:  its light falls as its
+image's area does, as the image's own light did (see "Inverse-square dimming"
+under "Light tab").
+
+The dot is a round Gaussian spot of radius sigma = r/sqrt(2), r being the
+image's radius, so that its peak is the image's mean brightness (for a glow
+0.176 r, its peak the brightness at the glow's center), but never less than
+0.6 pixel, so that its light, summed over its pixels, changes by less than
+0.4% wherever it falls within a pixel.  On the dark background the dots add
+their light where they overlap, so many far objects within a pixel show their
+light summed;  on the light background each darkens what lies behind it.  A
+dot hides nothing behind it, and a nearer object's image hides it.
+
+On the Mac the program draws with 8 bits a color, which keeps little of a very
+faint spot's light.  So a dot whose peak would be fainter than 0.02 (on the
+light background, a darkening of less than 0.3) is drawn only by a chance p,
+its peak over 0.02 (or 0.3), and then 1/p times brighter, so that the light of
+many such dots is right on average.  Each object keeps its own chance, so the
+same dots show from frame to frame, and a dot goes out or comes back only as
+its light changes.
+
+Dots are drawn for the Objects tab's objects in every geometry:  Earth, the
+spiral and irregular galaxies, the gyroscope, the elliptical galaxy, the
+quasar's three glows, and the galaxy cluster seen from afar, which is drawn as
+a single glow.  Point sources, stars and the quasar's nucleus are points
+already, of a fixed size on the screen, and are drawn as before, and so are
+the walls, the vertex figures and your own image.  The de Sitter view of a
+hyperbolic space has no dots, since no image there is smaller than its proper
+size (Earth's at least 5.7 degrees in radius);  nor do the 3-sphere and the
+lens spaces of odd order with the de Sitter view off, which are drawn with
+their far hemisphere, nor the version 2.1 GPU functions.  See Limits for how
+close the dots' light comes to the images'.
 
 
 The deep tiling around the view
@@ -3042,6 +3115,31 @@ The modifications were made on an Apple M1 Mac.
     for a check of their types on Linux with no error or warning.  No test
     runs the renderer's part, which marks the objects' draws:  it is still to
     be seen on a Mac (check 18 in the tests' Read Me).
+    The Deep Field window:  on GitHub's Mac (macOS 26.7.3) on 24 December
+    2026 test 12 passed its 148 checks, with its new part 6:  the rule for a
+    title bar that can be reached, and the Window menu's Deep Field item
+    bringing the window out of the Dock and back onto a screen, and the
+    Downloads window to where you are.  That Mac's window server never said
+    that a window was in sight, as when a display is off, so the 6 checks of
+    a window behind another weren't made.  The other tests there passed too.
+    A window behind another or on another desktop is still to be tried on a
+    Mac (check 19 in the tests' Read Me).
+    The steady dots:  on 24 December 2026 the new test 18 passed its 81,626
+    checks on Linux:  the dots' shape, their light (from the light table and,
+    for white test objects, end to end against the areas of their images, in
+    perspective), the handover from the mesh, the fragments, the depth, the
+    faint dots, the glows, and each kind's own axes and size from the C code
+    (see test 18 in the tests' Read Me).  The light table, worked out again
+    from the program's meshes and images, agreed with CurvedSpacesDotLight.h
+    in all its 64,346 numbers.  The full set of tests passed (5 minutes 16
+    seconds), and so did the quick set (1 minute 23 seconds);  test 4 found
+    the GPU functions' results for its made-up draws, which have no light
+    model, identical to those before the view.  The 44 new deliberate
+    breakages, L01 to L44, were all noticed, by test 18.  The renderer, with
+    the dots' pipelines and passes, compiled for a check of its types on
+    Linux with no error and no new warning.  The GPU functions with the dots
+    are still to go through Metal's own compiler on GitHub's Mac, and the
+    dots are still to be seen on a Mac (check 20 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -3921,6 +4019,30 @@ Version 6.3.9 (not yet released):
     6.2, so with the last two distance laws such a draw is divided by
     (z + 1)^4 instead.  The point function is unchanged:  points and stars
     keep the factor.
+-   The steady dots (see "The steady dots"):  CurvedSpacesGPUDefinitions.h:
+    BufferIndexDotLight, the light models GPU_DOT_LIGHT_NONE to
+    GPU_DOT_LIGHT_GRID and their table's layout, the dots' constants
+    (GPU_DOT_START_RADIUS_PX and the rest), in the placement data
+    itsDotFrame, itsDotRadius, itsDotLight, itsDotFirst, itsDotCount and
+    itsDotSeeds, and in the uniforms itsImageWidthPx, itsImageHeightPx and
+    itsDotLeastPeak.  CurvedSpacesGPUFunctions.metal:  the note "The steady
+    dots";  the dot's shape and light (DotSolidShape(), DotGlowShape(),
+    DotTableLight(), DotFacesLight() and the rest), its share (DotWeight())
+    and the faint dots' chance (DotRandom());  in the vertex function the
+    mesh's share of the light, 1 - w, in its depth cue, and with gDotMode
+    the dot's own vertices around the image's center;  and
+    CurvedSpacesDotFragmentFunction().  CurvedSpacesDotLight.h (new):  the
+    light table, written by "Tests - de Sitter view/support/dots/
+    make-dot-light.py".  CurvedSpacesOptions.c and CurvedSpaces-Common.h:
+    DotFrameAndRadius(), each kind's own axes and radius, scaled as
+    ScaleCenterpieceVertex() scales its mesh.  CurvedSpacesRenderer.m:  the
+    dots' four pipelines (ShadingDot), the light table's buffer and the quad
+    that a solid object's dot is drawn on (-dotsAvailable), each mesh's
+    light model (KindHasDots() and SetObjectDotLights()), each placement's
+    frame and radius in each frame, the faintest dot that the color buffer
+    keeps (-dotLeastPeakWithModelData:), and the dots' draws, after the
+    opaque meshes and right after each transparent image.  The Xcode project
+    lists CurvedSpacesDotLight.h.
 -   CurvedSpacesRenderer.m:  -setSlotPlacementForFrame:... sets
     GPU_PLACEMENT_OBJECTS.  The choice of meshes that gives every object of
     the de Sitter view the finest mesh now tests GPU_DE_SITTER_PROPER_SIZE
@@ -3948,8 +4070,16 @@ Version 6.3.9 (not yet released):
     version.
 -   Tests - de Sitter view/test-gpu-view-on.cpp (test 5, part 8) and
     support/breakages.py, with K01 to K05;  support/mac/test-viewer-mode.m
-    (test 12, part 6) and its step in .github/workflows/tests.yml.  They are
-    not part of the program.
+    (test 12, part 6) and its step in .github/workflows/tests.yml.  For the
+    steady dots:  test-gpu-dots.cpp (test 18) and its lines in run-tests.sh;
+    support/dots/ (make-dot-light.py, dump-meshes.c and check-dot-light.sh,
+    with its step in tests.yml);  support/gpu/gpu_bridge.c and .h
+    (BridgeDotFrameAndRadius()) and metal_shim.h;  the light tables' argument
+    in test-gpu-view-off.cpp, test-gpu-view-on.cpp and
+    test-gpu-reversed-depth.cpp;  support/breakages.py, with L01 to L44 (K01
+    and K03 now break the mesh's line alone);  and
+    the breakages job's limit, 150 minutes, in tests.yml.  They are not part
+    of the program.
 
 
 Timings and memory
@@ -4117,15 +4247,36 @@ Limits
     Earth) at distance d subtends about 0.2/sinh(d) radians, which is one pixel
     at d = 6.8 on a 3456-pixel-wide full-screen view with a 90-degree field of
     view, at d = 13.6 with a 0.1-degree field of view, and at d = 15.9 with
-    0.01 degree.  Such an image is still drawn as the object's mesh, with four
-    samples a pixel (multisampling), so it covers none, one, two, three or
-    all four of a pixel's samples.  Its light is right on average, as the area
-    of the image gives it (see "Inverse-square dimming" under "Light tab"),
-    but it changes in quarter steps as the image moves, so far objects
-    twinkle.  Point sources are drawn as round dots, each of whose pixels is
-    covered or not, and where two dots overlap the nearer one's light replaces
-    the other's;  stars are drawn smoothly, and where they overlap their light
-    adds.
+    0.01 degree.  Since version 6.3.9 such an image is drawn as a steady dot
+    with the image's light (see "The steady dots").  Up to version 6.3.8 it
+    was drawn as the object's mesh, with four samples a pixel
+    (multisampling), so that it covered none, one, two, three or all four of
+    a pixel's samples:  its light was right on average, but it changed in
+    quarter steps as the image moved, so far objects twinkled.  Point sources
+    are still drawn as round dots, each of whose pixels is covered or not, and
+    where two dots overlap the nearer one's light replaces the other's;  stars
+    are drawn smoothly, and where they overlap their light adds.
+-   A steady dot's light is worked out at the image's center, from the light
+    table (see "The steady dots").  In perspective, which matters in a
+    hyperbolic space however far the object is, the table's model of the
+    light is close but not exact.  Test 18, which checks the dots of white test
+    objects end to end against the areas of their images (see the tests'
+    Read Me), finds a flat square's light within 0.5% where the slope of the
+    depth across it is up to 1 and 1.3% up to 2 (in a hyperbolic space the
+    slope is about the object's size times the sine of its tilt, 1 at the
+    usual size), a cube's within 0.04% up to 3 times its usual size and 0.9%
+    at 6 times it, and a sphere's within 0.6%.  For the program's own objects
+    the light table's own checks (in CurvedSpacesDotLight.h) find Earth's
+    coarsest mesh within 0.2% at its usual size and 2.7% at 6 times it, its
+    finer meshes within 2% and 3.6%, and the gyroscope within 3 to 8% where
+    its rim is seen edge-on, half its directions being within 0.6%.  In a
+    hyperbolic space an object more than 6 times its usual size takes the
+    light of one 6 times its usual size, and a flat galaxy whose slope is
+    more than 3 the perspective of a slope of 3.
+-   A dot hides nothing behind it, which is right for an image smaller than a
+    pixel.  While an image's mesh fades out, between 2 and 1 pixels in
+    radius, the mesh of a solid object or a flat galaxy (by its coverage)
+    still hides what lies behind it, as it did before.
 -   The GPU works in 32-bit floating point.  At distance d the tile matrices
     have entries up to about cosh d (1.6 million at d = 15).  Measured in the
     Seifert-Weber space with tiles out to 16.16, for a 1600 x 1000 view, the

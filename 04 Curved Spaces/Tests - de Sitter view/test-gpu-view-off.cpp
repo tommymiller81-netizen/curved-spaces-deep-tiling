@@ -21,6 +21,16 @@
 #include "CurvedSpacesGPUFunctions.inc"	//	the GPU source as support/gpu/metal2cpp.py converts it (run-tests.sh puts it on the path);
 										//	after the standard headers, because metal_shim.h defines "constant" and "device" as macros
 
+//	Version 6.3.9:  the vertex function's light tables for the steady dots, which only the present
+//	GPU code has.  No draw here has a light model (itsDotLight is GPU_DOT_LIGHT_NONE), so they
+//	are never read, and the outputs stay those of the code before the view.
+#ifdef GPU_DOT_LIGHT_NONE
+static const float4	gNoDotLight[2] = {};
+#define DOT_LIGHT_ARGUMENT	gNoDotLight,
+#else
+#define DOT_LIGHT_ARGUMENT
+#endif
+
 static uint64_t gState = 0x243F6A8885A308D3ull;
 static uint64_t Next()
 {
@@ -211,7 +221,7 @@ int main(int argc, char **argv)
 			in.col = mk_float4((float) Unit(), (float) Unit(), (float) Unit(), (float) Unit());
 			for (uint iid = 0; iid < (p.itsCount > 0 ? kTiles * kCount : kTiles); iid++)
 			{
-				VertexOutput out = CurvedSpacesVertexFunction(in, theTiling.data(), u, thePlacements.data(), theSeeds.data(), p, theFills.data(), theVariety.data(), iid);
+				VertexOutput out = CurvedSpacesVertexFunction(in, theTiling.data(), u, thePlacements.data(), theSeeds.data(), p, theFills.data(), theVariety.data(), DOT_LIGHT_ARGUMENT iid);
 				Put4(out.position); Put3(out.texCoords); Put4(out.color); PutF(out.depthCue); PutF(out.redshift); Put3(out.tint); PutU(out.slice);
 #ifdef GPU_DE_SITTER_PROPER_SIZE
 				if (out.clipDistance != 1.0f) theClipDistanceFailures++;

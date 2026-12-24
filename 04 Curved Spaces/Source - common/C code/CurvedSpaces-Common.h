@@ -1221,6 +1221,8 @@ extern bool			ObjectIsShown(ModelData *md, ObjectSlot aSlot);
 extern bool			KindIsShown(ModelData *md, CenterpieceType aKind);
 extern bool			ObjectSlotIsOriented(ObjectSlot aSlot);
 extern void			ObjectAnchorPlacement(SpaceType aSpaceType, const Vector *aPoint, Matrix *aPlacement);
+extern void			DotFrameAndRadius(CenterpieceType aKind, double aScale, SpaceType aSpaceType, const double anOrientation[4][4],
+						float aDotFrame[9], float *aDotRadius);	//	version 6.3.9
 extern bool			AnyObjectShown(ModelData *md);
 extern bool			AnyObjectsAtVertices(ModelData *md);
 extern void			SyncLegacyCenterpiece(ModelData *md);

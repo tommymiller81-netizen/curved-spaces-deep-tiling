@@ -9,6 +9,7 @@
 #import "CurvedSpacesRenderer.h"
 #import "CurvedSpaces-Common.h"
 #import "CurvedSpacesGPUDefinitions.h"
+#include "CurvedSpacesDotLight.h"	//	added December 2026 (version 6.3.9):  the steady dots' light table
 #import "GeometryGamesUtilities-Common.h"
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesFauxSimd.h"	//	Metal file would need explicit path
@@ -76,6 +77,16 @@
 //	Added November 2026 (version 5):  the partly transparent objects are drawn back to
 //	front in bands of distance, every kind in a band before the next nearer band.
 #define MAX_BANDS					16
+
+//	Added December 2026 (version 6.3.9):  the steady dots (see "The steady dots" in
+//	CurvedSpacesGPUFunctions.metal).  In a color buffer of 8 bits a channel (or the 10 bits
+//	of the iOS formats), a faint dot keeps only part of its light, so a share of the dots
+//	whose light at the center would be less than these is drawn that much brighter.
+//	An 8-bit sRGB simulation of the dots (test 18) gave the light lost on average:
+//	at a peak of 0.02 on a black background about 0.6%, at a darkening of 0.3 on a white one
+//	about 1%.  A buffer of half floats keeps it all.
+#define DOT_LEAST_PEAK_ON_BLACK		0.02f
+#define DOT_LEAST_PEAK_ON_WHITE		0.30f
 
 //	How fast should the galaxy, Earth and gyroscope spin?
 //	Express their speeds as integer multiples of the default rotation speed.
@@ -221,6 +232,12 @@ typedef struct
 					itsReflectedSeedBuffer,
 					itsFullSeedBuffer;
 
+	//	Added December 2026 (version 6.3.9):  do the seed buffers hold the tiles' own seeds,
+	//	as -writeSeedsIntoBufferSet:… writes them, which the steady dots may use (see DotRandom()
+	//	in the .metal file)?  The sets of objects at the vertices and face centers and the
+	//	de Sitter view's hold the objects' variety entries there instead.
+	bool			itsTileSeedsFlag;
+
 	//	Added December 2026 (version 6.1):  each tile's fill word (Honeycell's itsFillWord),
 	//	in the same orders as the plain, reflected, full and inverted buffers above, when some
 	//	tile differs from the others in what it shows (see TileFillActive());  otherwise nil.
@@ -254,6 +271,12 @@ typedef struct
 	bool			itsEllipticalFlag;	//	added November 2026 (version 4):  the elliptical galaxy's disk
 	bool			itsNoDepthWriteFlag;	//	added November 2026 (version 5):  drawn without writing depth
 	bool			itsIrregularFlag;	//	added December 2026 (version 6.1, step 8):  the irregular galaxy's square
+	//	Added December 2026 (version 6.3.9):  the steady dots' light model for this level of detail,
+	//	the part of the light table worked out from this very mesh (see ObjectPlacementData and
+	//	SetObjectDotLights()), or GPU_DOT_LIGHT_NONE (0) for no dots.
+	unsigned int	itsDotLight,
+					itsDotFirst,
+					itsDotCount;
 }
 @end
 @implementation Mesh
@@ -314,6 +337,10 @@ typedef struct
 	unsigned int						itsDeSitterFlags;
 	bool								itsDeSitterInstances;
 	TilingBufferSet						*itsDeSitterSets[NUM_OBJECT_SLOTS];
+	//	Added December 2026 (version 6.3.9):  each placement's objects' own axes and radius
+	//	for their steady dots, with this frame's turn and size (see DotFrameAndRadius()).
+	float								itsDotFrame[NUM_OBJECT_SLOTS][9],
+										itsDotRadius[NUM_OBJECT_SLOTS];
 }
 @end
 @implementation ObjectFrameData
@@ -377,12 +404,13 @@ enum
 {
 	ShadingPlain		= 0,
 	ShadingElliptical	= 1,
-	ShadingIrregular	= 2
+	ShadingIrregular	= 2,
+	ShadingDot			= 3		//	version 6.3.9:  the steady dots (see "The steady dots" in the .metal file)
 };
 
 static id<MTLRenderPipelineState>	MakePipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
 										bool aMultisamplingFlag, ShaderFogAndClipBoxType aShaderFogAndClipBoxType, bool aCubeMapFlag, bool anAlphaBlendingFlag,
-										unsigned int aShading);	//	version 6.1, step 8:  ShadingPlain, ShadingElliptical or ShadingIrregular
+										unsigned int aShading);	//	version 6.1, step 8:  ShadingPlain, ShadingElliptical or ShadingIrregular (version 6.3.9:  or ShadingDot)
 static TilingBufferSet				*MakeEmptyTilingBufferSet(void);
 static MeshSet						*MakeEmptyMeshSet(void);
 static Mesh							*MakeEmptyMesh(void);
@@ -403,6 +431,8 @@ static Mesh							*MakeMeshFromVertexData(id<MTLDevice> aDevice, CurvedSpacesVer
 static ObjectLocation				EffectiveObjectLocation(ModelData *md, unsigned int aKind, bool aPlacementsAvailable);
 static double						LargestScaleOfKind(ModelData *md, CenterpieceType aKind);	//	added November 2026 (version 6)
 static unsigned int					NumObjectParts(unsigned int aKind);
+static bool							KindHasDots(CenterpieceType aKind);						//	added December 2026 (version 6.3.9)
+static void							SetObjectDotLights(CenterpieceType aKind, MeshSet *aMeshSet);	//	version 6.3.9
 static MeshSet						*MakeGyroscopeMeshSet(id<MTLDevice> aDevice);
 #ifdef SHAPE_OF_SPACE_CH_7
 static MeshSet						*MakeCubeMeshSet(id<MTLDevice> aDevice);
@@ -441,6 +471,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 - (void)makePipelineStatesWithLibrary:(id<MTLLibrary>)theGPUFunctionLibrary;	//	added November 2026 (version 3)
 - (bool)allPipelineStatesExist;												//	added November 2026 (version 3)
 - (void)makeEllipticalPipelineStatesWithLibrary:(id<MTLLibrary>)theGPUFunctionLibrary;	//	added November 2026 (version 4)
+- (bool)dotsAvailable;																	//	added December 2026 (version 6.3.9)
+- (id<MTLRenderPipelineState>)dotPipelineStateForSpace:(SpaceType)aSpaceType fog:(bool)aFogFlag;	//	version 6.3.9
+- (float)dotLeastPeakWithModelData:(ModelData *)md;										//	version 6.3.9
 
 - (void)   setUpDepthStencilState;
 - (void)shutDownDepthStencilState;
@@ -542,6 +575,18 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								itsStarPipelineStateEuclideanFog,
 								itsStarPipelineStateHyperbolicFog,
 								itsStarPipelineStateNoFog;
+	//	Added December 2026 (version 6.3.9):  the steady dots' pipelines (see "The steady dots"
+	//	in CurvedSpacesGPUFunctions.metal), their light table, and the quad that a solid object's
+	//	dot is drawn on;  without all of them no object has a dot (see -dotsAvailable).
+	//	itsDotPass tells -encodeTypicalSpaceWithEncoder:… to draw the opaque objects' dots
+	//	rather than their meshes.
+	id<MTLRenderPipelineState>	itsDotPipelineStateSphericalFog,
+								itsDotPipelineStateEuclideanFog,
+								itsDotPipelineStateHyperbolicFog,
+								itsDotPipelineStateNoFog;
+	id<MTLBuffer>				itsDotLightBuffer;
+	Mesh						*itsDotQuadMesh;
+	bool						itsDotPass;
 	TilingBufferSet				*itsVertexTilingBufferSet[NUM_INFLIGHT_BUFFERS];	//	one instance matrix per vertex object
 	TilingBufferSet				*itsFaceTilingBufferSet[NUM_INFLIGHT_BUFFERS];		//	version 6:  one per face object
 
@@ -763,6 +808,52 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsStarPipelineStateEuclideanFog		= MakeStarPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull);
 	itsStarPipelineStateHyperbolicFog		= MakeStarPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull);
 	itsStarPipelineStateNoFog				= MakeStarPipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull);
+
+	//	Added December 2026 (version 6.3.9):  the steady dots' pipelines, blended, for the full clipping box.
+	//	If one fails, no object gets a dot (see -dotsAvailable);  nothing else changes.
+	itsDotPipelineStateSphericalFog			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderSphericalFogBoxFull,	false,	true,	ShadingDot);
+	itsDotPipelineStateEuclideanFog			= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderEuclideanFogBoxFull,	false,	true,	ShadingDot);
+	itsDotPipelineStateHyperbolicFog		= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderHyperbolicFogBoxFull,	false,	true,	ShadingDot);
+	itsDotPipelineStateNoFog				= MakePipelineState(itsDevice, itsColorPixelFormat, theGPUFunctionLibrary, itsMultisamplingFlag, ShaderNoFogBoxFull,			false,	true,	ShadingDot);
+}
+
+//	Added December 2026 (version 6.3.9):  the steady dots (see "The steady dots" in CurvedSpacesGPUFunctions.metal).
+- (bool)dotsAvailable
+{
+	//	Not with the version 2.1 GPU functions, nor in the builds that move the centerpiece
+	//	or make the Shape of Space figures, whose objects differ from those that
+	//	the light table was worked out for.
+#if (defined(CENTERPIECE_DISPLACEMENT) || defined(SHAPE_OF_SPACE_CH_7) || defined(SHAPE_OF_SPACE_CH_15) || defined(SHAPE_OF_SPACE_CH_16))
+	return false;
+#else
+	return itsDepthCuesAvailable
+		&& itsDotPipelineStateSphericalFog	!= nil
+		&& itsDotPipelineStateEuclideanFog	!= nil
+		&& itsDotPipelineStateHyperbolicFog	!= nil
+		&& itsDotPipelineStateNoFog			!= nil
+		&& itsDotLightBuffer				!= nil
+		&& itsDotQuadMesh					!= nil;
+#endif
+}
+
+- (id<MTLRenderPipelineState>)dotPipelineStateForSpace:(SpaceType)aSpaceType fog:(bool)aFogFlag
+{
+	if ( ! aFogFlag )
+		return itsDotPipelineStateNoFog;
+	switch (aSpaceType)
+	{
+		case SpaceSpherical:	return itsDotPipelineStateSphericalFog;
+		case SpaceHyperbolic:	return itsDotPipelineStateHyperbolicFog;
+		default:				return itsDotPipelineStateEuclideanFog;
+	}
+}
+
+- (float)dotLeastPeakWithModelData:(ModelData *)md
+{
+	//	The faintest dot that the color buffer keeps well (see DOT_LEAST_PEAK_ON_BLACK).
+	if (itsColorPixelFormat == MTLPixelFormatRGBA16Float)
+		return 0.0f;
+	return ((md->itsLightBackgroundFlag && itsDepthCuesAvailable) ? DOT_LEAST_PEAK_ON_WHITE : DOT_LEAST_PEAK_ON_BLACK);
 }
 
 - (bool)allPipelineStatesExist	//	added November 2026 (version 3)
@@ -821,6 +912,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsStarPipelineStateEuclideanFog		= nil;
 	itsStarPipelineStateHyperbolicFog		= nil;
 	itsStarPipelineStateNoFog				= nil;
+	itsDotPipelineStateSphericalFog			= nil;	//	version 6.3.9
+	itsDotPipelineStateEuclideanFog			= nil;
+	itsDotPipelineStateHyperbolicFog		= nil;
+	itsDotPipelineStateNoFog				= nil;
 
 	itsRenderPipelineStateSphericalFogBoxFront			= nil;
 	itsRenderPipelineStateSphericalFogBoxFrontCubeMap	= nil;
@@ -917,6 +1012,27 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[self forgetObjectMeshesAndTextures];
 	itsVertexFigureMeshSet			= MakeVertexFigureMeshSet(itsDevice, md);
 	itsUntransformedObserverMeshSet	= MakeObserverMeshSet(itsDevice);
+
+	//	Added December 2026 (version 6.3.9):  the steady dots' light table (see CurvedSpacesDotLight.h)
+	//	and the quad that a solid object's dot is drawn on:  its corners (±1, ±1) in tex.xy,
+	//	which the vertex function puts around the image's center (see "The steady dots"
+	//	in CurvedSpacesGPUFunctions.metal).
+	{
+		static const float		theDotLight[DOT_LIGHT_TABLE_LENGTH][4]	= DOT_LIGHT_TABLE;
+		static const float		theCorners[4][2]						= {{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}};
+		CurvedSpacesVertexData	theQuadVertices[4];
+		UInt16					theQuadFacets[2][3]						= {{0, 1, 2}, {0, 2, 3}};
+		unsigned int			i;
+
+		itsDotLightBuffer = [itsDevice newBufferWithBytes:theDotLight length:sizeof(theDotLight) options:MTLResourceStorageModeShared];
+		for (i = 0; i < 4; i++)
+		{
+			theQuadVertices[i].pos = (simd_float4){0.0f, 0.0f, 0.0f, 1.0f};
+			theQuadVertices[i].tex = (simd_float3){theCorners[i][0], theCorners[i][1], 0.0f};
+			theQuadVertices[i].col = (faux_simd_half4){(__fp16)1.0f, (__fp16)1.0f, (__fp16)1.0f, (__fp16)1.0f};
+		}
+		itsDotQuadMesh = MakeMeshFromVertexData(itsDevice, theQuadVertices, 4, theQuadFacets, 2);
+	}
 }
 
 - (void)shutDownFixedBuffers
@@ -925,6 +1041,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[self forgetObjectMeshesAndTextures];
 	itsVertexFigureMeshSet			= nil;
 	itsUntransformedObserverMeshSet	= nil;
+	itsDotLightBuffer				= nil;	//	version 6.3.9
+	itsDotQuadMesh					= nil;
 }
 
 - (void)setUpInflightBuffers
@@ -1283,6 +1401,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Added December 2026 (version 6.3.1):  the reversed depth of a hyperbolic space (see -usesReversedDepthInSpace:).
 	theUniformData->itsReversedDepth	= ([self usesReversedDepthInSpace:md->itsSpaceType] ? (float) ReversedDepthFactor() : 0.0f);
 
+	//	Added December 2026 (version 6.3.9):  the steady dots (see "The steady dots" in the .metal file):
+	//	the image's size in pixels, which is 0 when no object may have a dot, and the faintest dot
+	//	that the color buffer keeps well.
+	theUniformData->itsImageWidthPx		= ([self dotsAvailable] ? (float) anImageSize.width  : 0.0f);
+	theUniformData->itsImageHeightPx	= ([self dotsAvailable] ? (float) anImageSize.height : 0.0f);
+	theUniformData->itsDotLeastPeak		= [self dotLeastPeakWithModelData:md];
+
 	//	Weeks' fog, below, is used only by the version 2.1 fallback GPU functions.
 	//	(Modified November 2026, version 3:  it scales to the effective drawing depth.)
 
@@ -1390,6 +1515,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aTilingBufferSet->itsPlainSeedBuffer		= nil;
 		aTilingBufferSet->itsReflectedSeedBuffer	= nil;
 		aTilingBufferSet->itsFullSeedBuffer			= nil;
+		aTilingBufferSet->itsTileSeedsFlag			= false;	//	version 6.3.9
 		aTilingBufferSet->itsNumBands				= 0;
 
 		//	Added December 2026 (version 6.1).
@@ -1771,8 +1897,24 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		{
 			theSeedsWanted = true;
 		}
+		//	Added December 2026 (version 6.3.9):  objects in the tiles whose images may become steady dots
+		//	too faint for the color buffer, a share of which is drawn brighter by each object's fixed
+		//	chance (see DotRandom() in the .metal file).  Not in the spaces whose back hemisphere
+		//	gets drawn, nor in the de Sitter view of a hyperbolic space, where there are no dots.
+		if (ObjectIsShown(md, (ObjectSlot)t)
+		 && KindHasDots(md->itsObjects[t].itsKind)
+		 && [self dotsAvailable]
+		 && [self dotLeastPeakWithModelData:md] > 0.0f
+		 && ! DrawsBackHemisphere(md)
+		 && ! (DeSitterViewActive(md) && md->itsSpaceType == SpaceHyperbolic)
+		 && (EffectiveObjectLocation(md, t, itsDepthCuesAvailable) == ObjectsAtCellCenters
+		  || EffectiveObjectLocation(md, t, itsDepthCuesAvailable) == ObjectsScattered))
+		{
+			theSeedsWanted = true;
+		}
 	}
 
+	aTilingBufferSet->itsTileSeedsFlag = false;	//	version 6.3.9:  until they're written below
 	theNumCells = md->itsHoneycomb->itsNumVisibleCells;
 	if ( ! theSeedsWanted || theNumCells == 0 )
 	{
@@ -1811,6 +1953,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			theReflectedSeeds[theReflectedCount++]	= theCell->itsScatterSeed;
 		theFullSeeds[theNumCells - 1 - i] = theCell->itsScatterSeed;
 	}
+	aTilingBufferSet->itsTileSeedsFlag = true;	//	version 6.3.9
 }
 
 //	Added November 2026 (version 5).
@@ -1974,6 +2117,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 										error:						&theError];
 		if (t == CenterpieceIrregularGalaxy && itsObjectTextures[t] == nil)	//	version 6.1, step 8:  no images, no galaxies
 			itsUnrotatedObjectMeshSets[t][0] = nil;
+		SetObjectDotLights((CenterpieceType)t, itsUnrotatedObjectMeshSets[t][0]);	//	version 6.3.9:  the steady dots
 		itsObjectMade[t]		= true;
 	}
 
@@ -2187,13 +2331,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	placement data (none) and the other buffers that the vertex function declares bound;
 		//	the uniform buffer stands in for those it doesn't read (see -encodeObjectsWithEncoder:…).
 		{
-			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0};	//	version 6.2:  and the de Sitter view's field
+			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0};	//	version 6.2:  and the de Sitter view's field (version 6.3.9:  and the dots')
 
 			[theRenderEncoder setVertexBytes:&theNoPlacement length:sizeof(theNoPlacement) atIndex:BufferIndexPlacementData];
 			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexPlacements];
 			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexTileSeeds];
 			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexTileFills];
 			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexVariety];
+			[theRenderEncoder setVertexBuffer:(itsDotLightBuffer != nil ? itsDotLightBuffer : theUniformBuffer)
+								offset:0 atIndex:BufferIndexDotLight];	//	version 6.3.9:  the steady dots' light table
 		}
 
 		//	Added November 2026 (version 3):  the fragment function
@@ -2397,7 +2543,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	never cut holes in one another.
 	static const CenterpieceType	theTransparentKinds[5] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceQuasar, CenterpieceGalaxy,
 															CenterpieceIrregularGalaxy};	//	version 6.1, step 8:  and the irregular galaxy
-	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's;  version 6.2:  and the de Sitter view's)
+	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's;  version 6.2:  and the de Sitter view's;  version 6.3.9:  and the dots')
 	ScatterDraw						theScatter;
 	TilingBufferSet					*theInstances;
 	unsigned int					s,
@@ -2516,6 +2662,75 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 										fog:	aFogFlag];
 				break;
 		}
+	}
+
+	//	Added December 2026 (version 6.3.9):  the opaque objects' steady dots, after all of the opaque
+	//	meshes, whose depth they test without writing their own (see "The steady dots" in the .metal file).
+	//	The same draws as the meshes', with -encodeTypicalSpaceWithEncoder:… drawing each level's dots
+	//	in place of its mesh.  None in the spaces whose back hemisphere gets drawn, nor in the de Sitter
+	//	view of a hyperbolic space, which have no dots.
+	if ([self dotsAvailable]
+	 && md->itsSpaceType != SpaceNone
+	 && ! DrawsBackHemisphere(md)
+	 && ! aFrame->itsDeSitterInstances)
+	{
+		itsDotPass = true;
+		[anEncoder setDepthStencilState:[self transparentDepthStencilStateForSpace:md->itsSpaceType]];
+		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
+		{
+			t = aFrame->itsKind[s];
+			if ( ! aFrame->itsShown[s] || CenterpieceIsTransparent(t) || t == CenterpiecePointSource || KindIsStar(t)
+			 || ! KindHasDots(t)
+			 || aFrame->itsMeshSets[s][0] == nil
+			 || aFrame->itsMeshSets[s][0]->itsMeshes[0] == nil )
+				continue;
+
+			[self setSlotPlacementForFrame:aFrame slot:s encoder:anEncoder];
+			switch (aFrame->itsLocation[s])
+			{
+				case ObjectsAtFaceCenters:
+				case ObjectsAtVertices:
+					theInstances = (aFrame->itsLocation[s] == ObjectsAtFaceCenters ? aFaceTilingBufferSet : aVertexTilingBufferSet);
+					if (theInstances->itsTotalNumTiles > 0)
+					{
+						if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
+							[anEncoder setDepthBias:theDepthBias slopeScale:theSlopeBias clamp:0.0f];
+						[self encodeTypicalSpaceWithEncoder:	anEncoder
+													meshSet:	aFrame->itsMeshSets[s][0]
+													 tiling:	theInstances
+												  spaceType:	md->itsSpaceType
+											  alphaBlending:	false
+														fog:	aFogFlag
+													scatter:	NULL];
+						if (aFrame->itsLocation[s] == ObjectsAtFaceCenters)
+							[anEncoder setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
+					}
+					break;
+
+				case ObjectsScattered:
+					theScatter = (ScatterDraw){aFrame->itsNumPerTile[s], aFrame->itsDifferentPerTile[s], aFrame->itsPlacements[s], aFrame->itsFirst[s]};
+					[self encodeTypicalSpaceWithEncoder:	anEncoder
+												meshSet:	aFrame->itsMeshSets[s][0]
+												 tiling:	aTilingBufferSet
+											  spaceType:	md->itsSpaceType
+										  alphaBlending:	false
+													fog:	aFogFlag
+												scatter:	&theScatter];
+					break;
+
+				default:	//	ObjectsAtCellCenters
+					[self encodeTypicalSpaceWithEncoder:	anEncoder
+												meshSet:	aFrame->itsMeshSets[s][0]
+												 tiling:	aTilingBufferSet
+											  spaceType:	md->itsSpaceType
+										  alphaBlending:	false
+													fog:	aFogFlag
+												scatter:	NULL];
+					break;
+			}
+		}
+		itsDotPass = false;
+		[anEncoder setDepthStencilState:[self depthStencilStateForSpace:md->itsSpaceType]];
 	}
 
 	//	partly transparent objects, which Weeks' code leaves out of the spaces
@@ -2640,7 +2855,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						(aFrame->itsVariety[aSlot] != nil ? aFrame->itsVarietyMode[aSlot] : GPU_VARIETY_NONE),	//	version 6.1
 						SpikesOfKind(aFrame->itsKind[aSlot]),	//	version 6.1, step 8:  a star's spikes
 						aFrame->itsDeSitterFlags				//	version 6.2:  the de Sitter view (see ObjectFrameData)
-						  | GPU_PLACEMENT_OBJECTS};				//	version 6.3.9:  a placement's objects, in every view
+						  | GPU_PLACEMENT_OBJECTS,				//	version 6.3.9:  a placement's objects, in every view
+						{0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0};	//	version 6.3.9:  the dots' fields, set below and by each draw
+	//	Added December 2026 (version 6.3.9):  the objects' own axes and radius for their steady dots;
+	//	each draw adds its mesh's light model (see -encodeTypicalSpaceWithEncoder:… and -encodeTransparentMesh:…).
+	memcpy(itsSlotPlacement.itsDotFrame, aFrame->itsDotFrame[aSlot], sizeof(itsSlotPlacement.itsDotFrame));
+	itsSlotPlacement.itsDotRadius = aFrame->itsDotRadius[aSlot];
 	itsFillApplies = true;	//	version 6.1:  an empty tile shows none of these (see -bindFillsForTiling:…)
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 	if (itsSlotPlacement.itsVarietyMode != GPU_VARIETY_NONE)	//	version 6.1:  the row's entries
@@ -2649,7 +2869,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 - (void)clearSlotPlacementWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder
 {
-	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0};	//	version 6.2:  and the de Sitter view's field
+	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0};	//	version 6.2:  and the de Sitter view's field (version 6.3.9:  and the dots')
 	itsFillApplies = false;	//	version 6.1
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
@@ -2670,6 +2890,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	id<MTLRenderPipelineState>	thePipelineState;
 	ObjectPlacementData			thePlacementData;
 	bool						theFillFlag;	//	added December 2026 (version 6.1)
+	bool						theScatterFlag,	//	added December 2026 (version 6.3.9) from here on
+								theDotsFlag,
+								theDotSeedsFlag;
+	Mesh						*theDotMesh;
 
 	if (aMesh == nil
 	 || aMesh->itsNumFacets == 0
@@ -2756,23 +2980,43 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					   atIndex:	BufferIndexTilingGroup];
 	theFillFlag = [self bindFillsForTiling:anInstanceSet buffer:anInstanceSet->itsFullFillBuffer
 						from:(theTotal - theLast) encoder:anEncoder];	//	version 6.1
-	if (theFillFlag && ! (aScatter != NULL && aScatter->itsCount > 0))
-		[self setPlacementData:itsSlotPlacement fillFlag:true encoder:anEncoder];
-	if (aScatter != NULL && aScatter->itsCount > 0)
+
+	//	The placement data:  the placement's (version 6.0.1:  with the luminosity), with the objects
+	//	per tile when they're scattered, the fill flag (version 6.1), and the mesh's light model
+	//	for its steady dots (version 6.3.9:  see "The steady dots" in the .metal file), with the tiles'
+	//	own seeds where they're written, which let the dots leave out the faint ones' share
+	//	by their fixed chance (see DotRandom()).
+	theScatterFlag	= (aScatter != NULL && aScatter->itsCount > 0);
+	theDotsFlag		= ([self dotsAvailable] && aMesh->itsDotLight != GPU_DOT_LIGHT_NONE
+					&& ! ((itsSlotPlacement.itsDeSitter & GPU_DE_SITTER_PROPER_SIZE) != 0 && aSpaceType == SpaceHyperbolic));	//	none for the de Sitter view's own objects
+	theDotSeedsFlag	= (theDotsFlag && anInstanceSet->itsTileSeedsFlag && anInstanceSet->itsFullSeedBuffer != nil);
+	thePlacementData = itsSlotPlacement;
+	if (theScatterFlag)
 	{
-		thePlacementData						= itsSlotPlacement;	//	version 6.0.1:  with the luminosity
 		thePlacementData.itsCount				= aScatter->itsCount;
 		thePlacementData.itsDifferentPerTile	= (aScatter->itsDifferentPerTile ? 1 : 0);
 		thePlacementData.itsFirst				= aScatter->itsFirst;
-		thePlacementData.itsFillFlags			= (theFillFlag ? 1 : 0);	//	version 6.1
+	}
+	thePlacementData.itsFillFlags = (theFillFlag ? 1 : 0);
+	if (theDotsFlag)
+	{
+		thePlacementData.itsDotLight	= aMesh->itsDotLight;
+		thePlacementData.itsDotFirst	= aMesh->itsDotFirst;
+		thePlacementData.itsDotCount	= aMesh->itsDotCount;
+		thePlacementData.itsDotSeeds	= (theDotSeedsFlag ? 1 : 0);
+	}
+	if (theScatterFlag || theFillFlag || theDotsFlag)
 		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
+	if (theScatterFlag)
+	{
 		[anEncoder setVertexBuffer:aScatter->itsPlacements offset:0 atIndex:BufferIndexPlacements];
 		if (aScatter->itsDifferentPerTile)
 			[anEncoder setVertexBuffer:	anInstanceSet->itsFullSeedBuffer
 								offset:	(theTotal - theLast) * sizeof(uint32_t)
 							   atIndex:	BufferIndexTileSeeds];
 	}
-	if (VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode))	//	version 6.1:  the objects' entries come from the seeds
+	if (VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode)	//	version 6.1:  the objects' entries come from the seeds
+	 || theDotSeedsFlag)									//	version 6.3.9:  or the dots' chances
 		[anEncoder setVertexBuffer:	anInstanceSet->itsFullSeedBuffer
 							offset:	(theTotal - theLast) * sizeof(uint32_t)
 						   atIndex:	BufferIndexTileSeeds];
@@ -2784,9 +3028,30 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 				indexBufferOffset:		0
 				instanceCount:			(theLast - theFirst) * thePerTile];
 
-	if ((aScatter != NULL && aScatter->itsCount > 0) || theFillFlag)
+	//	Added December 2026 (version 6.3.9):  the images' steady dots, right after the images, so that
+	//	the bands stay back to front:  the dot quad for a flat galaxy, each glow's own 16-gon for the glows.
+	//	They test the depth without writing it, and add their light (see "The steady dots" in the .metal file).
+	if (theDotsFlag)
 	{
-		thePlacementData = itsSlotPlacement;	//	version 6.0.1:  back to one object per instance (version 6.1:  and no fill)
+		theDotMesh			= (aMesh->itsDotLight == GPU_DOT_LIGHT_GLOWS ? aMesh : itsDotQuadMesh);
+		thePipelineState	= [self dotPipelineStateForSpace:aSpaceType fog:aFogFlag];
+		if (thePipelineState != nil && theDotMesh->itsNumFacets > 0)
+		{
+			[anEncoder setRenderPipelineState:thePipelineState];
+			[anEncoder setDepthStencilState:[self transparentDepthStencilStateForSpace:aSpaceType]];
+			[anEncoder setVertexBuffer:theDotMesh->itsVertexBuffer offset:0 atIndex:BufferIndexVertexAttributes];
+			[anEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
+						indexCount:				3 * theDotMesh->itsNumFacets
+						indexType:				MTLIndexTypeUInt16
+						indexBuffer:			theDotMesh->itsIndexBuffer
+						indexBufferOffset:		0
+						instanceCount:			(theLast - theFirst) * thePerTile];
+		}
+	}
+
+	if (theScatterFlag || theFillFlag || theDotsFlag)
+	{
+		thePlacementData = itsSlotPlacement;	//	version 6.0.1:  back to one object per instance (version 6.1:  and no fill;  version 6.3.9:  and no dots)
 		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 	}
 }
@@ -2939,6 +3204,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	bool						theVarietySeedsFlag	= false;	//	added December 2026 (version 6.1)
 	ObjectPlacementData			thePlacementData;
 	bool						theFillFlag;		//	added December 2026 (version 6.1)
+	ObjectPlacementData			theLevelPlacement;	//	added December 2026 (version 6.3.9) from here on
+	bool						theDotSeedsFlag,
+								theDotFieldsSent;
+	Mesh						*theDrawnMesh;
 	unsigned int				theNumLevelsOfDetail;
 	id<MTLRenderPipelineState>	thePipelineState	= nil;
 	unsigned int				thePlainLevelCutoffs[MAX_NUM_LOD_LEVELS + 1],
@@ -3134,6 +3403,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		if (thePipelineState == nil)
 			return;
 	}
+	//	Added December 2026 (version 6.3.9):  the opaque objects' steady dots (see -encodeObjectsWithEncoder:…).
+	if (itsDotPass)
+	{
+		if (anAlphaBlendingFlag)
+			return;
+		thePipelineState = [self dotPipelineStateForSpace:aSpaceType fog:aFogFlag];
+		if (thePipelineState == nil)
+			return;
+	}
 	[aRenderEncoder setRenderPipelineState:thePipelineState];
 
 
@@ -3207,6 +3485,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		else
 #endif
 		[aRenderEncoder setCullMode:MTLCullModeBack];
+		if (itsDotPass)	//	version 6.3.9:  a dot faces the observer whichever way it's wound
+			[aRenderEncoder setCullMode:MTLCullModeNone];
 
 		//	Added November 2026 (version 5):  several objects in each tile, at the placements'
 		//	points, the same in every tile or chosen by each tile's seed (see ObjectPlacementData).
@@ -3245,11 +3525,42 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								   atIndex:BufferIndexPlacements];
 		}
 
+		//	Added December 2026 (version 6.3.9):  the steady dots (see "The steady dots" in the .metal file).
+		//	Each level's mesh has its own light model for its dots, which the mesh needs too, to fade
+		//	as its dot takes over, so each level with one gets the placement data above with it.
+		//	The dot pass leaves out the levels without dots, and draws the dot quad (or each glow's own
+		//	16-gon) in place of the mesh, with the tiles' own seeds where they're written, which
+		//	let it leave out the faint dots' share by their fixed chance (see DotRandom()).
+		theLevelPlacement = ((aScatter != NULL && aScatter->itsCount > 0) ? thePlacementData : itsSlotPlacement);
+		if ( ! (aScatter != NULL && aScatter->itsCount > 0) )
+			theLevelPlacement.itsFillFlags = (theFillFlag ? 1 : 0);
+		theDotSeedsFlag		= (itsDotPass
+							&& aTilingBufferSet->itsTileSeedsFlag
+							&& (aTilingBufferSet->itsNumPlainTiles     == 0 || aTilingBufferSet->itsPlainSeedBuffer     != nil)
+							&& (aTilingBufferSet->itsNumReflectedTiles == 0 || aTilingBufferSet->itsReflectedSeedBuffer != nil));
+		theDotFieldsSent	= false;
+
 		for (theLevel = 0; theLevel < theNumLevelsOfDetail; theLevel++)
 		{
 			theMesh = aMeshSet->itsMeshes[theLevel];
-			
-			[aRenderEncoder setVertexBuffer:theMesh->itsVertexBuffer
+
+			//	Added December 2026 (version 6.3.9):  the level's light model for its dots (see above).
+			if (itsDotPass && theMesh->itsDotLight == GPU_DOT_LIGHT_NONE)
+				continue;
+			if (theMesh->itsDotLight != GPU_DOT_LIGHT_NONE || theDotFieldsSent)
+			{
+				theLevelPlacement.itsDotLight	= theMesh->itsDotLight;
+				theLevelPlacement.itsDotFirst	= theMesh->itsDotFirst;
+				theLevelPlacement.itsDotCount	= theMesh->itsDotCount;
+				theLevelPlacement.itsDotSeeds	= (theDotSeedsFlag ? 1 : 0);
+				[aRenderEncoder setVertexBytes:	&theLevelPlacement
+										length:	sizeof(theLevelPlacement)
+									   atIndex:	BufferIndexPlacementData];
+				theDotFieldsSent = true;
+			}
+			theDrawnMesh = ((itsDotPass && theMesh->itsDotLight != GPU_DOT_LIGHT_GLOWS) ? itsDotQuadMesh : theMesh);
+
+			[aRenderEncoder setVertexBuffer:theDrawnMesh->itsVertexBuffer
 								offset:0
 								atIndex:BufferIndexVertexAttributes];
 
@@ -3261,7 +3572,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								offset:				thePlainLevelCutoffs[theLevel] * sizeof(simd_float4x4)
 								atIndex:			BufferIndexTilingGroup];
 				if ((aScatter != NULL && aScatter->itsCount > 0 && aScatter->itsDifferentPerTile)	//	added November 2026 (version 5)
-				 || theVarietySeedsFlag)																//	(version 6.1:  or the variety's)
+				 || theVarietySeedsFlag																//	(version 6.1:  or the variety's)
+				 || theDotSeedsFlag)																	//	(version 6.3.9:  or the dots')
 					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsPlainSeedBuffer
 									offset:				thePlainLevelCutoffs[theLevel] * sizeof(uint32_t)
 									atIndex:			BufferIndexTileSeeds];
@@ -3270,9 +3582,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 									from:thePlainLevelCutoffs[theLevel] encoder:aRenderEncoder];
 				[aRenderEncoder setFrontFacingWinding:MTLWindingClockwise];			//	Metal's default
 				[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
-								indexCount:				3 * theMesh->itsNumFacets
+								indexCount:				3 * theDrawnMesh->itsNumFacets	//	version 6.3.9:  the mesh, or its dots
 								indexType:				MTLIndexTypeUInt16
-								indexBuffer:			theMesh->itsIndexBuffer
+								indexBuffer:			theDrawnMesh->itsIndexBuffer
 								indexBufferOffset:		0
 								instanceCount:			theNumPlainInstances * thePerTile];
 			}
@@ -3285,7 +3597,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								offset:				theReflectedLevelCutoffs[theLevel] * sizeof(simd_float4x4)
 								atIndex:			BufferIndexTilingGroup];
 				if ((aScatter != NULL && aScatter->itsCount > 0 && aScatter->itsDifferentPerTile)	//	added November 2026 (version 5)
-				 || theVarietySeedsFlag)																//	(version 6.1:  or the variety's)
+				 || theVarietySeedsFlag																//	(version 6.1:  or the variety's)
+				 || theDotSeedsFlag)																	//	(version 6.3.9:  or the dots')
 					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsReflectedSeedBuffer
 									offset:				theReflectedLevelCutoffs[theLevel] * sizeof(uint32_t)
 									atIndex:			BufferIndexTileSeeds];
@@ -3294,17 +3607,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 									from:theReflectedLevelCutoffs[theLevel] encoder:aRenderEncoder];
 				[aRenderEncoder setFrontFacingWinding:MTLWindingCounterClockwise];	//	the opposite of Metal's default
 				[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
-								indexCount:				3 * theMesh->itsNumFacets
+								indexCount:				3 * theDrawnMesh->itsNumFacets	//	version 6.3.9:  the mesh, or its dots
 								indexType:				MTLIndexTypeUInt16
-								indexBuffer:			theMesh->itsIndexBuffer
+								indexBuffer:			theDrawnMesh->itsIndexBuffer
 								indexBufferOffset:		0
 								instanceCount:			theNumReflectedInstances * thePerTile];
 			}
 		}
 
 		//	Added November 2026 (version 5):  back to one object per instance.
-		//	(Version 6.1:  and no fill.)
-		if ((aScatter != NULL && aScatter->itsCount > 0) || theFillFlag)
+		//	(Version 6.1:  and no fill;  version 6.3.9:  and no light model for the dots.)
+		if ((aScatter != NULL && aScatter->itsCount > 0) || theFillFlag || theDotFieldsSent)
 		{
 			thePlacementData = itsSlotPlacement;	//	version 6.0.1
 			[aRenderEncoder setVertexBytes:	&thePlacementData
@@ -3324,6 +3637,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 //	(see itsUnrotatedObjectMeshSets), with the kind's own size.
 - (void)writeRotatedObject:(unsigned int)aSlot part:(unsigned int)aPart intoMeshSet:(MeshSet *)aRotatedCenterpieceMeshSet
 	modelData:(ModelData *)md facePlacement:(const Matrix *)aFacePlacement
+	dotFrame:(float *)aDotFrame dotRadius:(float *)aDotRadius	//	version 6.3.9:  outputs for the steady dots, or NULL
 {
 	//	Modified November 2026 (version 6):  for a placement (ObjectSlot), with its kind and size.
 	//	Objects at face centers and vertices get their spin only:  their instance matrices
@@ -3415,6 +3729,10 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	if (ObjectSlotIsOriented((ObjectSlot) aSlot))	//	version 6:  the spin only
 		MatrixIdentity(&theTilt);
 	MatrixProduct(&theSpin, &theTilt, &theOrientation);
+	//	Added December 2026 (version 6.3.9):  the object's own axes and radius for its steady dot,
+	//	in the coordinates of the mesh written below (see DotFrameAndRadius()).
+	if (aDotFrame != NULL && aDotRadius != NULL)
+		DotFrameAndRadius((CenterpieceType)aKind, theScale, md->itsSpaceType, theOrientation.m, aDotFrame, aDotRadius);
 	if (aFacePlacement != NULL)	//	added November 2026
 		MatrixProduct(&theOrientation, aFacePlacement, &theOrientation);
 #ifdef CENTERPIECE_DISPLACEMENT
@@ -3510,6 +3828,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsEllipticalFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsEllipticalFlag;
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsNoDepthWriteFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsNoDepthWriteFlag;	//	added November 2026 (version 5)	//	added November 2026 (version 4)
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsIrregularFlag = theUnrotatedMeshSet->itsMeshes[theLevel]->itsIrregularFlag;	//	added December 2026 (version 6.1, step 8)
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsDotLight = theUnrotatedMeshSet->itsMeshes[theLevel]->itsDotLight;	//	added December 2026 (version 6.3.9)
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsDotFirst = theUnrotatedMeshSet->itsMeshes[theLevel]->itsDotFirst;
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsDotCount = theUnrotatedMeshSet->itsMeshes[theLevel]->itsDotCount;
 	}
 
 	//	Clear any unneeded levels of detail.
@@ -3844,13 +4165,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		else
 			aFrame->itsPoints[s] = nil;
 
+		//	Version 6.3.9:  the objects' own axes and radius for their steady dots,
+		//	which both parts share (the identity and 0 until part 0 sets them).
+		for (k = 0; k < 9; k++)
+			aFrame->itsDotFrame[s][k] = (k % 4 == 0 ? 1.0f : 0.0f);
+		aFrame->itsDotRadius[s] = 0.0f;
 		for (p = 0; p < 2; p++)
 		{
 			if (p < NumObjectParts(t))
 			{
 				if (aFrame->itsMeshSets[s][p] == nil)
 					aFrame->itsMeshSets[s][p] = MakeEmptyMeshSet();
-				[self writeRotatedObject:s part:p intoMeshSet:aFrame->itsMeshSets[s][p] modelData:md facePlacement:NULL];
+				[self writeRotatedObject:s part:p intoMeshSet:aFrame->itsMeshSets[s][p] modelData:md facePlacement:NULL
+					dotFrame:(p == 0 ? aFrame->itsDotFrame[s] : NULL) dotRadius:(p == 0 ? &aFrame->itsDotRadius[s] : NULL)];
 			}
 			else
 				aFrame->itsMeshSets[s][p] = nil;
@@ -4622,10 +4949,20 @@ static id<MTLRenderPipelineState> MakePipelineState(
 		uint8_t	theIrregularFlag = 1;
 		[theCompileTimeConstants setConstantValue:&theIrregularFlag type:MTLDataTypeBool withName:@"gIrregularGalaxyValue"];
 	}
+	if (aShading == ShadingDot)	//	added December 2026 (version 6.3.9); optional too
+	{
+		uint8_t	theDotFlag = 1;
+		[theCompileTimeConstants setConstantValue:&theDotFlag type:MTLDataTypeBool withName:@"gDotModeValue"];
+	}
 	theGPUVertexFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesVertexFunction"
 								constantValues:theCompileTimeConstants error:&theError];
-	theGPUFragmentFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesFragmentFunction"
-								constantValues:theCompileTimeConstants error:&theError];
+	if (aShading == ShadingDot)	//	version 6.3.9:  the dots' own fragment function, which takes no constants
+		theGPUFragmentFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesDotFragmentFunction"];
+	else
+		theGPUFragmentFunction	= [aGPUFunctionLibrary newFunctionWithName:@"CurvedSpacesFragmentFunction"
+									constantValues:theCompileTimeConstants error:&theError];
+	if (aShading == ShadingDot && (theGPUVertexFunction == nil || theGPUFragmentFunction == nil))
+		return nil;	//	no dots (see -makeEllipticalPipelineStatesWithLibrary:)
 
 	//	vertex descriptor
 
@@ -5446,6 +5783,98 @@ static bool CenterpieceIsTransparent(	//	added November 2026 (version 4)
 		 || aCenterpieceType == CenterpieceGalaxyCluster	//	added November 2026 (version 5)
 		 || aCenterpieceType == CenterpieceQuasar			//	added November 2026 (version 6.0.1)
 		 || aCenterpieceType == CenterpieceIrregularGalaxy);	//	added December 2026 (version 6.1, step 8)
+}
+
+//	Added December 2026 (version 6.3.9):  the kinds whose images become steady dots when smaller
+//	than a pixel (see "The steady dots" in CurvedSpacesGPUFunctions.metal).  Point sources and stars
+//	are points already, and the Shape of Space cube and the observer's dart have no light table.
+static bool KindHasDots(
+	CenterpieceType	aKind)
+{
+	switch (aKind)
+	{
+		case CenterpieceEarth:
+		case CenterpieceGalaxy:
+		case CenterpieceGyroscope:
+		case CenterpieceEllipticalGalaxy:
+		case CenterpieceGalaxyCluster:
+		case CenterpieceQuasar:
+		case CenterpieceIrregularGalaxy:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static void SetMeshDotLight(
+	Mesh			*aMesh,		//	may be nil
+	unsigned int	aDotLight,
+	unsigned int	aFirst,
+	unsigned int	aCount)
+{
+	if (aMesh == nil)
+		return;
+	aMesh->itsDotLight	= aDotLight;
+	aMesh->itsDotFirst	= aFirst;
+	aMesh->itsDotCount	= aCount;
+}
+
+//	The light table's parts were worked out from these very meshes (see CurvedSpacesDotLight.h).
+_Static_assert(DOT_LIGHT_EARTH_FIRST_3 - DOT_LIGHT_IRREGULAR_FIRST == GPU_DOT_FLAT_ENTRIES * NUM_IRREGULAR_VARIANTS,
+				"the light table's irregular galaxies differ in number from the program's");
+_Static_assert(DOT_LIGHT_FLAT_ENTRIES == GPU_DOT_FLAT_ENTRIES
+			&& DOT_LIGHT_FACE_ENTRIES == GPU_DOT_FACE_ENTRIES
+			&& DOT_LIGHT_GRID_ENTRIES == GPU_DOT_GRID_ENTRIES,
+				"the light table's layout differs from the GPU functions'");
+_Static_assert(MAX_NUM_LOD_LEVELS >= 4, "the light table has four levels of Earth");
+
+static void SetObjectDotLights(
+	CenterpieceType	aKind,
+	MeshSet			*aMeshSet)	//	the kind's part 0, unrotated;  may be nil
+{
+	//	Added December 2026 (version 6.3.9):  each level of the kind's meshes gets the light model
+	//	of its steady dots, the part of the light table that make-dot-light.py worked out from that
+	//	same mesh.  The galaxy cluster's nearer images (levels 0 and 1) and its spirals (part 1)
+	//	have none:  only its distant image, a single glow, becomes a dot.
+	unsigned int	theLevel;
+
+	if (aMeshSet == nil)
+		return;
+
+	switch (aKind)
+	{
+		case CenterpieceEarth:	//	the grid of directions for the finer meshes, the sum over its faces for the coarsest
+			SetMeshDotLight(aMeshSet->itsMeshes[0], GPU_DOT_LIGHT_GRID,  DOT_LIGHT_EARTH_FIRST_0, DOT_LIGHT_EARTH_GRID);
+			SetMeshDotLight(aMeshSet->itsMeshes[1], GPU_DOT_LIGHT_GRID,  DOT_LIGHT_EARTH_FIRST_1, DOT_LIGHT_EARTH_GRID);
+			SetMeshDotLight(aMeshSet->itsMeshes[2], GPU_DOT_LIGHT_GRID,  DOT_LIGHT_EARTH_FIRST_2, DOT_LIGHT_EARTH_GRID);
+			SetMeshDotLight(aMeshSet->itsMeshes[3], GPU_DOT_LIGHT_FACES, DOT_LIGHT_EARTH_FIRST_3, DOT_LIGHT_EARTH_COUNT_3);
+			break;
+
+		case CenterpieceGyroscope:
+			SetMeshDotLight(aMeshSet->itsMeshes[0], GPU_DOT_LIGHT_GRID, DOT_LIGHT_GYROSCOPE_FIRST, DOT_LIGHT_GYROSCOPE_GRID);
+			break;
+
+		case CenterpieceGalaxy:
+			SetMeshDotLight(aMeshSet->itsMeshes[0], GPU_DOT_LIGHT_FLAT, DOT_LIGHT_GALAXY_FIRST, 1);
+			break;
+
+		case CenterpieceIrregularGalaxy:
+			SetMeshDotLight(aMeshSet->itsMeshes[0], GPU_DOT_LIGHT_FLAT, DOT_LIGHT_IRREGULAR_FIRST, NUM_IRREGULAR_VARIANTS);
+			break;
+
+		case CenterpieceEllipticalGalaxy:
+		case CenterpieceQuasar:
+			for (theLevel = 0; theLevel < MAX_NUM_LOD_LEVELS; theLevel++)
+				SetMeshDotLight(aMeshSet->itsMeshes[theLevel], GPU_DOT_LIGHT_GLOWS, 0, 0);
+			break;
+
+		case CenterpieceGalaxyCluster:
+			SetMeshDotLight(aMeshSet->itsMeshes[2], GPU_DOT_LIGHT_GLOWS, 0, 0);
+			break;
+
+		default:
+			break;
+	}
 }
 
 //	Added November 2026 (version 6.0.1):  the quasar's glows (see QUASAR_HOST_RADIUS etc.),

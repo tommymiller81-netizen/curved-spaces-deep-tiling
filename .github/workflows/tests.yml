@@ -62,10 +62,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install clang and the blocks runtime
+      #   (Version 6.3.9:  numpy and Pillow for the steady dots' light table, below.)
+      - name: Install clang, the blocks runtime, numpy and Pillow
         run: |
           sudo apt-get update --quiet
-          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev
+          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev python3-numpy python3-pil
 
       - name: Run the tests (full set)
         run: |
@@ -73,6 +74,16 @@ jobs:
           bash "$TESTS/run-tests.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
           bash "$TESTS/support/ci/report.sh" "Tests on Linux" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'system:|compiler:|^[0-9]+ checks, |identical:|ALL OF THE TESTS PASSED'
+
+      #   Version 6.3.9:  the steady dots' light table, worked out again from the program's own
+      #   meshes and images, must agree with CurvedSpacesDotLight.h (see "Read Me - Tests.txt").
+      - name: Check the steady dots' light table
+        if: success() || failure()
+        run: |
+          set +e
+          bash "$TESTS/support/dots/check-dot-light.sh" 2>&1 | tee "$RUNNER_TEMP/dot-light.txt"
+          bash "$TESTS/support/ci/report.sh" "The steady dots' light table" "${PIPESTATUS[0]}" "$RUNNER_TEMP/dot-light.txt" \
+              'system:|FAILED|the header:'
 
   macos:
     name: Tests and build on macOS
@@ -330,9 +341,10 @@ jobs:
     runs-on: ubuntu-24.04
     #   The 111 breakages, four at a time, took 34 to 37 minutes on 21 December
     #   2026, and 45 minutes were not enough on a slower computer the same day
-    #   (104 noticed, none missed, when the job was stopped).  The limit only
-    #   ends a run that hangs.
-    timeout-minutes: 90
+    #   (104 noticed, none missed, when the job was stopped);  the 116 of 24
+    #   December took 40 to 50 minutes.  Version 6.3.9 makes them 160, so the
+    #   limit is 150 minutes.  It only ends a run that hangs.
+    timeout-minutes: 150
     steps:
       - name: Get the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1

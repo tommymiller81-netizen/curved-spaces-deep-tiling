@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.7)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.9)
 =======================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -6,8 +6,9 @@ These tests check the code of the de Sitter view (see "The de Sitter view" in
 GPU (graphics processor) source on the main processor.  They open no window
 and do not use Metal, so they also run on a computer that is not a Mac.
 Since version 6.3.3 they also check the keys, the game controller and the cheat
-sheet (tests 14 and 15), and since version 6.3.7 GitHub's Mac runs the program
-itself to test its saved views (test 17).
+sheet (tests 14 and 15), since version 6.3.7 GitHub's Mac runs the program
+itself to test its saved views (test 17), and since version 6.3.9 they check
+the steady dots that far images become (test 18).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -43,7 +44,10 @@ only and give their own dates.  Every test passed.  The full set took
 10 seconds, and with version 6.3.4, which adds part 9 of test 2, the full
 set took 4 minutes 28 seconds (times vary a little from run to run).  With
 version 6.3.5, which adds test 16 and part 10 of test 2, the full set took
-4 minutes 34 seconds and the short set 1 minute 8 seconds.  On macOS the
+4 minutes 34 seconds and the short set 1 minute 8 seconds.  With version
+6.3.9, which adds part 8 of test 5 and test 18, the full set took 5 minutes
+16 seconds and the short set 1 minute 23 seconds, on another Linux computer
+(x86-64, four cores, clang 18.1.3), on 24 December 2026.  On macOS the
 numbers differ a little (see "Tests on GitHub").
 
 
@@ -810,7 +814,10 @@ What the tests check
     with "note:", which GitHub's summary shows, and doesn't count the checks
     it couldn't make.  With all of them, test 12 has 154 checks.  A window on
     another desktop (Space) can't be made by a test, so that case is left to
-    check 19 below.
+    check 19 below.  On GitHub's Mac (macOS 26.7.3) on 24 December 2026,
+    test 12 passed its 148 checks:  that Mac's window server never said that
+    the window was in sight, as when a display is off, so the 6 checks of a
+    covered window weren't made.  Those of a minimized window were.
 
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
@@ -1111,6 +1118,120 @@ What the tests check
     saved.  With both mended the same day, all 94 checks passed, and the views
     opened came back within 1.2 x 10^-16 of the views saved.
 
+18. The steady dots (test-gpu-dots.cpp;  since version 6.3.9).
+
+    Since version 6.3.9 an object's image smaller than about two pixels
+    across is drawn as a steady dot with the image's light (see "The steady
+    dots" in the main Read Me, and the note of that name in
+    CurvedSpacesGPUFunctions.metal).  The test runs the program's own GPU
+    source on the processor, in single precision as tests 4 and 5 do, against
+    what it works out itself in double precision, in hyperbolic, flat and
+    spherical space.  The observer looks along a line of sight with a field
+    of view of 90 degrees across an image of 1,000 by 800 pixels, and each
+    object sits at the center of its tile, turned and sized at random, at a
+    distance and an angle from the view's center.  Its draws are marked as the
+    renderer marks every draw of a placement's objects (GPU_PLACEMENT_OBJECTS),
+    so that neither the mesh nor the dot takes the inverse-square factor.  The
+    test makes 81,626 checks, in under a second, in nine parts.
+
+    (a) The dot's shape:  the matrix G from the object's own units to the
+        screen's pixels, the image's radius, the direction and length of N
+        (along the line of sight, towards the observer), 1/D (D being the
+        observer's distance in the object's own units) and the depth's slope
+        b, against the derivatives of the projection of the object's own
+        points near its center (by finite differences) and the observer's
+        place in the object's own units:  400 placements in each geometry,
+        all within 2.3 x 10^-6.
+    (b) The light table, CurvedSpacesDotLight.h, as the GPU reads it:  each
+        kind's light from random directions, sizes and distances, against
+        its light worked out from the table's entries.  The flat images'
+        perspective factor within 5.9 x 10^-8 at the grid's points and
+        9.3 x 10^-7 between them, Earth's faces within 6.9 x 10^-7, its grids
+        within 2.5 x 10^-7 and the gyroscope's within 5.7 x 10^-7.  (The
+        entries themselves are checked against the program's meshes and
+        images:  see "The steady dots' light table" below.)
+    (c) Perspective, end to end:  white objects whose light the test works
+        out itself (a flat square, a cube with each face cut in four, and a
+        sphere of 320 faces, its grid fitted as Earth's is), the light that
+        the GPU gives each against the area of its image on the screen, the
+        sum of its faces' images, each a polygon whose corners the test
+        projects in double precision.  First on the line of sight, from far
+        off to 1/D = 6 (in a hyperbolic space, an object 6 times its usual
+        size), then as the dots are drawn, images 0.05 to 2 pixels in radius
+        anywhere in the view.  The largest errors:  the square's 0.47% where
+        |b| is up to 1 and 1.3% up to 2;  the cube's 0.036% up to 1/D = 3
+        and 0.93% at 6;  the sphere's 0.59%.  Without perspective the cube's
+        light would be off by as much as 29% (3 times its usual size, at a
+        distance of 8 in a hyperbolic space).
+    (d) The handover:  the mesh's share of the light and the dot's add up to
+        1 at every radius, the dot taking none from 2 pixels up and all of
+        it from 1 pixel down, where the mesh is left out:  for the test's
+        cube (600 images 0.6 to 2.6 pixels in radius, within 8.4 x 10^-8),
+        and for Weeks' galaxy from the program's table (367 images), whose
+        dot hands over at the radius of its light and is centered on its
+        light's center.  Each dot's sigma, and its quad's corners 4 sigma
+        from its center on the screen (within 3.6 x 10^-5 pixel).
+    (e) The dot's fragments:  their light summed over the pixels is the
+        dot's light, within 0.4% wherever its center is in its pixel (at a
+        sigma of 0.6 pixel;  within 0.05% from 0.7 up), and their alpha is 0
+        on a black background, so that the dots add.
+    (f) The depth:  the depth point lies the object's reach from its center
+        towards the observer (within 1.2 x 10^-7, its direction within
+        6.7 x 10^-8 radian), and the dot's depth is that of the mesh's
+        vertex there, within 6 x 10^-8 with the usual depth (600 dots) and
+        within 10^-7 with the reversed depth of hyperbolic spaces (200).
+    (g) Faint dots:  drawn by their chance p and then 1/p times brighter,
+        so that their light is right on average (20,000 draws at each of
+        three peaks, each mean within 4 standard deviations, as the test
+        asks:  0.3 to 1.1 here), and the four corners of a dot always
+        together.
+    (h) The glows of the elliptical galaxy, the quasar and the far galaxy
+        cluster:  the King profile's light over the unit disk,
+        GPU_DOT_KING_LIGHT, against its closed form and the fragment
+        function's own profile (0.195254031 and 0.195254048), and the glow's
+        sigma per radius;  then in each geometry 200 glows 0.5 to 3.6 pixels
+        in radius, round or flattened, at the object's center or away from
+        it, against the light of their mesh, the program's own fragment
+        function integrated over the image of the glow's disk, whose size
+        the test takes from the mesh's own vertices.  On a black background
+        the dot has w times the mesh's light and alpha 0, and the mesh the
+        rest (within 7.4 x 10^-6);  on a white one the dot has w times the
+        mesh's color and alpha, and the darkening of the two adds up to the
+        mesh's alone (within 7 x 10^-6);  the 16-gon's corners lie 4 sigma
+        out.  Last the quasar's three glows, faint, which share its center:
+        each drawn by its chance and 1/p times brighter, and nested, each
+        drawn only with those more likely to be drawn.
+    (i) Each kind's own axes and radius, which DotFrameAndRadius() in the C
+        code works out and the renderer passes on:  the rows of the object's
+        turn, scaled as the renderer scales its mesh
+        (ScaleCenterpieceVertex()), and the radius of its farthest point,
+        for the four kinds and the elliptical galaxy, at four sizes, in each
+        geometry (60 frames, within 4 x 10^-8).
+
+    The steady dots' light table.  CurvedSpacesDotLight.h holds each kind's
+    light as seen from any direction, worked out by support/dots/
+    make-dot-light.py from the program's own meshes, which
+    support/dots/dump-meshes.c prints with the program's own C code, and its
+    own images (CurvedSpacesTextures.xcassets), read as the GPU reads them:
+    a 2D image premultiplied in 8 bits, as Core Graphics does, then
+    sRGB-decoded, and Earth's cube map sRGB-decoded.  The script checks its
+    own work:  the galaxy's light against CLUSTER_SPIRAL_IMAGE_LIGHT, which
+    other code worked out, the irregular galaxy's 24 images against one
+    another (equal by design), the grids against the light worked out
+    between their points, the King profile against its closed form, and in
+    perspective Earth's light against its light worked out point by point
+    and the gyroscope's against its images drawn in perspective.  The
+    numbers are at the top of the header.  support/dots/check-dot-light.sh
+    works the table out again and compares it with the header, whose 64,346
+    numbers must agree to within 10^-6 of each:  on 24 December 2026 they
+    agreed exactly, in 104 seconds.  GitHub runs it in the job "Tests on
+    Linux".  After a change to the meshes or the images,
+
+        bash support/dots/check-dot-light.sh write
+
+    writes the header anew.  It needs numpy and Pillow (on Debian and Ubuntu
+    the packages python3-numpy and python3-pil).
+
 
 What the tests cannot check
 ---------------------------
@@ -1129,10 +1250,15 @@ The renderer and the Light tab's controls are written in Objective-C.  GitHub
 compiles them at every push, with the rest of the program, and runs the program
 for the panel's pictures (since version 6.3.6) and for test 17 (since version
 6.3.7), but no test there checks what the view draws.  Among what no test runs
-is the renderer's part of version 6.3.9, which marks each draw of a
-placement's objects so that they take no inverse-square factor
-(-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m);  check 18 looks at
-it.
+are the renderer's parts of version 6.3.9:  the mark on each draw of a
+placement's objects that spares them the inverse-square factor
+(-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m), which check 18
+looks at, and the steady dots' pipelines, their light table's buffer, each
+mesh's light model, the objects' frames and radii, the faintest dot that the
+color buffer keeps (-dotLeastPeakWithModelData:) and the passes that draw the
+dots, which check 20 looks at.  Nor does any test run the GPU's own blending
+of the dots:  test 18 checks the colors and alphas that their fragments give,
+for blending with premultiplied colors.
 
 So the program must be looked at on a Mac before a release.  The section
 "Checks to make on a Mac" lists what to look for.
@@ -1146,7 +1272,8 @@ GitHub run these tests at every push to any branch, and for every pull
 request from another copy of the repository.  It runs three jobs, each on
 one of GitHub's computers:
 
--   Tests on Linux:  the full set.
+-   Tests on Linux:  the full set;  then, since version 6.3.9, the steady
+    dots' light table (support/dots/check-dot-light.sh;  see test 18).
 -   Tests and build on macOS:  the full set;  then build-mac.sh, which
     compiles and links the whole program;  then, since version 6.2.1, the
     built program's icon file, which must unpack to the ten images of the
@@ -1219,7 +1346,7 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 116 breakages.  31 are of what version 6.2 added on 9 December
+The list has 160 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -1275,12 +1402,43 @@ as it;  no factor for any draw, the walls' too;  and points and stars spared
 the law in a placement's draw.  Test 5 (part 8) noticed all 5 on 24 December
 2026, and test 4 noticed K03 too.  The renderer's part, which sets the flag
 on each draw of a placement's objects, is Objective-C, which the breakages,
-run on Linux, don't reach.
+run on Linux, don't reach.  (Since version 6.3.9, K01 and K03 break the
+mesh's line alone, as the dot's light has the same one;  test 18 notices K01
+too.)  44 (L01 to L44) are of version 6.3.9's steady dots:  the handover
+from the mesh to the dot (the dot's share not smoothed, the mesh keeping all
+its light or drawn when its dot has it all, the dot's light not weighted, a
+glow handed over at a solid's radii);  the image's
+size and the observer's distance as the vertex function works them out (the
+radius from the smallest stretch, N not turned towards the observer, b and
+1/D without the center's w);  each kind's light in perspective from the
+light table (the faces' light without perspective, with t^-2, without its
+second-order term or with the wrong side of a face's plane;  a flat image's
+light without |N.z| or its perspective factor, its grid's weights the wrong
+way round or read across its rows;  the grids' light without
+1/(1 - kappa^2 R^2), without their faces' ratio or with it upside down, and
+the grid's lower half folded wrong);  the glows' light (without the King
+profile's, not in the darker brown on white, without their flattening);  the
+dot's Gaussian (twice too bright, drawn only 2 sigma out, without its least
+sigma, a solid's sigma r/2);  a flat image's dot off its light's center or
+handed over at the object's reach;  the depth point and the depths;  the
+faint dots (not made brighter, their corners deciding apart, a quasar's
+glows not nested, their chance from twice their peak);  a dot on white
+without its alpha's white;  the glows' constants;  each kind's own axes and
+radius in the C code (the turn's columns for its rows, the radius not scaled
+with the object, the gyroscope's scale taken at its farthest point);  and a
+dot dimmed by the inverse square, which its image is not.  Test 18 noticed
+all 44 on 24 December 2026, each in a quick build of test 18 alone, and L28,
+L36, L41 and L44 also in the whole short set as the script runs it.  L44
+went unnoticed at first:  test 18's draws did not carry the mark that the
+renderer gives a placement's objects, so mesh and dot alike took the factor.
+Now they carry it.  The renderer's part of the dots is Objective-C again.
 
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
 45 minutes, with 104 of them noticed and none missed, so since version 6.3.8
-the limit is 90 minutes.  It only ends a run that hangs.
+the limit is 90 minutes.  The 116 of 24 December took 40 to 50 minutes, and
+with the steady dots' 44 the limit is 150 minutes since version 6.3.9.  It
+only ends a run that hangs.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
@@ -1300,7 +1458,7 @@ check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 (since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3), check 13
 (since version 6.3.4), check 14 (since version 6.3.5), check 15 (since
 version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
-6.3.8), check 18 and check 19 (since version 6.3.9).
+6.3.8), and checks 18 to 20 (since version 6.3.9).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -1697,6 +1855,31 @@ until it is fixed.
         main window filling the screen:  the Downloads window shows where you
         are.
 
+20. The steady dots (since version 6.3.9).  Open Hyperbolic First.  In the
+    Light tab, turn the de Sitter view off.  In the Objects tab, show a row of
+    Earths at the tile centers, at size 1;  in the Tiling tab, build the
+    tiling to 6.0 or more, so that the farthest Earths' images are a pixel or
+    two across.
+
+    -   Turn slowly, and fly:  the far objects shine steadily, without
+        twinkling.  (Up to version 6.3.8 they twinkled.)
+    -   Fly towards a far object:  as its image grows from about two to four
+        pixels across, the dot gives way to the object's image with no jump in
+        its brightness.  Fly away from a near one:  the same, the other way.
+    -   A far Earth's dot brightens and dims a little as Earth turns.
+    -   Show spiral galaxies, elliptical galaxies and quasars in place of
+        Earth:  their far images become steady dots too.  Point sources and
+        stars look as in version 6.3.8.
+    -   Turn the light background on (View > Light Background):  the far
+        objects are steady dark dots.  The faintest show as fewer, darker
+        dots, the same ones from frame to frame as you turn.
+    -   Show a row of many objects a tile (Several per tile, 64):  where far
+        objects crowd together, their dots add up to a brighter haze, without
+        flicker.
+    -   Note the frame rate with many objects, against version 6.3.8 kept
+        beside it.
+    -   Turn the de Sitter view on:  everything looks as in version 6.3.8.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -1725,6 +1908,7 @@ test-gpu-reversed-depth.cpp     test 13 (since version 6.3.1)
 test-controls.c                 test 14 (since version 6.3.3);  also writes the
                                 cheat sheet's page (see test 14)
 test-tiles-in-view.c            test 16 (since version 6.3.5)
+test-gpu-dots.cpp               test 18 (since version 6.3.9)
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
@@ -1734,6 +1918,14 @@ support/gpu/before-the-view/    the GPU source of 7 December 2026, just before
                                 the view (commit 548e61a), for test 4
 support/linux/                  the stand-ins for Linux
 support/breakages.py            the deliberate breakages
+support/dots/make-dot-light.py  works out the steady dots' light table,
+                                CurvedSpacesDotLight.h (since version 6.3.9;
+                                see test 18)
+support/dots/dump-meshes.c      prints the program's Earth and gyroscope
+                                meshes for it
+support/dots/check-dot-light.sh
+                                checks the table against the meshes and
+                                images, or writes it anew
 support/mac/compile-gpu-functions.m
                                 compiles the GPU functions with Metal's
                                 compiler, as the program does when it starts

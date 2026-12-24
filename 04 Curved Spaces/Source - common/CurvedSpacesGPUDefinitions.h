@@ -26,7 +26,8 @@ enum
 	BufferIndexTileSeeds		= 4,
 	BufferIndexPlacementData	= 5,
 	BufferIndexTileFills		= 6,	//	added December 2026 (version 6.1):  see ObjectPlacementData
-	BufferIndexVariety			= 7		//	added December 2026 (version 6.1):  see ObjectVarietyData
+	BufferIndexVariety			= 7,	//	added December 2026 (version 6.1):  see ObjectVarietyData
+	BufferIndexDotLight			= 8		//	added December 2026 (version 6.3.9):  see GPU_DOT_LIGHT_NONE
 };
 
 //	Added November 2026 (version 5):  several objects in each tile, at the points of a table
@@ -117,6 +118,81 @@ enum
 //									draws that set neither flag:  the walls, the vertex figures and your own
 //									images.  See DepthCueFactor() in CurvedSpacesGPUFunctions.metal.
 #define GPU_PLACEMENT_OBJECTS		2u
+//
+//	Added December 2026 (version 6.3.9):  the steady dots (see the note "The steady dots" in
+//	CurvedSpacesGPUFunctions.metal).  A draw of a placement's objects whose itsDotLight is one of the
+//	light models below shares the light of each image whose radius on the screen is less than
+//	GPU_DOT_START_RADIUS_PX between its mesh and a dot, which has all of it at GPU_DOT_FULL_RADIUS_PX
+//	and below.  The renderer draws the dots right after the meshes, the same instances with the same
+//	placement data, with a dot pipeline (gDotMode).  The light table (BufferIndexDotLight, written by
+//	support/dots/make-dot-light.py as CurvedSpacesDotLight.h) holds the light of each kind of object as
+//	seen from any direction, worked out from the program's own meshes and images:  the sums, over the
+//	image of the object drawn in its own units without perspective, of the fragments' red, green, blue
+//	and alpha, and of the largest of each fragment's red, green and blue (for the redshift colors).
+//	Its entries are float4s:
+//		GPU_DOT_LIGHT_FLAT		a flat square, Weeks' galaxy or one of the irregular galaxy's images, seen
+//								with light L |n.z| F:  image k's block of GPU_DOT_FLAT_ENTRIES entries at
+//								itsDotFirst + GPU_DOT_FLAT_ENTRIES k, for itsDotCount images, the image being
+//								the slice (see ObjectVarietyData's itsVariant):  L (r, g, b, alpha), (max, its
+//								radius, and the center (u, v) of its light), (0, 0, 0, 0), then its perspective
+//								factor F (see below) as log F at the GPU_DOT_FLAT_GRID_SIDE² points of a grid,
+//								four to an entry
+//		GPU_DOT_LIGHT_GLOWS		the glows of the elliptical galaxy, the quasar and a distant galaxy cluster,
+//								each vertex its own glow's:  its color times the King profile's light over
+//								the glow's disk;  the table isn't used
+//		GPU_DOT_LIGHT_FACES		the itsDotCount faces of a convex mesh, seen with light the sum of
+//								max(0, n.v) L (in perspective, see below):  GPU_DOT_FACE_ENTRIES entries for
+//								each, (nx, ny, nz, max), (r, g, b, alpha), the center c of its light and the
+//								distance h = n.c of its plane from the object's center (cx, cy, cz, h), and the
+//								second moments of its light about c, (Sxx, Syy, Szz, Sxy), (Sxz, Syz, 0, 0)
+//		GPU_DOT_LIGHT_GRID		the light seen from each direction of a grid on the octahedron, which the
+//								GPU interpolates (see DotTableLight()):  (R, the number of faces, 0, 0), then at
+//								each of its (M + 1)² points, M = itsDotCount, GPU_DOT_GRID_ENTRIES entries,
+//								the light's L0, L1 and L2 (see below) as (r, g, b, alpha) of each and then the
+//								max of each, (max0, max1, max2, 0), then the faces, if any, as above
+//	A light model other than GPU_DOT_LIGHT_NONE needs the light table bound;  GPU_DOT_LIGHT_NONE
+//	draws every image as its mesh, as before.
+//
+//	The light seen without perspective is right to first order only.  In perspective the nearer parts of an
+//	object look larger and the farther ones smaller, and in a hyperbolic space that doesn't go away with
+//	distance:  a depth δ there changes the scale of an image by about e^δ however far the object is.
+//	For a flat image the factor is exact.  Its point (u, v) is the 4-vector C + u a0 + v a1, whose clip
+//	coordinates are B + u S0 + v S1, so its image's area there is the area at its center times
+//	(1 + u b0 + v b1)^-3, with b = (S0.w, S1.w) / B.w, and F(b) is the mean of that over the image's light.
+//	The grid has b0, b1 = -GPU_DOT_FLAT_GRID_REACH + 2 GPU_DOT_FLAT_GRID_REACH i / (GPU_DOT_FLAT_GRID_SIDE - 1),
+//	point (i, j) being number j GPU_DOT_FLAT_GRID_SIDE + i;  beyond it the GPU takes its edge.
+//	A solid object, Earth or the gyroscope, seen from the direction v at the distance D in the projective model,
+//	in its own units, with kappa = 1/D:  a piece of a face at x is seen while the eye is in front of the
+//	face's plane, n.v > kappa h, with its area without perspective times (n.v - kappa h) / (n.v) (1 - kappa v.x)^-3.
+//	For faces the GPU takes that factor's mean over each face's light to second order in x - c (see DotFacesLight()).
+//	For a grid it takes (L0 + kappa L1 + kappa² L2) / (1 - (kappa R)²), the three fitted to the object's light
+//	worked out in perspective at each grid point (R being Earth's radius, or 0), times, if the grid has faces, their
+//	light in perspective over their light without (the gyroscope's:  its grid holds what their sum leaves out,
+//	the parts that others hide).  Kappa is taken no larger than GPU_DOT_LARGEST_KAPPA.  In a hyperbolic space,
+//	far off, kappa is about the object's size (1 for Earth or the gyroscope at its usual size, so R/D is 0.1
+//	there), and an object more than 6 times its usual size takes the light of one 6 times its usual size.
+#define GPU_DOT_FLAT_GRID_SIDE			25
+#define GPU_DOT_FLAT_GRID_REACH			3.0f
+#define GPU_DOT_FLAT_ENTRIES			(3 + (GPU_DOT_FLAT_GRID_SIDE * GPU_DOT_FLAT_GRID_SIDE + 3) / 4)
+#define GPU_DOT_FACE_ENTRIES			5
+#define GPU_DOT_GRID_ENTRIES			4
+#define GPU_DOT_LARGEST_KAPPA			6.0f	//	1/D at most, in the object's own units (Earth and the gyroscope reach 0.1 from their centers)
+#define GPU_DOT_LIGHT_NONE				0u
+#define GPU_DOT_LIGHT_FLAT				1u
+#define GPU_DOT_LIGHT_GLOWS				2u
+#define GPU_DOT_LIGHT_FACES				3u
+#define GPU_DOT_LIGHT_GRID				4u
+#define GPU_DOT_START_RADIUS_PX			2.0f	//	an image's radius on the screen at which its dot starts to take over
+#define GPU_DOT_FULL_RADIUS_PX			1.0f	//		and at which the dot has all its light
+#define GPU_DOT_GLOW_START_RADIUS_PX	3.0f	//	the same for a glow, its radius being the King profile's edge
+#define GPU_DOT_GLOW_FULL_RADIUS_PX		1.5f
+#define GPU_DOT_MIN_SIGMA_PX			0.6f	//	a dot's smallest Gaussian radius:  sampled once per pixel, its light
+												//		then varies by less than 0.4% with its place in the pixel
+#define GPU_DOT_SIGMA_PER_RADIUS		0.70710678f	//	a solid image's dot:  sigma = r/√2, its peak the mean brightness of a disk of radius r
+#define GPU_DOT_GLOW_SIGMA_PER_RADIUS	0.17628285f	//	a glow's:  sigma = r sqrt(K/2π), its peak the King profile's center (K = GPU_DOT_KING_LIGHT);
+													//		below GPU_DOT_GLOW_START_RADIUS_PX that is less than GPU_DOT_MIN_SIGMA_PX
+#define GPU_DOT_KING_LIGHT				0.195254031f	//	the King profile over the unit disk (see EllipticalGalaxyGlow())
+#define GPU_DOT_REACH					4.0f	//	the disk on which a dot is drawn, in sigmas
 
 typedef struct
 {
@@ -133,6 +209,17 @@ typedef struct
 										//		round point;  a star's itsPointSizePx is its size factor (see StarIntensity())
 					itsDeSitter;		//	version 6.2:  GPU_DE_SITTER_... flags (version 6.3.9:  and GPU_PLACEMENT_OBJECTS),
 										//		0 for a draw that isn't a placement's objects
+	float			itsDotFrame[9],		//	version 6.3.9 from here on:  the steady dots (see GPU_DOT_LIGHT_NONE).
+										//		The object's own axes in its mesh's coordinates, by columns:
+										//		its spin and tilt times its size (see DotFrameAndRadius()
+										//		in CurvedSpacesOptions.c)
+					itsDotRadius;		//	the distance from the object's center to its farthest point,
+										//		in its own units as itsDotFrame scales them
+	unsigned int	itsDotLight,		//	GPU_DOT_LIGHT_NONE, ...
+					itsDotFirst,		//	the kind's first entry in the light table
+					itsDotCount,		//	its number of images or faces, or its grid's M
+					itsDotSeeds;		//	1 if tileSeeds holds the instances' seeds (see DotRandom()), else 0,
+										//		and then no faint dot is left out (see itsDotLeastPeak)
 } ObjectPlacementData;
 
 //	Added December 2026 (version 6.1):  one entry of a row's variety, laid out as ObjectVariety
@@ -205,6 +292,13 @@ typedef struct
 	//	in CurvedSpacesGPUFunctions.metal).  When it isn't 0, every matrix of the tiling group
 	//	gives w - z in place of w, except those of the de Sitter view's own instances.
 	float	itsReversedDepth;
+
+	//	Added December 2026 (version 6.3.9), also at the end:  the size of the image being drawn,
+	//	in pixels, for the steady dots (see "The steady dots" in CurvedSpacesGPUFunctions.metal),
+	//	and the least light at a dot's center that the color buffer keeps (0 for no least).
+	float	itsImageWidthPx,
+			itsImageHeightPx,
+			itsDotLeastPeak;
 
 } CurvedSpacesUniformData;
 

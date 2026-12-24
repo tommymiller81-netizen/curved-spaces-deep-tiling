@@ -128,6 +128,7 @@ static LD Dot4(const LD a[4], const LD b[4])	{ return a[0]*b[0] + a[1]*b[1] + a[
 static CurvedSpacesUniformData	gUniforms;
 static double					gProjection[4][4];	//	acts on row vectors
 static float4x4					gIdentity;
+static const float4						gNoDotLight[2] = {};	//	version 6.3.9:  the steady dots' light tables, never read here (no draw has a light model)
 static std::vector<ObjectVarietyData>	gVariety(GPU_SCATTER_POOL_SIZE);
 static std::vector<double>				gVarietyMatrix(9 * GPU_SCATTER_POOL_SIZE);	//	the same turns and sizes, in double precision
 
@@ -183,7 +184,7 @@ static VertexOutput RunVertex(const float4x4 &aMatrix, uint anEntry, const Objec
 	in.pos = aPosition;
 	in.tex = aTex;
 	in.col = mk_float4(1.0f);
-	return CurvedSpacesVertexFunction(in, &aMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), 0u);
+	return CurvedSpacesVertexFunction(in, &aMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gNoDotLight, 0u);
 }
 
 static float4x4 GPUMatrix(const float m[16])
@@ -1013,7 +1014,7 @@ static void TestTriangle(uint aPipelineType, int aSpaceType, float aCurvature, f
 			in.tex = mk_float3(0.3f, 0.6f, 0.1f);
 		}
 		in.col = mk_float4(0.9f, 0.6f, 0.3f, 1.0f);
-		v[i] = CurvedSpacesVertexFunction(in, &theMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), 0u);
+		v[i] = CurvedSpacesVertexFunction(in, &theMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gNoDotLight, 0u);
 
 		//	The positions that the vertex function passes on are the ones it draws with.
 		if (theDeSitterObject)

@@ -51,6 +51,7 @@ static inline float4 mk_float4(float4 a)							{ return a; }
 using std::sqrt;	using std::exp;		using std::log;
 using std::sinh;	using std::cosh;	using std::tanh;	using std::acosh;
 using std::sin;		using std::cos;		using std::tan;		using std::atan2;	using std::atan;
+using std::floor;	//	version 6.3.9
 static inline float	rsqrt(float x)							{ return 1.0f / std::sqrt(x); }
 static inline float	min(float a, float b)					{ return (b < a ? b : a); }
 static inline float	max(float a, float b)					{ return (a < b ? b : a); }
@@ -62,6 +63,7 @@ static inline float	clamp(float x, float lo, float hi)		{ return min(max(x, lo),
 static inline float		dot(float2 a, float2 b)				{ return a.x*b.x + a.y*b.y; }
 static inline float		dot(float3 a, float3 b)				{ return a.x*b.x + a.y*b.y + a.z*b.z; }
 static inline float		dot(float4 a, float4 b)				{ return a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w; }
+static inline float		length(float2 a)					{ return std::sqrt(dot(a, a)); }	//	version 6.3.9
 static inline float		length(float3 a)					{ return std::sqrt(dot(a, a)); }
 static inline float		length(float4 a)					{ return std::sqrt(dot(a, a)); }
 static inline float3	normalize(float3 a)					{ return a * (1.0f / std::sqrt(dot(a, a))); }
