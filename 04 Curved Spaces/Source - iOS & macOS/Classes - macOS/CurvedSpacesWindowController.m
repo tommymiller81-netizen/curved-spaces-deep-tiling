@@ -4751,7 +4751,7 @@ CleanUpOpenSpace:
 		[theHeader setTextColor:[NSColor secondaryLabelColor]];
 		theHeader = AddLabel(theTab, @"Luminosity", NSMakeRect(theLumX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
 		[theHeader setTextColor:[NSColor secondaryLabelColor]];
-		[theHeader setToolTip:@"Each kind's luminosity, from 1/16 to 256 times the usual.  It multiplies the brightness before the inverse-square dimming, so with dimming on a more luminous object stays visible farther away."];
+		[theHeader setToolTip:@"Each kind's luminosity, from 1/16 to 256 times the usual.  It multiplies the light of the row's images, so a more luminous object stays visible farther away."];	//	version 6.3.9:  whether or not it is dimmed
 		theHeader = AddLabel(theTab, @"Fill", NSMakeRect(theFillX - 4.0, y + 4.0, theFillW + 8.0, 16.0), true);	//	version 6.1
 		[theHeader setAlignment:NSTextAlignmentCenter];
 		[theHeader setTextColor:[NSColor secondaryLabelColor]];
@@ -4840,7 +4840,7 @@ CleanUpOpenSpace:
 			[itsSlotLuminositySliders[s] setTag:(NSInteger) s];
 			[itsSlotLuminositySliders[s] setNumberOfTickMarks:13];
 			[itsSlotLuminositySliders[s] setAllowsTickMarkValuesOnly:YES];
-			[itsSlotLuminositySliders[s] setToolTip:@"Luminosity, from 1/16 to 256 times the usual.  It multiplies the brightness before the inverse-square dimming, so with dimming on a more luminous object stays visible farther away.  Double-click to restore the default."];
+			[itsSlotLuminositySliders[s] setToolTip:@"Luminosity, from 1/16 to 256 times the usual.  It multiplies the light of the row's images, so a more luminous object stays visible farther away.  Double-click to restore the default."];	//	version 6.3.9
 			itsSlotLuminosityValues[s] = AddLabel(theTab, @"", NSMakeRect(theLumX + theSliderW + 1.0, y + 3.0, theValueW, 18.0), true);
 
 			//	Added December 2026 (version 6.1):  the row's own fill, numbers and points, in a popover
@@ -4939,7 +4939,7 @@ CleanUpOpenSpace:
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawDeSitterMetric];
 	[itsDistanceLawPopUp addItemWithTitle:@"Elliptical (z + 1 = 1/cos d, D_L = sin d / cos² d)"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawEllipticalMetric];
-	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  By default de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in spherical spaces;  Restore Default goes back to that.  Elliptical is de Sitter's law in his elliptical space, with the horizon at d = π/2;  it is the default in spherical spaces while the de Sitter view is on.  The two laws below the line keep de Sitter's redshift and take the luminosity distance that his metric gives a source at rest, (z + 1)² times the one above them.  With them, inverse-square dimming also dims the objects that keep their size in the de Sitter view, by 1/(z + 1)⁴."];
+	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  By default de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in spherical spaces;  Restore Default goes back to that.  Elliptical is de Sitter's law in his elliptical space, with the horizon at d = π/2;  it is the default in spherical spaces while the de Sitter view is on.  The two laws below the line keep de Sitter's redshift and take the luminosity distance that his metric gives a source at rest, (z + 1)² times the one above them.  With them, inverse-square dimming also dims the Objects tab's objects, in every view, by 1/(z + 1)⁴."];	//	version 6.3.9:  in every view
 
 	//	Added December 2026 (version 6.2):  the de Sitter view, with a note on what it does in this space
 	y -= 30.0;
@@ -4972,6 +4972,8 @@ CleanUpOpenSpace:
 	itsDimmingCheckbox = AddCheckbox(theTab, @"Inverse-square dimming",
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandDimming:));
 	AttachRestoreDefaultMenu(itsDimmingCheckbox, kSettingDimming, self);
+	//	Added December 2026 (version 6.3.9):  which images it dims.
+	[itsDimmingCheckbox setToolTip:@"Dims point sources and stars, the walls, the vertex figures and your own images by (D₀/D_L)², with D_L from the Distance law.  The Objects tab's objects take no such factor, in any view:  an image larger than a pixel already dims as it shrinks, since its light falls as its area does.  With the Distance law's last two laws those objects are dimmed by 1/(z + 1)⁴ instead."];
 
 	//	Added November 2026 (version 6):  "Full brightness to:  D_L = D₀", on a log10 scale
 	y -= 30.0;
@@ -4980,7 +4982,7 @@ CleanUpOpenSpace:
 	itsDimmingReferenceSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
 							log10(MIN_DIMMING_REFERENCE), log10(MAX_DIMMING_REFERENCE),
 							self, @selector(deepTilingDimmingReferenceChanged:), kSettingDimmingReference);
-	[itsDimmingReferenceSlider setToolTip:@"Images keep their full brightness out to the luminosity distance D_L = D₀, and beyond it dim as (D₀/D_L)².  Double-click to restore the default."];
+	[itsDimmingReferenceSlider setToolTip:@"With inverse-square dimming, point sources and stars, the walls, the vertex figures and your own images keep their full brightness out to the luminosity distance D_L = D₀, and beyond it dim as (D₀/D_L)².  Double-click to restore the default."];	//	version 6.3.9:  which images
 	itsDimmingReferenceValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	y -= 32.0;

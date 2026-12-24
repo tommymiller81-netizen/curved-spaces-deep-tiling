@@ -104,6 +104,19 @@ enum
 //									get no inverse-square factor, because their apparent size carries it.
 //	(Which objects are drawn is the renderer's work:  see CollectDeSitterObjects().)
 #define GPU_DE_SITTER_PROPER_SIZE	1u
+//
+//	Added December 2026 (version 6.3.9):  in every view, every draw of a placement's objects
+//	(a row of the Objects tab) also sets
+//		GPU_PLACEMENT_OBJECTS		the draw is a placement's objects, which get no inverse-square factor in any
+//									view.  An image larger than a pixel already dims as it shrinks:  its light
+//									falls as its area does, so its light per pixel, its surface brightness,
+//									stays the same, and the inverse-square law shows only once an image is
+//									smaller than a pixel.  With one of the metric's two laws its light falls
+//									by 1/(z + 1)⁴ instead, as in the de Sitter view.  Point sources and stars,
+//									drawn by the point function, keep the inverse-square law, and so do the
+//									draws that set neither flag:  the walls, the vertex figures and your own
+//									images.  See DepthCueFactor() in CurvedSpacesGPUFunctions.metal.
+#define GPU_PLACEMENT_OBJECTS		2u
 
 typedef struct
 {
@@ -118,7 +131,8 @@ typedef struct
 					itsVarietyMode,		//	GPU_VARIETY_NONE, ... (see above)
 					itsSpikes,			//	version 6.1, step 8:  a star's diffraction spikes, GPU_SPIKES_NONE for a
 										//		round point;  a star's itsPointSizePx is its size factor (see StarIntensity())
-					itsDeSitter;		//	version 6.2:  GPU_DE_SITTER_... flags, 0 for a draw that isn't a placement's objects
+					itsDeSitter;		//	version 6.2:  GPU_DE_SITTER_... flags (version 6.3.9:  and GPU_PLACEMENT_OBJECTS),
+										//		0 for a draw that isn't a placement's objects
 } ObjectPlacementData;
 
 //	Added December 2026 (version 6.1):  one entry of a row's variety, laid out as ObjectVariety

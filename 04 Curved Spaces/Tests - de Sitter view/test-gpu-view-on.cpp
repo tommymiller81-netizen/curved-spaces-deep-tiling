@@ -2,7 +2,8 @@
 //
 //	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).  See "Read Me - Tests.txt".
 //
-//	Tests of the de Sitter view's GPU functions.  The program's real GPU source (converted by
+//	Tests of the de Sitter view's GPU functions (and, since version 6.3.9, of the placements'
+//	objects in every view:  part 8).  The program's real GPU source (converted by
 //	support/gpu/metal2cpp.py, compiled with support/gpu/metal_shim.h) runs here on the CPU in
 //	single precision, on instance matrices that the program's real C code makes
 //	(CollectDeSitterObjects(), DeSitterProperPlacement(), ConvertMatrix44ToSIMD(),
@@ -1475,6 +1476,186 @@ static void TestBlackBeyondRange()
 
 //	------------------------------------------------------------------
 
+//	------------------------------------------------------------------
+//	8.  The placements' objects in every view (version 6.3.9)
+//	------------------------------------------------------------------
+
+//	A point at the distance d in front of the observer, in a random direction, in the space of
+//	the given type (1 spherical, 2 flat, 3 hyperbolic), as a vertex in the tile's own coordinates.
+static float4 PointAtDistance(int aSpaceType, double d)
+{
+	double	x = Range(-0.6, 0.6), y = Range(-0.5, 0.5), n = sqrt(x*x + y*y + 1.0),
+			s, c;
+
+	switch (aSpaceType)
+	{
+		case 1:		s = sin(d);		c = cos(d);		break;
+		case 2:		s = d;			c = 1.0;		break;
+		default:	s = sinh(d);	c = cosh(d);	break;
+	}
+	return mk_float4((float)(s * x / n), (float)(s * y / n), (float)(s / n), (float) c);
+}
+
+//	The luminosity distance of the GPU's law (0 de Sitter, 1 Hubble, 2 none, 3 elliptical,
+//	4 and 5 the metric's), with DepthCueFactor()'s own limits:  0 for none.
+static double GPULuminosityDistance(int aLaw, double d)
+{
+	double	h = (d < (double) kHalfPi ? d : (double) kHalfPi),
+			c;
+
+	switch (aLaw)
+	{
+		case 0:		return tanh(d);
+		case 1:		return d;
+		case 2:		return 0.0;
+		case 3:		return sin(h);
+		case 4:		return sinh(fmin(d, 20.0)) * cosh(fmin(d, 20.0));
+		default:	c = fmax(cos(h), 1.0e-4);	return sin(h) / (c * c);
+	}
+}
+
+//	z + 1 of the metric's two laws, with DepthCueFactor()'s own limits.
+static double GPUOnePlusZ(int aLaw, double d)
+{
+	return (aLaw == 4 ? cosh(fmin(d, 20.0)) : 1.0 / fmax(cos(fmin(d, (double) kHalfPi)), 1.0e-4));
+}
+
+static void TestPlacementObjects()
+{
+	static const uint	theTypes[3] = {ShaderSphericalFogBoxFull, ShaderEuclideanFogBoxFull, ShaderHyperbolicFogBoxFull};
+	static const double	theReach[3] = {3.1, 60.0, 8.0};	//	the farthest distance tried in each space
+	unsigned long long	theStart = gChecks,
+						theNumDimmer = 0;
+	double				theWorst[3][6] = {{0.0}};	//	for each space and law, the largest difference of an object's cue from its formula
+
+	printf("8. The placements' objects in every view (version 6.3.9):  no inverse-square factor, with the de Sitter view off too\n");
+
+	for (int g = 0; g < 3; g++)
+	{
+		int		theSpaceType = g + 1;
+		float	theCurvature = (g == 0 ? 1.0f : g == 1 ? 0.0f : -1.0f);
+
+		SetPipeline(theTypes[g], false);
+		for (int i = 0; i < 6000; i++)
+		{
+			int			theLaw		= i % 6;
+			bool		theDimming	= ((i / 6) % 2) == 0;
+			double		d			= (i % 5 == 0 ? Range(0.0, 0.6) : Range(0.0, theReach[g]));
+			float4		thePoint	= PointAtDistance(theSpaceType, d);
+			float4x4	theMatrix	= gIdentity;
+			uint		theSeed		= 0u;
+			uint2		theFill		= uint2{0u, 0u};
+
+			//	In a hyperbolic space a far point's coordinates are large, and the vertex function takes
+			//	the normalization from the vertex as the tile holds it, which is small.  So there the
+			//	vertex is the tile's center and the tile's matrix takes it the distance d away.
+			if (g == 2)
+			{
+				BridgeObject	theTile;
+				MakeTestObject(cosh(d), theTile);
+				theMatrix	= GPUMatrix(theTile.opticalGPU);
+				thePoint	= mk_float4(0.0f, 0.0f, 0.0f, 1.0f);
+				d			= acosh(theTile.coshDistance);
+			}
+			ObjectPlacementData	theWallDraw		= Placement(0u, GPU_VARIETY_NONE),
+								theObjectDraw	= Placement(GPU_PLACEMENT_OBJECTS, GPU_VARIETY_NONE),
+								theProperDraw	= Placement(GPU_DE_SITTER_PROPER_SIZE, GPU_VARIETY_NONE),
+								theBothDraw		= Placement(GPU_DE_SITTER_PROPER_SIZE | GPU_PLACEMENT_OBJECTS, GPU_VARIETY_NONE);
+
+			SetUniforms(theSpaceType, theCurvature, (float) theLaw, theDimming);
+			VertexOutput	theWall		= RunVertex(theMatrix, 0u, theWallDraw,   thePoint, mk_float3(0.0f, 0.0f, 0.1f)),
+							theObject	= RunVertex(theMatrix, 0u, theObjectDraw, thePoint, mk_float3(0.0f, 0.0f, 0.1f));
+
+			//	the fog, the brightness 1.3 and the luminosity 0.8;  for a wall, an image of the walls'
+			//	kind, the factor min(1, (D₀/D_L)²) with D₀ = 0.5 when inverse-square dimming is on;  for
+			//	an object none, but 1/(z + 1)⁴ with the metric's two laws;  never more than 1024
+			double	theFog		= 1.3 * 0.8 * exp(-0.25 * d),
+					theDL		= GPULuminosityDistance(theLaw, d),
+					theWallRef	= theFog * ((theDimming && theDL > 0.5) ? 0.25 / (theDL * theDL) : 1.0),
+					theBodyRef	= theFog;
+			if (theDimming && theLaw >= 4)
+				theBodyRef /= pow(GPUOnePlusZ(theLaw, d), 4.0);
+			theWallRef = fmin(theWallRef, 1024.0);
+			theBodyRef = fmin(theBodyRef, 1024.0);
+
+			double	theSlack = 3.0e-4 + (theLaw == 3 || theLaw == 5 ? 1.0e-6 / fmax(cos(fmin(d, (double) kHalfPi)) * cos(fmin(d, (double) kHalfPi)), 1.0e-8) : 0.0);
+			if (theBodyRef > 1.0e-30)
+			{
+				double e = fabs(theObject.depthCue / theBodyRef - 1.0);
+				if (e > theWorst[g][theLaw]) theWorst[g][theLaw] = e;
+				CheckNear("an object's cue:  no inverse-square factor (1/(z + 1)⁴ with the metric's laws)", theObject.depthCue / theBodyRef, 1.0, theSlack);
+			}
+			else
+				CheckNear("an object's cue, with no light left", theObject.depthCue, 0.0, 1.0e-20);
+			if (theWallRef > 1.0e-30)
+				CheckNear("a wall's cue:  the inverse-square factor as before", theWall.depthCue / theWallRef, 1.0, theSlack);
+			else
+				CheckNear("a wall's cue, with no light left", theWall.depthCue, 0.0, 1.0e-20);
+
+			//	The flag changes nothing but the cue.
+			CheckTrue("an object is drawn where a wall's vertex is",
+				theObject.position.x == theWall.position.x && theObject.position.y == theWall.position.y
+			 && theObject.position.z == theWall.position.z && theObject.position.w == theWall.position.w);
+			CheckTrue("an object has a wall's redshift", theObject.redshift == theWall.redshift);
+			if (theLaw <= 3 && theObject.depthCue < theWall.depthCue)
+				theNumDimmer++;
+			CheckTrue("with the first four laws an object is never dimmer than a wall", theLaw > 3 || theObject.depthCue >= theWall.depthCue);
+			if ( ! theDimming )
+				CheckTrue("without inverse-square dimming an object's cue is a wall's", theObject.depthCue == theWall.depthCue);
+
+			//	Outside a hyperbolic space the de Sitter view's flag gives the same cue, alone or with the new one.
+			if (g < 2)
+			{
+				VertexOutput	theProper	= RunVertex(gIdentity, 0u, theProperDraw, thePoint, mk_float3(0.0f, 0.0f, 0.1f)),
+								theBoth		= RunVertex(gIdentity, 0u, theBothDraw,   thePoint, mk_float3(0.0f, 0.0f, 0.1f));
+				CheckTrue("the de Sitter view's flag:  the same cue as the new flag's", theProper.depthCue == theObject.depthCue);
+				CheckTrue("both flags:  the same cue as the de Sitter view's alone", theBoth.depthCue == theProper.depthCue);
+			}
+
+			//	A point keeps the inverse-square law, with the flag or without it.
+			PointVertexOutput	thePointWall	= CurvedSpacesPointVertexFunction(&thePoint, &theMatrix, gUniforms, &theSeed, theWallDraw,   &theFill, gVariety.data(), 0u, 0u),
+								thePointObject	= CurvedSpacesPointVertexFunction(&thePoint, &theMatrix, gUniforms, &theSeed, theObjectDraw, &theFill, gVariety.data(), 0u, 0u);
+			CheckTrue("a point's color is the same with the flag",
+				thePointObject.color.x == thePointWall.color.x && thePointObject.color.y == thePointWall.color.y
+			 && thePointObject.color.z == thePointWall.color.z && thePointObject.color.w == thePointWall.color.w);
+			CheckTrue("a point's place and size are the same with the flag",
+				thePointObject.position.x == thePointWall.position.x && thePointObject.position.w == thePointWall.position.w
+			 && thePointObject.pointSize == thePointWall.pointSize);
+		}
+	}
+
+	//	In a hyperbolic space with the view on, an object that keeps its proper size takes both flags:
+	//	the same picture and cue as with the view's flag alone.
+	SetPipeline(ShaderHyperbolicFogBoxFull, false);
+	for (int i = 0; i < 2000; i++)
+	{
+		BridgeObject		theBody;
+		ObjectPlacementData	theProperDraw	= Placement(GPU_DE_SITTER_PROPER_SIZE, GPU_VARIETY_NONE),
+							theBothDraw		= Placement(GPU_DE_SITTER_PROPER_SIZE | GPU_PLACEMENT_OBJECTS, GPU_VARIETY_NONE);
+		float4				theVertex = mk_float4((float) Range(-0.08, 0.08), (float) Range(-0.08, 0.08), (float) Range(-0.08, 0.08), 1.0f);
+
+		MakeTestObject(exp(Range(log(1.0001), log(250.0))), theBody);
+		SetUniforms(3, -1.0f, (float)(i % 2 == 0 ? 0 : 4), (i % 4) < 2);
+		float4x4		theMatrix	= GPUMatrix(theBody.properGPU);
+		VertexOutput	theProper	= RunVertex(theMatrix, 0u, theProperDraw, theVertex, mk_float3(0.0f, 0.0f, 0.1f)),
+						theBoth		= RunVertex(theMatrix, 0u, theBothDraw,   theVertex, mk_float3(0.0f, 0.0f, 0.1f));
+		CheckTrue("the view's objects:  the same cue with both flags", theBoth.depthCue == theProper.depthCue);
+		CheckTrue("the view's objects:  the same place with both flags",
+			theBoth.position.x == theProper.position.x && theBoth.position.y == theProper.position.y
+		 && theBoth.position.z == theProper.position.z && theBoth.position.w == theProper.position.w);
+	}
+
+	//	the largest differences, in each space for the six laws:  de Sitter, Hubble, none, elliptical,
+	//	and the metric's two.  The elliptical laws have more slack near d = pi/2, where cos d is small.
+	for (int g = 0; g < 3; g++)
+		printf("     %-11s largest difference of an object's cue from its formula, law by law:  %.1e %.1e %.1e %.1e %.1e %.1e\n",
+			(g == 0 ? "spherical:" : g == 1 ? "flat:" : "hyperbolic:"),
+			theWorst[g][0], theWorst[g][1], theWorst[g][2], theWorst[g][3], theWorst[g][4], theWorst[g][5]);
+	printf("     %llu checks;  %llu objects dimmer than walls with the first four laws (none expected)\n",
+		gChecks - theStart, theNumDimmer);
+}
+
+
 int main(int argc, char **argv)
 {
 	static BridgeObject	theObjects[65536];
@@ -1587,6 +1768,8 @@ int main(int argc, char **argv)
 	TestMetricLaws();
 
 	TestBlackBeyondRange();
+
+	TestPlacementObjects();	//	version 6.3.9
 
 	printf("%llu checks, %llu failures\n", gChecks, gFailures);
 	return (gFailures == 0 ? 0 : 1);

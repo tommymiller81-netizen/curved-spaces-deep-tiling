@@ -157,6 +157,10 @@ struct FragmentInput
 //	inverse-square factor, because its image's size already carries it;  see "The de Sitter view".
 //	With one of the metric's two laws its light falls by 1/(z + 1)⁴ instead, the square of
 //	the ratio of the two luminosity distances.)
+//	(Version 6.3.9:  so does every placement's object in every view (GPU_PLACEMENT_OBJECTS).
+//	An image larger than a pixel dims as it shrinks, keeping its light per pixel, and the
+//	inverse-square law shows only once it is smaller than a pixel.  The factor stays for
+//	point sources and stars, and for the walls, the vertex figures and your own images.)
 
 //	Added November 2026 (version 6.0.1):  a draw's luminosity, 1 unless the draw sets one.
 static float DrawLuminosity(constant ObjectPlacementData &aPlacement)
@@ -214,7 +218,8 @@ static float DepthCueFactor(
 	constant CurvedSpacesUniformData	&uniforms,
 	float								aLuminosity,	//	added November 2026 (version 6.0.1):  the object's, or 1
 	bool								aDimmingFlag)	//	added December 2026 (version 6.2):  false for an object that keeps its
-														//		proper size in the de Sitter view (see "The de Sitter view")
+														//		proper size in the de Sitter view (see "The de Sitter view");
+														//		version 6.3.9:  false for every placement's object in every view
 {
 	float	theFactor,
 			theLuminosityDistance,
@@ -263,7 +268,7 @@ static float DepthCueFactor(
 	//	Added December 2026 (version 6.2):  an object that keeps its proper size in the de Sitter
 	//	view, with one of the metric's two laws.  Its image has the area that goes with tanh d
 	//	(or sin d), and its light the distance (z + 1)² times that, so its surface brightness
-	//	falls by 1/(z + 1)⁴.
+	//	falls by 1/(z + 1)⁴.  (Version 6.3.9:  every placement's object, in every view.)
 	if (uniforms.itsDimmingFlag != 0.0f && ! aDimmingFlag && uniforms.itsDistanceLaw > 3.5f)
 	{
 		if (uniforms.itsDistanceLaw < 4.5f)	//	z + 1 = cosh d
@@ -671,6 +676,7 @@ static bool TileShowsObject(
 //	In both kinds of space an object that keeps its proper size gets no inverse-square factor.
 //	With D_L = tanh d (or sin d) its light falls off exactly as the area of its image does,
 //	so its surface brightness stays the same.  Point sources keep the inverse-square law.
+//	(Since version 6.3.9 no placement's object gets the factor in any view:  see GPU_PLACEMENT_OBJECTS.)
 
 static float4 DeSitterProperPoint(
 	float4	aPoint)	//	in the object's own coordinates, where the object's center is (0, 0, 0, 1)
@@ -877,7 +883,8 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 					theFlattening;
 	bool			theProperSizeFlag,	//	added December 2026 (version 6.2) from here on
 					theDeSitterObject,
-					theShearedFlag;		//	added December 2026 (version 6.3.1)
+					theShearedFlag,		//	added December 2026 (version 6.3.1)
+					thePlacementFlag;	//	added December 2026 (version 6.3.9)
 
 	//	Added December 2026 (version 6.2):  does the draw's objects keep their proper size,
 	//	and is this a hyperbolic space, where the vertex function has to put them in their places?
@@ -887,6 +894,10 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 #if DE_SITTER_CLIPS_AT_HORIZON
 	out.clipDistance	= 1.0f;
 #endif
+
+	//	Added December 2026 (version 6.3.9):  is this a draw of a placement's objects, which get
+	//	no inverse-square factor in any view?  (See GPU_PLACEMENT_OBJECTS.)
+	thePlacementFlag	= (placement.itsDeSitter & GPU_PLACEMENT_OBJECTS) != 0u;
 
 	//	position
 	
@@ -1046,7 +1057,8 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 		theDistance	= (theDeSitterObject ?
 						DeSitterDistance(theProperPosition) :	//	version 6.2
 						ViewDistance(theTransformedPosition, theModelPosition));
-		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity, ! theProperSizeFlag);	//	version 6.0.1:  the luminosity (version 6.1:  the object's);  version 6.2:  the dimming
+		theDepthCue	= DepthCueFactor(theDistance, uniforms, theLuminosity,
+						! (theProperSizeFlag || thePlacementFlag));	//	version 6.0.1:  the luminosity (version 6.1:  the object's);  version 6.2:  the dimming (version 6.3.9:  none for any placement's objects)
 		theFogValue	= half(1.0f - exp( - theDistance * uniforms.itsFogInverseLength ));
 		theRedshift	= RedshiftParameter(theDistance, uniforms);	//	added November 2026 (version 3)
 	}

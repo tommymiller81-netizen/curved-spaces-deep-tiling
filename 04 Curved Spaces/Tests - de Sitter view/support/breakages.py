@@ -53,6 +53,12 @@
 #	frame before and those new to the view after them, the view's sides widened by how far the
 #	objects reach past their tiles, the rules for that reach, and the de Sitter view's objects
 #	in a lasting order, as the usual view's tiles.  Tests 16 and 2 (part 10) notice them.
+#	Version 6.3.9 (24 December 2026) takes the inverse-square factor off a placement's objects in
+#	every view, not only in the de Sitter view (K01 to K05):  the objects' flag in the vertex function,
+#	read as its own bit, the walls' factor kept, and the points' and stars' law kept with the flag.
+#	Test 5 (part 8) notices them.  The renderer's part, which sets the flag on every draw of a
+#	placement's objects (-setSlotPlacementForFrame:… in CurvedSpacesRenderer.m), is Objective-C, which
+#	these tests on Linux don't build, so no breakage here can reach it.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -189,6 +195,12 @@ BREAKAGES = [
  ("J20 this pass's order forgotten", DIRICH, "\t\tanOrder->itsNumEntries[aSlot]\t= theNum;", "\t\tanOrder->itsNumEntries[aSlot]\t= 0;", 1),
  ("J21 the objects' places kept the wrong way round", DIRICH, "\t\t\tsomeNewRanks[i] = n;", "\t\t\tsomeNewRanks[n] = i;", 1),
  ("J22 objects new to the list before the others", DIRICH, "theFrom[i]\t= ((uint64_t) somePreviousRanks[n] << 32) | (uint64_t) n;", "theFrom[i]\t= ((uint64_t) (somePreviousRanks[n] + 1u) << 32) | (uint64_t) n;", 1),
+ #	version 6.3.9:  a placement's objects get no inverse-square factor in any view
+ ("K01 a placement's objects dimmed by the inverse square again with the view off", GPU, "! (theProperSizeFlag || thePlacementFlag));", "! theProperSizeFlag);", 1),
+ ("K02 the objects' flag read as the de Sitter view's", GPU, "thePlacementFlag\t= (placement.itsDeSitter & GPU_PLACEMENT_OBJECTS) != 0u;", "thePlacementFlag\t= (placement.itsDeSitter & GPU_DE_SITTER_PROPER_SIZE) != 0u;", 1),
+ ("K03 no inverse-square factor for any draw, the walls' too", GPU, "! (theProperSizeFlag || thePlacementFlag));", "false);", 1),
+ ("K04 points and stars without the inverse-square law in a placement's draw", GPU, "DepthCueFactor(theDistance, uniforms, theLuminosity, true);", "DepthCueFactor(theDistance, uniforms, theLuminosity, (placement.itsDeSitter & GPU_PLACEMENT_OBJECTS) == 0u);", 1),
+ ("K05 the objects' flag the same bit as the de Sitter view's", GPUH, "#define GPU_PLACEMENT_OBJECTS\t\t2u", "#define GPU_PLACEMENT_OBJECTS\t\t1u", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

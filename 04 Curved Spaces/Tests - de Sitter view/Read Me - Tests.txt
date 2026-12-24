@@ -398,7 +398,8 @@ What the tests check
     geometry, its place on the screen, its depth, the cut at the horizon, its
     redshift and its dimming.  It also checks that a vertex of an object
     lands on the screen where a point of a wall at the same place lands, with
-    the same depth.  138,131,166 checks, all passed.  (Since version 6.3.2
+    the same depth.  138,115,284 checks, all passed (138,131,166 in version
+    6.3.2).  (Since version 6.3.2
     the view keeps every object of the tiles that it draws, so the test
     takes many more:  41,736 to 43,890 in each space, the nearest and the
     farthest 40 of each list and every 23rd of the rest.  With version 6.2's
@@ -443,7 +444,28 @@ What the tests check
     setting must change nothing.  Points and stars must fade by the same
     rule, and the legend's line must say "black beyond".  2,266,967 checks.
 
-    In all, test 5 makes 140,474,398 checks, and all pass.
+    Since version 6.3.9 it checks that a placement's objects take no
+    inverse-square factor in any view (part 8).  In spherical, flat and
+    hyperbolic spaces with the view off, with each of the six distance laws
+    and with Inverse-square dimming on and off, 18,000 points at random
+    distances are drawn as a wall's and as a placement's object.  The
+    object's light must be the fog's alone, divided by (z + 1)^4 with the
+    last two laws when the dimming is on;  the wall's must take the factor
+    min(1, (D0/D_L)^2) as before;  the two must land at the same place, with
+    the same redshift;  with the first four laws the object must never be
+    dimmer than the wall, and without the dimming the two must be equally
+    bright.  Points and stars must come out the same with the objects' flag
+    as without it, and outside hyperbolic spaces the de Sitter view's flag
+    must give the same light as the new one, alone or with it.  In a
+    hyperbolic space with the view on, 2,000 objects that keep their proper
+    size must come out the same with both flags as with the view's alone.
+    The largest difference of an object's light from its formula, relative,
+    is 2.2e-05, except with the metric's elliptical law in a spherical space
+    near the horizon, where it is 2.4e-04 and the slack allowed grows as
+    1/cos^2 d.  163,000 checks.
+
+    In all, test 5 makes 140,621,516 checks (140,458,516 in version 6.3.8,
+    and 140,474,398 in version 6.3.2), and all pass.
 
 6.  The Deep Field window's images opened from files
     (support/mac/test-deep-field-files.m;  since the changes after version
@@ -872,7 +894,10 @@ What the tests check
     again:  open the page in Safari or Chrome, print it on letter paper with
     the margins of the page (half an inch) and no headers or footers, and save
     it as "Cheat Sheet - Deep Tiling.pdf" beside it.  The PDFs since version
-    6.3.3 were made with Chromium on Linux.
+    6.3.3 were made with Chromium on Linux, in Liberation Sans and DejaVu Sans.
+    (A Linux that has the Inter font gives it to the page's first font,
+    -apple-system;  for 6.3.9 Inter was set aside with a fontconfig file that
+    rejects it, and the PDF came out as 6.3.8's but for the version.)
 
 15. The keys, the game controller and the cheat sheet on a Mac
     (support/mac/test-controls-mac.m, built and run by test-controls-mac.sh;
@@ -1076,7 +1101,11 @@ run them.
 The renderer and the Light tab's controls are written in Objective-C.  GitHub
 compiles them at every push, with the rest of the program, and runs the program
 for the panel's pictures (since version 6.3.6) and for test 17 (since version
-6.3.7), but no test there checks what the view draws.
+6.3.7), but no test there checks what the view draws.  Among what no test runs
+is the renderer's part of version 6.3.9, which marks each draw of a
+placement's objects so that they take no inverse-square factor
+(-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m);  check 18 looks at
+it.
 
 So the program must be looked at on a Mac before a release.  The section
 "Checks to make on a Mac" lists what to look for.
@@ -1163,7 +1192,7 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 111 breakages.  31 are of what version 6.2 added on 9 December
+The list has 116 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -1212,7 +1241,14 @@ rewritten for the new code.  2 (G21 and G22) are of version 6.3.7's keys for
 the saved views:  Save This View... with another key, and Saved Views... with
 Save Image's key, Command-S, which two commands may not share.  Test 14 noticed
 both on 21 December 2026.  The saved views themselves are Mac code, which test
-17 runs on GitHub's Mac.
+17 runs on GitHub's Mac.  5 (K01 to K05) are of version 6.3.9's objects
+without the inverse-square factor in every view:  the objects' flag left out
+of the vertex function, read as the de Sitter view's bit, or made the same bit
+as it;  no factor for any draw, the walls' too;  and points and stars spared
+the law in a placement's draw.  Test 5 (part 8) noticed all 5 on 24 December
+2026, and test 4 noticed K03 too.  The renderer's part, which sets the flag
+on each draw of a placement's objects, is Objective-C, which the breakages,
+run on Linux, don't reach.
 
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
@@ -1235,8 +1271,9 @@ check 7 at every push (see "Tests on GitHub").  What remains for a person at
 a Mac is to look at the program:  the alert of check 2, checks 3 to 6,
 check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 (since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3), check 13
-(since version 6.3.4), check 14 (since version 6.3.5) and check 15 (since
-version 6.3.6).
+(since version 6.3.4), check 14 (since version 6.3.5), check 15 (since
+version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
+6.3.8) and check 18 (since version 6.3.9).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -1593,6 +1630,24 @@ until it is fixed.
         folder;  choose potm2504a.jpg:  the field shows.
     -   Make the window as small as it goes:  the card scrolls, and the steps'
         text goes below their buttons.
+
+18. Objects without the inverse-square factor (since version 6.3.9).  Open
+    Hyperbolic First.  In the Light tab, turn the de Sitter view off, and
+    have Inverse-square dimming on and the Distance law de Sitter (the first).
+    In the Objects tab, show a row of spiral galaxies, one a tile, and a row
+    of point sources.
+
+    -   Turn Inverse-square dimming off and on (Command-I):  the galaxies keep
+        their brightness, near and far;  only the point sources, the walls
+        and the vertex figures change.  (Up to version 6.3.8 the far galaxies
+        dimmed too.)
+    -   Fly away from a galaxy:  its image gets smaller, and so fainter as a
+        whole, but each part of it keeps its brightness while it is several
+        pixels across.
+    -   Choose the de Sitter law below the line in the Distance law menu:
+        with the dimming on, the galaxies are dimmer the farther they are,
+        by (z + 1)^4.
+    -   Turn the de Sitter view on:  everything looks as in version 6.3.8.
 
 Put the results in "What was tested before release" in the main Read Me.
 

@@ -306,7 +306,8 @@ typedef struct
 	id<MTLBuffer>						itsVariety[NUM_OBJECT_SLOTS];
 	unsigned int						itsVarietyMode[NUM_OBJECT_SLOTS];
 	//	Added December 2026 (version 6.2):  the de Sitter view.  itsDeSitterFlags (GPU_DE_SITTER_…)
-	//	goes into the placement data of every draw of the frame's objects.  In a hyperbolic space
+	//	goes into the placement data of every draw of the frame's objects (version 6.3.9:  with
+	//	GPU_PLACEMENT_OBJECTS, which every such draw sets, in every view).  In a hyperbolic space
 	//	the view draws each placement's objects as instances of the placement's own set here,
 	//	one instance for each object that the view keeps (see -writeDeSitterObjectsIntoFrame:…);
 	//	otherwise itsDeSitterInstances is false and the sets are nil.
@@ -2638,7 +2639,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						0, 1 + aSlot,	//	version 6.1:  the row (see TileShowsObject())
 						(aFrame->itsVariety[aSlot] != nil ? aFrame->itsVarietyMode[aSlot] : GPU_VARIETY_NONE),	//	version 6.1
 						SpikesOfKind(aFrame->itsKind[aSlot]),	//	version 6.1, step 8:  a star's spikes
-						aFrame->itsDeSitterFlags};	//	version 6.2:  the de Sitter view (see ObjectFrameData)
+						aFrame->itsDeSitterFlags				//	version 6.2:  the de Sitter view (see ObjectFrameData)
+						  | GPU_PLACEMENT_OBJECTS};				//	version 6.3.9:  a placement's objects, in every view
 	itsFillApplies = true;	//	version 6.1:  an empty tile shows none of these (see -bindFillsForTiling:…)
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 	if (itsSlotPlacement.itsVarietyMode != GPU_VARIETY_NONE)	//	version 6.1:  the row's entries
@@ -3028,7 +3030,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	are a placement's objects (see -writeDeSitterObjectsIntoFrame:…).  There an object never looks
 	//	smaller than its own size in radians, however far it is, and the objects are few,
 	//	so every one gets the finest mesh, as in a spherical space.
-	if (itsSlotPlacement.itsDeSitter != 0 && aSpaceType == SpaceHyperbolic)
+	if ((itsSlotPlacement.itsDeSitter & GPU_DE_SITTER_PROPER_SIZE) != 0	//	version 6.3.9:  the view's flag alone, since every
+	 && aSpaceType == SpaceHyperbolic)										//		placement's draw now sets GPU_PLACEMENT_OBJECTS too
 	{
 		for (theLevel = 0; theLevel <= theNumLevelsOfDetail; theLevel++)
 		{

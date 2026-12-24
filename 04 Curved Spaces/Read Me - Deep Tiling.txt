@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.8)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.9)
 =======================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -215,13 +215,25 @@ ESA, two steps, the download in your web browser, with the link to use, and
 Add File....  The window's menu gives the size of each field not downloaded
 (see "A field that isn't on this Mac").
 
+Version 6.3.9 (not yet released) takes the inverse-square factor off the
+Objects tab's objects in every view, as the de Sitter view has done since
+version 6.2.  An object's image shrinks as the object recedes, and its light
+falls as the area of its image does, so each pixel of it keeps its
+brightness;  the inverse-square law shows only once the image is smaller than
+a pixel.  Points (point sources, stars and the quasars' nuclei), the walls,
+the vertex figures and your own images keep the factor.  With the Distance
+law menu's last two laws the objects are dimmed by 1/(z + 1)^4 instead, in
+every view.  Up to version 6.3.8, with the de Sitter view off, Inverse-square
+dimming dimmed the objects twice, by the shrinking of their images and by
+the factor (see "Inverse-square dimming" under "Light tab").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.8 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.9 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -673,12 +685,17 @@ Light tab
       Delta m = 5 log10(D_L/D0) + 1.0857 d/lambda - 2.5 log10(brightness x L)
 
   (for D_L > D0).  Nearer images keep their full brightness.  The redshift z
-  and the luminosity distance D_L come from the Distance law.  In the de
-  Sitter view the objects that keep their proper size do not take the fourth
-  factor.  With either of the Distance law menu's last two laws they are
-  divided by (z + 1)^4 in its place (see "The de Sitter view").  With Black
-  beyond the range, each image's light is also multiplied by a factor that
-  falls from 1 to 0 as its redshift nears z_max.
+  and the luminosity distance D_L come from the Distance law.  The fourth
+  factor applies to points (point sources, stars and the quasars' nuclei),
+  the walls, the vertex figures and your own images.  Since version 6.3.9 the
+  Objects tab's objects do not take it, in any view, since their images
+  shrink with distance, which dims them already (see "Inverse-square
+  dimming" below;  up to version 6.3.8 only those that keep their proper size
+  in the de Sitter view were spared it).  With either of the Distance law
+  menu's last two laws those objects are divided by (z + 1)^4 in its place
+  (see "The de Sitter view").  With Black beyond the range, each image's
+  light is also multiplied by a factor that falls from 1 to 0 as its
+  redshift nears z_max.
 
   Distance law      The redshift z and the luminosity distance D_L of an image
                     at distance d, for Inverse-square dimming and Redshift
@@ -707,8 +724,10 @@ Light tab
                     distance" under "The de Sitter view").  That distance
                     has no upper limit, and in the Elliptical law it is
                     infinite from the horizon on.  With these two laws,
-                    Inverse-square dimming also dims the objects that keep
-                    their proper size in the de Sitter view.
+                    Inverse-square dimming also dims the Objects tab's
+                    objects, by 1/(z + 1)^4, in every view (up to version
+                    6.3.8, only those that keep their proper size in the de
+                    Sitter view).
 
                     Any of the six can be chosen in any geometry.  Until one
                     is chosen, and after Restore Default (in the label's
@@ -748,24 +767,55 @@ Light tab
                     the drawing depth.
 
   Inverse-square dimming
-                    Dims each image by the factor min(1, (D0/D_L)^2), with
-                    the luminosity distance D_L of the Distance law (as View >
+                    Dims points (point sources, stars and the quasars'
+                    nuclei), the walls, the vertex figures and your own
+                    images by the factor min(1, (D0/D_L)^2), with the
+                    luminosity distance D_L of the Distance law (as View >
                     Inverse-Square Dimming).  With the menu's first two laws,
                     de Sitter and Elliptical, D_L is never more than 1, so
                     with D0 < 1 the dimming never goes below a factor of D0^2
                     (0.0625 for D0 = 0.25), and with D0 >= 1 there is none.
                     With its last two laws D_L has no such limit, and far
                     images dim without end.  It is not available when the law
-                    is None.  In the de Sitter view the objects that keep
-                    their proper size do not take this factor:  with the last
-                    two laws they are divided by (z + 1)^4, and with the
-                    other laws they are not dimmed (see "The de Sitter
-                    view").
+                    is None.
+
+                    The Objects tab's objects do not take this factor, in any
+                    view (since version 6.3.9;  before it, only those that
+                    keep their proper size in the de Sitter view were spared
+                    it).  An object's image shrinks as the object recedes,
+                    and its light falls as the area of its image does, so each
+                    pixel of the image keeps its brightness:  the surface
+                    brightness is the same at every distance.  The
+                    inverse-square law shows only once the image is smaller
+                    than a pixel, whose light is then the image's light, and
+                    falls with the image's area (see Limits).  A point has no
+                    area to carry the law, so it takes the factor at every
+                    distance.  With the last two laws the objects are divided
+                    by (z + 1)^4 instead (see "The other luminosity distance"
+                    under "The de Sitter view").
+
+                    How an object's light falls then depends on how its image
+                    shrinks.  In the de Sitter view of a hyperbolic space the
+                    area of an object's image goes as 1/tanh^2 d, in a
+                    spherical space as 1/sin^2 d, and in a flat space as
+                    1/d^2.  So with the laws by geometry, de Sitter's law in
+                    the de Sitter view, the Elliptical law in a spherical
+                    space and the Hubble law in a flat space, and in the first
+                    two cases with the last two laws as well, an object's
+                    light falls beyond D0 as a point's does.  With the de
+                    Sitter view off, the area of an image in a hyperbolic
+                    space goes as 1/sinh^2 d, as in Weeks' program, so there
+                    an object's light falls as 1/sinh^2 d (with the last two
+                    laws, times 1/(z + 1)^4) while a point's falls as
+                    1/tanh^2 d (or as 1/D_L^2 of the law chosen).
 
   Full brightness to
-                    D0, from 0.001 to 100 (0.25 by default):  images keep their
-                    full brightness out to the luminosity distance D_L = D0,
-                    and beyond it dim as (D0/D_L)^2.
+                    D0, from 0.001 to 100 (0.25 by default):  with
+                    Inverse-square dimming, points, the walls, the vertex
+                    figures and your own images keep their full brightness out
+                    to the luminosity distance D_L = D0, and beyond it dim as
+                    (D0/D_L)^2.  The Objects tab's objects take no such factor
+                    (see Inverse-square dimming).
 
   Redshift colors   None, Red/blue or Pseudo-color.  Each image takes its hue
                     from its redshift z and keeps its shading (the largest of
@@ -1153,7 +1203,9 @@ its image does, and its surface brightness is the same at every distance.
 have them, and with those the surface brightness falls with distance; see
 "The other luminosity distance" below.)  In the view, therefore, the objects
 that keep their proper size take no inverse-square factor, whichever distance
-law is chosen.  Points take it,
+law is chosen.  (Since version 6.3.9 the objects take none with the view
+off either:  there too the light of an image larger than a pixel falls as its
+area does;  see "Inverse-square dimming" under "Light tab".)  Points take it,
 since a point's image has no area to carry it, and the walls, the vertex
 figures and your own images take it as before.  Fog, the redshift colors, the
 brightness and each row's luminosity apply to every image as before.  Fog and
@@ -1189,7 +1241,9 @@ D_L.  An object that keeps its proper size in the view has an image whose
 area goes with tanh d, so its surface brightness falls by (z + 1)^4:  by 16
 at z = 1, and by 195 at the nearest copy in the Seifert-Weber space
 (z = 2.74).  The program divides the light of such objects by (z + 1)^4 when
-one of these laws is chosen and Inverse-square dimming is on.  The redshifts,
+one of these laws is chosen and Inverse-square dimming is on.  Since version
+6.3.9 it does the same with the view off, so that with these laws the surface
+brightness of every object falls by (z + 1)^4, in every view.  The redshifts,
 the sizes and the density are the same with both luminosity distances.  The
 first two laws stay the defaults.
 
@@ -2949,6 +3003,21 @@ The modifications were made on an Apple M1 Mac.
     Linux the tests passed, and GitHub's deliberate breakages, all 111, were
     noticed (in 39 minutes).  The card is still to be tried on a Mac (check 17
     in the tests' Read Me).
+-   Version 6.3.9 (not yet released).  On 24 December 2026 the quick set of
+    tests passed on Linux (1 minute 17 seconds), and so did test 5 with all
+    its spaces, with its new part 8 (163,000 checks):  in spherical, flat and
+    hyperbolic spaces with the de Sitter view off, with each of the six
+    distance laws and with the dimming on and off, an object's light is the
+    fog's alone (divided by (z + 1)^4 with the last two laws when the dimming
+    is on), a wall's takes the inverse-square factor as before, the two land
+    at the same place with the same redshift, and points and stars are the
+    same with the objects' flag as without it.  Test 4 found the GPU
+    functions' results for its made-up draws, which carry no flag, identical
+    to those before the view.  The five new deliberate breakages, K01 to K05,
+    were all noticed.  The renderer and the panel, with the new tips, compiled
+    for a check of their types on Linux with no error or warning.  No test
+    runs the renderer's part, which marks the objects' draws:  it is still to
+    be seen on a Mac (check 18 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -3817,6 +3886,30 @@ Version 6.3.8 (not yet released):
     and test 12's step in .github/workflows/tests.yml:  the card's pictures
     in the job's log.  They are not part of the program.
 
+Version 6.3.9 (not yet released):
+
+-   CurvedSpacesGPUDefinitions.h:  GPU_PLACEMENT_OBJECTS, a second flag in
+    the placement data's itsDeSitter, which every draw of a placement's
+    objects sets, in every view.
+-   CurvedSpacesGPUFunctions.metal:  the vertex function gives no
+    inverse-square factor to a draw with that flag (DepthCueFactor()'s last
+    argument), as it gave none to the de Sitter view's objects since version
+    6.2, so with the last two distance laws such a draw is divided by
+    (z + 1)^4 instead.  The point function is unchanged:  points and stars
+    keep the factor.
+-   CurvedSpacesRenderer.m:  -setSlotPlacementForFrame:... sets
+    GPU_PLACEMENT_OBJECTS.  The choice of meshes that gives every object of
+    the de Sitter view the finest mesh now tests GPU_DE_SITTER_PROPER_SIZE
+    itself, where it tested for any flag.
+-   CurvedSpacesWindowController.m:  the tips of Inverse-square dimming (new),
+    Full brightness to, the Distance law and the rows' luminosity.
+-   build-mac.sh:  version 6.3.9 (build 32).  The Xcode project's Mac target
+    has version 6.3.9 (32).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view/test-gpu-view-on.cpp (test 5, part 8) and
+    support/breakages.py, with K01 to K05.  They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -3983,7 +4076,15 @@ Limits
     Earth) at distance d subtends about 0.2/sinh(d) radians, which is one pixel
     at d = 6.8 on a 3456-pixel-wide full-screen view with a 90-degree field of
     view, at d = 13.6 with a 0.1-degree field of view, and at d = 15.9 with
-    0.01 degree.
+    0.01 degree.  Such an image is still drawn as the object's mesh, with four
+    samples a pixel (multisampling), so it covers none, one, two, three or
+    all four of a pixel's samples.  Its light is right on average, as the area
+    of the image gives it (see "Inverse-square dimming" under "Light tab"),
+    but it changes in quarter steps as the image moves, so far objects
+    twinkle.  Point sources are drawn as round dots, each of whose pixels is
+    covered or not, and where two dots overlap the nearer one's light replaces
+    the other's;  stars are drawn smoothly, and where they overlap their light
+    adds.
 -   The GPU works in 32-bit floating point.  At distance d the tile matrices
     have entries up to about cosh d (1.6 million at d = 15).  Measured in the
     Seifert-Weber space with tiles out to 16.16, for a 1600 x 1000 view, the
