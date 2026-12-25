@@ -342,8 +342,9 @@ jobs:
     #   The 111 breakages, four at a time, took 34 to 37 minutes on 21 December
     #   2026, and 45 minutes were not enough on a slower computer the same day
     #   (104 noticed, none missed, when the job was stopped);  the 116 of 24
-    #   December took 40 to 50 minutes.  Version 6.3.9 makes them 160, so the
-    #   limit is 150 minutes.  It only ends a run that hangs.
+    #   December took 40 to 50 minutes.  Version 6.3.9 makes them 160, which took
+    #   54 minutes, and version 6.3.10 188, so the limit is 150 minutes.  It only
+    #   ends a run that hangs.
     timeout-minutes: 150
     steps:
       - name: Get the source

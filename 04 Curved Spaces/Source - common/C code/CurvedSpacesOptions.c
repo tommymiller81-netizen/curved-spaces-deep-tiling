@@ -1737,6 +1737,25 @@ void SetLegendFlag(
 	md->itsChangeCount++;
 }
 
+//	Added December 2026 (version 6.3.10):  objects you are inside fade, and wireframes
+//	(see itsInsideFadeFlag and itsWireframeFlag).
+
+void SetInsideFadeFlag(
+	ModelData	*md,
+	bool		anInsideFadeFlag)
+{
+	md->itsInsideFadeFlag = anInsideFadeFlag;
+	md->itsChangeCount++;
+}
+
+void SetWireframeFlag(
+	ModelData	*md,
+	bool		aWireframeFlag)
+{
+	md->itsWireframeFlag = aWireframeFlag;
+	md->itsChangeCount++;
+}
+
 void SetLegendItems(
 	ModelData		*md,
 	unsigned int	someLegendItems)	//	LegendItem flags

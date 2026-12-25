@@ -27,7 +27,8 @@ enum
 	BufferIndexPlacementData	= 5,
 	BufferIndexTileFills		= 6,	//	added December 2026 (version 6.1):  see ObjectPlacementData
 	BufferIndexVariety			= 7,	//	added December 2026 (version 6.1):  see ObjectVarietyData
-	BufferIndexDotLight			= 8		//	added December 2026 (version 6.3.9):  see GPU_DOT_LIGHT_NONE
+	BufferIndexDotLight			= 8,	//	added December 2026 (version 6.3.9):  see GPU_DOT_LIGHT_NONE
+	BufferIndexMeshVertices		= 9		//	added December 2026 (version 6.3.10):  see GPU_FADE_NONE
 };
 
 //	Added November 2026 (version 5):  several objects in each tile, at the points of a table
@@ -194,6 +195,38 @@ enum
 #define GPU_DOT_KING_LIGHT				0.195254031f	//	the King profile over the unit disk (see EllipticalGalaxyGlow())
 #define GPU_DOT_REACH					4.0f	//	the disk on which a dot is drawn, in sigmas
 
+//	Added December 2026 (version 6.3.10):  objects you are inside (see the note of that name in
+//	CurvedSpacesGPUFunctions.metal).  With the uniforms' itsInsideFade on, a draw of a partly
+//	transparent kind fades each of its parts as the observer comes inside the part's outline,
+//	the sphere about its center that holds it:  the part is drawn in full at its outline and
+//	beyond, is gone within GPU_FADE_INNER of the outline's radius, and fades by a smoothstep of
+//	the distance in between.  itsFadeMode says what the parts are:
+//		GPU_FADE_NONE			no fade:  the opaque kinds, which show nothing from inside (their back
+//								faces are culled), the point sources and stars, and every draw that
+//								isn't a placement's objects
+//		GPU_FADE_SQUARE			Weeks' galaxy and the irregular galaxy:  one square about the object's
+//								center, whose outline passes through its corners
+//		GPU_FADE_OBJECT_GLOWS	the quasar:  glows about the object's center that fade as one, inside
+//								the outline itsFadeRadius (its host galaxy's radius, as the renderer
+//								scales it) times the object's size in its row's variety
+//		GPU_FADE_GLOWS			the elliptical galaxy and the galaxy cluster's glows:  each glow on its
+//								own, its outline its own radius
+//		GPU_FADE_SQUARES		the galaxy cluster's spirals:  each square on its own, its four corners
+//								in a row in the mesh's vertex buffer (vertices 4n to 4n + 3), which the
+//								vertex function reads from the buffer itself (BufferIndexMeshVertices,
+//								GPU_MESH_VERTEX_WORDS float4s per vertex):  the square's center is the mean
+//								of its corners and its outline passes through the farthest, the same for
+//								all four of its vertices, so that the square fades as one
+//	The fade scales the fragment's premultiplied color and alpha alike, so a part that is gone
+//	leaves what lies behind it as it was.
+#define GPU_FADE_NONE			0u
+#define GPU_FADE_SQUARE			1u
+#define GPU_FADE_OBJECT_GLOWS	2u
+#define GPU_FADE_GLOWS			3u
+#define GPU_FADE_SQUARES		4u
+#define GPU_FADE_INNER			0.5f	//	a part is gone within this fraction of its outline's radius
+#define GPU_MESH_VERTEX_WORDS	3u		//	the renderer's CurvedSpacesVertexData, in float4s, its position first
+
 typedef struct
 {
 	unsigned int	itsCount,
@@ -218,8 +251,11 @@ typedef struct
 	unsigned int	itsDotLight,		//	GPU_DOT_LIGHT_NONE, ...
 					itsDotFirst,		//	the kind's first entry in the light table
 					itsDotCount,		//	its number of images or faces, or its grid's M
-					itsDotSeeds;		//	1 if tileSeeds holds the instances' seeds (see DotRandom()), else 0,
+					itsDotSeeds,		//	1 if tileSeeds holds the instances' seeds (see DotRandom()), else 0,
 										//		and then no faint dot is left out (see itsDotLeastPeak)
+					itsFadeMode;		//	version 6.3.10 from here on:  GPU_FADE_NONE, ... (see above)
+	float			itsFadeRadius;		//	GPU_FADE_OBJECT_GLOWS's outline, in the space's own distance,
+										//		as the renderer scales the object (0 for the other modes)
 } ObjectPlacementData;
 
 //	Added December 2026 (version 6.1):  one entry of a row's variety, laid out as ObjectVariety
@@ -299,6 +335,12 @@ typedef struct
 	float	itsImageWidthPx,
 			itsImageHeightPx,
 			itsDotLeastPeak;
+
+	//	Added December 2026 (version 6.3.10), also at the end:  1 = the partly transparent objects
+	//	fade as you enter them (see GPU_FADE_NONE), 0 = they don't;  1 = the objects' meshes are drawn
+	//	as wireframes (see "Wireframes" in CurvedSpacesGPUFunctions.metal), 0 = as surfaces.
+	float	itsInsideFade,
+			itsWireframe;
 
 } CurvedSpacesUniformData;
 

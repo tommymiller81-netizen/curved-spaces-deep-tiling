@@ -662,6 +662,8 @@ static NSString * const	kSettingVertexFigureSize		= @"VertexFigureSize";
 static NSString * const	kSettingRightAngleMarks			= @"RightAngleMarks";	//	version 6.0.1
 static NSString * const	kSettingLegend					= @"Legend";				//	version 6.0.1
 static NSString * const	kSettingLegendItems				= @"LegendItems";			//	version 6.0.1:  LegendItem flags
+static NSString * const	kSettingInsideFade				= @"InsideFade";			//	version 6.3.10:  objects fade as you enter them (on by default)
+static NSString * const	kSettingWireframe				= @"Wireframe";			//	version 6.3.10:  objects drawn as wireframes (off by default)
 static NSString * const	kSettingFog						= @"Fog";
 static NSString * const	kSettingFogLength				= @"FogLength";
 static NSString * const	kSettingDimming					= @"Dimming";
@@ -1506,6 +1508,8 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		kSettingRightAngleMarks:	@(md->itsRightAngleMarksFlag),	//	version 6.0.1
 		kSettingLegend:				@(md->itsLegendFlag),			//	version 6.0.1
 		kSettingLegendItems:		@(md->itsLegendItems),
+		kSettingInsideFade:			@(md->itsInsideFadeFlag),		//	version 6.3.10
+		kSettingWireframe:			@(md->itsWireframeFlag),		//	version 6.3.10
 		kSettingFog:				@(md->itsFogFlag),
 		kSettingFogLength:			@(md->itsFogLength),
 		kSettingDimming:			@(md->itsDimmingFlag),
@@ -1618,6 +1622,8 @@ static void WriteModelSettings(
 	if (SETTING(kSettingRightAngleMarks))	SetRightAngleMarks(md, [v boolValue]);	//	version 6.0.1:  replaces the mesh when it changes
 	if (SETTING(kSettingLegend))			SetLegendFlag(md, [v boolValue]);		//	version 6.0.1
 	if (SETTING(kSettingLegendItems))		SetLegendItems(md, (unsigned int) [v longLongValue]);
+	if (SETTING(kSettingInsideFade))		SetInsideFadeFlag(md, [v boolValue]);	//	version 6.3.10;  spaces saved earlier take the default, on
+	if (SETTING(kSettingWireframe))			SetWireframeFlag(md, [v boolValue]);		//	version 6.3.10;  spaces saved earlier take the default, off
 	if (SETTING(kSettingFog))				md->itsFogFlag					= [v boolValue];
 	if (SETTING(kSettingFogLength))			md->itsFogLength				= ClampDouble([v doubleValue], MIN_FOG_LENGTH, MAX_FOG_LENGTH);
 	if (SETTING(kSettingDimming))			md->itsDimmingFlag				= [v boolValue];
@@ -2046,6 +2052,8 @@ static bool HornBuildProgress(
 					*itsVertexFiguresCheckbox,
 					*itsRightAngleMarksCheckbox,	//	version 6.0.1
 					*itsLegendCheckbox,				//	version 6.0.1
+					*itsInsideFadeCheckbox,			//	version 6.3.10
+					*itsWireframeCheckbox,			//	version 6.3.10
 					*itsDimmingCheckbox,
 					*itsDeSitterViewCheckbox,		//	version 6.2
 					*itsDeSitterLimitCheckbox,		//	version 6.3.2
@@ -2512,6 +2520,15 @@ static bool HornBuildProgress(
 	{
 		[itsModel lockModelData:&md];
 		[aMenuItem setState:(md->itsLegendFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+		[itsModel unlockModelData:&md];
+
+		return YES;
+	}
+
+	if (theAction == @selector(commandWireframes:))	//	version 6.3.10
+	{
+		[itsModel lockModelData:&md];
+		[aMenuItem setState:(md->itsWireframeFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 		[itsModel unlockModelData:&md];
 
 		return YES;
@@ -4629,6 +4646,20 @@ CleanUpOpenSpace:
 	[[itsLegendContentsPopUp lastItem] setAction:@selector(deepTilingLegendItemChosen:)];
 	[theTab addSubview:itsLegendContentsPopUp];
 
+	//	Added December 2026 (version 6.3.10):  objects you are inside fade away, and objects drawn
+	//	as wireframes, so that no object fills the view (see InsideFade() and WireframeColor() in
+	//	CurvedSpacesGPUFunctions.metal).
+	y -= 28.0;
+	itsInsideFadeCheckbox = AddCheckbox(theTab, @"Fade objects as you enter them",
+								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingInsideFadeChanged:));
+	[itsInsideFadeCheckbox setToolTip:@"Each galaxy, quasar and glow, a cluster's too, fades as you fly into it, from its edge in, and is gone by halfway to its center, so that none fills the view.  Uncheck to draw them as before."];
+	AttachRestoreDefaultMenu(itsInsideFadeCheckbox, kSettingInsideFade, self);
+	y -= 26.0;
+	itsWireframeCheckbox = AddCheckbox(theTab, @"Draw objects as wireframes",
+								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingWireframeChanged:));
+	[itsWireframeCheckbox setToolTip:@"Objects are drawn as the edges of their triangles, so that what lies behind them shows through.  The lines take an object's color at full brightness, or white where its picture gives its colors, as a galaxy's does, and black on a light background.  Objects too small to be drawn larger than a dot stay dots.  View \u203A Wireframes does the same."];
+	AttachRestoreDefaultMenu(itsWireframeCheckbox, kSettingWireframe, self);
+
 	//	==== Tiling ====
 	theTab							= AddTab(itsTabView, @"Tiling");
 	itsTabContents[DTP_TAB_TILING]	= theTab;
@@ -5679,8 +5710,11 @@ CleanUpOpenSpace:
 	[itsSaveViewButton setEnabled:(itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil)];	//	version 6.3.7
 
 	//	Version 6.0.1:  the legend's controls (in the View tab since version 6.3.6), and the space's name for the legend.
+	//	Version 6.3.10:  and the View tab's two checkboxes below them.
 	{
-		bool			theLegendFlag;
+		bool			theLegendFlag,
+						theInsideFadeFlag,
+						theWireframeFlag;
 		unsigned int	theLegendItems;
 		NSString		*theLegendName,
 						*theVersion;
@@ -5695,9 +5729,13 @@ CleanUpOpenSpace:
 			[(theVersion != nil ? [@"Curved Spaces Deep Tiling " stringByAppendingString:theVersion] : @"Curved Spaces Deep Tiling") UTF8String]);
 		theLegendFlag	= md->itsLegendFlag;
 		theLegendItems	= md->itsLegendItems;
+		theInsideFadeFlag	= md->itsInsideFadeFlag;	//	version 6.3.10
+		theWireframeFlag	= md->itsWireframeFlag;
 		[itsModel unlockModelData:&md];
 
 		[itsLegendCheckbox setState:(theLegendFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+		[itsInsideFadeCheckbox setState:(theInsideFadeFlag ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 6.3.10
+		[itsWireframeCheckbox setState:(theWireframeFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 		for (NSMenuItem *theItem in [itsLegendContentsPopUp itemArray])
 			if ([theItem tag] > 0)
 				[theItem setState:((theLegendItems & (unsigned int) [theItem tag]) != 0 ? NSControlStateValueOn : NSControlStateValueOff)];
@@ -7042,6 +7080,8 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingRightAngleMarks])	SetRightAngleMarks(md, b);	//	version 6.0.1
 	else if ([aKey isEqualToString:kSettingLegend])			SetLegendFlag(md, b);		//	version 6.0.1
 	else if ([aKey isEqualToString:kSettingLegendItems])		SetLegendItems(md, (unsigned int) [aValue longLongValue]);
+	else if ([aKey isEqualToString:kSettingInsideFade])		SetInsideFadeFlag(md, b);	//	version 6.3.10
+	else if ([aKey isEqualToString:kSettingWireframe])		SetWireframeFlag(md, b);	//	version 6.3.10
 	else if ([aKey isEqualToString:kSettingFog])				SetFogFlag(md, b);
 	else if ([aKey isEqualToString:kSettingFogLength])			SetFogLength(md, v);
 	else if ([aKey isEqualToString:kSettingDimming])			SetDimmingFlag(md, b);
@@ -7853,6 +7893,33 @@ static double NarrowestFieldForDepth(
 {
 	//	Added November 2026 (version 6.0.1).
 	[self applySettingInPlace:kSettingLegend value:@([itsLegendCheckbox state] == NSControlStateValueOn)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingInsideFadeChanged:(id)sender
+{
+	//	Added December 2026 (version 6.3.10).
+	[self applySettingInPlace:kSettingInsideFade value:@([itsInsideFadeCheckbox state] == NSControlStateValueOn)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingWireframeChanged:(id)sender
+{
+	//	Added December 2026 (version 6.3.10).
+	[self applySettingInPlace:kSettingWireframe value:@([itsWireframeCheckbox state] == NSControlStateValueOn)];
+	[self refreshDeepTilingPanel];
+}
+
+- (void)commandWireframes:(id)sender
+{
+	//	Added December 2026 (version 6.3.10):  View > Wireframes.
+	ModelData	*md	= NULL;
+	bool		theFlag;
+
+	[itsModel lockModelData:&md];
+	theFlag = md->itsWireframeFlag;
+	[itsModel unlockModelData:&md];
+	[self applySettingInPlace:kSettingWireframe value:@( ! theFlag )];
 	[self refreshDeepTilingPanel];
 }
 

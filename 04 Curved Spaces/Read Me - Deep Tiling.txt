@@ -1,5 +1,5 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.9)
-=======================================================
+Curved Spaces -- deep hyperbolic tiling (version 6.3.10)
+========================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
 GNU General Public License, version 2 or later), modified to tile hyperbolic
@@ -247,13 +247,33 @@ Sky Cutout in Deep Field... bring the window to the front too, with their
 questions, and Deep Field Downloads... brings its window to the desktop
 you're on (see "Windows").
 
+Version 6.3.10 (not yet released) fades the objects you are inside.  The
+galaxies, the quasar and the galaxy cluster are partly transparent and drawn
+from both sides, so from inside one its light filled the whole view and
+nothing else showed.  Now each galaxy and glow fades as you come inside its
+outline, the sphere about its center that holds it, and is gone once you are
+halfway in from the outline to the center;  at its outline and beyond it is
+drawn exactly as before.  A cluster's galaxies and glows each fade on their own, so that
+inside a cluster its galaxies still show around you, and a quasar's glows
+fade as one, inside its host galaxy.  The View tab's checkbox Fade objects as
+you enter them, on by default and kept for each space, brings back the old
+look when it's off (see "Objects you are inside").
+
+Version 6.3.10 can also draw the objects as wireframes.  The View tab's
+checkbox Draw objects as wireframes, or View > Wireframes, draws each object
+as the edges of its triangles, lines one pixel wide, so that what lies
+behind it shows through.  The lines take the object's color at full
+brightness, or white where its picture gives its colors, as a galaxy's does,
+and black on the light background.  Images smaller than about two pixels
+across stay steady dots (see "Wireframes" under "Objects you are inside").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.9 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.10 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -512,6 +532,21 @@ View tab
 
   Legend Contents   The menu of those items.  Restore Default Contents goes
                     back to the three default items.
+
+  Fade objects as you enter them
+                    Each galaxy, quasar and glow, a galaxy cluster's too,
+                    fades as you come inside its outline and is gone once you
+                    are halfway in from the outline to the center, so that no
+                    object fills the view (since version 6.3.10;  see
+                    "Objects you are inside").  Off, they are drawn as before.  On by default;
+                    each space keeps its own setting.
+
+  Draw objects as wireframes
+                    The objects are drawn as the edges of their triangles,
+                    lines one pixel wide, so that what lies behind them shows
+                    through (since version 6.3.10;  see "Wireframes" under
+                    "Objects you are inside").  Also View > Wireframes.  Off
+                    by default;  each space keeps its own setting.
 
 
 Tiling tab
@@ -1608,6 +1643,80 @@ size (Earth's at least 5.7 degrees in radius);  nor do the 3-sphere and the
 lens spaces of odd order with the de Sitter view off, which are drawn with
 their far hemisphere, nor the version 2.1 GPU functions.  See Limits for how
 close the dots' light comes to the images'.
+
+
+Objects you are inside
+----------------------
+
+Since version 6.3.10 the objects you are inside fade away.  The partly
+transparent objects, Weeks' spiral galaxy, the irregular galaxy, the
+elliptical galaxy, the quasar and the galaxy cluster, are drawn from both
+sides, so from inside one its light filled the whole view and nothing else
+showed, and it was hard to find your way out.  Now each part of such an object
+fades as you come inside its outline, the smallest sphere about the part's
+center that holds it, and is gone once you are halfway from the outline to
+the center:  its light and its opacity are multiplied by a factor that falls
+smoothly from 1 at the outline to 0 at half its radius, smoothstep(R/2, R, d),
+d being your distance from the part's center and R the outline's radius.  At
+the outline and beyond, the factor is exactly 1, so that everything outside
+an object's outline is drawn exactly as before.
+
+The parts and their outlines:
+
+  A square          Weeks' spiral galaxy and the irregular galaxy.  The
+                    outline passes through its corners.
+  A glow            The elliptical galaxy's glow, and each of the galaxy
+                    cluster's glows on its own.  The outline is the glow's
+                    edge.
+  A cluster's spiral
+                    Each of the galaxy cluster's spiral galaxies, on its own.
+                    Its center is the mean of its four corners and its
+                    outline passes through the farthest of them, so that the
+                    whole square fades alike, however its row's size slider
+                    has stretched it.
+  The quasar        Its three glows fade as one, within its host galaxy's
+                    outline.
+
+So inside a galaxy cluster its galaxies still show around you, each fading
+only as you enter it.  The outlines follow each object's size, its row's
+size slider and its variety's size included.
+
+The distances are the space's own.  In the de Sitter view of a hyperbolic
+space, where each object keeps its proper size, they are proper distances
+(a glow of radius rho has the outline asin(tanh rho)).  In a spherical space
+every line of sight from you meets again at your antipode, the point halfway
+around the space, so an object near your antipode is seen in every direction
+and fills the view as one you are inside does.  There the fade takes your
+distance from the part's center or from its antipode, whichever is shorter.
+That fades too the other images of an object you are inside, which its light
+makes by going the long way around the space, and which surround you as well.
+
+The View tab's checkbox Fade objects as you enter them turns the fade on and
+off;  it is on by default, and each space keeps its own setting.  Earth and
+the gyroscope, which are opaque, don't fade:  they are drawn from the outside
+only, and from inside them nothing of them shows.  Points (point sources,
+stars and the quasars' nuclei) don't fade, nor do the walls, the vertex
+figures and your own image.
+
+Wireframes.  With the View tab's checkbox Draw objects as wireframes, or
+View > Wireframes, the Objects tab's objects are drawn as the edges of their
+triangles, lines one pixel wide, so that what lies behind them shows
+through.  On the dark background a line takes the object's color at full
+brightness (its hue, with its largest component 1), or white where the
+object's colors come from its picture, as the galaxies' and Earth's do;  on
+the light background the lines are black.  The lines are opaque:  where one
+is drawn it covers what lies behind it, so that where many meet, as at the
+center of a glow's fan of triangles, they don't pile up into a bright spot.
+The depth cues, the redshift colors, the objects' tints and the fade apply to
+the lines as to the images.  An image smaller than about two pixels across
+stays a steady dot (see "The steady dots"), and points, the walls, the vertex
+figures and your own image are drawn as before.  Wireframes are off by
+default, and each space keeps its own setting.  View > Wireframes has no key
+until you give it one in Settings... (see "Keys, the game controller and the
+cheat sheet").
+
+Neither the fade nor the wireframes work with the version 2.1 GPU functions,
+which are used only when version 3's do not compile.
 
 
 The deep tiling around the view
@@ -3149,6 +3258,27 @@ The modifications were made on an Apple M1 Mac.
     "What the tests cannot check" in the tests' Read Me);  every other test
     there passed.  The dots are still to be seen on a Mac (check 20 in the
     tests' Read Me).
+-   Version 6.3.10 (not yet released).  On 24 December 2026 the full set of
+    tests passed on Linux (5 minutes 28 seconds, with other work running
+    beside it), and so did the quick set (1 minute 18 seconds), with the new
+    test 19 (847,100 checks):  in hyperbolic, flat and spherical spaces and
+    in the de Sitter view, each kind of part (a square, the quasar's glows, a
+    glow and the galaxy cluster's spirals) fades by smoothstep(R/2, R, d)
+    from its outline, within 0.06 of the test's tolerance, is gone within
+    half of it, leaves everything outside its outline the same to the bit,
+    and changes nothing but the color;  each of the cluster's spirals fades
+    alike at its four corners;  in a spherical space a part near the
+    observer's antipode fades as one around the observer does, in the back
+    hemisphere's pass too;  and the wireframes' lines take their flag and
+    their color, fade with the image and are drawn without it.  Test 4 found
+    the GPU functions' results for its made-up draws, which neither fade nor
+    draw lines, identical to those before the view.  The 28 new deliberate
+    breakages, M01 to M26, G23 and G24, were all noticed.  The renderer, the
+    panel and the menu compiled for a check of their types on Linux with no
+    error and no new warning.  No test runs the renderer's part (the fill
+    mode, each mesh's fade mode, the mesh's buffer and the quasar's
+    outline):  the fade and the wireframes are still to be seen on a Mac
+    (check 21 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -4091,6 +4221,55 @@ Version 6.3.9 (not yet released):
     the breakages job's limit, 150 minutes, in tests.yml.  They are not part
     of the program.
 
+Version 6.3.10 (not yet released):
+
+-   The objects you are inside fade, and the objects can be wireframes (see
+    "Objects you are inside").  CurvedSpacesGPUDefinitions.h:
+    BufferIndexMeshVertices;  the fade modes GPU_FADE_NONE, GPU_FADE_SQUARE,
+    GPU_FADE_OBJECT_GLOWS, GPU_FADE_GLOWS and GPU_FADE_SQUARES,
+    GPU_FADE_INNER (0.5) and GPU_MESH_VERTEX_WORDS;  in the placement data
+    itsFadeMode and itsFadeRadius, and in the uniforms itsInsideFade and
+    itsWireframe.  CurvedSpacesGPUFunctions.metal:  the notes "Objects you
+    are inside" and "Wireframes";  FadeUnitPoint(), FadeDistance(),
+    FadeObserverDistance() (on the 3-sphere, the distance from a point or
+    its antipode, whichever is shorter), FadeSquareData and InsideFade();
+    WireframeColor();  in the vertex function, the mesh's own vertices and
+    the vertex's number, for a mesh of squares, the line flag and the lines'
+    color, and the fade, last, on the color;  the line flag in VertexOutput
+    and FragmentInput, and in the fragment function a line's color without
+    the object's image.
+-   CurvedSpacesRenderer.m:  a check that CurvedSpacesVertexData is
+    GPU_MESH_VERTEX_WORDS float4s;  each mesh's fade mode (itsFadeMode:  the
+    spiral and irregular galaxies' squares, the elliptical galaxy's and the
+    galaxy cluster's glows, the cluster's spirals and the quasar's glows),
+    passed on with each draw, and for a mesh of squares its own vertex
+    buffer;  the quasar's outline in each frame (itsFadeRadius), from
+    ScaledGlowRadius() (new), which -writeRotatedObject:... now uses too;
+    the uniforms' itsInsideFade and itsWireframe, with version 3's GPU
+    functions only;  and the triangle fill mode MTLTriangleFillModeLines
+    while the objects' meshes are drawn as wireframes, with Fill for their
+    dots and for everything else.
+-   CurvedSpaces-Common.h, CurvedSpacesInit.c and CurvedSpacesOptions.c:
+    itsInsideFadeFlag (on by default) and itsWireframeFlag (off),
+    SetInsideFadeFlag() and SetWireframeFlag().  CurvedSpacesControls.h and
+    .c:  View > Wireframes (view.wireframes, commandWireframes:), with no
+    key.  CurvedSpacesAppDelegate-Mac.m:  its menu item.
+-   CurvedSpacesWindowController.m:  the View tab's checkboxes Fade objects
+    as you enter them and Draw objects as wireframes, with their tips and
+    Restore Default menus, kept for each space (InsideFade and Wireframe in
+    its settings);  -commandWireframes: and its check mark.
+-   build-mac.sh:  version 6.3.10 (build 33).  The Xcode project's Mac target
+    has version 6.3.10 (33).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view/test-gpu-inside.cpp (test 19, new) and its lines
+    in run-tests.sh;  support/breakages.py, with M01 to M26, G23 and G24;
+    support/gpu/metal_shim.h (asinh, asin and smoothstep);  the mesh's
+    buffer, the vertex's number and the line flag in test-gpu-view-off.cpp,
+    test-gpu-view-on.cpp, test-gpu-reversed-depth.cpp and test-gpu-dots.cpp;
+    and the breakages job's note in .github/workflows/tests.yml.  They are
+    not part of the program.
+
 
 Timings and memory
 ------------------
@@ -4287,6 +4466,18 @@ Limits
     pixel.  While an image's mesh fades out, between 2 and 1 pixels in
     radius, the mesh of a solid object or a flat galaxy (by its coverage)
     still hides what lies behind it, as it did before.
+-   The fade of the objects you are inside works part by part, from each
+    part's outline, the smallest sphere about its center that holds it (see
+    "Objects you are inside").  A galaxy's square starts to fade when you are
+    as far from its center as its corners are, so that, coming at it
+    edge-on, it fades a little before you reach it.  You can be inside a
+    galaxy cluster without being inside any of its galaxies or glows, which
+    then don't fade.  Earth, the gyroscope and points don't fade.
+-   Wireframes are drawn with Metal's lines, one pixel wide, so on a Retina
+    screen they are thin:  half a point.  Each triangle's three edges are
+    drawn, so a square galaxy shows its diagonal, and a glow's 16-gon its
+    sixteen spokes.  Neither the wireframes nor the fade work with the
+    version 2.1 GPU functions.
 -   The GPU works in 32-bit floating point.  At distance d the tile matrices
     have entries up to about cosh d (1.6 million at d = 15).  Measured in the
     Seifert-Weber space with tiles out to 16.16, for a 1600 x 1000 view, the

@@ -4,8 +4,9 @@
 #
 #	Builds and runs the tests of the de Sitter view (version 6.2), with tests 1 to 5,
 #	13 (version 6.3.1), 14 (version 6.3.3:  the keys, the game controller and the
-#	cheat sheet), 16 (version 6.3.5:  the tiles in view and their order) and
-#	18 (version 6.3.9:  the steady dots).
+#	cheat sheet), 16 (version 6.3.5:  the tiles in view and their order),
+#	18 (version 6.3.9:  the steady dots) and 19 (version 6.3.10:  the fade of
+#	objects you are inside, and the wireframes).
 #	Tests 6 to 12 and 15 run on a Mac only (support/mac).
 #	"Read Me - Tests.txt", in this folder, says what each test checks.
 #
@@ -140,6 +141,9 @@ build_everything()
 		-c "$HERE/test-gpu-dots.cpp" -o "$OUT/test-gpu-dots.o"
 	"$CXX" "$OUT/test-gpu-dots.o" "$OUT/gpu_bridge.o" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 		"${LIBRARIES[@]}" -o "$OUT/test-gpu-dots"
+	#	version 6.3.10:  the fade of objects you are inside, and the wireframes (the GPU source alone)
+	"$CXX" "${CXX_FLAGS[@]}" -I "$OUT/now"    -I "$COMMON" \
+		"$HERE/test-gpu-inside.cpp" -o "$OUT/test-gpu-inside"
 }
 
 FAILED=0
@@ -254,6 +258,8 @@ run_everything()
 	run_test "    How far the objects reach"									"$OUT/test-tiles-in-view" rules
 	#	Version 6.3.9:  the steady dots that take the light of images smaller than a pixel or two.
 	run_test "18. The steady dots:  their shape, light, handover, fragments and depth"	"$OUT/test-gpu-dots"
+	#	Version 6.3.10:  objects fade as you enter them, and the wireframes.
+	run_test "19. The fade of objects you are inside, and the wireframes"			"$OUT/test-gpu-inside"
 
 	echo
 	if [ "$FAILED" = "0" ]

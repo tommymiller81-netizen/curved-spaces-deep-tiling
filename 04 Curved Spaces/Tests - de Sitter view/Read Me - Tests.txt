@@ -1,5 +1,5 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.9)
-=======================================================================
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.10)
+=========================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
 "Read Me - Deep Tiling.txt").  They run the program's own C code and its own
@@ -7,8 +7,9 @@ GPU (graphics processor) source on the main processor.  They open no window
 and do not use Metal, so they also run on a computer that is not a Mac.
 Since version 6.3.3 they also check the keys, the game controller and the cheat
 sheet (tests 14 and 15), since version 6.3.7 GitHub's Mac runs the program
-itself to test its saved views (test 17), and since version 6.3.9 they check
-the steady dots that far images become (test 18).
+itself to test its saved views (test 17), since version 6.3.9 they check
+the steady dots that far images become (test 18), and since version 6.3.10
+the fade of the objects you are inside and the wireframes (test 19).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -47,8 +48,11 @@ version 6.3.5, which adds test 16 and part 10 of test 2, the full set took
 4 minutes 34 seconds and the short set 1 minute 8 seconds.  With version
 6.3.9, which adds part 8 of test 5 and test 18, the full set took 5 minutes
 16 seconds and the short set 1 minute 23 seconds, on another Linux computer
-(x86-64, four cores, clang 18.1.3), on 24 December 2026.  On macOS the
-numbers differ a little (see "Tests on GitHub").
+(x86-64, four cores, clang 18.1.3), on 24 December 2026.  With version
+6.3.10, which adds test 19, the full set took 5 minutes 28 seconds, with
+other work running beside it, and the short set 1 minute 18 seconds, on the
+same kind of computer the same day.  On macOS the numbers differ a little
+(see "Tests on GitHub").
 
 
 What the tests check
@@ -1244,6 +1248,79 @@ What the tests check
     writes the header anew.  It needs numpy and Pillow (on Debian and Ubuntu
     the packages python3-numpy and python3-pil).
 
+19. The fade of objects you are inside, and the wireframes
+    (test-gpu-inside.cpp;  since version 6.3.10).
+
+    Since version 6.3.10 each part of a partly transparent object fades as
+    you come inside its outline, and the objects can be drawn as wireframes
+    (see "Objects you are inside" in the main Read Me, and the notes
+    "Objects you are inside" and "Wireframes" in
+    CurvedSpacesGPUFunctions.metal).  The test runs the program's own GPU
+    source on the processor, in single precision as tests 4, 5 and 18 do.
+    The objects, their placements, the tiles' matrices and the observer's
+    places are made up in double precision, as isometries of each geometry;
+    the GPU functions get them in single precision, as the renderer gives
+    them, and the test works out what they should give in double precision,
+    from the same objects and the exact isometries.  It makes 847,100
+    checks, in under a second, in four parts.
+
+    (a) The fade factor, in hyperbolic, flat and spherical space, 1,500
+        parts of each kind in each:  a square (Weeks' galaxy, the irregular
+        galaxy), whose outline passes through its corners;  the quasar's
+        glows, which fade as one inside the outline that the draw gives
+        (its host galaxy's);  a glow on its own (the elliptical galaxy's and
+        the galaxy cluster's);  and a mesh of squares (the cluster's
+        spirals), each square's center the mean of its four corners and its
+        outline through the farthest, which the vertex function finds from
+        the four corners, read from the mesh itself.  The parts are made as
+        the renderer makes them, dilated by the size slider in the space's
+        own geometry, and in a hyperbolic space kept inside the space;  with
+        and without a placement, a variety (a turn and a size) and, in a
+        hyperbolic space, the reversed depth.  The observer stands at random
+        distances from the part's center, mostly near its outline and
+        within it, sometimes far beyond;  in a spherical space a quarter of
+        the time as near the part's antipode instead, and a third of the
+        time in the back hemisphere's pass, with the antipodal map, as the
+        renderer draws the light that comes the long way around.  The vertex
+        function runs with the fade on and off, and the ratio of the colors,
+        the factor, must be smoothstep(R/2, R, d), d being the observer's
+        distance from the part's center (in a spherical space, from the
+        center or its antipode, whichever is nearer) and R the outline's
+        radius, worked out from their definitions.  The tolerance is
+        2 x 10^-6 plus the factor's slope (at most 3/R) times
+        4 x 10^-6 (1 + d + R), for the single precision of the positions;
+        the largest error was 0.06 of its tolerance.  Wherever d is beyond R
+        by more than that margin, every output must be the same to the bit
+        as with the fade off;  wherever it is within R/2 by as much, the
+        factor must be 0.  A spiral's four vertices must fade alike, to the
+        bit, however the size slider has stretched its square (about 3,000
+        squares in each geometry).
+    (b) The same in the de Sitter view of a hyperbolic space, where each
+        object keeps its shape in the proper geometry and the distances are
+        on that geometry's 3-sphere:  the observer's from the part's center,
+        and the outline's radius, which for a glow of radius rho is
+        asin(tanh rho).
+    (c) Only the color changes:  with the fade on, every other output (the
+        position, the texture coordinates, the depth cue, the redshift, the
+        tint, the slice, the two positions for the fragment's distance and
+        the line flag) is the same to the bit as with it off, and a draw
+        whose fade mode is GPU_FADE_NONE is the same to the bit, color and
+        all.  The four components of the color are scaled alike.
+    (d) The wireframes, 2,000 draws in each geometry.  With the wireframes
+        on, a placement's draw gives its vertices the line flag and the line
+        color:  the vertex's color at full brightness and opaque on a black
+        background (white for a vertex without color), and opaque black on a
+        white one;  every other output is the same to the bit as without the
+        wireframes.  Draws that aren't a placement's, and the Shape of Space
+        figures, keep their own.  The fade scales the line color as it scales
+        the image's.  The fragment function draws a line in the vertex's
+        color with the depth cue, without the object's image:  a glow's line
+        is drawn beyond the glow's edge, where the image is discarded.
+
+    The test does not run the renderer, which draws the lines with Metal's
+    triangle fill mode and passes the mesh's own vertices to the vertex
+    function:  check 21 looks at those.
+
 
 What the tests cannot check
 ---------------------------
@@ -1268,7 +1345,11 @@ placement's objects that spares them the inverse-square factor
 looks at, and the steady dots' pipelines, their light table's buffer, each
 mesh's light model, the objects' frames and radii, the faintest dot that the
 color buffer keeps (-dotLeastPeakWithModelData:) and the passes that draw the
-dots, which check 20 looks at.  Nor does any test run the GPU's own blending
+dots, which check 20 looks at;  and those of version 6.3.10:  each mesh's
+fade mode, the quasar's outline in each frame, the mesh's own vertices passed
+to the vertex function for a mesh of squares, and the triangle fill mode that
+draws the wireframes' lines (and the dots between them filled), which check
+21 looks at.  Nor does any test run the GPU's own blending
 of the dots:  test 18 checks the colors and alphas that their fragments give,
 for blending with premultiplied colors.  The runs for the panel's pictures and
 for test 17 do make the dots' pipelines, their light table's buffer and their
@@ -1368,7 +1449,7 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 160 breakages.  31 are of what version 6.2 added on 9 December
+The list has 188 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -1454,6 +1535,26 @@ L36, L41 and L44 also in the whole short set as the script runs it.  L44
 went unnoticed at first:  test 18's draws did not carry the mark that the
 renderer gives a placement's objects, so mesh and dot alike took the factor.
 Now they carry it.  The renderer's part of the dots is Objective-C again.
+26 (M01 to M26) are of version 6.3.10's fade of the objects you are inside
+and its wireframes:  the fade's inner edge (a quarter of the outline) and
+its curve (from the center out, linear);  each kind's center and outline (a
+square's about its vertex, the quasar's and a glow's not scaled with its
+variety, the de Sitter view's glows, centers and spirals not taken to the
+proper geometry, the spirals' corners read without the stride of the mesh's
+vertices, with their numbers counted on from the vertex's, not turned, not
+placed, the outline through the last corner and not the farthest, the
+center at the vertex's own corner);  the color faded without its alpha;  the
+setting ignored;  in a spherical space, a part near the observer's antipode
+not faded (M26);  and the lines (no line flag, their color not brought to
+full brightness, not opaque on black, white on white, given to draws that
+aren't a placement's, drawn with the setting off, the fragment taking the
+object's image, the color brought to full brightness again after the
+fade).  Test 19 noticed all 26 on 24 December 2026, each in a quick build of
+test 19 alone, and M10, M24 and M26 also as the script runs them.  2 (G23
+and G24) give the new View > Wireframes command the Legend's menu action
+and its key, Command-L, which test 14 noticed.  The renderer's part (the
+fill mode, the mesh's buffer, the fade modes and the quasar's outline) is
+Objective-C again.
 
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
@@ -1481,7 +1582,8 @@ check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 (since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3), check 13
 (since version 6.3.4), check 14 (since version 6.3.5), check 15 (since
 version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
-6.3.8), and checks 18 to 20 (since version 6.3.9).
+6.3.8), checks 18 to 20 (since version 6.3.9), and check 21 (since version
+6.3.10).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -1902,6 +2004,31 @@ until it is fixed.
     -   Note the frame rate with many objects, against version 6.3.8 kept
         beside it.
     -   Turn the de Sitter view on:  everything looks as in version 6.3.8.
+
+21. Objects you are inside, and wireframes (since version 6.3.10).  Open
+    Hyperbolic First, with the de Sitter view off.  In the Objects tab, show
+    spiral galaxies at the tile centers, at size 1.
+
+    -   Fly into a galaxy, face-on and then edge-on:  it fades as you come
+        close and is gone before you reach its center, and the tiles beyond
+        it show through.  Fly out:  it comes back as it was.  (Up to version
+        6.3.9 its light filled the view.)
+    -   The same with an elliptical galaxy, a quasar (its glows fade
+        together) and a galaxy cluster (inside it, its galaxies show around
+        you, each fading as you fly into it).  Earth and the gyroscope look
+        as in version 6.3.9.
+    -   Uncheck Fade objects as you enter them (View tab):  inside an object
+        its light fills the view again.  Check it again.
+    -   Turn the de Sitter view on and fly into a galaxy:  it fades too.
+    -   Open Poincare Dodecahedral Space (a spherical space) and fly into a
+        galaxy:  it fades, and no other image of it fills the view.
+    -   Check Draw objects as wireframes (or choose View > Wireframes):  the
+        objects are drawn as thin lines, in their colors (the galaxies in
+        white), and what lies behind them shows through.  Far objects stay
+        steady dots.  Turn the light background on:  the lines are black.
+        Fly into an object drawn as a wireframe:  its lines fade as its
+        image did.
+    -   Choose View > Wireframes again:  the objects are drawn as before.
 
 Put the results in "What was tested before release" in the main Read Me.
 

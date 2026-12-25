@@ -918,6 +918,12 @@ struct ModelData
 	char			itsLegendSpaceName[LEGEND_NAME_SIZE],
 					itsLegendObjects[LEGEND_OBJECTS_SIZE],
 					itsProgramVersion[LEGEND_NAME_SIZE];
+
+	//	Added December 2026 (version 6.3.10):  the partly transparent objects fade as the observer
+	//	comes inside them, on by default (see "Objects you are inside" in CurvedSpacesGPUFunctions.metal),
+	//	and the objects may be drawn as wireframes, off by default (see "Wireframes" there).
+	bool			itsInsideFadeFlag,
+					itsWireframeFlag;
 	
 	//	Enable fog?
 	bool			itsFogFlag;
@@ -1239,6 +1245,8 @@ extern void			SetLegendFlag(ModelData *md, bool aLegendFlag);					//	version 6.0
 extern void			SetLegendItems(ModelData *md, unsigned int someLegendItems);
 extern void			SetLegendStrings(ModelData *md, const char *aSpaceName, const char *anObjectsText, const char *aProgramVersion);
 extern void			LegendText(ModelData *md, unsigned int aNumTilesVisible, char *aBuffer, size_t aBufferSize);
+extern void			SetInsideFadeFlag(ModelData *md, bool anInsideFadeFlag);		//	version 6.3.10
+extern void			SetWireframeFlag(ModelData *md, bool aWireframeFlag);			//	version 6.3.10
 extern void			SetFogFlag(ModelData *md, bool aFogFlag);
 extern void			SetHorizonRadius(ModelData *md, double aRadius);
 extern void			SetCenterpieceScale(ModelData *md, double aScale);

@@ -60,6 +60,7 @@ const CommandInfo	gCommandInfo[NumCommands] =
 	{"view.vertex-figures",			"Vertex Figures",						MenuView,	NULL,	"commandVertexFigures:",		-1,	NONE			},
 	{"view.self",					"Self",									MenuView,	NULL,	"commandObserver:",				-1,	NONE			},
 	{"view.legend",					"Legend",								MenuView,	NULL,	"commandLegend:",				-1,	{'l', CMD}		},
+	{"view.wireframes",				"Wireframes",							MenuView,	NULL,	"commandWireframes:",			-1,	NONE			},	//	version 6.3.10
 	{"view.narrower",				"Narrower Field of View",				MenuView,	NULL,	"commandNarrowerFieldOfView:",	-1,	{'=', CMD}		},
 	{"view.wider",					"Wider Field of View",					MenuView,	NULL,	"commandWiderFieldOfView:",		-1,	{'-', CMD}		},
 	{"view.normal",					"Field of View 90\u00B0",				MenuView,	NULL,	"commandNormalFieldOfView:",	-1,	{'0', CMD}		},
@@ -1599,6 +1600,7 @@ static const char *MeaningOfPadCommand(
 		case CommandVertexFigures:		return "Vertex figures, on or off";
 		case CommandSelf:				return "Self, shown or hidden";
 		case CommandLegend:				return "Legend, on or off";
+		case CommandWireframes:			return "Wireframes, on or off";	//	version 6.3.10
 		case CommandNormalFieldOfView:	return "Field of view back to 90\u00B0";
 		case CommandDeepTilingPanel:	return "Show or hide the Deep Tiling panel";
 		default:						return gCommandInfo[aCommand].itsTitle;

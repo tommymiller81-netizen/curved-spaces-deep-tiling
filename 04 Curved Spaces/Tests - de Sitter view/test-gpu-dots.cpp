@@ -176,6 +176,7 @@ static double							gProjection[4][4];	//	acts on row vectors
 static float4x4							gIdentity;
 static std::vector<ObjectVarietyData>	gVariety(GPU_SCATTER_POOL_SIZE);
 static std::vector<float4>				gTable;				//	the program's own light table
+static const float4						gNoMeshVertices[12] = {};	//	version 6.3.10:  never read here (no draw has GPU_FADE_SQUARES)
 static const double						gHalfWidth = 500.0, gHalfHeight = 400.0;
 
 static void SetSpace(int k, bool aReversedFlag = false)
@@ -1094,7 +1095,7 @@ static VertexOutput RunVertex(const Object &o, const ObjectPlacementData &p, flo
 	in.tex = aTexCoords;
 	in.col = mk_float4(1.0f);
 	return CurvedSpacesVertexFunction(in, &theMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(),
-									  (aTable != nullptr ? aTable : gWhite.itsTable.data()), 0u);
+									  (aTable != nullptr ? aTable : gWhite.itsTable.data()), gNoMeshVertices, 0u, 0u);
 }
 static ObjectPlacementData SolidPlacement(const Object &o, uint aLight, uint aFirst, uint aCount, double aRadius)	//	the object's own axes in itsDotFrame
 {
@@ -1470,7 +1471,7 @@ static VertexOutput RunGlowVertex(const M4 &aTileToView, const ObjectPlacementDa
 	in.pos = mk_float4((float) aPosition[0], (float) aPosition[1], (float) aPosition[2], 1.0f);	//	the glow's center, in the object's own units
 	in.tex = mk_float3((float) u, (float) v, (float) aRadius);										//	its own (u, v), and the radius of its disk
 	in.col = mk_float4((float) aColor[0], (float) aColor[1], (float) aColor[2], (float) aColor[3]);
-	return CurvedSpacesVertexFunction(in, &theMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gTable.data(), 0u);
+	return CurvedSpacesVertexFunction(in, &theMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gTable.data(), gNoMeshVertices, 0u, 0u);
 }
 
 //	The image of a glow's disk to first order, S (the screen's pixels per unit of the disk's own u and v),
@@ -1532,6 +1533,7 @@ static void MeshLight(const VertexOutput &aVertex, double anArea, double L[4])
 		f.redshift		= aVertex.redshift;
 		f.tint			= aVertex.tint;
 		f.slice			= aVertex.slice;
+		f.lineFlag		= aVertex.lineFlag;	//	version 6.3.10
 		f.viewPosition	= aVertex.viewPosition;
 		f.modelPosition	= aVertex.modelPosition;
 		gFragmentDiscarded = false;

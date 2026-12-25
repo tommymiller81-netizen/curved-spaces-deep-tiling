@@ -384,6 +384,10 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		[theMenu addItemWithTitle:@"Legend"
 			action:@selector(commandLegend:) keyEquivalent:@""];
 
+		//	Added December 2026 (version 6.3.10, English only):  objects drawn as wireframes
+		[theMenu addItemWithTitle:@"Wireframes"
+			action:@selector(commandWireframes:) keyEquivalent:@""];
+
 		//	Added December 2026 (version 6.3.3, English only):  the field of view, a step at a time
 		//	(the scroll wheel changes it too).  The hidden item gives Command-+ as well as Command-=
 		//	(see ApplyKeysToMenu() in CurvedSpacesSettings.m).

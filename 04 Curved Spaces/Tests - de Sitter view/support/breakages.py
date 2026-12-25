@@ -67,6 +67,15 @@
 #	each kind's own axes and radius from the C code (L41 to L43), and the dot's own depth cue (L44).
 #	Test 18 notices them.  The renderer's part (the dot pipelines, the light table's buffer, passing on
 #	the frames and radii) is Objective-C again.  (K01 and K03 break the mesh's depth cue alone.)
+#	Version 6.3.10 (24 December 2026) fades the partly transparent objects as you enter them, and draws
+#	objects as wireframes (M01 to M26):  the fade's inner edge and its smoothstep, each kind's center and
+#	outline (the squares, the quasar's outline and the glows' radii with their variety, the cluster's
+#	spirals from their four corners read from the mesh, turned and placed), the de Sitter view's
+#	proper geometry, the fade of color and alpha alike and its setting, and the lines' flag, colors and
+#	fragments, and their fade;  and in a spherical space the distance from a part's center or its
+#	antipode, whichever is nearer (M26).  Test 19 notices them.  The renderer's part (the triangle fill mode, the
+#	mesh's buffer, the fade modes and the quasar's outline) is Objective-C again.  G23 and G24 give the
+#	new View > Wireframes command a menu item or a key already taken, which test 14 notices.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -254,6 +263,34 @@ BREAKAGES = [
  ("L42 a dot's radius not scaled with the object", OPT, "*aDotRadius = (float) (DotScaledRadius(theFarthest, aScale, aSpaceType) / theFactor);", "*aDotRadius = (float) theFarthest;", 1),
  ("L43 the gyroscope's scale taken at its farthest point", OPT, "\t\t\ttheScaleRadius\t= DOT_GYROSCOPE_SCALE_RADIUS;", "\t\t\ttheScaleRadius\t= DOT_GYROSCOPE_RADIUS;", 1),
  ("L44 a dot dimmed by the inverse square, which its image is not", GPU, "theDepthCue\t= DepthCueFactor(theDistance, uniforms, theLuminosity, ! (theProperSizeFlag || thePlacementFlag));", "theDepthCue\t= DepthCueFactor(theDistance, uniforms, theLuminosity, true);", 1),
+ ("M01 a part gone only within a quarter of its outline", GPUH, "#define GPU_FADE_INNER\t\t\t0.5f", "#define GPU_FADE_INNER\t\t\t0.25f", 1),
+ ("M02 a part fading from its center out", GPU, "\treturn smoothstep(GPU_FADE_INNER * theRadius, theRadius, theDistance);", "\treturn 1.0f - smoothstep(GPU_FADE_INNER * theRadius, theRadius, theDistance);", 1),
+ ("M03 a linear fade, not a smoothstep", GPU, "\treturn smoothstep(GPU_FADE_INNER * theRadius, theRadius, theDistance);", "\treturn clamp((theDistance - GPU_FADE_INNER * theRadius) / ((1.0f - GPU_FADE_INNER) * theRadius), 0.0f, 1.0f);", 1),
+ ("M04 a square's outline about its vertex, not the object's center", GPU, "\t\tcase GPU_FADE_SQUARE:\t\t\ttheCenter = anObjectCenter;\ttheOutline = aVertex;\tbreak;", "\t\tcase GPU_FADE_SQUARE:\t\t\ttheCenter = aVertex;\ttheOutline = aVertex;\tbreak;", 1),
+ ("M05 the quasar's outline not scaled with its variety", GPU, "placement.itsFadeRadius * (theVarietyFlag ? variety[theEntry].itsSize : 1.0f) :", "placement.itsFadeRadius :", 1),
+ ("M06 a glow's outline not scaled with its variety", GPU, "\t\t\t\t\t\t\ttheCorner.z);\n\t\ttheFade", "\t\t\t\t\t\t\tin.tex.z);\n\t\ttheFade", 1),
+ ("M07 the de Sitter view's glows not taken to the proper geometry", GPU, "theRadius = (aProperFlag ? asin(min(tanh(aGlowRadius), 1.0f)) : aGlowRadius);", "theRadius = aGlowRadius;", 1),
+ ("M08 the de Sitter view's centers not taken to the proper geometry", GPU, "\t\t\ttheCenter\t= aTileToView * DeSitterProperPoint(theCenter);", "\t\t\ttheCenter\t= aTileToView * theCenter;", 1),
+ ("M09 the de Sitter view's spirals not taken to the proper geometry", GPU, "\t\t\t\taSquare.itsCorners[i] = aTileToView * DeSitterProperPoint(aSquare.itsCorners[i]);", "\t\t\t\taSquare.itsCorners[i] = aTileToView * aSquare.itsCorners[i];", 1),
+ ("M10 the spirals' corners read without the vertex's stride", GPU, "meshVertices[GPU_MESH_VERTEX_WORDS * ((vid & ~3u) + i)]", "meshVertices[(vid & ~3u) + i]", 1),
+ ("M11 the spirals' corners read from this vertex on", GPU, "meshVertices[GPU_MESH_VERTEX_WORDS * ((vid & ~3u) + i)]", "meshVertices[GPU_MESH_VERTEX_WORDS * (vid + i)]", 1),
+ ("M12 the spirals' corners not turned with the variety", GPU, "\t\t\t\ttheSquare.itsCorners[i] = float4(theTurn * theSquare.itsCorners[i].xyz, theSquare.itsCorners[i].w);", "\t\t\t\ttheSquare.itsCorners[i] = theSquare.itsCorners[i];", 1),
+ ("M13 the spirals' corners not placed", GPU, "\t\t\t\ttheSquare.itsCorners[i] = placements[theObject] * theSquare.itsCorners[i];", "\t\t\t\ttheSquare.itsCorners[i] = theSquare.itsCorners[i];", 1),
+ ("M14 a spiral's outline through its last corner, not its farthest", GPU, "\t\t\ttheRadius = max(theRadius, FadeDistance(theCenter, aSquare.itsCorners[i], theCurvature));", "\t\t\ttheRadius = FadeDistance(theCenter, aSquare.itsCorners[i], theCurvature);", 1),
+ ("M15 a spiral's center at its own vertex", GPU, "\t\ttheCenter = FadeUnitPoint(aSquare.itsCorners[0] + aSquare.itsCorners[1] + aSquare.itsCorners[2] + aSquare.itsCorners[3],", "\t\ttheCenter = FadeUnitPoint(4.0f * FadeUnitPoint(theOutline, theCurvature),", 1),
+ ("M16 the fade's color without its alpha", GPU, "\t\t\tout.color *= half(theFade);", "\t\t\tout.color.rgb *= half(theFade);", 1),
+ ("M17 the fade on when its setting is off", GPU, "if (gShapeOfSpaceFigure == 0 && uniforms.itsInsideFade != 0.0f && placement.itsFadeMode != GPU_FADE_NONE)", "if (gShapeOfSpaceFigure == 0 && placement.itsFadeMode != GPU_FADE_NONE)", 1),
+ ("M18 a line without its flag", GPU, "\t\tout.lineFlag\t= 1u;", "\t\tout.lineFlag\t= 0u;", 1),
+ ("M19 the lines on black not at full brightness", GPU, "\treturn half4(aColor.rgb / theLargest, 1.0h);", "\treturn half4(aColor.rgb, 1.0h);", 1),
+ ("M20 the lines on black adding their light", GPU, "\treturn half4(aColor.rgb / theLargest, 1.0h);", "\treturn half4(aColor.rgb / theLargest, 0.0h);", 1),
+ ("M21 the lines on white not black", GPU, "\tif (uniforms.itsLightBackground != 0.0f)\n\t\treturn half4(0.0h, 0.0h, 0.0h, 1.0h);", "\tif (uniforms.itsLightBackground != 0.0f)\n\t\treturn half4(1.0h);", 1),
+ ("M22 lines for draws that aren't a placement's", GPU, "if (uniforms.itsWireframe != 0.0f && thePlacementFlag && gShapeOfSpaceFigure == 0)", "if (uniforms.itsWireframe != 0.0f && gShapeOfSpaceFigure == 0)", 1),
+ ("M23 lines when the wireframes are off", GPU, "if (uniforms.itsWireframe != 0.0f && thePlacementFlag && gShapeOfSpaceFigure == 0)", "if (thePlacementFlag && gShapeOfSpaceFigure == 0)", 1),
+ ("M24 a line's fragment takes the object's image", GPU, "\ttmpTexelColor = half4(1.0h);\n\tif (in.lineFlag == 0u)\n", "\ttmpTexelColor = half4(1.0h);\n\tif (true)\n", 1),
+ ("M25 the lines' color not faded", GPU, "\t\tif (theFade < 1.0f)\n\t\t\tout.color *= half(theFade);", "\t\tif (theFade < 1.0f)\n\t\t\tout.color = (out.lineFlag != 0u ? WireframeColor(out.color * half(theFade), uniforms) : out.color * half(theFade));", 1),
+ ("M26 a spherical space's parts near the antipode not faded", GPU, "\t\treturn min(atan2(length(aViewPoint.xyz),  aViewPoint.w),\n\t\t\t\t   atan2(length(aViewPoint.xyz), -aViewPoint.w));", "\t\treturn atan2(length(aViewPoint.xyz),  aViewPoint.w);", 1),
+ ("G23 Wireframes with Legend's menu item", CTRL, "\"commandWireframes:\",\t\t\t-1,\tNONE\t\t\t},", "\"commandLegend:\",\t\t\t-1,\tNONE\t\t\t},", 1),
+ ("G24 Wireframes with Legend's key", CTRL, "\"commandWireframes:\",\t\t\t-1,\tNONE\t\t\t},", "\"commandWireframes:\",\t\t\t-1,\t{'l', CMD}\t\t},", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

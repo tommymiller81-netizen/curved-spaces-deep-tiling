@@ -128,6 +128,7 @@ static LD Dot4(const LD a[4], const LD b[4])	{ return a[0]*b[0] + a[1]*b[1] + a[
 static CurvedSpacesUniformData	gUniforms;
 static double					gProjection[4][4];	//	acts on row vectors
 static float4x4					gIdentity;
+static const float4						gNoMeshVertices[12] = {};	//	version 6.3.10:  a mesh for the fade of objects you are inside, never read here (no draw has GPU_FADE_SQUARES)
 static const float4						gNoDotLight[2] = {};	//	version 6.3.9:  the steady dots' light tables, never read here (no draw has a light model)
 static std::vector<ObjectVarietyData>	gVariety(GPU_SCATTER_POOL_SIZE);
 static std::vector<double>				gVarietyMatrix(9 * GPU_SCATTER_POOL_SIZE);	//	the same turns and sizes, in double precision
@@ -184,7 +185,7 @@ static VertexOutput RunVertex(const float4x4 &aMatrix, uint anEntry, const Objec
 	in.pos = aPosition;
 	in.tex = aTex;
 	in.col = mk_float4(1.0f);
-	return CurvedSpacesVertexFunction(in, &aMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gNoDotLight, 0u);
+	return CurvedSpacesVertexFunction(in, &aMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gNoDotLight, gNoMeshVertices, 0u, 0u);
 }
 
 static float4x4 GPUMatrix(const float m[16])
@@ -916,6 +917,7 @@ static FragmentInput Interpolate(const VertexOutput v[3], const float w[3])
 	f.redshift		= v[0].redshift  * w[0] + v[1].redshift  * w[1] + v[2].redshift  * w[2];
 	f.tint			= v[0].tint      * w[0] + v[1].tint      * w[1] + v[2].tint      * w[2];
 	f.slice			= v[0].slice;
+	f.lineFlag		= v[0].lineFlag;	//	version 6.3.10 (flat, as the slice)
 	f.viewPosition	= v[0].viewPosition  * w[0] + v[1].viewPosition  * w[1] + v[2].viewPosition  * w[2];
 	f.modelPosition	= v[0].modelPosition * w[0] + v[1].modelPosition * w[1] + v[2].modelPosition * w[2];
 	return f;
@@ -1014,7 +1016,7 @@ static void TestTriangle(uint aPipelineType, int aSpaceType, float aCurvature, f
 			in.tex = mk_float3(0.3f, 0.6f, 0.1f);
 		}
 		in.col = mk_float4(0.9f, 0.6f, 0.3f, 1.0f);
-		v[i] = CurvedSpacesVertexFunction(in, &theMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gNoDotLight, 0u);
+		v[i] = CurvedSpacesVertexFunction(in, &theMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gNoDotLight, gNoMeshVertices, 0u, 0u);
 
 		//	The positions that the vertex function passes on are the ones it draws with.
 		if (theDeSitterObject)

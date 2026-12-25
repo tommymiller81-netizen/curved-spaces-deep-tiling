@@ -98,6 +98,7 @@ static double Range(double a, double b)	{ return a + (b - a) * Unit(); }
 static CurvedSpacesUniformData			gUniforms;
 static double							gProjection[4][4];	//	acts on row vectors
 static float4x4							gIdentity;
+static const float4						gNoMeshVertices[12] = {};	//	version 6.3.10:  a mesh for the fade of objects you are inside, never read here (no draw has GPU_FADE_SQUARES)
 static const float4						gNoDotLight[2] = {};	//	version 6.3.9:  the steady dots' light tables, never read here (no draw has a light model)
 static std::vector<ObjectVarietyData>	gVariety(GPU_SCATTER_POOL_SIZE);
 static double							gReversedDepthFactor;	//	1/(n - 1)
@@ -154,7 +155,7 @@ static VertexOutput RunVertex(const float4x4 &aMatrix, const ObjectPlacementData
 	in.pos = aPosition;
 	in.tex = mk_float3(0.5f, 0.5f, 0.0f);
 	in.col = mk_float4(1.0f);
-	return CurvedSpacesVertexFunction(in, &aMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gNoDotLight, 0u);
+	return CurvedSpacesVertexFunction(in, &aMatrix, gUniforms, &gIdentity, &theSeed, p, &theFill, gVariety.data(), gNoDotLight, gNoMeshVertices, 0u, 0u);
 }
 
 static PointVertexOutput RunPoint(const float4x4 &aMatrix, const ObjectPlacementData &p, float4 aPosition)

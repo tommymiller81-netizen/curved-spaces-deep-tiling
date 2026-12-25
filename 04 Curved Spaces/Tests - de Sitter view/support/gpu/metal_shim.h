@@ -52,12 +52,14 @@ using std::sqrt;	using std::exp;		using std::log;
 using std::sinh;	using std::cosh;	using std::tanh;	using std::acosh;
 using std::sin;		using std::cos;		using std::tan;		using std::atan2;	using std::atan;
 using std::floor;	//	version 6.3.9
+using std::asinh;	using std::asin;	//	version 6.3.10
 static inline float	rsqrt(float x)							{ return 1.0f / std::sqrt(x); }
 static inline float	min(float a, float b)					{ return (b < a ? b : a); }
 static inline float	max(float a, float b)					{ return (a < b ? b : a); }
 static inline uint	min(uint a, uint b)						{ return (b < a ? b : a); }
 static inline uint	max(uint a, uint b)						{ return (a < b ? b : a); }
 static inline float	clamp(float x, float lo, float hi)		{ return min(max(x, lo), hi); }
+static inline float	smoothstep(float e0, float e1, float x)	{ float t = clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);	return t * t * (3.0f - 2.0f * t); }	//	version 6.3.10, as Metal defines it
 
 //	vector functions
 static inline float		dot(float2 a, float2 b)				{ return a.x*b.x + a.y*b.y; }

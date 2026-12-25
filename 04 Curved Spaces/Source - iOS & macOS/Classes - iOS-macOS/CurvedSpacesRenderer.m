@@ -135,6 +135,9 @@ typedef struct
 	simd_float3		tex;	//	2D texture coordinates (u,v,-) or cube map texture coordinates (u,v,w)
 	faux_simd_half4	col;	//	premultiplied (αR,αG,αB,α)
 } CurvedSpacesVertexData;
+//	Added December 2026 (version 6.3.10):  the GPU functions read a vertex's position from the mesh
+//	itself, as GPU_MESH_VERTEX_WORDS float4s a vertex (see GPU_FADE_SQUARES).
+_Static_assert(sizeof(CurvedSpacesVertexData) == 16 * GPU_MESH_VERTEX_WORDS, "CurvedSpacesVertexData isn't GPU_MESH_VERTEX_WORDS float4s");
 
 
 typedef struct
@@ -277,6 +280,9 @@ typedef struct
 	unsigned int	itsDotLight,
 					itsDotFirst,
 					itsDotCount;
+	//	Added December 2026 (version 6.3.10):  how the mesh's parts fade as the observer comes inside
+	//	them, or GPU_FADE_NONE (0) for not at all (see "Objects you are inside" in the .metal file).
+	unsigned int	itsFadeMode;
 }
 @end
 @implementation Mesh
@@ -341,6 +347,9 @@ typedef struct
 	//	for their steady dots, with this frame's turn and size (see DotFrameAndRadius()).
 	float								itsDotFrame[NUM_OBJECT_SLOTS][9],
 										itsDotRadius[NUM_OBJECT_SLOTS];
+	//	Added December 2026 (version 6.3.10):  a quasar's outline for the fade of objects you are inside,
+	//	its host galaxy's radius with this frame's size (see GPU_FADE_OBJECT_GLOWS), 0 for the other kinds.
+	float								itsFadeRadius[NUM_OBJECT_SLOTS];
 }
 @end
 @implementation ObjectFrameData
@@ -453,6 +462,7 @@ static id<MTLRenderPipelineState>	MakePointPipelineState(id<MTLDevice> aDevice, 
 static id<MTLRenderPipelineState>	MakeLegendPipelineState(id<MTLDevice> aDevice, MTLPixelFormat aColorPixelFormat, id<MTLLibrary> aGPUFunctionLibrary,
 										bool aMultisamplingFlag);	//	version 6.0.1
 static simd_float4					ScaleCenterpieceVertex(simd_float4 aPosition, double aScale, SpaceType aSpaceType);
+static double						ScaledGlowRadius(double aRadius, double aScale, SpaceType aSpaceType);	//	version 6.3.10
 static id<MTLTexture>				LoadTexture(MTKTextureLoader *aTextureLoader, NSString *aTextureName,
 										NSDictionary<MTKTextureLoaderOption, id> *someTextureLoaderOptions, NSError **anError);
 
@@ -587,6 +597,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	id<MTLBuffer>				itsDotLightBuffer;
 	Mesh						*itsDotQuadMesh;
 	bool						itsDotPass;
+	//	Added December 2026 (version 6.3.10):  while -encodeObjectsWithEncoder:… draws the objects'
+	//	meshes as wireframes, so that -encodeTransparentMesh:… can draw their dots filled between them.
+	bool						itsObjectLines;
 	TilingBufferSet				*itsVertexTilingBufferSet[NUM_INFLIGHT_BUFFERS];	//	one instance matrix per vertex object
 	TilingBufferSet				*itsFaceTilingBufferSet[NUM_INFLIGHT_BUFFERS];		//	version 6:  one per face object
 
@@ -1417,6 +1430,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theUniformData->itsImageWidthPx		= ([self dotsAvailable] ? (float) anImageSize.width  : 0.0f);
 	theUniformData->itsImageHeightPx	= ([self dotsAvailable] ? (float) anImageSize.height : 0.0f);
 	theUniformData->itsDotLeastPeak		= [self dotLeastPeakWithModelData:md];
+
+	//	Added December 2026 (version 6.3.10):  the objects you are inside fade, and the objects may be
+	//	wireframes (see "Objects you are inside" and "Wireframes" in the .metal file).  The version 2.1
+	//	fallback GPU functions know neither.
+	theUniformData->itsInsideFade		= ((md->itsInsideFadeFlag && itsDepthCuesAvailable) ? 1.0f : 0.0f);
+	theUniformData->itsWireframe		= ((md->itsWireframeFlag  && itsDepthCuesAvailable) ? 1.0f : 0.0f);
 
 	//	Weeks' fog, below, is used only by the version 2.1 fallback GPU functions.
 	//	(Modified November 2026, version 3:  it scales to the effective drawing depth.)
@@ -2341,7 +2360,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		//	placement data (none) and the other buffers that the vertex function declares bound;
 		//	the uniform buffer stands in for those it doesn't read (see -encodeObjectsWithEncoder:…).
 		{
-			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0};	//	version 6.2:  and the de Sitter view's field (version 6.3.9:  and the dots')
+			ObjectPlacementData	theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0, GPU_FADE_NONE, 0.0f};	//	version 6.2:  and the de Sitter view's field (version 6.3.9:  and the dots')
 
 			[theRenderEncoder setVertexBytes:&theNoPlacement length:sizeof(theNoPlacement) atIndex:BufferIndexPlacementData];
 			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexPlacements];
@@ -2350,6 +2369,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexVariety];
 			[theRenderEncoder setVertexBuffer:(itsDotLightBuffer != nil ? itsDotLightBuffer : theUniformBuffer)
 								offset:0 atIndex:BufferIndexDotLight];	//	version 6.3.9:  the steady dots' light table
+			[theRenderEncoder setVertexBuffer:theUniformBuffer offset:0 atIndex:BufferIndexMeshVertices];	//	version 6.3.10:  see GPU_FADE_SQUARES
 		}
 
 		//	Added November 2026 (version 3):  the fragment function
@@ -2553,7 +2573,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	never cut holes in one another.
 	static const CenterpieceType	theTransparentKinds[5] = {CenterpieceGalaxyCluster, CenterpieceEllipticalGalaxy, CenterpieceQuasar, CenterpieceGalaxy,
 															CenterpieceIrregularGalaxy};	//	version 6.1, step 8:  and the irregular galaxy
-	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's;  version 6.2:  and the de Sitter view's;  version 6.3.9:  and the dots')
+	ObjectPlacementData				theNoPlacement = {0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0, GPU_FADE_NONE, 0.0f};	//	version 6.0.1:  all fields (version 6.1:  and the fill's and variety's;  version 6.2:  and the de Sitter view's;  version 6.3.9:  and the dots')
 	ScatterDraw						theScatter;
 	TilingBufferSet					*theInstances;
 	unsigned int					s,
@@ -2591,6 +2611,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexTileSeeds];
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexTileFills];	//	version 6.1
 	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexVariety];		//	version 6.1
+	[anEncoder setVertexBuffer:aUniformBuffer offset:0 atIndex:BufferIndexMeshVertices];	//	version 6.3.10
+
+	//	Added December 2026 (version 6.3.10):  wireframes (see "Wireframes" in the .metal file).
+	//	The objects' meshes are drawn as lines, while their steady dots stay filled (see below and
+	//	-encodeTransparentMesh:…), and whatever is drawn after the objects is filled again.
+	itsObjectLines = (md->itsWireframeFlag && itsDepthCuesAvailable);
+	[anEncoder setTriangleFillMode:(itsObjectLines ? MTLTriangleFillModeLines : MTLTriangleFillModeFill)];
 
 	//	opaque objects
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
@@ -2685,6 +2712,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	 && ! aFrame->itsDeSitterInstances)
 	{
 		itsDotPass = true;
+		[anEncoder setTriangleFillMode:MTLTriangleFillModeFill];	//	version 6.3.10:  a dot is never a wireframe
 		[anEncoder setDepthStencilState:[self transparentDepthStencilStateForSpace:md->itsSpaceType]];
 		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 		{
@@ -2740,6 +2768,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			}
 		}
 		itsDotPass = false;
+		[anEncoder setTriangleFillMode:(itsObjectLines ? MTLTriangleFillModeLines : MTLTriangleFillModeFill)];	//	version 6.3.10
 		[anEncoder setDepthStencilState:[self depthStencilStateForSpace:md->itsSpaceType]];
 	}
 
@@ -2748,6 +2777,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	if (DrawsBackHemisphere(md))	//	version 6.2:  not in the de Sitter view
 	{
 		[self clearSlotPlacementWithEncoder:anEncoder];	//	version 6.0.1
+		itsObjectLines = false;	//	version 6.3.10
+		[anEncoder setTriangleFillMode:MTLTriangleFillModeFill];
 		return;
 	}
 	//	(Version 6.2:  in the de Sitter view of a hyperbolic space, each placement's own objects in
@@ -2814,6 +2845,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	}
 
 	[anEncoder setDepthStencilState:[self depthStencilStateForSpace:md->itsSpaceType]];	//	version 6.3.1:  for the space
+	itsObjectLines = false;	//	version 6.3.10:  the meshes are done
+	[anEncoder setTriangleFillMode:MTLTriangleFillModeFill];
 
 	//	Added November 2026 (version 6.0.1):  the point sources and the quasars' nuclei, last,
 	//	so that a nucleus shows in front of its own halo.  (The partly transparent objects
@@ -2866,7 +2899,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 						SpikesOfKind(aFrame->itsKind[aSlot]),	//	version 6.1, step 8:  a star's spikes
 						aFrame->itsDeSitterFlags				//	version 6.2:  the de Sitter view (see ObjectFrameData)
 						  | GPU_PLACEMENT_OBJECTS,				//	version 6.3.9:  a placement's objects, in every view
-						{0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0};	//	version 6.3.9:  the dots' fields, set below and by each draw
+						{0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0,	//	version 6.3.9:  the dots' fields, set below and by each draw
+						GPU_FADE_NONE, aFrame->itsFadeRadius[aSlot]};	//	version 6.3.10:  each draw sets its mesh's fade
 	//	Added December 2026 (version 6.3.9):  the objects' own axes and radius for their steady dots;
 	//	each draw adds its mesh's light model (see -encodeTypicalSpaceWithEncoder:… and -encodeTransparentMesh:…).
 	memcpy(itsSlotPlacement.itsDotFrame, aFrame->itsDotFrame[aSlot], sizeof(itsSlotPlacement.itsDotFrame));
@@ -2879,7 +2913,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 - (void)clearSlotPlacementWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder
 {
-	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0};	//	version 6.2:  and the de Sitter view's field (version 6.3.9:  and the dots')
+	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0, GPU_FADE_NONE, 0.0f};	//	version 6.2:  and the de Sitter view's field (version 6.3.9:  and the dots')
 	itsFillApplies = false;	//	version 6.1
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
@@ -2902,7 +2936,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	bool						theFillFlag;	//	added December 2026 (version 6.1)
 	bool						theScatterFlag,	//	added December 2026 (version 6.3.9) from here on
 								theDotsFlag,
-								theDotSeedsFlag;
+								theDotSeedsFlag,
+								theFadeFlag;	//	added December 2026 (version 6.3.10)
 	Mesh						*theDotMesh;
 
 	if (aMesh == nil
@@ -3000,6 +3035,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theDotsFlag		= ([self dotsAvailable] && aMesh->itsDotLight != GPU_DOT_LIGHT_NONE
 					&& ! ((itsSlotPlacement.itsDeSitter & GPU_DE_SITTER_PROPER_SIZE) != 0 && aSpaceType == SpaceHyperbolic));	//	none for the de Sitter view's own objects
 	theDotSeedsFlag	= (theDotsFlag && anInstanceSet->itsTileSeedsFlag && anInstanceSet->itsFullSeedBuffer != nil);
+	theFadeFlag		= (aMesh->itsFadeMode != GPU_FADE_NONE);	//	version 6.3.10:  see "Objects you are inside" in the .metal file
 	thePlacementData = itsSlotPlacement;
 	if (theScatterFlag)
 	{
@@ -3015,7 +3051,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		thePlacementData.itsDotCount	= aMesh->itsDotCount;
 		thePlacementData.itsDotSeeds	= (theDotSeedsFlag ? 1 : 0);
 	}
-	if (theScatterFlag || theFillFlag || theDotsFlag)
+	if (theFadeFlag)	//	version 6.3.10:  the mesh's fade, and for a mesh of squares the mesh itself
+	{
+		thePlacementData.itsFadeMode = aMesh->itsFadeMode;
+		if (aMesh->itsFadeMode == GPU_FADE_SQUARES)
+			[anEncoder setVertexBuffer:aMesh->itsVertexBuffer offset:0 atIndex:BufferIndexMeshVertices];
+	}
+	if (theScatterFlag || theFillFlag || theDotsFlag || theFadeFlag)
 		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 	if (theScatterFlag)
 	{
@@ -3050,16 +3092,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			[anEncoder setRenderPipelineState:thePipelineState];
 			[anEncoder setDepthStencilState:[self transparentDepthStencilStateForSpace:aSpaceType]];
 			[anEncoder setVertexBuffer:theDotMesh->itsVertexBuffer offset:0 atIndex:BufferIndexVertexAttributes];
+			[anEncoder setTriangleFillMode:MTLTriangleFillModeFill];	//	version 6.3.10:  a dot is never a wireframe
 			[anEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
 						indexCount:				3 * theDotMesh->itsNumFacets
 						indexType:				MTLIndexTypeUInt16
 						indexBuffer:			theDotMesh->itsIndexBuffer
 						indexBufferOffset:		0
 						instanceCount:			(theLast - theFirst) * thePerTile];
+			if (itsObjectLines)
+				[anEncoder setTriangleFillMode:MTLTriangleFillModeLines];
 		}
 	}
 
-	if (theScatterFlag || theFillFlag || theDotsFlag)
+	if (theScatterFlag || theFillFlag || theDotsFlag || theFadeFlag)
 	{
 		thePlacementData = itsSlotPlacement;	//	version 6.0.1:  back to one object per instance (version 6.1:  and no fill;  version 6.3.9:  and no dots)
 		[anEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
@@ -3806,8 +3851,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			//	(Modified in version 5:  each glow's own radius, for the galaxy cluster.)
 			if (theUnrotatedMeshSet->itsMeshes[theLevel]->itsEllipticalFlag)
 			{
-				theDstVertexData[i].tex.z = (float) fmin(theSrcVertexData[i].tex.z * theScale,
-					md->itsSpaceType == SpaceHyperbolic ? 2.2 : (md->itsSpaceType == SpaceSpherical ? 0.45 * PI : 1.0e6));
+				theDstVertexData[i].tex.z = (float) ScaledGlowRadius(theSrcVertexData[i].tex.z, theScale, md->itsSpaceType);	//	version 6.3.10:  as a function
 			}
 		}
 
@@ -3841,6 +3885,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsDotLight = theUnrotatedMeshSet->itsMeshes[theLevel]->itsDotLight;	//	added December 2026 (version 6.3.9)
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsDotFirst = theUnrotatedMeshSet->itsMeshes[theLevel]->itsDotFirst;
 		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsDotCount = theUnrotatedMeshSet->itsMeshes[theLevel]->itsDotCount;
+		aRotatedCenterpieceMeshSet->itsMeshes[theLevel]->itsFadeMode = theUnrotatedMeshSet->itsMeshes[theLevel]->itsFadeMode;	//	added December 2026 (version 6.3.10)
 	}
 
 	//	Clear any unneeded levels of detail.
@@ -4180,6 +4225,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		for (k = 0; k < 9; k++)
 			aFrame->itsDotFrame[s][k] = (k % 4 == 0 ? 1.0f : 0.0f);
 		aFrame->itsDotRadius[s] = 0.0f;
+
+		//	Version 6.3.10:  a quasar's outline for the fade of objects you are inside, its host galaxy's
+		//	glow as -writeRotatedObject:… scales it (see GPU_FADE_OBJECT_GLOWS).
+		aFrame->itsFadeRadius[s] = (t == CenterpieceQuasar ?
+			(float) ScaledGlowRadius((float) QUASAR_HOST_RADIUS, md->itsObjects[s].itsScale, md->itsSpaceType) : 0.0f);
 		for (p = 0; p < 2; p++)
 		{
 			if (p < NumObjectParts(t))
@@ -5658,6 +5708,17 @@ static MeshSet *MakeEarthMeshSet(
 }
 
 
+//	Added December 2026 (version 6.3.10):  a glow's radius at its object's size, kept small enough
+//	that the 16-gon's corners stay inside a hyperbolic space and within a quarter-turn in a spherical
+//	one, as -writeRotatedObject:… writes it (and as a quasar's outline takes it, for GPU_FADE_OBJECT_GLOWS).
+static double ScaledGlowRadius(
+	double		aRadius,
+	double		aScale,
+	SpaceType	aSpaceType)
+{
+	return fmin(aRadius * aScale, aSpaceType == SpaceHyperbolic ? 2.2 : (aSpaceType == SpaceSpherical ? 0.45 * PI : 1.0e6));
+}
+
 static MeshSet *MakeGalaxyMeshSet(
 	id<MTLDevice>	aDevice)
 {
@@ -5700,6 +5761,10 @@ static MeshSet *MakeGalaxyMeshSet(
 	//	and overlapping galaxies (as at the faces of a mirrored space) never cut
 	//	holes in one another.
 	theMesh->itsNoDepthWriteFlag = true;
+
+	//	Added December 2026 (version 6.3.10):  it fades as the observer comes inside its outline,
+	//	the sphere through its corners (see "Objects you are inside" in the .metal file).
+	theMesh->itsFadeMode = GPU_FADE_SQUARE;
 	
 	return theMeshSet;
 }
@@ -5780,6 +5845,7 @@ static MeshSet *MakeEllipticalGalaxyMeshSet(
 		options:			MTLResourceStorageModeShared];
 	theMesh->itsCubeMapFlag		= false;
 	theMesh->itsEllipticalFlag	= true;
+	theMesh->itsFadeMode		= GPU_FADE_GLOWS;	//	version 6.3.10:  see "Objects you are inside" in the .metal file
 
 	return theMeshSet;
 }
@@ -5911,6 +5977,7 @@ static MeshSet *MakeQuasarMeshSet(
 	theMeshSet->itsMeshes[0]				= MakeMeshFromVertexData(aDevice, theVertices, theNumVertices, theFacets, theNumFacets);
 	theMeshSet->itsMeshes[0]->itsCubeMapFlag	= false;
 	theMeshSet->itsMeshes[0]->itsEllipticalFlag	= true;
+	theMeshSet->itsMeshes[0]->itsFadeMode		= GPU_FADE_OBJECT_GLOWS;	//	version 6.3.10:  its glows fade as one, inside its host galaxy
 
 	return theMeshSet;
 }
@@ -5981,6 +6048,7 @@ static void MakeGalaxyClusterMeshSets(
 			theMesh = MakeMeshFromVertexData(aDevice, theVertices, theNumVertices, theFacets, theNumFacets);
 			theMesh->itsEllipticalFlag		= true;
 			theMesh->itsNoDepthWriteFlag	= true;
+			theMesh->itsFadeMode			= GPU_FADE_GLOWS;	//	version 6.3.10:  each glow on its own
 			(*aGlowMeshSet)->itsMeshes[theLevel] = theMesh;
 
 			//	the spirals, as in MakeGalaxyMeshSet():  corners (-,-), (-,+), (+,-), (+,+)
@@ -6021,6 +6089,7 @@ static void MakeGalaxyClusterMeshSets(
 				{
 					theMesh = MakeMeshFromVertexData(aDevice, theVertices, theNumVertices, theFacets, theNumFacets);
 					theMesh->itsNoDepthWriteFlag = true;
+					theMesh->itsFadeMode = GPU_FADE_SQUARES;	//	version 6.3.10:  each spiral on its own, its four corners in a row
 					(*aSpiralMeshSet)->itsMeshes[theLevel] = theMesh;
 				}
 			}

@@ -31,6 +31,19 @@ static const float4	gNoDotLight[2] = {};
 #define DOT_LIGHT_ARGUMENT
 #endif
 
+//	Version 6.3.10:  the vertex function's mesh, for the fade of objects you are inside, and the vertex's
+//	number, which only the present GPU code has.  No draw here fades (the uniforms' itsInsideFade and
+//	the placements' itsFadeMode are 0), and none is a wireframe (itsWireframe is 0), so the mesh is never
+//	read and the line flag is 0, and the outputs stay those of the code before the view.
+#ifdef GPU_FADE_NONE
+static const float4	gNoMeshVertices[12] = {};
+#define MESH_VERTICES_ARGUMENT	gNoMeshVertices,
+#define VERTEX_ID_ARGUMENT		, 0u
+#else
+#define MESH_VERTICES_ARGUMENT
+#define VERTEX_ID_ARGUMENT
+#endif
+
 static uint64_t gState = 0x243F6A8885A308D3ull;
 static uint64_t Next()
 {
@@ -221,7 +234,7 @@ int main(int argc, char **argv)
 			in.col = mk_float4((float) Unit(), (float) Unit(), (float) Unit(), (float) Unit());
 			for (uint iid = 0; iid < (p.itsCount > 0 ? kTiles * kCount : kTiles); iid++)
 			{
-				VertexOutput out = CurvedSpacesVertexFunction(in, theTiling.data(), u, thePlacements.data(), theSeeds.data(), p, theFills.data(), theVariety.data(), DOT_LIGHT_ARGUMENT iid);
+				VertexOutput out = CurvedSpacesVertexFunction(in, theTiling.data(), u, thePlacements.data(), theSeeds.data(), p, theFills.data(), theVariety.data(), DOT_LIGHT_ARGUMENT MESH_VERTICES_ARGUMENT iid VERTEX_ID_ARGUMENT);
 				Put4(out.position); Put3(out.texCoords); Put4(out.color); PutF(out.depthCue); PutF(out.redshift); Put3(out.tint); PutU(out.slice);
 #ifdef GPU_DE_SITTER_PROPER_SIZE
 				if (out.clipDistance != 1.0f) theClipDistanceFailures++;
@@ -245,6 +258,9 @@ int main(int argc, char **argv)
 #ifdef GPU_REDSHIFT_BLACK_START
 					f.viewPosition	= out.viewPosition;		//	version 6.2's two additions to FragmentInput
 					f.modelPosition	= out.modelPosition;
+#endif
+#ifdef GPU_FADE_NONE
+					f.lineFlag		= out.lineFlag;			//	version 6.3.10's addition (0 here:  no wireframes)
 #endif
 					gFragmentDiscarded = false;
 					PutFragment(CurvedSpacesFragmentFunction(f, u, thePlainTexture, theCubeMapTexture, theIrregularTexture, theSampler));

@@ -108,6 +108,7 @@ typedef enum
 	CommandVertexFigures,
 	CommandSelf,
 	CommandLegend,
+	CommandWireframes,				//	version 6.3.10
 	CommandNarrowerFieldOfView,
 	CommandWiderFieldOfView,
 	CommandNormalFieldOfView,

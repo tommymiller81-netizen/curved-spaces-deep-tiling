@@ -113,6 +113,7 @@ struct VertexOutput
 #if DE_SITTER_CLIPS_AT_HORIZON
 	float	clipDistance	[[ clip_distance	]];	//	added December 2026 (version 6.2):  negative beyond the de Sitter view's horizon
 #endif
+	uint	lineFlag		[[ user(lineflag), flat	]];	//	added December 2026 (version 6.3.10):  1 for a wireframe's lines (see "Wireframes")
 };
 struct FragmentInput
 {
@@ -124,6 +125,7 @@ struct FragmentInput
 	uint	slice		[[ user(slice), flat	]];	//	added December 2026 (version 6.1, step 8)
 	float4	viewPosition	[[ user(viewposition)	]];	//	added December 2026 (version 6.2), see VertexOutput
 	float4	modelPosition	[[ user(modelposition)	]];
+	uint	lineFlag		[[ user(lineflag), flat	]];	//	added December 2026 (version 6.3.10), see VertexOutput
 };
 
 
@@ -1408,6 +1410,205 @@ static float DotRandom(
 	return float(DotMix(a ^ DotMix(b ^ DotMix(c))) >> 8) * (1.0f / 16777216.0f);
 }
 
+//	Added December 2026 (version 6.3.10):  objects you are inside.
+//
+//	A partly transparent object is drawn from both sides, so from inside it fills the whole view
+//	with its light, and the view shows nothing else.  (The opaque kinds, Earth and the gyroscope,
+//	are drawn from the outside only:  their back faces are culled, and from inside them nothing
+//	of them shows.)  So with the uniforms' itsInsideFade on, each part of such an object fades
+//	as the observer comes inside the part's outline, the sphere about the part's center that
+//	holds it, and is gone within GPU_FADE_INNER of the outline's radius R:  its premultiplied
+//	color and alpha are scaled by smoothstep(GPU_FADE_INNER R, R, d), d being the observer's
+//	distance from the part's center, in the space's own geometry (in a spherical space, from the
+//	center or its antipode, whichever is nearer:  see FadeObserverDistance()).  The factor is exactly 1
+//	at the outline and beyond, so everything outside an object's outline is drawn as before.
+//	The draw's itsFadeMode says what its parts are (see GPU_FADE_NONE):  a square, Weeks' galaxy
+//	or the irregular galaxy, whose outline passes through its corners;  the quasar's glows,
+//	which fade as one inside its host galaxy's outline;  and each of the elliptical galaxy's and
+//	the galaxy cluster's glows and the cluster's spirals on its own, so that inside a cluster
+//	its galaxies still show around you, each fading only as you enter it.
+//
+//	The vertex function works the factor out once for each vertex, from the part's center and
+//	outline, which are the same for all of the part's vertices, and multiplies the vertex's color
+//	by it;  the fragment function's work is linear in that color, so the fragment's color and
+//	alpha come out multiplied by it too.  Distances are taken where they keep their precision:
+//	a part's radius from points in the tile's own coordinates, which are small, and the observer's
+//	distance in the hyperbolic case as asinh of the length of the center's first three coordinates
+//	on the hyperboloid, which stays precise both near the observer and far from it.
+//	In the de Sitter view of a hyperbolic space an object keeps its shape in the proper geometry
+//	(see "The de Sitter view" above), and there the distances are proper distances on its 3-sphere:
+//	the observer's from the part's center, and the part's radius, which for a glow of radius ρ
+//	in the object's own coordinates is asin(tanh ρ).
+
+static float4 FadeUnitPoint(
+	float4	aPoint,		//	a point of the space, in projective coordinates
+	float	aCurvature)	//	+1, 0 or -1
+{
+	//	The same point on the unit 3-sphere, on the hyperboloid w² - x² - y² - z² = 1, or at w = 1.
+	if (aCurvature > 0.5f)
+		return aPoint * rsqrt(max(dot(aPoint, aPoint), 1.0e-30f));
+	if (aCurvature < -0.5f)
+		return aPoint * rsqrt(max(aPoint.w * aPoint.w - dot(aPoint.xyz, aPoint.xyz), 1.0e-30f));
+	return aPoint * (1.0f / aPoint.w);
+}
+
+static float FadeDistance(
+	float4	a,			//	two points, as FadeUnitPoint() gives them
+	float4	b,
+	float	aCurvature)
+{
+	//	The distance between the points, from their chord, which keeps its precision when
+	//	they are close:  on the sphere the chord is 2 sin(d/2) and the sum 2 cos(d/2) long,
+	//	and on the hyperboloid the chord's Minkowski length is 2 sinh(d/2).
+	float4	theChord = a - b;
+
+	if (aCurvature > 0.5f)
+		return 2.0f * atan2(length(theChord), length(a + b));
+	if (aCurvature < -0.5f)
+		return 2.0f * asinh(0.5f * sqrt(max(dot(theChord.xyz, theChord.xyz) - theChord.w * theChord.w, 0.0f)));
+	return length(theChord.xyz);
+}
+
+static float FadeObserverDistance(
+	float4	aViewPoint,		//	a point in the observer's coordinates, the observer at (0, 0, 0, 1)
+	float4	aTilePoint,		//	the same point in its tile's coordinates (unused in the de Sitter view)
+	bool	aProperFlag,	//	aViewPoint is a point of the de Sitter view's proper geometry, a 3-sphere
+	float	aCurvature)
+{
+	//	The observer's distance from the point.  The tiling group's matrices are isometries, so on
+	//	the hyperboloid the point's norm is the one that its small tile coordinates give exactly,
+	//	and there its first three coordinates are sinh d long.
+	//
+	//	On the 3-sphere it is the distance from the point or from its antipode, whichever is the
+	//	shorter.  Every geodesic from the observer passes through the observer's antipode, the point
+	//	halfway around the 3-sphere, so a part whose center lies within its radius of the antipode is
+	//	seen in every direction, as one the observer is inside is, and fills the view in the same way.
+	//	This is what fades the other images of an object the observer is inside, which the light
+	//	makes by going the long way around the 3-sphere and which fill the view too:  in a space whose
+	//	group holds the antipodal map, the object's own copy at the observer's antipode, and in the
+	//	others the image that the renderer draws in the back hemisphere's pass, with the antipodal map.
+	//	(In the de Sitter view's proper geometry every object lies within a quarter-turn of the observer,
+	//	where the shorter distance is the point's own.)
+	if (aProperFlag || aCurvature > 0.5f)
+		return min(atan2(length(aViewPoint.xyz),  aViewPoint.w),
+				   atan2(length(aViewPoint.xyz), -aViewPoint.w));
+	if (aCurvature < -0.5f)
+		return asinh(length(aViewPoint.xyz)
+				   * rsqrt(max(aTilePoint.w * aTilePoint.w - dot(aTilePoint.xyz, aTilePoint.xyz), 1.0e-30f)));
+	return length(aViewPoint.xyz) / aViewPoint.w;
+}
+
+//	A spiral's four corners, for GPU_FADE_SQUARES.
+struct FadeSquareData
+{
+	float4	itsCorners[4];
+};
+
+static float InsideFade(
+	uint			aFadeMode,		//	GPU_FADE_...
+	float4			aVertex,		//	the vertex (a glow's:  its glow's center), in its tile's coordinates,
+									//		or in the de Sitter view in the object's own coordinates
+	FadeSquareData	aSquare,		//	GPU_FADE_SQUARES:  the four corners of the vertex's square, in the same coordinates
+	float4			anObjectCenter,	//	the object's center, in the same coordinates
+	float			aGlowRadius,	//	the glows' modes:  the outline's radius, in the space's own distance
+	float4x4		aTileToView,	//	takes the tile's coordinates to the observer's (in the de Sitter view:  the
+									//		3-sphere of the object's own coordinates to the proper geometry's)
+	bool			aProperFlag,	//	an object of the de Sitter view (see "The de Sitter view" above)
+	float			aCurvature)
+{
+	//	The factor that a part of an object takes as the observer comes inside it (see above):
+	//	1 at its outline and beyond, 0 within GPU_FADE_INNER of the outline's radius.
+	float4	theCenter,		//	the part's center
+			theOutline;		//	a point of its outline (a square's corner)
+	float	theRadius,
+			theDistance,
+			theCurvature;
+	uint	i;
+
+	switch (aFadeMode)
+	{
+		case GPU_FADE_SQUARE:			theCenter = anObjectCenter;	theOutline = aVertex;	break;
+		case GPU_FADE_SQUARES:			theCenter = aVertex;		theOutline = aVertex;	break;	//	the center:  see below
+		case GPU_FADE_OBJECT_GLOWS:		theCenter = anObjectCenter;	theOutline = aVertex;	break;
+		case GPU_FADE_GLOWS:			theCenter = aVertex;		theOutline = aVertex;	break;
+		default:						return 1.0f;
+	}
+
+	//	In the de Sitter view the points go to the proper geometry, where the distances are the 3-sphere's.
+	theCurvature = (aProperFlag ? 1.0f : aCurvature);
+
+	if (aFadeMode == GPU_FADE_SQUARES)
+	{
+		//	A spiral's center is the mean of its four corners, on the sphere or the hyperboloid, and its
+		//	outline's radius is the distance to the farthest corner, the same for all four of its vertices,
+		//	so that the square fades as one, however the object-size slider has stretched it.
+		for (i = 0u; i < 4u; i++)
+		{
+			if (aProperFlag)
+				aSquare.itsCorners[i] = aTileToView * DeSitterProperPoint(aSquare.itsCorners[i]);
+			aSquare.itsCorners[i] = FadeUnitPoint(aSquare.itsCorners[i], theCurvature);
+		}
+		theCenter = FadeUnitPoint(aSquare.itsCorners[0] + aSquare.itsCorners[1] + aSquare.itsCorners[2] + aSquare.itsCorners[3],
+								  theCurvature);
+		theRadius = 0.0f;
+		for (i = 0u; i < 4u; i++)
+			theRadius = max(theRadius, FadeDistance(theCenter, aSquare.itsCorners[i], theCurvature));
+	}
+	else
+	{
+		if (aProperFlag)
+		{
+			theCenter	= aTileToView * DeSitterProperPoint(theCenter);
+			theOutline	= aTileToView * DeSitterProperPoint(theOutline);
+		}
+
+		//	The outline's radius.
+		if (aFadeMode == GPU_FADE_SQUARE)
+			theRadius = FadeDistance(FadeUnitPoint(theCenter, theCurvature), FadeUnitPoint(theOutline, theCurvature), theCurvature);
+		else
+			theRadius = (aProperFlag ? asin(min(tanh(aGlowRadius), 1.0f)) : aGlowRadius);
+	}
+	if ( ! (theRadius > 0.0f) )
+		return 1.0f;
+
+	//	The observer's distance from the center.
+	theDistance = (aProperFlag ?
+					FadeObserverDistance(theCenter, theCenter, true, 1.0f) :
+					FadeObserverDistance(aTileToView * theCenter, theCenter, false, aCurvature));
+
+	return smoothstep(GPU_FADE_INNER * theRadius, theRadius, theDistance);
+}
+
+//	Added December 2026 (version 6.3.10):  wireframes.
+//
+//	With the uniforms' itsWireframe on, the renderer draws the meshes of the placements' objects
+//	with the triangle fill mode MTLTriangleFillModeLines, which draws each triangle's three edges,
+//	one pixel wide, in place of the triangle.  The vertex function then gives those draws' vertices
+//	the line flag and the color of the lines, which the fragment function takes in place of the
+//	object's image:  on a black background the hue of the vertex's color at full brightness
+//	(white where it has none), and on a white one black.  The depth cues, the redshift colors,
+//	the object's tint and the fade of objects you are inside apply to the lines as they do to
+//	the images.  The lines are opaque, on either background:  where a line is drawn, it covers what
+//	lies behind it (it doesn't add its light, as the steady dots and the stars do on black), so that
+//	where many lines meet, as at the center of an elliptical galaxy's fan of triangles, they don't
+//	pile up into a bright spot.  The steady dots of images smaller than about two pixels stay dots,
+//	and the walls, the vertex figures and your own images stay as they are.
+
+static half4 WireframeColor(
+	half4								aColor,		//	the vertex's color, premultiplied
+	constant CurvedSpacesUniformData	&uniforms)
+{
+	half	theLargest;
+
+	if (uniforms.itsLightBackground != 0.0f)
+		return half4(0.0h, 0.0h, 0.0h, 1.0h);
+
+	theLargest = max(aColor.r, max(aColor.g, aColor.b));
+	if ( ! (theLargest > 0.0h) )
+		return half4(1.0h);
+	return half4(aColor.rgb / theLargest, 1.0h);
+}
+
 vertex VertexOutput CurvedSpacesVertexFunction(
 	VertexInput							in				[[ stage_in							]],
 	const device float4x4				*tilingGroup	[[ buffer(BufferIndexTilingGroup)	]],	//	includes view matrix (and antipodal map where appropriate)
@@ -1419,9 +1620,11 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	const device uint2					*tileFills		[[ buffer(BufferIndexTileFills)		]],	//	version 6.1
 	const device ObjectVarietyData		*variety		[[ buffer(BufferIndexVariety)		]],	//	version 6.1
 	const device float4					*dotLight		[[ buffer(BufferIndexDotLight)		]],	//	version 6.3.9:  see "The steady dots"
+	const device float4					*meshVertices	[[ buffer(BufferIndexMeshVertices)	]],	//	version 6.3.10:  see GPU_FADE_SQUARES
 //	Modified November 2026:  uint instead of ushort, so a single draw call
 //	can draw more than 65,535 tiles (needed for deep hyperbolic tilings).
-	uint								iid				[[ instance_id						]])
+	uint								iid				[[ instance_id						]],
+	uint								vid				[[ vertex_id						]])	//	version 6.3.10
 //	ushort								iid				[[ instance_id						]])
 {
 	VertexOutput	out;
@@ -1473,6 +1676,10 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 					theDepth;
 	uint			theDotSeed,
 					i;
+	FadeSquareData	theSquare;			//	added December 2026 (version 6.3.10) from here on
+	float4			theObjectCenter;
+	float			theFade,
+					theGlowRadius;
 
 	//	Added December 2026 (version 6.2):  does the draw's objects keep their proper size,
 	//	and is this a hyperbolic space, where the vertex function has to put them in their places?
@@ -1482,6 +1689,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 #if DE_SITTER_CLIPS_AT_HORIZON
 	out.clipDistance	= 1.0f;
 #endif
+	out.lineFlag		= 0u;	//	version 6.3.10:  see "Wireframes" below
 
 	//	Added December 2026 (version 6.3.9):  is this a draw of a placement's objects, which get
 	//	no inverse-square factor in any view?  (See GPU_PLACEMENT_OBJECTS.)
@@ -1559,6 +1767,26 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	}
 	else
 		theCenter	= theLocalPosition;
+
+	//	Added December 2026 (version 6.3.10):  for the fade of objects you are inside, the object's
+	//	center, and in a mesh of squares the four corners of this vertex's square, which the vertex
+	//	function reads from the mesh itself, turned and placed as this vertex is (see "Objects you are
+	//	inside" above).  (The pipelines made with gDotMode draw a dot for each image and need neither.)
+	theObjectCenter	= float4(0.0f, 0.0f, 0.0f, 1.0f);
+	for (i = 0u; i < 4u; i++)
+	{
+		theSquare.itsCorners[i] = theCenter;
+		if (placement.itsFadeMode == GPU_FADE_SQUARES && ! gDotMode)
+		{
+			theSquare.itsCorners[i] = meshVertices[GPU_MESH_VERTEX_WORDS * ((vid & ~3u) + i)];
+			if (theVarietyFlag)
+				theSquare.itsCorners[i] = float4(theTurn * theSquare.itsCorners[i].xyz, theSquare.itsCorners[i].w);
+			if (placement.itsCount > 0)
+				theSquare.itsCorners[i] = placements[theObject] * theSquare.itsCorners[i];
+		}
+	}
+	if (placement.itsCount > 0)
+		theObjectCenter = placements[theObject] * theObjectCenter;
 
 	theTileToView = tilingGroup[theTile];
 
@@ -1902,6 +2130,28 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	if (theDotWeight > 0.0f)
 		out.depthCue = half((uniforms.itsLightBackground != 0.0f ? min(theDepthCue, 1.0f) : theDepthCue) * (1.0f - theDotWeight));
 
+	//	Added December 2026 (version 6.3.10):  a wireframe's lines take the line color in place of
+	//	the vertex's color (see "Wireframes" above).
+	if (uniforms.itsWireframe != 0.0f && thePlacementFlag && gShapeOfSpaceFigure == 0)
+	{
+		out.lineFlag	= 1u;
+		out.color		= WireframeColor(out.color, uniforms);
+	}
+
+	//	Added December 2026 (version 6.3.10):  a part of an object fades as the observer comes inside it
+	//	(see "Objects you are inside" above).  The factor is exactly 1 outside the part's outline,
+	//	where the color is left as it is.
+	if (gShapeOfSpaceFigure == 0 && uniforms.itsInsideFade != 0.0f && placement.itsFadeMode != GPU_FADE_NONE)
+	{
+		theGlowRadius	= (placement.itsFadeMode == GPU_FADE_OBJECT_GLOWS ?
+							placement.itsFadeRadius * (theVarietyFlag ? variety[theEntry].itsSize : 1.0f) :
+							theCorner.z);
+		theFade			= InsideFade(placement.itsFadeMode, theCenter, theSquare, theObjectCenter, theGlowRadius,
+							theTileToView, theDeSitterObject, uniforms.itsCurvature);
+		if (theFade < 1.0f)
+			out.color *= half(theFade);
+	}
+
 	return out;
 }
 
@@ -1920,28 +2170,34 @@ fragment half4 CurvedSpacesFragmentFunction(
 			theRedshift,	//	added December 2026 (version 6.2)
 			theLight;
 
-	if (gUsePlainTextureSample)	//	modified November 2026 (version 4), was gUsePlainTexture
+	//	Added December 2026 (version 6.3.10):  a wireframe's line takes its color from the vertex function
+	//	alone, without the object's image (see "Wireframes" above).
+	tmpTexelColor = half4(1.0h);
+	if (in.lineFlag == 0u)
 	{
-		tmpTexelColor = plainTexture.sample(textureSampler, in.texCoords.xy);
-	}
-	if (gUseCubeMap)
-	{
-		tmpTexelColor = cubeMapTexture.sample(textureSampler, in.texCoords.xyz);
-	}
-	if (gIrregularGalaxy)	//	added December 2026 (version 6.1, step 8)
-	{
-		//	The image's light factor gives every image the same total light (see GPU_IRREGULAR_LIGHT_FACTORS);
-		//	the alpha, the image's coverage, stays as it is.
-		tmpTexelColor		= irregularTexture.sample(textureSampler, in.texCoords.xy, in.slice);
-		tmpTexelColor.rgb	*= half(gIrregularLight[min(in.slice, (uint) (GPU_NUM_IRREGULAR_VARIANTS - 1))]);
-	}
-	if (gEllipticalGalaxy)	//	added November 2026 (version 4)
-	{
-		//	A glowing ball:  premultiplied white, times the King profile.
-		theValue = EllipticalGalaxyGlow(dot(in.texCoords.xy, in.texCoords.xy));
-		if (theValue <= 0.0h)
-			discard_fragment();
-		tmpTexelColor = half4(theValue);
+		if (gUsePlainTextureSample)	//	modified November 2026 (version 4), was gUsePlainTexture
+		{
+			tmpTexelColor = plainTexture.sample(textureSampler, in.texCoords.xy);
+		}
+		if (gUseCubeMap)
+		{
+			tmpTexelColor = cubeMapTexture.sample(textureSampler, in.texCoords.xyz);
+		}
+		if (gIrregularGalaxy)	//	added December 2026 (version 6.1, step 8)
+		{
+			//	The image's light factor gives every image the same total light (see GPU_IRREGULAR_LIGHT_FACTORS);
+			//	the alpha, the image's coverage, stays as it is.
+			tmpTexelColor		= irregularTexture.sample(textureSampler, in.texCoords.xy, in.slice);
+			tmpTexelColor.rgb	*= half(gIrregularLight[min(in.slice, (uint) (GPU_NUM_IRREGULAR_VARIANTS - 1))]);
+		}
+		if (gEllipticalGalaxy)	//	added November 2026 (version 4)
+		{
+			//	A glowing ball:  premultiplied white, times the King profile.
+			theValue = EllipticalGalaxyGlow(dot(in.texCoords.xy, in.texCoords.xy));
+			if (theValue <= 0.0h)
+				discard_fragment();
+			tmpTexelColor = half4(theValue);
+		}
 	}
 
 	if (gShapeOfSpaceFigure == 166)	//	figure 16.6

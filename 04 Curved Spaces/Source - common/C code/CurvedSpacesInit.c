@@ -181,6 +181,8 @@ void SetUpModelData(ModelData *md)
 	md->itsLegendSpaceName[0]	= 0;
 	md->itsLegendObjects[0]		= 0;
 	md->itsProgramVersion[0]		= 0;
+	md->itsInsideFadeFlag		= true;		//	version 6.3.10:  objects you are inside fade
+	md->itsWireframeFlag		= false;	//	version 6.3.10:  surfaces, not wireframes
 #if (defined(HIGH_RESOLUTION_SCREENSHOT)	\
   || defined(SHAPE_OF_SPACE_CH_15)			\
   || (SHAPE_OF_SPACE_CH_16 == 3))
