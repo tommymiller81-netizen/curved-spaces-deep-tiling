@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.10)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.11)
 =========================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -628,10 +628,62 @@ What the tests check
     It runs the program's own CurvedSpacesDeepField.m.  The four sets of
     fields must each hold the one before, "Most" must be the 11 fields in the
     program and "All" every field of the table, and their sizes must be the
-    sums of the table's:  73.30, 264.83, 851.32 and 2,120.85 MB.  The texts of
-    sizes and times are checked against values worked out by hand, and Roman's
-    deep field's entry in the table against its file's facts (645,330,402
-    bytes, 31,000 x 21,000 pixels) and the values of test 6.
+    sums of the table's:  73.30, 264.83, 851.32 and 2,125.13 MB (2,120.85 up
+    to version 6.3.10, when the table gave ESA's two files at the sizes that
+    ESA's pages give, in units of 2^20 bytes).  The texts of sizes and times
+    are checked against values worked out by hand, and Roman's deep field's
+    entry in the table against its file's facts (645,330,402 bytes, 31,000 x
+    21,000 pixels) and the values of test 6.
+
+    Since version 6.3.11 it checks the table's four large fields (the CEERS
+    full mosaic, Roman's deep field, COSMOS-Web and MIDIS):  each downloaded
+    on request, its file named as a release's file is, and only these four
+    from the program's releases on GitHub;  no field takes two steps of
+    yours, and every field's address is HTTPS.  ESA's two fields must have
+    the addresses, checksums, sizes (70,647,837 and 22,529,746 bytes) and
+    sizes in pixels of the files downloaded from ESA's site on 24 December
+    2026.  GitHub's address of the program's releases is checked, and
+    DeepFieldReleaseAssetURL() is given a list of releases made up as GitHub
+    answers:  of the releases that carry the file it must give the newest, by
+    its date of publication, though the list has it after an older one, and
+    never a draft's file, one still being uploaded, or one at an address that
+    isn't of the web;  a file that only one release has, and one whose state
+    isn't given, must be found;  and a file named otherwise (the case
+    counts), no name, an empty name, no answer and an answer cut short must
+    give none.
+
+    The limits for each Mac (since version 6.3.11) are checked for eight
+    Macs:  the two of the program's author (16 GB of memory and 14 GB free of
+    494 GB;  64 GB and 705 GB free of 995 GB), 8, 32 (with 280 GB free of a
+    disk of 4,000 GB), 128 and 2 GB, and a Mac whose disk's size, or whose
+    disk, isn't known.  For each, the memory that a preparation ahead of time
+    may need (40%), that a field shown may need (60%), the decoded tiles'
+    memory (a sixteenth, from 256 MB to 4 GB), the space that work ahead of
+    time leaves free (10 GB or 5% of the disk), whether Save disk space is on
+    at first, and the line that the Downloads window shows (such as "16 GB of
+    memory;  14 GB free of 494 GB (3%)") must be the values worked out by
+    hand;  so must the edges of the 50 GB and 10% rules, and the tiles'
+    memory when the Mac's memory isn't known (768 MB, as before).  This
+    Mac's own memory and disk must be known.  The switches must be as chosen
+    for the Mac until set, as set once set, and a setting that is neither a
+    yes nor a no must count as none.  The estimates for a field's preparation
+    must be 6 bytes a pixel of the file for a PNG image, 12 for a JPEG image
+    and for one of 16 bits a channel, and its prepared images twice the file,
+    or 2 bytes a pixel of the field for a JPEG image, checked on small images
+    written by the test.  The preparer's choice of the next field to prepare
+    is checked in 12 cases on the iMac's limits:  the field that needs the
+    least memory first, one already prepared, failed or stopped twice by a
+    shortage of memory passed over, none when all are prepared, the reason
+    given for a field that needs too much memory and for a disk with too
+    little free (worked out in full), a field whose prepared images don't fit
+    passed over for one that fits, and others.  Save disk space's limit on
+    the prepared images (-trimPreparedImagesTo:keeping:) is checked on six
+    folders made by the test as the program makes them:  trimmed to 2.5 MB,
+    the two folders of the fields shown longest ago (2,000,020 bytes) must go
+    at once, but not the folder kept, though it was shown before the last,
+    nor the one still being prepared, and the folder that an earlier trim left
+    half removed must go too;  trimmed to 1,000 GB nothing must go, and
+    trimmed to nothing every prepared folder but the one being prepared.
 
     The downloads are tested against a small web server that the test starts
     on the Mac itself (download-test-server.py, on 127.0.0.1 only).  It serves
@@ -657,13 +709,48 @@ What the tests check
     between 1 and 8 MB a second, and the speed test, sent at about 2 MB a
     second, must measure between 0.5 and 4.
 
+    A field's sources (since version 6.3.11) are checked against the same
+    server, which also stands in for GitHub's list of the program's releases
+    (/releases) and for a release's file (/asset, which GitHub sends from
+    another address, /asset-data, as GitHub does).  A field from GitHub must
+    come from the newest release's file through the redirection, and the
+    list must be asked for once while the program runs.  A field not from
+    GitHub must come from its own address, without asking GitHub.  A
+    release's file that is missing (404), wrong (a file that fails the
+    check) or failing (500) must pass the download on to the field's own
+    address, as must a list with no release that has the file, one refused
+    and one that isn't JSON, and a list that couldn't be had must be asked for
+    again by the next fetch.  A download from the release's file broken by
+    the network must keep its part, and the next must go on from that
+    address, through the redirection, and give the whole file;  macOS may or
+    may not carry the request's Range and If-Range through a redirection,
+    and the test accepts each way, since the file's checksum checks the whole
+    file, with a line that begins "note:" saying which way the Mac went.  A
+    part from the field's own address must go on from there, though a release
+    now has the file;  if that address then refuses, the part must be dropped
+    and the next address give the whole file.  When every source refuses, the
+    fetch must say so and keep nothing.  A fetch cancelled during its
+    download, or while it waits for GitHub's list, must end "Cancelled." and
+    keep nothing, and no download must begin when the list comes after that.
+
     With --live, it also asks NASA's server for the first byte of each file
-    that the program downloads (the 11 fields in the program, the CEERS full
-    mosaic and Roman's deep field):  each answer must be a part (206) whose
-    Content-Range gives the file's size in the table, to 0.005 MB, which is
-    what resuming needs.  It prints whether the server gives an ETag, strong
-    or weak, and a Last-Modified date.  If NASA's server can't be reached,
-    those checks are skipped with a warning.
+    that the program downloads from NASA (the 11 fields in the program, the
+    CEERS full mosaic and Roman's deep field):  each answer must be a part
+    (206) whose Content-Range gives the file's size in the table, to 0.005 MB,
+    which is what resuming needs.  It prints whether the server gives an
+    ETag, strong or weak, and a Last-Modified date.  If NASA's server can't
+    be reached, those checks are skipped with a warning.  Since version
+    6.3.11 it asks ESA's site the same for ESA's two files, with warnings
+    rather than failures, since ESA's site is out of the program's hands (the
+    card then gives the two steps of yours);  and it reads GitHub's list of
+    the program's releases as the program does, and asks for the first byte
+    of each of the four large files that a release carries, which must be of
+    the table's size.  A request for the first byte is cancelled as soon as
+    its answer's headers come, so that a server that sends the whole file
+    instead sends little of it.  GitHub limits the requests that aren't
+    signed in (60 an hour from one address, which GitHub's computers may
+    share), so a list that can't be had gives a warning, as does a release's
+    file that doesn't answer as it should.
 
     Since version 6.3.8 it also checks the card that the Deep Field window
     shows for a field that isn't on the Mac (DeepFieldMissingCard()), against
@@ -674,12 +761,18 @@ What the tests check
     disk (it must say that a download leaves 1 GB free;  with 1.6 GB free, or
     with 400 MB already come, it must not), and during a download (its
     progress, held from 0 to 1, the time left at the speed so far, and
-    Cancel);  for a field of the program missing from this copy;  for each of
-    the 13 fields that the program downloads, whose card must name NASA's
-    website and the file's size;  and for ESA's two fields, whose cards must
-    give the two steps with the links on ESA's pages ("Large JPEG",
-    potm2504a.jpg;  "Fullsize Original", potm2507a.tif), each file of the
-    field's kind.  It prints the cards.
+    Cancel);  for a field of the program missing from this copy;  and for
+    each of the 15 fields that the program downloads (13 up to version
+    6.3.10), whose card must name the source, NASA's website or ESA's, or
+    for the four large fields the program's releases on GitHub, or else
+    NASA's or ESA's website, and the file's size.  Since version 6.3.11 a
+    field whose every source refused the program's download must give the
+    two steps of yours, with Try Again:  for ESA's two fields with the links
+    on ESA's pages ("Large JPEG", potm2504a.jpg;  "Fullsize Original",
+    potm2507a.tif), each file of the field's kind, and for NASA's fields with
+    the size of the full image on the picture's page;  Try Again must start
+    the download as any other.  The card's note must say that Get Everything
+    Ready downloads every field at once.  It prints the cards.
 
 11. The Deep Field window's opening field and the program's icon
     (support/mac/test-program-icon.m;  since version 6.2.2, and on a Mac only).
@@ -771,15 +864,20 @@ What the tests check
     field's download must make the card again, but only once the notice of
     the change is over (so never while one of its buttons is still sending its
     action), and a change of another field's download must not.  CEERS's full
-    mosaic, the same during a download (Cancel), and COSMOS-Web (Open Page and
-    Add File...) are checked in the same way.  In the smallest window (420 by
-    300 points, where the field's view is 420 points wide and at most 160 high,
-    less when the field's credit, in the line below it, needs more lines:
-    COSMOS-Web's six make it 112) the card must scroll, from its top, with the
-    steps' text below their buttons, and a click on its edge must go to the
-    card, so that the scroll wheel scrolls it;  back in a larger window it must
-    not scroll.  A field's image must hide the card.  With --pictures <folder>
-    it writes five pictures of the window, which GitHub's Mac puts into the
+    mosaic, the same during a download (Cancel), and COSMOS-Web are checked
+    in the same way.  Since version 6.3.11 COSMOS-Web's card must offer
+    Download and Add File..., its file coming from the program's releases on
+    GitHub, or else from ESA's website (up to version 6.3.10 it offered Open
+    Page and Add File...), and its card after every source refused its
+    download must offer Open Page, Add File... and Try Again.  In the
+    smallest window (420 by 300 points, where the field's view is 420 points
+    wide and at most 160 high, less when the field's credit, in the line
+    below it, needs more lines:  COSMOS-Web's six make it 112) that card must
+    scroll, from its top, with the steps' text below their buttons, and a
+    click on its edge must go to the card, so that the scroll wheel scrolls
+    it;  back in a larger window it must not scroll.  A field's image must
+    hide the card.  With --pictures <folder> it writes six pictures of the
+    window (five up to version 6.3.10), which GitHub's Mac puts into the
     job's log (support/ci/print-pictures.sh;  see "Tests on GitHub").
 
     The first run on GitHub, of version 6.3.8 on 21 December 2026, failed 1 of
@@ -822,6 +920,31 @@ What the tests check
     test 12 passed its 148 checks:  that Mac's window server never said that
     the window was in sight, as when a display is off, so the 6 checks of a
     covered window weren't made.  Those of a minimized window were.
+
+    Since version 6.3.11 a seventh part checks that the Deep Tiling panel
+    steps aside for the Deep Field window (DeepFieldPanelMinder).  The
+    setting must be hide at first, keep each of its three choices, and read a
+    setting that isn't one of them as hide.  The Window menu's submenu When
+    the Deep Field Window Is in Front must have its three items, with their
+    titles, no key, a tooltip and the tag of each choice;  the chosen item
+    must be checked, and choosing an item must set its choice and check it.
+    The Downloads window must not float, not be a utility window, not hide
+    when the program isn't active, and be at the windows' normal level.  Then
+    the test shows three stand-in windows, a main window, a Deep Field window
+    and a panel that floats over the others as the Deep Tiling panel does,
+    with a minder for them, and tells the minder which window became the key
+    window, as macOS's notice does.  With hide, the panel must hide while the
+    Deep Field window is in front, stay hidden, and come back, floating and
+    not the key window, when the main window is in front.  With behind, it
+    must stay shown but not float, behind the Deep Field window, and float in
+    front again when the main window is in front.  With stay, it must stay in
+    front of both.  A panel that the user hid must not step aside or come
+    back by itself;  Command-D while the panel is aside must make it the
+    user's again, hidden or shown, and floating;  a change of the setting
+    while the panel is aside must put it back at once;  and another window in
+    front must change nothing.  On a Mac without a screen the window checks
+    are left out, with a line that begins "note:".  The setting is put back
+    as it was.
 
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
@@ -1404,11 +1527,14 @@ one of GitHub's computers:
     redshift marks, with a few small requests to NED and hips2fits, and
     since step E test 9, its brightness and log stretch.  Since the download
     choices, test 10, its downloads, with a request for one byte of each
-    file that the program downloads from NASA;  since version 6.2.2, test
-    11, the window's opening field and the program's icon, and test 12, its
-    viewer mode (since version 6.3.8 with its card for a field that isn't on
-    the Mac, whose five pictures go into the job's log as the panel's do,
-    with support/ci/print-pictures.sh);  since version 6.3.3, test 15, the
+    file that the program downloads from NASA (since version 6.3.11 also
+    from ESA, and of each large field's file that the program's releases on
+    GitHub carry);  since version 6.2.2, test 11, the window's opening field
+    and the program's icon, and test 12, its viewer mode (since version 6.3.8
+    with its card for a field that isn't on the Mac, whose six pictures go
+    into the job's log as the panel's do, with support/ci/print-pictures.sh,
+    and since version 6.3.11 with the panel that steps aside);  since version
+    6.3.3, test 15, the
     keys, a game controller
     and the printed cheat sheet;  then make-release-files.sh, from a second
     build with stand-ins for the 11 fields' images, and
@@ -1419,7 +1545,12 @@ one of GitHub's computers:
 
 The results show on the repository's Actions page, and as a green check mark
 or a red cross beside each commit.  Each job's page begins with a few lines
-of summary:  the counts of checks, the compiler, and the build's warnings.
+of summary:  the counts of checks, the compiler, and the build's warnings
+(support/ci/report.sh).  GitHub shows a step's notice only up to a length,
+so since version 6.3.11 a notice of more than 40 lines, or of more than 3000
+bytes, keeps as many of its first lines as fit and its last 6, with a line
+that says how many were left out in between;  the step's own log has them
+all.  So a step's summary, at its end, and its warnings still show.
 A run can also be started by hand there ("Run workflow").  The workflow only
 reads the repository.  GitHub makes no charge for these runs while the
 repository is public (its rule on 9 December 2026).
@@ -1933,14 +2064,14 @@ until it is fixed.
         window's Downloads... button) shows the same download.  Click Cancel:
         the card offers Download again.  (Or let the download finish:  the
         field then shows by itself.)
-    -   Choose COSMOS-Web:  the card gives two steps.  Open Page opens ESA's
-        page in your web browser;  under Image Formats, Control-click "Large
-        JPEG" and choose Download Linked File (Safari) or Save Link As...
-        (Chrome or Firefox).  If the page names its links otherwise, the card
-        needs updating.  Then Add File... on the card opens your Downloads
-        folder;  choose potm2504a.jpg:  the field shows.
-    -   Make the window as small as it goes:  the card scrolls, and the steps'
-        text goes below their buttons.
+    -   Choose COSMOS-Web:  since version 6.3.11 its card offers Download,
+        from the program's releases on GitHub, or else from ESA's website,
+        as for NASA's fields.  (Up to version 6.3.10 it gave two steps, Open
+        Page and Add File....  Since version 6.3.11 the card gives them only
+        when every source refused the field's download, with Try Again.  If
+        ESA's page names its links otherwise than the card, the card needs
+        updating.)
+    -   Make the window as small as it goes:  the card scrolls.
 
 18. Objects without the inverse-square factor (since version 6.3.9).  Open
     Hyperbolic First.  In the Light tab, turn the de Sitter view off, and
@@ -2030,6 +2161,44 @@ until it is fixed.
         Fly into an object drawn as a wireframe:  its lines fade as its
         image did.
     -   Choose View > Wireframes again:  the objects are drawn as before.
+
+22. The Deep Field window ready at once (since version 6.3.11).  Show the Deep
+    Tiling panel (Command-D) and open Window > Deep Field.
+
+    -   Click the Deep Field window:  the panel hides.  Click the main
+        window:  the panel comes back where it was.  (Up to version 6.3.10 it
+        stayed in front of the field.)
+    -   With the Deep Field window in front, press Command-D:  the panel
+        shows, and stays.  Press it again:  it hides.  Click the main window,
+        and press Command-D to show the panel again.
+    -   Choose Window > When the Deep Field Window Is in Front > Put the Deep
+        Tiling Panel Behind It, and click the Deep Field window:  the panel
+        goes behind it.  Choose Keep the Deep Tiling Panel in Front:  it
+        stays in front, as before.  Choose Hide the Deep Tiling Panel again.
+        Quit and open the program:  the choice is kept, and the panel shows.
+    -   Open Window > Deep Field Downloads...:  its type is large enough to
+        read, and it no longer floats over the other windows.  At its top:
+        Get Everything Ready, the switches Save downloads and Save disk
+        space, each "(chosen for this Mac)", and lines with this Mac's
+        memory, its disk's free space and size, and what is being done ahead
+        of time.  Check that the numbers are this Mac's.
+    -   On a Mac with room on its disk (more than 10 GB, or 5% of the disk,
+        free, besides what the fields take), click Get Everything Ready:
+        both switches turn off, the fields not on the Mac download one after
+        another, and the line Ahead of time names each field as it is
+        prepared, smallest first.  When it says that all are prepared,
+        choose fields in the Deep Field window that you haven't shown
+        before:  each shows at once, with no "Preparing the image for
+        display".  (On a 16 GB Mac, Roman's deep field is still prepared
+        when it's shown.)
+    -   On a Mac with little room on its disk, the line Ahead of time says
+        that the disk has too little free, and nothing is prepared ahead of
+        time;  a field is prepared when it's shown, and its message names
+        Get Everything Ready.
+    -   Turn Save disk space on:  the preparations ahead of time stop, and
+        at once only the prepared images of the fields shown last are kept,
+        up to 1 GB (the window shows the space that the prepared images
+        take).  A field shown longer ago is prepared again when it's shown.
 
 Put the results in "What was tested before release" in the main Read Me.
 

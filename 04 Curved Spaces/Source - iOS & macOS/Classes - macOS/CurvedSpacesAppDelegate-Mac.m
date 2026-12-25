@@ -98,6 +98,11 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 
 	//	Added December 2026 (version 6.2.2):  the icon in the Dock, as chosen in Window : Program Icon.
 	[[DeepFieldProgramIcon sharedIcon] applySavedChoice];
+
+	//	Added December 2026 (version 6.3.11):  the Deep Field window's fields made ready ahead of time, once
+	//	the window has been used on this Mac, beginning half a minute after the program starts.
+	[[DeepFieldPreparer sharedPreparer] setEnabled:true];
+	[[DeepFieldPreparer sharedPreparer] startAfter:DEEP_FIELD_AHEAD_DELAY];
 	
 	//	Modified November 2026 (version 6):  How to Fly opens at every launch,
 	//	just after the Deep Tiling panel, beside it.
@@ -209,11 +214,13 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 					*theMenu,
 					*theSubmenu,
 					*theIconMenu,	//	version 6.2.2
+					*thePanelChoiceMenu,	//	version 6.3.11
 					*theLayoutMenu,	//	version 6.3.1
 					*theSavedViewsMenu;	//	version 6.3.7
 	NSMenuItem		*theItemWithKeyModifier,
 					*theWindowItem,	//	version 6
 					*theIconItem,	//	version 6.2.2
+					*thePanelChoiceItem,	//	version 6.3.11
 					*theLayoutItem,	//	version 6.3.1
 					*theHiddenItem,	//	version 6.3.3
 					*theSavedViewsItem;	//	version 6.3.7
@@ -482,6 +489,12 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 			action:@selector(commandDeepField:) keyEquivalent:@""];
 		[theMenu addItemWithTitle:@"Deep Field Downloads\u2026"
 			action:@selector(commandDeepFieldDownloads:) keyEquivalent:@""];
+		//	Added December 2026 (version 6.3.11):  what the Deep Tiling panel does while the Deep Field window is in front.
+		thePanelChoiceMenu = [[NSMenu alloc] initWithTitle:@"When the Deep Field Window Is in Front"];
+		[DeepFieldPanelMinder addItemsToMenu:thePanelChoiceMenu];
+		thePanelChoiceItem = [[NSMenuItem alloc] initWithTitle:@"When the Deep Field Window Is in Front" action:NULL keyEquivalent:@""];
+		[thePanelChoiceItem setSubmenu:thePanelChoiceMenu];
+		[theMenu addItem:thePanelChoiceItem];
 		//	Added December 2026 (step A of the image-viewer plan):  any image file, in the Deep Field window.
 		[theMenu addItemWithTitle:@"Open Image in Deep Field\u2026"
 			action:@selector(commandOpenImageInDeepField:) keyEquivalent:@""];

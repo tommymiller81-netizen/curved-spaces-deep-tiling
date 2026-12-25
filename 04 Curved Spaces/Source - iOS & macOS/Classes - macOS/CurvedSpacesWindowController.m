@@ -1987,6 +1987,7 @@ static bool HornBuildProgress(
 	CurvedSpacesGraphicsViewMac	*itsCurvedSpacesView;
 	CurvedSpacesMovieRecorder	*itsMovieRecorder;	//	version 6:  while a video is recording
 	DeepFieldWindowController	*itsDeepField;		//	version 6.1:  the Deep Field window, once opened
+	DeepFieldPanelMinder		*itsPanelMinder;	//	version 6.3.11:  the panel steps aside while the Deep Field window is in front
 
 	//	-showSpaceSelectionWindow creates a temporary tree
 	//	that represents the structure of the Sample Spaces directory,
@@ -2213,6 +2214,7 @@ static bool HornBuildProgress(
 		itsHornFailed						= false;
 		itsHornError						= nil;
 		[self makeDeepTilingPanel];
+		itsPanelMinder = [[DeepFieldPanelMinder alloc] initWithPanel:itsDeepTilingPanel mainWindow:itsWindow];	//	version 6.3.11
 		itsDeepTilingTimer = [NSTimer timerWithTimeInterval:0.5
 								target:		self
 								selector:	@selector(deepTilingTimerFired:)
@@ -3499,6 +3501,8 @@ CleanUpOpenSpace:
 {
 	//	Modified December 2026 (version 6.3.1):  shows the panel, or hides it if it shows
 	//	(was:  only showed it), and remembers which for the next launch.
+	//	Version 6.3.11:  a panel that stepped aside for the Deep Field window is the user's again.
+	[itsPanelMinder panelToggledByUser];
 	if ([itsDeepTilingPanel isVisible])
 	{
 		[itsDeepTilingPanel orderOut:nil];
@@ -3517,7 +3521,21 @@ CleanUpOpenSpace:
 	//	at the next launch too, until Command-D (View > Show Deep Tiling Panel) brings it back.
 	//	The panel that closes with the main window keeps its state.
 	if ( ! itsMainWindowClosing )
+	{
 		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kPrefPanelHidden];
+		[itsPanelMinder panelToggledByUser];	//	version 6.3.11:  it doesn't come back by itself
+	}
+}
+
+- (void)makeDeepFieldWindowIfNeeded
+{
+	//	Added December 2026 (version 6.3.11):  the Deep Field window, made the first time it's asked for,
+	//	and the panel's minder told of it.
+	if (itsDeepField == nil)
+	{
+		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
+		[itsPanelMinder setFieldWindow:[itsDeepField window]];
+	}
 }
 
 - (void)commandDeepField:(id)sender
@@ -3527,8 +3545,7 @@ CleanUpOpenSpace:
 	//	Since version 6.3.9 it closes the window only when the window is in sight, and otherwise brings it
 	//	to the front, from behind other windows, the Dock or another desktop (it closed any open window, and
 	//	then seemed to do nothing when the window was hidden).
-	if (itsDeepField == nil)
-		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
+	[self makeDeepFieldWindowIfNeeded];	//	(since version 6.3.11 with the panel's minder)
 	[itsDeepField showOrCloseWindow];
 }
 
@@ -3544,8 +3561,7 @@ CleanUpOpenSpace:
 	//	then asks for an image file to show in it at the main view's scale.
 	//	Since version 6.3.9 the window comes to the front even when it's open, so that the question,
 	//	a sheet on it, is seen (it stayed where it was, which could be behind other windows).
-	if (itsDeepField == nil)
-		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
+	[self makeDeepFieldWindowIfNeeded];	//	(since version 6.3.11 with the panel's minder)
 	[itsDeepField showWindow];
 	[itsDeepField openImageFile:sender];
 }
@@ -3554,8 +3570,7 @@ CleanUpOpenSpace:
 {
 	//	Added after version 6.2.1 (step B of the image-viewer plan):  opens the Deep Field window if need be,
 	//	then asks for a place on the sky and a sky map to cut its picture from.
-	if (itsDeepField == nil)
-		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
+	[self makeDeepFieldWindowIfNeeded];	//	(since version 6.3.11 with the panel's minder)
 	[itsDeepField showWindow];	//	since version 6.3.9:  in front even when it's open, as above
 	[itsDeepField askForSkyCutout:sender];
 }

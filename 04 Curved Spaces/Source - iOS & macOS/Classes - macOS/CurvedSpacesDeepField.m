@@ -18,7 +18,10 @@
 //	The fields, from deep_fields_v61.csv (version 6.1, step 5):  their sizes in pixels, their scales in
 //	arcseconds per pixel, their credits and their terms of use.  The images' scales and orientations
 //	come from the releases' own figures (see the Read Me), and Roman's deep field's (December 2026)
-//	from its file's AVM tags, as DeepFieldReadSpatialTags() reads them.
+//	from its file's AVM tags, as DeepFieldReadSpatialTags() reads them.  Since version 6.3.11 the program
+//	downloads the two fields from ESA too (their files' addresses and checksums are those of the files
+//	downloaded from ESA's site on 24 December 2026), and the four large fields may come from the program's
+//	releases on GitHub first (itsOnGitHub).
 const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 {
 	{"HDF_1995",
@@ -119,7 +122,7 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"NASA, ESA, CSA, Steve Finkelstein (UT Austin), Micaela Bagley (UT Austin), Rebecca Larson (UT Austin); Image Processing: Alyssa Pagan (STScI)",
 		"Public domain (NASA/STScI release); show the credit as given.",
 		46200, 15400, 0.0300, 49.7, 535.30, DeepFieldDownload,
-		46200, 15400, 0, 0},
+		46200, 15400, 0, 0, true},
 	{"JADES_GOODS-N_2026crop",
 		"JADES, GOODS-North (2026)",
 		"JADES, GOODS-North (contains the HDF)",
@@ -163,29 +166,29 @@ const DeepFieldInfo	gDeepFields[NUM_DEEP_FIELDS] =
 		"NASA, Caltech/IPAC, STScI; Image Processing: Robert Hurt (Caltech/IPAC), Alyssa Pagan (STScI), Joseph DePasquale (STScI), Dario Fadda (STScI), Vihang Mehta (Caltech/IPAC), Maxime Rizzo (NASA-GSFC)",
 		"Public domain (NASA/STScI release); show the credit as given.",
 		31000, 21000, 0.10875, 75.48, 645.33, DeepFieldDownload,
-		31000, 21000, 0, 0},
+		31000, 21000, 0, 0, true},
 	{"COSMOS-Web_2025",
 		"COSMOS-Web, a massive galaxy group (2025)",
 		"COSMOS-Web field, most massive galaxy group (Picture of the Month)",
 		"Webb", "NIRCam (with Hubble infrared data)", "April 29, 2025", "COSMOS-Web_2025.jpg",
-		"",
+		"https://cdn.esawebb.org/archives/images/large/potm2504a.jpg",	//	(since version 6.3.11;  the page's "Large JPEG")
 		"https://esawebb.org/images/potm2504a/",
-		"",
+		"8cc3c26cc7b9d089ea3e01e23ade54317175323e903e95b80321ac349cebbe91",	//	(70,647,837 bytes, 24 December 2026)
 		"ESA/Webb, NASA & CSA, G. Gozaliasl, A. Koekemoer, M. Franco, and the COSMOS-Web team",
 		"CC BY 4.0 (ESA/Webb); show the credit clearly and visibly.",
-		12882, 12882, 0.0300, -20.0, 67.40, DeepFieldManual,
-		12882, 12882, 0, 0},
+		12882, 12882, 0.0300, -20.0, 70.65, DeepFieldDownload,	//	(67.40 MB, by hand, up to version 6.3.10:  ESA's 67.4 "MB" are MiB)
+		12882, 12882, 0, 0, true},
 	{"MIDIS_HUDF_2025",
 		"MIDIS, in the Hubble Ultra Deep Field (2025)",
 		"MIRI Deep Imaging Survey (MIDIS) region of the HUDF (Picture of the Month)",
 		"Webb", "MIRI and NIRCam", "August 1, 2025", "MIDIS_HUDF_2025.tif",
-		"",
+		"https://esawebb.org/media/archives/images/original/potm2507a.tif",	//	(since version 6.3.11;  the page's "Fullsize Original")
 		"https://esawebb.org/images/potm2507a/",
-		"",
+		"8818efc4b1443fad00980e56435a285a16b63fc9743017c0e430c92f9ef443da",	//	(22,529,746 bytes, 24 December 2026)
 		"ESA/Webb, NASA & CSA, G. Östlin, P. G. Perez-Gonzalez, J. Melinder, the JADES Collaboration, the MIDIS collaboration, M. Zamani (ESA/Webb)",
 		"CC BY 4.0 (ESA/Webb); show the credit clearly and visibly.",
-		2104, 1781, 0.0601, 63.8, 21.50, DeepFieldManual,
-		2104, 1781, 0, 0}
+		2104, 1781, 0.0601, 63.8, 22.53, DeepFieldDownload,	//	(21.50 MB, by hand, up to version 6.3.10)
+		2104, 1781, 0, 0, true}
 };
 
 
@@ -2901,7 +2904,9 @@ static NSLock *PreparationLock(void)
 
 		itsProgressLock	= [[NSObject alloc] init];
 		itsTiles = [[NSCache alloc] init];
-		[itsTiles setTotalCostLimit:(NSUInteger) 768 << 20];	//	768 MB of decoded tiles
+		//	Since version 6.3.11 the decoded tiles kept in memory take a sixteenth of this Mac's memory,
+		//	from 256 MB to 4 GB (768 MB before):  1 GB with 16 GB of memory, 4 GB with 64 GB.
+		[itsTiles setTotalCostLimit:(NSUInteger) DeepFieldTileMemory((double) [[NSProcessInfo processInfo] physicalMemory])];
 		itsPreparedFlag = [self readRecord];
 	}
 	return self;
@@ -2938,12 +2943,26 @@ static NSLock *PreparationLock(void)
 	return itsPreparedFlag;
 }
 
+- (bool)checkPrepared
+{
+	//	Since version 6.3.11:  another pyramid of the field, the preparer's, may have prepared it meanwhile.
+	if ( ! itsPreparedFlag )
+		itsPreparedFlag = [self readRecord];
+	return itsPreparedFlag;
+}
+
 - (NSString *)tilePathForLevel:(unsigned int)aLevel column:(unsigned int)aColumn row:(unsigned int)aRow
 {
 	return [_folder stringByAppendingPathComponent:[NSString stringWithFormat:@"L%u/%u_%u.png", aLevel, aColumn, aRow]];
 }
 
 - (NSString *)prepareWithProgress:(void (^)(double aFraction))aProgress cancelled:(bool (^)(void))aCancelled
+{
+	return [self prepareWithProgress:aProgress cancelled:aCancelled qos:QOS_CLASS_USER_INITIATED];
+}
+
+- (NSString *)prepareWithProgress:(void (^)(double aFraction))aProgress cancelled:(bool (^)(void))aCancelled
+							  qos:(dispatch_qos_class_t)aQualityOfService
 {
 	NSString	*theError;
 
@@ -2954,12 +2973,13 @@ static NSLock *PreparationLock(void)
 	[PreparationLock() lock];
 	if ( ! itsPreparedFlag )
 		itsPreparedFlag = [self readRecord];	//	(prepared meanwhile by another pyramid)
-	theError = [self prepareLockedWithProgress:aProgress cancelled:aCancelled];
+	theError = [self prepareLockedWithProgress:aProgress cancelled:aCancelled qos:aQualityOfService];
 	[PreparationLock() unlock];
 	return theError;
 }
 
 - (NSString *)prepareLockedWithProgress:(void (^)(double aFraction))aProgress cancelled:(bool (^)(void))aCancelled
+								   qos:(dispatch_qos_class_t)aQualityOfService
 {
 	//	Decodes the image once, writes its tiles at every level, then the record that marks it prepared.
 	NSFileManager		*theManager	= [NSFileManager defaultManager];
@@ -2973,34 +2993,19 @@ static NSLock *PreparationLock(void)
 						theTotal	= 0;
 	double				theBytes;
 	NSString			*theError	= nil;
-	NSDictionary		*theOptions,
-						*theProperties;
+	NSDictionary		*theOptions;
 	bool				theJPEGFlag;
 
 	if (itsPreparedFlag)
 		return nil;
 
-	//	The memory that the preparation takes, which may be at most 60% of the Mac's:  6 bytes a pixel,
-	//	twice that for a JPEG image (copied, below) and for one of 16 bits a channel.  An image is decoded
-	//	at 4 bytes a pixel, but the peaks measured are higher:  5.3 to 7.7 bytes a pixel for the CEERS
-	//	full mosaic (see the Read Me), and 1.4 times 4 bytes a pixel when macOS's own sips decoded
-	//	Roman's TIFF image of Orion (December 2026, on a MacBook Pro with 64 GB).  Until step A of the
-	//	image-viewer plan (December 2026) the estimate was 4 bytes a pixel.
-	theSource = CGImageSourceCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:itsImagePath], NULL);
-	if (theSource == NULL || CGImageSourceGetCount(theSource) < 1)
-	{
-		if (theSource != NULL)
-			CFRelease(theSource);
+	//	The memory that the preparation takes, which may be at most 60% of the Mac's (see
+	//	DeepFieldPreparationMemory();  since version 6.3.11 a preparation ahead of time may take at
+	//	most 40%, which DeepFieldPreparer sees to before it starts one).
+	theBytes = DeepFieldPreparationMemory(itsField, itsImagePath);
+	if ( ! isfinite(theBytes) )
 		return @"The image couldn't be read.";
-	}
-	theJPEGFlag		= (CGImageSourceGetType(theSource) != NULL
-					&& CFStringCompare(CGImageSourceGetType(theSource), CFSTR("public.jpeg"), 0) == kCFCompareEqualTo);
-	theProperties	= CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(theSource, 0, NULL));
-	CFRelease(theSource);
-	theBytes = 6.0 * itsField->itsFileWidthPx * (double) itsField->itsFileHeightPx
-			 * (theJPEGFlag ? 2.0 : 1.0)
-			 * ([theProperties[(__bridge NSString *) kCGImagePropertyDepth] intValue] > 8 ? 2.0 : 1.0);
-	if (theBytes > 0.6 * (double) [[NSProcessInfo processInfo] physicalMemory])
+	if (theBytes > DEEP_FIELD_SHOWN_MEMORY_SHARE * (double) [[NSProcessInfo processInfo] physicalMemory])
 		return [NSString stringWithFormat:@"This image needs about %.1f GB of memory to prepare, more than this Mac can spare.", theBytes / 1e9];
 
 	[theManager removeItemAtPath:_folder error:NULL];
@@ -3068,7 +3073,7 @@ static NSLock *PreparationLock(void)
 
 		theColumns	= (theWidthNow  + DEEP_FIELD_TILE_SIZE - 1) / DEEP_FIELD_TILE_SIZE;
 		theRows		= (theHeightNow + DEEP_FIELD_TILE_SIZE - 1) / DEEP_FIELD_TILE_SIZE;
-		dispatch_apply(theColumns * theRows, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t k)
+		dispatch_apply(theColumns * theRows, dispatch_get_global_queue(aQualityOfService, 0), ^(size_t k)
 		{
 			unsigned int	c = (unsigned int) (k % theColumns),
 							r = (unsigned int) (k / theColumns);
@@ -4645,6 +4650,8 @@ bool DeepFieldWindowIsReachable(
 	DeepFieldPyramid			*itsViewerPyramid;		//	the image fitted to the view, or kept, in the viewer mode
 	double						itsSavedZoomSpeed;
 	DeepFieldMissingView		*itsMissingView;		//	since version 6.3.8:  the card for a field that isn't on this Mac
+	DeepFieldPyramid			*itsPreparingPyramid;	//	since version 6.3.11:  the image this window is preparing, or nil,
+	bool						itsOwnProgressFlag;		//		and whether its preparation has said how far it has come
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -4722,6 +4729,8 @@ bool DeepFieldWindowIsReachable(
 													 name:DeepFieldLibraryChangedNotification object:nil];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(downloadChanged:)
 													 name:DeepFieldDownloadChangedNotification object:nil];	//	since version 6.3.8
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(preparerChanged:)
+													 name:DeepFieldPreparerChangedNotification object:nil];	//	since version 6.3.11
 		[self rebuildPopUp];
 		[self setViewerMode:[[NSUserDefaults standardUserDefaults] boolForKey:kPrefViewerMode]];	//	(before the field, which then fits)
 		[self chooseFieldWithKey:[self openingKey]];	//	(HUDF_2004 at first, up to version 6.2.1)
@@ -4934,6 +4943,7 @@ bool DeepFieldWindowIsReachable(
 	[self refreshSkyMapping];
 	[self refreshMarks];	//	(and the information line)
 	itsPreparation++;	//	any preparation under way is for another field
+	itsPreparingPyramid = nil;		//	since version 6.3.11
 	[itsMissingView setHidden:YES];	//	since version 6.3.8
 
 	thePath = [theLibrary pathForField:theField];
@@ -4976,10 +4986,11 @@ bool DeepFieldWindowIsReachable(
 			return;
 		}
 	}
-	if ([thePyramid isPrepared])
+	if ([thePyramid checkPrepared])	//	(since version 6.3.11 it may have been prepared ahead of time meanwhile)
 	{
 		[_fieldView setMessage:nil];
 		[_fieldView setPyramid:thePyramid];
+		[self preparedImagesShown:thePyramid];
 	}
 	else
 	{
@@ -4991,10 +5002,24 @@ bool DeepFieldWindowIsReachable(
 	[[DeepFieldProgramIcon sharedIcon] fieldShown:theField pyramid:thePyramid];	//	since version 6.2.2
 }
 
+- (void)preparedImagesShown:(DeepFieldPyramid *)aPyramid
+{
+	//	Since version 6.3.11:  the field's prepared images are marked as shown now, and with Save disk space
+	//	on, only the prepared images of the fields shown last are kept.
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+
+	[theLibrary notePreparedImagesShown:aPyramid];
+	if (DeepFieldSaveDiskSpace())
+		(void) [theLibrary trimPreparedImagesTo:DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsSavedPrepared
+										keeping:[aPyramid folder]];
+}
+
 - (void)prepare:(DeepFieldPyramid *)aPyramid
 {
 	//	The first time a field is shown, its image is cut into tiles at each level
 	//	(the larger images take some seconds), on a background thread.
+	//	Since version 6.3.11 the preparations ahead of time give way to it (DeepFieldPreparer), and it
+	//	shows the progress of one ahead of time of its own field, which it then waits for.
 	NSUInteger						thePreparation	= itsPreparation;
 	__weak DeepFieldWindowController	*theController	= self;
 	void							(^theFinish)(NSString *) =
@@ -5002,8 +5027,10 @@ bool DeepFieldWindowIsReachable(
 	{
 		DeepFieldWindowController	*c	= theController;
 
+		[[DeepFieldPreparer sharedPreparer] shownPreparationEnded];	//	(however it ended)
 		if (c == nil || c->itsPreparation != thePreparation)
 			return;
+		c->itsPreparingPyramid = nil;
 		if (anError != nil)
 			[c->_fieldView setMessage:[NSString stringWithFormat:@"The image couldn't be prepared:  %@", anError]];
 		else
@@ -5011,11 +5038,15 @@ bool DeepFieldWindowIsReachable(
 			[c->_fieldView setMessage:nil];
 			[c->_fieldView setPyramid:aPyramid];
 			[c followMainView];
+			[c preparedImagesShown:aPyramid];	//	since version 6.3.11
 			if (c->_field != NULL)	//	since version 6.2.2:  an icon made from the field can now be made
 				[[DeepFieldProgramIcon sharedIcon] fieldShown:c->_field pyramid:aPyramid];
 		}
 	};
 
+	itsPreparingPyramid	= aPyramid;
+	itsOwnProgressFlag	= false;
+	[[DeepFieldPreparer sharedPreparer] giveWayToField:_field];
 	if (_synchronousPreparation)
 	{
 		theFinish([aPyramid prepareWithProgress:NULL cancelled:NULL]);
@@ -5039,8 +5070,13 @@ bool DeepFieldWindowIsReachable(
 					DeepFieldWindowController	*c	= theController;
 
 					if (c != nil && c->itsPreparation == thePreparation)
+					{
+						c->itsOwnProgressFlag = true;
+						//	(since version 6.3.11 with the way to have every field ready at once)
 						[c->_fieldView setMessage:[NSString stringWithFormat:
-							@"Preparing the image for display:  %d%%\n\n(only the first time it's shown)", p]];
+							@"Preparing the image for display:  %d%%\n\n(only the first time it's shown.  Get Everything Ready, "
+							@"in Window \u203A Deep Field Downloads\u2026, prepares every field ahead of time.)", p]];
+					}
 				});
 			}
 			cancelled:^bool{ DeepFieldWindowController *c = theController; return c == nil || c->itsPreparation != thePreparation; }];
@@ -5256,10 +5292,23 @@ bool DeepFieldWindowIsReachable(
 	[self askForSkyCutout:sender];
 }
 
+- (void)commandDeepTilingPanel:(id)sender
+{
+	//	Since version 6.3.11:  Command-D shows or hides the Deep Tiling panel while this window is in front too.
+	id	theHost	= itsHost;
+
+	if ([theHost respondsToSelector:@selector(commandDeepTilingPanel:)])
+		[theHost commandDeepTilingPanel:sender];
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)aMenuItem
 {
 	//	Every item that comes here is enabled, as it was before this method was written;
 	//	the Deep Field item is checked, since this window shows.
+	id	theHost	= itsHost;
+
+	if ([aMenuItem action] == @selector(commandDeepTilingPanel:))	//	since version 6.3.11:  as the main window says
+		return ([theHost respondsToSelector:@selector(validateMenuItem:)] ? [theHost validateMenuItem:aMenuItem] : NO);
 	if ([aMenuItem action] == @selector(commandDeepField:))
 		[aMenuItem setState:NSControlStateValueOn];
 	return YES;
@@ -6592,16 +6641,47 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 
 - (void)libraryChanged:(NSNotification *)aNotification
 {
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	DeepFieldPyramid	*theKept	= nil,
+						*theShown	= [_fieldView pyramid];
+	NSString			*thePath	= (_field != NULL ? [theLibrary pathForField:_field] : nil);
+
+	//	Since version 6.3.11 the image being prepared is kept while its file stays the same (a download of
+	//	another field, or prepared images removed, began it again).
+	if (_field != NULL && itsPreparingPyramid != nil && thePath != nil
+	 && [[itsPreparingPyramid folder] isEqualToString:
+			[DeepFieldPyramid folderForField:_field imagePath:thePath cacheFolder:[theLibrary cacheFolder]]])
+		theKept = itsPreparingPyramid;
 	[itsPyramids removeAllObjects];		//	a field's file may have come, gone or changed
+	if (theKept != nil)
+		itsPyramids[@(_field->itsKey)] = theKept;
 	[self rebuildPopUp];
 	if (_field != NULL && DeepFieldWithKey(@(_field->itsKey)) == NULL)
 		[self chooseFieldWithKey:[self openingKey]];	//	an image opened from a file, removed from the menu
 	else
-	if (_field != NULL && [_fieldView pyramid] == nil)
+	if (theKept != nil)
+		;	//	its preparation goes on
+	else
+	if (_field != NULL && theShown == nil)
 		[self chooseFieldWithKey:@(_field->itsKey)];	//	it may have arrived
 	else
-	if (_field != NULL && [[DeepFieldLibrary sharedLibrary] pathForField:_field] == nil)
+	if (_field != NULL && thePath == nil)
 		[self chooseFieldWithKey:@(_field->itsKey)];	//	or gone
+	else
+	if (_field != NULL && ! [[NSFileManager defaultManager] fileExistsAtPath:[[theShown folder] stringByAppendingPathComponent:@"prepared.plist"]])
+		[self chooseFieldWithKey:@(_field->itsKey)];	//	since version 6.3.11:  or its prepared images were removed
+}
+
+- (void)preparerChanged:(NSNotification *)aNotification
+{
+	//	Since version 6.3.11:  while this window waits for the preparation ahead of time of its own field,
+	//	it shows how far that has come.
+	NSDictionary	*theInfo	= [aNotification userInfo];
+
+	if (_field == NULL || itsPreparingPyramid == nil || itsOwnProgressFlag || ! [theInfo[@"Key"] isEqual:@(_field->itsKey)])
+		return;
+	[_fieldView setMessage:[NSString stringWithFormat:@"Preparing the image for display:  %.0f%%\n\n(begun ahead of time;  "
+							@"only the first time it's shown)", floor(100.0 * [theInfo[@"Fraction"] doubleValue])]];
 }
 
 - (void)showWindow
@@ -6640,6 +6720,12 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	}
 	[_window makeKeyAndOrderFront:nil];
 	[self followMainView];
+	if ( ! [[NSUserDefaults standardUserDefaults] boolForKey:kPrefWindowUsed] )
+	{
+		//	Since version 6.3.11:  the window has been used on this Mac, so its fields are made ready ahead of time.
+		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kPrefWindowUsed];
+		[[DeepFieldPreparer sharedPreparer] startAfter:DEEP_FIELD_AHEAD_DELAY];
+	}
 	if (itsTimer == nil)
 	{
 		itsTimer = [NSTimer timerWithTimeInterval:0.1 target:self selector:@selector(timerFired:) userInfo:nil repeats:YES];
@@ -6942,6 +7028,19 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 	return (theSize > 0 && (theLength <= 0 || theSize <= theLength) ? theSize : 0);
 }
 
++ (int64_t)keptPartOfField:(const DeepFieldInfo *)aField inFolder:(NSString *)aFolder sourceURL:(NSURL **)aURL
+{
+	//	Since version 6.3.11, when a field's file may come from more than one address:  the part, from
+	//	the address it came from.
+	id		theAddress	= (aField != NULL ? PartRecord(aField)[@"URL"] : nil);
+	NSURL	*theURL		= ([theAddress isKindOfClass:[NSString class]] ? [NSURL URLWithString:theAddress] : nil);
+	int64_t	theBytes	= (theURL != nil ? [DeepFieldDownloader partialBytesOfField:aField url:theURL inFolder:aFolder] : 0);
+
+	if (aURL != NULL)
+		*aURL = (theBytes > 0 ? theURL : nil);
+	return theBytes;
+}
+
 + (void)forgetPartOfField:(const DeepFieldInfo *)aField inFolder:(NSString *)aFolder
 {
 	if (aField == NULL)
@@ -7130,12 +7229,17 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 
 	if (itsCancelledFlag)			theProblem = @"Cancelled.";
 	else if (itsWriteError != nil)	theProblem = itsWriteError;
-	else if (itsRangeError != nil)	theProblem = itsRangeError;
+	else if (itsRangeError != nil)
+	{
+		theProblem	= itsRangeError;
+		_refused	= true;		//	(since version 6.3.11)
+	}
 	else if (itsWholePartFlag)		theProblem = nil;		//	(the part is checked below)
 	else if (itsStatus != 200 && itsStatus != 206)
 	{
 		theProblem	= [NSString stringWithFormat:@"The server answered %ld.", (long) itsStatus];
 		theKeepFlag	= (itsStatus >= 500);	//	a trouble of the server's, which may pass
+		_refused	= true;
 	}
 	else if (anError != nil)
 	{
@@ -7169,9 +7273,177 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 			[DeepFieldDownloader forgetPartOfField:theField inFolder:theFolder];	//	the part, if it's still there, and its record
 			if (theResult == nil)
 				[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldLibraryChangedNotification object:nil];
+			else
+			if (theError != nil)
+				self->_refused = true;	//	the file isn't the field's (since version 6.3.11)
 			[self finish:theResult];
 		});
 	});
+}
+
+@end
+
+
+//	Since version 6.3.11:  a field's download from the first of its sources that gives the file.
+
+@implementation DeepFieldFetch
+{
+	const DeepFieldInfo		*itsField;
+	NSString				*itsFolder;
+	void					(^itsProgress)(double);
+	void					(^itsCompletion)(NSString *);
+	NSMutableArray<NSURL *>	*itsSources,		//	still to try, in order
+							*itsTried;
+	DeepFieldDownloader		*itsDownloader;		//	the source's download under way, or nil
+	bool					itsStartedFlag,
+							itsCancelledFlag,
+							itsFinishedFlag;
+}
+
+- (instancetype)initWithField:(const DeepFieldInfo *)aField toFolder:(NSString *)aFolder
+					 progress:(void (^)(double aFraction))aProgress completion:(void (^)(NSString *anError))aCompletion
+{
+	self = [super init];
+	if (self != nil)
+	{
+		itsField		= aField;
+		itsFolder		= [aFolder copy];
+		itsProgress		= [aProgress copy];
+		itsCompletion	= [aCompletion copy];
+		itsSources		= [NSMutableArray array];
+		itsTried		= [NSMutableArray array];
+	}
+	return self;
+}
+
+- (NSArray<NSURL *> *)tried
+{
+	return [itsTried copy];
+}
+
+- (double)bytesPerSecond
+{
+	return [itsDownloader bytesPerSecond];
+}
+
+- (void)addSource:(NSURL *)aURL
+{
+	NSString	*theScheme	= [[aURL scheme] lowercaseString];
+
+	if (aURL == nil || ! ([theScheme isEqualToString:@"https"] || [theScheme isEqualToString:@"http"]))
+		return;
+	for (NSURL *theURL in itsSources)
+		if ([[theURL absoluteString] isEqualToString:[aURL absoluteString]])
+			return;
+	[itsSources addObject:aURL];
+}
+
+- (void)start
+{
+	NSURL						*thePartSource	= nil;
+	__weak DeepFieldFetch		*theFetch		= self;
+
+	if (itsStartedFlag)
+		return;
+	itsStartedFlag = true;
+	if (itsField == NULL)
+	{
+		dispatch_async(dispatch_get_main_queue(), ^{ [theFetch finish:@"There's no such field."]; });
+		return;
+	}
+	//	a part kept from a broken download goes on from where it stopped, from where it came
+	if ([DeepFieldDownloader keptPartOfField:itsField inFolder:itsFolder sourceURL:&thePartSource] > 0)
+		[self addSource:thePartSource];
+	//	(each download begins after the caller's action:  never within -start)
+	if (itsField->itsOnGitHub)
+		[[DeepFieldReleaseFinder sharedFinder] findField:itsField completion:^(NSURL *aURL)
+		{
+			DeepFieldFetch	*f	= theFetch;
+
+			if (f == nil)
+				return;
+			[f addSource:aURL];
+			[f addSource:[NSURL URLWithString:@(f->itsField->itsURL)]];
+			dispatch_async(dispatch_get_main_queue(), ^{ [theFetch next:nil]; });
+		}];
+	else
+	{
+		[self addSource:[NSURL URLWithString:@(itsField->itsURL)]];
+		dispatch_async(dispatch_get_main_queue(), ^{ [theFetch next:nil]; });
+	}
+}
+
+- (void)next:(NSString *)aLastError
+{
+	//	The next source's download, or the end.
+	__weak DeepFieldFetch	*theFetch	= self;
+	NSURL					*theURL;
+
+	if (itsFinishedFlag)
+		return;
+	if (itsCancelledFlag)
+	{
+		[self finish:@"Cancelled."];
+		return;
+	}
+	if ([itsSources count] == 0)
+	{
+		_refused = ([itsTried count] > 0);
+		[self finish:(aLastError != nil ? aLastError : @"The field has no address to download it from.")];
+		return;
+	}
+	theURL = [itsSources firstObject];
+	[itsSources removeObjectAtIndex:0];
+	[itsTried addObject:theURL];
+	_source = theURL;
+	itsDownloader = [[DeepFieldDownloader alloc] initWithField:itsField url:theURL toFolder:itsFolder
+		progress:^(double aFraction)
+		{
+			DeepFieldFetch	*f	= theFetch;
+
+			if (f != nil && f->itsProgress != NULL && ! f->itsFinishedFlag)
+				f->itsProgress(aFraction);
+		}
+		completion:^(NSString *anError)
+		{
+			DeepFieldFetch		*f	= theFetch;
+			DeepFieldDownloader	*d;
+
+			if (f == nil)
+				return;
+			d					= f->itsDownloader;
+			f->itsDownloader	= nil;
+			if (anError != nil && [d refused] && ! f->itsCancelledFlag)
+				[f next:anError];		//	the next source
+			else
+				[f finish:anError];
+		}];
+	if (itsProgress != NULL)
+		itsProgress(0.0);
+	[itsDownloader start];
+}
+
+- (void)cancel
+{
+	itsCancelledFlag = true;
+	if (itsDownloader != nil)
+		[itsDownloader cancel];		//	(its completion ends the fetch)
+	else
+	if (itsStartedFlag)
+		dispatch_async(dispatch_get_main_queue(), ^{ [self finish:@"Cancelled."]; });	//	(waiting for GitHub's answer)
+}
+
+- (void)finish:(NSString *)anError
+{
+	void	(^theCompletion)(NSString *)	= itsCompletion;
+
+	if (itsFinishedFlag)
+		return;
+	itsFinishedFlag	= true;
+	itsCompletion	= NULL;
+	itsProgress		= NULL;
+	if (theCompletion != NULL)
+		theCompletion(anError);
 }
 
 @end
@@ -7283,19 +7555,1009 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 @end
 
 
+#pragma mark - the fields ready at once (since version 6.3.11)
+
+static bool ReadImageKind(NSString *aPath, bool *aJPEGFlag, int *aDepth)
+{
+	//	From the image file's header:  whether it's a JPEG image, and its bits a channel.
+	CGImageSourceRef	theSource;
+	NSDictionary		*theProperties;
+
+	*aJPEGFlag	= false;
+	*aDepth		= 8;
+	if ([aPath length] == 0)
+		return false;
+	theSource = CGImageSourceCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:aPath], NULL);
+	if (theSource == NULL || CGImageSourceGetCount(theSource) < 1)
+	{
+		if (theSource != NULL)
+			CFRelease(theSource);
+		return false;
+	}
+	*aJPEGFlag		= (CGImageSourceGetType(theSource) != NULL
+					&& CFStringCompare(CGImageSourceGetType(theSource), CFSTR("public.jpeg"), 0) == kCFCompareEqualTo);
+	theProperties	= CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(theSource, 0, NULL));
+	CFRelease(theSource);
+	if ([theProperties[(__bridge NSString *) kCGImagePropertyDepth] intValue] > 0)
+		*aDepth = [theProperties[(__bridge NSString *) kCGImagePropertyDepth] intValue];
+	return true;
+}
+
+double DeepFieldPreparationMemory(
+	const DeepFieldInfo	*aField,
+	NSString			*aPath)
+{
+	//	6 bytes a pixel of the file, twice that for a JPEG image (which the preparation copies) and for
+	//	one of 16 bits a channel.  An image is decoded at 4 bytes a pixel, but the peaks measured are
+	//	higher:  5.3 to 7.7 bytes a pixel for the CEERS full mosaic (see the Read Me), and 1.4 times 4
+	//	bytes a pixel when macOS's own sips decoded Roman's TIFF image of Orion (December 2026, on a
+	//	MacBook Pro with 64 GB).  Until step A of the image-viewer plan (December 2026) the estimate was
+	//	4 bytes a pixel.  (Up to version 6.3.10 the preparation worked it out itself.)
+	bool	theJPEGFlag;
+	int		theDepth;
+
+	if (aField == NULL || ! ReadImageKind(aPath, &theJPEGFlag, &theDepth))
+		return NAN;
+	return 6.0 * aField->itsFileWidthPx * (double) aField->itsFileHeightPx
+		 * (theJPEGFlag ? 2.0 : 1.0) * (theDepth > 8 ? 2.0 : 1.0);
+}
+
+double DeepFieldPreparedDiskBytes(
+	const DeepFieldInfo	*aField,
+	NSString			*aPath)
+{
+	//	Twice the file's size;  for a JPEG image, whose prepared tiles are much larger than its file,
+	//	2 bytes a pixel of the field.  Measured (the Read Me's table, on an iMac):  at most 1.65 times
+	//	the file for the PNG and TIFF images, and 1.92 bytes a pixel for COSMOS's JPEG image.
+	bool			theJPEGFlag;
+	int				theDepth;
+	NSDictionary	*theAttributes;
+
+	if (aField == NULL)
+		return NAN;
+	if (ReadImageKind(aPath, &theJPEGFlag, &theDepth) && theJPEGFlag)
+		return 2.0 * aField->itsWidthPx * (double) aField->itsHeightPx;
+	theAttributes = ([aPath length] > 0 ?
+		[[NSFileManager defaultManager] attributesOfItemAtPath:[aPath stringByResolvingSymlinksInPath] error:NULL] : nil);
+	return 2.0 * (theAttributes != nil && [theAttributes fileSize] > 0 ? (double) [theAttributes fileSize] : 1e6 * aField->itsMegabytes);
+}
+
+DeepFieldMacFacts DeepFieldFactsOfThisMac(void)
+{
+	DeepFieldMacFacts	theFacts;
+	NSString			*thePath	= [[DeepFieldLibrary sharedLibrary] downloadFolder];
+	NSNumber			*theTotal	= nil;
+
+	theFacts.itsMemoryBytes	= (double) [[NSProcessInfo processInfo] physicalMemory];
+	theFacts.itsFreeBytes	= DeepFieldFreeBytes(thePath);
+	theFacts.itsDiskBytes	= NAN;
+	while ([thePath length] > 1 && ! [[NSFileManager defaultManager] fileExistsAtPath:thePath])
+		thePath = [thePath stringByDeletingLastPathComponent];
+	if ([thePath length] > 0
+	 && [[NSURL fileURLWithPath:thePath] getResourceValue:&theTotal forKey:NSURLVolumeTotalCapacityKey error:NULL]
+	 && theTotal != nil && [theTotal doubleValue] > 0.0)
+		theFacts.itsDiskBytes = [theTotal doubleValue];
+	return theFacts;
+}
+
+double DeepFieldTileMemory(
+	double	aMemoryBytes)
+{
+	//	A sixteenth of the Mac's memory, from 256 MB to 4 GB (768 MB if the memory isn't known).
+	if ( ! (aMemoryBytes > 0.0 && isfinite(aMemoryBytes)) )
+		return 768.0 * 1048576.0;
+	return fmin(fmax(aMemoryBytes / 16.0, 256.0 * 1048576.0), 4096.0 * 1048576.0);
+}
+
+DeepFieldMacLimits DeepFieldLimitsForMac(
+	DeepFieldMacFacts	aFacts)
+{
+	DeepFieldMacLimits	theLimits;
+	bool				theDiskFlag	= (aFacts.itsDiskBytes > 0.0 && isfinite(aFacts.itsDiskBytes)),
+						theFreeFlag	= (aFacts.itsFreeBytes >= 0.0 && isfinite(aFacts.itsFreeBytes));
+
+	theLimits.itsAheadMemory	= DEEP_FIELD_AHEAD_MEMORY_SHARE * aFacts.itsMemoryBytes;
+	theLimits.itsShownMemory	= DEEP_FIELD_SHOWN_MEMORY_SHARE * aFacts.itsMemoryBytes;
+	theLimits.itsTileMemory		= DeepFieldTileMemory(aFacts.itsMemoryBytes);
+	theLimits.itsKeepFree		= fmax(DEEP_FIELD_KEEP_FREE_BYTES, theDiskFlag ? DEEP_FIELD_KEEP_FREE_SHARE * aFacts.itsDiskBytes : 0.0);
+	theLimits.itsSavedPrepared	= DEEP_FIELD_SAVED_PREPARED;
+	theLimits.itsSaveDiskSpace	= ( ! theFreeFlag
+								 || aFacts.itsFreeBytes < DEEP_FIELD_SAVE_DISK_BYTES
+								 || (theDiskFlag && aFacts.itsFreeBytes < DEEP_FIELD_SAVE_DISK_SHARE * aFacts.itsDiskBytes));
+	theLimits.itsSaveDownloads	= true;
+	return theLimits;
+}
+
+static NSString *DiskSizeText(double aBytes)
+{
+	//	"705 GB", "1,000 GB", "15 GB", "8.5 GB":  decimal units, as the Finder gives the sizes of disks.
+	long long	theGigabytes;
+
+	if ( ! (aBytes >= 0.0 && isfinite(aBytes)) )
+		return @"?";
+	if (aBytes < 9.95e9)
+		return [NSString stringWithFormat:@"%.1f GB", aBytes / 1e9];
+	theGigabytes = llround(aBytes / 1e9);
+	return (theGigabytes < 1000 ? [NSString stringWithFormat:@"%lld GB", theGigabytes] :
+			[NSString stringWithFormat:@"%lld,%03lld GB", theGigabytes / 1000, theGigabytes % 1000]);
+}
+
+static NSString *MemorySizeText(double aBytes)
+{
+	//	"16 GB", "6.9 GB", "512 MB":  in binary units, as memory is counted.
+	if ( ! (aBytes >= 0.0 && isfinite(aBytes)) )
+		return @"?";
+	if (aBytes < 1073741824.0)
+		return [NSString stringWithFormat:@"%.0f MB", aBytes / 1048576.0];
+	if (aBytes < 9.95 * 1073741824.0)
+		return [NSString stringWithFormat:@"%.1f GB", aBytes / 1073741824.0];
+	return [NSString stringWithFormat:@"%.0f GB", aBytes / 1073741824.0];
+}
+
+NSString *DeepFieldMacText(
+	DeepFieldMacFacts	aFacts)
+{
+	NSString	*theMemory	= [NSString stringWithFormat:@"%.0f GB of memory", aFacts.itsMemoryBytes / 1073741824.0];
+
+	if (aFacts.itsFreeBytes >= 0.0 && isfinite(aFacts.itsFreeBytes) && aFacts.itsDiskBytes > 0.0 && isfinite(aFacts.itsDiskBytes))
+		return [NSString stringWithFormat:@"%@;  %@ free of %@ (%.0f%%)", theMemory, DiskSizeText(aFacts.itsFreeBytes),
+					DiskSizeText(aFacts.itsDiskBytes), 100.0 * aFacts.itsFreeBytes / aFacts.itsDiskBytes];
+	if (aFacts.itsFreeBytes >= 0.0 && isfinite(aFacts.itsFreeBytes))
+		return [NSString stringWithFormat:@"%@;  %@ free on the disk", theMemory, DiskSizeText(aFacts.itsFreeBytes)];
+	return theMemory;
+}
+
+bool DeepFieldSaveDiskSpace(void)
+{
+	id	theValue	= [[NSUserDefaults standardUserDefaults] objectForKey:kPrefSaveDiskSpace];
+
+	return ([theValue isKindOfClass:[NSNumber class]] ? [theValue boolValue] :
+			DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsSaveDiskSpace);
+}
+
+bool DeepFieldSaveDownloads(void)
+{
+	id	theValue	= [[NSUserDefaults standardUserDefaults] objectForKey:kPrefSaveDownloads];
+
+	return ([theValue isKindOfClass:[NSNumber class]] ? [theValue boolValue] :
+			DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsSaveDownloads);
+}
+
+bool DeepFieldSwitchIsChosenForMac(
+	NSString	*aKey)
+{
+	return ! [[[NSUserDefaults standardUserDefaults] objectForKey:aKey] isKindOfClass:[NSNumber class]];
+}
+
+
+//	The preparations ahead of time
+
+#define kPreparerOffText	@"Off:  with Save disk space on, a field's image is prepared when it's shown."
+
+static bool DeepFieldWindowWasUsed(void)
+{
+	//	The Deep Field window has been shown on this Mac:  since version 6.3.11 it notes so, and before that
+	//	it kept the field it showed last.
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+
+	return [theDefaults boolForKey:kPrefWindowUsed] || [theDefaults stringForKey:kPrefDeepField] != nil;
+}
+
+@interface DeepFieldPreparerRun : NSObject	//	one preparation ahead of time, and why it stopped
+@property (atomic)			bool		stopped,		//	for a field shown, by -stop, or for a shortage of memory
+										forMemory,		//	for a shortage of memory
+										diskFull;		//	the disk came down to the space that work ahead of time leaves free
+@property (atomic, copy)	NSString	*stopStatus;	//	the preparer's status once it has stopped
+@end
+@implementation DeepFieldPreparerRun
+@end
+
+@implementation DeepFieldPreparer
+{
+	NSTimer						*itsTimer;
+	DeepFieldPreparerRun		*itsRun;			//	the preparation under way, or nil
+	NSInteger					itsShown;			//	the Deep Field window's own preparations under way
+	dispatch_source_t			itsMemorySource;
+	bool						itsMemoryShortFlag;	//	macOS reports a shortage of memory
+	NSCountedSet<NSString *>	*itsMemoryStops;	//	the fields whose preparation a shortage of memory stopped
+	NSMutableDictionary<NSString *, NSString *>	*itsFailures;	//	the fields whose preparation failed, with why:
+														//		not tried again ahead of time while the program runs
+	bool						itsDownloadsAskedFlag;	//	with Save downloads off, the fields not on this Mac were asked for
+}
+
++ (DeepFieldPreparer *)sharedPreparer
+{
+	static DeepFieldPreparer	*thePreparer	= nil;
+	static dispatch_once_t		theOnce;
+
+	dispatch_once(&theOnce, ^{ thePreparer = [[DeepFieldPreparer alloc] init]; });
+	return thePreparer;
+}
+
+- (instancetype)init
+{
+	__weak DeepFieldPreparer	*thePreparer;
+
+	self = [super init];
+	if (self != nil)
+	{
+		thePreparer		= self;
+		_status			= @"not started yet.";
+		itsMemoryStops	= [NSCountedSet set];
+		itsFailures		= [NSMutableDictionary dictionary];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
+													 name:DeepFieldLibraryChangedNotification object:nil];
+		if (@available(macOS 12.0, *))
+			[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(powerStateChanged:)
+														 name:NSProcessInfoPowerStateDidChangeNotification object:nil];
+		itsMemorySource = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+							DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+							dispatch_get_main_queue());
+		if (itsMemorySource != NULL)
+		{
+			dispatch_source_set_event_handler(itsMemorySource, ^{ [thePreparer memoryPressureChanged]; });
+			dispatch_resume(itsMemorySource);
+		}
+	}
+	return self;
+}
+
+- (void)setStatusText:(NSString *)aStatus
+{
+	_status = [aStatus copy];
+	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldPreparerChangedNotification object:self
+		userInfo:(_preparingKey != nil ? @{@"Key": _preparingKey, @"Fraction": @(_fraction)} : @{@"Fraction": @(_fraction)})];
+}
+
+- (void)startAfter:(double)aDelay
+{
+	if ( ! _enabled )
+		return;
+	[itsTimer invalidate];
+	itsTimer = [NSTimer scheduledTimerWithTimeInterval:fmax(aDelay, 0.0) target:self selector:@selector(timerFired:)
+											  userInfo:nil repeats:NO];
+}
+
+- (void)timerFired:(NSTimer *)aTimer
+{
+	itsTimer = nil;
+	[self passNow];
+}
+
+- (void)libraryChanged:(NSNotification *)aNotification
+{
+	[self startAfter:5.0];		//	a field may have come:  it's prepared after the others
+}
+
+- (void)powerStateChanged:(NSNotification *)aNotification
+{
+	dispatch_async(dispatch_get_main_queue(), ^{ [self startAfter:DEEP_FIELD_AHEAD_DELAY]; });	//	(posted on any thread)
+}
+
+- (void)memoryPressureChanged
+{
+	unsigned long	theLevel	= dispatch_source_get_data(itsMemorySource);
+
+	if ((theLevel & (DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL)) != 0)
+	{
+		itsMemoryShortFlag = true;
+		if (itsRun != nil)
+		{
+			[itsRun setForMemory:true];
+			[itsRun setStopStatus:@"Waiting:  macOS reports a shortage of memory."];
+			[itsRun setStopped:true];
+		}
+		[itsTimer invalidate];
+		itsTimer = nil;
+		if (itsRun == nil)
+			[self setStatusText:@"Waiting:  macOS reports a shortage of memory."];
+	}
+	else
+	if ((theLevel & DISPATCH_MEMORYPRESSURE_NORMAL) != 0 && itsMemoryShortFlag)
+	{
+		itsMemoryShortFlag = false;
+		[self startAfter:DEEP_FIELD_AHEAD_DELAY];
+	}
+}
+
++ (NSString *)nextOfFields:(NSArray<NSDictionary *> *)someFields limits:(DeepFieldMacLimits)aLimits
+				 freeBytes:(double)aFreeBytes reason:(NSString **)aReason
+{
+	//	The field not yet prepared that needs the least memory, of those whose preparation fits the limits.
+	NSArray<NSDictionary *>	*theOrder;
+	const DeepFieldInfo		*f;
+	double					theMemory,
+							theDisk;
+
+	if (aReason != NULL)
+		*aReason = nil;
+	theOrder = [someFields sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b)
+	{
+		double	m	= [a[@"Memory"] doubleValue],
+				n	= [b[@"Memory"] doubleValue];
+
+		return (m < n ? NSOrderedAscending : m > n ? NSOrderedDescending : NSOrderedSame);
+	}];
+	for (NSDictionary *theItem in theOrder)
+	{
+		f			= DeepFieldWithKey(theItem[@"Key"]);
+		theMemory	= [theItem[@"Memory"] doubleValue];
+		theDisk		= [theItem[@"Disk"] doubleValue];
+		if (f == NULL || [theItem[@"Prepared"] boolValue] || [theItem[@"Skip"] boolValue] || ! isfinite(theMemory))
+			continue;
+		if (theMemory > aLimits.itsAheadMemory)
+		{
+			if (aReason != NULL && *aReason == nil)
+				*aReason = [NSString stringWithFormat:@"%@ needs about %@ of memory to prepare, more than this Mac gives a "
+							@"preparation ahead of time (%@):  it's prepared when it's shown.", DeepFieldText(f->itsName),
+							MemorySizeText(theMemory), MemorySizeText(aLimits.itsAheadMemory)];
+			continue;
+		}
+		if ( ! (aFreeBytes >= 0.0 && isfinite(aFreeBytes)) )
+		{
+			if (aReason != NULL && *aReason == nil)
+				*aReason = @"The disk's free space isn't known, so nothing is prepared ahead of time.";
+			continue;
+		}
+		if ( ! isfinite(theDisk) || aFreeBytes - theDisk < aLimits.itsKeepFree )
+		{
+			if (aReason != NULL && *aReason == nil)
+				*aReason = [NSString stringWithFormat:@"The disk has %@ free, and work ahead of time leaves %@ free:  "
+							@"%@ is prepared when it's shown.", DiskSizeText(aFreeBytes), DiskSizeText(aLimits.itsKeepFree),
+							DeepFieldText(f->itsName)];
+			continue;
+		}
+		if (aReason != NULL)
+			*aReason = nil;
+		return theItem[@"Key"];
+	}
+	return nil;
+}
+
+- (void)passNow
+{
+	//	Looks for a field to prepare, and starts on it.
+	DeepFieldLibrary				*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	DeepFieldMacFacts				theFacts;
+	DeepFieldMacLimits				theLimits;
+	NSMutableArray<NSDictionary *>	*theItems	= [NSMutableArray array];
+	NSMutableDictionary				*thePyramids	= [NSMutableDictionary dictionary];
+	NSString						*thePath,
+									*theKey,
+									*theReason	= nil;
+	DeepFieldPyramid				*thePyramid;
+	unsigned int					i,
+									thePrepared	= 0;
+	const DeepFieldInfo				*f;
+
+	[itsTimer invalidate];
+	itsTimer = nil;
+	if ( ! DeepFieldWindowWasUsed() )
+	{
+		[self setStatusText:@"Not yet:  nothing is done ahead of time until the Deep Field window has been shown on this Mac."];
+		return;
+	}
+	if ( ! DeepFieldSaveDownloads() && ! itsDownloadsAskedFlag )
+	{
+		//	the fields not on this Mac:  asked for once while the program runs (and again by Get Everything
+		//	Ready and the switch), so that a download that ends badly isn't tried again and again
+		itsDownloadsAskedFlag = true;
+		[[DeepFieldDownloadsController sharedController]
+			downloadMissingFieldsKeepingFree:DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsKeepFree];
+	}
+	if (itsRun != nil)
+		return;		//	(the next pass comes when it ends)
+	if (DeepFieldSaveDiskSpace())
+	{
+		[self setStatusText:kPreparerOffText];
+		return;
+	}
+	if (itsShown > 0)
+	{
+		[self setStatusText:@"Waiting:  the Deep Field window is preparing a field."];
+		return;
+	}
+	if (itsMemoryShortFlag)
+	{
+		[self setStatusText:@"Waiting:  macOS reports a shortage of memory."];
+		return;
+	}
+	if (@available(macOS 12.0, *))
+	{
+		if ([[NSProcessInfo processInfo] isLowPowerModeEnabled])
+		{
+			[self setStatusText:@"Waiting:  Low Power Mode is on."];
+			return;
+		}
+	}
+
+	//	the program's fields on this Mac
+	theFacts	= DeepFieldFactsOfThisMac();
+	theLimits	= DeepFieldLimitsForMac(theFacts);
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+	{
+		f		= &gDeepFields[i];
+		thePath	= [theLibrary pathForField:f];
+		if (thePath == nil)
+			continue;
+		theKey		= @(f->itsKey);
+		thePyramid	= [[DeepFieldPyramid alloc] initWithField:f imagePath:thePath cacheFolder:[theLibrary cacheFolder]];
+		thePyramids[theKey] = thePyramid;
+		if ([thePyramid isPrepared])
+			thePrepared++;
+		[theItems addObject:@{	@"Key"		: theKey,
+								@"Memory"	: @(DeepFieldPreparationMemory(f, thePath)),
+								@"Disk"		: @(DeepFieldPreparedDiskBytes(f, thePath)),
+								@"Prepared"	: @([thePyramid isPrepared]),
+								@"Skip"		: @(itsFailures[theKey] != nil || [itsMemoryStops countForObject:theKey] >= 2)}];
+	}
+	theKey = [DeepFieldPreparer nextOfFields:theItems limits:theLimits freeBytes:theFacts.itsFreeBytes reason:&theReason];
+	if (theKey == nil)
+	{
+		[self setStatusText:[self restingStatusOf:theItems prepared:thePrepared reason:theReason]];
+		return;
+	}
+	[self prepareField:DeepFieldWithKey(theKey) pyramid:thePyramids[theKey] limits:theLimits];
+}
+
+- (NSString *)restingStatusOf:(NSArray<NSDictionary *> *)someItems prepared:(unsigned int)aPrepared reason:(NSString *)aReason
+{
+	NSMutableString	*theText;
+	NSString		*theKey;
+
+	if ([someItems count] == 0)
+		return @"No field is on this Mac.";
+	theText = [NSMutableString stringWithString:(aPrepared == [someItems count] ?
+		[NSString stringWithFormat:@"All %lu fields on this Mac are prepared.", (unsigned long) [someItems count]] :
+		[NSString stringWithFormat:@"%u of the %lu fields on this Mac are prepared.", aPrepared, (unsigned long) [someItems count]])];
+	if (aReason != nil)
+		[theText appendFormat:@"  %@", aReason];
+	for (NSDictionary *theItem in someItems)
+	{
+		theKey = theItem[@"Key"];
+		if ([theItem[@"Prepared"] boolValue])
+			continue;
+		if (itsFailures[theKey] != nil)
+			[theText appendFormat:@"  %@ couldn't be prepared:  %@", DeepFieldText(DeepFieldWithKey(theKey)->itsName), itsFailures[theKey]];
+		else
+		if ([itsMemoryStops countForObject:theKey] >= 2)
+			[theText appendFormat:@"  %@ is prepared when it's shown:  a shortage of memory stopped its preparation twice.",
+							DeepFieldText(DeepFieldWithKey(theKey)->itsName)];
+	}
+	return theText;
+}
+
+- (void)prepareField:(const DeepFieldInfo *)aField pyramid:(DeepFieldPyramid *)aPyramid limits:(DeepFieldMacLimits)aLimits
+{
+	DeepFieldPreparerRun		*theRun			= [[DeepFieldPreparerRun alloc] init];
+	NSString					*theCache		= [[DeepFieldLibrary sharedLibrary] cacheFolder];
+	double						theKeepFree		= aLimits.itsKeepFree;
+	__weak DeepFieldPreparer	*thePreparer	= self;
+
+	itsRun			= theRun;
+	_preparingKey	= @(aField->itsKey);
+	_fraction		= 0.0;
+	[self setStatusText:[NSString stringWithFormat:@"Preparing %@ ahead of time:  0%%", DeepFieldText(aField->itsName)]];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+	^{
+		__block int		thePercent		= 0;
+		__block double	theLastCheck	= 0.0;
+		NSString		*theError;
+
+		theError = [aPyramid prepareWithProgress:
+			^(double aFraction)
+			{
+				int	p	= (int) floor(100.0 * aFraction);
+
+				if (p == thePercent)
+					return;
+				thePercent = p;
+				dispatch_async(dispatch_get_main_queue(), ^{ [thePreparer run:theRun field:aField progressed:aFraction]; });
+			}
+			cancelled:
+			^bool
+			{
+				double	theNow	= CFAbsoluteTimeGetCurrent(),
+						theFree;
+
+				if ([theRun stopped] || [theRun diskFull])
+					return true;
+				if (theNow - theLastCheck >= 2.0)	//	(the disk's free space, every 2 seconds)
+				{
+					theLastCheck	= theNow;
+					theFree			= DeepFieldFreeBytes(theCache);
+					if (isfinite(theFree) && theFree < theKeepFree)
+					{
+						[theRun setDiskFull:true];
+						return true;
+					}
+				}
+				return false;
+			}
+			qos:QOS_CLASS_UTILITY];
+		dispatch_async(dispatch_get_main_queue(), ^{ [thePreparer run:theRun field:aField endedWithError:theError]; });
+	});
+}
+
+- (void)run:(DeepFieldPreparerRun *)aRun field:(const DeepFieldInfo *)aField progressed:(double)aFraction
+{
+	if (aRun != itsRun || [aRun stopped])
+		return;
+	_fraction = fmin(fmax(aFraction, 0.0), 1.0);
+	[self setStatusText:[NSString stringWithFormat:@"Preparing %@ ahead of time:  %.0f%%", DeepFieldText(aField->itsName),
+							floor(100.0 * _fraction)]];
+}
+
+- (void)run:(DeepFieldPreparerRun *)aRun field:(const DeepFieldInfo *)aField endedWithError:(NSString *)anError
+{
+	NSString	*theKey	= @(aField->itsKey);
+
+	if (aRun != itsRun)
+		return;
+	itsRun			= nil;
+	_preparingKey	= nil;
+	_fraction		= 0.0;
+	if (anError == nil)
+	{
+		[self setStatusText:[NSString stringWithFormat:@"%@ is prepared.", DeepFieldText(aField->itsName)]];
+		[self startAfter:1.0];	//	the next field
+	}
+	else
+	if ([aRun diskFull])
+		[self setStatusText:[NSString stringWithFormat:@"Stopped:  the disk came down to the %@ free that work ahead of time "
+								@"leaves.  %@ is prepared when it's shown.",
+								DiskSizeText(DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsKeepFree), DeepFieldText(aField->itsName)]];
+	else
+	if ([aRun stopped])
+	{
+		if ([aRun forMemory])
+			[itsMemoryStops addObject:theKey];	//	(it starts again when the shortage ends)
+		[self setStatusText:([aRun stopStatus] != nil ? [aRun stopStatus] : @"Stopped.")];
+		if ( ! [aRun forMemory] && itsShown == 0 )
+			[self startAfter:DEEP_FIELD_AHEAD_DELAY];	//	(after the window's own preparation, it starts again when that ends)
+	}
+	else
+	{
+		itsFailures[theKey] = anError;
+		[self setStatusText:[NSString stringWithFormat:@"%@ couldn't be prepared:  %@", DeepFieldText(aField->itsName), anError]];
+		[self startAfter:1.0];	//	the next field
+	}
+}
+
+- (void)giveWayToField:(const DeepFieldInfo *)aField
+{
+	//	The Deep Field window prepares aField itself:  a preparation ahead of time of another field stops,
+	//	and none starts until the window's ends.  (If it's aField's, it goes on, and the window waits for it.)
+	itsShown++;
+	[itsTimer invalidate];
+	itsTimer = nil;
+	if (itsRun != nil && (aField == NULL || ! [_preparingKey isEqualToString:@(aField->itsKey)]))
+	{
+		[itsRun setStopStatus:@"Waiting:  the Deep Field window is preparing a field."];
+		[itsRun setStopped:true];
+	}
+}
+
+- (void)shownPreparationEnded
+{
+	if (itsShown > 0)
+		itsShown--;
+	if (itsShown == 0)
+		[self startAfter:5.0];
+}
+
+- (void)stop
+{
+	[itsTimer invalidate];
+	itsTimer = nil;
+	if ([itsRun stopStatus] == nil)
+		[itsRun setStopStatus:(DeepFieldSaveDiskSpace() ? kPreparerOffText : @"Stopped.")];
+	[itsRun setStopped:true];
+}
+
+- (void)passNowWithDownloads
+{
+	itsDownloadsAskedFlag = false;
+	[self passNow];
+}
+
+@end
+
+
+//	Save disk space's limit on the prepared images
+
+static NSString	*gShownFolder	= nil;	//	the prepared images shown last (on the main thread)
+
+@implementation DeepFieldLibrary (SavedDiskSpace)
+
+- (void)notePreparedImagesShown:(DeepFieldPyramid *)aPyramid
+{
+	//	The date of the record is when its field was last shown.
+	if (aPyramid == nil || ! [aPyramid isPrepared])
+		return;
+	[[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate: [NSDate date]}
+									 ofItemAtPath:[[aPyramid folder] stringByAppendingPathComponent:@"prepared.plist"] error:NULL];
+	gShownFolder = [[aPyramid folder] copy];
+}
+
+- (unsigned long long)trimPreparedImagesTo:(double)aBytes keeping:(NSString *)aFolder
+{
+	NSFileManager			*theManager	= [NSFileManager defaultManager];
+	NSString				*theCache	= [self cacheFolder],
+							*thePath,
+							*theRemoved;
+	NSMutableArray<NSDictionary *>	*theFolders	= [NSMutableArray array];
+	NSDictionary			*theAttributes;
+	NSDirectoryEnumerator	*theEnumerator;
+	unsigned long long		theSize,
+							theTotal	= 0,
+							theRemovedBytes	= 0;
+
+	if ([theCache length] == 0)
+		return 0;
+	for (NSString *theName in [theManager contentsOfDirectoryAtPath:theCache error:NULL])
+	{
+		thePath = [theCache stringByAppendingPathComponent:theName];
+		if ([theName hasPrefix:@"Removed-"])
+		{
+			//	left by an earlier trim that the program's quitting interrupted
+			dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [[NSFileManager defaultManager] removeItemAtPath:thePath error:NULL]; });
+			continue;
+		}
+		theAttributes = [theManager attributesOfItemAtPath:[thePath stringByAppendingPathComponent:@"prepared.plist"] error:NULL];
+		if (theAttributes == nil)
+			continue;	//	not prepared, or being prepared:  left alone
+		theSize			= 0;
+		theEnumerator	= [theManager enumeratorAtPath:thePath];
+		while ([theEnumerator nextObject] != nil)
+			theSize += [[theEnumerator fileAttributes] fileSize];
+		theTotal += theSize;
+		if ( ! [thePath isEqualToString:aFolder] && ! [thePath isEqualToString:gShownFolder] )
+			[theFolders addObject:@{@"Path": thePath, @"Bytes": @(theSize),
+									@"Date": ([theAttributes fileModificationDate] != nil ? [theAttributes fileModificationDate] : [NSDate distantPast])}];
+	}
+	[theFolders sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) { return [a[@"Date"] compare:b[@"Date"]]; }];
+	for (NSDictionary *theFolder in theFolders)
+	{
+		if ((double) theTotal <= aBytes)
+			break;
+		//	renamed at once, so that no pyramid finds it prepared, and removed on another thread
+		theRemoved = [theCache stringByAppendingPathComponent:[@"Removed-" stringByAppendingString:[[NSUUID UUID] UUIDString]]];
+		if ( ! [theManager moveItemAtPath:theFolder[@"Path"] toPath:theRemoved error:NULL] )
+			continue;
+		dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [[NSFileManager defaultManager] removeItemAtPath:theRemoved error:NULL]; });
+		theTotal		-= [theFolder[@"Bytes"] unsignedLongLongValue];
+		theRemovedBytes	+= [theFolder[@"Bytes"] unsignedLongLongValue];
+	}
+	if (theRemovedBytes > 0)	//	(after the action under way:  the Deep Field window forgets the pyramids it made)
+		dispatch_async(dispatch_get_main_queue(),
+			^{ [[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldLibraryChangedNotification object:self]; });
+	return theRemovedBytes;
+}
+
+@end
+
+
+//	The program's releases on GitHub as a source of the four large fields
+
+NSString	*gDeepFieldReleasesURL	= @"https://api.github.com/repos/tommymiller81-netizen/curved-spaces-deep-tiling/releases?per_page=100";
+
+NSURL *DeepFieldReleaseAssetURL(
+	NSData		*aReleases,
+	const char	*aFileName)
+{
+	//	The address of the file named aFileName in the newest release that has it (by its date of
+	//	publication), from GitHub's list of the releases (drafts passed over).
+	id			theReleases	= (aReleases != nil ? [NSJSONSerialization JSONObjectWithData:aReleases options:0 error:NULL] : nil),
+				theAssets;
+	NSString	*theName	= (aFileName != NULL ? @(aFileName) : nil),
+				*theDate,
+				*theBestDate	= nil;
+	NSURL		*theURL,
+				*theBest		= nil;
+
+	if ( ! [theReleases isKindOfClass:[NSArray class]] || [theName length] == 0 )
+		return nil;
+	for (id theRelease in theReleases)
+	{
+		if ( ! [theRelease isKindOfClass:[NSDictionary class]] || [theRelease[@"draft"] isEqual:@YES] )
+			continue;
+		theDate		= ([theRelease[@"published_at"] isKindOfClass:[NSString class]] ? theRelease[@"published_at"] : @"");
+		theAssets	= theRelease[@"assets"];
+		if ( ! [theAssets isKindOfClass:[NSArray class]] )
+			continue;
+		for (id theAsset in theAssets)
+		{
+			if ( ! [theAsset isKindOfClass:[NSDictionary class]] || ! [theAsset[@"name"] isEqual:theName]
+			 || ([theAsset[@"state"] isKindOfClass:[NSString class]] && ! [theAsset[@"state"] isEqualToString:@"uploaded"])
+			 || ! [theAsset[@"browser_download_url"] isKindOfClass:[NSString class]] )
+				continue;
+			theURL = [NSURL URLWithString:theAsset[@"browser_download_url"]];
+			if ( ! ([[[theURL scheme] lowercaseString] isEqualToString:@"https"] || [[[theURL scheme] lowercaseString] isEqualToString:@"http"]) )
+				continue;
+			if (theBest == nil || [theDate compare:theBestDate] == NSOrderedDescending)
+			{
+				theBest		= theURL;
+				theBestDate	= theDate;
+			}
+		}
+	}
+	return theBest;
+}
+
+@implementation DeepFieldReleaseFinder
+{
+	NSData								*itsReleases;	//	GitHub's answer, kept while the program runs once it came
+	bool								itsAskingFlag;
+	NSMutableArray<void (^)(NSData *)>	*itsWaiting;
+}
+
++ (DeepFieldReleaseFinder *)sharedFinder
+{
+	static DeepFieldReleaseFinder	*theFinder	= nil;
+	static dispatch_once_t			theOnce;
+
+	dispatch_once(&theOnce, ^{ theFinder = [[DeepFieldReleaseFinder alloc] init]; });
+	return theFinder;
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil)
+		itsWaiting = [NSMutableArray array];
+	return self;
+}
+
+- (void)findField:(const DeepFieldInfo *)aField completion:(void (^)(NSURL *aURL))aCompletion
+{
+	const char	*theFile;
+
+	if (aCompletion == NULL)
+		return;
+	if (aField == NULL || ! aField->itsOnGitHub || [gDeepFieldReleasesURL length] == 0)
+	{
+		aCompletion(nil);
+		return;
+	}
+	theFile = aField->itsFile;	//	(the table's, which lasts)
+	if (itsReleases != nil)
+	{
+		aCompletion(DeepFieldReleaseAssetURL(itsReleases, theFile));
+		return;
+	}
+	[itsWaiting addObject:[^(NSData *aReleases) { aCompletion(DeepFieldReleaseAssetURL(aReleases, theFile)); } copy]];
+	if ( ! itsAskingFlag )
+		[self ask];
+}
+
+- (void)ask
+{
+	NSURL				*theURL		= [NSURL URLWithString:gDeepFieldReleasesURL];
+	NSMutableURLRequest	*theRequest;
+	__weak DeepFieldReleaseFinder	*theFinder	= self;
+	void				(^theDone)(NSData *, NSInteger, NSString *) =
+	^(NSData *aData, NSInteger aStatus, NSString *anError)
+	{
+		dispatch_async(dispatch_get_main_queue(), ^{ [theFinder answered:(anError == nil && aStatus == 200 ? aData : nil)]; });
+	};
+
+	itsAskingFlag = true;
+	if (theURL == nil)
+	{
+		theDone(nil, 0, @"No address.");
+		return;
+	}
+	if (_loader != nil)
+	{
+		_loader(theURL, theDone);
+		return;
+	}
+	theRequest = [NSMutableURLRequest requestWithURL:theURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20.0];
+	[theRequest setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+	[[[NSURLSession sharedSession] dataTaskWithRequest:theRequest
+		completionHandler:^(NSData *aData, NSURLResponse *aResponse, NSError *anError)
+		{
+			theDone(aData, [aResponse isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *) aResponse statusCode] : 0,
+					anError != nil ? [anError localizedDescription] : nil);
+		}] resume];
+}
+
+- (void)answered:(NSData *)aReleases
+{
+	NSArray<void (^)(NSData *)>	*theWaiting	= [itsWaiting copy];
+
+	itsAskingFlag = false;
+	[itsWaiting removeAllObjects];
+	if (aReleases != nil && [[NSJSONSerialization JSONObjectWithData:aReleases options:0 error:NULL] isKindOfClass:[NSArray class]])
+		itsReleases = aReleases;	//	(an answer that didn't come isn't kept:  the next field asks again)
+	for (void (^theBlock)(NSData *) in theWaiting)
+		theBlock(itsReleases);
+}
+
+- (void)forget
+{
+	itsReleases = nil;
+}
+
+@end
+
+
+//	The Deep Tiling panel while the Deep Field window is in front
+
+DeepFieldPanelChoice DeepFieldPanelChoiceSetting(void)
+{
+	NSString	*theChoice	= [[NSUserDefaults standardUserDefaults] stringForKey:kPrefPanelWithField];
+
+	return ([theChoice isEqualToString:@"behind"] ? DeepFieldPanelGoesBehind :
+			[theChoice isEqualToString:@"stay"]   ? DeepFieldPanelStays : DeepFieldPanelHides);
+}
+
+void DeepFieldSetPanelChoice(
+	DeepFieldPanelChoice	aChoice)
+{
+	[[NSUserDefaults standardUserDefaults] setObject:(aChoice == DeepFieldPanelGoesBehind ? @"behind" :
+													  aChoice == DeepFieldPanelStays ? @"stay" : @"hide")
+											  forKey:kPrefPanelWithField];
+	[[NSNotificationCenter defaultCenter] postNotificationName:DeepFieldPanelChoiceChangedNotification object:nil];
+}
+
+@implementation DeepFieldPanelMinder
+{
+	__weak NSPanel	*itsPanel;
+	__weak NSWindow	*itsMainWindow;
+	bool			itsWasFloatingFlag;		//	the panel floated before it went behind the Deep Field window
+}
+
+- (instancetype)initWithPanel:(NSPanel *)aPanel mainWindow:(NSWindow *)aMainWindow
+{
+	self = [super init];
+	if (self != nil)
+	{
+		itsPanel		= aPanel;
+		itsMainWindow	= aMainWindow;
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowBecameKey:)
+													 name:NSWindowDidBecomeKeyNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(choiceChanged:)
+													 name:DeepFieldPanelChoiceChangedNotification object:nil];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)windowBecameKey:(NSNotification *)aNotification
+{
+	NSWindow	*theWindow	= [aNotification object];
+
+	if (theWindow == nil)
+		return;
+	if (theWindow == _fieldWindow)
+		[self fieldWindowBecameKey];
+	else
+	if (theWindow == itsMainWindow)
+		[self mainWindowBecameKey];
+}
+
+- (void)fieldWindowBecameKey
+{
+	NSPanel		*thePanel	= itsPanel;
+	NSWindow	*theField	= _fieldWindow;
+
+	if (thePanel == nil || _panelSteppedAside || ! [thePanel isVisible])
+		return;
+	switch (DeepFieldPanelChoiceSetting())
+	{
+		case DeepFieldPanelHides:
+			[thePanel orderOut:nil];
+			_panelSteppedAside = true;
+			break;
+		case DeepFieldPanelGoesBehind:
+			itsWasFloatingFlag = [thePanel isFloatingPanel];
+			[thePanel setFloatingPanel:NO];
+			if (theField != nil)
+				[thePanel orderWindow:NSWindowBelow relativeTo:[theField windowNumber]];
+			_panelSteppedAside = true;
+			break;
+		case DeepFieldPanelStays:
+			break;
+	}
+}
+
+- (void)mainWindowBecameKey
+{
+	NSPanel	*thePanel	= itsPanel;
+
+	if ( ! _panelSteppedAside )
+		return;
+	_panelSteppedAside = false;
+	if (itsWasFloatingFlag)
+	{
+		[thePanel setFloatingPanel:YES];
+		itsWasFloatingFlag = false;
+	}
+	[thePanel orderFront:nil];	//	(shown, not made key:  the keys stay with the main window)
+}
+
+- (void)panelToggledByUser
+{
+	//	The panel is the user's to show or hide now:  it doesn't come back by itself, and floats as before.
+	if (itsWasFloatingFlag)
+	{
+		[itsPanel setFloatingPanel:YES];
+		itsWasFloatingFlag = false;
+	}
+	_panelSteppedAside = false;
+}
+
+- (void)choiceChanged:(NSNotification *)aNotification
+{
+	NSWindow	*theField	= _fieldWindow;
+
+	[self mainWindowBecameKey];		//	the panel back as it was, then aside as now chosen
+	if (theField != nil && [theField isKeyWindow])
+		[self fieldWindowBecameKey];
+}
+
++ (void)addItemsToMenu:(NSMenu *)aMenu
+{
+	NSArray<NSArray *>	*theChoices	=
+	@[
+		@[@(DeepFieldPanelHides),		@"Hide the Deep Tiling Panel",
+			@"The panel hides while the Deep Field window is in front, and comes back when you click the main window."],
+		@[@(DeepFieldPanelGoesBehind),	@"Put the Deep Tiling Panel Behind It",
+			@"The panel goes behind the Deep Field window while that is in front, and comes back in front when you click the main window."],
+		@[@(DeepFieldPanelStays),		@"Keep the Deep Tiling Panel in Front",
+			@"The panel stays in front of every window of the program, as up to version 6.3.10."]
+	];
+	NSMenuItem	*theItem;
+
+	for (NSArray *theChoice in theChoices)
+	{
+		theItem = [[NSMenuItem alloc] initWithTitle:theChoice[1] action:@selector(choosePanelChoice:) keyEquivalent:@""];
+		[theItem setTarget:(id)[DeepFieldPanelMinder class]];
+		[theItem setTag:[theChoice[0] integerValue]];
+		[theItem setToolTip:theChoice[2]];
+		[aMenu addItem:theItem];
+	}
+}
+
++ (void)choosePanelChoice:(NSMenuItem *)sender
+{
+	DeepFieldSetPanelChoice((DeepFieldPanelChoice) [sender tag]);
+}
+
++ (BOOL)validateMenuItem:(NSMenuItem *)anItem
+{
+	if ([anItem action] == @selector(choosePanelChoice:))
+		[anItem setState:([anItem tag] == (NSInteger) DeepFieldPanelChoiceSetting() ? NSControlStateValueOn : NSControlStateValueOff)];
+	return YES;
+}
+
+@end
+
+
 #pragma mark - the Downloads window
 
-#define DL_ROW_HEIGHT		58.0
-#define DL_WIDTH			660.0
-#define DL_SET_HEIGHT		24.0	//	since December 2026:  the sets of fields, the speed and the free space
-#define DL_SETS_TOP			190.0	//	their part of the window
-#define DL_ROWS_SHOWN		6		//	the fields' rows shown at once;  the others scroll into view
-#define DL_FOOTER			78.0
-#define DL_KEEP_FREE		1e9		//	bytes that a download must leave free on the disk
+//	Since version 6.3.11 a window like the program's others, in larger type, with Get Everything Ready and
+//	the two switches at its top (up to version 6.3.10, a small utility panel that floated over the program's
+//	other windows).
+#define DL_WIDTH			820.0
+#define DL_MARGIN			20.0
+#define DL_GAP				12.0	//	between the window's parts
+#define DL_TEXT_SIZE		14.0	//	points:  the window's text and buttons,
+#define DL_HEADING_SIZE		15.0	//		its headings and the fields' names
+#define DL_BUTTON_WIDTH		124.0	//	a button, at least
+#define DL_ROW_HEIGHT		76.0	//	a field's row
+#define DL_MIN_ROWS			3		//	the fields' rows shown at once, at least, however small the screen;  the others scroll into view
+#define DL_KEEP_FREE		1e9		//	bytes that a download that you ask for must leave free on the disk
 #define DL_SPEED_BYTES		16000000	//	the speed test's download:  at most 16 MB,
 #define DL_SPEED_SECONDS	10.0		//		for at most 10 seconds
 
-@interface DeepFieldFlippedView : NSView	//	(rows laid out from the top)
+@interface DeepFieldFlippedView : NSView	//	(laid out from the top)
 @end
 @implementation DeepFieldFlippedView
 - (BOOL)isFlipped
@@ -7304,21 +8566,87 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 }
 @end
 
+static NSTextField *DLText(NSString *aText, CGFloat aSize, bool aBoldFlag, bool aSecondaryFlag)
+{
+	NSTextField	*theLabel	= [NSTextField wrappingLabelWithString:(aText != nil ? aText : @"")];
+
+	[theLabel setFont:(aBoldFlag ? [NSFont boldSystemFontOfSize:aSize] : [NSFont systemFontOfSize:aSize])];
+	[theLabel setTextColor:(aSecondaryFlag ? [NSColor secondaryLabelColor] : [NSColor labelColor])];
+	[theLabel setSelectable:NO];
+	return theLabel;
+}
+
+static CGFloat DLPlace(NSView *aView, NSTextField *aLabel, CGFloat x, CGFloat y, CGFloat aWidth, NSUInteger aMaxLines)
+{
+	//	Puts the label at (x, y) from the top of aView, aWidth wide, its text wrapped on at most aMaxLines lines
+	//	(0 for any number, else the last one cut short, the whole text in its tip);  returns its height.
+	CGFloat	h,
+			theLine;
+
+	[aLabel setPreferredMaxLayoutWidth:aWidth];
+	h = ceil([[aLabel cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, aWidth, 10000.0)].height);
+	if (aMaxLines > 0)
+	{
+		theLine = ceil([[[NSLayoutManager alloc] init] defaultLineHeightForFont:[aLabel font]]);
+		if (h > aMaxLines * theLine + 2.0)
+		{
+			[aLabel setMaximumNumberOfLines:(NSInteger) aMaxLines];
+			[[aLabel cell] setTruncatesLastVisibleLine:YES];
+			[aLabel setToolTip:[aLabel stringValue]];
+			h = aMaxLines * theLine + 2.0;
+		}
+	}
+	[aLabel setFrame:NSMakeRect(x, y, aWidth, h)];
+	[aView addSubview:aLabel];
+	return h;
+}
+
+static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its address, by this program
+{
+	return aField->itsSource != DeepFieldManual && aField->itsSource != DeepFieldOpened && aField->itsURL[0] != 0;
+}
+
+static unsigned int CountPreparedFields(unsigned int *aPresent)
+{
+	//	Of the program's fields on this Mac (*aPresent), how many have their images prepared.
+	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	NSString			*thePath;
+	unsigned int		i,
+						thePrepared	= 0;
+
+	*aPresent = 0;
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+	{
+		thePath = [theLibrary pathForField:&gDeepFields[i]];
+		if (thePath == nil)
+			continue;
+		(*aPresent)++;
+		if ([[[DeepFieldPyramid alloc] initWithField:&gDeepFields[i] imagePath:thePath cacheFolder:[theLibrary cacheFolder]] isPrepared])
+			thePrepared++;
+	}
+	return thePrepared;
+}
+
 @implementation DeepFieldDownloadsController
 {
-	NSMutableDictionary			*itsDownloaders,	//	by key
-								*itsProgress,		//	by key, NSNumber fraction
-								*itsMessages;		//	by key, the last result
-	NSView						*itsRows;
-	NSTextField					*itsFooter;
+	NSMutableDictionary<NSString *, DeepFieldFetch *>	*itsDownloaders;	//	by key (each a fetch since version 6.3.11)
+	NSMutableDictionary<NSString *, NSNumber *>			*itsProgress;		//	by key, the fraction
+	NSMutableDictionary<NSString *, NSString *>			*itsMessages;		//	by key, the last result
+	NSMutableSet<NSString *>							*itsRefused;		//	since version 6.3.11:  every source refused the field's last download
 	NSScrollView				*itsScroll;			//	the fields' rows (since December 2026)
 	double						itsScrolledDown;	//	how far, in points, kept from one refresh to the next
 	NSMutableArray<NSString *>	*itsQueue;			//	the fields of a set still to download, by key, in order
 	NSString					*itsSetName,		//	the set being downloaded, nil when none
 								*itsSetKey,			//	its field being downloaded
 								*itsSetMessage;		//	how the last set's download ended, or why it didn't start
+	double						itsSetKeepFree;		//	since version 6.3.11:  what each of the set's downloads leaves free on the disk,
+	bool						itsEverythingFlag;	//		and whether it's every field's, ahead of time:  a field that doesn't
+	NSMutableArray<NSString *>	*itsPassedOver;		//		come is passed over (these), and the others come
 	DeepFieldSpeedTest			*itsSpeedTest;
 	NSString					*itsSpeedMessage;
+	double						itsPreparedBytes;	//	the prepared images' size, as last measured (since version 6.3.11),
+	NSDate						*itsPreparedDate;	//		when (nil:  to be measured again)
+	NSString					*itsPreparingKey;	//	the preparer's field as last seen
 }
 
 + (DeepFieldDownloadsController *)sharedController
@@ -7338,10 +8666,17 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 		itsDownloaders	= [NSMutableDictionary dictionary];
 		itsProgress		= [NSMutableDictionary dictionary];
 		itsMessages		= [NSMutableDictionary dictionary];
+		itsRefused		= [NSMutableSet set];
 		itsQueue		= [NSMutableArray array];
-		_panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, DL_WIDTH, 300.0)
-							styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskUtilityWindow)
+		itsPassedOver	= [NSMutableArray array];
+		itsSetKeepFree	= DL_KEEP_FREE;
+		//	Since version 6.3.11 a window like the program's others, which doesn't float over them (a panel
+		//	still, for the tests, which ask for -panel).
+		_panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, DL_WIDTH, 400.0)
+							styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable)
 							backing:NSBackingStoreBuffered defer:YES];
+		[_panel setFloatingPanel:NO];
+		[_panel setBecomesKeyOnlyIfNeeded:NO];
 		[_panel setTitle:@"Deep Field Downloads"];
 		[_panel setReleasedWhenClosed:NO];
 		[_panel setHidesOnDeactivate:NO];
@@ -7351,6 +8686,8 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 		[_panel setDelegate:self];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
 													 name:DeepFieldLibraryChangedNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(preparerChanged:)
+													 name:DeepFieldPreparerChangedNotification object:nil];
 	}
 	return self;
 }
@@ -7364,6 +8701,32 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 }
 
 - (void)libraryChanged:(NSNotification *)aNotification
+{
+	itsPreparedDate = nil;
+	[self refreshSoon];
+}
+
+- (void)preparerChanged:(NSNotification *)aNotification
+{
+	NSString	*theKey	= [[DeepFieldPreparer sharedPreparer] preparingKey];
+
+	if ( ! (theKey == itsPreparingKey || [theKey isEqualToString:itsPreparingKey]) )
+	{
+		itsPreparingKey	= theKey;
+		itsPreparedDate	= nil;	//	a preparation began or ended
+	}
+	[self refreshSoon];
+}
+
+- (void)refreshSoon
+{
+	//	Since version 6.3.11:  the window is made again once the action or notification under way is over,
+	//	and only while it shows.
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshIfShown) object:nil];
+	[self performSelector:@selector(refreshIfShown) withObject:nil afterDelay:0.0];
+}
+
+- (void)refreshIfShown
 {
 	if ([_panel isVisible])
 		[self refresh];
@@ -7383,27 +8746,13 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 	return theFields;
 }
 
-static NSTextField *Label(NSString *aText, NSRect aFrame, CGFloat aSize, bool aBoldFlag)
-{
-	NSTextField	*theLabel	= [NSTextField labelWithString:aText];
-
-	[theLabel setFrame:aFrame];
-	[theLabel setFont:(aBoldFlag ? [NSFont boldSystemFontOfSize:aSize] : [NSFont systemFontOfSize:aSize])];
-	[theLabel setLineBreakMode:NSLineBreakByTruncatingTail];
-	return theLabel;
-}
-
-static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its address, by this program
-{
-	return aField->itsSource != DeepFieldManual && aField->itsSource != DeepFieldOpened && aField->itsURL[0] != 0;
-}
-
 - (double)bytesLeftOfField:(const DeepFieldInfo *)aField
 {
-	//	What a download of the field would still bring:  its file, less a part it would go on from.
+	//	What a download of the field would still bring:  its file, less a part it would go on from (since
+	//	version 6.3.11, from whichever source it came).
 	return fmax(1e6 * aField->itsMegabytes
-			- (double) [DeepFieldDownloader partialBytesOfField:aField url:[NSURL URLWithString:@(aField->itsURL)]
-													   inFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder]], 0.0);
+			- (double) [DeepFieldDownloader keptPartOfField:aField inFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder] sourceURL:NULL],
+			0.0);
 }
 
 - (NSString *)timeText:(double)aBytes
@@ -7455,41 +8804,106 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 			[theText appendFormat:@"%lu to download, %@%@", (unsigned long) [aKeys count], DeepFieldBytesText(*aBytes),
 								theTime != nil ? [@", " stringByAppendingString:theTime] : @""];
 		}
-		if (theByHand > 0)
-			[theText appendFormat:@"%@%u by hand from ESA (%@)", [aKeys count] > 0 ? @";  " : @"",
+		if (theByHand > 0)	//	(none since version 6.3.11, when the program downloads ESA's two fields too)
+			[theText appendFormat:@"%@%u to add from a file (%@)", [aKeys count] > 0 ? @";  " : @"",
 								theByHand, DeepFieldBytesText(theHandBytes)];
 		[theText appendString:@"."];
 	}
 	return theText;
 }
 
-- (NSString *)spaceProblemForBytes:(double)aBytes
+- (NSString *)spaceProblemForBytes:(double)aBytes keepingFree:(double)aKeepFree
 {
 	//	Why a download of aBytes shouldn't start, or nil.
 	double	theFree	= DeepFieldFreeBytes([[DeepFieldLibrary sharedLibrary] downloadFolder]);
 
-	if (isfinite(theFree) && aBytes + DL_KEEP_FREE > theFree)
+	if (isfinite(theFree) && aBytes + aKeepFree > theFree)
 		return [NSString stringWithFormat:@"it needs %@, and the disk has %@ free, of which %@ is to be left free.",
-					DeepFieldBytesText(aBytes), DeepFieldBytesText(theFree), DeepFieldBytesText(DL_KEEP_FREE)];
+					DeepFieldBytesText(aBytes), DeepFieldBytesText(theFree), DeepFieldBytesText(aKeepFree)];
 	return nil;
+}
+
+- (NSButton *)button:(NSString *)aTitle action:(SEL)anAction key:(NSString *)aKey
+{
+	NSButton	*theButton	= [NSButton buttonWithTitle:aTitle target:self action:anAction];
+
+	[theButton setControlSize:NSControlSizeLarge];
+	[theButton setFont:[NSFont systemFontOfSize:DL_TEXT_SIZE]];
+	[theButton sizeToFit];
+	[theButton setFrameSize:NSMakeSize(fmax(NSWidth([theButton frame]) + 12.0, DL_BUTTON_WIDTH), NSHeight([theButton frame]))];
+	if (aKey != nil)
+		[theButton setIdentifier:aKey];
+	return theButton;
+}
+
+- (NSString *)everythingText:(bool *)aReadyFlag
+{
+	//	What Get Everything Ready would do, or that everything is ready.
+	NSMutableArray<NSString *>	*theKeys	= [NSMutableArray array];
+	unsigned int				thePresent,
+								thePrepared	= CountPreparedFields(&thePresent);
+	double						theBytes;
+	NSString					*theTime;
+
+	(void) [self textOfSet:&gDeepFieldSets[NUM_DEEP_FIELD_SETS - 1] toDownload:theKeys bytes:&theBytes];
+	*aReadyFlag = ([theKeys count] == 0 && thePresent == NUM_DEEP_FIELDS && thePrepared == thePresent
+				&& ! DeepFieldSaveDownloads() && ! DeepFieldSaveDiskSpace());
+	if (*aReadyFlag)
+		return [NSString stringWithFormat:@"Everything is ready:  all %u fields are on this Mac, and their images are "
+					@"prepared, so each field shows the moment you choose it.", NUM_DEEP_FIELDS];
+	if (itsEverythingFlag)
+		return @"Getting everything ready:  the fields not on this Mac are downloading, one after another (see \u201CAll\u201D "
+				@"below), and each field's image is prepared once it's here.";
+	theTime = ([theKeys count] > 0 ? [self timeText:theBytes] : nil);
+	return [NSString stringWithFormat:@"%@prepares the image of every field ahead of time (%u of the %u on this Mac are "
+				@"prepared), so that each field shows the moment you choose it.  It turns both switches below off.",
+				([theKeys count] > 0 ?
+					[NSString stringWithFormat:@"Downloads the %lu fields that aren't on this Mac (%@%@) and ",
+						(unsigned long) [theKeys count], DeepFieldBytesText(theBytes), theTime != nil ? [@", " stringByAppendingString:theTime] : @""] :
+					@"Every field is on this Mac.  It "),
+				thePrepared, thePresent];
+}
+
+- (CGFloat)addSwitch:(NSString *)aTitle key:(NSString *)aKey on:(bool)anOnFlag text:(NSString *)aText tag:(NSInteger)aTag
+				  to:(NSView *)aView top:(CGFloat)y
+{
+	//	A switch with its title, "(chosen for this Mac)" until you set it, and what it does below;  returns its height.
+	NSButton	*theBox		= [NSButton checkboxWithTitle:aTitle target:self action:@selector(switchChanged:)];
+	NSTextField	*theNote;
+	CGFloat		h;
+
+	[theBox setControlSize:NSControlSizeLarge];
+	[theBox setFont:[NSFont boldSystemFontOfSize:DL_HEADING_SIZE]];
+	[theBox setState:(anOnFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	[theBox setTag:aTag];
+	[theBox sizeToFit];
+	[theBox setFrameOrigin:NSMakePoint(DL_MARGIN, y)];
+	[aView addSubview:theBox];
+	if (DeepFieldSwitchIsChosenForMac(aKey))
+	{
+		theNote = DLText(@"(chosen for this Mac)", DL_TEXT_SIZE, false, true);
+		[theNote setToolTip:@"Chosen from this Mac's memory and the space free on its disk.  Click the switch to choose for yourself."];
+		(void) DLPlace(aView, theNote, NSMaxX([theBox frame]) + 8.0, y + 0.5 * (NSHeight([theBox frame]) - 18.0), 260.0, 1);
+	}
+	h = NSHeight([theBox frame]) + 2.0;
+	h += DLPlace(aView, DLText(aText, DL_TEXT_SIZE, false, true), DL_MARGIN + 24.0, y + h, DL_WIDTH - 2.0 * DL_MARGIN - 24.0, 0);
+	return h;
 }
 
 - (void)refresh
 {
 	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
 	NSArray<NSValue *>	*theFields	= [self fieldsListed];
-	NSView				*theContent,
+	DeepFieldMacFacts	theFacts	= DeepFieldFactsOfThisMac();
+	DeepFieldMacLimits	theLimits	= DeepFieldLimitsForMac(theFacts);
+	DeepFieldFlippedView	*theContent,
 						*theDocument;
 	NSScrollView		*theScroll;
 	NSBox				*theLine;
-	double				theRowsHeight,
-						theShownHeight,
-						theHeight,
-						theFree,
-						theSpeed,
-						theBytes,
-						y;
-	NSButton			*theButton;
+	NSTextField			*theLabel;
+	NSButton			*theButton,
+						*theSecond,
+						*theThird;
 	NSProgressIndicator	*theBar;
 	NSString			*theStatus,
 						*theKey,
@@ -7497,88 +8911,147 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 						*theTip;
 	NSDate				*theSpeedDate;
 	NSMutableArray<NSString *>	*theKeys;
+	NSMutableArray<NSButton *>	*theButtons;
 	const DeepFieldInfo	*f;
+	CGFloat				w			= DL_WIDTH - 2.0 * DL_MARGIN,
+						y,
+						h,
+						x,
+						theScreenHeight,
+						theRowsHeight,
+						theShownHeight,
+						theFooterHeight;
+	double				theFree,
+						theSpeed,
+						theBytes;
 	unsigned int		i;
 	int64_t				thePart;
 	bool				theHereFlag,
-						theDownloadingFlag;
+						theDownloadingFlag,
+						theReadyFlag,
+						thePageFlag;
+	NSRect				theFrame,
+						theNewFrame;
+
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshIfShown) object:nil];
 
 	//	how far the fields' rows were scrolled down
 	if (itsScroll != nil)
 		itsScrolledDown = NSMinY([[itsScroll contentView] bounds]);
+	theContent = [[DeepFieldFlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, 2000.0)];
+	y = DL_MARGIN;
 
-	theRowsHeight	= DL_ROW_HEIGHT * [theFields count];
-	theShownHeight	= DL_ROW_HEIGHT * fmin((double) [theFields count], (double) DL_ROWS_SHOWN);
-	theHeight		= DL_SETS_TOP + theShownHeight + DL_FOOTER;
-	[_panel setContentSize:NSMakeSize(DL_WIDTH, theHeight)];
-	theContent		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, theHeight)];
+	//	Since version 6.3.11:  Get Everything Ready, ...
+	theStatus = [self everythingText:&theReadyFlag];
+	theButton = [self button:@"Get Everything Ready" action:@selector(getEverythingReady:) key:nil];
+	[theButton setEnabled:( ! theReadyFlag )];
+	[theButton setToolTip:@"Turns Save downloads and Save disk space off, downloads every field that isn't on this Mac, "
+						  @"and prepares every field's image, as far as the limits for this Mac allow."];
+	[theButton setFrameOrigin:NSMakePoint(DL_MARGIN, y)];
+	[theContent addSubview:theButton];
+	x = NSMaxX([theButton frame]) + 14.0;
+	h = DLPlace(theContent, DLText(theStatus, DL_TEXT_SIZE, false, false), x, y + 2.0, DL_MARGIN + w - x, 0);
+	y += fmax(NSHeight([theButton frame]), h + 2.0) + DL_GAP;
+
+	//	... the two switches, ...
+	y += [self addSwitch:@"Save downloads" key:kPrefSaveDownloads on:DeepFieldSaveDownloads()
+				text:[NSString stringWithFormat:@"On:  a field is downloaded only when you ask for it.  Off:  every field that "
+						@"isn't on this Mac is downloaded ahead of time, as far as that leaves %@ free on the disk.",
+						DiskSizeText(theLimits.itsKeepFree)]
+				 tag:0 to:theContent top:y] + DL_GAP;
+	y += [self addSwitch:@"Save disk space" key:kPrefSaveDiskSpace on:DeepFieldSaveDiskSpace()
+				text:[NSString stringWithFormat:@"On:  a field's image is prepared when it's first shown, which takes a moment, and only "
+						@"the prepared images of the fields shown last are kept, up to %@.  Off:  every field's image is prepared "
+						@"ahead of time and kept.", DiskSizeText(theLimits.itsSavedPrepared)]
+				 tag:1 to:theContent top:y] + DL_GAP;
+
+	//	... this Mac's memory and disk, and the limits they give, ...
+	y += DLPlace(theContent, DLText([NSString stringWithFormat:@"This Mac:  %@.  Work ahead of time leaves %@ free on the disk, "
+						@"and prepares a field ahead of time if it needs at most %@ of memory.", DeepFieldMacText(theFacts),
+						DiskSizeText(theLimits.itsKeepFree), MemorySizeText(theLimits.itsAheadMemory)], DL_TEXT_SIZE, false, false),
+				 DL_MARGIN, y, w, 0) + 6.0;
+
+	//	... and what the preparations ahead of time are doing
+	theStatus = [[DeepFieldPreparer sharedPreparer] status];
+	y += DLPlace(theContent, DLText([@"Ahead of time:  " stringByAppendingString:([theStatus length] > 0 ? theStatus : @"nothing yet.")],
+						DL_TEXT_SIZE, false, false), DL_MARGIN, y, w, 3) + DL_GAP;
+	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)];
+	[theLine setBoxType:NSBoxSeparator];
+	[theContent addSubview:theLine];
+	y += 1.0 + DL_GAP;
 
 	//	the sets of fields (since December 2026), each with what it holds, what of it is here and
 	//	the time to download the rest
-	y = theHeight - 12.0 - 18.0;
-	[theContent addSubview:Label(@"Sets of fields", NSMakeRect(16.0, y, 300.0, 18.0), 13.0, true)];
+	h = DLPlace(theContent, DLText(@"Sets of fields", DL_HEADING_SIZE, true, false), DL_MARGIN, y, 300.0, 1);
 	theFree = DeepFieldFreeBytes([theLibrary downloadFolder]);
-	theStatus = (isfinite(theFree) ? [NSString stringWithFormat:@"Free on this disk:  %@", DeepFieldBytesText(theFree)] : @"");
-	[theContent addSubview:Label(theStatus, NSMakeRect(DL_WIDTH - 236.0, y, 220.0, 16.0), 11.0, false)];
-	[[[theContent subviews] lastObject] setAlignment:NSTextAlignmentRight];
+	theLabel = DLText((isfinite(theFree) ? [NSString stringWithFormat:@"Free on this disk:  %@", DeepFieldBytesText(theFree)] : @""),
+						DL_TEXT_SIZE, false, true);
+	[theLabel setAlignment:NSTextAlignmentRight];
+	(void) DLPlace(theContent, theLabel, DL_MARGIN + w - 300.0, y + 1.0, 300.0, 1);
+	y += h + 8.0;
 	for (i = 0; i < NUM_DEEP_FIELD_SETS; i++)
 	{
-		y -= DL_SET_HEIGHT;
 		theKeys		= [NSMutableArray array];
 		theStatus	= [self textOfSet:&gDeepFieldSets[i] toDownload:theKeys bytes:&theBytes];
 		theTip		= [NSString stringWithFormat:@"%@:  %@.\n%@\n", DeepFieldText(gDeepFieldSets[i].itsName), DeepFieldText(gDeepFieldSets[i].itsDescription), theStatus];
 		for (NSValue *theValue in DeepFieldSetFields(&gDeepFieldSets[i]))
 			theTip = [theTip stringByAppendingFormat:@"\n%@, %@", DeepFieldText(((const DeepFieldInfo *) [theValue pointerValue])->itsName),
 							DeepFieldBytesText(1e6 * ((const DeepFieldInfo *) [theValue pointerValue])->itsMegabytes)];
-		[theContent addSubview:Label(@(gDeepFieldSets[i].itsName), NSMakeRect(16.0, y + 4.0, 50.0, 16.0), 12.0, true)];
-		[[[theContent subviews] lastObject] setToolTip:theTip];
-		[theContent addSubview:Label(theStatus, NSMakeRect(70.0, y + 4.0, 474.0, 16.0), 11.0, false)];
-		[[[theContent subviews] lastObject] setToolTip:theTip];
 		if (itsSetName != nil && [itsSetName isEqualToString:@(gDeepFieldSets[i].itsName)])
-			theButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelSet:)];
+			theButton = [self button:@"Cancel" action:@selector(cancelSet:) key:nil];
 		else
 		{
-			theButton = [NSButton buttonWithTitle:@"Download" target:self action:@selector(downloadSet:)];
+			theButton = [self button:@"Download" action:@selector(downloadSet:) key:nil];
 			[theButton setEnabled:([theKeys count] > 0 && itsSetName == nil)];
 		}
-		[theButton setFrame:NSMakeRect(548.0, y, 100.0, 24.0)];
-		[theButton setControlSize:NSControlSizeSmall];
-		[theButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
 		[theButton setTag:(NSInteger) i];
 		[theButton setToolTip:theTip];
+		[theButton setFrameOrigin:NSMakePoint(DL_MARGIN + w - NSWidth([theButton frame]), y)];
 		[theContent addSubview:theButton];
+		h = NSHeight([theButton frame]);
+		theLabel = DLText(@(gDeepFieldSets[i].itsName), DL_TEXT_SIZE, true, false);
+		[theLabel setToolTip:theTip];
+		(void) DLPlace(theContent, theLabel, DL_MARGIN, y + 0.5 * h - 9.0, 64.0, 1);
+		theLabel = DLText(theStatus, DL_TEXT_SIZE, false, false);
+		(void) DLPlace(theContent, theLabel, DL_MARGIN + 70.0, y + 0.5 * h - 9.0, w - 70.0 - NSWidth([theButton frame]) - 10.0, 1);
+		if ([theLabel toolTip] == nil)
+			[theLabel setToolTip:theTip];
+		y += h + 4.0;
 	}
 
 	//	the speed of the connection, and how the last set's download ended
-	y -= DL_SET_HEIGHT + 6.0;
+	y += 4.0;
 	theSpeed = [DeepFieldDownloader measuredSpeed:&theSpeedDate];
-	theStatus = (itsSpeedTest != nil ? @"Speed:  measuring, with the first 16 MB of a field…" :
+	theStatus = (itsSpeedTest != nil ? @"Speed:  measuring, with the first 16 MB of a field\u2026" :
 				 itsSpeedMessage != nil ? [NSString stringWithFormat:@"Speed:  %@", itsSpeedMessage] :
 				 theSpeed > 0.0 ? [NSString stringWithFormat:@"Speed:  %@ a second, measured %@.  Times are estimated from it.",
 										DeepFieldBytesText(theSpeed),
 										theSpeedDate != nil ? [NSDateFormatter localizedStringFromDate:theSpeedDate
 																dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle] : @"before"] :
 				 @"Speed:  not measured yet, so no times are given.");
-	[theContent addSubview:Label(theStatus, NSMakeRect(16.0, y + 4.0, 500.0, 16.0), 11.0, false)];
-	theButton = [NSButton buttonWithTitle:(itsSpeedTest != nil ? @"Stop" : @"Measure Speed") target:self action:@selector(measureSpeed:)];
-	[theButton setFrame:NSMakeRect(528.0, y, 120.0, 24.0)];
-	[theButton setControlSize:NSControlSizeSmall];
-	[theButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+	theButton = [self button:(itsSpeedTest != nil ? @"Stop" : @"Measure Speed") action:@selector(measureSpeed:) key:nil];
 	[theButton setToolTip:@"Downloads up to 16 MB of a field from NASA, for at most 10 seconds, and keeps nothing of it."];
+	[theButton setFrameOrigin:NSMakePoint(DL_MARGIN + w - NSWidth([theButton frame]), y)];
 	[theContent addSubview:theButton];
-	y -= 20.0;
+	h = DLPlace(theContent, DLText(theStatus, DL_TEXT_SIZE, false, false), DL_MARGIN, y + 2.0, w - NSWidth([theButton frame]) - 10.0, 2);
+	y += fmax(NSHeight([theButton frame]), h + 2.0) + 4.0;
 	if (itsSetMessage != nil)
-	{
-		[theContent addSubview:Label(itsSetMessage, NSMakeRect(16.0, y, DL_WIDTH - 32.0, 16.0), 11.0, false)];
-		[[[theContent subviews] lastObject] setToolTip:itsSetMessage];
-	}
-	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(16.0, theShownHeight + DL_FOOTER + 6.0, DL_WIDTH - 32.0, 1.0)];
+		y += DLPlace(theContent, DLText(itsSetMessage, DL_TEXT_SIZE, false, false), DL_MARGIN, y, w, 3) + 4.0;
+	y += DL_GAP - 4.0;
+	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)];
 	[theLine setBoxType:NSBoxSeparator];
 	[theContent addSubview:theLine];
+	y += 1.0;
 
-	//	the fields, one to a row, in a view that scrolls when there are more than DL_ROWS_SHOWN
+	//	the fields, one to a row, in a view that scrolls when the screen can't show every row
+	theFooterHeight	= 78.0;
+	theScreenHeight	= ([_panel screen] != nil ? NSHeight([[_panel screen] visibleFrame]) :
+					   [NSScreen mainScreen] != nil ? NSHeight([[NSScreen mainScreen] visibleFrame]) : 900.0) - 40.0;
+	theRowsHeight	= DL_ROW_HEIGHT * [theFields count];
+	theShownHeight	= DL_ROW_HEIGHT * fmin((double) [theFields count],
+						fmax(floor((theScreenHeight - y - theFooterHeight) / DL_ROW_HEIGHT), (double) DL_MIN_ROWS));
 	theDocument = [[DeepFieldFlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, theRowsHeight)];
-	y = 0.0;	//	(down from the top)
+	h = 0.0;	//	(down from the top of the rows)
 	for (NSValue *theValue in theFields)
 	{
 		f					= (const DeepFieldInfo *) [theValue pointerValue];
@@ -7586,12 +9059,13 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		theHereFlag			= ([theLibrary pathForField:f] != nil);
 		theDownloadingFlag	= (itsDownloaders[theKey] != nil);
 		thePart				= (theHereFlag || theDownloadingFlag || ! FieldComesByDownload(f) ? 0 :
-								[DeepFieldDownloader partialBytesOfField:f url:[NSURL URLWithString:@(f->itsURL)] inFolder:[theLibrary downloadFolder]]);
+								[DeepFieldDownloader keptPartOfField:f inFolder:[theLibrary downloadFolder] sourceURL:NULL]);
+		thePageFlag			= ( ! theHereFlag && ! theDownloadingFlag && f->itsPage[0] != 0
+								&& (f->itsSource == DeepFieldManual || [itsRefused containsObject:theKey]) );
 
-		[theDocument addSubview:Label(DeepFieldText(f->itsName), NSMakeRect(16.0, y + 10.0, 380.0, 18.0), 13.0, true)];
 		if (theDownloadingFlag)
 		{
-			theSpeed	= [(DeepFieldDownloader *) itsDownloaders[theKey] bytesPerSecond];
+			theSpeed	= [itsDownloaders[theKey] bytesPerSecond];
 			theTime		= (theSpeed > 0.0 ? DeepFieldDurationText((1.0 - [itsProgress[theKey] doubleValue]) * 1e6 * f->itsMegabytes / theSpeed) : nil);
 			theStatus	= [NSString stringWithFormat:@"Downloading:  %.0f%% of %@%@", 100.0 * [itsProgress[theKey] doubleValue],
 								DeepFieldBytesText(1e6 * f->itsMegabytes), theTime != nil ? [NSString stringWithFormat:@", %@ left", theTime] : @""];
@@ -7603,7 +9077,7 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		if (theHereFlag)
 			theStatus = ([theLibrary fieldIsDownloaded:f] ? @"Downloaded." : @"In this copy of the program.");
 		else
-		if (f->itsSource == DeepFieldManual)
+		if ( ! FieldComesByDownload(f) )
 			theStatus = [NSString stringWithFormat:@"%@.  Download it from its page in a web browser, then add its file here.",
 							DeepFieldBytesText(1e6 * f->itsMegabytes)];
 		else
@@ -7615,95 +9089,120 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 						   [NSString stringWithFormat:@"%@, not downloaded%@.", DeepFieldBytesText(1e6 * f->itsMegabytes),
 											theTime != nil ? [NSString stringWithFormat:@":  %@", theTime] : @""]);
 		}
-		[theDocument addSubview:Label(theStatus, NSMakeRect(16.0, y + 32.0, 410.0, 16.0), 11.0, false)];
-		[[[theDocument subviews] lastObject] setToolTip:theStatus];
+		if (thePageFlag && FieldComesByDownload(f))
+			theStatus = [theStatus stringByAppendingString:@"  You can download it from its page in a web browser, then add its file here."];
 
+		//	the buttons, from the right:  the main one, then Add File... and Open Page when they apply
+		theButtons	= [NSMutableArray array];
+		theButton	= nil;
+		theSecond	= nil;
+		theThird	= nil;
+		if (theDownloadingFlag)
+			theButton = [self button:@"Cancel" action:@selector(cancelDownload:) key:theKey];
+		else
+		if (theHereFlag && [theLibrary fieldIsDownloaded:f])
+			theButton = [self button:@"Remove" action:@selector(removeField:) key:theKey];
+		else
+		if ( ! theHereFlag )
+		{
+			if (FieldComesByDownload(f))
+				theButton = [self button:([itsRefused containsObject:theKey] ? @"Try Again" : thePart > 0 ? @"Resume" : @"Download")
+								  action:@selector(download:) key:theKey];
+			theSecond = [self button:@"Add File\u2026" action:@selector(addFile:) key:theKey];
+			[theSecond setToolTip:(thePageFlag ? @"Adds the file that you downloaded from the field's page.  The file is checked, and copied." :
+									@"Adds the field's file from this Mac, if it was downloaded before.  The file is checked, and copied.")];
+			if (thePageFlag)
+			{
+				theThird = [self button:@"Open Page" action:@selector(openPage:) key:theKey];
+				[theThird setToolTip:@"Shows the field's page in your web browser."];
+			}
+		}
+		for (NSButton *b in @[theButton != nil ? theButton : [NSNull null], theSecond != nil ? theSecond : [NSNull null],
+							  theThird != nil ? theThird : [NSNull null]])
+			if ([b isKindOfClass:[NSButton class]])
+				[theButtons addObject:b];
+		x = DL_MARGIN + w;
+		for (NSButton *b in theButtons)
+		{
+			x -= NSWidth([b frame]);
+			[b setFrameOrigin:NSMakePoint(x, h + 0.5 * (DL_ROW_HEIGHT - NSHeight([b frame])))];
+			[theDocument addSubview:b];
+			x -= 8.0;
+		}
 		if (theDownloadingFlag)
 		{
-			theBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(430.0, y + 28.0, 110.0, 16.0)];
+			theBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(x - 132.0, h + 0.5 * DL_ROW_HEIGHT - 8.0, 132.0, 16.0)];
 			[theBar setStyle:NSProgressIndicatorStyleBar];
 			[theBar setIndeterminate:NO];
 			[theBar setMinValue:0.0];
 			[theBar setMaxValue:1.0];
 			[theBar setDoubleValue:[itsProgress[theKey] doubleValue]];
 			[theDocument addSubview:theBar];
-			theButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelDownload:)];
+			x -= 132.0 + 8.0;
 		}
-		else
-		if (theHereFlag && [theLibrary fieldIsDownloaded:f])
-			theButton = [NSButton buttonWithTitle:@"Remove" target:self action:@selector(removeField:)];
-		else
-		if (theHereFlag)
-			theButton = nil;
-		else
-		if (f->itsSource == DeepFieldManual)
-			theButton = [NSButton buttonWithTitle:@"Add File…" target:self action:@selector(addFile:)];
-		else
-			theButton = [NSButton buttonWithTitle:(thePart > 0 ? @"Resume" : @"Download") target:self action:@selector(download:)];
-		if (theButton != nil)
-		{
-			[theButton setFrame:NSMakeRect(548.0, y + 16.0, 100.0, 28.0)];
-			[theButton setIdentifier:theKey];
-			[theDocument addSubview:theButton];
-		}
-		if ( ! theHereFlag && ! theDownloadingFlag )
-		{
-			//	a manual field's page, or the file of a field that comes by download, downloaded before
-			theButton = (f->itsSource == DeepFieldManual ?
-							[NSButton buttonWithTitle:@"Open Page" target:self action:@selector(openPage:)] :
-							[NSButton buttonWithTitle:@"Add File…" target:self action:@selector(addFile:)]);
-			[theButton setFrame:NSMakeRect(440.0, y + 16.0, 100.0, 28.0)];
-			[theButton setIdentifier:theKey];
-			if (f->itsSource != DeepFieldManual)
-				[theButton setToolTip:@"Adds the field's file from this Mac, if it was downloaded before.  The file is checked, and copied."];
-			[theDocument addSubview:theButton];
-		}
-		y += DL_ROW_HEIGHT;
+		(void) DLPlace(theDocument, DLText(DeepFieldText(f->itsName), DL_HEADING_SIZE, true, false), DL_MARGIN, h + 8.0, x - 8.0 - DL_MARGIN, 1);
+		(void) DLPlace(theDocument, DLText(theStatus, DL_TEXT_SIZE, false, true), DL_MARGIN, h + 32.0, x - 8.0 - DL_MARGIN, 2);
+		h += DL_ROW_HEIGHT;
 	}
-	theScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, DL_FOOTER, DL_WIDTH, theShownHeight)];
-	[theScroll setHasVerticalScroller:([theFields count] > DL_ROWS_SHOWN)];
+	theScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, y, DL_WIDTH, theShownHeight)];
+	[theScroll setHasVerticalScroller:(theRowsHeight > theShownHeight + 0.5)];
 	[theScroll setDrawsBackground:NO];
 	[theScroll setBorderType:NSNoBorder];
 	[theScroll setDocumentView:theDocument];
 	[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, fmax(fmin(itsScrolledDown, theRowsHeight - theShownHeight), 0.0))];
 	[theScroll reflectScrolledClipView:[theScroll contentView]];
 	[theContent addSubview:theScroll];
+	y += theShownHeight;
+	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)];
+	[theLine setBoxType:NSBoxSeparator];
+	[theContent addSubview:theLine];
+	y += 1.0 + DL_GAP;
 
-	itsFooter = [NSTextField wrappingLabelWithString:[NSString stringWithFormat:
-		@"Downloaded and added fields are kept in %@.  Prepared images, for display, take %.0f MB in the caches folder.",
-		[[theLibrary downloadFolder] stringByAbbreviatingWithTildeInPath], [theLibrary preparedBytes] / 1e6]];
-	[itsFooter setFrame:NSMakeRect(16.0, 14.0, DL_WIDTH - 200.0, 52.0)];
-	[itsFooter setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-	[itsFooter setTextColor:[NSColor secondaryLabelColor]];
-	[theContent addSubview:itsFooter];
-	theButton = [NSButton buttonWithTitle:@"Clear Prepared Images" target:self action:@selector(clearPrepared:)];
-	[theButton setFrame:NSMakeRect(DL_WIDTH - 180.0, 24.0, 166.0, 28.0)];
-	[theButton setToolTip:@"Frees the disk space of the prepared images;  each field is prepared again when it's next shown."];
+	//	where the fields are kept, and the prepared images
+	if (itsPreparedDate == nil || [itsPreparedDate timeIntervalSinceNow] < -10.0)
+	{
+		itsPreparedBytes	= (double) [theLibrary preparedBytes];
+		itsPreparedDate		= [NSDate date];
+	}
+	theButton = [self button:@"Clear Prepared Images" action:@selector(clearPrepared:) key:nil];
+	[theButton setToolTip:@"Frees the disk space of the prepared images;  each field is prepared again when it's next shown, "
+						  @"or ahead of time if Save disk space is off."];
+	[theButton setFrameOrigin:NSMakePoint(DL_MARGIN + w - NSWidth([theButton frame]), y)];
 	[theContent addSubview:theButton];
+	h = DLPlace(theContent, DLText([NSString stringWithFormat:@"Downloaded and added fields are kept in %@.  Prepared images, "
+						@"for display, take %@ in the caches folder.", [[theLibrary downloadFolder] stringByAbbreviatingWithTildeInPath],
+						DeepFieldBytesText(itsPreparedBytes)], DL_TEXT_SIZE, false, true),
+				DL_MARGIN, y, w - NSWidth([theButton frame]) - 12.0, 0);
+	y += fmax(h, NSHeight([theButton frame])) + DL_MARGIN;
 
+	//	the window, its top left kept where it was
+	[theContent setFrameSize:NSMakeSize(DL_WIDTH, y)];
+	theFrame	= [_panel frame];
+	theNewFrame	= [_panel frameRectForContentRect:NSMakeRect(0.0, 0.0, DL_WIDTH, y)];
+	theNewFrame.origin = NSMakePoint(NSMinX(theFrame), NSMaxY(theFrame) - NSHeight(theNewFrame));
+	[_panel setFrame:theNewFrame display:NO];
 	[_panel setContentView:theContent];
-	itsRows		= theContent;
-	itsScroll	= theScroll;
+	itsScroll = theScroll;
 }
 
-- (NSString *)startDownloadOfField:(const DeepFieldInfo *)f
+- (NSString *)startDownloadOfField:(const DeepFieldInfo *)f keepingFree:(double)aKeepFree
 {
 	//	Starts the field's download, or says why not.
 	NSString			*theKey	= @(f->itsKey),
 						*theProblem;
-	DeepFieldDownloader	*theDownloader;
+	DeepFieldFetch		*theFetch;
 	__weak DeepFieldDownloadsController	*theController	= self;
 
 	if ( ! FieldComesByDownload(f) )
 		return @"The program doesn't download this field.";
 	if (itsDownloaders[theKey] != nil)
 		return nil;
-	theProblem = [self spaceProblemForBytes:[self bytesLeftOfField:f]];
+	theProblem = [self spaceProblemForBytes:[self bytesLeftOfField:f] keepingFree:aKeepFree];
 	if (theProblem != nil)
 		return [@"Not downloaded:  " stringByAppendingString:theProblem];
 	[itsMessages removeObjectForKey:theKey];
-	theDownloader = [[DeepFieldDownloader alloc] initWithField:f url:[NSURL URLWithString:@(f->itsURL)]
-								toFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder]
+	[itsRefused removeObject:theKey];	//	since version 6.3.11
+	theFetch = [[DeepFieldFetch alloc] initWithField:f toFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder]
 								progress:^(double aFraction)
 								{
 									DeepFieldDownloadsController	*c	= theController;
@@ -7712,25 +9211,28 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 									c->itsProgress[theKey] = @(aFraction);
 									if ((int) floor(100.0 * aFraction) != theOld)
 									{
-										[c refresh];
+										[c refreshSoon];
 										[c postChangeOfKey:theKey];	//	since version 6.3.8
 									}
 								}
 								completion:^(NSString *anError)
 								{
 									DeepFieldDownloadsController	*c	= theController;
+									DeepFieldFetch					*d	= c->itsDownloaders[theKey];
 
 									[c->itsDownloaders removeObjectForKey:theKey];
 									[c->itsProgress removeObjectForKey:theKey];
 									if (anError != nil)
 										c->itsMessages[theKey] = [NSString stringWithFormat:@"Not downloaded:  %@", anError];
+									if (anError != nil && [d refused])
+										[c->itsRefused addObject:theKey];
 									[c fieldDownloadEnded:theKey error:anError];
-									[c refresh];
+									[c refreshSoon];
 									[c postChangeOfKey:theKey];	//	since version 6.3.8
 								}];
-	itsDownloaders[theKey]	= theDownloader;
+	itsDownloaders[theKey]	= theFetch;
 	itsProgress[theKey]		= @0.0;
-	[theDownloader start];
+	[theFetch start];
 	[self postChangeOfKey:theKey];	//	since version 6.3.8
 	return nil;
 }
@@ -7749,13 +9251,13 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 
 	if (f == NULL)
 		return @"There's no such field.";
-	theProblem = [self startDownloadOfField:f];
+	theProblem = [self startDownloadOfField:f keepingFree:DL_KEEP_FREE];
 	if (theProblem != nil)
 	{
 		itsMessages[@(f->itsKey)] = theProblem;
 		[self postChangeOfKey:@(f->itsKey)];
 	}
-	[self refresh];
+	[self refreshSoon];
 	return theProblem;
 }
 
@@ -7767,23 +9269,28 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 - (void)cancelDownloadOfField:(const DeepFieldInfo *)f	//	since version 6.3.8
 {
 	if (f != NULL)
-		[(DeepFieldDownloader *) itsDownloaders[@(f->itsKey)] cancel];
+		[itsDownloaders[@(f->itsKey)] cancel];
 }
 
 - (bool)isDownloadingField:(const DeepFieldInfo *)f fraction:(double *)aFraction bytesPerSecond:(double *)aSpeed	//	since version 6.3.8
 {
-	DeepFieldDownloader	*theDownloader	= (f != NULL ? itsDownloaders[@(f->itsKey)] : nil);
+	DeepFieldFetch	*theFetch	= (f != NULL ? itsDownloaders[@(f->itsKey)] : nil);
 
 	if (aFraction != NULL)
-		*aFraction	= (theDownloader != nil ? [itsProgress[@(f->itsKey)] doubleValue] : 0.0);
+		*aFraction	= (theFetch != nil ? [itsProgress[@(f->itsKey)] doubleValue] : 0.0);
 	if (aSpeed != NULL)
-		*aSpeed		= (theDownloader != nil ? [theDownloader bytesPerSecond] : 0.0);
-	return (theDownloader != nil);
+		*aSpeed		= (theFetch != nil ? [theFetch bytesPerSecond] : 0.0);
+	return (theFetch != nil);
 }
 
 - (NSString *)messageOfField:(const DeepFieldInfo *)f	//	since version 6.3.8
 {
 	return (f != NULL ? itsMessages[@(f->itsKey)] : nil);
+}
+
+- (bool)refusedField:(const DeepFieldInfo *)f	//	since version 6.3.11
+{
+	return (f != NULL && [itsRefused containsObject:@(f->itsKey)]);
 }
 
 - (void)cancelDownload:(id)sender
@@ -7802,18 +9309,54 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 	if (theIndex < 0 || theIndex >= NUM_DEEP_FIELD_SETS || itsSetName != nil)
 		return;
 	(void) [self textOfSet:&gDeepFieldSets[theIndex] toDownload:theKeys bytes:&theBytes];
-	theProblem = [self spaceProblemForBytes:theBytes];
+	theProblem = [self spaceProblemForBytes:theBytes keepingFree:DL_KEEP_FREE];
 	if (theProblem != nil)
-		itsSetMessage = [NSString stringWithFormat:@"“%@” wasn't downloaded:  %@", DeepFieldText(gDeepFieldSets[theIndex].itsName), theProblem];
+		itsSetMessage = [NSString stringWithFormat:@"\u201C%@\u201D wasn't downloaded:  %@", DeepFieldText(gDeepFieldSets[theIndex].itsName), theProblem];
 	else
 	if ([theKeys count] > 0)
 	{
-		itsSetMessage	= nil;
-		itsSetName		= @(gDeepFieldSets[theIndex].itsName);
+		itsSetMessage		= nil;
+		itsSetName			= @(gDeepFieldSets[theIndex].itsName);
+		itsSetKeepFree		= DL_KEEP_FREE;
+		itsEverythingFlag	= false;
 		[itsQueue setArray:theKeys];
 		[self downloadNextOfSet];
 	}
-	[self refresh];
+	[self refreshSoon];
+}
+
+- (void)downloadMissingFieldsKeepingFree:(double)aKeepFree	//	since version 6.3.11
+{
+	//	Every field that isn't on this Mac, one after another, as the set "All";  each comes if it leaves
+	//	aKeepFree free on the disk, and one that doesn't come is passed over.  A set being downloaded becomes
+	//	this download, its fields first.
+	NSMutableArray<NSString *>	*theKeys	= [NSMutableArray array];
+	double						theBytes;
+
+	(void) [self textOfSet:&gDeepFieldSets[NUM_DEEP_FIELD_SETS - 1] toDownload:theKeys bytes:&theBytes];
+	if (itsSetName == nil)
+	{
+		if ([theKeys count] == 0)
+			return;
+		[itsQueue removeAllObjects];
+		[itsPassedOver removeAllObjects];
+		itsSetKey = nil;
+	}
+	for (NSString *theKey in theKeys)
+		if ( ! [itsQueue containsObject:theKey] && ! [theKey isEqualToString:itsSetKey] )
+			[itsQueue addObject:theKey];
+	itsSetName			= @(gDeepFieldSets[NUM_DEEP_FIELD_SETS - 1].itsName);
+	itsSetKeepFree		= aKeepFree;
+	itsEverythingFlag	= true;
+	itsSetMessage		= nil;
+	if (itsSetKey == nil)
+		[self downloadNextOfSet];
+	[self refreshSoon];
+}
+
+- (bool)isDownloadingEverything	//	since version 6.3.11
+{
+	return itsEverythingFlag;
 }
 
 - (void)downloadNextOfSet
@@ -7834,10 +9377,18 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 			itsSetKey = theKey;	//	being downloaded by its own row's Download:  the set waits for it
 			return;
 		}
-		theProblem = [self startDownloadOfField:f];
+		theProblem = [self startDownloadOfField:f keepingFree:itsSetKeepFree];
 		if (theProblem != nil)
 		{
-			itsSetMessage = [NSString stringWithFormat:@"“%@” stopped at %@.  %@", itsSetName, DeepFieldText(f->itsName), theProblem];
+			if (itsEverythingFlag)
+			{
+				//	since version 6.3.11:  ahead of time, a field that doesn't fit is passed over, and its row says why
+				itsMessages[theKey] = theProblem;
+				[itsPassedOver addObject:theKey];
+				[self postChangeOfKey:theKey];
+				continue;
+			}
+			itsSetMessage = [NSString stringWithFormat:@"\u201C%@\u201D stopped at %@.  %@", itsSetName, DeepFieldText(f->itsName), theProblem];
 			[itsQueue removeAllObjects];
 			itsSetName = nil;
 			return;
@@ -7846,9 +9397,24 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		return;
 	}
 	if (itsSetName != nil)
-		itsSetMessage = [NSString stringWithFormat:@"“%@” is downloaded.", itsSetName];
-	itsSetName	= nil;
-	itsSetKey	= nil;
+		itsSetMessage = (itsEverythingFlag ? [self everythingEndText] : [NSString stringWithFormat:@"\u201C%@\u201D is downloaded.", itsSetName]);
+	itsSetName			= nil;
+	itsSetKey			= nil;
+	itsEverythingFlag	= false;
+}
+
+- (NSString *)everythingEndText	//	since version 6.3.11
+{
+	NSMutableArray<NSString *>	*theNames	= [NSMutableArray array];
+	const DeepFieldInfo			*f;
+
+	for (NSString *theKey in itsPassedOver)
+		if ((f = DeepFieldWithKey(theKey)) != NULL && [[DeepFieldLibrary sharedLibrary] pathForField:f] == nil)
+			[theNames addObject:DeepFieldText(f->itsName)];
+	if ([theNames count] == 0)
+		return @"Every field is downloaded.";
+	return [NSString stringWithFormat:@"Every field that could come is downloaded.  Not downloaded:  %@ (its row says why).",
+				[theNames componentsJoinedByString:@", "]];
 }
 
 - (void)fieldDownloadEnded:(NSString *)aKey error:(NSString *)anError
@@ -7861,11 +9427,18 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 	if (anError == nil)
 		[self downloadNextOfSet];
 	else
+	if (itsEverythingFlag && ! [anError isEqualToString:@"Cancelled."])
 	{
-		itsSetMessage = [NSString stringWithFormat:@"“%@” stopped at %@:  %@  Download the set again to go on.",
+		[itsPassedOver addObject:aKey];	//	since version 6.3.11:  ahead of time, the others still come
+		[self downloadNextOfSet];
+	}
+	else
+	{
+		itsSetMessage = [NSString stringWithFormat:@"\u201C%@\u201D stopped at %@:  %@  Download the set again to go on.",
 							itsSetName, DeepFieldText(f != NULL ? f->itsName : "a field"), anError];
 		[itsQueue removeAllObjects];
-		itsSetName = nil;
+		itsSetName			= nil;
+		itsEverythingFlag	= false;
 	}
 }
 
@@ -7875,18 +9448,78 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 
 	if (itsSetName == nil)
 		return;
-	itsSetMessage = [NSString stringWithFormat:@"“%@”:  cancelled.", itsSetName];
+	itsSetMessage = [NSString stringWithFormat:@"\u201C%@\u201D:  cancelled.", itsSetName];
 	[itsQueue removeAllObjects];
-	itsSetName	= nil;
-	itsSetKey	= nil;
+	itsSetName			= nil;
+	itsSetKey			= nil;
+	itsEverythingFlag	= false;
 	if (theKey != nil)
-		[(DeepFieldDownloader *) itsDownloaders[theKey] cancel];
-	[self refresh];
+		[itsDownloaders[theKey] cancel];
+	[self refreshSoon];
+}
+
+- (void)stopDownloadingAhead	//	since version 6.3.11:  Save downloads was turned on
+{
+	if ( ! itsEverythingFlag )
+		return;
+	[itsQueue removeAllObjects];
+	itsSetMessage		= (itsSetKey != nil ? @"Save downloads is on:  the field being downloaded is the last." : nil);
+	itsSetName			= nil;		//	(the download under way ends as any other does)
+	itsSetKey			= nil;
+	itsEverythingFlag	= false;
+}
+
+- (void)getEverythingReady:(id)sender	//	since version 6.3.11
+{
+	[self getEverythingReady];
+}
+
+- (void)getEverythingReady
+{
+	//	Both switches off, and every field downloaded and prepared, as far as this Mac's limits allow.
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+
+	[theDefaults setBool:NO  forKey:kPrefSaveDownloads];
+	[theDefaults setBool:NO  forKey:kPrefSaveDiskSpace];
+	[theDefaults setBool:YES forKey:kPrefWindowUsed];
+	itsSetMessage = nil;
+	[[DeepFieldPreparer sharedPreparer] passNowWithDownloads];
+	[self refreshSoon];
+}
+
+- (void)switchChanged:(NSButton *)sender	//	since version 6.3.11
+{
+	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	DeepFieldPreparer	*thePreparer	= [DeepFieldPreparer sharedPreparer];
+	bool				theOnFlag		= ([sender state] == NSControlStateValueOn);
+
+	if ([sender tag] == 0)
+	{
+		[theDefaults setBool:theOnFlag forKey:kPrefSaveDownloads];
+		if (theOnFlag)
+			[self stopDownloadingAhead];
+		else
+			[thePreparer passNowWithDownloads];
+	}
+	else
+	{
+		[theDefaults setBool:theOnFlag forKey:kPrefSaveDiskSpace];
+		if (theOnFlag)
+		{
+			//	nothing more is prepared ahead of time, and only the prepared images of the fields shown last are kept
+			[thePreparer stop];
+			(void) [[DeepFieldLibrary sharedLibrary] trimPreparedImagesTo:DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsSavedPrepared
+																  keeping:nil];
+			itsPreparedDate = nil;
+		}
+		[thePreparer passNow];
+	}
+	[self refreshSoon];
 }
 
 - (void)measureSpeed:(id)sender
 {
-	//	Downloads the beginning of the largest field that the program downloads, and notes the speed.
+	//	Downloads the beginning of the largest field that the program downloads from NASA, and notes the speed.
 	const DeepFieldInfo	*theSample	= NULL;
 	unsigned int		i;
 	__weak DeepFieldDownloadsController	*theController	= self;
@@ -7897,7 +9530,8 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		return;
 	}
 	for (i = 0; i < NUM_DEEP_FIELDS; i++)
-		if (FieldComesByDownload(&gDeepFields[i]) && (theSample == NULL || gDeepFields[i].itsMegabytes > theSample->itsMegabytes))
+		if (FieldComesByDownload(&gDeepFields[i]) && [[[NSURL URLWithString:@(gDeepFields[i].itsURL)] host] hasSuffix:@"nasa.gov"]
+		 && (theSample == NULL || gDeepFields[i].itsMegabytes > theSample->itsMegabytes))
 			theSample = &gDeepFields[i];
 	if (theSample == NULL)
 		return;
@@ -7910,10 +9544,10 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 
 									c->itsSpeedTest		= nil;
 									c->itsSpeedMessage	= (anError != nil ? [NSString stringWithFormat:@"not measured:  %@", anError] : nil);
-									[c refresh];
+									[c refreshSoon];
 								}];
 	[itsSpeedTest start];
-	[self refresh];
+	[self refreshSoon];
 }
 
 - (void)removeField:(id)sender
@@ -7925,14 +9559,14 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		itsMessages[[sender identifier]] = [NSString stringWithFormat:@"Not removed:  %@", theError];
 	else
 		[itsMessages removeObjectForKey:[sender identifier]];
-	[self refresh];
+	[self refreshSoon];
 }
 
 - (void)openPage:(id)sender
 {
 	const DeepFieldInfo	*f	= DeepFieldWithKey([sender identifier]);
 
-	if (f != NULL)
+	if (f != NULL && f->itsPage[0] != 0)
 		[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@(f->itsPage)]];
 }
 
@@ -7955,7 +9589,7 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 	[theOpen setMessage:[NSString stringWithFormat:@"Choose the file of %@ (%u × %u pixels), as downloaded from its page.",
 							DeepFieldText(f->itsName), f->itsFileWidthPx, f->itsFileHeightPx]];
 	[theOpen setPrompt:@"Add"];
-	if (f->itsSource == DeepFieldManual)
+	if (f->itsSource == DeepFieldManual || DeepFieldPageLink(f, NULL) != nil)
 		[theOpen setDirectoryURL:[[[NSFileManager defaultManager] URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask] firstObject]];
 	[theOpen beginSheetModalForWindow:aWindow completionHandler:^(NSModalResponse aResponse)
 	{
@@ -7969,9 +9603,10 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 		else
 		{
 			[self->itsMessages removeObjectForKey:theKey];
+			[self->itsRefused removeObject:theKey];
 			[DeepFieldDownloader forgetPartOfField:f inFolder:[[DeepFieldLibrary sharedLibrary] downloadFolder]];
 		}
-		[self refresh];
+		[self refreshSoon];
 		[self postChangeOfKey:theKey];
 	}];
 }
@@ -7979,7 +9614,9 @@ static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its addres
 - (void)clearPrepared:(id)sender
 {
 	[[DeepFieldLibrary sharedLibrary] clearPreparedImages];
-	[self refresh];
+	itsPreparedDate = nil;
+	[[DeepFieldPreparer sharedPreparer] startAfter:DEEP_FIELD_AHEAD_DELAY];	//	(made again ahead of time, unless Save disk space is on)
+	[self refreshSoon];
 }
 
 @end
@@ -8044,11 +9681,12 @@ NSString *DeepFieldPageLink(
 	[theState setFraction:theFraction];
 	[theState setBytesPerSecond:theSpeed];
 	[theState setMeasuredSpeed:[DeepFieldDownloader measuredSpeed:NULL]];
-	[theState setPartialBytes:(aField != NULL && FieldComesByDownload(aField) ?
-		(double) [DeepFieldDownloader partialBytesOfField:aField url:[NSURL URLWithString:@(aField->itsURL)] inFolder:theFolder] : 0.0)];
+	[theState setPartialBytes:(aField != NULL && FieldComesByDownload(aField) ?	//	(since version 6.3.11 from whichever source it came)
+		(double) [DeepFieldDownloader keptPartOfField:aField inFolder:theFolder sourceURL:NULL] : 0.0)];
 	[theState setFreeBytes:DeepFieldFreeBytes(theFolder)];
 	[theState setMessage:[theController messageOfField:aField]];
 	[theState setFolder:theFolder];
+	[theState setRefused:[theController refusedField:aField]];	//	since version 6.3.11
 	return theState;
 }
 
@@ -8056,6 +9694,25 @@ NSString *DeepFieldPageLink(
 
 @implementation DeepFieldCard
 @end
+
+static NSString *GroupedCount(unsigned long aCount)
+{
+	//	"46,200":  thousands set apart by commas, as the Read Mes write them (since version 6.3.11).
+	return (aCount < 1000 ? [NSString stringWithFormat:@"%lu", aCount] :
+			[NSString stringWithFormat:@"%@,%03lu", GroupedCount(aCount / 1000), aCount % 1000]);
+}
+
+static NSString *SourceName(NSString *anAddress)
+{
+	//	"NASA's website", "ESA's website" (since version 6.3.11), or else the address's host.
+	NSString	*theHost	= [[NSURL URLWithString:anAddress] host];
+
+	if ([theHost isEqualToString:@"nasa.gov"] || [theHost hasSuffix:@".nasa.gov"])
+		return @"NASA's website";
+	if ([theHost isEqualToString:@"esawebb.org"] || [theHost hasSuffix:@".esawebb.org"])
+		return @"ESA's website";
+	return (theHost != nil ? theHost : @"its website");
+}
 
 DeepFieldCard *DeepFieldMissingCard(
 	const DeepFieldInfo	*f,
@@ -8092,14 +9749,24 @@ DeepFieldCard *DeepFieldMissingCard(
 	theFolder	= ([[s folder] length] > 0 ? [[s folder] stringByAbbreviatingWithTildeInPath] : @"the program's folder in Application Support");
 	theFree		= (isfinite([s freeBytes]) ? [NSString stringWithFormat:@"  This disk has %@ free.", DeepFieldBytesText([s freeBytes])] : @"");
 
-	if (f->itsSource == DeepFieldManual)
+	if (f->itsSource == DeepFieldManual || ( ! [s downloading] && [s refused] && f->itsPage[0] != 0 ))
 	{
-		//	ESA's two:  two steps of the user's, in a web browser and then here
+		//	Two steps of the user's, in a web browser and then here:  up to version 6.3.10 for ESA's two
+		//	fields, and since then for a field whose page has its file when every source refused the
+		//	program's download (with Try Again)
 		[theCard setTitle:[NSString stringWithFormat:@"%@ isn't on this Mac yet.", theName]];
 		if ([s message] != nil)
 			[theParagraphs addObject:[s message]];
-		[theParagraphs addObject:[NSString stringWithFormat:@"Its image is a file of %.1f MB on ESA's website, which doesn't let "
-								@"programs download its files.  So it takes two steps of yours:", f->itsMegabytes]];
+		if (f->itsSource == DeepFieldManual)
+			[theParagraphs addObject:[NSString stringWithFormat:@"Its image is a file of %@ on %@, which doesn't let "
+								@"programs download its files.  So it takes two steps of yours:", theSize, SourceName(@(f->itsPage))]];
+		else
+		{
+			[theParagraphs addObject:[NSString stringWithFormat:@"Its image is a file of %@ on %@, which didn't let the "
+								@"program download it.  So it takes two steps of yours, or Try Again later:", theSize, SourceName(@(f->itsPage))]];
+			[theCard setButtons:@[@"Try Again"]];
+			[theCard setActions:@[@(DeepFieldCardDownload)]];
+		}
 		theHost = [[NSURL URLWithString:@(f->itsPage)] host];
 		theLink = DeepFieldPageLink(f, &theFile);
 		[theCard setSteps:@[
@@ -8108,8 +9775,8 @@ DeepFieldCard *DeepFieldMissingCard(
 					@"Control-click \u201C%@\u201D and choose Download Linked File (in Safari) or Save Link As\u2026 "
 					@"(in Chrome or Firefox).", theHost != nil ? theHost : @"ESA's website", theLink] :
 				[NSString stringWithFormat:@"Open Page shows the picture's page at %@ in your web browser.  Download its "
-					@"full-size image there (%u \u00D7 %u pixels, %.1f MB).", theHost != nil ? theHost : @"ESA's website",
-					f->itsFileWidthPx, f->itsFileHeightPx, f->itsMegabytes]),
+					@"full-size image there (%@ \u00D7 %@ pixels, %@).", theHost != nil ? theHost : @"its website",
+					GroupedCount(f->itsFileWidthPx), GroupedCount(f->itsFileHeightPx), theSize]),
 			[NSString stringWithFormat:@"Add File\u2026 asks for the file you downloaded%@, which is usually in your Downloads "
 				@"folder.  The program checks it, keeps a copy and shows the field here.",
 				theFile != nil ? [NSString stringWithFormat:@", %@", theFile] : @""]]];
@@ -8141,8 +9808,9 @@ DeepFieldCard *DeepFieldMissingCard(
 							@"%@ isn't in this copy of the program." : @"%@ isn't on this Mac yet."), theName]];
 		if ([s message] != nil)
 			[theParagraphs addObject:[s message]];
-		theHost		= [[NSURL URLWithString:@(f->itsURL)] host];
-		theSource	= ([theHost hasSuffix:@"nasa.gov"] ? @"NASA's website" : theHost != nil ? theHost : @"its website");
+		theSource	= SourceName(@(f->itsURL));
+		if (f->itsOnGitHub)		//	since version 6.3.11
+			theSource = [@"the program's releases on GitHub, or else from " stringByAppendingString:theSource];
 		thePartFlag	= ([s partialBytes] > 0.0);
 		theBytesLeft	= fmax(1e6 * f->itsMegabytes - [s partialBytes], 0.0);
 		theTime		= ([s measuredSpeed] > 0.0 ? DeepFieldDurationText(theBytesLeft / [s measuredSpeed]) : nil);
@@ -8168,7 +9836,9 @@ DeepFieldCard *DeepFieldMissingCard(
 		[theCard setButtons:@[thePartFlag ? @"Resume" : @"Download", @"Add File\u2026"]];
 		[theCard setActions:@[@(DeepFieldCardDownload), @(DeepFieldCardAddFile)]];
 		[theCard setNote:[NSString stringWithFormat:@"Downloaded fields are kept in %@.%@  Add File\u2026 adds the field's "
-							@"file if it was downloaded before, in a web browser or on another Mac.", theFolder, theFree]];
+							@"file if it was downloaded before, in a web browser or on another Mac.  Get Everything Ready, in "
+							@"Window \u203A Deep Field Downloads\u2026, downloads every field at once and prepares each one "
+							@"ahead of time.", theFolder, theFree]];
 	}
 	[theCard setParagraphs:theParagraphs];
 	return theCard;

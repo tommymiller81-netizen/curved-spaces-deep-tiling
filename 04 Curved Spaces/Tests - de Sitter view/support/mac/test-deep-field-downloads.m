@@ -10,10 +10,17 @@
 //		full download and "All" every field, and their sizes;
 //	-	the texts of sizes and times;
 //	-	Roman's deep field in the table of fields;
+//	-	since version 6.3.11, the four large fields, which may come from the program's releases on GitHub
+//		first, ESA's two among them, which the program now downloads too, and the reading of GitHub's list
+//		of releases (DeepFieldReleaseAssetURL());
+//	-	since version 6.3.11, the limits chosen for each Mac from its memory and its disk
+//		(DeepFieldLimitsForMac()), the switches Save disk space and Save downloads, the estimates for a
+//		field's preparation, and the order and the choice of the preparations ahead of time;
 //	-	since version 6.3.8, the card that the Deep Field window shows for a field that isn't on the Mac
 //		(DeepFieldMissingCard()):  its texts and buttons for a field that the program downloads, before,
-//		during and after a download that stopped, on a disk with too little room, and for ESA's two fields,
-//		with the links on ESA's pages (DeepFieldPageLink());
+//		during and after a download that stopped, on a disk with too little room, for ESA's two fields,
+//		and since version 6.3.11 for a field whose every source refused the download, with the links on
+//		ESA's pages (DeepFieldPageLink());
 //	-	downloads from a web server on this Mac (download-test-server.py), which serves a test
 //		image as NASA's server serves the fields:  a whole download;  one broken by the network,
 //		whose part is kept, and the next download, which goes on from it with a range request;
@@ -21,8 +28,17 @@
 //		one cancelled, whose part is removed;  a part that already holds the whole file;  a part
 //		with wrong bytes, which the file's check refuses;  and the speed that a download notes;
 //	-	the speed test (the window's Measure Speed), on the same server, sending at a set rate;
+//	-	since version 6.3.11, a field's sources (DeepFieldFetch), on the same server, which stands in
+//		for GitHub's list of releases and a release's file too:  the release's file first, through a
+//		redirection, as GitHub sends it;  the field's own address when the release's file is missing,
+//		wrong or failing, when no release has it, and when GitHub's list can't be had;  GitHub asked
+//		once;  a broken download going on from the address it came from;  every source refused;  and
+//		a fetch cancelled during its download and while it waits for GitHub;
 //	-	with --live, a request for the first byte of each file that the program downloads from
-//		NASA:  each must be there, of the size in the table, and served in parts (for resuming).
+//		NASA:  each must be there, of the size in the table, and served in parts (for resuming);
+//		since version 6.3.11 the same for ESA's two files (with warnings, not failures, since ESA's
+//		site is out of the program's hands), and a look at GitHub's list of the program's releases,
+//		with the same check of any of the four large files that a release has.
 //
 //	It opens no window.  It writes only in a temporary folder, which it removes, and in its own
 //	settings, whose keys it removes at the end.
@@ -89,7 +105,7 @@ static NSSet<NSString *> *KeysOf(NSArray<NSValue *> *aFields)
 static void TestSets(void)
 {
 	static const char	*theNames[NUM_DEEP_FIELD_SETS]		= {"A few", "Some", "Most", "All"};
-	static const double	theMegabytes[NUM_DEEP_FIELD_SETS]	= {73.30, 264.83, 851.32, 2120.85};	//	the sums of the table's sizes
+	static const double	theMegabytes[NUM_DEEP_FIELD_SETS]	= {73.30, 264.83, 851.32, 2125.13};	//	the sums of the table's sizes (2,120.85 up to version 6.3.10)
 	NSMutableSet<NSString *>	*theBundled	= [NSMutableSet set],
 								*theAll		= [NSMutableSet set];
 	NSSet<NSString *>			*theKeys,
@@ -236,38 +252,42 @@ static void TestMissingCards(void)
 						*theRest	= @"Click Download, and the program does the rest:  it downloads the file, checks it, keeps it on this Mac "
 									  @"and shows the field here.  Nothing else is needed from you.",
 						*theNote	= [NSString stringWithFormat:@"Downloaded fields are kept in %@.  This disk has 50.0 GB free.  "
-									  @"Add File\u2026 adds the field's file if it was downloaded before, in a web browser or on another Mac.", theFolder],
+									  @"Add File\u2026 adds the field's file if it was downloaded before, in a web browser or on another Mac.  "
+									  @"Get Everything Ready, in Window \u203A Deep Field Downloads\u2026, downloads every field at once "
+									  @"and prepares each one ahead of time.", theFolder],
+						*theGitHub	= @"the program's releases on GitHub, or else from ",
 						*theFile,
 						*theLink,
-						*theName;
+						*theName,
+						*theHost,
+						*theSource;
 	NSArray<NSNumber *>	*theDownloadActions	= @[@(DeepFieldCardDownload), @(DeepFieldCardAddFile)];
 	DeepFieldCard		*c;
+	DeepFieldCardState	*s;
 	unsigned int		i,
-						theManual	= 0;
+						theESA		= 0,
+						theNASA		= 0;
 
-	printf("4.  The card for a field that isn't on this Mac (since version 6.3.8)\n");
+	printf("6.  The card for a field that isn't on this Mac (since version 6.3.8)\n");
 	Check(theCEERS != NULL && theCOSMOS != NULL && theMIDIS != NULL && theFirst != NULL, @"the table has the fields of the cards' checks");
 	if (theCEERS == NULL || theCOSMOS == NULL || theMIDIS == NULL || theFirst == NULL)
 		return;
 
-	//	The links on ESA's pages, and the files they give
+	//	The links on ESA's pages, and the files they give:  since version 6.3.11 for the card that a field
+	//	from ESA shows when ESA's site refused the program's download
 	for (i = 0; i < NUM_DEEP_FIELDS; i++)
 	{
 		const DeepFieldInfo	*f	= &gDeepFields[i];
 
 		theFile = @"(not set)";
 		theLink = DeepFieldPageLink(f, &theFile);
-		if (f->itsSource == DeepFieldManual)
-		{
-			theManual++;
+		if (f == theCOSMOS || f == theMIDIS)
 			Check(theLink != nil && theFile != nil
 			   && [[[theFile pathExtension] lowercaseString] isEqualToString:[[@(f->itsFile) pathExtension] lowercaseString]],
 				[NSString stringWithFormat:@"%s:  the page's link (%@) gives a file (%@) of the field's kind (%s)", f->itsKey, theLink, theFile, f->itsFile]);
-		}
 		else
-			Check(theLink == nil && theFile == nil, [NSString stringWithFormat:@"%s comes by the program's own download:  no page's link", f->itsKey]);
+			Check(theLink == nil && theFile == nil, [NSString stringWithFormat:@"%s isn't from ESA:  no link on ESA's pages", f->itsKey]);
 	}
-	Check(theManual == 2, [NSString stringWithFormat:@"the table has two fields from ESA, not %u", theManual]);
 	theLink = DeepFieldPageLink(theCOSMOS, &theFile);
 	Check([theLink isEqualToString:@"Large JPEG"] && [theFile isEqualToString:@"potm2504a.jpg"],
 		[NSString stringWithFormat:@"COSMOS-Web:  \"Large JPEG\", potm2504a.jpg (%@, %@)", theLink, theFile]);
@@ -285,8 +305,9 @@ static void TestMissingCards(void)
 		@"it has two paragraphs, no progress bar and no steps");
 	if ([[c paragraphs] count] == 2)
 	{
-		CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from NASA's website.  How long its download takes depends "
-				  @"on your connection:  once it starts, the time left shows here.", @"its size, and no time before a speed is measured");
+		CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from the program's releases on GitHub, or else from NASA's "
+				  @"website.  How long its download takes depends on your connection:  once it starts, the time left shows here.",
+				  @"its size, its sources, and no time before a speed is measured");
 		CheckText(Part([c paragraphs], 1), theRest, @"one click");
 	}
 	CheckCardButtons(c, @[@"Download", @"Add File\u2026"], theDownloadActions, @"the card of CEERS's full mosaic");
@@ -294,22 +315,24 @@ static void TestMissingCards(void)
 	PrintCard(c);
 
 	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 5e6, 0.0, 50e9, nil));
-	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from NASA's website.  At your connection's speed, as last "
-			  @"measured (5 MB a second), its download takes about 2 minutes.", @"its time at the speed last measured");
+	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from the program's releases on GitHub, or else from NASA's "
+			  @"website.  At your connection's speed, as last measured (5 MB a second), its download takes about 2 minutes.",
+			  @"its time at the speed last measured");
 	PrintCard(c);
 
 	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 5e6, 200e6, 50e9, nil));
 	Check([[c paragraphs] count] == 2, @"after a download that stopped:  two paragraphs");
-	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from NASA's website.  200 MB of it came in a download that stopped;  "
-			  @"at your connection's speed, as last measured (5 MB a second), the rest takes about a minute.", @"what came, and the rest's time");
+	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from the program's releases on GitHub, or else from NASA's "
+			  @"website.  200 MB of it came in a download that stopped;  at your connection's speed, as last measured (5 MB a "
+			  @"second), the rest takes about a minute.", @"what came, and the rest's time");
 	CheckText(Part([c paragraphs], 1), @"Click Resume, and the program does the rest:  it downloads the rest of the file, checks it, keeps it "
 			  @"on this Mac and shows the field here.  Nothing else is needed from you.", @"one click, to resume");
 	CheckCardButtons(c, @[@"Resume", @"Add File\u2026"], theDownloadActions, @"after a download that stopped");
 	PrintCard(c);
 
 	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 200e6, 50e9, nil));
-	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from NASA's website.  200 MB of it came in a download that stopped.",
-			  @"what came, with no speed measured");
+	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB from the program's releases on GitHub, or else from NASA's "
+			  @"website.  200 MB of it came in a download that stopped.", @"what came, with no speed measured");
 
 	c = DeepFieldMissingCard(theCEERS, CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, @"Not downloaded:  The network connection was lost."));
 	Check([[c paragraphs] count] == 3 && [Part([c paragraphs], 0) isEqualToString:@"Not downloaded:  The network connection was lost."],
@@ -355,51 +378,555 @@ static void TestMissingCards(void)
 			  @"a field in the program, missing from this copy:  its title");
 	CheckCardButtons(c, @[@"Download", @"Add File\u2026"], theDownloadActions, @"a field in the program");
 
-	//	Every field that the program downloads comes from NASA's website, in one click
+	//	Every field comes by the program's own download, in one click:  since version 6.3.11 ESA's two fields
+	//	too, and the four large fields from the program's releases on GitHub first
 	for (i = 0; i < NUM_DEEP_FIELDS; i++)
 	{
 		const DeepFieldInfo	*f	= &gDeepFields[i];
 
-		if (f->itsSource == DeepFieldManual)
-			continue;
+		theHost		= [[NSURL URLWithString:@(f->itsURL)] host];
+		theSource	= ([theHost isEqualToString:@"esawebb.org"] || [theHost hasSuffix:@".esawebb.org"] ? @"ESA's website" : @"NASA's website");
+		if ([theSource isEqualToString:@"ESA's website"])
+			theESA++;
+		else
+		if ([theHost hasSuffix:@".nasa.gov"])
+			theNASA++;
+		if (f->itsOnGitHub)
+			theSource = [theGitHub stringByAppendingString:theSource];
 		c = DeepFieldMissingCard(f, CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, nil));
-		Check([[c paragraphs] count] == 2 && [Part([c paragraphs], 0) hasPrefix:[NSString stringWithFormat:@"Its image is a file of %@ from NASA's website.",
-										DeepFieldBytesText(1e6 * f->itsMegabytes)]]
+		Check([[c paragraphs] count] == 2 && [Part([c paragraphs], 0) hasPrefix:[NSString stringWithFormat:@"Its image is a file of %@ from %@.",
+										DeepFieldBytesText(1e6 * f->itsMegabytes), theSource]]
 		   && [[c buttons] count] == 2 && [[c steps] count] == 0,
-			[NSString stringWithFormat:@"%s:  a file from NASA's website, in one click", f->itsKey]);
+			[NSString stringWithFormat:@"%s:  a file from %@, in one click:  \"%@\"", f->itsKey, theSource, Part([c paragraphs], 0)]);
 	}
+	Check(theNASA == 13 && theESA == 2, [NSString stringWithFormat:@"13 fields from NASA's website and 2 from ESA's, not %u and %u", theNASA, theESA]);
 
-	//	ESA's two fields:  two steps of the user's
+	//	ESA's two fields:  since version 6.3.11 in one click too
 	c = DeepFieldMissingCard(theCOSMOS, CardState(false, 0.0, 0.0, 5e6, 0.0, 50e9, nil));
 	CheckText([c title], [NSString stringWithFormat:@"%@ isn't on this Mac yet.", @(theCOSMOS->itsName)], @"COSMOS-Web:  its title");
-	Check([c progress] < 0.0 && [[c buttons] count] == 0 && [[c paragraphs] count] == 1 && [[c steps] count] == 2,
-		@"one paragraph and two steps, no progress bar, no row of buttons");
-	if ([[c paragraphs] count] == 1)
-		CheckText(Part([c paragraphs], 0), @"Its image is a file of 67.4 MB on ESA's website, which doesn't let programs download its files.  "
-				  @"So it takes two steps of yours:", @"why it takes two steps");
-	if ([[c steps] count] == 2)
-	{
-		CheckText(Part([c steps], 0), @"Open Page shows the picture's page at esawebb.org in your web browser.  There, under Image Formats, "
-				  @"Control-click \u201CLarge JPEG\u201D and choose Download Linked File (in Safari) or Save Link As\u2026 (in Chrome or Firefox).",
-				  @"step 1, in the web browser");
-		CheckText(Part([c steps], 1), @"Add File\u2026 asks for the file you downloaded, potm2504a.jpg, which is usually in your Downloads folder.  "
-				  @"The program checks it, keeps a copy and shows the field here.", @"step 2, here");
-	}
-	Check([[c stepButtons] isEqualToArray:@[@"Open Page", @"Add File\u2026"]]
-	   && [[c stepActions] isEqualToArray:@[@(DeepFieldCardOpenPage), @(DeepFieldCardAddFile)]], @"the steps' buttons");
-	CheckText([c note], [NSString stringWithFormat:@"The program keeps its copy in %@.  This disk has 50.0 GB free.", theFolder], @"its note");
+	Check([c progress] < 0.0 && [[c paragraphs] count] == 2 && [[c steps] count] == 0, @"COSMOS-Web:  two paragraphs, no steps");
+	CheckText(Part([c paragraphs], 0), @"Its image is a file of 71 MB from the program's releases on GitHub, or else from ESA's website.  "
+			  @"At your connection's speed, as last measured (5 MB a second), its download takes under a minute.",
+			  @"COSMOS-Web:  its size, its sources and its time");
+	CheckText(Part([c paragraphs], 1), theRest, @"COSMOS-Web:  one click");
+	CheckCardButtons(c, @[@"Download", @"Add File\u2026"], theDownloadActions, @"COSMOS-Web's card");
 	PrintCard(c);
 	c = DeepFieldMissingCard(theMIDIS, CardState(false, 0.0, 0.0, 0.0, 0.0, NAN, @"The file isn't the field's image."));
-	Check([[c paragraphs] count] == 2 && [Part([c paragraphs], 0) isEqualToString:@"The file isn't the field's image."]
-	   && [Part([c paragraphs], 1) hasPrefix:@"Its image is a file of 21.5 MB on ESA's website"], @"MIDIS:  how the last adding ended, first;  its size");
+	Check([[c paragraphs] count] == 3 && [Part([c paragraphs], 0) isEqualToString:@"The file isn't the field's image."]
+	   && [Part([c paragraphs], 1) hasPrefix:@"Its image is a file of 23 MB from the program's releases on GitHub, or else from ESA's website.  "],
+		@"MIDIS:  how the last adding ended, first;  its size and its sources");
+	CheckText([c note], [NSString stringWithFormat:@"Downloaded fields are kept in %@.  Add File\u2026 adds the field's file if it was "
+			  @"downloaded before, in a web browser or on another Mac.  Get Everything Ready, in Window \u203A Deep Field Downloads\u2026, "
+			  @"downloads every field at once and prepares each one ahead of time.", theFolder], @"MIDIS:  with the free space not known");
+
+	//	Since version 6.3.11:  a field whose every source refused the program's download takes two steps of the
+	//	user's (or Try Again):  for ESA's fields with the links on ESA's pages
+	s = CardState(false, 0.0, 0.0, 5e6, 0.0, 50e9, @"Not downloaded:  The server answered 403.");
+	[s setRefused:true];
+	c = DeepFieldMissingCard(theCOSMOS, s);
+	CheckText([c title], [NSString stringWithFormat:@"%@ isn't on this Mac yet.", @(theCOSMOS->itsName)], @"COSMOS-Web, refused:  its title");
+	Check([c progress] < 0.0 && [[c paragraphs] count] == 2 && [[c steps] count] == 2,
+		@"COSMOS-Web, refused:  two paragraphs and two steps, no progress bar");
+	CheckText(Part([c paragraphs], 0), @"Not downloaded:  The server answered 403.", @"COSMOS-Web, refused:  how the download ended, first");
+	CheckText(Part([c paragraphs], 1), @"Its image is a file of 71 MB on ESA's website, which didn't let the program download it.  "
+			  @"So it takes two steps of yours, or Try Again later:", @"COSMOS-Web, refused:  why it takes two steps");
+	CheckText(Part([c steps], 0), @"Open Page shows the picture's page at esawebb.org in your web browser.  There, under Image Formats, "
+			  @"Control-click \u201CLarge JPEG\u201D and choose Download Linked File (in Safari) or Save Link As\u2026 (in Chrome or Firefox).",
+			  @"COSMOS-Web, refused:  step 1, in the web browser");
+	CheckText(Part([c steps], 1), @"Add File\u2026 asks for the file you downloaded, potm2504a.jpg, which is usually in your Downloads folder.  "
+			  @"The program checks it, keeps a copy and shows the field here.", @"COSMOS-Web, refused:  step 2, here");
+	Check([[c stepButtons] isEqualToArray:@[@"Open Page", @"Add File\u2026"]]
+	   && [[c stepActions] isEqualToArray:@[@(DeepFieldCardOpenPage), @(DeepFieldCardAddFile)]], @"COSMOS-Web, refused:  the steps' buttons");
+	CheckCardButtons(c, @[@"Try Again"], @[@(DeepFieldCardDownload)], @"COSMOS-Web, refused");
+	CheckText([c note], [NSString stringWithFormat:@"The program keeps its copy in %@.  This disk has 50.0 GB free.", theFolder],
+			  @"COSMOS-Web, refused:  its note");
+	PrintCard(c);
+	s = CardState(false, 0.0, 0.0, 0.0, 0.0, NAN, nil);
+	[s setRefused:true];
+	c = DeepFieldMissingCard(theMIDIS, s);
+	Check([[c paragraphs] count] == 1 && [Part([c paragraphs], 0) hasPrefix:@"Its image is a file of 23 MB on ESA's website, which didn't"],
+		@"MIDIS, refused:  its size");
 	Check([[c steps] count] == 2 && [Part([c steps], 0) containsString:@"\u201CFullsize Original\u201D"] && [Part([c steps], 1) containsString:@", potm2507a.tif,"],
-		@"MIDIS:  the link and the file's name");
-	CheckText([c note], [NSString stringWithFormat:@"The program keeps its copy in %@.", theFolder], @"with the free space not known");
+		@"MIDIS, refused:  the link and the file's name");
+	CheckText([c note], [NSString stringWithFormat:@"The program keeps its copy in %@.", theFolder], @"MIDIS, refused:  with the free space not known");
+
+	//	and for NASA's fields, with the size of the full image on the picture's page
+	s = CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, nil);
+	[s setRefused:true];
+	c = DeepFieldMissingCard(theCEERS, s);
+	CheckText(Part([c paragraphs], 0), @"Its image is a file of 535 MB on NASA's website, which didn't let the program download it.  "
+			  @"So it takes two steps of yours, or Try Again later:", @"CEERS's full mosaic, refused:  why it takes two steps");
+	CheckText(Part([c steps], 0), @"Open Page shows the picture's page at science.nasa.gov in your web browser.  Download its full-size "
+			  @"image there (46,200 \u00D7 15,400 pixels, 535 MB).", @"CEERS's full mosaic, refused:  step 1, in the web browser");
+	CheckText(Part([c steps], 1), @"Add File\u2026 asks for the file you downloaded, which is usually in your Downloads folder.  "
+			  @"The program checks it, keeps a copy and shows the field here.", @"CEERS's full mosaic, refused:  step 2, here");
+	CheckCardButtons(c, @[@"Try Again"], @[@(DeepFieldCardDownload)], @"CEERS's full mosaic, refused");
+	PrintCard(c);
+	s = CardState(true, 0.1, 0.0, 0.0, 0.0, 50e9, nil);
+	[s setRefused:true];
+	c = DeepFieldMissingCard(theCEERS, s);
+	CheckText([c title], [NSString stringWithFormat:@"Downloading %@", theName], @"Try Again:  the download under way, as any other");
+	CheckCardButtons(c, @[@"Cancel"], @[@(DeepFieldCardCancel)], @"Try Again:  the download under way");
 
 	c = DeepFieldMissingCard(NULL, CardState(false, 0.0, 0.0, 0.0, 0.0, 50e9, nil));
 	Check([[c title] length] == 0 && [[c paragraphs] count] == 0 && [[c buttons] count] == 0, @"no field:  an empty card");
 	c = DeepFieldMissingCard(theCEERS, nil);
 	Check([[c title] length] == 0 && [[c buttons] count] == 0, @"no state:  an empty card");
+}
+
+
+static int64_t SizeOf(NSString *aPath)
+{
+	NSDictionary	*theAttributes	= [[NSFileManager defaultManager] attributesOfItemAtPath:aPath error:NULL];
+
+	return (theAttributes != nil ? (int64_t) [theAttributes fileSize] : -1);
+}
+
+
+#pragma mark - the four large fields (since version 6.3.11)
+
+static NSDictionary *Release(NSString *aDate, bool aDraftFlag, NSArray *someAssets)
+{
+	//	A release as GitHub's API lists it (only what the program reads).
+	return @{@"draft": @(aDraftFlag), @"published_at": (aDate != nil ? aDate : (id) [NSNull null]), @"assets": someAssets};
+}
+
+static NSDictionary *Asset(NSString *aName, NSString *aURL, NSString *aState)
+{
+	return (aState != nil ? @{@"name": aName, @"browser_download_url": aURL, @"state": aState} :
+							@{@"name": aName, @"browser_download_url": aURL});
+}
+
+static void CheckAssetURL(NSData *aReleases, const char *aFileName, NSString *anExpected, NSString *aWhat)
+{
+	NSURL	*theURL	= DeepFieldReleaseAssetURL(aReleases, aFileName);
+
+	Check(anExpected != nil ? [[theURL absoluteString] isEqualToString:anExpected] : theURL == nil,
+		[NSString stringWithFormat:@"%@:  %@, expected %@", aWhat, theURL != nil ? [theURL absoluteString] : @"none",
+			anExpected != nil ? anExpected : @"none"]);
+}
+
+static void TestLargeFields(void)
+{
+	static const char	*theKeys[4]		= {"CEERS_2023_full", "Abell3128_Roman_2026", "COSMOS-Web_2025", "MIDIS_HUDF_2025"},
+						*theFiles[4]	= {"CEERS_2023_full.png", "Abell3128_Roman_2026.jpg", "COSMOS-Web_2025.jpg", "MIDIS_HUDF_2025.tif"};
+	const DeepFieldInfo	*theCOSMOS	= DeepFieldWithKey(@"COSMOS-Web_2025"),
+						*theMIDIS	= DeepFieldWithKey(@"MIDIS_HUDF_2025");
+	NSString			*theDownload	= @"https://github.com/tommymiller81-netizen/curved-spaces-deep-tiling/releases/download/";
+	NSData				*theReleases;
+	unsigned int		i,
+						j,
+						theOnGitHub	= 0;
+	bool				theLargeFlag;
+
+	printf("4.  The four large fields, from the program's releases on GitHub first (since version 6.3.11)\n");
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+	{
+		const DeepFieldInfo	*f	= &gDeepFields[i];
+
+		theLargeFlag = false;
+		for (j = 0; j < 4; j++)
+			if (strcmp(f->itsKey, theKeys[j]) == 0)
+			{
+				theLargeFlag = true;
+				Check(strcmp(f->itsFile, theFiles[j]) == 0 && f->itsSource == DeepFieldDownload,
+					[NSString stringWithFormat:@"%s:  downloaded on request, its file named %s, as a release's file is (%s)", f->itsKey, theFiles[j], f->itsFile]);
+				printf("    %-24s %s, %.2f MB, from %s\n", f->itsKey, f->itsFile, f->itsMegabytes, f->itsURL);
+			}
+		if (f->itsOnGitHub)
+			theOnGitHub++;
+		Check(f->itsOnGitHub == theLargeFlag, [NSString stringWithFormat:@"%s:  %s the program's releases on GitHub", f->itsKey,
+			theLargeFlag ? "from" : "not from"]);
+		Check(f->itsSource != DeepFieldManual, [NSString stringWithFormat:@"%s:  the program downloads it (no field takes two steps of "
+			@"yours since version 6.3.11)", f->itsKey]);
+		Check(strncmp(f->itsURL, "https://", 8) == 0, [NSString stringWithFormat:@"%s:  its address is HTTPS (%s)", f->itsKey, f->itsURL]);
+	}
+	Check(theOnGitHub == 4, [NSString stringWithFormat:@"four fields from the program's releases on GitHub, not %u", theOnGitHub]);
+
+	//	ESA's two fields, which the program downloads since version 6.3.11:  the files downloaded from ESA's site on
+	//	24 December 2026
+	Check(theCOSMOS != NULL && theMIDIS != NULL, @"the table has ESA's two fields");
+	if (theCOSMOS != NULL)
+	{
+		Check(strcmp(theCOSMOS->itsURL, "https://cdn.esawebb.org/archives/images/large/potm2504a.jpg") == 0,
+			@"COSMOS-Web comes from its page's \"Large JPEG\"");
+		Check(strcmp(theCOSMOS->itsSHA256, "8cc3c26cc7b9d089ea3e01e23ade54317175323e903e95b80321ac349cebbe91") == 0, @"COSMOS-Web:  its file's checksum");
+		CheckNear(theCOSMOS->itsMegabytes, 70.647837, 0.005, @"COSMOS-Web:  its file's size in MB (70,647,837 bytes)");
+		Check(theCOSMOS->itsWidthPx == 12882 && theCOSMOS->itsHeightPx == 12882 && theCOSMOS->itsFileWidthPx == 12882
+		   && theCOSMOS->itsFileHeightPx == 12882 && theCOSMOS->itsCropX == 0 && theCOSMOS->itsCropY == 0,
+			@"COSMOS-Web:  12,882 x 12,882 pixels, the whole file");
+	}
+	if (theMIDIS != NULL)
+	{
+		Check(strcmp(theMIDIS->itsURL, "https://esawebb.org/media/archives/images/original/potm2507a.tif") == 0,
+			@"MIDIS comes from its page's \"Fullsize Original\"");
+		Check(strcmp(theMIDIS->itsSHA256, "8818efc4b1443fad00980e56435a285a16b63fc9743017c0e430c92f9ef443da") == 0, @"MIDIS:  its file's checksum");
+		CheckNear(theMIDIS->itsMegabytes, 22.529746, 0.005, @"MIDIS:  its file's size in MB (22,529,746 bytes)");
+		Check(theMIDIS->itsWidthPx == 2104 && theMIDIS->itsHeightPx == 1781 && theMIDIS->itsFileWidthPx == 2104
+		   && theMIDIS->itsFileHeightPx == 1781 && theMIDIS->itsCropX == 0 && theMIDIS->itsCropY == 0,
+			@"MIDIS:  2,104 x 1,781 pixels, the whole file");
+	}
+
+	//	GitHub's list of the program's releases:  the newest release, by its date of publication, that has the
+	//	file, ready (state "uploaded"), at an address of the web;  drafts passed over
+	Check([gDeepFieldReleasesURL isEqualToString:
+			@"https://api.github.com/repos/tommymiller81-netizen/curved-spaces-deep-tiling/releases?per_page=100"],
+		[NSString stringWithFormat:@"GitHub's address of the program's releases:  %@", gDeepFieldReleasesURL]);
+	theReleases = [NSJSONSerialization dataWithJSONObject:@[
+		Release(nil, true, @[Asset(@"CEERS_2023_full.png", [theDownload stringByAppendingString:@"draft/CEERS_2023_full.png"], @"uploaded")]),
+		Release(@"2027-03-01T12:00:00Z", false, @[Asset(@"CurvedSpacesDeepTiling-6.3.13.zip", [theDownload stringByAppendingString:@"v6.3.13/CurvedSpacesDeepTiling-6.3.13.zip"], @"uploaded")]),
+		Release(@"2027-02-01T12:00:00Z", false, @[Asset(@"CEERS_2023_full.png", [theDownload stringByAppendingString:@"v6.3.12/CEERS_2023_full.png"], @"starter")]),
+		Release(@"2027-01-25T12:00:00Z", false, @[Asset(@"CEERS_2023_full.png", @"ftp://example.org/CEERS_2023_full.png", @"uploaded")]),
+		Release(@"2026-12-30T12:00:00Z", false, @[Asset(@"CEERS_2023_full.png", [theDownload stringByAppendingString:@"v6.3.11/CEERS_2023_full.png"], @"uploaded"),
+												  Asset(@"MIDIS_HUDF_2025.tif", [theDownload stringByAppendingString:@"v6.3.11/MIDIS_HUDF_2025.tif"], @"uploaded")]),
+		Release(@"2027-01-10T12:00:00Z", false, @[Asset(@"CEERS_2023_full.png", [theDownload stringByAppendingString:@"v6.3.11b/CEERS_2023_full.png"], @"uploaded")]),
+		Release(@"2026-12-31T12:00:00Z", false, @[Asset(@"abell3128_roman_2026.jpg", [theDownload stringByAppendingString:@"v6.3.11/abell3128_roman_2026.jpg"], @"uploaded")]),
+		Release(@"2026-11-01T12:00:00Z", false, @[Asset(@"COSMOS-Web_2025.jpg", [theDownload stringByAppendingString:@"v6.3/COSMOS-Web_2025.jpg"], nil)]),
+		@"not a release",
+		@{@"draft": @NO, @"published_at": @"2027-05-01T12:00:00Z", @"assets": @{@"name": @"MIDIS_HUDF_2025.tif"}}]
+		options:0 error:NULL];
+	CheckAssetURL(theReleases, "CEERS_2023_full.png", [theDownload stringByAppendingString:@"v6.3.11b/CEERS_2023_full.png"],
+		@"the newest release that has the file, by its date, though GitHub's list has it after an older one;  not a draft's, not one still "
+		@"being uploaded, not one at an address that isn't of the web");
+	CheckAssetURL(theReleases, "MIDIS_HUDF_2025.tif", [theDownload stringByAppendingString:@"v6.3.11/MIDIS_HUDF_2025.tif"],
+		@"a file that only one release has");
+	CheckAssetURL(theReleases, "COSMOS-Web_2025.jpg", [theDownload stringByAppendingString:@"v6.3/COSMOS-Web_2025.jpg"],
+		@"a file whose state isn't given");
+	CheckAssetURL(theReleases, "Abell3128_Roman_2026.jpg", nil, @"a file that no release has under its own name (the case counts)");
+	CheckAssetURL(theReleases, NULL, nil, @"no file's name");
+	CheckAssetURL(theReleases, "", nil, @"an empty name");
+	CheckAssetURL(nil, "CEERS_2023_full.png", nil, @"no answer from GitHub");
+	CheckAssetURL([@"[{\"tag_name\": \"v6.3.11\", \"assets\": [" dataUsingEncoding:NSUTF8StringEncoding], "CEERS_2023_full.png", nil,
+		@"an answer cut short:  not JSON");
+	CheckAssetURL([@"{\"message\": \"API rate limit exceeded\"}" dataUsingEncoding:NSUTF8StringEncoding], "CEERS_2023_full.png", nil,
+		@"GitHub's answer when it limits the requests:  not a list");
+	CheckAssetURL([@"[]" dataUsingEncoding:NSUTF8StringEncoding], "CEERS_2023_full.png", nil, @"no release yet");
+}
+
+
+#pragma mark - the limits for each Mac (since version 6.3.11)
+
+static DeepFieldMacFacts Facts(double aMemory, double aDisk, double aFree)
+{
+	DeepFieldMacFacts	theFacts;
+
+	theFacts.itsMemoryBytes	= aMemory;
+	theFacts.itsDiskBytes	= aDisk;
+	theFacts.itsFreeBytes	= aFree;
+	return theFacts;
+}
+
+static void CheckLimits(const char *aMac, DeepFieldMacFacts aFacts, double anAhead, double aShown, double aTiles, double aKeepFree,
+	bool aSaveDiskSpace, NSString *aText)
+{
+	DeepFieldMacLimits	l	= DeepFieldLimitsForMac(aFacts);
+	NSString			*theMac	= @(aMac);
+
+	CheckNear(l.itsAheadMemory, anAhead, 1.0, [NSString stringWithFormat:@"%@:  the memory that a preparation ahead of time may need", theMac]);
+	CheckNear(l.itsShownMemory, aShown, 1.0, [NSString stringWithFormat:@"%@:  the memory that a field shown may need", theMac]);
+	CheckNear(l.itsTileMemory, aTiles, 1.0, [NSString stringWithFormat:@"%@:  the memory of the decoded tiles", theMac]);
+	CheckNear(l.itsKeepFree, aKeepFree, 1.0, [NSString stringWithFormat:@"%@:  the space that work ahead of time leaves free", theMac]);
+	CheckNear(l.itsSavedPrepared, 1e9, 1.0, [NSString stringWithFormat:@"%@:  the prepared images that Save disk space keeps", theMac]);
+	Check(l.itsSaveDiskSpace == aSaveDiskSpace && l.itsSaveDownloads,
+		[NSString stringWithFormat:@"%@:  Save disk space %s at first (%s), Save downloads on (%s)", theMac,
+			aSaveDiskSpace ? "on" : "off", l.itsSaveDiskSpace ? "on" : "off", l.itsSaveDownloads ? "on" : "off"]);
+	CheckText(DeepFieldMacText(aFacts), aText, [NSString stringWithFormat:@"%@:  the text", theMac]);
+	printf("    %-20s %s:  ahead of time %.1f GB, shown %.1f GB, tiles %.0f MB;  leaves %.1f GB free;  Save disk space %s\n", aMac,
+			[DeepFieldMacText(aFacts) UTF8String], l.itsAheadMemory / 1073741824.0, l.itsShownMemory / 1073741824.0,
+			l.itsTileMemory / 1048576.0, l.itsKeepFree / 1e9, l.itsSaveDiskSpace ? "on" : "off");
+}
+
+static NSDictionary *Item(NSString *aKey, double aMemory, double aDisk, bool aPreparedFlag, bool aSkipFlag)
+{
+	//	A field on the Mac, as the preparer lists it.
+	return @{@"Key": aKey, @"Memory": @(aMemory), @"Disk": @(aDisk), @"Prepared": @(aPreparedFlag), @"Skip": @(aSkipFlag)};
+}
+
+static void CheckNext(NSArray<NSDictionary *> *someItems, DeepFieldMacLimits aLimits, double aFree, NSString *anExpected,
+	NSString *aReason, NSString *aWhat)
+{
+	NSString	*theReason	= @"(not set)",
+				*theKey		= [DeepFieldPreparer nextOfFields:someItems limits:aLimits freeBytes:aFree reason:&theReason];
+
+	Check(anExpected != nil ? [theKey isEqualToString:anExpected] : theKey == nil,
+		[NSString stringWithFormat:@"%@:  %@, expected %@", aWhat, theKey != nil ? theKey : @"none", anExpected != nil ? anExpected : @"none"]);
+	Check(aReason != nil ? [theReason isEqualToString:aReason] : theReason == nil,
+		[NSString stringWithFormat:@"%@:  why,\n        \"%@\",\n      expected\n        \"%@\"", aWhat, theReason, aReason]);
+}
+
+static bool WriteImage(NSString *aPath, unsigned int aWidth, unsigned int aHeight, UTType *aType, bool aSixteenBitFlag)
+{
+	//	An image of noise, of 8 or 16 bits a channel.
+	CGColorSpaceRef			theColorSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	size_t					theBits			= (aSixteenBitFlag ? 16 : 8);
+	CGContextRef			theContext		= CGBitmapContextCreate(NULL, aWidth, aHeight, theBits, theBits / 2 * aWidth, theColorSpace,
+												(CGBitmapInfo) kCGImageAlphaNoneSkipLast);
+	CGImageRef				theImage;
+	CGImageDestinationRef	theDestination;
+	bool					theResult;
+
+	CGColorSpaceRelease(theColorSpace);
+	if (theContext == NULL)
+		return false;
+	arc4random_buf(CGBitmapContextGetData(theContext), theBits / 2 * (size_t) aWidth * aHeight);
+	theImage		= CGBitmapContextCreateImage(theContext);
+	CGContextRelease(theContext);
+	theDestination	= CGImageDestinationCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:aPath],
+						(__bridge CFStringRef) [aType identifier], 1, NULL);
+	if (theDestination == NULL)
+	{
+		CGImageRelease(theImage);
+		return false;
+	}
+	CGImageDestinationAddImage(theDestination, theImage, NULL);
+	theResult = CGImageDestinationFinalize(theDestination);
+	CFRelease(theDestination);
+	CGImageRelease(theImage);
+	return theResult;
+}
+
+static int DepthOfImage(NSString *aPath)
+{
+	CGImageSourceRef	theSource		= CGImageSourceCreateWithURL((__bridge CFURLRef) [NSURL fileURLWithPath:aPath], NULL);
+	NSDictionary		*theProperties	= nil;
+
+	if (theSource == NULL)
+		return 0;
+	theProperties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(theSource, 0, NULL));
+	CFRelease(theSource);
+	return [theProperties[(__bridge NSString *) kCGImagePropertyDepth] intValue];
+}
+
+static void TestTrim(NSString *aFolder);
+
+static void TestLimits(NSString *aFolder)
+{
+	const double		GiB			= 1073741824.0,
+						MiB			= 1048576.0;
+	const DeepFieldInfo	*theHDF		= DeepFieldWithKey(@"HDF_1995"),
+						*theHUDF	= DeepFieldWithKey(@"HUDF_2004"),
+						*theXDF		= DeepFieldWithKey(@"XDF_2012"),
+						*theCEERS	= DeepFieldWithKey(@"CEERS_2023_full");
+	DeepFieldMacLimits	theIMac;
+	DeepFieldMacFacts	theFacts;
+	DeepFieldInfo		theField;
+	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSString			*thePNG			= [aFolder stringByAppendingPathComponent:@"estimate.png"],
+						*theJPEG		= [aFolder stringByAppendingPathComponent:@"estimate.jpg"],
+						*theDeepPNG		= [aFolder stringByAppendingPathComponent:@"estimate-16.png"],
+						*theXDFName;
+	bool				theOnFlag;
+
+	printf("5.  The limits for each Mac (since version 6.3.11)\n");
+	Check(theHDF != NULL && theHUDF != NULL && theXDF != NULL && theCEERS != NULL, @"the table has the fields of the limits' checks");
+	if (theHDF == NULL || theHUDF == NULL || theXDF == NULL || theCEERS == NULL)
+		return;
+
+	//	The limits, for Macs like the two of the program's author and others:  a preparation ahead of time may need 40%
+	//	of the memory, a field shown 60%;  the decoded tiles a sixteenth of it, from 256 MB to 4 GB;  work ahead of time
+	//	leaves 10 GB or 5% of the disk free, whichever is more;  Save disk space is on at first when less than 50 GB or
+	//	10% of the disk is free (or that isn't known)
+	CheckLimits("iMac, 16 GB", Facts(16 * GiB, 494384795648.0, 14e9), 6.4 * GiB, 9.6 * GiB, 1 * GiB, 24719239782.4, true,
+		@"16 GB of memory;  14 GB free of 494 GB (3%)");
+	CheckLimits("MacBook Pro, 64 GB", Facts(64 * GiB, 994662584320.0, 705e9), 25.6 * GiB, 38.4 * GiB, 4 * GiB, 49733129216.0, false,
+		@"64 GB of memory;  705 GB free of 995 GB (71%)");
+	CheckLimits("8 GB", Facts(8 * GiB, 245107195904.0, 60e9), 3.2 * GiB, 4.8 * GiB, 512 * MiB, 12255359795.2, false,
+		@"8 GB of memory;  60 GB free of 245 GB (24%)");
+	CheckLimits("32 GB, a large disk", Facts(32 * GiB, 4e12, 280e9), 12.8 * GiB, 19.2 * GiB, 2 * GiB, 200e9, true,
+		@"32 GB of memory;  280 GB free of 4,000 GB (7%)");
+	CheckLimits("128 GB", Facts(128 * GiB, 2e12, 1.5e12), 51.2 * GiB, 76.8 * GiB, 4 * GiB, 100e9, false,
+		@"128 GB of memory;  1,500 GB free of 2,000 GB (75%)");
+	CheckLimits("2 GB", Facts(2 * GiB, 128e9, 8.5e9), 0.8 * GiB, 1.2 * GiB, 256 * MiB, 10e9, true,
+		@"2 GB of memory;  8.5 GB free of 128 GB (7%)");
+	CheckLimits("disk's size unknown", Facts(16 * GiB, NAN, 100e9), 6.4 * GiB, 9.6 * GiB, 1 * GiB, 10e9, false,
+		@"16 GB of memory;  100 GB free on the disk");
+	CheckLimits("disk unknown", Facts(16 * GiB, NAN, NAN), 6.4 * GiB, 9.6 * GiB, 1 * GiB, 10e9, true, @"16 GB of memory");
+	Check( ! DeepFieldLimitsForMac(Facts(16 * GiB, 400e9, 50e9)).itsSaveDiskSpace
+	    &&   DeepFieldLimitsForMac(Facts(16 * GiB, 400e9, 49.99e9)).itsSaveDiskSpace
+	    && ! DeepFieldLimitsForMac(Facts(16 * GiB, 600e9, 60e9)).itsSaveDiskSpace
+	    &&   DeepFieldLimitsForMac(Facts(16 * GiB, 600e9, 59.99e9)).itsSaveDiskSpace,
+		@"Save disk space is on at first below 50 GB free, or below 10% of the disk free, and not at those amounts");
+	CheckNear(DeepFieldTileMemory(4 * GiB), 256 * MiB, 1.0, @"the tiles' memory with 4 GB:  256 MB");
+	CheckNear(DeepFieldTileMemory(0.0), 768 * MiB, 1.0, @"the tiles' memory with the memory not known (0):  768 MB, as before");
+	CheckNear(DeepFieldTileMemory(NAN), 768 * MiB, 1.0, @"the tiles' memory with the memory not known (NAN):  768 MB");
+	CheckNear(DeepFieldTileMemory(-1.0), 768 * MiB, 1.0, @"the tiles' memory with a memory below 0:  768 MB");
+	CheckNear(DeepFieldTileMemory(INFINITY), 768 * MiB, 1.0, @"the tiles' memory with an endless memory:  768 MB");
+
+	//	The facts of this Mac (GitHub's runner, when the tests run there)
+	theFacts = DeepFieldFactsOfThisMac();
+	Check(theFacts.itsMemoryBytes >= 1 * GiB && isfinite(theFacts.itsMemoryBytes), @"this Mac's memory is known");
+	Check(theFacts.itsDiskBytes > 0.0 && theFacts.itsFreeBytes > 0.0 && theFacts.itsFreeBytes <= theFacts.itsDiskBytes,
+		@"this Mac's disk:  its size and its free space are known, and the free space is less than the size");
+	printf("    this Mac:  %s;  Save disk space would be %s at first\n", [DeepFieldMacText(theFacts) UTF8String],
+			DeepFieldLimitsForMac(theFacts).itsSaveDiskSpace ? "on" : "off");
+
+	//	The switches:  chosen for this Mac until set, and then as set
+	[theDefaults removeObjectForKey:kPrefSaveDownloads];
+	[theDefaults removeObjectForKey:kPrefSaveDiskSpace];
+	theOnFlag = DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsSaveDiskSpace;
+	Check(DeepFieldSwitchIsChosenForMac(kPrefSaveDownloads) && DeepFieldSwitchIsChosenForMac(kPrefSaveDiskSpace)
+	   && DeepFieldSaveDownloads() && DeepFieldSaveDiskSpace() == theOnFlag,
+		@"until set, the switches are as chosen for this Mac:  Save downloads on, Save disk space as this Mac's disk has it");
+	[theDefaults setBool:NO forKey:kPrefSaveDownloads];
+	[theDefaults setBool:( ! theOnFlag ) forKey:kPrefSaveDiskSpace];
+	Check( ! DeepFieldSwitchIsChosenForMac(kPrefSaveDownloads) && ! DeepFieldSwitchIsChosenForMac(kPrefSaveDiskSpace)
+	   && ! DeepFieldSaveDownloads() && DeepFieldSaveDiskSpace() == ! theOnFlag, @"once set, the switches are as set");
+	[theDefaults setBool:YES forKey:kPrefSaveDownloads];
+	[theDefaults setBool:theOnFlag forKey:kPrefSaveDiskSpace];
+	Check(DeepFieldSaveDownloads() && DeepFieldSaveDiskSpace() == theOnFlag && ! DeepFieldSwitchIsChosenForMac(kPrefSaveDownloads),
+		@"set again, as set again (and no longer chosen for this Mac, though the same)");
+	[theDefaults setObject:@"off" forKey:kPrefSaveDownloads];
+	Check(DeepFieldSwitchIsChosenForMac(kPrefSaveDownloads) && DeepFieldSaveDownloads(), @"a setting that isn't a yes or a no is none");
+	[theDefaults removeObjectForKey:kPrefSaveDownloads];
+	[theDefaults removeObjectForKey:kPrefSaveDiskSpace];
+
+	//	The estimates for a field's preparation:  6 bytes a pixel of the file, twice that for a JPEG image or one of 16 bits
+	//	a channel;  the prepared images take twice the file, or 2 bytes a pixel of the field for a JPEG image
+	memset(&theField, 0, sizeof(theField));
+	theField.itsKey			= "EstimateTest";
+	theField.itsName		= "the estimates' test field";
+	theField.itsFile		= "estimate.png";
+	theField.itsWidthPx		= 280;	//	(the field, a part of its file)
+	theField.itsHeightPx	= 190;
+	theField.itsFileWidthPx	= 300;
+	theField.itsFileHeightPx	= 200;
+	theField.itsMegabytes	= 0.5;
+	theField.itsSource		= DeepFieldDownload;
+	Check(WriteImage(thePNG, 300, 200, UTTypePNG, false) && WriteImage(theJPEG, 300, 200, UTTypeJPEG, false),
+		@"the estimates' test images are written");
+	CheckNear(DeepFieldPreparationMemory(&theField, thePNG), 6.0 * 300 * 200, 0.5, @"a PNG image's preparation:  6 bytes a pixel of the file");
+	CheckNear(DeepFieldPreparedDiskBytes(&theField, thePNG), 2.0 * (double) SizeOf(thePNG), 0.5, @"its prepared images:  twice its file");
+	CheckNear(DeepFieldPreparationMemory(&theField, theJPEG), 12.0 * 300 * 200, 0.5, @"a JPEG image's preparation:  12 bytes a pixel of the file");
+	CheckNear(DeepFieldPreparedDiskBytes(&theField, theJPEG), 2.0 * 280 * 190, 0.5, @"its prepared images:  2 bytes a pixel of the field");
+	if (WriteImage(theDeepPNG, 300, 200, UTTypePNG, true) && DepthOfImage(theDeepPNG) == 16)
+		CheckNear(DeepFieldPreparationMemory(&theField, theDeepPNG), 12.0 * 300 * 200, 0.5,
+			@"an image of 16 bits a channel:  12 bytes a pixel of the file");
+	else
+		printf("    note:  the test image of 16 bits a channel couldn't be written (its depth:  %d), so that estimate wasn't checked\n",
+				DepthOfImage(theDeepPNG));
+	Check(isnan(DeepFieldPreparationMemory(&theField, [aFolder stringByAppendingPathComponent:@"no such file.png"])),
+		@"a file that can't be read:  the memory not known");
+	CheckNear(DeepFieldPreparedDiskBytes(&theField, [aFolder stringByAppendingPathComponent:@"no such file.png"]), 1e6, 0.5,
+		@"without the file, its prepared images:  twice its size in the table");
+	Check(isnan(DeepFieldPreparationMemory(NULL, thePNG)) && isnan(DeepFieldPreparedDiskBytes(NULL, thePNG)), @"no field, no estimates");
+	printf("    estimates for 300 x 200 pixels:  PNG %.2f MB of memory, %.2f MB prepared;  JPEG %.2f MB, %.2f MB\n",
+			DeepFieldPreparationMemory(&theField, thePNG) / 1e6, DeepFieldPreparedDiskBytes(&theField, thePNG) / 1e6,
+			DeepFieldPreparationMemory(&theField, theJPEG) / 1e6, DeepFieldPreparedDiskBytes(&theField, theJPEG) / 1e6);
+
+	//	The preparations ahead of time:  the field that needs the least memory first, of those that fit the limits, on the iMac
+	theIMac		= DeepFieldLimitsForMac(Facts(16 * GiB, 494384795648.0, 14e9));
+	theXDFName	= @(theXDF->itsName);
+	CheckNext(@[Item(@"HDF_1995", 1e8, 4e7, false, false), Item(@"HUDF_2004", 7e8, 2.3e8, false, false), Item(@"XDF_2012", 3e7, 2.6e7, false, false)],
+		theIMac, 100e9, @"XDF_2012", nil, @"the field that needs the least memory first");
+	CheckNext(@[Item(@"HDF_1995", 1e8, 4e7, false, false), Item(@"HUDF_2004", 7e8, 2.3e8, false, false), Item(@"XDF_2012", 3e7, 2.6e7, true, false)],
+		theIMac, 100e9, @"HDF_1995", nil, @"a field already prepared is passed over");
+	CheckNext(@[Item(@"HDF_1995", 1e8, 4e7, false, false), Item(@"HUDF_2004", 7e8, 2.3e8, false, false), Item(@"XDF_2012", 3e7, 2.6e7, false, true)],
+		theIMac, 100e9, @"HDF_1995", nil, @"a field whose preparation failed, or that a shortage of memory stopped twice, is passed over");
+	CheckNext(@[Item(@"HDF_1995", 1e8, 4e7, true, false), Item(@"XDF_2012", 3e7, 2.6e7, true, false)],
+		theIMac, 100e9, nil, nil, @"every field prepared:  none, and no reason");
+	CheckNext(@[], theIMac, 100e9, nil, nil, @"no field on the Mac:  none, and no reason");
+	CheckNext(@[Item(@"CEERS_2023_full", 12.8e9, 1.07e9, false, false), Item(@"XDF_2012", 3e7, 2.6e7, true, false)],
+		theIMac, 100e9, nil, [NSString stringWithFormat:@"%@ needs about 12 GB of memory to prepare, more than this Mac gives a preparation "
+		@"ahead of time (6.4 GB):  it's prepared when it's shown.", @(theCEERS->itsName)], @"a field that needs too much memory");
+	CheckNext(@[Item(@"XDF_2012", 3e7, 2.6e7, false, false)], theIMac, 20e9, nil,
+		[NSString stringWithFormat:@"The disk has 20 GB free, and work ahead of time leaves 25 GB free:  %@ is prepared when it's shown.",
+		theXDFName], @"a disk with too little free");
+	CheckNext(@[Item(@"XDF_2012", 3e7, 2.6e7, false, false)], theIMac, NAN, nil,
+		@"The disk's free space isn't known, so nothing is prepared ahead of time.", @"the disk's free space not known");
+	CheckNext(@[Item(@"HDF_1995", 1e8, 30e9, false, false), Item(@"HUDF_2004", 2e8, 1e8, false, false)], theIMac, 50e9, @"HUDF_2004", nil,
+		@"a field whose prepared images don't fit is passed over for one that fits, and then there's no reason");
+	CheckNext(@[Item(@"NoSuchField", 1e6, 1e6, false, false), Item(@"XDF_2012", NAN, 2.6e7, false, false), Item(@"HDF_1995", 1e8, 4e7, false, false)],
+		theIMac, 100e9, @"HDF_1995", nil, @"a field not in the table, and a file that can't be read, are passed over");
+	CheckNext(@[Item(@"HUDF_2004", 1e8, 1e8, false, false), Item(@"HDF_1995", 1e8, 1e8, false, false)], theIMac, 100e9, @"HUDF_2004", nil,
+		@"of two that need the same memory, the first listed");
+	CheckNext(@[Item(@"XDF_2012", theIMac.itsAheadMemory, 2.6e7, false, false)], theIMac, 100e9, @"XDF_2012", nil,
+		@"a field that needs just the memory given");
+
+	TestTrim(aFolder);
+}
+
+static NSArray<NSString *> *FolderNames(NSString *aFolder)
+{
+	return [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:aFolder error:NULL] sortedArrayUsingSelector:@selector(compare:)];
+}
+
+static void TestTrim(NSString *aFolder)
+{
+	//	Save disk space's limit on the prepared images (-trimPreparedImagesTo:keeping:), in folders made here as the
+	//	program makes them, each with its record (prepared.plist), whose date is when its field was last shown:  the
+	//	folders of the fields shown longest ago go first, until those left take at most the limit;  never the folder
+	//	kept (the field being shown), nor one without its record (still being prepared);  and a folder that an earlier
+	//	trim left half removed goes too.  The folders go at once, renamed, and are removed on another thread.
+	DeepFieldLibrary	*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	NSFileManager		*theManager		= [NSFileManager defaultManager];
+	NSString			*theSavedCache	= [theLibrary cacheFolder],
+						*theCache		= [aFolder stringByAppendingPathComponent:@"Prepared"],
+						*thePath;
+	NSData				*theTile		= [NSMutableData dataWithLength:1000000],
+						*theRecord		= [@"0123456789" dataUsingEncoding:NSUTF8StringEncoding];
+	NSArray<NSString *>	*theNames		= @[@"A-shown-first", @"B", @"C-kept", @"D-shown-last"];
+	NSArray<NSString *>	*theLeft			= nil;
+	unsigned long long	theRemoved;
+	NSUInteger			k;
+	int					theWait;
+
+	[theManager removeItemAtPath:theCache error:NULL];
+	for (k = 0; k < [theNames count]; k++)
+	{
+		thePath = [theCache stringByAppendingPathComponent:theNames[k]];
+		[theManager createDirectoryAtPath:thePath withIntermediateDirectories:YES attributes:nil error:NULL];
+		(void) [theTile writeToFile:[thePath stringByAppendingPathComponent:@"tile-0-0-0.png"] atomically:NO];
+		(void) [theRecord writeToFile:[thePath stringByAppendingPathComponent:@"prepared.plist"] atomically:NO];
+		(void) [theManager setAttributes:@{NSFileModificationDate: [NSDate dateWithTimeIntervalSinceNow:-86400.0 * (10.0 - k)]}
+							ofItemAtPath:[thePath stringByAppendingPathComponent:@"prepared.plist"] error:NULL];
+	}
+	thePath = [theCache stringByAppendingPathComponent:@"E-being-prepared"];	//	(no record yet)
+	[theManager createDirectoryAtPath:thePath withIntermediateDirectories:YES attributes:nil error:NULL];
+	(void) [theTile writeToFile:[thePath stringByAppendingPathComponent:@"tile-0-0-0.png"] atomically:NO];
+	thePath = [theCache stringByAppendingPathComponent:@"Removed-left-by-an-earlier-trim"];
+	[theManager createDirectoryAtPath:thePath withIntermediateDirectories:YES attributes:nil error:NULL];
+	(void) [theTile writeToFile:[thePath stringByAppendingPathComponent:@"tile-0-0-0.png"] atomically:NO];
+	Check([FolderNames(theCache) count] == 6, [NSString stringWithFormat:@"Save disk space:  the test's six folders are made (%@)",
+		[FolderNames(theCache) componentsJoinedByString:@", "]]);
+
+	[theLibrary setCacheFolder:theCache];
+	theRemoved = [theLibrary trimPreparedImagesTo:2.5e6 keeping:[theCache stringByAppendingPathComponent:@"C-kept"]];
+	Check(theRemoved == 2000020,
+		[NSString stringWithFormat:@"Save disk space, to 2.5 MB:  the two folders shown longest ago, 2,000,020 bytes, are removed (%llu)", theRemoved]);
+	Check( ! [theManager fileExistsAtPath:[theCache stringByAppendingPathComponent:@"A-shown-first"]]
+	   && ! [theManager fileExistsAtPath:[theCache stringByAppendingPathComponent:@"B"]],
+		@"they are gone at once");
+	Check([theManager fileExistsAtPath:[theCache stringByAppendingPathComponent:@"C-kept/prepared.plist"]]
+	   && [theManager fileExistsAtPath:[theCache stringByAppendingPathComponent:@"D-shown-last/prepared.plist"]]
+	   && [theManager fileExistsAtPath:[theCache stringByAppendingPathComponent:@"E-being-prepared/tile-0-0-0.png"]],
+		@"the folder kept, though shown before the last, the folder shown last, and the folder being prepared are left");
+	for (theWait = 0; theWait < 100; theWait++)	//	(at most 10 seconds)
+	{
+		theLeft = FolderNames(theCache);
+		if ([theLeft isEqualToArray:@[@"C-kept", @"D-shown-last", @"E-being-prepared"]])
+			break;
+		[NSThread sleepForTimeInterval:0.1];
+	}
+	Check([theLeft isEqualToArray:@[@"C-kept", @"D-shown-last", @"E-being-prepared"]],
+		[NSString stringWithFormat:@"and then the removed folders, and the one that an earlier trim left, are gone from the disk (%@)",
+			[theLeft componentsJoinedByString:@", "]]);
+
+	theRemoved = [theLibrary trimPreparedImagesTo:1e12 keeping:nil];
+	Check(theRemoved == 0 && [FolderNames(theCache) count] == 3,
+		[NSString stringWithFormat:@"Save disk space, to 1,000 GB:  nothing is removed (%llu)", theRemoved]);
+	theRemoved = [theLibrary trimPreparedImagesTo:0.0 keeping:nil];
+	Check(theRemoved == 2000020 && [theManager fileExistsAtPath:[theCache stringByAppendingPathComponent:@"E-being-prepared"]]
+	   && ! [theManager fileExistsAtPath:[theCache stringByAppendingPathComponent:@"C-kept"]]
+	   && ! [theManager fileExistsAtPath:[theCache stringByAppendingPathComponent:@"D-shown-last"]],
+		[NSString stringWithFormat:@"Save disk space, to nothing, with no folder kept:  every prepared folder goes, but not the one "
+			@"being prepared (%llu bytes)", theRemoved]);
+	[theLibrary setCacheFolder:@""];
+	Check([theLibrary trimPreparedImagesTo:0.0 keeping:nil] == 0, @"no folder for the prepared images:  nothing removed");
+	printf("    Save disk space:  the folders of the fields shown longest ago removed first, down to the limit;  the folder kept "
+		   "and the one being prepared left\n");
+
+	[theLibrary setCacheFolder:theSavedCache];
+	[theManager removeItemAtPath:theCache error:NULL];
 }
 
 
@@ -461,11 +988,70 @@ static NSString *Download(const DeepFieldInfo *aField, NSString *aFolder, bool a
 	return (theError != nil ? theError : @"");
 }
 
-static int64_t SizeOf(NSString *aPath)
+static NSString *Fetch(const DeepFieldInfo *aField, NSString *aFolder, int aCancel, DeepFieldFetch **aFetch, unsigned int *aStarts,
+	double *aLastFraction)
 {
-	NSDictionary	*theAttributes	= [[NSFileManager defaultManager] attributesOfItemAtPath:aPath error:NULL];
+	//	Since version 6.3.11:  runs a field's fetch from its sources to its end;  returns "" when the file is in place, or
+	//	the fetch's error.  aCancel 1 cancels the fetch once some of the file has come, and 2 at once, while it waits for
+	//	GitHub's list.  *aStarts counts the downloads begun (each source's progress begins at 0).
+	__block bool			theDoneFlag		= false;
+	__block NSString		*theError		= nil;
+	__block double			theFraction		= 0.0;
+	__block unsigned int	theStarts		= 0;
+	__block DeepFieldFetch	*theFetch		= nil;
+	DeepFieldFetch			*theResult;
+	NSDate					*theLimit		= [NSDate dateWithTimeIntervalSinceNow:60.0];
 
-	return (theAttributes != nil ? (int64_t) [theAttributes fileSize] : -1);
+	theFetch = [[DeepFieldFetch alloc] initWithField:aField toFolder:aFolder
+		progress:^(double aFraction)
+		{
+			if (aFraction == 0.0)
+				theStarts++;
+			theFraction = aFraction;
+			if (aCancel == 1 && aFraction > 0.0)
+				[theFetch cancel];
+		}
+		completion:^(NSString *anError)
+		{
+			theError	= anError;
+			theDoneFlag	= true;
+		}];
+	[theFetch start];
+	if (aCancel == 2)
+		[theFetch cancel];
+	while ( ! theDoneFlag && [theLimit timeIntervalSinceNow] > 0.0 )
+		[[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+	if ( ! theDoneFlag )
+	{
+		[theFetch cancel];
+		theError = @"(the fetch didn't end within a minute)";
+	}
+	theResult	= theFetch;
+	theFetch	= nil;	//	(the progress block held it)
+	if (aFetch != NULL)
+		*aFetch = theResult;
+	if (aStarts != NULL)
+		*aStarts = theStarts;
+	if (aLastFraction != NULL)
+		*aLastFraction = theFraction;
+	return (theError != nil ? theError : @"");
+}
+
+static NSString *Tried(DeepFieldFetch *aFetch)
+{
+	//	The paths of the addresses that a fetch tried, in order:  "/asset, /file".
+	NSMutableArray<NSString *>	*thePaths	= [NSMutableArray array];
+
+	for (NSURL *theURL in [aFetch tried])
+		[thePaths addObject:[theURL path]];
+	return [thePaths componentsJoinedByString:@", "];
+}
+
+static const char *OneLine(NSString *aLog)
+{
+	//	The test server's log on one line.
+	return [[[aLog stringByTrimmingCharactersInSet:[NSCharacterSet newlineCharacterSet]]
+				stringByReplacingOccurrencesOfString:@"\n" withString:@" | "] UTF8String];
 }
 
 static NSDictionary *PartRecordOf(const DeepFieldInfo *aField)
@@ -525,8 +1111,13 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	__block NSString	*theSpeedError;
 	DeepFieldSpeedTest	*theSpeedTest;
 	NSDate			*theLimit;
+	DeepFieldInfo	theGitHubField;
+	DeepFieldFetch	*theFetch;
+	NSString		*theAsset,
+					*theReleasesURL;
+	unsigned int	theStarts;
 
-	printf("5.  Downloads from a web server on this Mac\n");
+	printf("7.  Downloads from a web server on this Mac\n");
 	if ( ! [theImage writeToFile:theImagePath atomically:NO] )
 	{
 		Check(false, @"the test image couldn't be written");
@@ -699,7 +1290,7 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	printf("    a download at about 4 MB a second notes %s a second\n", [DeepFieldBytesText(theSpeed) UTF8String]);
 	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
 
-	printf("6.  The speed test\n");
+	printf("8.  The speed test\n");
 	(void) Ask(@"/control?rate=2000000");
 	(void) Ask(@"/log");
 	theSpeedDoneFlag	= false;
@@ -723,6 +1314,206 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 	printf("    at about 2 MB a second, the speed test measured %s a second\n", [DeepFieldBytesText(theMeasured) UTF8String]);
 	(void) Ask(@"/control?rate=0");
 
+	//	Since version 6.3.11:  a field's sources.  The server stands in for GitHub's list of the program's releases
+	//	(/releases) and for a release's file (/asset, which GitHub sends from another address, /asset-data).
+	printf("9.  A field's sources:  the program's releases on GitHub first, then the field's own address (since version 6.3.11)\n");
+	theReleasesURL				= gDeepFieldReleasesURL;
+	gDeepFieldReleasesURL		= [NSString stringWithFormat:@"http://127.0.0.1:%d/releases?name=DownloadTest.png", gPort];
+	theAsset					= [NSString stringWithFormat:@"http://127.0.0.1:%d/asset", gPort];
+	theGitHubField				= theField;
+	theGitHubField.itsOnGitHub	= true;
+	[[DeepFieldReleaseFinder sharedFinder] forget];
+	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+	[[NSUserDefaults standardUserDefaults] removeObjectForKey:kPrefPartialDownloads];
+	(void) Ask(@"/control?etag=v1");	//	(as at first:  the file's ETag became "v2" above)
+	(void) Ask(@"/log");
+
+	//	the newest release's file, which GitHub sends from another address
+	theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, &theStarts, &theFraction);
+	theLog = Ask(@"/log");
+	Check([theError isEqualToString:@""] && SizeOf(theFinal) == theLength && [DeepFieldSHA256OfFile(theFinal) isEqualToString:theSHA256],
+		[NSString stringWithFormat:@"from the release's file, the file in place:  \"%@\"", theError]);
+	Check([Tried(theFetch) isEqualToString:@"/asset"] && [[[theFetch source] absoluteString] isEqualToString:theAsset]
+	   && ! [theFetch refused] && theStarts == 1,
+		[NSString stringWithFormat:@"the newest release's file, not a draft's, an older release's or one still being uploaded:  %@", Tried(theFetch)]);
+	Check([theLog isEqualToString:@"releases asset\nasset ok range=None\nasset-data range=None if-range=None status=200\n"],
+		[NSString stringWithFormat:@"GitHub's list asked for, then the release's file, sent from another address:  \"%@\"", theLog]);
+	CheckNear(theFraction, 1.0, 1e-9, @"from the release's file, the progress ends at 1");
+	Check(SizeOf(thePart) < 0 && PartRecordOf(&theField) == nil, @"from the release's file, no part or record is left");
+	printf("    sources, the release's file:  %s\n", OneLine(theLog));
+	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+
+	//	GitHub's list is asked for once while the program runs
+	theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+	theLog = Ask(@"/log");
+	Check([theError isEqualToString:@""] && [Tried(theFetch) isEqualToString:@"/asset"]
+	   && [theLog isEqualToString:@"asset ok range=None\nasset-data range=None if-range=None status=200\n"],
+		[NSString stringWithFormat:@"GitHub's list is asked for once:  \"%@\", %@, \"%@\"", theError, Tried(theFetch), theLog]);
+	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+
+	//	a field not from GitHub:  its own address, and GitHub isn't asked
+	theError = Fetch(&theField, theDownloads, 0, &theFetch, NULL, NULL);
+	theLog = Ask(@"/log");
+	Check([theError isEqualToString:@""] && [Tried(theFetch) isEqualToString:@"/file"] && [theLog isEqualToString:@"range=None if-range=None status=200\n"],
+		[NSString stringWithFormat:@"a field not from GitHub comes from its own address:  \"%@\", %@, \"%@\"", theError, Tried(theFetch), theLog]);
+	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+
+	//	the release's file missing, wrong or failing:  the field's own address
+	for (NSString *theMode in @[@"missing", @"wrong", @"error"])
+	{
+		(void) Ask([@"/control?asset=" stringByAppendingString:theMode]);
+		theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, &theStarts, &theFraction);
+		theLog = Ask(@"/log");
+		Check([theError isEqualToString:@""] && SizeOf(theFinal) == theLength && [DeepFieldSHA256OfFile(theFinal) isEqualToString:theSHA256],
+			[NSString stringWithFormat:@"the release's file %@:  the file in place from the field's own address (\"%@\")", theMode, theError]);
+		Check([Tried(theFetch) isEqualToString:@"/asset, /file"] && ! [theFetch refused] && theStarts == 2,
+			[NSString stringWithFormat:@"the release's file %@:  then the field's own address:  %@ (%u downloads begun)", theMode, Tried(theFetch), theStarts]);
+		Check([theLog isEqualToString:[NSString stringWithFormat:@"asset %@ range=None\nrange=None if-range=None status=200\n", theMode]],
+			[NSString stringWithFormat:@"the release's file %@:  \"%@\"", theMode, theLog]);
+		CheckNear(theFraction, 1.0, 1e-9, [NSString stringWithFormat:@"the release's file %@:  the progress ends at 1", theMode]);
+		Check(SizeOf(thePart) < 0 && PartRecordOf(&theField) == nil,
+			[NSString stringWithFormat:@"the release's file %@:  no part or record is left", theMode]);
+		printf("    sources, the release's file %s:  %s\n", [theMode UTF8String], OneLine(theLog));
+		[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+	}
+	(void) Ask(@"/control?asset=ok");
+
+	//	no release with the file, GitHub's list refused (as when GitHub limits the requests), or not JSON:  the field's
+	//	own address;  a list that couldn't be had is asked for again by the next fetch
+	for (NSString *theMode in @[@"none", @"error", @"badjson"])
+	{
+		[[DeepFieldReleaseFinder sharedFinder] forget];
+		(void) Ask([@"/control?releases=" stringByAppendingString:theMode]);
+		theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+		theLog = Ask(@"/log");
+		Check([theError isEqualToString:@""] && SizeOf(theFinal) == theLength && [Tried(theFetch) isEqualToString:@"/file"]
+		   && [theLog isEqualToString:[NSString stringWithFormat:@"releases %@\nrange=None if-range=None status=200\n", theMode]],
+			[NSString stringWithFormat:@"GitHub's list %@:  the field's own address:  \"%@\", %@, \"%@\"", theMode, theError, Tried(theFetch), theLog]);
+		printf("    sources, GitHub's list %s:  %s\n", [theMode UTF8String], OneLine(theLog));
+		[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+	}
+	theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+	theLog = Ask(@"/log");
+	Check([theError isEqualToString:@""] && [theLog hasPrefix:@"releases badjson\n"],
+		[NSString stringWithFormat:@"a list that couldn't be read is asked for again:  \"%@\"", theLog]);
+	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+
+	//	a download broken by the network isn't refused:  it goes on from the address it came from, the release's file,
+	//	through GitHub's redirection
+	[[DeepFieldReleaseFinder sharedFinder] forget];
+	(void) Ask(@"/control?releases=asset");
+	(void) Ask(@"/control?break=1000000");
+	theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+	theLog = Ask(@"/log");
+	thePartSize = SizeOf(thePart);
+	Check([theError rangeOfString:@"the next download goes on from there"].location != NSNotFound && [Tried(theFetch) isEqualToString:@"/asset"]
+	   && ! [theFetch refused],
+		[NSString stringWithFormat:@"a download from the release's file broken by the network isn't refused, and no other address is tried:  \"%@\", %@",
+			theError, Tried(theFetch)]);
+	Check(thePartSize > 0 && thePartSize <= 1000000 && [PartRecordOf(&theField)[@"URL"] isEqual:theAsset]
+	   && [PartRecordOf(&theField)[@"Validator"] isEqual:@"\"v1\""],
+		[NSString stringWithFormat:@"its part is kept (%lld bytes), with the release's address in its record:  %@", (long long) thePartSize,
+			PartRecordOf(&theField)]);
+	Check([theLog isEqualToString:@"releases asset\nasset ok range=None\nasset-data range=None if-range=None status=200\n"],
+		[NSString stringWithFormat:@"the broken download:  \"%@\"", theLog]);
+	theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, &theFraction);
+	theLog = Ask(@"/log");
+	Check([theError isEqualToString:@""] && SizeOf(theFinal) == theLength && [DeepFieldSHA256OfFile(theFinal) isEqualToString:theSHA256]
+	   && [Tried(theFetch) isEqualToString:@"/asset"],
+		[NSString stringWithFormat:@"the next goes on from the release's file:  \"%@\", %@", theError, Tried(theFetch)]);
+	//	macOS may or may not carry the request's Range and If-Range on through a redirection:  the file is whole either way
+	//	(the check of its checksum tells), and the notes say which way GitHub's Mac went.
+	theExpectedLog = [NSString stringWithFormat:@"asset ok range=bytes=%lld-\n", (long long) thePartSize];
+	if ([theLog isEqualToString:[theExpectedLog stringByAppendingString:@"asset-data range=None if-range=None status=200\n"]])
+		printf("    note:  macOS didn't carry the request for the rest on through GitHub's redirection, so the whole file came again\n");
+	else
+	if ([theLog isEqualToString:[theExpectedLog stringByAppendingFormat:@"asset-data range=bytes=%lld- if-range=None status=206\n",
+									(long long) thePartSize]])
+		printf("    note:  macOS carried the request for the rest through GitHub's redirection, but not its If-Range;  the file's "
+				"checksum still checks the whole file\n");
+	else
+		Check([theLog isEqualToString:[theExpectedLog stringByAppendingFormat:@"asset-data range=bytes=%lld- if-range=\"v1\" status=206\n",
+									(long long) thePartSize]],
+			[NSString stringWithFormat:@"it asks the release's address for the rest, and gets it through the redirection:  \"%@\"", theLog]);
+	CheckNear(theFraction, 1.0, 1e-9, @"resumed from the release's file, the progress ends at 1");
+	Check(SizeOf(thePart) < 0 && PartRecordOf(&theField) == nil, @"resumed from the release's file, no part or record is left");
+	printf("    sources, resumed from the release's file:  %s\n", OneLine(theLog));
+	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+
+	//	a part from the field's own address goes on from there, though a release now has the file
+	[[DeepFieldReleaseFinder sharedFinder] forget];
+	(void) Ask(@"/control?releases=none");
+	(void) Ask(@"/control?break=1000000");
+	(void) Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+	thePartSize = SizeOf(thePart);
+	Check(thePartSize > 0 && [PartRecordOf(&theField)[@"URL"] isEqual:theURL], @"a broken download from the field's own address leaves its part");
+	[[DeepFieldReleaseFinder sharedFinder] forget];
+	(void) Ask(@"/control?releases=asset");
+	(void) Ask(@"/log");
+	theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+	theLog = Ask(@"/log");
+	Check([theError isEqualToString:@""] && SizeOf(theFinal) == theLength && [Tried(theFetch) isEqualToString:@"/file"]
+	   && [theLog isEqualToString:[NSString stringWithFormat:@"releases asset\nrange=bytes=%lld- if-range=\"v1\" status=206\n", (long long) thePartSize]],
+		[NSString stringWithFormat:@"a part goes on from the address it came from, before the release's file:  \"%@\", %@, \"%@\"",
+			theError, Tried(theFetch), theLog]);
+	printf("    sources, a part from the field's own address:  %s\n", OneLine(theLog));
+	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+
+	//	the part's own address now refuses:  the part is dropped, and the next address gives the whole file
+	(void) Ask(@"/control?break=1000000");
+	(void) Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+	thePartSize = SizeOf(thePart);
+	Check(thePartSize > 0 && [PartRecordOf(&theField)[@"URL"] isEqual:theAsset], @"a broken download from the release's file leaves its part");
+	(void) Ask(@"/control?asset=missing");
+	(void) Ask(@"/log");
+	theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+	theLog = Ask(@"/log");
+	Check([theError isEqualToString:@""] && SizeOf(theFinal) == theLength && [DeepFieldSHA256OfFile(theFinal) isEqualToString:theSHA256]
+	   && [Tried(theFetch) isEqualToString:@"/asset, /file"]
+	   && [theLog isEqualToString:[NSString stringWithFormat:@"asset missing range=bytes=%lld-\nrange=None if-range=None status=200\n", (long long) thePartSize]],
+		[NSString stringWithFormat:@"when the part's address refuses, the next address gives the whole file:  \"%@\", %@, \"%@\"",
+			theError, Tried(theFetch), theLog]);
+	Check(SizeOf(thePart) < 0 && PartRecordOf(&theField) == nil, @"and no part or record is left");
+	[[NSFileManager defaultManager] removeItemAtPath:theFinal error:NULL];
+
+	//	every source refused
+	(void) Ask(@"/control?fail=404");
+	theError = Fetch(&theGitHubField, theDownloads, 0, &theFetch, NULL, NULL);
+	theLog = Ask(@"/log");
+	Check([theError isEqualToString:@"The server answered 404."] && [theFetch refused] && [Tried(theFetch) isEqualToString:@"/asset, /file"],
+		[NSString stringWithFormat:@"every source refused:  the last one's answer, and refused:  \"%@\", %@", theError, Tried(theFetch)]);
+	Check([theLog isEqualToString:@"asset missing range=None\nrange=None if-range=None status=404\n"],
+		[NSString stringWithFormat:@"every source refused:  \"%@\"", theLog]);
+	Check(SizeOf(theFinal) < 0 && SizeOf(thePart) < 0 && PartRecordOf(&theField) == nil, @"every source refused:  no file, part or record");
+	printf("    sources, every one refused:  %s\n", OneLine(theLog));
+	(void) Ask(@"/control?fail=404");
+	theError = Fetch(&theField, theDownloads, 0, &theFetch, NULL, NULL);
+	Check([theError isEqualToString:@"The server answered 404."] && [theFetch refused] && [Tried(theFetch) isEqualToString:@"/file"],
+		[NSString stringWithFormat:@"a field not from GitHub whose address refuses is refused:  \"%@\", %@", theError, Tried(theFetch)]);
+	(void) Ask(@"/control?asset=ok");
+
+	//	a fetch cancelled during its download, and while it waits for GitHub's list
+	(void) Ask(@"/control?stall=300000");
+	theError = Fetch(&theGitHubField, theDownloads, 1, &theFetch, NULL, NULL);
+	Check([theError isEqualToString:@"Cancelled."] && [Tried(theFetch) isEqualToString:@"/asset"] && ! [theFetch refused],
+		[NSString stringWithFormat:@"cancelled during its download:  \"%@\", %@", theError, Tried(theFetch)]);
+	Check(SizeOf(thePart) < 0 && SizeOf(theFinal) < 0 && PartRecordOf(&theField) == nil, @"a cancelled fetch leaves no part, file or record");
+	[[DeepFieldReleaseFinder sharedFinder] forget];
+	(void) Ask(@"/control?releases=slow");
+	(void) Ask(@"/log");
+	theError = Fetch(&theGitHubField, theDownloads, 2, &theFetch, NULL, NULL);
+	Check([theError isEqualToString:@"Cancelled."] && [[theFetch tried] count] == 0 && ! [theFetch refused],
+		[NSString stringWithFormat:@"cancelled while it waits for GitHub's list:  \"%@\", %lu tried", theError, (unsigned long) [[theFetch tried] count]]);
+	theLimit = [NSDate dateWithTimeIntervalSinceNow:4.5];	//	(the list comes after 3 seconds)
+	while ([theLimit timeIntervalSinceNow] > 0.0)
+		[[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+	theLog = Ask(@"/log");
+	Check([theLog isEqualToString:@"releases slow\n"] && SizeOf(thePart) < 0 && SizeOf(theFinal) < 0,
+		[NSString stringWithFormat:@"and no download begins when the list comes:  \"%@\"", theLog]);
+	[[DeepFieldReleaseFinder sharedFinder] forget];
+	(void) Ask(@"/control?releases=asset");
+	gDeepFieldReleasesURL = theReleasesURL;
+
 	[[theInput fileHandleForWriting] closeFile];	//	the server stops
 	theLimit = [NSDate dateWithTimeIntervalSinceNow:5.0];
 	while ([theServer isRunning] && [theLimit timeIntervalSinceNow] > 0.0)
@@ -735,71 +1526,233 @@ static void TestDownloads(NSString *aServerScript, NSString *aFolder)
 }
 
 
-#pragma mark - NASA's server
+#pragma mark - NASA's and ESA's servers, and GitHub's list of releases
+
+//	A request for the first byte of a file, as a resumed download asks for the rest, followed through redirections.  Since
+//	version 6.3.11 it reads only the answer's headers and then cancels the request, so that a server, or a redirection,
+//	that drops the Range and sends the whole file (GitHub's large files are up to 645 MB) costs nothing.
+@interface FirstByteAsker : NSObject <NSURLSessionDataDelegate>
+{
+@public
+	NSHTTPURLResponse		*itsResponse;
+	NSString				*itsProblem;
+	dispatch_semaphore_t	itsDone;
+}
+@end
+
+@implementation FirstByteAsker
+
+- (void)URLSession:(NSURLSession *)aSession dataTask:(NSURLSessionDataTask *)aTask didReceiveResponse:(NSURLResponse *)aResponse
+	completionHandler:(void (^)(NSURLSessionResponseDisposition))aHandler
+{
+	itsResponse = ([aResponse isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *) aResponse : nil);
+	aHandler(NSURLSessionResponseCancel);	//	the headers are all that's needed
+}
+
+- (void)URLSession:(NSURLSession *)aSession task:(NSURLSessionTask *)aTask didCompleteWithError:(NSError *)anError
+{
+	if (itsResponse == nil)
+		itsProblem = (anError != nil ? [anError localizedDescription] : @"(no answer)");
+	dispatch_semaphore_signal(itsDone);
+}
+
+@end
+
+static NSHTTPURLResponse *AskFirstByte(NSURL *aURL, NSString **aProblem)
+{
+	//	The answer's headers, or nil with *aProblem saying why no answer came.
+	FirstByteAsker		*theAsker	= [[FirstByteAsker alloc] init];
+	NSMutableURLRequest	*theRequest	= [NSMutableURLRequest requestWithURL:aURL];
+	NSURLSession		*theSession;
+	NSHTTPURLResponse	*theResponse	= nil;
+	NSString			*theProblem		= @"(no answer within 40 seconds)";
+
+	theAsker->itsDone = dispatch_semaphore_create(0);
+	[theRequest setValue:@"bytes=0-0" forHTTPHeaderField:@"Range"];
+	[theRequest setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+	[theRequest setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+	[theRequest setTimeoutInterval:30.0];
+	theSession = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
+											   delegate:theAsker delegateQueue:nil];
+	[[theSession dataTaskWithRequest:theRequest] resume];
+	if (dispatch_semaphore_wait(theAsker->itsDone, dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC)) == 0)
+	{
+		theResponse	= theAsker->itsResponse;
+		theProblem	= theAsker->itsProblem;
+		[theSession finishTasksAndInvalidate];
+	}
+	else
+		[theSession invalidateAndCancel];
+	if (aProblem != NULL)
+		*aProblem = (theResponse != nil ? nil : (theProblem != nil ? theProblem : @"(no answer)"));
+	return theResponse;
+}
+
+static bool ReadRange(NSHTTPURLResponse *aResponse, long long *aFirst, long long *aLast, long long *aLength)
+{
+	//	The answer's Content-Range, "bytes <first>-<last>/<length>".
+	NSString	*theRange	= [aResponse valueForHTTPHeaderField:@"Content-Range"];
+	NSScanner	*theScanner	= (theRange != nil ? [NSScanner scannerWithString:theRange] : nil);
+
+	*aFirst = *aLast = *aLength = -1;
+	if ( ! ([theScanner scanString:@"bytes" intoString:NULL] && [theScanner scanLongLong:aFirst]
+		 && [theScanner scanString:@"-" intoString:NULL] && [theScanner scanLongLong:aLast]
+		 && [theScanner scanString:@"/" intoString:NULL] && [theScanner scanLongLong:aLength]) )
+	{
+		*aFirst = *aLast = *aLength = -1;
+		return false;
+	}
+	return true;
+}
+
+static void TestGitHubReleases(void)
+{
+	//	Since version 6.3.11:  GitHub's list of the program's releases, read as the program reads it, and the first byte of
+	//	each of the four large files that a release has, which must be the file of the table's size.  GitHub limits the
+	//	requests that aren't signed in (60 an hour from one address, which GitHub's runners may share), so a list that
+	//	can't be had gives a warning.
+	__block NSData				*theData		= nil;
+	__block NSHTTPURLResponse	*theResponse	= nil;
+	__block NSString			*theProblem		= nil;
+	dispatch_semaphore_t		theSemaphore	= dispatch_semaphore_create(0);
+	NSMutableURLRequest			*theRequest		= [NSMutableURLRequest requestWithURL:[NSURL URLWithString:gDeepFieldReleasesURL]];
+	NSString					*theWhy			= nil;	//	why the list couldn't be had
+	NSHTTPURLResponse			*theAnswer;
+	NSURL						*theAsset;
+	NSString					*theAssetProblem;
+	id							theList;
+	long long					theFirst,
+								theLast,
+								theLength;
+	unsigned int				i;
+
+	[theRequest setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+	[theRequest setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+	[theRequest setTimeoutInterval:30.0];
+	[[[NSURLSession sharedSession] dataTaskWithRequest:theRequest
+		completionHandler:^(NSData *aData, NSURLResponse *aResponse, NSError *anError)
+		{
+			theData		= aData;
+			theResponse	= ([aResponse isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *) aResponse : nil);
+			theProblem	= (anError != nil ? [anError localizedDescription] : nil);
+			dispatch_semaphore_signal(theSemaphore);
+		}] resume];
+	if (dispatch_semaphore_wait(theSemaphore, dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC)) != 0)
+		theWhy = @"no answer within 40 seconds";	//	(the request's own variables aren't read:  it may still answer)
+	else
+	if (theResponse == nil)
+		theWhy = (theProblem != nil ? theProblem : @"no answer");
+	else
+	if ([theResponse statusCode] != 200)
+		theWhy = [NSString stringWithFormat:@"status %ld", (long) [theResponse statusCode]];
+	if (theWhy != nil)
+	{
+		printf("    warning:  GitHub's list of the program's releases couldn't be had (%s), so these checks weren't made;  the program "
+				"would then download the four large fields from NASA's and ESA's sites\n", [theWhy UTF8String]);
+		return;
+	}
+	theList = (theData != nil ? [NSJSONSerialization JSONObjectWithData:theData options:0 error:NULL] : nil);
+	Check([theList isKindOfClass:[NSArray class]], @"GitHub's list of the program's releases is a list");
+	printf("    GitHub's releases:  %lu in its list\n", (unsigned long) ([theList isKindOfClass:[NSArray class]] ? [theList count] : 0));
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+	{
+		const DeepFieldInfo	*f	= &gDeepFields[i];
+
+		if ( ! f->itsOnGitHub )
+			continue;
+		theAsset = DeepFieldReleaseAssetURL(theData, f->itsFile);
+		if (theAsset == nil)
+		{
+			printf("    GitHub's releases:  %-26s in no release yet, so it comes from %s\n", f->itsFile,
+					[[[NSURL URLWithString:@(f->itsURL)] host] UTF8String]);
+			continue;
+		}
+		theAnswer = AskFirstByte(theAsset, &theAssetProblem);
+		if (theAnswer == nil)
+		{
+			printf("    warning:  GitHub's releases:  %s not reached:  %s\n", f->itsFile, [theAssetProblem UTF8String]);
+			continue;
+		}
+		(void) ReadRange(theAnswer, &theFirst, &theLast, &theLength);
+		Check([theAnswer statusCode] == 206 && theFirst == 0 && theLast == 0,
+			[NSString stringWithFormat:@"GitHub's releases:  %s:  a part of the file is served (status %ld, Content-Range \"%@\")",
+				f->itsFile, (long) [theAnswer statusCode], [theAnswer valueForHTTPHeaderField:@"Content-Range"]]);
+		CheckNear(theLength / 1e6, f->itsMegabytes, 0.005, [NSString stringWithFormat:@"GitHub's releases:  %s:  the file's size in MB", f->itsFile]);
+		printf("    GitHub's releases:  %-26s %s:  %ld, %lld bytes\n", f->itsFile, [[theAsset absoluteString] UTF8String],
+				(long) [theAnswer statusCode], theLength);
+	}
+}
 
 static int TestLive(void)
 {
 	//	The first byte of each file that the program downloads:  the answer must be a part (206), and its
 	//	Content-Range must give the file's size in the table.  Returns 3 if NASA's server couldn't be reached.
-	unsigned int	i,
-					theAsked	= 0,
-					theReached	= 0;
+	//	Since version 6.3.11 the same for ESA's two files, with warnings rather than failures, since ESA's site
+	//	is out of the program's hands (the program falls back on the two steps of the user's), and GitHub's list
+	//	of the program's releases.
+	unsigned int		i,
+						theAsked	= 0,
+						theReached	= 0;
+	NSURL				*theURL;
+	NSString			*theProblem,
+						*theRange,
+						*theETag;
+	NSHTTPURLResponse	*theResponse;
+	long long			theFirst,
+						theLast,
+						theLength;
+	bool				theESAFlag,
+						theRangeFlag;
 
-	printf("7.  NASA's server (--live)\n");
+	printf("10.  NASA's and ESA's servers, and GitHub's list of the program's releases (--live)\n");
 	for (i = 0; i < NUM_DEEP_FIELDS; i++)
 	{
-		const DeepFieldInfo		*f				= &gDeepFields[i];
-		__block NSHTTPURLResponse	*theResponse	= nil;
-		__block NSError			*theError		= nil;
-		dispatch_semaphore_t	theSemaphore	= dispatch_semaphore_create(0);
-		NSMutableURLRequest		*theRequest;
-		NSString				*theRange,
-								*theETag;
-		long long				theFirst		= -1,
-								theLast			= -1,
-								theLength		= -1;
-		NSScanner				*theScanner;
+		const DeepFieldInfo	*f	= &gDeepFields[i];
 
 		if (f->itsURL[0] == 0)
 			continue;
-		theAsked++;
-		theRequest = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@(f->itsURL)]];
-		[theRequest setValue:@"bytes=0-0" forHTTPHeaderField:@"Range"];
-		[theRequest setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
-		[theRequest setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
-		[theRequest setTimeoutInterval:30.0];
-		[[[NSURLSession sharedSession] dataTaskWithRequest:theRequest
-			completionHandler:^(NSData *aData, NSURLResponse *aResponse, NSError *anError)
-			{
-				theResponse	= ([aResponse isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *) aResponse : nil);
-				theError	= anError;
-				dispatch_semaphore_signal(theSemaphore);
-			}] resume];
-		dispatch_semaphore_wait(theSemaphore, dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC));
+		theURL		= [NSURL URLWithString:@(f->itsURL)];
+		theESAFlag	= ([[theURL host] isEqualToString:@"esawebb.org"] || [[theURL host] hasSuffix:@".esawebb.org"]);
+		if ( ! theESAFlag )
+			theAsked++;
+		theResponse = AskFirstByte(theURL, &theProblem);
 		if (theResponse == nil)
 		{
-			printf("    %-26s not reached:  %s\n", f->itsKey, theError != nil ? [[theError localizedDescription] UTF8String] : "(no answer)");
+			printf("    %s%-26s not reached:  %s\n", theESAFlag ? "warning:  ESA's site:  " : "", f->itsKey, [theProblem UTF8String]);
 			continue;
 		}
-		theReached++;
-		theRange	= [theResponse valueForHTTPHeaderField:@"Content-Range"];
-		theETag		= [theResponse valueForHTTPHeaderField:@"ETag"];
-		theScanner	= (theRange != nil ? [NSScanner scannerWithString:theRange] : nil);
-		if ( ! ([theScanner scanString:@"bytes" intoString:NULL] && [theScanner scanLongLong:&theFirst]
-			 && [theScanner scanString:@"-" intoString:NULL] && [theScanner scanLongLong:&theLast]
-			 && [theScanner scanString:@"/" intoString:NULL] && [theScanner scanLongLong:&theLength]) )
-			theLength = -1;
-		Check([theResponse statusCode] == 206 && theFirst == 0 && theLast == 0,
-			[NSString stringWithFormat:@"%s:  a part of the file is served (status %ld, Content-Range \"%@\")",
-				f->itsKey, (long) [theResponse statusCode], theRange]);
-		CheckNear(theLength / 1e6, f->itsMegabytes, 0.005, [NSString stringWithFormat:@"%s:  the file's size in MB", f->itsKey]);
+		if ( ! theESAFlag )
+			theReached++;
+		theRange		= [theResponse valueForHTTPHeaderField:@"Content-Range"];
+		theETag			= [theResponse valueForHTTPHeaderField:@"ETag"];
+		theRangeFlag	= ReadRange(theResponse, &theFirst, &theLast, &theLength);
+		if ( ! theESAFlag )
+		{
+			Check([theResponse statusCode] == 206 && theFirst == 0 && theLast == 0,
+				[NSString stringWithFormat:@"%s:  a part of the file is served (status %ld, Content-Range \"%@\")",
+					f->itsKey, (long) [theResponse statusCode], theRange]);
+			CheckNear(theLength / 1e6, f->itsMegabytes, 0.005, [NSString stringWithFormat:@"%s:  the file's size in MB", f->itsKey]);
+		}
+		else
+		if ([theResponse statusCode] >= 400)
+			printf("    warning:  ESA's site:  %s:  it refused the request (status %ld):  the program's download would end with the "
+					"card's two steps of the user's\n", f->itsKey, (long) [theResponse statusCode]);
+		else
+		if ( ! ([theResponse statusCode] == 206 && theRangeFlag && theFirst == 0 && theLast == 0) )
+			printf("    warning:  ESA's site:  %s:  it doesn't serve a part of the file (status %ld, Content-Range \"%s\"):  a broken "
+					"download of it would start again\n", f->itsKey, (long) [theResponse statusCode], theRange != nil ? [theRange UTF8String] : "none");
+		else
+		if (fabs(theLength / 1e6 - f->itsMegabytes) > 0.005)
+			printf("    warning:  ESA's site:  %s:  its file is %lld bytes, not the table's %.2f MB:  the program's check would refuse it\n",
+					f->itsKey, theLength, f->itsMegabytes);
 		printf("    %-26s %ld, %lld bytes, ETag %s, Last-Modified %s\n", f->itsKey, (long) [theResponse statusCode], theLength,
 				theETag == nil ? "none" : [theETag hasPrefix:@"W/"] ? "weak" : "strong",
 				[theResponse valueForHTTPHeaderField:@"Last-Modified"] != nil ? "yes" : "no");
 	}
+	TestGitHubReleases();
 	if (theReached == 0 && theAsked > 0)
 	{
-		printf("    NASA's server couldn't be reached, so these checks weren't made.\n");
+		printf("    NASA's server couldn't be reached, so its checks weren't made.\n");
 		return 3;
 	}
 	return 0;
@@ -832,6 +1785,8 @@ int main(int argc, const char *argv[])
 		TestSets();
 		TestTexts();
 		TestRomanField();
+		TestLargeFields();
+		TestLimits(theFolder);
 		TestMissingCards();
 		if (theServer != nil)
 			TestDownloads(theServer, theFolder);

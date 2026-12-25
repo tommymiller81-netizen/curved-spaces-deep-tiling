@@ -43,6 +43,8 @@ typedef struct
 					itsFileHeightPx,	//		is a part of the published image (one without its annotation)
 					itsCropX,			//	where the field begins in the file, in pixels from its upper left corner
 					itsCropY;
+	bool			itsOnGitHub;		//	since version 6.3.11:  the program's releases on GitHub may carry the file
+										//		(see DeepFieldReleaseFinder), which then comes from there first
 } DeepFieldInfo;
 
 #define NUM_DEEP_FIELDS			15		//	(14 before Roman's deep field was added, December 2026)
@@ -257,6 +259,13 @@ extern NSArray<DeepFieldMark *>			*DeepFieldFarthestMarks(NSArray<DeepFieldMark 
 + (NSString *)folderForField:(const DeepFieldInfo *)aField imagePath:(NSString *)aPath cacheFolder:(NSString *)aCacheFolder;
 - (bool)isPrepared;
 - (NSString *)prepareWithProgress:(void (^)(double aFraction))aProgress cancelled:(bool (^)(void))aCancelled;	//	error text or nil
+//	Since version 6.3.11:  the same, with its tiles written at a given quality of service (QOS_CLASS_UTILITY for
+//	a preparation ahead of time, which gives way to what you do;  the one above is QOS_CLASS_USER_INITIATED);
+//	and whether the images are prepared, read again from the disk if they weren't, since another pyramid of the
+//	same field (DeepFieldPreparer's) may have prepared them meanwhile.
+- (NSString *)prepareWithProgress:(void (^)(double aFraction))aProgress cancelled:(bool (^)(void))aCancelled
+							  qos:(dispatch_qos_class_t)aQualityOfService;
+- (bool)checkPrepared;
 @property (nonatomic, readonly)	unsigned int	width,
 												height,
 												numLevels;
@@ -422,10 +431,36 @@ extern bool	DeepFieldWindowIsReachable(NSWindow *aWindow);
 - (void)start;
 - (void)cancel;
 - (double)bytesPerSecond;	//	this download's speed so far, 0 before its first second
+//	Since version 6.3.11:  the server didn't give the file (it answered with an error, or with another part
+//	of the file than the one asked for), or the file it gave failed the check, so that another source may be
+//	tried.  A download broken by the network, one whose file couldn't be written, and one cancelled, aren't
+//	refused:  the server may yet give the file.
+@property (nonatomic, readonly)	bool	refused;
 + (int64_t)partialBytesOfField:(const DeepFieldInfo *)aField url:(NSURL *)aURL inFolder:(NSString *)aFolder;	//	what a download would go on from
++ (int64_t)keptPartOfField:(const DeepFieldInfo *)aField inFolder:(NSString *)aFolder sourceURL:(NSURL **)aURL;	//	since version 6.3.11:  the same,
+																//	from the address that the part came from (or 0 and nil)
 + (void)forgetPartOfField:(const DeepFieldInfo *)aField inFolder:(NSString *)aFolder;	//	removes the part and its record
 + (void)noteSpeed:(double)aBytesPerSecond;
 + (double)measuredSpeed:(NSDate **)aDate;	//	bytes a second, 0 if none was measured
+@end
+
+//	Since version 6.3.11:  a field's download from the first of its sources that gives the file.  The sources,
+//	in order:  the address that a part kept from a broken download came from (to go on from it);  the program's
+//	newest release on GitHub that carries the field's file, for the four large fields (DeepFieldReleaseFinder,
+//	below);  and the field's own address, NASA's or ESA's.  A download that a source refuses (DeepFieldDownloader's
+//	refused) goes on to the next source;  any other end of a download is the fetch's end.  -refused says that
+//	every source refused, and -tried lists the addresses tried, in order.
+@interface DeepFieldFetch : NSObject
+- (instancetype)initWithField:(const DeepFieldInfo *)aField
+					 toFolder:(NSString *)aFolder
+					 progress:(void (^)(double aFraction))aProgress		//	of the source's download:  from 0 again at the next source
+				   completion:(void (^)(NSString *anError))aCompletion;	//	nil when the file is in place
+- (void)start;
+- (void)cancel;
+- (double)bytesPerSecond;
+@property (nonatomic, readonly)	NSURL				*source;	//	the address being downloaded from, or last tried
+@property (nonatomic, readonly)	bool				refused;
+@property (nonatomic, readonly)	NSArray<NSURL *>	*tried;
 @end
 
 //	A short download of the first bytes of a file, to measure the speed of the connection
@@ -479,17 +514,175 @@ extern NSString *DeepFieldAddFile(const DeepFieldInfo *aField, NSString *aPath, 
 			bytesPerSecond:(double *)aSpeed;					//	its speed so far, 0 before its first second
 - (NSString *)messageOfField:(const DeepFieldInfo *)aField;	//	how its last download or adding ended badly, or nil
 - (void)addFileOfField:(const DeepFieldInfo *)aField forWindow:(NSWindow *)aWindow;	//	asks for it in a sheet, checks it, copies it
+//	Since version 6.3.11:
+- (bool)refusedField:(const DeepFieldInfo *)aField;			//	every source refused its last download
+- (void)getEverythingReady;									//	the button:  both switches off, and everything downloaded and prepared
+- (void)downloadMissingFieldsKeepingFree:(double)aKeepFree;	//	every field not on this Mac, one after another, each
+															//		if it leaves aKeepFree free on the disk
+- (bool)isDownloadingEverything;							//	those downloads are under way
+@end
+
+
+//	Since version 6.3.11:  the fields ready at once.  The Deep Field Downloads window's Get Everything Ready
+//	downloads every field that isn't on this Mac and prepares every field's image ahead of time, so that each
+//	field shows the moment it's chosen.  Two switches hold back what it costs:  Save downloads (a field is
+//	downloaded only when you choose it) and Save disk space (a field is prepared only when it's shown, and only
+//	the prepared images of the fields shown last are kept, up to DeepFieldMacLimits' itsSavedPrepared).  Get
+//	Everything Ready turns both off;  with both off, the program keeps every field downloaded and prepared.
+//	Until you set a switch, it is chosen for this Mac (DeepFieldLimitsForMac()), and the settings are this
+//	Mac's own, as every setting of the program is.
+#define kPrefSaveDiskSpace		@"DeepField.SaveDiskSpace"		//	absent until set:  then the choice for this Mac
+#define kPrefSaveDownloads		@"DeepField.SaveDownloads"
+#define kPrefWindowUsed			@"DeepField.WindowUsed"			//	the Deep Field window has been shown on this Mac
+
+//	What the limits are chosen from:  this Mac's memory, and the size of the disk that holds the downloaded
+//	fields and the prepared images, and the space free on it.
+typedef struct
+{
+	double	itsMemoryBytes,
+			itsDiskBytes,		//	NAN if not known
+			itsFreeBytes;		//	NAN if not known
+} DeepFieldMacFacts;
+
+//	The limits for a Mac.  A preparation ahead of time is made only if its estimate of the memory it needs
+//	(DeepFieldPreparationMemory()) is at most itsAheadMemory, 40% of the Mac's memory, and while macOS reports
+//	no shortage of memory;  a field shown is prepared if its estimate is at most itsShownMemory, 60%, as
+//	before.  The decoded tiles that a field's prepared image keeps in memory may take itsTileMemory, a
+//	sixteenth of the Mac's memory, from 256 MB to 4 GB (768 MB before).  Work ahead of time (downloads and
+//	preparations) leaves itsKeepFree free on the disk:  10 GB or 5% of the disk, whichever is more.  (A field
+//	downloaded alone, when you ask for it, must still leave DL_KEEP_FREE.)  Save disk space keeps
+//	itsSavedPrepared of prepared images, 1 GB.  The switches' defaults:  Save disk space is on when the disk
+//	has less than 50 GB free or less than 10% of it free (or when that isn't known), and Save downloads is on.
+typedef struct
+{
+	double	itsAheadMemory,
+			itsShownMemory,
+			itsTileMemory,
+			itsKeepFree,
+			itsSavedPrepared;
+	bool	itsSaveDiskSpace,
+			itsSaveDownloads;
+} DeepFieldMacLimits;
+
+#define DEEP_FIELD_AHEAD_MEMORY_SHARE	0.40
+#define DEEP_FIELD_SHOWN_MEMORY_SHARE	0.60
+#define DEEP_FIELD_KEEP_FREE_BYTES		10e9
+#define DEEP_FIELD_KEEP_FREE_SHARE		0.05
+#define DEEP_FIELD_SAVE_DISK_BYTES		50e9	//	Save disk space at first below this free,
+#define DEEP_FIELD_SAVE_DISK_SHARE		0.10	//		or below this share of the disk
+#define DEEP_FIELD_SAVED_PREPARED		1e9
+
+extern DeepFieldMacFacts	DeepFieldFactsOfThisMac(void);
+extern DeepFieldMacLimits	DeepFieldLimitsForMac(DeepFieldMacFacts aFacts);
+extern double				DeepFieldTileMemory(double aMemoryBytes);
+extern NSString				*DeepFieldMacText(DeepFieldMacFacts aFacts);	//	"64 GB of memory;  705 GB free of 995 GB (71%)"
+//	The switches as they are now:  as set, or else as chosen for this Mac.
+extern bool					DeepFieldSaveDiskSpace(void);
+extern bool					DeepFieldSaveDownloads(void);
+extern bool					DeepFieldSwitchIsChosenForMac(NSString *aKey);	//	not set by the user
+//	The estimates for a field's image in its file:  the memory its preparation needs (6 bytes a pixel of the
+//	file, twice that for a JPEG image or one of 16 bits a channel;  NAN if the file can't be read), and the
+//	disk space its prepared images take (twice the file's size, or 2 bytes a pixel of the field for a JPEG
+//	image, whose prepared tiles are much larger than its file;  measured, at most 1.7 and 1.9).
+extern double				DeepFieldPreparationMemory(const DeepFieldInfo *aField, NSString *aPath);
+extern double				DeepFieldPreparedDiskBytes(const DeepFieldInfo *aField, NSString *aPath);
+
+//	The preparations ahead of time.  Once the Deep Field window has been shown on this Mac, and unless Save
+//	disk space is on, it prepares the image of each of the program's fields that is on this Mac and not yet
+//	prepared, one at a time, the smallest first, at the quality of service QOS_CLASS_UTILITY, within the
+//	limits above;  it starts DEEP_FIELD_AHEAD_DELAY seconds after the program does, and again after a field
+//	is downloaded or added and when a switch changes.  It stops while macOS reports a shortage of memory, and
+//	when the disk comes down to itsKeepFree.  A field that the Deep Field window prepares itself, because it's
+//	shown, comes first:  -giveWayToField: stops a preparation ahead of time of another field, which is made
+//	again later.  Each change posts DeepFieldPreparerChangedNotification (userInfo:  "Key", the field being
+//	prepared, if any, and "Fraction").
+#define DeepFieldPreparerChangedNotification	@"DeepFieldPreparerChanged"
+#define DEEP_FIELD_AHEAD_DELAY					30.0
+@interface DeepFieldPreparer : NSObject
++ (DeepFieldPreparer *)sharedPreparer;
+@property (nonatomic, readonly)	NSString	*status;		//	what it does, or why it doesn't, for the Downloads window
+@property (nonatomic, readonly)	NSString	*preparingKey;	//	the field it prepares now, or nil
+@property (nonatomic, readonly)	double		fraction;		//	how far, from 0 to 1
+@property (nonatomic)			bool		enabled;		//	false until the program turns it on as it starts;  the tests
+															//		leave it off and call -passNow themselves
+- (void)startAfter:(double)aDelay;							//	(nothing while it's off)
+- (void)passNow;											//	looks for a field to prepare, and starts on it;  with Save
+															//		downloads off, the first pass also downloads every field
+															//		not on this Mac (DeepFieldDownloadsController)
+- (void)passNowWithDownloads;								//	the same, downloads again included (Get Everything Ready)
+- (void)giveWayToField:(const DeepFieldInfo *)aField;		//	the Deep Field window prepares aField itself, and then
+- (void)shownPreparationEnded;								//		that preparation ended, however it did
+- (void)stop;												//	stops the preparation under way (it's made again later)
+//	For the tests:  the order and the choice, for given facts.  Each item is @{"Key", "Memory", "Disk",
+//	"Prepared", "Skip"} for a field on the Mac ("Skip":  its preparation failed, or a shortage of memory stopped
+//	it twice, while the program runs);  the answer is the key of the field to prepare next (or nil) and in
+//	*aReason why no field is (or nil).
++ (NSString *)nextOfFields:(NSArray<NSDictionary *> *)someFields limits:(DeepFieldMacLimits)aLimits
+				 freeBytes:(double)aFreeBytes reason:(NSString **)aReason;
+@end
+
+//	Since version 6.3.11:  Save disk space's limit on the prepared images.  -notePreparedImagesShown: marks
+//	a field's prepared images as just shown (the date of their record), and -trimPreparedImagesTo:keeping:
+//	removes the prepared images of the fields shown longest ago until those left take at most aBytes,
+//	never those in aFolder.  Prepared images still being made (without their record) are left alone.
+@interface DeepFieldLibrary (SavedDiskSpace)
+- (void)notePreparedImagesShown:(DeepFieldPyramid *)aPyramid;
+- (unsigned long long)trimPreparedImagesTo:(double)aBytes keeping:(NSString *)aFolder;	//	the bytes removed
+@end
+
+//	Since version 6.3.11:  the program's releases on GitHub as a source of the four large fields (those whose
+//	itsOnGitHub is set).  A finder asks GitHub's API for the program's releases, once while the program
+//	runs, and gives the address of the file of the newest release that carries one named as the field's
+//	file, or nil when none does (or GitHub can't be reached);  the download then comes from the field's own
+//	address (NASA's or ESA's).  Either way the file must pass the same check (its size in pixels and its
+//	checksum).  gDeepFieldReleasesURL is GitHub's address of the releases;  the tests point it elsewhere.
+extern NSString	*gDeepFieldReleasesURL;
+extern NSURL	*DeepFieldReleaseAssetURL(NSData *aReleases, const char *aFileName);	//	from GitHub's answer, or nil
+@interface DeepFieldReleaseFinder : NSObject
++ (DeepFieldReleaseFinder *)sharedFinder;
+@property (nonatomic, copy)	DeepFieldLoader	loader;		//	for the tests;  the network when nil
+- (void)findField:(const DeepFieldInfo *)aField completion:(void (^)(NSURL *aURL))aCompletion;	//	on the main thread
+- (void)forget;												//	asks GitHub again next time
+@end
+
+//	Since version 6.3.11:  the Deep Tiling panel, which floats over the program's other windows, steps aside
+//	while the Deep Field window is in front, as chosen in Window > When the Deep Field Window Is in Front:
+//	it hides (the default), it goes behind the Deep Field window, or it stays in front as before.  A minder
+//	follows one main window's panel and Deep Field window:  when the Deep Field window becomes the key window
+//	the panel steps aside, and when the main window becomes key again the panel comes back as it was (shown,
+//	not made key).  Command-D or the panel's close button, while the panel is aside, is the user's own say:
+//	the panel then shows or hides as asked, and doesn't come back by itself (-panelToggledByUser).  The panel
+//	that steps aside isn't remembered as hidden for the next launch.
+typedef NS_ENUM(NSInteger, DeepFieldPanelChoice)
+{
+	DeepFieldPanelHides = 0,
+	DeepFieldPanelGoesBehind,
+	DeepFieldPanelStays
+};
+#define kPrefPanelWithField						@"DeepField.PanelWithField"		//	"hide", "behind" or "stay"
+#define DeepFieldPanelChoiceChangedNotification	@"DeepFieldPanelChoiceChanged"
+extern DeepFieldPanelChoice	DeepFieldPanelChoiceSetting(void);
+extern void					DeepFieldSetPanelChoice(DeepFieldPanelChoice aChoice);
+@interface DeepFieldPanelMinder : NSObject
+- (instancetype)initWithPanel:(NSPanel *)aPanel mainWindow:(NSWindow *)aMainWindow;
+@property (nonatomic, weak)		NSWindow	*fieldWindow;
+@property (nonatomic, readonly)	bool		panelSteppedAside;
+- (void)fieldWindowBecameKey;	//	(the notifications call these;  the tests may call them too)
+- (void)mainWindowBecameKey;
+- (void)panelToggledByUser;		//	Command-D, or the panel's close button
++ (void)addItemsToMenu:(NSMenu *)aMenu;		//	the Window menu's submenu:  its three choices, checked as set
 @end
 
 //	Since version 6.3.8:  the card that the Deep Field window shows in place of a field whose image isn't
 //	on this Mac, in large type.  It says what the image is, how large, how long its download takes at the
 //	speed last measured, and what to do.  A field that the program downloads takes one click (Download, or
 //	Resume after a download that stopped), and the card then shows the download's progress, the time left
-//	and Cancel;  the field shows by itself once its file is in place.  The two fields from ESA, whose site
-//	doesn't let programs download its files, take two steps:  Open Page, the download in a web browser
-//	(the card names the link to use), and Add File....  DeepFieldMissingCard() gives the card's texts and
-//	buttons for a field in a given state (so that the tests can check them), and DeepFieldMissingView
-//	shows them.
+//	and Cancel;  the field shows by itself once its file is in place.  Up to version 6.3.10 the two fields
+//	from ESA took two steps, Open Page, the download in a web browser (the card names the link to use), and
+//	Add File..., since ESA's site was thought not to let programs download its files;  since version 6.3.11
+//	the program downloads them too, and the card gives those two steps only after a download of one of them
+//	ended badly.  DeepFieldMissingCard() gives the card's texts and buttons for a field in a given state (so
+//	that the tests can check them), and DeepFieldMissingView shows them.
 typedef NS_ENUM(NSInteger, DeepFieldCardAction)
 {
 	DeepFieldCardDownload	= 1,	//	Download, or Resume
@@ -507,6 +700,7 @@ typedef NS_ENUM(NSInteger, DeepFieldCardAction)
 											freeBytes;		//	free on the disk of the downloads folder, NAN if not known
 @property (nonatomic, copy)		NSString	*message;		//	how the last download or adding ended badly, or nil
 @property (nonatomic, copy)		NSString	*folder;		//	the downloads folder
+@property (nonatomic)			bool		refused;		//	since version 6.3.11:  every source refused the last download
 + (DeepFieldCardState *)stateOfField:(const DeepFieldInfo *)aField;	//	as it is now
 @end
 

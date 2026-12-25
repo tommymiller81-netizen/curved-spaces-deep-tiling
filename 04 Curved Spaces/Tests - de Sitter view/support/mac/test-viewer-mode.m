@@ -22,7 +22,13 @@
 //		Field item (showOrCloseWindow) brings the window in front of another window that hides it wholly,
 //		instead of closing it, and closes it when it's in sight;  that it brings the window back from the
 //		Dock, and back onto a screen from off every screen;  and that the Downloads window comes to the
-//		desktop shown now and back onto a screen.
+//		desktop shown now and back onto a screen;
+//	-	since version 6.3.11, that the Deep Tiling panel steps aside for the Deep Field window
+//		(DeepFieldPanelMinder):  the setting and the Window menu's submenu that sets it;  with stand-in
+//		windows, that the panel hides, goes behind the Deep Field window or stays in front while that is the
+//		key window, as chosen, and comes back as it was when the main window is;  that a panel the user hid
+//		or showed (Command-D) is the user's;  that a change of the setting while the panel is aside puts it
+//		back;  and that the Downloads window no longer floats over the program's other windows.
 //
 //	It needs no network and no field's image:  the field view is given a field's record (its size) without
 //	the image, and the window, whose fields' folders are set to a temporary folder, shows a field that isn't
@@ -487,6 +493,7 @@ static void TestCard(NSString *aPictures)
 	NSButton					*theButton;
 	SEL							theAction		= NSSelectorFromString(@"missingFieldAction:");
 	const DeepFieldInfo			*theCEERS		= DeepFieldWithKey(@"CEERS_2023_full");
+	const DeepFieldInfo			*theCOSMOSWeb	= DeepFieldWithKey(@"COSMOS-Web_2025");	//	since version 6.3.11
 	bool						theTargets;
 
 	printf("5.  The card for a field that isn't on this Mac (since version 6.3.8)\n");
@@ -506,7 +513,7 @@ static void TestCard(NSString *aPictures)
 	v = CardViewOf(c);
 	Check(v != nil && ! [v isHidden] && NSEqualRects([v frame], [[c fieldView] bounds]),
 		@"the window opens on a field that isn't here, with its card over the whole field's view");
-	if (v == nil || [c field] == NULL || theCEERS == NULL)
+	if (v == nil || [c field] == NULL || theCEERS == NULL || theCOSMOSWeb == NULL)
 		return;
 	Check(NSEqualSizes([[c fieldView] bounds].size, NSMakeSize(1000.0, 600.0)),
 		[NSString stringWithFormat:@"the field's view is 1000 x 600 points (%@)", NSStringFromSize([[c fieldView] bounds].size)]);
@@ -571,14 +578,34 @@ static void TestCard(NSString *aPictures)
 	CheckCardLayout(v, @"CEERS's full mosaic, downloading");
 	WritePicture(c, aPictures, @"deep-field-card-3-downloading.png");
 
-	//	ESA's fields:  two steps
+	//	ESA's fields:  since version 6.3.11 one click, as for NASA's, from the program's releases on GitHub or
+	//	else from ESA's website (up to version 6.3.10 two steps of yours, Open Page and Add File...)
 	[c chooseFieldWithKey:@"COSMOS-Web_2025"];
 	theButtons = CardButtonsOf(v);
-	Check([theButtons count] == 2 && [[theButtons[0] title] isEqualToString:@"Open Page"] && [theButtons[0] tag] == DeepFieldCardOpenPage
+	Check([theButtons count] == 2 && [[theButtons[0] title] isEqualToString:@"Download"] && [theButtons[0] tag] == DeepFieldCardDownload
 	   && [[theButtons[1] title] isEqualToString:@"Add File\u2026"] && [theButtons[1] tag] == DeepFieldCardAddFile,
-		[NSString stringWithFormat:@"COSMOS-Web:  Open Page and Add File\u2026 (%@)", TitlesOf(theButtons)]);
+		[NSString stringWithFormat:@"COSMOS-Web:  Download and Add File\u2026, since version 6.3.11 (%@)", TitlesOf(theButtons)]);
+	Check([[[[v card] paragraphs] componentsJoinedByString:@"\n"] containsString:@"from the program's releases on GitHub, or else from ESA's website"],
+		[NSString stringWithFormat:@"its file comes from the program's releases on GitHub, or else from ESA's website (%@)",
+			[[[v card] paragraphs] componentsJoinedByString:@" / "]]);
 	CheckCardLayout(v, @"COSMOS-Web");
 	WritePicture(c, aPictures, @"deep-field-card-4-esa.png");
+
+	//	A field whose download every source refused (since version 6.3.11):  two steps of yours, Open Page and
+	//	Add File..., with Try Again.  The card shown here stays in the smaller windows below:  only a change of
+	//	the field's download, or a field chosen, makes the window's card again.
+	s = [[DeepFieldCardState alloc] init];
+	[s setRefused:true];
+	[s setFreeBytes:50e9];
+	[s setFolder:[theLibrary downloadFolder]];
+	[v showCard:DeepFieldMissingCard(theCOSMOSWeb, s) target:c action:theAction];
+	theButtons = CardButtonsOf(v);
+	Check([theButtons count] == 3 && [[theButtons[0] title] isEqualToString:@"Open Page"] && [theButtons[0] tag] == DeepFieldCardOpenPage
+	   && [[theButtons[1] title] isEqualToString:@"Add File\u2026"] && [theButtons[1] tag] == DeepFieldCardAddFile
+	   && [[theButtons[2] title] isEqualToString:@"Try Again"] && [theButtons[2] tag] == DeepFieldCardDownload,
+		[NSString stringWithFormat:@"COSMOS-Web, every source refused:  Open Page, Add File\u2026 and Try Again (%@)", TitlesOf(theButtons)]);
+	CheckCardLayout(v, @"COSMOS-Web, refused");
+	WritePicture(c, aPictures, @"deep-field-card-4-refused.png");
 
 	//	in the smallest window:  the steps' text below their buttons, and the card scrolls.  The field's view
 	//	is then at most 160 points high:  the window's 300 less the bars, 94 above and at least 46 below.
@@ -610,14 +637,14 @@ static void TestCard(NSString *aPictures)
 	theTitle = ([[[v cardView] subviews] count] > 0 ? (NSTextField *) [[v cardView] subviews][0] : nil);
 	Check(theTitle != nil && NSWidth([theTitle frame]) >= 300.0 && NSWidth([theTitle frame]) <= 340.0,
 		[NSString stringWithFormat:@"the text is 340 points wide, or less a scroll bar (%.0f)", NSWidth([theTitle frame])]);
-	CheckCardLayout(v, @"COSMOS-Web in the smallest window");
+	CheckCardLayout(v, @"COSMOS-Web, refused, in the smallest window");
 	theHit = HitInField(c, v, NSMakePoint(NSMinX([v cardRect]) + 6.0, NSMinY([v cardRect]) + 6.0));
 	Check([theHit isDescendantOf:v], [NSString stringWithFormat:@"there the card's edge takes the scroll wheel (%@)", NSStringFromClass([theHit class])]);
 	WritePicture(c, aPictures, @"deep-field-card-5-smallest-window.png");
 
 	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 94.0 + 46.0)];
 	Check( ! [v scrolls], @"back in the larger window it doesn't scroll");
-	CheckCardLayout(v, @"COSMOS-Web, again");
+	CheckCardLayout(v, @"COSMOS-Web, refused, again");
 
 	//	a field's image hides the card
 	[[c fieldView] setPyramid:[[DeepFieldPyramid alloc] initWithField:theCEERS imagePath:@"/nonexistent/CEERS_2023_full.png"
@@ -776,6 +803,211 @@ static void TestComingToFront(void)
 	[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];	//	(if anything made it)
 }
 
+#pragma mark the Deep Tiling panel steps aside for the Deep Field window (since version 6.3.11)
+
+//	Stand-ins for the main window, the Deep Field window and the Deep Tiling panel, which never become the key
+//	window by themselves:  the test says which window became key, as the window server would, by the notification
+//	that the minder follows, so that a Mac where this program isn't the active one gives the same results.
+@interface TestStandInWindow : NSWindow
+@end
+@implementation TestStandInWindow
+- (BOOL)canBecomeKeyWindow	{ return NO; }
+- (BOOL)canBecomeMainWindow	{ return NO; }
+@end
+
+@interface TestStandInPanel : NSPanel
+@end
+@implementation TestStandInPanel
+- (BOOL)canBecomeKeyWindow	{ return NO; }
+@end
+
+static void BecameKey(NSWindow *aWindow)
+{
+	[[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidBecomeKeyNotification object:aWindow];
+}
+
+static NSString *ChoiceName(DeepFieldPanelChoice aChoice)
+{
+	return (aChoice == DeepFieldPanelHides ? @"hide" : aChoice == DeepFieldPanelGoesBehind ? @"behind" :
+			aChoice == DeepFieldPanelStays ? @"stay" : @"?");
+}
+
+static void TestPanelStepsAside(void)
+{
+	NSUserDefaults			*theDefaults	= [NSUserDefaults standardUserDefaults];
+	id						theSaved		= [theDefaults objectForKey:kPrefPanelWithField];
+	NSWindowStyleMask		theStyle		= NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
+	NSPanel					*thePanel,
+							*theDownloads;
+	NSWindow				*theMain,
+							*theField;
+	DeepFieldPanelMinder	*m;
+	NSMenu					*theMenu;
+	NSArray<NSMenuItem *>	*theItems;
+	NSMenuItem				*theItem;
+	unsigned int			i;
+
+	printf("7.  The Deep Tiling panel steps aside for the Deep Field window (since version 6.3.11)\n");
+
+	//	The setting, which the Window menu's submenu sets:  hide (at first), behind, or stay.
+	[theDefaults removeObjectForKey:kPrefPanelWithField];
+	Check(DeepFieldPanelChoiceSetting() == DeepFieldPanelHides, @"at first the panel hides while the Deep Field window is in front");
+	for (DeepFieldPanelChoice c = DeepFieldPanelHides; c <= DeepFieldPanelStays; c++)
+	{
+		DeepFieldSetPanelChoice(c);
+		Check(DeepFieldPanelChoiceSetting() == c, [NSString stringWithFormat:@"the setting %@ is kept", ChoiceName(c)]);
+	}
+	[theDefaults setObject:@"something else" forKey:kPrefPanelWithField];
+	Check(DeepFieldPanelChoiceSetting() == DeepFieldPanelHides, @"a setting that isn't one of the three reads as hide");
+
+	//	The submenu:  its three items, the chosen one checked, and a choice made from it.
+	theMenu = [[NSMenu alloc] initWithTitle:@"When the Deep Field Window Is in Front"];
+	[DeepFieldPanelMinder addItemsToMenu:theMenu];
+	theItems = [theMenu itemArray];
+	Check([theItems count] == 3, [NSString stringWithFormat:@"the submenu has three items:  %lu", (unsigned long) [theItems count]]);
+	if ([theItems count] == 3)
+	{
+		Check([[theItems[0] title] isEqualToString:@"Hide the Deep Tiling Panel"]
+		   && [[theItems[1] title] isEqualToString:@"Put the Deep Tiling Panel Behind It"]
+		   && [[theItems[2] title] isEqualToString:@"Keep the Deep Tiling Panel in Front"],
+			[NSString stringWithFormat:@"its items' titles:  %@", [[theItems valueForKey:@"title"] componentsJoinedByString:@" | "]]);
+		for (i = 0; i < 3; i++)
+		{
+			theItem = theItems[i];
+			Check([[theItem keyEquivalent] length] == 0 && [[theItem toolTip] length] > 0 && [theItem tag] == (NSInteger) (DeepFieldPanelHides + i),
+				[NSString stringWithFormat:@"the item \"%@\":  no key, a tooltip, the tag of its choice", [theItem title]]);
+		}
+		DeepFieldSetPanelChoice(DeepFieldPanelGoesBehind);
+		[theMenu update];
+		Check([theItems[0] state] == NSControlStateValueOff && [theItems[1] state] == NSControlStateValueOn
+		   && [theItems[2] state] == NSControlStateValueOff && [theItems[1] isEnabled],
+			@"the chosen item is checked, and the others aren't");
+		theItem = theItems[2];
+		Check([NSApp sendAction:[theItem action] to:[theItem target] from:theItem] && DeepFieldPanelChoiceSetting() == DeepFieldPanelStays,
+			@"choosing an item sets its choice");
+		[theMenu update];
+		Check([theItems[1] state] == NSControlStateValueOff && [theItems[2] state] == NSControlStateValueOn, @"and checks it instead");
+	}
+
+	//	The Downloads window doesn't float over the program's other windows any more.
+	theDownloads = [[DeepFieldDownloadsController sharedController] panel];
+	Check( ! [theDownloads isFloatingPanel] && ([theDownloads styleMask] & NSWindowStyleMaskUtilityWindow) == 0
+	   && ! [theDownloads hidesOnDeactivate] && [theDownloads level] == NSNormalWindowLevel,
+		@"the Downloads window is a window like the program's others:  it doesn't float or hide when the program isn't active");
+
+	if ([[NSScreen screens] count] == 0)
+	{
+		printf("    note:  this Mac has no screen, so the panel wasn't shown and the checks that show it weren't made\n");
+		[theDefaults removeObjectForKey:kPrefPanelWithField];
+		if (theSaved != nil)
+			[theDefaults setObject:theSaved forKey:kPrefPanelWithField];
+		return;
+	}
+
+	//	The three windows, shown, the panel floating over the others as the Deep Tiling panel does.
+	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+	theMain		= [[TestStandInWindow alloc] initWithContentRect:NSMakeRect(100.0, 100.0, 640.0, 420.0) styleMask:theStyle
+													backing:NSBackingStoreBuffered defer:NO];
+	theField	= [[TestStandInWindow alloc] initWithContentRect:NSMakeRect(300.0, 160.0, 640.0, 420.0) styleMask:theStyle
+													backing:NSBackingStoreBuffered defer:NO];
+	thePanel	= [[TestStandInPanel alloc] initWithContentRect:NSMakeRect(500.0, 220.0, 260.0, 360.0)
+													styleMask:(theStyle | NSWindowStyleMaskUtilityWindow)
+													backing:NSBackingStoreBuffered defer:NO];
+	for (NSWindow *w in @[theMain, theField, thePanel])
+	{
+		[w setReleasedWhenClosed:NO];
+		[w setHidesOnDeactivate:NO];
+	}
+	[thePanel setFloatingPanel:YES];
+	[theMain orderFront:nil];
+	[theField orderFront:nil];
+	[thePanel orderFront:nil];
+	m = [[DeepFieldPanelMinder alloc] initWithPanel:thePanel mainWindow:theMain];
+	[m setFieldWindow:theField];
+	Check([thePanel isVisible] && [thePanel isFloatingPanel] && IsInFrontOf(thePanel, theField), @"at first the panel floats over the Deep Field window");
+
+	//	hide:  it hides while the Deep Field window is in front, and comes back when the main window is.
+	DeepFieldSetPanelChoice(DeepFieldPanelHides);
+	BecameKey(theField);
+	Check( ! [thePanel isVisible] && [m panelSteppedAside], @"hide:  the Deep Field window in front, the panel hides");
+	BecameKey(theField);
+	Check( ! [thePanel isVisible] && [m panelSteppedAside], @"hide:  and stays hidden while it's in front");
+	BecameKey(theMain);
+	Check([thePanel isVisible] && ! [m panelSteppedAside] && [thePanel isFloatingPanel] && ! [thePanel isKeyWindow],
+		@"hide:  the main window in front, the panel is back, floating, and doesn't take the keys");
+
+	//	behind:  it goes behind the Deep Field window, and doesn't float meanwhile.
+	DeepFieldSetPanelChoice(DeepFieldPanelGoesBehind);
+	Check([thePanel isVisible] && ! [m panelSteppedAside], @"behind:  a change of the setting leaves the panel as it was");
+	BecameKey(theField);
+	Check([thePanel isVisible] && ! [thePanel isFloatingPanel] && [m panelSteppedAside], @"behind:  the Deep Field window in front, the panel stays shown but doesn't float");
+	Check(IsInFrontOf(theField, thePanel), @"behind:  and it's behind the Deep Field window");
+	BecameKey(theMain);
+	Check([thePanel isVisible] && [thePanel isFloatingPanel] && ! [m panelSteppedAside] && IsInFrontOf(thePanel, theField),
+		@"behind:  the main window in front, the panel floats in front again");
+
+	//	stay:  as up to version 6.3.10.
+	DeepFieldSetPanelChoice(DeepFieldPanelStays);
+	BecameKey(theField);
+	Check([thePanel isVisible] && [thePanel isFloatingPanel] && ! [m panelSteppedAside] && IsInFrontOf(thePanel, theField),
+		@"stay:  the panel stays in front of the Deep Field window");
+	BecameKey(theMain);
+	Check([thePanel isVisible] && [thePanel isFloatingPanel], @"stay:  and in front of the main window");
+
+	//	A panel that the user hid stays hidden:  it doesn't step aside, and doesn't come back by itself.
+	DeepFieldSetPanelChoice(DeepFieldPanelHides);
+	[thePanel orderOut:nil];
+	[m panelToggledByUser];
+	BecameKey(theField);
+	Check( ! [m panelSteppedAside], @"a panel that the user hid doesn't step aside");
+	BecameKey(theMain);
+	Check( ! [thePanel isVisible], @"and doesn't come back when the main window is in front");
+
+	//	Command-D while the panel is aside:  it's the user's again.
+	[thePanel orderFront:nil];
+	[m panelToggledByUser];
+	BecameKey(theField);
+	Check( ! [thePanel isVisible] && [m panelSteppedAside], @"shown again by the user, the panel hides for the Deep Field window");
+	[thePanel orderFront:nil];			//	Command-D shows it...
+	[m panelToggledByUser];
+	Check( ! [m panelSteppedAside], @"Command-D while it's hidden for the Deep Field window makes it the user's again");
+	[thePanel orderOut:nil];			//	...and hides it again
+	[m panelToggledByUser];
+	BecameKey(theMain);
+	Check( ! [thePanel isVisible], @"then hidden by the user, it doesn't come back with the main window");
+	DeepFieldSetPanelChoice(DeepFieldPanelGoesBehind);
+	[thePanel orderFront:nil];
+	[m panelToggledByUser];
+	BecameKey(theField);
+	Check( ! [thePanel isFloatingPanel] && [m panelSteppedAside], @"behind:  aside again");
+	[m panelToggledByUser];
+	Check([thePanel isFloatingPanel] && ! [m panelSteppedAside], @"behind:  Command-D while it's behind makes it float again, and the user's");
+
+	//	A change of the setting while the panel is aside puts it back first.
+	DeepFieldSetPanelChoice(DeepFieldPanelHides);
+	BecameKey(theMain);
+	BecameKey(theField);
+	Check( ! [thePanel isVisible] && [m panelSteppedAside], @"hide:  aside");
+	DeepFieldSetPanelChoice(DeepFieldPanelStays);
+	Check([thePanel isVisible] && [thePanel isFloatingPanel] && ! [m panelSteppedAside], @"changed to stay while hidden, the panel comes back at once");
+	DeepFieldSetPanelChoice(DeepFieldPanelGoesBehind);
+	BecameKey(theField);
+	Check(! [thePanel isFloatingPanel] && [m panelSteppedAside], @"behind:  aside");
+	DeepFieldSetPanelChoice(DeepFieldPanelHides);
+	Check([thePanel isVisible] && [thePanel isFloatingPanel] && ! [m panelSteppedAside], @"changed to hide while behind, the panel floats again at once");
+
+	//	Other windows' turns in front change nothing.
+	BecameKey(theDownloads);
+	Check([thePanel isVisible] && ! [m panelSteppedAside], @"another window in front changes nothing");
+
+	m = nil;
+	for (NSWindow *w in @[thePanel, theField, theMain])
+		[w orderOut:nil];
+	[theDefaults removeObjectForKey:kPrefPanelWithField];
+	if (theSaved != nil)
+		[theDefaults setObject:theSaved forKey:kPrefPanelWithField];
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
@@ -797,6 +1029,7 @@ int main(int argc, const char *argv[])
 		TestWindow();
 		TestCard(thePictures);
 		TestComingToFront();	//	since version 6.3.9
+		TestPanelStepsAside();	//	since version 6.3.11
 
 		printf("viewer mode:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

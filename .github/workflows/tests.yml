@@ -267,7 +267,7 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/output.txt"
           #   Status 3:  NASA's server couldn't be reached, so only the checks without the network were made.
           WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Downloads on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
-              'deep field downloads:|ALL OF THE CHECKS PASSED|fields, |free on|Roman|test server|a whole download|broken:|resumed:|changed on the server|a whole part|a wrong byte|a second|_20[0-9][0-9]|not reached|warning:'
+              'deep field downloads:|ALL OF THE CHECKS PASSED|fields, |free on|Roman.s deep field|this Mac:|test server|a whole download|broken:|resumed:|changed on the server|a whole part|a wrong byte|speed noted|MB a second notes|speed test measured|bytes, ETag|GitHub.s releases|not reached|note:|warning:'
 
       - name: Test the Deep Field window's opening field and the program's icon (test 11)
         if: ${{ !cancelled() }}

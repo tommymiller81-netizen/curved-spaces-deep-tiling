@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.10)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.11)
 ========================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -267,13 +267,38 @@ brightness, or white where its picture gives its colors, as a galaxy's does,
 and black on the light background.  Images smaller than about two pixels
 across stay steady dots (see "Wireframes" under "Objects you are inside").
 
+Version 6.3.11 (not yet released) gets the Deep Tiling panel out of the Deep
+Field window's way.  The panel floats over the program's other windows, so it
+covered the field.  Now it steps aside while the Deep Field window is in
+front:  it hides, and comes back as it was when you click the main window.
+Window > When the Deep Field Window Is in Front can put it behind the Deep
+Field window instead, or keep it in front as before (see "Windows").
+
+Version 6.3.11 also has the fields ready at once.  At the top of Deep Field
+Downloads, Get Everything Ready downloads every field that isn't on this Mac
+and prepares every field's image ahead of time, one after another, so that
+each field shows the moment you choose it.  Two switches below it hold back
+what that costs:  Save downloads (a field is downloaded only when you ask for
+it) and Save disk space (a field's image is prepared when it's first shown,
+and only the prepared images of the fields shown last are kept, up to 1 GB).
+The button turns both off.  Until you set them, the switches are chosen for
+each Mac from its memory and the space free on its disk, and the window shows
+this Mac's numbers and the limits that follow from them:  work ahead of time
+leaves 10 GB or 5% of the disk free, whichever is more, and prepares a field
+ahead of time only if it needs at most 40% of the Mac's memory.  The program
+now downloads the two fields from ESA too, with one click, and the four large
+fields come first from the program's newest release on GitHub that carries
+their files (from the next release on).  The Downloads window no longer floats
+over the program's other windows, and its type is larger (see "Ready at once"
+under "The Deep Field window").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.10 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.11 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -2103,6 +2128,27 @@ may show it over a main window that fills the screen.  A window whose title
 bar is off every screen (100 points of it must show) comes back onto one when
 it's asked for.
 
+Since version 6.3.11 the Deep Tiling panel steps aside while the Deep Field
+window is in front (the active window), as chosen in Window > When the Deep
+Field Window Is in Front:
+
+-   Hide the Deep Tiling Panel, the default:  the panel hides, and shows again,
+    as it was, when you click the main window.
+-   Put the Deep Tiling Panel Behind It:  the panel goes behind the Deep Field
+    window, and comes back in front when you click the main window.
+-   Keep the Deep Tiling Panel in Front:  the panel stays in front of the
+    program's other windows, as up to version 6.3.10.
+
+Another window in front, such as Deep Field Downloads, changes nothing.
+Command-D works while the Deep Field window is in front too (since version
+6.3.11).  Command-D, or the panel's close button, while the panel is aside is
+your own say:  the panel then shows or hides as you ask, and doesn't come back
+by itself.  A panel that stepped aside is not remembered as hidden at the next
+launch.  The choice is kept from launch to launch.  Since version 6.3.11 the
+Deep Field Downloads window is a window like the program's others:  it no
+longer floats over them, and no longer hides while another program is
+active.
+
 
 The Deep Field window
 ---------------------
@@ -2220,9 +2266,9 @@ per pixel, and files in MB (10^6 bytes):
   Downloaded on request (Window > Deep Field Downloads...):
     CEERS, the full mosaic (2023)                  23.10 x 7.70  0.030   535
     Abell 3128, Roman's deep field (2026)          56.19 x 38.06 0.109   645
-  Added by hand, from ESA's pages:
-    COSMOS-Web, a massive galaxy group (2025)      6.44 x 6.44   0.030    67
-    MIDIS, in the Hubble Ultra Deep Field (2025)   2.11 x 1.78   0.060    22
+  From ESA's pages (added by hand up to version 6.3.10, downloaded since):
+    COSMOS-Web, a massive galaxy group (2025)      6.44 x 6.44   0.030    71
+    MIDIS, in the Hubble Ultra Deep Field (2025)   2.11 x 1.78   0.060    23
 
 JADES, GOODS-North (2026) is NASA's image without its annotation:  the program
 keeps NASA's whole file (16,191 x 7,844 pixels) and shows its first 12,600
@@ -2236,7 +2282,8 @@ north are those that its file's Astronomy Visualization Metadata (AVM) tags
 give, as the program reads them (see "Images opened from files"):  0.1088
 arcsecond per pixel, and north 75.5 degrees counterclockwise from up.  At
 31,000 x 21,000 pixels it is prepared only on a Mac with 16 GB of memory or
-more:  the program's estimate for it is 7.8 GB (see below).
+more, and ahead of time only on one with more than 18 GB:  the program's
+estimate for it is 7.8 GB (see below, and "Ready at once").
 
 Images opened from files.  Window > Open Image in Deep Field..., or Open
 Image File... at the end of the window's menu of fields, shows any image that
@@ -2399,10 +2446,13 @@ level before:  2 x 2 pixels when the width and height are even; when one is
 odd, the next level spans the same extent, and its pixels cover a little less
 than 2 pixels across.  Meanwhile the window shows the percentage done.  Later
 the window reads the tiles of the level whose pixels are just finer than the
-screen's.  Deep Field Downloads shows the disk space that the prepared images
-take, and Clear Prepared Images removes them; they are prepared again when
-needed.  An image is not prepared if the program's estimate of the memory
-needed is more than 60% of the Mac's memory.  The estimate is 6 bytes a
+screen's.  The decoded tiles that the window keeps in memory take at most a
+sixteenth of the Mac's memory, from 256 MB to 4 GB (since version 6.3.11;
+768 MB before).  Deep Field Downloads shows the disk space that the prepared
+images take, and Clear Prepared Images removes them; they are prepared again
+when needed.  Since version 6.3.11 they may be prepared ahead of time (see
+"Ready at once").  An image is not prepared if the program's estimate of the
+memory needed is more than 60% of the Mac's memory.  The estimate is 6 bytes a
 pixel, and twice that for a JPEG image or an image of 16 bits a channel.
 Before the changes after version 6.2.1 it was 4 bytes a pixel.  When macOS's
 own sips tool decoded Roman's TIFF image of Orion on a MacBook Pro, its peak
@@ -2435,15 +2485,22 @@ run the CEERS full mosaic took 167 s and 5.5 GB.
 
 Deep Field Downloads (Window > Deep Field Downloads..., or Downloads... in the
 Deep Field window) lists the fields that are not in the program, and any field
-of the program whose file is missing.  For each:  Download, from NASA, with a
-progress bar, the time left, and Cancel;  Remove, for a downloaded file;  Add
-File..., for a file downloaded before, in a web browser or by this program on
-another Mac;  and Open Page, the field's page.  A file is kept only if it is
-the field's image:  its size in pixels is checked, and its checksum (SHA-256)
-for every field but the two from ESA.  ESA's site does not let programs
-download its files, so those two are downloaded in a web browser (Open Page)
-and then added with Add File... in this window.  Downloaded files are kept in
-~/Library/Application Support/Curved Spaces Deep Tiling/Deep Fields.
+of the program whose file is missing.  For each:  Download, with a progress
+bar, the time left, and Cancel;  Remove, for a downloaded file;  Add File...,
+for a file downloaded before, in a web browser or by this program on another
+Mac;  and Open Page, the field's page.  A file is kept only if it is the
+field's image:  its size in pixels is checked, and its checksum (SHA-256).
+The files come from NASA's site, and since version 6.3.11 the two from ESA
+come from ESA's.  Up to version 6.3.10 those two were downloaded in a web
+browser (Open Page) and added with Add File..., without a checksum, since
+ESA's site was thought not to let programs download its files;  on 24
+December 2026 it gave both files to a plain request (curl), and their
+checksums are now in the program.  When every source refuses a field's
+download, its card gives those two steps (see "A field that isn't on this
+Mac").  Downloaded files are kept in ~/Library/Application Support/Curved
+Spaces Deep Tiling/Deep Fields.  Since version 6.3.11 the window's type is
+larger:  14 points for its text and buttons, 15 for its headings and the
+fields' names.
 
 Since version 6.2.2 the window also offers four sets of fields, each holding
 the one before:  A few (Hubble's first deep field and its eXtreme Deep Field,
@@ -2453,12 +2510,14 @@ program's full download;  851 MB) and All (with the CEERS full mosaic, Roman's
 deep field and the two from ESA;  2.1 GB).  Each set's line gives its number of
 fields and their size, and what of it is still to download, with the time that
 would take;  its Download button downloads those fields one after another, and
-Cancel stops.  The two fields from ESA are added by hand, as above.  The times
-come from the speed of the last download of 2 MB or more, or from Measure
-Speed, which downloads up to 16 MB of a field from NASA, for at most 10
-seconds, and keeps none of it.  The window shows the space free on the disk of
-the downloads folder, and a download that would leave less than 1 GB free is
-not started.  The fields' rows scroll when there are more than six.
+Cancel stops.  (Up to version 6.3.10 the two fields from ESA were added by
+hand, as above.)  The times come from the speed of the last download of 2 MB
+or more, or from Measure Speed, which downloads up to 16 MB of a field from
+NASA, for at most 10 seconds, and keeps none of it.  The window shows the
+space free on the disk of the downloads folder, and a download that would
+leave less than 1 GB free is not started.  The fields' rows scroll when the
+screen can't show them all (since version 6.3.11;  when there were more than
+six before).
 
 A download broken by the network (since version 6.2.2) keeps what has come, as
 the file "<file>.part" in the downloads folder.  Its row then offers Resume,
@@ -2472,6 +2531,70 @@ answers and not with others (test 10);  when neither came, the rest of the file
 is asked for without the condition, and a file that changed in between then
 fails the check at the end, and the next download starts again.  A cancelled
 download, and one whose file fails the check, is removed.
+
+Ready at once (since version 6.3.11).  At the top of Deep Field Downloads,
+Get Everything Ready downloads every field that isn't on this Mac, one after
+another, and prepares the image of every field on this Mac ahead of time,
+the smallest first, so that each field shows the moment you choose it.  Below
+it are two switches:
+
+-   Save downloads.  On, a field is downloaded only when you ask for it (its
+    row, a set, or its card in the Deep Field window).  Off, every field that
+    isn't on this Mac is downloaded ahead of time.
+-   Save disk space.  On, a field's image is prepared when it's first shown,
+    which takes a moment, and only the prepared images of the fields shown
+    last are kept, up to 1 GB:  those of the fields shown longest ago are
+    removed when the others would take more.  Off, every field's image is
+    prepared ahead of time and kept.
+
+Get Everything Ready turns both switches off.  With both off the program keeps
+everything ready, and a field downloaded or added later is prepared too.  The
+button is dimmed once everything is ready.  Until you set a switch, it is
+chosen for this Mac, and says so:  Save downloads is on, and Save disk space is
+on when the disk has less than 50 GB free, or less than 10% of it.  The
+settings are each Mac's own, as all of the program's settings are, so that a
+Mac with much memory and disk can keep everything ready while another saves
+its disk.
+
+Below the switches the window gives this Mac's memory, the space free on its
+disk and the disk's size, and the limits that follow from them:
+
+-   Work ahead of time, downloads and preparations, leaves 10 GB free on the
+    disk, or 5% of the disk, whichever is more.  (A field that you download
+    yourself must still leave 1 GB free.)
+-   A field's image is prepared ahead of time only if the program's estimate
+    of the memory needed (see "Prepared images" above) is at most 40% of the
+    Mac's memory, and only while macOS reports no shortage of memory;  a field
+    that you show is prepared if its estimate is at most 60%, as before.  So
+    on a Mac with 16 GB, Roman's deep field (7.8 GB) is prepared only when
+    it's shown.
+-   The decoded tiles that the window keeps in memory take at most a sixteenth
+    of the Mac's memory, from 256 MB to 4 GB.
+
+The line Ahead of time says what the preparations ahead of time are doing, or
+why they wait.  Nothing is done ahead of time until the Deep Field window has
+been shown on this Mac once, or Get Everything Ready clicked, so that a Mac
+where the window is never used does no work for it.  The preparations start
+half a minute after the program does, and again after a download and when a
+switch changes.  They are made one at a time, at a low priority (macOS's
+utility quality of service), so that they give way to what you do, and they
+wait while the Deep Field window prepares a field you chose, which comes first,
+while macOS reports a shortage of memory, and while Low Power Mode is on.  A
+field whose preparation a shortage of memory stopped twice is prepared when
+it's shown.
+
+The four large fields (the CEERS full mosaic, Roman's deep field, COSMOS-Web
+and MIDIS, 1.27 GB in all) come first from the program's releases on GitHub.
+The program asks GitHub for the list of its releases, once while it runs (or
+again, after an answer that failed), and downloads the field's file from the
+newest release that carries a file of that name.  When none does, or GitHub
+can't be reached, the file comes from NASA's or ESA's site, as before.  The
+file must pass the same check either way (its size in pixels and its
+checksum).  The release files go up with the next release;  until then no
+release carries them, and the fields come from NASA and ESA.  A download
+broken by the network goes on from the source it came from, and a source that
+refuses the file (an error from its server, or a file that fails the check)
+passes the download on to the next source.
 
 A field that isn't on this Mac.  Since version 6.3.8 the Deep Field window
 shows a card in place of a field whose image isn't on this Mac, in large type
@@ -2492,18 +2615,24 @@ bottom), and says what to do:
     the Downloads window too, and one started there shows on the card.  If the
     disk has too little room (a download must leave 1 GB free), the card says
     so before you click.  How the last download or Add File... ended badly, if
-    it did, comes first.
--   For the two fields from ESA, whose site doesn't let programs download its
-    files, the card gives two steps.  First, Open Page opens the picture's page
-    in your web browser, where you Control-click the link that the card names,
-    under Image Formats, and choose Download Linked File (Safari) or Save Link
-    As... (Chrome or Firefox):  for COSMOS-Web the "Large JPEG" (67.4 MB,
-    potm2504a.jpg), the field's image at its full size of 12,882 pixels, rather
-    than the "Fullsize Original", a TIFF file of 949.6 MB;  for MIDIS the
-    "Fullsize Original" (21.5 MB, potm2507a.tif).  These are the names that
-    ESA's pages gave on 21 December 2026.  Then Add File... asks for the file,
-    starting in your Downloads folder;  the program checks it, keeps a copy and
-    shows the field.
+    it did, comes first.  Since version 6.3.11 the card names the source:
+    NASA's website, ESA's website, or, for the four large fields, the
+    program's releases on GitHub, or else NASA's or ESA's website.  Its note
+    says that Get Everything Ready downloads every field at once and prepares
+    each one ahead of time.
+-   When every source refused a field's download (since version 6.3.11), the
+    card gives two steps of yours, with Try Again.  Up to version 6.3.10 the
+    two fields from ESA always took these steps.  First, Open Page opens the
+    picture's page in your web browser, where you download the field's image.
+    For ESA's two fields the card names the link to Control-click, under Image
+    Formats, and you choose Download Linked File (Safari) or Save Link As...
+    (Chrome or Firefox):  for COSMOS-Web the "Large JPEG" (potm2504a.jpg,
+    70.6 MB, which ESA's page gives as 67.4 MB), the field's image at its full
+    size of 12,882 pixels, rather than the "Fullsize Original", a TIFF file of
+    949.6 MB;  for MIDIS the "Fullsize Original" (potm2507a.tif, 22.5 MB).
+    These are the names that ESA's pages gave on 21 December 2026.  Then Add
+    File... asks for the file, starting in your Downloads folder;  the program
+    checks it, keeps a copy and shows the field.
 -   The card's note says where the downloaded fields are kept and how much
     space the disk has free.  Add File... is on every card, for a file
     downloaded before, in a web browser or on another Mac.
@@ -2558,6 +2687,12 @@ each field's credit below it.  The credits:
     MIDIS, in the Hubble Ultra Deep Field (2025):  ESA/Webb, NASA & CSA, G.
         Ostlin, P. G. Perez-Gonzalez, J. Melinder, the JADES Collaboration, the
         MIDIS collaboration, M. Zamani (ESA/Webb)
+
+From the next release on, the program's releases on GitHub carry the files of
+the four large fields (see "Ready at once"), as NASA and ESA released them,
+unchanged (the program checks their checksums), with these credits and terms;
+the two from ESA with their license, and without ESA's logo or any claim that
+ESA endorses the program.
 
 
 The program's icon
@@ -3287,6 +3422,20 @@ The modifications were made on an Apple M1 Mac.
     fill mode, each mesh's fade mode, the mesh's buffer and the quasar's
     outline):  the fade and the wireframes are still to be seen on a Mac
     (check 21 in the tests' Read Me).
+-   Version 6.3.11 (not yet released).  Its changes are in the Mac's own
+    code, which only a Mac compiles and runs, so its tests are tests 10 and
+    12 on GitHub's Mac (see "Tests on GitHub" in the tests' Read Me).  On 25
+    December 2026, on Linux, the Deep Field code and tests 10 and 12
+    compiled for a check of their types with no new error and no warning in
+    the tests' own code (the stand-ins for macOS's classes lack some of what
+    the Deep Field code uses), and the quick set of tests passed, test 14
+    finding the cheat sheet in the repository to be the page that version
+    6.3.11 writes.  support/ci/report.sh gave the same notices as before for
+    version 6.3.10's results, and a long notice kept its first and last lines
+    with the right count of lines left out, with each of the three awk
+    programs that macOS and Linux have (macOS's, mawk and GNU awk).  The
+    panel that steps aside, Get Everything Ready and the switches are still
+    to be tried on a Mac (check 22 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -4278,6 +4427,71 @@ Version 6.3.10 (not yet released):
     and the breakages job's note in .github/workflows/tests.yml.  They are
     not part of the program.
 
+Version 6.3.11 (not yet released):
+
+-   The Deep Tiling panel steps aside while the Deep Field window is in
+    front (see "Windows").  CurvedSpacesDeepField.h and .m:
+    DeepFieldPanelChoice, kPrefPanelWithField ("DeepField.PanelWithField"),
+    DeepFieldPanelChoiceSetting(), DeepFieldSetPanelChoice() and the class
+    DeepFieldPanelMinder (new), which follows one main window's panel and
+    Deep Field window, and makes the Window menu's submenu When the Deep
+    Field Window Is in Front;  the Deep Field window passes Command-D
+    (-commandDeepTilingPanel:) on to the main window's controller, and its
+    menu item says what Command-D will do.  CurvedSpacesWindowController.m:
+    the main window's minder (itsPanelMinder), -makeDeepFieldWindowIfNeeded,
+    and Command-D and the panel's close button tell the minder.
+    CurvedSpacesAppDelegate-Mac.m:  the submenu.
+-   The fields ready at once (see "Ready at once").  CurvedSpacesDeepField.h
+    and .m:  kPrefSaveDownloads, kPrefSaveDiskSpace and kPrefWindowUsed;
+    DeepFieldMacFacts, DeepFieldMacLimits, DeepFieldFactsOfThisMac(),
+    DeepFieldLimitsForMac(), DeepFieldTileMemory(), DeepFieldMacText(),
+    DeepFieldSaveDownloads(), DeepFieldSaveDiskSpace(),
+    DeepFieldSwitchIsChosenForMac(), DeepFieldPreparationMemory() (from the
+    preparation's own estimate) and DeepFieldPreparedDiskBytes();  the class
+    DeepFieldPreparer (new), with the memory pressure source, Low Power Mode
+    and +nextOfFields:limits:freeBytes:reason: for the tests;  the
+    preparation at a given quality of service
+    (-prepareWithProgress:cancelled:qos:) and -checkPrepared;  Save disk
+    space's limit (-notePreparedImagesShown:,
+    -trimPreparedImagesTo:keeping:);  the tiles' cache sized by the Mac's
+    memory (768 MB before);  and the Deep Field
+    window's message while it waits for a preparation ahead of time of its
+    field, or prepares it itself.  CurvedSpacesAppDelegate-Mac.m:  the
+    preparer turned on as the program starts.
+-   The Deep Field Downloads window (DeepFieldDownloadsController):  a
+    window like the program's others, in 14- and 15-point type, with Get
+    Everything Ready, the two switches, the line This Mac and the line Ahead
+    of time at its top;  -getEverythingReady,
+    -downloadMissingFieldsKeepingFree:, -isDownloadingEverything and
+    -refusedField:;  the fields' rows scroll when the screen can't show them
+    all.
+-   A field's sources (DeepFieldFetch, new):  the address that a part kept
+    from a broken download came from, the program's newest release on GitHub
+    that carries the field's file (DeepFieldReleaseFinder,
+    DeepFieldReleaseAssetURL() and gDeepFieldReleasesURL, new;  itsOnGitHub
+    in DeepFieldInfo, set for the CEERS full mosaic, Roman's deep field,
+    COSMOS-Web and MIDIS), and the field's own address.  DeepFieldDownloader:
+    -refused, and +keptPartOfField:inFolder:sourceURL:, since a part keeps
+    the address it came from.
+-   The two fields from ESA are downloaded (DeepFieldDownload, with their
+    addresses, sizes of 70.65 and 22.53 MB and checksums).  The card for a
+    field that isn't on this Mac names the source, and gives the two steps
+    of Open Page and Add File..., with Try Again, when every source refused
+    the field's download (DeepFieldCardState's refused).
+-   build-mac.sh:  version 6.3.11 (build 34).  The Xcode project's Mac target
+    has version 6.3.11 (34).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view/support/mac/test-deep-field-downloads.m (test 10:
+    the four large fields, the limits for each Mac, the cards of 6.3.11, a
+    field's sources, and the live checks of ESA's files and GitHub's list of
+    releases);  support/mac/download-test-server.py (/releases and /asset,
+    as GitHub answers);  support/mac/test-viewer-mode.m (test 12:  the panel
+    that steps aside, and the cards of ESA's fields);  support/ci/report.sh
+    (a long notice loses lines from its middle);  and test 10's lines for
+    the report in .github/workflows/tests.yml.  They are not part of the
+    program.
+
 
 Timings and memory
 ------------------
@@ -4406,7 +4620,10 @@ for its whole image:  2.0 GB for COSMOS, 2.9 GB for Pandora's Cluster and 3.8
 to 5.5 GB for the CEERS full mosaic (in three runs), measured on an Apple M1;
 the prepared images then take 1.6 GB of disk in the Caches folder for the 11
 fields, and 0.8 GB more for the CEERS full mosaic (see "The Deep Field
-window").
+window").  Since version 6.3.11 the program chooses, for each Mac, how much of
+this it does ahead of time:  work ahead of time leaves 10 GB or 5% of the disk
+free, whichever is more, and a field is prepared ahead of time only if it
+needs at most 40% of the Mac's memory (see "Ready at once").
 
 Screen.  The Deep Tiling panel is 572 points tall in its Simple form.  With
 tabs it is 698 points tall since version 6.3.6, which puts the controls on five
