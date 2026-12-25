@@ -3422,20 +3422,30 @@ The modifications were made on an Apple M1 Mac.
     fill mode, each mesh's fade mode, the mesh's buffer and the quasar's
     outline):  the fade and the wireframes are still to be seen on a Mac
     (check 21 in the tests' Read Me).
--   Version 6.3.11 (not yet released).  Its changes are in the Mac's own
-    code, which only a Mac compiles and runs, so its tests are tests 10 and
-    12 on GitHub's Mac (see "Tests on GitHub" in the tests' Read Me).  On 25
-    December 2026, on Linux, the Deep Field code and tests 10 and 12
-    compiled for a check of their types with no new error and no warning in
-    the tests' own code (the stand-ins for macOS's classes lack some of what
-    the Deep Field code uses), and the quick set of tests passed, test 14
-    finding the cheat sheet in the repository to be the page that version
-    6.3.11 writes.  support/ci/report.sh gave the same notices as before for
-    version 6.3.10's results, and a long notice kept its first and last lines
-    with the right count of lines left out, with each of the three awk
-    programs that macOS and Linux have (macOS's, mawk and GNU awk).  The
-    panel that steps aside, Get Everything Ready and the switches are still
-    to be tried on a Mac (check 22 in the tests' Read Me).
+-   Version 6.3.11 (not yet released).  Its changes are in the Mac's own code,
+    which only a Mac compiles and runs, so its tests are tests 10 and 12 on
+    GitHub's Mac (see "Tests on GitHub" in the tests' Read Me).  On 25
+    December 2026, on Linux, the Deep Field code and tests 10 and 12 compiled
+    for a check of their types with no new error and no warning in the tests'
+    own code (the stand-ins for macOS's classes lack some of what the Deep
+    Field code uses), and the quick set of tests passed, test 14 finding the
+    cheat sheet in the repository to be the page that version 6.3.11 writes.
+    support/ci/report.sh gave the same notices as before for version 6.3.10's
+    results, and a long notice kept its first and last lines with the right
+    count of lines left out, with each of the three awk programs that macOS
+    and Linux have (macOS's, mawk and GNU awk).  On GitHub's Mac (macOS
+    26.7.3) the same day the program built with Apple's compiler with no new
+    warning, test 10 passed its 421 checks and test 12 its 194, and every
+    other test there passed.  There test 10 got the first byte of both of
+    ESA's files from ESA's site, and read GitHub's list of the program's
+    releases as the program does (four, none of them yet with the four large
+    fields);  and on the test server the program's download resumed from a
+    release's file kept its Range and If-Range across a redirection, as
+    GitHub's release files have.  The full set of tests passed on GitHub's
+    Linux.  On GitHub all 188 deliberate breakages ran in 70 minutes, and
+    every one was noticed.  The panel that steps aside, Get Everything Ready
+    and the switches are still to be tried on a Mac (check 22 in the tests'
+    Read Me).
 
 
 Changes from Weeks' code

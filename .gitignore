@@ -2,3 +2,5 @@
 Build (without Xcode)/
 #	version 6.1:  the deep fields' images, too large for the repository (see build-mac.sh)
 Deep Fields/
+#	version 6.3.11:  the caches that Python leaves beside a script it has compiled
+__pycache__/

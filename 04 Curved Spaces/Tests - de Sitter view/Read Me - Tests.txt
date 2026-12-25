@@ -750,7 +750,10 @@ What the tests check
     instead sends little of it.  GitHub limits the requests that aren't
     signed in (60 an hour from one address, which GitHub's computers may
     share), so a list that can't be had gives a warning, as does a release's
-    file that doesn't answer as it should.
+    file that doesn't answer as it should.  On GitHub's Mac on 25 December
+    2026, ESA's site gave the first byte of both of its files (206, each with
+    a strong ETag), and GitHub's list had four releases, none of them yet
+    with the four large files.
 
     Since version 6.3.8 it also checks the card that the Deep Field window
     shows for a field that isn't on the Mac (DeepFieldMissingCard()), against
@@ -914,12 +917,14 @@ What the tests check
     say when a window is in sight, and those of a minimized window need the
     Dock:  where the Mac can't do that, the test says so in a line that starts
     with "note:", which GitHub's summary shows, and doesn't count the checks
-    it couldn't make.  With all of them, test 12 has 154 checks.  A window on
-    another desktop (Space) can't be made by a test, so that case is left to
-    check 19 below.  On GitHub's Mac (macOS 26.7.3) on 24 December 2026,
-    test 12 passed its 148 checks:  that Mac's window server never said that
-    the window was in sight, as when a display is off, so the 6 checks of a
-    covered window weren't made.  Those of a minimized window were.
+    it couldn't make.  With all of them, test 12 has 200 checks (154 up to
+    version 6.3.10).  A window on another desktop (Space) can't be made by a
+    test, so that case is left to check 19 below.  On GitHub's Mac (macOS
+    26.7.3) on 24 December 2026, test 12 passed its 148 checks:  that Mac's
+    window server never said that the window was in sight, as when a display
+    is off, so the 6 checks of a covered window weren't made.  Those of a
+    minimized window were.  On 25 December 2026 version 6.3.11's test 12
+    passed its 194 checks there, again without the 6 of a covered window.
 
     Since version 6.3.11 a seventh part checks that the Deep Tiling panel
     steps aside for the Deep Field window (DeepFieldPanelMinder).  The
