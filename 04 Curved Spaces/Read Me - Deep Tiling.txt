@@ -3553,9 +3553,27 @@ The modifications were made on an Apple M1 Mac.
     longer be noticed and were taken out (see "The deliberate breakages" in
     the tests' Read Me).  The renderer, the panel, the Deep Field code and
     tests 7 and 10 compiled for a check of their types on Linux with no new
-    error and no new warning.  No test runs the renderer's part (the cut of
-    each draw and the buffers of the numbers in full):  the rows are still
-    to be seen on a Mac (check 23 in the tests' Read Me).
+    error and no new warning.  On GitHub's Mac (macOS 26.7.3) the same day
+    the program built with Apple's compiler with no new warning, the GPU
+    functions went through Metal's own compiler (8 functions), test 20
+    passed there too, with Apple's compiler, giving the same numbers as on
+    Linux but for part 1's worst rounding errors (3 x 10^-13 and
+    2 x 10^-13), test 10 passed its 429 checks, among them the free space to
+    a tenth of a gigabyte (49.8 GB free of 245 GB), and every other test
+    there passed.  There Sesame did not answer in time, so test 7 made only its
+    checks without the network, and GitHub's list of the program's releases
+    answered 403, so test 10's checks of it were not made (two warnings).
+    The panel's layout report found the View tab, with its Frame budget
+    menu, inside its tab, with nothing overlapping;  with all the tabs at
+    once it lists one overlap more than before:  the frame of the area below
+    the tabs, which already reached 6 points into the Tiling box's corner,
+    now reaches 2 points into the taller View box's corner too, where
+    nothing is drawn, and in the picture no control covers another.  The
+    full set of tests passed on GitHub's Linux.  On GitHub all 212
+    deliberate breakages ran in 115 minutes, and every one was noticed.  No
+    test runs the renderer's part (the cut of each draw and the buffers of
+    the numbers in full):  the rows are still to be seen on a Mac (check 23
+    in the tests' Read Me).
 
 
 Changes from Weeks' code

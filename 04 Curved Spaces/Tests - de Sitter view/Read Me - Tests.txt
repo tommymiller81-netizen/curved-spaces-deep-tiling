@@ -1883,7 +1883,8 @@ the limit is 90 minutes.  The 116 of 24 December took 40 to 50 minutes, and
 with the steady dots' 44 the limit is 150 minutes since version 6.3.9.  It
 only ends a run that hangs.  The 160 took 54 minutes on GitHub the same
 day, and all were noticed;  version 6.3.10's 188 took 59 minutes there
-that evening, and all were noticed.
+that evening, version 6.3.11's 188 took 70 minutes on 25 December, and
+version 6.3.12's 212 took 115 minutes the same day, and all were noticed.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
