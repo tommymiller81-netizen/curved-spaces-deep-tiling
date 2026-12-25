@@ -76,6 +76,19 @@
 #	antipode, whichever is nearer (M26).  Test 19 notices them.  The renderer's part (the triangle fill mode, the
 #	mesh's buffer, the fade modes and the quasar's outline) is Objective-C again.  G23 and G24 give the
 #	new View > Wireframes command a menu item or a key already taken, which test 14 notices.
+#	Version 6.3.12 (25 December 2026) lets the rows of several per tile have up to 1,024 objects a tile in
+#	every view, within a frame budget (N01 to N27):  the views that allow them and the views that cut them,
+#	the cut's depth, its aim, its memo and its safety net, the plain and reflected tiles among those kept,
+#	the objects a tile counted, the legend's line, the solid angle that the view keeps (its arcs, its corners,
+#	its square roots and its panels), the volumes and the event panels of the depth, the zoom factor and the
+#	objects' reach, the numbers in full for the GPU in their three orders, and the GPU's wide fill mode.
+#	Test 20 notices them, with test-gpu-dense for the GPU's part.  It takes out D06, D09 and D11, which can
+#	no longer be noticed:  the views no longer change their numbers when the de Sitter view goes on or off,
+#	so the points are already as many as needed when it does (D06);  every view allows 1,024 (D09);  and
+#	the counts kept are always within the limit that the views fit them to, so that a view's count is the
+#	count kept and the tiles' numbers come out the same from either (D11).  D10 is noticed by part 8a, which
+#	now writes a count beyond the limit directly, as no setter and no saved setting writes one.  The
+#	renderer's part (the cut of each draw, the buffers of the numbers in full) is Objective-C again.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -135,12 +148,36 @@ BREAKAGES = [
  ("D01 counts of 64 or fewer drawn to 1024 (view on)", OPT, "return (DenseRowsAllowed(md) && ! CountsFitScattered(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", "return (DenseRowsAllowed(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", 1),
  ("D04 no numbers in full beyond 127 a tile", DIRICH, "&& thePlan->itsCap > TILE_FILL_COUNT_MASK);", "&& thePlan->itsCap > TILE_FILL_COUNT_MASK && false);", 1),
  ("D05 CellSeveralCount reads only the 7 bits", DIRICH, "\tif (theCounts != NULL)\n", "\tif (false)\n", 1),
- ("D06 points not remade when the view changes", OPT, "\tmd->itsDeSitterView = aDeSitterView;\n\tRefreshSeveralPoints(md, false);\n", "\tmd->itsDeSitterView = aDeSitterView;\n", 1),
  ("D07 spread points ignore their own images", DIRICH, "for (t = 1; t < theNumTransforms; t++)", "for (t = theNumTransforms; t < theNumTransforms; t++)", 1),
  ("D08 spread points:  the first candidate, not the best", DIRICH, "if (c == 0 || theNearest < theBestNearest)", "if (c == 0)", 1),
- ("D09 1024 a tile with the view off too", OPT, "\treturn (DenseRowsAllowed(md) ? MAX_DENSE_OBJECTS : MAX_SCATTERED_OBJECTS);", "\treturn MAX_DENSE_OBJECTS;", 1),
  ("D10 a row's count not cut to the view's limit", OPT, "\t\tif (someCounts[r] > aLimit)\n\t\t\tsomeCounts[r] = aLimit;", "\t\tif (false)\n\t\t\tsomeCounts[r] = aLimit;", 1),
- ("D11 the tiles' numbers from the stored count", DIRICH, "thePlan->itsCount\t\t= SeveralCount(md, (ObjectSlot) s);", "thePlan->itsCount\t\t= md->itsObjects[s].itsCount;", 1),
+ ("N01 1024 a tile only in the de Sitter view of a hyperbolic space, as in 6.3", OPT, "\t(void) md;\n\treturn true;\n}\n\nunsigned int SeveralLimit(", "\treturn DeSitterViewActive(md) && md->itsSpaceType == SpaceHyperbolic;\n}\n\nunsigned int SeveralLimit(", 1),
+ ("N02 the budget cuts the de Sitter view of a hyperbolic space", OPT, "\treturn DenseRowsDrawn(md)\n\t\t&& ! (DeSitterViewActive(md) && md->itsSpaceType == SpaceHyperbolic);", "\treturn DenseRowsDrawn(md);", 1),
+ ("N03 the budget never cuts", OPT, "\t || ! DenseRowsBudgeted(md)\n", "\t || true\n", 1),
+ ("N04 counts that fit 64 cut too", OPT, "\treturn SeveralDrawLimit(md) == MAX_DENSE_OBJECTS;", "\treturn true;", 1),
+ ("N05 the depth aims at the whole budget", OPT, "\ttheNumTiles\t\t= DENSE_BUDGET_AIM * theBudget / anObjectsPerTile;", "\ttheNumTiles\t\t= theBudget / anObjectsPerTile;", 1),
+ ("N06 no safety net:  more tiles than the budget allows", OPT, "\t\t&& theNumNear < theLimit\n", "\t\t&& true\n", 1),
+ ("N07 the depth not worked out again for a new shape of view", OPT, "\t || theMemo->itsSlopeX\t\t\t\t!= theSlopeX\n\t || theMemo->itsSlopeY\t\t\t\t!= theSlopeY\n", "", 1),
+ ("N08 the cut takes the default budget, not the setting", OPT, "\ttheBudget = (double) md->itsDenseBudget;", "\ttheBudget = (double) DEFAULT_DENSE_BUDGET;", 1),
+ ("N09 every tile kept counted as plain", OPT, "\t\tif (theHoneycomb->itsVisibleCells[i]->itsMatrix.itsParity == aViewParity)\n\t\t\ttheNumPlain++;", "\t\tif (true)\n\t\t\ttheNumPlain++;", 1),
+ ("N10 hidden rows counted in the objects a tile", OPT, "\t\tif ( ! ObjectIsShown(md, (ObjectSlot) s)\n\t\t || SlotDrawLocation(md, (ObjectSlot) s, md->itsDepthCuesAvailable) != ObjectsScattered )\n\t\t\tcontinue;\n\t\ttheGroup", "\t\tif ( false\n\t\t || SlotDrawLocation(md, (ObjectSlot) s, md->itsDepthCuesAvailable) != ObjectsScattered )\n\t\t\tcontinue;\n\t\ttheGroup", 1),
+ ("N11 the legend without the depth's line", OPT, "\t\tif (md->itsDenseCut.itsActive && md->itsDenseCut.itsCut)\n", "\t\tif (false)\n", 1),
+ ("N12 the legend gives the frame's depth, not the aim's", OPT, "isfinite(md->itsDenseCut.itsAimDepth) ? md->itsDenseCut.itsAimDepth : md->itsDenseCut.itsDepth, theCount);", "md->itsDenseCut.itsDepth, theCount);", 1),
+ ("N13 the kept arc counted in two quarters, not four", OPT, "\treturn (theArc > 0.0 ? 4.0 * theArc : 0.0);", "\treturn (theArc > 0.0 ? 2.0 * theArc : 0.0);", 1),
+ ("N14 no corner where the arc's two ends meet", OPT, "\t\t\t\tif (theCorner > 0.0 && theCorner < theEnd)\n\t\t\t\t\ttheBreaks[theNumBreaks++] = theCorner;", "\t\t\t\tif (false)\n\t\t\t\t\ttheBreaks[theNumBreaks++] = theCorner;", 1),
+ ("N15 the solid angle's square roots not smoothed", OPT, "theta = SmoothedPoint(aStart, anEnd, aRootFlag0, aRootFlag1, GaussNode16(j), &theDerivative);", "theta = SmoothedPoint(aStart, anEnd, false, false, GaussNode16(j), &theDerivative);", 1),
+ ("N16 no narrower panels by a singular point", OPT, "\tif (aGap0 >= theLength && aGap1 >= theLength)\n\t\treturn KeptPanel(", "\tif (true)\n\t\treturn KeptPanel(", 1),
+ ("N17 the event panels without the square root's smoothing", OPT, "\t\ts = SmoothedPoint(aStart, anEnd, anEventFlag0, anEventFlag1, GaussNode16(j), &ds);", "\t\ts = SmoothedPoint(aStart, anEnd, false, false, GaussNode16(j), &ds);", 1),
+ ("N18 the depth within a panel at the panel's start", OPT, "\t\t\treturn fmin(s1, SmoothedPoint(s0, s1, theEvent0, theEvent1, theHigh, NULL));", "\t\t\treturn s0;", 1),
+ ("N19 a spherical ball's volume with sin r", OPT, "return PI * (2.0*r - sin(2.0*r));", "return PI * (2.0*r - sin(r));", 1),
+ ("N20 the cut ignores the zoom factor", OPT, "\ttheSize = CharacteristicViewSize(anImageWidth, anImageHeight) * aZoomFactor;", "\ttheSize = CharacteristicViewSize(anImageWidth, anImageHeight);", 1),
+ ("N21 the depth without the objects' reach", OPT, "\ttheTileRadius\t= theOutradius + (anObjectReach > 0.0 ? anObjectReach : 0.0);", "\ttheTileRadius\t= theOutradius;", 1),
+ ("N22 numbers in full cut to 7 bits", DIRICH, "\t\ttheCount\t= CellSeveralCount(aHoneycomb, (unsigned int) (theCell - aHoneycomb->itsCells), aRow);", "\t\ttheCount\t= CellSeveralCount(aHoneycomb, (unsigned int) (theCell - aHoneycomb->itsCells), aRow) & 127u;", 1),
+ ("N23 numbers in full near to far in the full order", DIRICH, "\t\tsomeFullFills[aNumTiles - 1 - i][0] = theCount;\n\t\tsomeFullFills[aNumTiles - 1 - i][1] = 0;", "\t\tsomeFullFills[i][0] = theCount;\n\t\tsomeFullFills[i][1] = 0;", 1),
+ ("N24 numbers in full:  every tile in the plain order", DIRICH, "\t\tif (theCell->itsMatrix.itsParity == aViewParity)\n\t\t{\n\t\t\tsomePlainFills[theNumPlain][0] = theCount;", "\t\tif (true)\n\t\t{\n\t\t\tsomePlainFills[theNumPlain][0] = theCount;", 1),
+ ("N25 GPU wide mode shows one object too many", GPU, "\t\treturn anIndex < aFillWord.x;", "\t\treturn anIndex <= aFillWord.x;", 1),
+ ("N26 GPU ignores the wide flag", GPU, "\tif ((aFillFlags & GPU_TILE_FILL_WIDE) != 0u)", "\tif (false)", 1),
+ ("N27 GPU's wide flag the fill's own bit", GPUH, "#define GPU_TILE_FILL_WIDE\t\t\t2u", "#define GPU_TILE_FILL_WIDE\t\t\t1u", 1),
  ("E01 the tiles' matrices not sheared", PROJ, "theMatrix[i][3] = aMatrix[i][3] - aMatrix[i][2];", "theMatrix[i][3] = aMatrix[i][3];", 1),
  ("E02 one column not made plain again", GPU, "\taMatrix[3].w += aMatrix[3].z;\n", "", 1),
  ("E03 the de Sitter view's w - z as |U| - U.z", GPU, "\treturn (aProperPosition.z > 0.0f ?", "\treturn (false ?", 1),

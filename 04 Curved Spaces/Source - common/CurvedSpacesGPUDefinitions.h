@@ -63,6 +63,15 @@ enum
 #define GPU_TILE_FILL_COUNT_MASK	0x7Fu
 #define GPU_FIRST_SEVERAL_ROW		3u	//	ObjectSlotSeveral
 //
+//	Added December 2026 (version 6.3.12):  a row of several per tile may show up to 1,024 objects
+//	in a tile in every view, more than a fill word's 7 bits hold.  For such a row's draws
+//	itsFillFlags is 1 | GPU_TILE_FILL_WIDE, and the tile fills buffer holds, in place of the fill
+//	words, the row's number in each tile in full:  the tile shows its first x objects of the row
+//	(0 for an empty tile), y being 0.  The buffer then covers only the tiles that the draw takes,
+//	the nearest ones that the frame budget lets show the rows (see CutDenseRows() and
+//	WriteWideFills() in the C code), in the same order as the tiles' matrices.
+#define GPU_TILE_FILL_WIDE			2u
+//
 //	Added December 2026 (version 6.1):  each row's variety.  With itsVarietyMode set, the variety
 //	buffer holds the row's GPU_SCATTER_POOL_SIZE entries (ObjectVarietyData), and each object takes
 //	one of them (as VarietyEntryIndex() in CurvedSpacesOptions.c takes it):

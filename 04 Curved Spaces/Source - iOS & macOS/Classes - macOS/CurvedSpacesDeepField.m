@@ -7670,12 +7670,14 @@ DeepFieldMacLimits DeepFieldLimitsForMac(
 
 static NSString *DiskSizeText(double aBytes)
 {
-	//	"705 GB", "1,000 GB", "15 GB", "8.5 GB":  decimal units, as the Finder gives the sizes of disks.
+	//	"705 GB", "1,000 GB", "49.8 GB", "8.5 GB":  decimal units, as the Finder gives the sizes of disks.
+	//	Version 6.3.12:  to a tenth of a GB under 100 GB (it was under 10 GB), so that a Mac with 49.8 GB
+	//	free, just under the line at which Save disk space starts on, isn't shown as having 50 GB free.
 	long long	theGigabytes;
 
 	if ( ! (aBytes >= 0.0 && isfinite(aBytes)) )
 		return @"?";
-	if (aBytes < 9.95e9)
+	if (aBytes < 99.95e9)
 		return [NSString stringWithFormat:@"%.1f GB", aBytes / 1e9];
 	theGigabytes = llround(aBytes / 1e9);
 	return (theGigabytes < 1000 ? [NSString stringWithFormat:@"%lld GB", theGigabytes] :

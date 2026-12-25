@@ -2569,6 +2569,8 @@ void InstallLoadedSpace(
 	md->itsVertexObjectsCapped					= false;
 	md->itsNumDeSitterObjectsDrawn				= 0;	//	version 6.3.2
 	md->itsDeSitterCappedRows					= 0;
+	memset(&md->itsDenseCut, 0, sizeof(md->itsDenseCut));				//	version 6.3.12
+	memset(&md->itsDenseDepthMemo, 0, sizeof(md->itsDenseDepthMemo));
 
 	md->itsVertexFigureScaleLimit	= aLoadedSpace->itsVertexFigureScaleLimit;
 

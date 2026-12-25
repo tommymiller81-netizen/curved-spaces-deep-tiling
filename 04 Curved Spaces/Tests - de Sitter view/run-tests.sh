@@ -5,8 +5,9 @@
 #	Builds and runs the tests of the de Sitter view (version 6.2), with tests 1 to 5,
 #	13 (version 6.3.1), 14 (version 6.3.3:  the keys, the game controller and the
 #	cheat sheet), 16 (version 6.3.5:  the tiles in view and their order),
-#	18 (version 6.3.9:  the steady dots) and 19 (version 6.3.10:  the fade of
-#	objects you are inside, and the wireframes).
+#	18 (version 6.3.9:  the steady dots), 19 (version 6.3.10:  the fade of
+#	objects you are inside, and the wireframes) and 20 (version 6.3.12:  rows of
+#	up to 1,024 objects a tile in every view, and the frame budget).
 #	Tests 6 to 12 and 15 run on a Mac only (support/mac).
 #	"Read Me - Tests.txt", in this folder, says what each test checks.
 #
@@ -109,8 +110,9 @@ build_everything()
 		wait "$thePID" || { echo "A file did not compile.";  exit 1; }
 	done
 
-	#	the four tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view)
-	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view
+	#	the five tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
+	#	version 6.3.12:  test-dense-rows)
+	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows
 	do
 		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" "$HERE/$theTest.c" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 			"${LIBRARIES[@]}" -o "$OUT/$theTest"
@@ -144,6 +146,9 @@ build_everything()
 	#	version 6.3.10:  the fade of objects you are inside, and the wireframes (the GPU source alone)
 	"$CXX" "${CXX_FLAGS[@]}" -I "$OUT/now"    -I "$COMMON" \
 		"$HERE/test-gpu-inside.cpp" -o "$OUT/test-gpu-inside"
+	#	version 6.3.12:  the numbers in full of a row of up to 1,024 a tile (the GPU source alone)
+	"$CXX" "${CXX_FLAGS[@]}" -I "$OUT/now"    -I "$COMMON" \
+		"$HERE/test-gpu-dense.cpp" -o "$OUT/test-gpu-dense"
 }
 
 FAILED=0
@@ -207,6 +212,9 @@ run_everything()
 		#	number of observers, and 1 for more views.
 		TILE_ORDERS=("$SPACES/Mirrored Dodecahedron.gen" 4.5 3.0 120 1800  "$FLAT_SPACE" 6.0 4.0 120 600)
 		TILE_VIEWS=("$SPACES/Hyperbolic First.gen" 4.5 3.0 2 0  "$FLAT_SPACE" 6.0 4.0 2 0  "$SPHERICAL_SPACE" 3.0 3.0 1 0)
+		#	Version 6.3.12, test 20:  each space comes with its build radius, the drawing depth and the number of observers.
+		DENSE_SPACES=("$SPACES/Hyperbolic First.gen" 4.5 3.0 60  "$SPACES/Mirrored Dodecahedron.gen" 4.5 2.0 20  "$FLAT_SPACE" 6.0 4.0 60  "$SPHERICAL_SPACE" 3.0 3.0 60)	#	(the Mirrored Dodecahedron for its reflected tiles)
+		GPU_DENSE_DRAWS=300
 		NUM_DRAWS=600
 	else
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
@@ -221,6 +229,9 @@ run_everything()
 		TILE_ORDERS=("$SPACES/Mirrored Dodecahedron.gen" 4.5 3.0 300 3600  "$SPACES/Hyperbolic First.gen" 4.5 3.0 300 1800  "$FLAT_SPACE" 6.0 4.0 300 1800)
 		TILE_VIEWS=("$SPACES/Hyperbolic First.gen" 5.0 3.5 4 1  "$SPACES/Mirrored Dodecahedron.gen" 4.5 3.0 4 1  "$SPACES/Seifert Weber R.gen" 5.0 3.0 4 1 \
 					"$FLAT_SPACE" 6.0 4.0 4 1  "$SPHERICAL_SPACE" 3.0 3.0 2 1)
+		DENSE_SPACES=("$SPACES/Hyperbolic First.gen" 5.0 3.5 200  "$SPACES/Mirrored Dodecahedron.gen" 4.5 3.0 200  "$SPACES/Seifert Weber R.gen" 5.0 2.0 200 \
+					"$FLAT_SPACE" 6.0 4.0 200  "$SPHERICAL_SPACE" 3.0 3.0 100)
+		GPU_DENSE_DRAWS=3000
 		NUM_DRAWS=6000
 	fi
 	#	(Version 6.3.2:  the de Sitter view keeps every object of the tiles that it draws, less those
@@ -260,6 +271,11 @@ run_everything()
 	run_test "18. The steady dots:  their shape, light, handover, fragments and depth"	"$OUT/test-gpu-dots"
 	#	Version 6.3.10:  objects fade as you enter them, and the wireframes.
 	run_test "19. The fade of objects you are inside, and the wireframes"			"$OUT/test-gpu-inside"
+	#	Version 6.3.12:  rows of up to 1,024 objects a tile in every view, within a frame budget.
+	run_test "20. The view's solid angle and the depth that the budget allows"		"$OUT/test-dense-rows" angle
+	run_test "    The tiles that the view keeps within a distance, in real spaces"	"$OUT/test-dense-rows" tiles "${DENSE_SPACES[@]}"
+	run_test "    The budget's cut, and the numbers in full for the GPU"			"$OUT/test-dense-rows" cut "${DENSE_SPACES[@]}"
+	run_test "    The GPU's numbers in full"										"$OUT/test-gpu-dense" "$GPU_DENSE_DRAWS"
 
 	echo
 	if [ "$FAILED" = "0" ]

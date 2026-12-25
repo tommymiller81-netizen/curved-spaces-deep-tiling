@@ -582,7 +582,8 @@ static int TestLive(void)
 	NSString		*theError,
 					*theHeader,
 					*theTitle,
-					*theCredit;
+					*theCredit,
+					*theAnswer	= nil;	//	version 6.3.12
 	double			theRA,
 					theDec,
 					theFOV,
@@ -591,6 +592,7 @@ static int TestLive(void)
 					theAngular,
 					theCorrelation;
 	unsigned int	i;
+	bool			theFound	= false;	//	version 6.3.12
 	id				theList;
 	NSDictionary	*theRecord;
 	Gray			theBase,
@@ -604,16 +606,33 @@ static int TestLive(void)
 	theRA	= NAN;
 	theDec	= NAN;
 
-	//	Sesame
-	theData = Fetch(DeepFieldSesameURL(@"M 51"), &theStatus, &theError);
-	if (theData == nil)
+	//	Sesame.  (Version 6.3.12:  when Sesame answers without a position, as it did once on 25 December 2026
+	//	between two runs in which it answered, it is asked once more 10 seconds later, and its answer is printed
+	//	if the check still fails.  A person who meets such an answer in the program can simply ask again.)
+	for (i = 0; i < 2; i++)
 	{
-		printf("    warning:  Sesame couldn't be reached (%s);  the live checks weren't made.\n", [theError UTF8String]);
-		return 3;
+		theData = Fetch(DeepFieldSesameURL(@"M 51"), &theStatus, &theError);
+		if (theData == nil)
+		{
+			printf("    warning:  Sesame couldn't be reached (%s);  the live checks weren't made.\n", [theError UTF8String]);
+			return 3;
+		}
+		theAnswer = [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding];
+		theRA		= NAN;
+		theDec		= NAN;
+		theFound	= (theStatus == 200 && DeepFieldReadSesameAnswer(theAnswer, &theRA, &theDec));
+		if (theFound)
+			break;
+		if (i == 0)
+		{
+			printf("    warning:  Sesame answered without a position (status %ld);  asking once more in 10 seconds\n", (long) theStatus);
+			[NSThread sleepForTimeInterval:10.0];
+		}
 	}
-	Check(theStatus == 200 && DeepFieldReadSesameAnswer([[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding], &theRA, &theDec)
+	Check(theFound
 		&& fabs(theRA - 202.4696) < 0.01 && fabs(theDec - 47.1952) < 0.01,
-		[NSString stringWithFormat:@"Sesame finds M 51 near 202.4696 +47.1952:  status %ld, %.5f %+.5f", (long) theStatus, theRA, theDec]);
+		[NSString stringWithFormat:@"Sesame finds M 51 near 202.4696 +47.1952:  status %ld, %.5f %+.5f;  its answer began:  %@", (long) theStatus, theRA, theDec,
+			(theAnswer != nil ? [theAnswer substringToIndex:MIN((NSUInteger) 400, [theAnswer length])] : @"(not text)")]);
 	printf("    Sesame:  M 51 at %.5f %+.5f (%s)\n", theRA, theDec, [DeepFieldPositionText(theRA, theDec) UTF8String]);
 
 	//	the five maps:  their records, and a small cutout of each at the place that the record suggests

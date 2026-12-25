@@ -8,6 +8,7 @@
 
 #include "CurvedSpaces-Common.h"
 #include "GeometryGamesLocalization.h"
+#include <string.h>	//	added December 2026 (version 6.3.12), for memset()
 
 
 const Char16 *GetLanguageFileBaseName(void)
@@ -59,6 +60,8 @@ void SetUpModelData(ModelData *md)
 	md->itsVertexObjectsCapped		= false;
 	md->itsNumDeSitterObjectsDrawn	= 0;	//	version 6.3.2
 	md->itsDeSitterCappedRows		= 0;
+	memset(&md->itsDenseCut, 0, sizeof(md->itsDenseCut));				//	version 6.3.12:  no cut yet
+	memset(&md->itsDenseDepthMemo, 0, sizeof(md->itsDenseDepthMemo));	//		and no depth worked out
 
 	//	Added November 2026 (version 3).
 	md->itsFogLength				= DEFAULT_FOG_LENGTH;
@@ -183,6 +186,7 @@ void SetUpModelData(ModelData *md)
 	md->itsProgramVersion[0]		= 0;
 	md->itsInsideFadeFlag		= true;		//	version 6.3.10:  objects you are inside fade
 	md->itsWireframeFlag		= false;	//	version 6.3.10:  surfaces, not wireframes
+	md->itsDenseBudget			= DEFAULT_DENSE_BUDGET;	//	version 6.3.12:  objects of the dense rows in a frame
 #if (defined(HIGH_RESOLUTION_SCREENSHOT)	\
   || defined(SHAPE_OF_SPACE_CH_15)			\
   || (SHAPE_OF_SPACE_CH_16 == 3))

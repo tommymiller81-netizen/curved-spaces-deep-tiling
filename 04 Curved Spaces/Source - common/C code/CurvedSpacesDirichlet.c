@@ -4265,6 +4265,52 @@ unsigned int CellSeveralCount(
 	return TileFillCount(aHoneycomb->itsCells[aCell].itsFillWord, aRow);
 }
 
+void WriteWideFills(
+	Honeycomb		*aHoneycomb,
+	unsigned int	aRow,					//	0 to MAX_SEVERAL_KINDS - 1
+	unsigned int	aNumTiles,				//	the nearest tiles kept in view that the draws take (see CutDenseRows())
+	ImageParity		aViewParity,			//	the view matrix's
+	uint32_t		(*somePlainFills)[2],	//	output:  the plain tiles among them, near to far
+	uint32_t		(*someReflectedFills)[2],	//	output:  the reflected tiles among them, near to far
+	uint32_t		(*someFullFills)[2])	//	output:  all of them, far to near
+{
+	//	Added December 2026 (version 6.3.12):  for the GPU functions' GPU_TILE_FILL_WIDE, which a draw
+	//	of a row of several per tile that may show more than TILE_FILL_COUNT_MASK objects in a tile asks
+	//	for, each of the nearest aNumTiles tiles kept in view (after CullAndSortVisibleCells() and
+	//	RefreshTileFill()) gets the row's number in full in x, 0 when the tile is empty, and 0 in y,
+	//	in the three orders of the tiles' matrices.  The arrays hold aNumTiles entries together.
+	unsigned int	theNumPlain,
+					theNumReflected,
+					theCount,
+					i;
+	Honeycell		*theCell;
+
+	if (aNumTiles > aHoneycomb->itsNumVisibleCells)
+		aNumTiles = aHoneycomb->itsNumVisibleCells;
+
+	theNumPlain		= 0;
+	theNumReflected	= 0;
+	for (i = 0; i < aNumTiles; i++)
+	{
+		theCell		= aHoneycomb->itsVisibleCells[i];
+		theCount	= CellSeveralCount(aHoneycomb, (unsigned int) (theCell - aHoneycomb->itsCells), aRow);
+		if (theCell->itsMatrix.itsParity == aViewParity)
+		{
+			somePlainFills[theNumPlain][0] = theCount;
+			somePlainFills[theNumPlain][1] = 0;
+			theNumPlain++;
+		}
+		else
+		{
+			someReflectedFills[theNumReflected][0] = theCount;
+			someReflectedFills[theNumReflected][1] = 0;
+			theNumReflected++;
+		}
+		someFullFills[aNumTiles - 1 - i][0] = theCount;
+		someFullFills[aNumTiles - 1 - i][1] = 0;
+	}
+}
+
 static unsigned int TileFillCountShift(
 	unsigned int	aRow)
 {

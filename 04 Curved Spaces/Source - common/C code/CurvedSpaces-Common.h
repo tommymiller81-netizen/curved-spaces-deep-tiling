@@ -452,10 +452,53 @@ _Static_assert(MAX_FILL_GROUPS == 1 + NUM_OBJECT_SLOTS, "MAX_FILL_GROUPS must be
 #define MIN_OBJECT_LUMINOSITY	(1.0/16.0)	//	version 6.0.1:  the range of each placement's luminosity
 #define MAX_OBJECT_LUMINOSITY	256.0
 #define MAX_SCATTERED_OBJECTS	64		//	the most of a row in a tile, and of the rows that share points together,
-										//		outside the de Sitter view of a hyperbolic space (see SeveralLimit())
+										//		that every view draws as version 6.2 drew them (see SeveralDrawLimit())
 #define SCATTER_POOL_SIZE		1024	//	a power of 2 (see ScatterPoolIndex())
 #define MAX_DENSE_OBJECTS		1024	//	version 6.3:  the most in the de Sitter view of a hyperbolic space
+										//		(version 6.3.12:  in every view;  see SeveralLimit())
 _Static_assert(MAX_DENSE_OBJECTS == SCATTER_POOL_SIZE, "a tile's points from the pool must all differ");
+
+//	Added December 2026 (version 6.3.12):  the dense rows.  When the rows of several per tile hold
+//	more than MAX_SCATTERED_OBJECTS in a tile (see DenseRowsDrawn()), a view that draws the tiles'
+//	objects tile by tile on the GPU draws those rows in the tiles nearest the observer only:  out to
+//	the depth at which the tiles kept in view hold, on average, DENSE_BUDGET_AIM of the frame budget
+//	(itsDenseBudget objects of those rows in a frame, all of them together), and never in more tiles
+//	than the budget itself allows (see CutDenseRows() in CurvedSpacesOptions.c).
+#define DEFAULT_DENSE_BUDGET	100000u
+#define MIN_DENSE_BUDGET		10000u
+#define MAX_DENSE_BUDGET		10000000u
+#define DENSE_BUDGET_AIM		0.9
+
+typedef struct
+{
+	bool			itsActive,				//	the frame draws dense rows tile by tile
+					itsCut,					//	they stop short of the tiles kept in view, at itsDepth
+					itsLimitReached;		//	the budget itself stopped them short of itsDepth in this frame
+	double			itsDepth,				//	the farthest distance of a tile's center that shows them,
+											//		INFINITY when they aren't cut
+					itsAimDepth;			//	the depth at which the tiles kept hold DENSE_BUDGET_AIM of the
+											//		budget on average, INFINITY when they hold less;  itsDepth
+											//		but for itsLimitReached (the legend shows it;  see LegendText())
+	unsigned int	itsObjectsPerTile,		//	the dense rows' objects in a tile, all of them together
+					itsBudget,				//	the frame budget
+					itsNumTiles,			//	the nearest tiles kept in view that show them
+					itsNumPlainTiles,		//		of which plain
+					itsNumReflectedTiles;	//		and reflected
+} DenseRowsCut;
+
+typedef struct
+{
+	//	The inputs of the depth last worked out, and the depth (see CutDenseRows()).
+	bool		itsValid;
+	SpaceType	itsSpaceType;
+	double		itsTilesPerUnitVolume,
+				itsSlopeX,
+				itsSlopeY,
+				itsTileRadius,
+				itsTilingRadius,
+				itsNumTiles,
+				itsDepth;
+} DenseDepthMemo;
 
 //	Added December 2026 (version 6.1):  some tiles filled and the others empty, and the number
 //	of each kind several per tile varying from tile to tile, both perhaps with the distance d
@@ -924,6 +967,10 @@ struct ModelData
 	//	and the objects may be drawn as wireframes, off by default (see "Wireframes" there).
 	bool			itsInsideFadeFlag,
 					itsWireframeFlag;
+
+	//	Added December 2026 (version 6.3.12):  the frame budget of the dense rows, in objects
+	//	(see DEFAULT_DENSE_BUDGET).
+	unsigned int	itsDenseBudget;
 	
 	//	Enable fog?
 	bool			itsFogFlag;
@@ -1045,6 +1092,11 @@ struct ModelData
 	//	and the rows (bit s for ObjectSlot s) whose objects DE_SITTER_MAX_OBJECTS cut short.
 	unsigned int	itsNumDeSitterObjectsDrawn;
 	uint32_t		itsDeSitterCappedRows;
+	//	Added December 2026 (version 6.3.12), written in the same way:  the latest frame's cut of the
+	//	dense rows (see CutDenseRows()), for the legend, and the depth's inputs, so that the depth
+	//	is worked out again only when they change.
+	DenseRowsCut	itsDenseCut;
+	DenseDepthMemo	itsDenseDepthMemo;
 
 	//	Added November 2026 (version 3);  modified (version 6).
 	//
@@ -1307,6 +1359,17 @@ extern unsigned int	SeveralCapTotal(ModelData *md);
 extern bool			DenseRowsAllowed(ModelData *md);	//	version 6.3 from here on
 extern unsigned int	SeveralLimit(ModelData *md);
 extern unsigned int	SeveralCount(ModelData *md, ObjectSlot aSlot);
+extern bool			DenseRowsDrawn(ModelData *md);		//	version 6.3.12 from here on
+extern bool			DenseRowsBudgeted(ModelData *md);
+extern void			SetDenseBudget(ModelData *md, unsigned int aBudget);
+extern unsigned int	DenseObjectsPerTile(ModelData *md);
+extern double		KeptSolidAngle(double aSlopeX, double aSlopeY, double aSine);
+extern double		ExpectedTilesWithin(SpaceType aSpaceType, double aTilesPerUnitVolume, double aSlopeX, double aSlopeY,
+						double aTileRadius, double aTilingRadius, double aDistance);
+extern double		DenseRowsDepth(SpaceType aSpaceType, double aTilesPerUnitVolume, double aSlopeX, double aSlopeY,
+						double aTileRadius, double aTilingRadius, double aNumTiles);
+extern void			CutDenseRows(ModelData *md, unsigned int anObjectsPerTile, double anImageWidth, double anImageHeight,
+						double aZoomFactor, double anObjectReach, ImageParity aViewParity, DenseRowsCut *aCut);
 extern void			SetObjectLuminosity(ModelData *md, ObjectSlot aSlot, double aLuminosity);
 extern bool			KindDrawsPoints(CenterpieceType aKind);
 extern bool			KindIsStar(CenterpieceType aKind);					//	version 6.1
@@ -1462,6 +1525,8 @@ extern void			TileFillNumbers(const Vector *aCellCenter, const Matrix *aCellMatr
 extern unsigned int	TileFillCount(uint64_t aFillWord, unsigned int aRow);
 extern bool			TileFillRowEmpty(uint64_t aFillWord, ObjectSlot aSlot);
 extern unsigned int	CellSeveralCount(Honeycomb *aHoneycomb, unsigned int aCell, unsigned int aRow);	//	version 6.3
+extern void			WriteWideFills(Honeycomb *aHoneycomb, unsigned int aRow, unsigned int aNumTiles, ImageParity aViewParity,
+						uint32_t (*somePlainFills)[2], uint32_t (*someReflectedFills)[2], uint32_t (*someFullFills)[2]);	//	version 6.3.12
 //	Added December 2026 (version 6.2):  the de Sitter view's objects (see CollectDeSitterObjects()).
 //	(Version 6.3.1:  DE_SITTER_MAX_COSH, the cosh d = z + 1 = 256 from which versions 6.2 and 6.3 kept
 //	no object, is gone.  Version 6.3.2:  it comes back as the setting "Limit at z = 255";  see

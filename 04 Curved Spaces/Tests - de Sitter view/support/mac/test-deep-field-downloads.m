@@ -727,11 +727,11 @@ static void TestLimits(NSString *aFolder)
 	//	leaves 10 GB or 5% of the disk free, whichever is more;  Save disk space is on at first when less than 50 GB or
 	//	10% of the disk is free (or that isn't known)
 	CheckLimits("iMac, 16 GB", Facts(16 * GiB, 494384795648.0, 14e9), 6.4 * GiB, 9.6 * GiB, 1 * GiB, 24719239782.4, true,
-		@"16 GB of memory;  14 GB free of 494 GB (3%)");
+		@"16 GB of memory;  14.0 GB free of 494 GB (3%)");	//	version 6.3.12:  to a tenth of a GB under 100 GB
 	CheckLimits("MacBook Pro, 64 GB", Facts(64 * GiB, 994662584320.0, 705e9), 25.6 * GiB, 38.4 * GiB, 4 * GiB, 49733129216.0, false,
 		@"64 GB of memory;  705 GB free of 995 GB (71%)");
 	CheckLimits("8 GB", Facts(8 * GiB, 245107195904.0, 60e9), 3.2 * GiB, 4.8 * GiB, 512 * MiB, 12255359795.2, false,
-		@"8 GB of memory;  60 GB free of 245 GB (24%)");
+		@"8 GB of memory;  60.0 GB free of 245 GB (24%)");
 	CheckLimits("32 GB, a large disk", Facts(32 * GiB, 4e12, 280e9), 12.8 * GiB, 19.2 * GiB, 2 * GiB, 200e9, true,
 		@"32 GB of memory;  280 GB free of 4,000 GB (7%)");
 	CheckLimits("128 GB", Facts(128 * GiB, 2e12, 1.5e12), 51.2 * GiB, 76.8 * GiB, 4 * GiB, 100e9, false,
@@ -741,6 +741,12 @@ static void TestLimits(NSString *aFolder)
 	CheckLimits("disk's size unknown", Facts(16 * GiB, NAN, 100e9), 6.4 * GiB, 9.6 * GiB, 1 * GiB, 10e9, false,
 		@"16 GB of memory;  100 GB free on the disk");
 	CheckLimits("disk unknown", Facts(16 * GiB, NAN, NAN), 6.4 * GiB, 9.6 * GiB, 1 * GiB, 10e9, true, @"16 GB of memory");
+	//	Version 6.3.12:  the free space to a tenth of a GB under 100 GB, so that the iMac as it was on 24 December 2026,
+	//	with 49.8 GB free, just under the line at which Save disk space starts on, isn't shown with 50 GB free
+	CheckLimits("iMac, 49.8 GB free", Facts(16 * GiB, 245107195904.0, 49.8e9), 6.4 * GiB, 9.6 * GiB, 1 * GiB, 12255359795.2, true,
+		@"16 GB of memory;  49.8 GB free of 245 GB (20%)");
+	CheckText(DeepFieldMacText(Facts(16 * GiB, NAN, 99.94e9)), @"16 GB of memory;  99.9 GB free on the disk", @"99.94 GB free:  to a tenth of a GB");
+	CheckText(DeepFieldMacText(Facts(16 * GiB, NAN, 99.96e9)), @"16 GB of memory;  100 GB free on the disk", @"99.96 GB free:  in whole GB from 100 GB on");
 	Check( ! DeepFieldLimitsForMac(Facts(16 * GiB, 400e9, 50e9)).itsSaveDiskSpace
 	    &&   DeepFieldLimitsForMac(Facts(16 * GiB, 400e9, 49.99e9)).itsSaveDiskSpace
 	    && ! DeepFieldLimitsForMac(Facts(16 * GiB, 600e9, 60e9)).itsSaveDiskSpace
@@ -829,7 +835,7 @@ static void TestLimits(NSString *aFolder)
 		theIMac, 100e9, nil, [NSString stringWithFormat:@"%@ needs about 12 GB of memory to prepare, more than this Mac gives a preparation "
 		@"ahead of time (6.4 GB):  it's prepared when it's shown.", @(theCEERS->itsName)], @"a field that needs too much memory");
 	CheckNext(@[Item(@"XDF_2012", 3e7, 2.6e7, false, false)], theIMac, 20e9, nil,
-		[NSString stringWithFormat:@"The disk has 20 GB free, and work ahead of time leaves 25 GB free:  %@ is prepared when it's shown.",
+		[NSString stringWithFormat:@"The disk has 20.0 GB free, and work ahead of time leaves 24.7 GB free:  %@ is prepared when it's shown.",
 		theXDFName], @"a disk with too little free");
 	CheckNext(@[Item(@"XDF_2012", 3e7, 2.6e7, false, false)], theIMac, NAN, nil,
 		@"The disk's free space isn't known, so nothing is prepared ahead of time.", @"the disk's free space not known");

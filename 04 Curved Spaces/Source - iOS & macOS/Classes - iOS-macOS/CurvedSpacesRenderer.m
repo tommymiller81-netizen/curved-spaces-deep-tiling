@@ -252,6 +252,20 @@ typedef struct
 					itsFullFillBuffer,
 					itsInvertedFillBuffer;
 
+	//	Added December 2026 (version 6.3.12):  the frame budget's cut of the rows of several per tile
+	//	(see CutDenseRows()):  when itsDenseCut.itsActive, a row scattered in the tiles is drawn in the
+	//	nearest itsDenseCut.itsNumTiles tiles only, of which the first itsNumPlainTiles plain ones and the
+	//	first itsNumReflectedTiles reflected ones.  And for each row r whose tiles may show more than
+	//	a fill word holds while the tiles differ (itsWideFillNeeded[r]), its numbers in full in those
+	//	tiles (see GPU_TILE_FILL_WIDE and WriteWideFills()), in the same three orders as the tiles'
+	//	matrices;  otherwise nil.  All zero, inactive and nil in the sets that only ever hold
+	//	other instances (the vertex and face objects, the de Sitter view's).
+	DenseRowsCut	itsDenseCut;
+	bool			itsWideFillNeeded[MAX_SEVERAL_KINDS];
+	id<MTLBuffer>	itsPlainWideFillBuffers[MAX_SEVERAL_KINDS],
+					itsReflectedWideFillBuffers[MAX_SEVERAL_KINDS],
+					itsFullWideFillBuffers[MAX_SEVERAL_KINDS];
+
 	//	Added November 2026 (version 5):  bands of distance for the partly transparent
 	//	objects, as ranges [itsBandEdges[b], itsBandEdges[b+1]) of front-to-back indices
 	//	(tiles, or objects for the vertex objects), with the galaxy cluster's level
@@ -508,6 +522,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 - (void)writeSortedVisibleTilesIntoBufferSet:(TilingBufferSet *)aTilingBufferSet forImageSize:(CGSize)anImageSize matrixSet:(ViewProjectionMatrixSet)aMatrixSet
 	objectReach:(double)anObjectReach modelData:(ModelData *)md;	//	version 6.3.5:  objectReach
 - (double)objectReachForFrame:(ObjectFrameData *)aFrame modelData:(ModelData *)md;	//	version 6.3.5
+- (void)writeDenseCutIntoBufferSet:(TilingBufferSet *)aTilingBufferSet objectFrame:(ObjectFrameData *)aFrame forImageSize:(CGSize)anImageSize
+	matrixSet:(ViewProjectionMatrixSet)aMatrixSet objectReach:(double)anObjectReach modelData:(ModelData *)md;	//	version 6.3.12
 - (void)encodeLegendWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder renderPassDescriptor:(MTLRenderPassDescriptor *)aRenderPassDescriptor
 	modelData:(ModelData *)md;	//	version 6.0.1
 
@@ -531,6 +547,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Added December 2026 (version 6.1):  whether the draws now under way are a placement's
 	//	objects, which an empty tile leaves out (see -bindFillsForTiling:…).
 	bool						itsFillApplies;
+
+	//	Added December 2026 (version 6.3.12):  whether the draws now under way are a row of several
+	//	per tile scattered in the tiles, which the frame budget may keep to the nearest tiles
+	//	(see -denseDrawInTiling:), and which row (0 to MAX_SEVERAL_KINDS - 1).
+	bool						itsDenseDraw;
+	unsigned int				itsDenseRow;
 
 	id<MTLBuffer>				itsUniformBuffer[NUM_INFLIGHT_BUFFERS];
 	TilingBufferSet				*itsTilingBufferSet[NUM_INFLIGHT_BUFFERS];
@@ -1198,6 +1220,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 {
 	NSMutableDictionary<NSString *, id>	*theDictionary;
 	ViewProjectionMatrixSet				theViewProjectionMatrixSet;
+	double								theObjectReach;	//	added December 2026 (version 6.3.12)
 
 	theDictionary = [[NSMutableDictionary<NSString *, id> alloc] initWithCapacity:2];
 
@@ -1221,11 +1244,19 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[theDictionary setValue:	itsObjectFrames[anInflightBufferIndex]
 					 forKey:	@"object frame"];
 
+	theObjectReach = [self objectReachForFrame:itsObjectFrames[anInflightBufferIndex] modelData:md];
 	[self writeSortedVisibleTilesIntoBufferSet:	itsTilingBufferSet[anInflightBufferIndex]
 								forImageSize:	itsOnscreenNativeSizePx
 								matrixSet:		theViewProjectionMatrixSet
-								objectReach:	[self objectReachForFrame:itsObjectFrames[anInflightBufferIndex] modelData:md]
+								objectReach:	theObjectReach
 								modelData:		md];
+	//	Added December 2026 (version 6.3.12):  how far the rows of several per tile go within the frame budget.
+	[self writeDenseCutIntoBufferSet:	itsTilingBufferSet[anInflightBufferIndex]
+						 objectFrame:	itsObjectFrames[anInflightBufferIndex]
+						forImageSize:	itsOnscreenNativeSizePx
+						   matrixSet:	theViewProjectionMatrixSet
+						 objectReach:	theObjectReach
+						   modelData:	md];
 	[theDictionary setValue:	itsTilingBufferSet[anInflightBufferIndex]
 					 forKey:	@"tiling buffer set"];
 	[self writeAnchoredObjectsIntoBufferSet:	itsVertexTilingBufferSet[anInflightBufferIndex]
@@ -1266,6 +1297,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	TilingBufferSet						*theOneShotTilingBufferSet;
 	MeshSet								*theOneShotObserverMeshSet;
 	ObjectFrameData						*theOneShotObjectFrame;		//	added November 2026 (version 5)
+	double								theObjectReach;				//	added December 2026 (version 6.3.12)
 	
 	theDictionary = [[NSMutableDictionary<NSString *, id> alloc] initWithCapacity:2];
 
@@ -1289,11 +1321,18 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					 forKey:	@"object frame"];
 
 	theOneShotTilingBufferSet = MakeEmptyTilingBufferSet();
+	theObjectReach = [self objectReachForFrame:theOneShotObjectFrame modelData:md];
 	[self writeSortedVisibleTilesIntoBufferSet:	theOneShotTilingBufferSet
 								forImageSize:	anImageSize
 								matrixSet:		theViewProjectionMatrixSet
-								objectReach:	[self objectReachForFrame:theOneShotObjectFrame modelData:md]
+								objectReach:	theObjectReach
 								modelData:		md];
+	[self writeDenseCutIntoBufferSet:	theOneShotTilingBufferSet	//	version 6.3.12
+						 objectFrame:	theOneShotObjectFrame
+						forImageSize:	anImageSize
+						   matrixSet:	theViewProjectionMatrixSet
+						 objectReach:	theObjectReach
+						   modelData:	md];
 	[theDictionary setValue:	theOneShotTilingBufferSet
 					 forKey:	@"tiling buffer set"];
 
@@ -1883,6 +1922,105 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	Added December 2026 (version 6.1).
 	aPlacementData.itsFillFlags = (aFillFlag ? 1 : 0);
 	[anEncoder setVertexBytes:&aPlacementData length:sizeof(aPlacementData) atIndex:BufferIndexPlacementData];
+}
+
+//	Added December 2026 (version 6.3.12):  the frame budget.  How many of the nearest tiles in view show
+//	the rows of several per tile (see CutDenseRows()), with the frame's own count of those rows' objects
+//	in a tile, as its draws take them;  and the numbers in full of each row that needs them
+//	(see GPU_TILE_FILL_WIDE).  Call after -writeSortedVisibleTilesIntoBufferSet:…, which culls and sorts
+//	the tiles and brings their fills up to date, with the same image size, matrices and reach.
+//	The frame's cut goes into md too, for the legend.
+- (void)writeDenseCutIntoBufferSet:	(TilingBufferSet *)aTilingBufferSet
+					   objectFrame:	(ObjectFrameData *)aFrame
+					  forImageSize:	(CGSize)anImageSize
+						 matrixSet:	(ViewProjectionMatrixSet)aMatrixSet
+					   objectReach:	(double)anObjectReach
+						 modelData:	(ModelData *)md
+{
+	unsigned int	theObjectsPerTile,
+					theNumTiles,
+					r,
+					s;
+	NSUInteger		theLength;
+	uint32_t		(*thePlainFills)[2],
+					(*theReflectedFills)[2],
+					(*theFullFills)[2];
+
+#if (MAX_DENSE_OBJECTS > 0xFFFFFFFFu || TILE_FILL_COUNT_MASK != GPU_TILE_FILL_COUNT_MASK)
+#error The numbers in full must fit the GPU's 32 bits, and a fill word must hold what the GPU reads from it.
+#endif
+
+	//	The rows' objects in a tile, all of them together, as -writeObjectFrame:… gave them to the draws;
+	//	none in the de Sitter view of a hyperbolic space, which gathers its own objects.
+	theObjectsPerTile = 0;
+	if ( ! aFrame->itsDeSitterInstances )
+	{
+		for (r = 0; r < MAX_SEVERAL_KINDS; r++)
+		{
+			s = ObjectSlotSeveral + r;
+			if (aFrame->itsShown[s] && aFrame->itsLocation[s] == ObjectsScattered)
+				theObjectsPerTile += aFrame->itsNumPerTile[s];
+		}
+	}
+
+	CutDenseRows(md, theObjectsPerTile, anImageSize.width, anImageSize.height, FieldOfViewZoomFactor(md->itsFieldOfView),
+		anObjectReach, aMatrixSet.itsViewMatrix.itsParity, &aTilingBufferSet->itsDenseCut);
+	md->itsDenseCut = aTilingBufferSet->itsDenseCut;
+
+	//	The numbers in full, in the tiles that show the rows.
+	theNumTiles = (aTilingBufferSet->itsDenseCut.itsActive ? aTilingBufferSet->itsDenseCut.itsNumTiles : 0);
+	for (r = 0; r < MAX_SEVERAL_KINDS; r++)
+	{
+		s = ObjectSlotSeveral + r;
+		aTilingBufferSet->itsWideFillNeeded[r] = (aTilingBufferSet->itsDenseCut.itsActive
+											   && aTilingBufferSet->itsFullFillBuffer != nil	//	the tiles differ (see -writeFillsIntoBufferSet:…)
+											   && aFrame->itsShown[s]
+											   && aFrame->itsLocation[s] == ObjectsScattered
+											   && aFrame->itsNumPerTile[s] > GPU_TILE_FILL_COUNT_MASK);
+		theLength = (aTilingBufferSet->itsWideFillNeeded[r] ? theNumTiles * 2 * sizeof(uint32_t) : 0);
+		aTilingBufferSet->itsPlainWideFillBuffers[r]		= BufferOfLength(itsDevice, aTilingBufferSet->itsPlainWideFillBuffers[r],		theLength);
+		aTilingBufferSet->itsReflectedWideFillBuffers[r]	= BufferOfLength(itsDevice, aTilingBufferSet->itsReflectedWideFillBuffers[r],	theLength);
+		aTilingBufferSet->itsFullWideFillBuffers[r]			= BufferOfLength(itsDevice, aTilingBufferSet->itsFullWideFillBuffers[r],		theLength);
+		if (theLength == 0)
+			continue;
+		thePlainFills		= (uint32_t (*)[2]) [aTilingBufferSet->itsPlainWideFillBuffers[r]		contents];
+		theReflectedFills	= (uint32_t (*)[2]) [aTilingBufferSet->itsReflectedWideFillBuffers[r]	contents];
+		theFullFills		= (uint32_t (*)[2]) [aTilingBufferSet->itsFullWideFillBuffers[r]		contents];
+		if (thePlainFills == NULL || theReflectedFills == NULL || theFullFills == NULL)
+		{
+			//	Without them the row's draws are left out (see -denseDrawInTiling:).
+			aTilingBufferSet->itsPlainWideFillBuffers[r]		= nil;
+			aTilingBufferSet->itsReflectedWideFillBuffers[r]	= nil;
+			aTilingBufferSet->itsFullWideFillBuffers[r]			= nil;
+			continue;
+		}
+		WriteWideFills(md->itsHoneycomb, r, theNumTiles, aMatrixSet.itsViewMatrix.itsParity,
+			thePlainFills, theReflectedFills, theFullFills);
+	}
+}
+
+//	Added December 2026 (version 6.3.12):  is the draw now under way a row of several per tile that
+//	the frame budget keeps to the nearest tiles of aTilingBufferSet (see -writeDenseCutIntoBufferSet:…)?
+//	Such a draw stops at itsDenseCut.itsNumTiles tiles, and reads the row's numbers in full where
+//	itsWideFillNeeded says so.
+- (bool)denseDrawInTiling:(TilingBufferSet *)aTilingBufferSet
+{
+	return itsDenseDraw && itsDenseRow < MAX_SEVERAL_KINDS && aTilingBufferSet->itsDenseCut.itsActive;
+}
+
+//	Added December 2026 (version 6.3.12):  does the dense row now drawn read its numbers in full?
+//	*aMissingFlag says whether it needs them but they couldn't be written, so that its draw must be left out.
+- (bool)wideFillsInTiling:(TilingBufferSet *)aTilingBufferSet missing:(bool *)aMissingFlag
+{
+	bool	theWideFlag;
+
+	theWideFlag		= ([self denseDrawInTiling:aTilingBufferSet] && aTilingBufferSet->itsWideFillNeeded[itsDenseRow]);
+	*aMissingFlag	= (theWideFlag
+					&& aTilingBufferSet->itsDenseCut.itsNumTiles > 0
+					&& (aTilingBufferSet->itsPlainWideFillBuffers[itsDenseRow]		== nil
+					 || aTilingBufferSet->itsReflectedWideFillBuffers[itsDenseRow]	== nil
+					 || aTilingBufferSet->itsFullWideFillBuffers[itsDenseRow]		== nil));
+	return theWideFlag;
 }
 
 //	Added November 2026 (version 5).
@@ -2906,6 +3044,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	memcpy(itsSlotPlacement.itsDotFrame, aFrame->itsDotFrame[aSlot], sizeof(itsSlotPlacement.itsDotFrame));
 	itsSlotPlacement.itsDotRadius = aFrame->itsDotRadius[aSlot];
 	itsFillApplies = true;	//	version 6.1:  an empty tile shows none of these (see -bindFillsForTiling:…)
+	//	Version 6.3.12:  a row of several per tile scattered in the tiles may stop at the frame budget's depth.
+	itsDenseDraw	= (IsSeveralSlot((ObjectSlot) aSlot)
+					&& aFrame->itsLocation[aSlot] == ObjectsScattered
+					&& ! aFrame->itsDeSitterInstances);
+	itsDenseRow		= (itsDenseDraw ? aSlot - ObjectSlotSeveral : 0);
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 	if (itsSlotPlacement.itsVarietyMode != GPU_VARIETY_NONE)	//	version 6.1:  the row's entries
 		[anEncoder setVertexBuffer:aFrame->itsVariety[aSlot] offset:0 atIndex:BufferIndexVariety];
@@ -2915,6 +3058,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 {
 	itsSlotPlacement = (ObjectPlacementData){0, 0, 0, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, GPU_VARIETY_NONE, GPU_SPIKES_NONE, 0, {0.0f}, 0.0f, GPU_DOT_LIGHT_NONE, 0, 0, 0, GPU_FADE_NONE, 0.0f};	//	version 6.2:  and the de Sitter view's field (version 6.3.9:  and the dots')
 	itsFillApplies = false;	//	version 6.1
+	itsDenseDraw = false;	//	version 6.3.12
+	itsDenseRow = 0;
 	[anEncoder setVertexBytes:&itsSlotPlacement length:sizeof(itsSlotPlacement) atIndex:BufferIndexPlacementData];
 }
 
@@ -2939,6 +3084,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								theDotSeedsFlag,
 								theFadeFlag;	//	added December 2026 (version 6.3.10)
 	Mesh						*theDotMesh;
+	bool						theDenseFlag,	//	added December 2026 (version 6.3.12)
+								theWideFlag,
+								theWideMissing	= false;
 
 	if (aMesh == nil
 	 || aMesh->itsNumFacets == 0
@@ -2953,7 +3101,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theLast		= anInstanceSet->itsBandEdges[aBand + 1];
 	if (theLast > theTotal)
 		theLast = theTotal;
+	//	Added December 2026 (version 6.3.12):  a row of several per tile stops at the frame budget's depth,
+	//	in the nearest itsDenseCut.itsNumTiles tiles, and reads its numbers in full where it needs them.
+	theDenseFlag	= (aScatter != NULL && aScatter->itsCount > 0 && [self denseDrawInTiling:anInstanceSet]);
+	theWideFlag		= (theDenseFlag && [self wideFillsInTiling:anInstanceSet missing:&theWideMissing]);
+	if (theDenseFlag && theLast > anInstanceSet->itsDenseCut.itsNumTiles)
+		theLast = anInstanceSet->itsDenseCut.itsNumTiles;
 	if (theFirst >= theLast)
+		return;
+	if (theWideFlag && theWideMissing)
 		return;
 
 	thePerTile = 1;
@@ -3023,8 +3179,13 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	[anEncoder setVertexBuffer:	anInstanceSet->itsFullBackToFrontTilingBuffer
 						offset:	(theTotal - theLast) * sizeof(simd_float4x4)
 					   atIndex:	BufferIndexTilingGroup];
-	theFillFlag = [self bindFillsForTiling:anInstanceSet buffer:anInstanceSet->itsFullFillBuffer
-						from:(theTotal - theLast) encoder:anEncoder];	//	version 6.1
+	//	(Version 6.3.12:  the numbers in full hold only the nearest itsDenseCut.itsNumTiles tiles, far to near.)
+	if (theWideFlag)
+		theFillFlag = [self bindFillsForTiling:anInstanceSet buffer:anInstanceSet->itsFullWideFillBuffers[itsDenseRow]
+							from:(anInstanceSet->itsDenseCut.itsNumTiles - theLast) encoder:anEncoder];
+	else
+		theFillFlag = [self bindFillsForTiling:anInstanceSet buffer:anInstanceSet->itsFullFillBuffer
+							from:(theTotal - theLast) encoder:anEncoder];	//	version 6.1
 
 	//	The placement data:  the placement's (version 6.0.1:  with the luminosity), with the objects
 	//	per tile when they're scattered, the fill flag (version 6.1), and the mesh's light model
@@ -3043,7 +3204,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		thePlacementData.itsDifferentPerTile	= (aScatter->itsDifferentPerTile ? 1 : 0);
 		thePlacementData.itsFirst				= aScatter->itsFirst;
 	}
-	thePlacementData.itsFillFlags = (theFillFlag ? 1 : 0);
+	thePlacementData.itsFillFlags = (theFillFlag ? (theWideFlag ? 1u | GPU_TILE_FILL_WIDE : 1u) : 0u);	//	version 6.3.12:  wide
 	if (theDotsFlag)
 	{
 		thePlacementData.itsDotLight	= aMesh->itsDotLight;
@@ -3271,6 +3432,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	Mesh						*theMesh;
 	unsigned int				theNumPlainInstances,
 								theNumReflectedInstances;
+	bool						theDenseFlag,		//	added December 2026 (version 6.3.12)
+								theWideFlag,
+								theWideMissing	= false;
 
 #if (MAX_NUM_LOD_LEVELS != 4)
 #error The code below assumes the maximum number of levels-of-detail is exactly 4 .
@@ -3376,6 +3540,24 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	The last available level-of-detail should handle all remaining tiles.
 	thePlainLevelCutoffs[theNumLevelsOfDetail]		= aTilingBufferSet->itsNumPlainTiles;
 	theReflectedLevelCutoffs[theNumLevelsOfDetail]	= aTilingBufferSet->itsNumReflectedTiles;
+
+	//	Added December 2026 (version 6.3.12):  a row of several per tile stops at the frame budget's depth,
+	//	in the nearest plain and reflected tiles that the cut lets show it (see -writeDenseCutIntoBufferSet:…),
+	//	and reads its numbers in full where a fill word can't hold them;  without them it's left out.
+	theDenseFlag	= (aScatter != NULL && aScatter->itsCount > 0 && [self denseDrawInTiling:aTilingBufferSet]);
+	theWideFlag		= (theDenseFlag && [self wideFillsInTiling:aTilingBufferSet missing:&theWideMissing]);
+	if (theWideFlag && theWideMissing)
+		return;
+	if (theDenseFlag)
+	{
+		for (theLevel = 0; theLevel <= theNumLevelsOfDetail; theLevel++)
+		{
+			if (thePlainLevelCutoffs[theLevel]     > aTilingBufferSet->itsDenseCut.itsNumPlainTiles)
+				thePlainLevelCutoffs[theLevel]     = aTilingBufferSet->itsDenseCut.itsNumPlainTiles;
+			if (theReflectedLevelCutoffs[theLevel] > aTilingBufferSet->itsDenseCut.itsNumReflectedTiles)
+				theReflectedLevelCutoffs[theLevel] = aTilingBufferSet->itsDenseCut.itsNumReflectedTiles;
+		}
+	}
 
 	if (aFogFlag)
 	{
@@ -3571,7 +3753,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 			thePlacementData.itsCount				= aScatter->itsCount;
 			thePlacementData.itsDifferentPerTile	= (aScatter->itsDifferentPerTile ? 1 : 0);
 			thePlacementData.itsFirst				= aScatter->itsFirst;
-			thePlacementData.itsFillFlags			= (theFillFlag ? 1 : 0);	//	version 6.1
+			thePlacementData.itsFillFlags			= (theFillFlag ? (theWideFlag ? 1u | GPU_TILE_FILL_WIDE : 1u) : 0u);	//	version 6.1 (version 6.3.12:  wide)
 			[aRenderEncoder setVertexBytes:	&thePlacementData
 									length:	sizeof(thePlacementData)
 								   atIndex:	BufferIndexPlacementData];
@@ -3632,8 +3814,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsPlainSeedBuffer
 									offset:				thePlainLevelCutoffs[theLevel] * sizeof(uint32_t)
 									atIndex:			BufferIndexTileSeeds];
-				if (theFillFlag)	//	version 6.1
-					[self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsPlainFillBuffer
+				if (theFillFlag)	//	version 6.1 (version 6.3.12:  or the row's numbers in full, which start at the nearest tile too)
+					[self bindFillsForTiling:aTilingBufferSet
+									buffer:(theWideFlag ? aTilingBufferSet->itsPlainWideFillBuffers[itsDenseRow] : aTilingBufferSet->itsPlainFillBuffer)
 									from:thePlainLevelCutoffs[theLevel] encoder:aRenderEncoder];
 				[aRenderEncoder setFrontFacingWinding:MTLWindingClockwise];			//	Metal's default
 				[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
@@ -3657,8 +3840,9 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 					[aRenderEncoder setVertexBuffer:	aTilingBufferSet->itsReflectedSeedBuffer
 									offset:				theReflectedLevelCutoffs[theLevel] * sizeof(uint32_t)
 									atIndex:			BufferIndexTileSeeds];
-				if (theFillFlag)	//	version 6.1
-					[self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsReflectedFillBuffer
+				if (theFillFlag)	//	version 6.1 (version 6.3.12:  or the row's numbers in full)
+					[self bindFillsForTiling:aTilingBufferSet
+									buffer:(theWideFlag ? aTilingBufferSet->itsReflectedWideFillBuffers[itsDenseRow] : aTilingBufferSet->itsReflectedFillBuffer)
 									from:theReflectedLevelCutoffs[theLevel] encoder:aRenderEncoder];
 				[aRenderEncoder setFrontFacingWinding:MTLWindingCounterClockwise];	//	the opposite of Metal's default
 				[aRenderEncoder	drawIndexedPrimitives:	MTLPrimitiveTypeTriangle
@@ -4841,8 +5025,28 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	id<MTLRenderPipelineState>	thePipelineState	= nil;
 	ObjectPlacementData			thePlacementData;
 	bool						theFillFlag;	//	added December 2026 (version 6.1)
+	unsigned int				theNumTiles,	//	added December 2026 (version 6.3.12) from here on
+								theOffset;
+	bool						theDenseFlag,
+								theWideFlag,
+								theWideMissing	= false;
 
-	if (aPointBuffer == nil || aPointCount == 0 || aTilingBufferSet->itsTotalNumTiles == 0)
+	//	Added December 2026 (version 6.3.12):  a row of several per tile stops at the frame budget's depth,
+	//	in the nearest itsDenseCut.itsNumTiles tiles, which come last in the back-to-front buffers,
+	//	and reads its numbers in full where a fill word can't hold them;  without them it's left out.
+	theNumTiles		= aTilingBufferSet->itsTotalNumTiles;
+	theOffset		= 0;
+	theDenseFlag	= [self denseDrawInTiling:aTilingBufferSet];
+	theWideFlag		= (theDenseFlag && [self wideFillsInTiling:aTilingBufferSet missing:&theWideMissing]);
+	if (theDenseFlag && aTilingBufferSet->itsDenseCut.itsNumTiles < theNumTiles)
+	{
+		theNumTiles	= aTilingBufferSet->itsDenseCut.itsNumTiles;
+		theOffset	= aTilingBufferSet->itsTotalNumTiles - theNumTiles;
+	}
+	if (theWideFlag && theWideMissing)
+		return;
+
+	if (aPointBuffer == nil || aPointCount == 0 || theNumTiles == 0)
 		return;
 	if ((aDifferentPerTileFlag || VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode))	//	version 6.1:  or the variety's
 	 && aTilingBufferSet->itsFullSeedBuffer == nil)
@@ -4886,29 +5090,34 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 							offset:0
 							atIndex:BufferIndexVertexAttributes];
 	[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullBackToFrontTilingBuffer
-							offset:0
+							offset:theOffset * sizeof(simd_float4x4)	//	version 6.3.12:  the nearest tiles, for a dense row
 							atIndex:BufferIndexTilingGroup];
 
 	//	Added November 2026 (version 5):  with points that differ from tile to tile,
 	//	aPointBuffer holds the whole pool, and each tile's seed picks aPointCount of them.
 	//	(Version 6.1:  and the tiles' fill words, unless the instances are the vertex objects.)
-	theFillFlag = [self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsFullFillBuffer
-						from:0 encoder:aRenderEncoder];
+	//	(Version 6.3.12:  or the row's numbers in full, which hold only the nearest tiles.)
+	if (theWideFlag)
+		theFillFlag = [self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsFullWideFillBuffers[itsDenseRow]
+							from:0 encoder:aRenderEncoder];
+	else
+		theFillFlag = [self bindFillsForTiling:aTilingBufferSet buffer:aTilingBufferSet->itsFullFillBuffer
+							from:theOffset encoder:aRenderEncoder];
 	thePlacementData						= itsSlotPlacement;	//	version 6.0.1:  the luminosity, size and color
 	thePlacementData.itsCount				= 0;
 	thePlacementData.itsDifferentPerTile	= (aDifferentPerTileFlag ? 1 : 0);
 	thePlacementData.itsFirst				= aFirst;
-	thePlacementData.itsFillFlags			= (theFillFlag ? 1 : 0);
+	thePlacementData.itsFillFlags			= (theFillFlag ? (theWideFlag ? 1u | GPU_TILE_FILL_WIDE : 1u) : 0u);	//	version 6.3.12:  wide
 	[aRenderEncoder setVertexBytes:&thePlacementData length:sizeof(thePlacementData) atIndex:BufferIndexPlacementData];
 	if (aDifferentPerTileFlag || VarietyNeedsSeeds(itsSlotPlacement.itsVarietyMode))	//	version 6.1:  or the variety's
-		[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:0 atIndex:BufferIndexTileSeeds];
+		[aRenderEncoder setVertexBuffer:aTilingBufferSet->itsFullSeedBuffer offset:theOffset * sizeof(uint32_t) atIndex:BufferIndexTileSeeds];
 
 	if (itsSlotPlacement.itsSpikes != GPU_SPIKES_NONE)	//	version 6.1, step 8:  a star is blended, and writes no depth
 		[aRenderEncoder setDepthStencilState:[self transparentDepthStencilStateForSpace:aSpaceType]];	//	version 6.3.1:  for the space
 	[aRenderEncoder drawPrimitives:	MTLPrimitiveTypePoint
 						vertexStart:	0
 						vertexCount:	aPointCount
-					  instanceCount:	aTilingBufferSet->itsTotalNumTiles];
+					  instanceCount:	theNumTiles];	//	version 6.3.12:  was itsTotalNumTiles
 	if (itsSlotPlacement.itsSpikes != GPU_SPIKES_NONE)
 		[aRenderEncoder setDepthStencilState:[self depthStencilStateForSpace:aSpaceType]];
 

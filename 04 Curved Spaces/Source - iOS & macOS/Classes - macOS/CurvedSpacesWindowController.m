@@ -678,6 +678,8 @@ static NSString * const	kSettingBrightness				= @"Brightness";
 static NSString * const	kSettingLightBackground			= @"LightBackground";
 static NSString * const	kSettingAperture				= @"Aperture";
 static NSString * const	kSettingAutoDeepen				= @"AutoDeepen";		//	version 5
+static NSString * const	kSettingDenseBudget				= @"DenseBudget";		//	version 6.3.12:  the frame budget, the most objects a frame of the rows of several per tile
+																		//		when they have more than 64 a tile (see CutDenseRows();  100,000 by default)
 static NSString * const	kSettingTileFillGroup			= @"Fill.*";			//	version 6.1:  not a setting:  every row's fill (see
 																		//		kObjectFillFields), for Restore Default
 
@@ -832,6 +834,31 @@ static NSString *LuminosityName(
 }
 static const unsigned int	gObjectCounts[] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64,	//	the Number per tile choices
 											   96, 128, 192, 256, 384, 512, 768, 1024};	//	version 6.3:  more than 64 in the de Sitter view
+																						//		(version 6.3.12:  in every view)
+
+//	Added December 2026 (version 6.3.12):  the View tab's Frame budget choices (see CutDenseRows()),
+//	from MIN_DENSE_BUDGET to MAX_DENSE_BUDGET, with DEFAULT_DENSE_BUDGET among them.
+static const unsigned int	gDenseBudgets[] = {10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2500000, 5000000, 10000000};
+#if DEFAULT_DENSE_BUDGET != 100000 || MIN_DENSE_BUDGET != 10000 || MAX_DENSE_BUDGET != 10000000
+#error The Frame budget choices need the budget's default and range.
+#endif
+
+static unsigned int NearestDenseBudget(
+	double	aBudget)
+{
+	//	Added December 2026 (version 6.3.12):  the Frame budget choice nearest aBudget on a log scale,
+	//	so that a budget read from a saved space is always one of the choices.
+	unsigned int	theNearest,
+					i;
+
+	theNearest = DEFAULT_DENSE_BUDGET;
+	if ( ! (aBudget > 0.0 && isfinite(aBudget)) )
+		return theNearest;
+	for (i = 0; i < BUFFER_LENGTH(gDenseBudgets); i++)
+		if (fabs(log(aBudget / gDenseBudgets[i])) < fabs(log(aBudget / theNearest)))
+			theNearest = gDenseBudgets[i];
+	return theNearest;
+}
 
 static NSString *ObjectSettingKey(
 	unsigned int	aSlot,		//	an ObjectSlot
@@ -967,7 +994,7 @@ static NSString *DescribeShownObjects(
 		theNote = ((gObjectKinds[k].itsNeedsCues && ! aCuesFlag) ? @" (not drawn on this Mac)" : @"");
 		if (IsSeveralSlot((ObjectSlot) s))	//	(version 6.1:  a row's own points noted)
 		{
-			//	Version 6.3:  the number drawn (see FewerDrawnNote())
+			//	Version 6.3:  the number drawn (version 6.3.12:  every view draws the number set;  see DenseRowsNote())
 			theCount = [NSString stringWithFormat:@"%u", someDrawnCounts[s]];
 			[theSeveralParts addObject:@[@(gObjectKinds[k].itsSummaryName),
 				((s != ObjectSlotSeveral && theObject->itsOwnPoints) ? [NSString stringWithFormat:@"%@, own points", theCount] : theCount),
@@ -1003,19 +1030,15 @@ static NSString *DescribeShownObjects(
 	return [NSString stringWithFormat:@"Shown: %@.", [theParts componentsJoinedByString:@"; "]];
 }
 
-static NSString *FewerDrawnNote(
-	const ObjectSettings	*someObjects,		//	ModelData's itsObjects[]
-	const unsigned int		*someDrawnCounts,	//	each row's count as the view draws it (SeveralCount())
-	unsigned int			aNumSeveralKinds)
+static NSString *DenseRowsNote(
+	bool	aBudgetedFlag)	//	the views draw the rows of several per tile within the frame budget,
+							//		and the frame has some (DenseRowsBudgeted() and DenseObjectsPerTile())
 {
-	//	Added December 2026 (version 6.3):  for the Objects tab's summary (not the legend),
-	//	when a row shown has more per tile than this view draws (see SeveralLimit()).
-	unsigned int	s;
-
-	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + aNumSeveralKinds && s < NUM_OBJECT_SLOTS; s++)
-		if (someObjects[s].itsShown && someDrawnCounts[s] != someObjects[s].itsCount)
-			return @"  More per tile, as set, in the de Sitter view of a hyperbolic space.";
-	return @"";
+	//	Added December 2026 (version 6.3.12):  for the Objects tab's summary, when the rows have more
+	//	than 64 a tile, one row or the rows that share the points together, and so are all drawn in the
+	//	nearest tiles only, within the frame budget (see CutDenseRows()).  It replaces version 6.3's note (FewerDrawnNote()) on a row with more per tile
+	//	than the view drew:  every view now draws a row's number as set.
+	return (aBudgetedFlag ? @"  With more than 64 a tile, the nearest tiles show them, as many as the View tab's frame budget allows." : @"");
 }
 
 //	Added December 2026 (version 6.1):  the rows' fills in words, for the Objects tab's summary,
@@ -1523,6 +1546,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 		kSettingBrightness:			@(md->itsBrightness),
 		kSettingLightBackground:	@(md->itsLightBackgroundFlag),
 		kSettingAperture:			@(md->itsAperture),
+		kSettingDenseBudget:		@(md->itsDenseBudget),			//	version 6.3.12
 		kSettingAutoDeepen:			@(md->itsAutoDeepenFlag)	//	version 5
 	}];
 
@@ -1648,6 +1672,7 @@ static void WriteModelSettings(
 	if (SETTING(kSettingLightBackground))	md->itsLightBackgroundFlag		= [v boolValue];
 	if (SETTING(kSettingAperture))			md->itsAperture					= ClampDouble([v doubleValue], 0.0, 1.0);
 	if (SETTING(kSettingAutoDeepen))		md->itsAutoDeepenFlag			= [v boolValue];	//	version 5
+	if (SETTING(kSettingDenseBudget))		SetDenseBudget(md, NearestDenseBudget([v doubleValue]));	//	version 6.3.12;  spaces saved earlier take the default
 
 	//	Version 6:  each placement's settings (a version 4 or 5 state's
 	//	came from its objects', in SettingsWithObjectSlots() above)
@@ -2010,6 +2035,7 @@ static bool HornBuildProgress(
 					*itsTelescopeDepthPopUp,
 					*itsRedshiftPopUp,
 					*itsDistanceLawPopUp,	//	version 6.1.1
+					*itsDenseBudgetPopUp,	//	version 6.3.12
 					*itsObjectCountPopUp,		//	version 5 from here on
 					*itsObjectPositionsPopUp,
 					*itsObjectDifferentPopUp,	//	version 6 from here on
@@ -4625,6 +4651,24 @@ CleanUpOpenSpace:
 	y -= 32.0;
 	itsDepthNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
 
+	//	Added December 2026 (version 6.3.12):  the frame budget.  When the rows of several per tile have more
+	//	than 64 a tile, one row or the rows that share the points together (see DenseRowsDrawn()), every row
+	//	of several per tile is drawn in the nearest tiles only, out to the depth at which the tiles in view
+	//	hold about nine tenths of this many of their objects, all the rows together, and never more than
+	//	this many in a frame (see CutDenseRows());  the legend's r_max item gives that depth.
+	y -= 34.0;
+	theLabel = AddLabel(theTab, @"Frame budget:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingDenseBudget, self);
+	itsDenseBudgetPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+							self, @selector(deepTilingDenseBudgetChanged:));
+	for (i = 0; i < BUFFER_LENGTH(gDenseBudgets); i++)
+	{
+		[itsDenseBudgetPopUp addItemWithTitle:[NSString stringWithFormat:@"%@ objects a frame%@", FormatLargeCount((double) gDenseBudgets[i]),
+			(gDenseBudgets[i] == DEFAULT_DENSE_BUDGET ? @" (default)" : @"")]];
+		[[itsDenseBudgetPopUp lastItem] setTag:(NSInteger) gDenseBudgets[i]];
+	}
+	[itsDenseBudgetPopUp setToolTip:@"When the rows of several per tile (Objects tab) have more than 64 objects a tile, one row or the rows that share the points together:  all of those rows are drawn in the nearest tiles only, out to the depth at which the tiles in view hold about nine tenths of this many of their objects, and never more than this many in a frame.  The legend's r_max item gives that depth.  A larger budget draws them farther, and more slowly.  When they have 64 or fewer a tile, they are drawn in every tile, as before.  The de Sitter view of a hyperbolic space keeps its own limit instead, 32,768 objects of a row."];
+
 	//	Added November 2026 (version 5):  the automatic deep build (see -checkAutomaticDeepBuild);
 	//	version 6:  moved here from the Telescope tab;  version 6.3.6:  to the View tab.
 	y -= 26.0;
@@ -4849,7 +4893,7 @@ CleanUpOpenSpace:
 					[[itsSlotCountPopUps[s] lastItem] setTag:(NSInteger) gObjectCounts[k]];
 				}
 				[itsSlotCountPopUps[s] setTag:(NSInteger) s];
-				[itsSlotCountPopUps[s] setToolTip:@"How many of this kind in each tile:  at most 64 of the kinds that share the points together, or 64 of a kind with points of its own;  1024 in the de Sitter view of a hyperbolic space."];
+				[itsSlotCountPopUps[s] setToolTip:@"How many of this kind in each tile:  up to 1024 of the kinds that share the points together, or 1024 of a kind with points of its own.  With more than 64 a tile, the nearest tiles show them, as many as the View tab's frame budget allows."];	//	version 6.3.12
 			}
 			else
 			{
@@ -5593,7 +5637,7 @@ CleanUpOpenSpace:
 						theSeveralRooms[NUM_OBJECT_SLOTS],
 						theSeveralDrawn[NUM_OBJECT_SLOTS],	//	version 6.3
 						theSeveralLimit;					//	version 6.3
-	bool				theDenseFlag;						//	version 6.3
+	bool				theBudgetedFlag;					//	version 6.3.12 (version 6.3:  theDenseFlag)
 	bool				theVerticesFlag,
 						theAutoDeepenFlag,
 						theAvailableFlag;
@@ -5667,7 +5711,7 @@ CleanUpOpenSpace:
 		theSeveralDrawn[s]			= SeveralCount(md, (ObjectSlot) s);	//	version 6.3
 	}
 	theSeveralLimit					= SeveralLimit(md);					//	version 6.3
-	theDenseFlag					= DenseRowsAllowed(md);				//	version 6.3
+	theBudgetedFlag					= (DenseRowsBudgeted(md) && DenseObjectsPerTile(md) > 0);	//	version 6.3.12
 	theAutoDeepenFlag				= md->itsAutoDeepenFlag;
 	theObserverFlag					= md->itsShowObserver;
 	theVertexFiguresFlag			= md->itsShowVertexFigures;
@@ -5730,7 +5774,8 @@ CleanUpOpenSpace:
 		bool			theLegendFlag,
 						theInsideFadeFlag,
 						theWireframeFlag;
-		unsigned int	theLegendItems;
+		unsigned int	theLegendItems,
+						theDenseBudget;		//	version 6.3.12
 		NSString		*theLegendName,
 						*theVersion;
 
@@ -5746,11 +5791,13 @@ CleanUpOpenSpace:
 		theLegendItems	= md->itsLegendItems;
 		theInsideFadeFlag	= md->itsInsideFadeFlag;	//	version 6.3.10
 		theWireframeFlag	= md->itsWireframeFlag;
+		theDenseBudget		= md->itsDenseBudget;		//	version 6.3.12
 		[itsModel unlockModelData:&md];
 
 		[itsLegendCheckbox setState:(theLegendFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 		[itsInsideFadeCheckbox setState:(theInsideFadeFlag ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 6.3.10
 		[itsWireframeCheckbox setState:(theWireframeFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+		[itsDenseBudgetPopUp selectItemWithTag:(NSInteger) NearestDenseBudget((double) theDenseBudget)];	//	version 6.3.12
 		for (NSMenuItem *theItem in [itsLegendContentsPopUp itemArray])
 			if ([theItem tag] > 0)
 				[theItem setState:((theLegendItems & (unsigned int) [theItem tag]) != 0 ? NSControlStateValueOn : NSControlStateValueOff)];
@@ -5916,16 +5963,17 @@ CleanUpOpenSpace:
 		if (IsSeveralSlot((ObjectSlot) s))
 		{
 			//	the largest choice up to the number, and only as many as the other rows leave
-			//	(version 6.3:  more than 64 in the de Sitter view of a hyperbolic space;  see SeveralLimit())
+			//	(version 6.3:  more than 64 in the de Sitter view of a hyperbolic space;  version 6.3.12:
+			//	in every view;  see SeveralLimit())
 			theCount = gObjectCounts[0];
 			for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
 			{
 				if (gObjectCounts[k] <= theObjects[s].itsCount)
 					theCount = gObjectCounts[k];
 				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setEnabled:(gObjectCounts[k] <= theSeveralRooms[s])];
-				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setToolTip:
-					(gObjectCounts[k] > MAX_SCATTERED_OBJECTS && ! theDenseFlag ?
-						@"More than 64 a tile only in the de Sitter view of a hyperbolic space (Light tab)." : nil)];
+				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setToolTip:	//	version 6.3.12:  in every view
+					(gObjectCounts[k] > MAX_SCATTERED_OBJECTS ?
+						@"More than 64 a tile:  the nearest tiles show them, as many as the View tab's frame budget allows." : nil)];
 			}
 			[itsSlotCountPopUps[s] selectItemWithTag:(NSInteger) theCount];
 			[itsSlotRemoveButtons[s] setHidden:(theNumSeveralKinds < 2 || s >= ObjectSlotSeveral + theNumSeveralKinds)];
@@ -5936,9 +5984,8 @@ CleanUpOpenSpace:
 	[itsSlotShownCheckboxes[ObjectSlotVertex]	setEnabled:( ! theBackHemisphereFlag )];
 	[itsAddKindButton setEnabled:(theNumSeveralKinds < MAX_SEVERAL_KINDS)];	//	version 6.1:  with the shared points taken, a new row gets its own
 	[itsSeveralTotalLabel setStringValue:[NSString stringWithFormat:@"%u of at most %u per tile", theSeveralTotal, theSeveralLimit]];	//	version 6.3:  was MAX_SCATTERED_OBJECTS
-	[itsSeveralTotalLabel setToolTip:(theDenseFlag ?
-		@"In the de Sitter view of a hyperbolic space the kinds that share the points may have up to 1024 a tile together, and a kind with points of its own up to 1024.  Elsewhere they show at most 64." :
-		@"The kinds that share the points may have up to 64 a tile together, and a kind with points of its own up to 64.  In the de Sitter view of a hyperbolic space, up to 1024.")];
+	[itsSeveralTotalLabel setToolTip:	//	version 6.3.12:  1024 in every view
+		@"The kinds that share the points may have up to 1024 a tile together, and a kind with points of its own up to 1024.  With more than 64 a tile, the nearest tiles show them, as many as the View tab's frame budget allows."];
 
 	theSeveral	= &theObjects[ObjectSlotSeveral];
 	[itsObjectDifferentPopUp selectItemWithTag:(theSeveral->itsDifferentPerTile ? 1 : 0)];
@@ -5951,7 +5998,7 @@ CleanUpOpenSpace:
 	//	With many rows the text may not fit in its three lines, so the tool tip shows all of it.)
 	[itsObjectSummary setStringValue:[NSString stringWithFormat:@"%@%@%@%@%@%@",
 		DescribeShownObjects(theObjects, theSeveralDrawn, theNumSeveralKinds, theCuesFlag),
-		FewerDrawnNote(theObjects, theSeveralDrawn, theNumSeveralKinds),	//	version 6.3
+		DenseRowsNote(theBudgetedFlag),	//	version 6.3.12 (version 6.3:  FewerDrawnNote())
 		([DescribeRowsFill(theObjects, theNumSeveralKinds) length] > 0 ? @"  " : @""),
 		DescribeRowsFill(theObjects, theNumSeveralKinds),
 		([DescribeRowsVariety(theObjects, theNumSeveralKinds) length] > 0 ? @"  " : @""),	//	version 6.1
@@ -7110,6 +7157,7 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingBrightness])			SetBrightness(md, v);
 	else if ([aKey isEqualToString:kSettingLightBackground])	SetLightBackgroundFlag(md, b);
 	else if ([aKey isEqualToString:kSettingAperture])			WriteModelSettings(md, @{kSettingAperture: aValue});
+	else if ([aKey isEqualToString:kSettingDenseBudget])		SetDenseBudget(md, NearestDenseBudget(v));	//	version 6.3.12
 	if (md->itsHornInstalled && HornShouldGiveWay(md))	//	version 6:  automatic depth off, or a 90° view
 		RestoreFullTiling(md);
 	[itsModel unlockModelData:&md];
@@ -8387,7 +8435,7 @@ static NSString *FillPopoverTitle(
 		[[itsRowPointsPopUp lastItem] setTag:0];
 		[itsRowPointsPopUp addItemWithTitle:@"Its own"];
 		[[itsRowPointsPopUp lastItem] setTag:1];
-		[itsRowPointsPopUp setToolTip:@"The points the rows share, set in the Objects tab, with at most 64 objects in all;  or points of its own, with up to 64 objects of its own (1024 in the de Sitter view of a hyperbolic space).  Objects with points of their own may sit on another row's."];
+		[itsRowPointsPopUp setToolTip:@"The points the rows share, set in the Objects tab, with at most 1024 objects in all;  or points of its own, with up to 1024 objects of its own.  Objects with points of their own may sit on another row's."];	//	version 6.3.12:  1024 in every view
 		y -= FILL_POPOVER_PITCH;
 		AddLabel(theView, @"Spread:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 		itsRowSpreadPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowSpreadChanged:));
@@ -8936,6 +8984,18 @@ static NSString *FillPopoverTitle(
 
 	[itsModel lockModelData:&md];
 	SetDistanceLaw(md, (DistanceLaw) [[itsDistanceLawPopUp selectedItem] tag]);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)deepTilingDenseBudgetChanged:(id)sender
+{
+	//	Added December 2026 (version 6.3.12):  the frame budget (see CutDenseRows()).
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetDenseBudget(md, NearestDenseBudget((double) [[itsDenseBudgetPopUp selectedItem] tag]));
 	[itsModel unlockModelData:&md];
 
 	[self refreshDeepTilingPanel];

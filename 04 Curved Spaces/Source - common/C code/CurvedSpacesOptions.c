@@ -212,8 +212,13 @@ ObjectSlot PointsSlot(
 bool DenseRowsAllowed(
 	ModelData	*md)
 {
-	//	May a row show more than MAX_SCATTERED_OBJECTS in a tile?
-	return DeSitterViewActive(md) && md->itsSpaceType == SpaceHyperbolic;
+	//	May a row show more than MAX_SCATTERED_OBJECTS in a tile?  (Version 6.3:  only in the
+	//	de Sitter view of a hyperbolic space.  Version 6.3.12:  in every view of every space, the
+	//	views that draw the objects on the GPU within a frame budget;  see "the dense rows and the
+	//	frame budget" below.  A row's count and the views' numbers no longer change when the
+	//	de Sitter view goes on or off.)
+	(void) md;
+	return true;
 }
 
 unsigned int SeveralLimit(
@@ -301,6 +306,1035 @@ unsigned int SeveralCount(
 		return ((unsigned int) aSlot < NUM_OBJECT_SLOTS ? md->itsObjects[aSlot].itsCount : 0);
 	FitCounts(md, SeveralDrawLimit(md), theCounts);
 	return theCounts[aSlot - ObjectSlotSeveral];
+}
+
+
+//	Added December 2026 (version 6.3.12):  the dense rows and the frame budget.
+//
+//	Version 6.3 let a row of several per tile show more than MAX_SCATTERED_OBJECTS in a tile only in
+//	the de Sitter view of a hyperbolic space, which gathers the objects on the main processor and keeps
+//	at most DE_SITTER_MAX_OBJECTS of a row in a frame.  From version 6.3.12 on, every view of every
+//	space takes up to MAX_DENSE_OBJECTS (see DenseRowsAllowed()).  The other views draw the rows on
+//	the GPU, as many objects in every tile that the view keeps (see CullAndSortVisibleCells() in
+//	CurvedSpacesDirichlet.c), and a deep view of a hyperbolic space may keep hundreds of thousands of
+//	tiles.  So when the views fit the rows' counts to MAX_DENSE_OBJECTS (see DenseRowsDrawn()), such
+//	a view draws the rows of several per tile only in the tiles nearest the observer:  those whose
+//	centers lie within the depth at which the tiles that the view keeps hold, on average,
+//	DENSE_BUDGET_AIM of the frame budget, itsDenseBudget objects of those rows in a frame, and never
+//	more of those tiles than the budget itself allows (see CutDenseRows()).  The legend says how deep
+//	the rows go.  When the counts fit MAX_SCATTERED_OBJECTS, every view draws them in every tile it
+//	keeps, as before.
+//
+//	The depth comes from the number of tiles that the view keeps within a distance r of the observer,
+//	on average over the observer's places and turns (see ExpectedTilesWithin()):
+//
+//		N(r) = n ∫₀^r A(σ(s)) S(s) ds,
+//
+//	n being the number of tiles per unit volume, S(s) the area of the sphere of radius s divided by 4π,
+//	that is, s² in flat space and sinh² s in a hyperbolic space, and A(σ) the solid angle of
+//	the directions in which CullAndSortVisibleCells() keeps a tile whose center lies at distance s,
+//	σ(s) = g(ρ)/g(s) measuring how far the sphere it tests, of radius ρ (the tile's outradius and the
+//	objects' reach beyond it), reaches across the view's sides (see KeptSolidAngle()).  Beyond the
+//	horizon's distance plus the outradius no tile is kept.  In a spherical space every tile is kept,
+//	and N(r) is n times the volume of the ball of radius r.
+
+bool DenseRowsDrawn(
+	ModelData	*md)
+{
+	//	Do the views fit the rows' numbers to MAX_DENSE_OBJECTS, rather than to MAX_SCATTERED_OBJECTS?
+	//	Only then may the frame budget keep the rows of several per tile out of the farther tiles.
+	return SeveralDrawLimit(md) == MAX_DENSE_OBJECTS;
+}
+
+bool DenseRowsBudgeted(
+	ModelData	*md)
+{
+	//	Do the views draw the rows of several per tile within the frame budget (see CutDenseRows())?
+	//	When the views fit the rows' numbers to MAX_DENSE_OBJECTS (see DenseRowsDrawn()), in every view
+	//	that draws the objects on the GPU, tile by tile:  every view but the de Sitter view of a
+	//	hyperbolic space, which gathers its objects on the main processor, as in version 6.3.
+	return DenseRowsDrawn(md)
+		&& ! (DeSitterViewActive(md) && md->itsSpaceType == SpaceHyperbolic);
+}
+
+void SetDenseBudget(
+	ModelData		*md,
+	unsigned int	aBudget)
+{
+	if (aBudget < MIN_DENSE_BUDGET)
+		aBudget = MIN_DENSE_BUDGET;
+	if (aBudget > MAX_DENSE_BUDGET)
+		aBudget = MAX_DENSE_BUDGET;
+	md->itsDenseBudget = aBudget;
+	md->itsChangeCount++;
+}
+
+unsigned int DenseObjectsPerTile(
+	ModelData	*md)
+{
+	//	The objects of the rows of several per tile that a view drawing them on the GPU draws in a tile,
+	//	all the rows together, counted as the renderer counts them (see -writeObjectFrame:… in
+	//	CurvedSpacesRenderer.m):  for each row shown whose objects are scattered, as many as it may show
+	//	in a tile (see SeveralCap()), or, when every tile has the same points, as many of the points
+	//	as are left to it.
+	unsigned int	theTotal,
+					theCap,
+					theFirst,
+					theNum,
+					s;
+	ObjectSlot		theGroup;
+
+	theTotal = 0;
+	for (s = ObjectSlotSeveral; s < ObjectSlotSeveral + MAX_SEVERAL_KINDS; s++)
+	{
+		if ( ! ObjectIsShown(md, (ObjectSlot) s)
+		 || SlotDrawLocation(md, (ObjectSlot) s, md->itsDepthCuesAvailable) != ObjectsScattered )
+			continue;
+		theGroup	= PointsSlot(md, (ObjectSlot) s);
+		theCap		= SeveralCap(md, (ObjectSlot) s);
+		if (md->itsObjects[theGroup].itsDifferentPerTile)
+			theNum = (md->itsScatterPoolSize[theGroup] == SCATTER_POOL_SIZE ? theCap : 0);
+		else
+		{
+			theFirst	= SeveralCapFirst(md, (ObjectSlot) s);
+			theNum		= (theFirst < md->itsNumScatterPoints[theGroup] ? md->itsNumScatterPoints[theGroup] - theFirst : 0);
+			if (theNum > theCap)
+				theNum = theCap;
+		}
+		theTotal += theNum;
+	}
+	return theTotal;
+}
+
+//	The Gauss-Legendre rule on [-1, 1] with 16 points:  the positive nodes and their weights
+//	(the negative nodes have the same weights).
+static const double	gGaussLegendre16[8][2] =
+					{
+						{0.095012509837637441, 0.18945061045506864},
+						{0.28160355077925892,  0.18260341504492364},
+						{0.45801677765722737,  0.16915651939500265},
+						{0.61787624440264377,  0.14959598881657671},
+						{0.755404408355003,    0.12462897125553407},
+						{0.86563120238783176,  0.095158511682492605},
+						{0.9445750230732326,   0.062253523938647456},
+						{0.98940093499164994,  0.027152459411754176}
+					};
+
+static double GaussNode16(
+	unsigned int	j)	//	0 to 15
+{
+	//	The rule's nodes in increasing order.
+	return (j < 8 ? - gGaussLegendre16[7 - j][0] : gGaussLegendre16[j - 8][0]);
+}
+
+static double GaussWeight16(
+	unsigned int	j)	//	0 to 15
+{
+	return (j < 8 ? gGaussLegendre16[7 - j][1] : gGaussLegendre16[j - 8][1]);
+}
+
+static double SmoothedPoint(
+	double	aStart,
+	double	anEnd,
+	bool	aRootFlag0,		//	smooth a square root at aStart?
+	bool	aRootFlag1,		//	at anEnd?
+	double	x,				//	from -1 to 1
+	double	*aDerivative)	//	output, may be NULL:  the point's derivative with respect to t = (1 + x)/2
+{
+	//	The point from aStart to anEnd, w apart, at which the rules below evaluate an integrand:
+	//	at t = (1 + x)/2 from 0 to 1, aStart + w t² when only aStart has a square root (which the
+	//	substitution turns into a function of t that is smooth at 0), anEnd - w (1 - t)² when only anEnd
+	//	has one, aStart + w (3t² - 2t³) when both have, and aStart + w t when neither has.
+	double	w,
+			t,
+			u,
+			thePoint,
+			theDerivative;
+
+	w	= anEnd - aStart;
+	t	= 0.5 * (1.0 + x);
+	u	= 0.5 * (1.0 - x);	//	1 - t
+	if (aRootFlag0 && aRootFlag1)
+	{
+		thePoint		= aStart + w * t * t * (3.0 - 2.0 * t);
+		theDerivative	= 6.0 * w * t * u;
+	}
+	else if (aRootFlag0)
+	{
+		thePoint		= aStart + w * t * t;
+		theDerivative	= 2.0 * w * t;
+	}
+	else if (aRootFlag1)
+	{
+		thePoint		= anEnd - w * u * u;
+		theDerivative	= 2.0 * w * u;
+	}
+	else
+	{
+		thePoint		= aStart + w * t;
+		theDerivative	= w;
+	}
+	if (aDerivative != NULL)
+		*aDerivative = theDerivative;
+
+	return thePoint;
+}
+
+//	The view whose kept directions KeptSolidAngle() measures.
+typedef struct
+{
+	double	itsCosA,
+			itsSinA,
+			itsCosB,
+			itsSinB,
+			itsSine;	//	σ
+} KeptView;
+
+static double KeptArc(
+	const KeptView	*aView,
+	double			z,			//	cos θ, θ being the directions' angle from the view's axis
+	double			aRadius)	//	sin θ
+{
+	//	The angle about the view's axis that the kept directions at angle θ from it cover, Φ(θ)
+	//	(see KeptSolidAngle()).
+	double	X,
+			Y,
+			theArc;
+
+	if (z <= - aView->itsSine)
+		return 0.0;
+	X = (z * aView->itsSinA + aView->itsSine) / aView->itsCosA;
+	Y = (z * aView->itsSinB + aView->itsSine) / aView->itsCosB;
+	if ( ! (X > 0.0) || ! (Y > 0.0) )
+		return 0.0;
+	theArc	= asin(Y >= aRadius ? 1.0 : Y / aRadius)
+			- acos(X >= aRadius ? 1.0 : X / aRadius);
+
+	return (theArc > 0.0 ? 4.0 * theArc : 0.0);
+}
+
+static double KeptPanel(
+	const KeptView	*aView,
+	double			aStart,		//	θ₀
+	double			anEnd,		//	θ₁
+	bool			aRootFlag0,	//	does Φ change like a square root at θ₀?
+	bool			aRootFlag1)	//	at θ₁?
+{
+	//	The integral of Φ(θ) sin θ from θ₀ to θ₁ by the 16-point Gauss-Legendre rule, after the
+	//	substitution that smooths the square roots at the ends that have them (see SmoothedPoint()).
+	double			theSum,
+					theta,
+					theDerivative;
+	unsigned int	j;
+
+	theSum = 0.0;
+	for (j = 0; j < 16; j++)
+	{
+		theta = SmoothedPoint(aStart, anEnd, aRootFlag0, aRootFlag1, GaussNode16(j), &theDerivative);
+		theSum += GaussWeight16(j) * theDerivative * sin(theta) * KeptArc(aView, cos(theta), sin(theta));
+	}
+
+	return 0.5 * theSum;	//	dt = dx/2
+}
+
+static double KeptPiece(
+	const KeptView	*aView,
+	double			aStart,		//	θ₀
+	double			anEnd,		//	θ₁
+	bool			aRootFlag0,	//	as for KeptPanel()
+	bool			aRootFlag1,
+	double			aGap0,		//	how far below θ₀ the nearest point lies at which Φ's formula is singular
+	double			aGap1)		//	how far above θ₁
+{
+	//	The integral of Φ(θ) sin θ between two of its corners, θ₀ and θ₁.  Φ is smooth between them, but
+	//	its formula may be singular close beyond either end, where a single rule over the piece would lose
+	//	its accuracy.  Then the piece is cut into panels that double in width away from that end, each
+	//	as wide as its distance from the singular point, on which the rule keeps its accuracy.
+	double	theLength,
+			theMeeting,
+			a,
+			b,
+			w,
+			theSum;
+
+	theLength = anEnd - aStart;
+	if ( ! (theLength > 0.0) )
+		return 0.0;
+	if ( ! (aGap0 > 0.0) )
+		aGap0 = theLength;
+	if ( ! (aGap1 > 0.0) )
+		aGap1 = theLength;
+	if (aGap0 >= theLength && aGap1 >= theLength)
+		return KeptPanel(aView, aStart, anEnd, aRootFlag0, aRootFlag1);
+
+	//	The panels from each end with a singular point close beyond it meet in the middle, or at the other
+	//	end.  A panel that would leave less than its own width before the meeting point takes the rest too,
+	//	so that no narrow panel lies next to the other end, whose own square root, if it has one, would
+	//	then lie close to a wide panel.
+	theMeeting = (aGap0 < theLength && aGap1 < theLength ? 0.5 * (aStart + anEnd) : (aGap0 < theLength ? anEnd : aStart));
+	theSum = 0.0;
+	for (a = aStart, w = aGap0; a < theMeeting; a = b, w *= 2.0)
+	{
+		b = (theMeeting - a < 2.0 * w ? theMeeting : a + w);
+		theSum += KeptPanel(aView, a, b, aRootFlag0 && a == aStart, aRootFlag1 && b == anEnd);
+	}
+	for (b = anEnd, w = aGap1; b > theMeeting; b = a, w *= 2.0)
+	{
+		a = (b - theMeeting < 2.0 * w ? theMeeting : b - w);
+		theSum += KeptPanel(aView, a, b, aRootFlag0 && a == aStart, aRootFlag1 && b == anEnd);
+	}
+
+	return theSum;
+}
+
+double KeptSolidAngle(
+	double	aSlopeX,	//	tan a, a being half the view's horizontal angle
+	double	aSlopeY,	//	tan b, b being half the view's vertical angle
+	double	aSine)		//	σ, from 0 to 1
+{
+	//	The solid angle of the directions u (unit vectors, z forward) in which CullAndSortVisibleCells()
+	//	keeps a tile whose center lies at distance s from the observer, when the sphere it tests, of
+	//	radius ρ, has g(ρ)/g(s) = σ, g being sinh in a hyperbolic space and the identity in flat space:
+	//	the center's z must exceed -g(ρ), so u_z > -σ, and for each side of the view, with n the side's
+	//	inward unit normal (see MakeCullingHyperplanes()), n·u ≥ -σ, which reads
+	//
+	//		|u_x| cos a ≤ u_z sin a + σ	and	|u_y| cos b ≤ u_z sin b + σ.
+	//
+	//	At σ = 0 these are the directions inside the view's pyramid, 4 asin(sin a sin b);  at σ ≥ 1, all
+	//	directions, 4π.  With u = (sin θ cos φ, sin θ sin φ, cos θ), θ being the angle from the view's
+	//	axis, the solid angle is the integral over θ of Φ(θ) sin θ, Φ(θ) being the angle about the axis that
+	//	the kept directions at angle θ cover.  There, with z = cos θ and ρ = sin θ, the conditions read
+	//	|cos φ| ≤ X/ρ and |sin φ| ≤ Y/ρ, with X = (z sin a + σ)/cos a and Y = (z sin b + σ)/cos b, which in
+	//	each quarter of the circle hold from φ = acos(min(1, X/ρ)) to φ = asin(min(1, Y/ρ)), and no
+	//	direction is kept beyond θ = π/2 + β, β = asin σ, where u_z = -σ.  Φ is continuous, with corners
+	//	where X/ρ or Y/ρ reaches 1 (θ = a + β, θ = π + a - β, and likewise with b), at which it changes like
+	//	a square root, and where the arc's two ends meet (X² + Y² = ρ²).  So the integral is taken piece
+	//	by piece between those angles, each piece by the 16-point Gauss-Legendre rule after a substitution
+	//	that smooths the square roots at its ends (see KeptPanel()).  Beyond a piece the formula for Φ is
+	//	singular where ρ = 0 (θ = 0, π), where X/ρ or Y/ρ is 1 or -1 (θ = π - a + β, 2π - a - β, and the
+	//	corners above), and at the same angles 2π farther;  where such a point lies close to a piece,
+	//	the piece is cut into panels that keep the rule's accuracy (see KeptPiece()).  The result is good
+	//	to about 1e-13 of itself.
+	KeptView		theView;
+	double			a,
+					b,
+					theBeta,
+					theEnd,
+					theRoots[4],
+					theSingular[14],
+					theBreaks[8],
+					theSlopes2,
+					theLinear,
+					theConstant,
+					theDiscriminant,
+					q,
+					theZetas[2],
+					theCorner,
+					theSwap,
+					theGap0,
+					theGap1,
+					theta0,
+					theta1,
+					theMiddle,
+					z,
+					theRadius,
+					theSum;
+	bool			theWholeX,
+					theWholeY,
+					theRoot0,
+					theRoot1;
+	unsigned int	theNumBreaks,
+					i,
+					j,
+					k;
+	const double	theTolerance = 1.0e-12;	//	angles closer than this count as the same
+
+	if ( ! (aSlopeX > 0.0) || ! (aSlopeY > 0.0) )
+		return 0.0;
+	if (aSine >= 1.0)
+		return 4.0 * PI;
+	if ( ! (aSine > 0.0) )
+		aSine = 0.0;
+
+	theView.itsCosA	= 1.0 / sqrt(1.0 + aSlopeX*aSlopeX);
+	theView.itsSinA	= aSlopeX * theView.itsCosA;
+	theView.itsCosB	= 1.0 / sqrt(1.0 + aSlopeY*aSlopeY);
+	theView.itsSinB	= aSlopeY * theView.itsCosB;
+	theView.itsSine	= aSine;
+
+	a		= atan(aSlopeX);
+	b		= atan(aSlopeY);
+	theBeta	= asin(aSine);
+	theEnd	= 0.5 * PI + theBeta;
+
+	//	The square roots:  X = ρ at θ = a + β and θ = π + a - β, Y = ρ likewise.
+	theRoots[0]	= a + theBeta;
+	theRoots[1]	= PI + a - theBeta;
+	theRoots[2]	= b + theBeta;
+	theRoots[3]	= PI + b - theBeta;
+
+	//	The points at which the formula for Φ is singular:  where ρ = 0, and where X/ρ = ±1 or Y/ρ = ±1,
+	//	those within 2π of the region.
+	theSingular[0]	= 0.0;
+	theSingular[1]	= PI;
+	theSingular[2]	= theRoots[0];				//	X = ρ
+	theSingular[3]	= theRoots[1];
+	theSingular[4]	= PI - a + theBeta;			//	X = -ρ
+	theSingular[5]	= 2.0 * PI - a - theBeta;
+	theSingular[6]	= - a - theBeta;
+	theSingular[7]	= theRoots[0] - 2.0 * PI;
+	theSingular[8]	= theRoots[2];				//	Y = ρ
+	theSingular[9]	= theRoots[3];
+	theSingular[10]	= PI - b + theBeta;			//	Y = -ρ
+	theSingular[11]	= 2.0 * PI - b - theBeta;
+	theSingular[12]	= - b - theBeta;
+	theSingular[13]	= theRoots[2] - 2.0 * PI;
+
+	//	The corners.
+	theNumBreaks = 0;
+	theBreaks[theNumBreaks++] = 0.0;
+	theBreaks[theNumBreaks++] = theEnd;
+	for (i = 0; i < 4; i++)
+		if (theRoots[i] > 0.0 && theRoots[i] < theEnd)
+			theBreaks[theNumBreaks++] = theRoots[i];
+	//	Where the ends meet, X² + Y² = ρ², a quadratic in ζ = 1 - z,
+	//
+	//		(1 + tan²a + tan²b) ζ² - (2 (1 + tan²a + tan²b) + 2σ (tan a / cos a + tan b / cos b)) ζ + X₁² + Y₁² = 0,
+	//
+	//	X₁ and Y₁ being X and Y at z = 1, whose smaller root keeps its accuracy near the axis.
+	theSlopes2		= 1.0 + aSlopeX*aSlopeX + aSlopeY*aSlopeY;
+	theLinear		= 2.0 * theSlopes2 + 2.0 * aSine * (aSlopeX / theView.itsCosA + aSlopeY / theView.itsCosB);
+	theConstant		= (theView.itsSinA + aSine) * (theView.itsSinA + aSine) / (theView.itsCosA * theView.itsCosA)
+					+ (theView.itsSinB + aSine) * (theView.itsSinB + aSine) / (theView.itsCosB * theView.itsCosB);
+	theDiscriminant	= theLinear * theLinear - 4.0 * theSlopes2 * theConstant;
+	if (theDiscriminant >= 0.0)
+	{
+		q = 0.5 * (theLinear + sqrt(theDiscriminant));
+		theZetas[0] = q / theSlopes2;
+		theZetas[1] = theConstant / q;
+		for (i = 0; i < 2; i++)
+			if (theZetas[i] > 0.0 && theZetas[i] < 2.0)
+			{
+				theCorner = 2.0 * asin(sqrt(0.5 * theZetas[i]));	//	θ, as 1 - cos θ = 2 sin²(θ/2)
+				if (theCorner > 0.0 && theCorner < theEnd)
+					theBreaks[theNumBreaks++] = theCorner;
+			}
+	}
+	for (i = 1; i < theNumBreaks; i++)	//	in order
+		for (j = i; j > 0 && theBreaks[j - 1] > theBreaks[j]; j--)
+		{
+			theSwap				= theBreaks[j - 1];
+			theBreaks[j - 1]	= theBreaks[j];
+			theBreaks[j]		= theSwap;
+		}
+
+	theSum = 0.0;
+	for (i = 0; i + 1 < theNumBreaks; i++)
+	{
+		theta0 = theBreaks[i];
+		theta1 = theBreaks[i + 1];
+		if ( ! (theta1 > theta0) )
+			continue;
+
+		//	Between corners X/ρ and Y/ρ stay on one side of 1 and the arc stays empty or not, so the
+		//	piece's middle tells what Φ is there.
+		theMiddle	= 0.5 * (theta0 + theta1);
+		z			= cos(theMiddle);
+		theRadius	= sin(theMiddle);
+		theWholeX	= ((z * theView.itsSinA + aSine) / theView.itsCosA >= theRadius);
+		theWholeY	= ((z * theView.itsSinB + aSine) / theView.itsCosB >= theRadius);
+		if (theWholeX && theWholeY)		//	the whole circle:  2π (cos θ₀ - cos θ₁)
+		{
+			theSum += 4.0 * PI * sin(theMiddle) * sin(0.5 * (theta1 - theta0));
+			continue;
+		}
+		if (KeptArc(&theView, z, theRadius) == 0.0)	//	none of it
+			continue;
+
+		//	The square roots at the piece's ends, and its distances from the singular points beyond them,
+		//	counting only the parts of the formula that the piece uses.
+		theGap0		= INFINITY;
+		theGap1		= INFINITY;
+		theRoot0	= false;
+		theRoot1	= false;
+		for (k = 0; k < 14; k++)
+		{
+			if ((theWholeX && k >= 2 && k < 8) || (theWholeY && k >= 8))
+				continue;
+			if (theSingular[k] < theta0 - theTolerance)
+				theGap0 = fmin(theGap0, theta0 - theSingular[k]);
+			if (theSingular[k] > theta1 + theTolerance)
+				theGap1 = fmin(theGap1, theSingular[k] - theta1);
+		}
+		for (k = 0; k < 4; k++)
+		{
+			if ((theWholeX && k < 2) || (theWholeY && k >= 2))
+				continue;
+			if (fabs(theRoots[k] - theta0) <= theTolerance)
+				theRoot0 = true;
+			if (fabs(theRoots[k] - theta1) <= theTolerance)
+				theRoot1 = true;
+		}
+		theSum += KeptPiece(&theView, theta0, theta1, theRoot0, theRoot1, theGap0, theGap1);
+	}
+
+	return theSum;
+}
+
+static double DenseBallVolume(
+	SpaceType	aSpaceType,
+	double		r)
+{
+	//	The volume of a ball of radius r, in a space of curvature 0 or ±1.
+	switch (aSpaceType)
+	{
+		case SpaceSpherical:	r = fmin(fmax(r, 0.0), PI);	return PI * (2.0*r - sin(2.0*r));
+		case SpaceFlat:			r = fmax(r, 0.0);			return (4.0/3.0) * PI * r*r*r;
+		case SpaceHyperbolic:	r = fmax(r, 0.0);			return PI * (sinh(2.0*r) - 2.0*r);
+		default:											return 0.0;
+	}
+}
+
+//	The integral over the distance s (see ExpectedTilesWithin()) in a flat or hyperbolic space.
+typedef struct
+{
+	SpaceType		itsSpaceType;
+	double			itsSlopeX,
+					itsSlopeY,
+					itsTileRadius,		//	ρ, the tile's outradius plus the objects' reach beyond it
+					itsTileSine,		//	g(ρ)
+					itsTilingRadius,	//	beyond which no tile is kept
+					itsEvents[4];		//	in increasing order (see MakeDenseShells())
+	unsigned int	itsNumEvents;
+} DenseShells;
+
+static void MakeDenseShells(
+	DenseShells	*aShells,
+	SpaceType	aSpaceType,
+	double		aSlopeX,
+	double		aSlopeY,
+	double		aTileRadius,
+	double		aTilingRadius)
+{
+	//	The solid angle A(σ) (see KeptSolidAngle()) is smooth in σ but at four values, where the region
+	//	of the kept directions changes its shape, and A changes there like (σ - σ*)^(3/2) or (σ - σ*)²:
+	//	where the circle of the side x = ... (the boundary of the directions it rejects, a disk about
+	//	(cos a, 0, -sin a) of angular radius acos σ) touches the circle u_z = -σ, σ = sin(π/4 + a/2), and
+	//	likewise with b;  where the corner of the two sides' circles reaches u_z = -σ, where
+	//	σ² (1 + tan²(π/4 - a/2) + tan²(π/4 - b/2)) = 1;  and where the two sides' circles touch each other,
+	//	cos 2γ = sin a sin b, γ = acos σ.  The integral over s takes panels that end at the distances s*
+	//	at which σ(s) = g(ρ)/g(s) reaches those values (see DenseShellPanel()).
+	double			a,
+					b,
+					theTanA,
+					theTanB,
+					theSines[4],
+					s,
+					theSwap;
+	unsigned int	i,
+					j;
+
+	aShells->itsSpaceType		= aSpaceType;
+	aShells->itsSlopeX			= aSlopeX;
+	aShells->itsSlopeY			= aSlopeY;
+	aShells->itsTileRadius		= aTileRadius;
+	aShells->itsTileSine		= (aSpaceType == SpaceHyperbolic ? sinh(aTileRadius) : aTileRadius);
+	aShells->itsTilingRadius	= aTilingRadius;
+	aShells->itsNumEvents		= 0;
+
+	a		= atan(fmax(aSlopeX, 0.0));
+	b		= atan(fmax(aSlopeY, 0.0));
+	theTanA	= tan(0.25 * PI - 0.5 * a);
+	theTanB	= tan(0.25 * PI - 0.5 * b);
+	theSines[0]	= sin(0.25 * PI + 0.5 * a);
+	theSines[1]	= sin(0.25 * PI + 0.5 * b);
+	theSines[2]	= 1.0 / sqrt(1.0 + theTanA*theTanA + theTanB*theTanB);
+	theSines[3]	= sqrt(0.5 * (1.0 + sin(a) * sin(b)));
+	for (i = 0; i < 4; i++)
+	{
+		if ( ! (theSines[i] > 0.0 && theSines[i] < 1.0) )
+			continue;
+		s = aShells->itsTileSine / theSines[i];
+		if (aSpaceType == SpaceHyperbolic)
+			s = asinh(s);
+		if (s > aTileRadius)
+			aShells->itsEvents[aShells->itsNumEvents++] = s;
+	}
+	for (i = 1; i < aShells->itsNumEvents; i++)	//	in order
+		for (j = i; j > 0 && aShells->itsEvents[j - 1] > aShells->itsEvents[j]; j--)
+		{
+			theSwap						= aShells->itsEvents[j - 1];
+			aShells->itsEvents[j - 1]	= aShells->itsEvents[j];
+			aShells->itsEvents[j]		= theSwap;
+		}
+}
+
+static double DenseNextBreak(
+	const DenseShells	*aShells,
+	double				aStart,			//	from the tile's radius to the tiling's
+	bool				*anEventFlag)	//	output:  does the panel end at an event?
+{
+	//	The end of the panel that starts at aStart.  The panels are 1/16 wide, or s/16 beyond s = 1,
+	//	where in flat space the integrand changes on the scale of s itself.  A panel ends at the next
+	//	event (see MakeDenseShells()) if it lies within two such widths, and otherwise no nearer to it
+	//	than its own width, so that the 16-point rule keeps its accuracy;  for an event just beyond the
+	//	tiling's radius the panels narrow toward it, each half the distance left.  ExpectedTilesWithin()
+	//	and DenseRowsDepth() take the same panels, so that the depth gives back its number of tiles exactly.
+	double			theWidth,
+					theEvent,
+					theEnd;
+	unsigned int	i;
+
+	theWidth	= fmax(1.0/16.0, aStart/16.0);
+	theEvent	= INFINITY;
+	for (i = 0; i < aShells->itsNumEvents; i++)
+		if (aShells->itsEvents[i] > aStart)
+		{
+			theEvent = aShells->itsEvents[i];
+			break;
+		}
+
+	if (theEvent <= aShells->itsTilingRadius && theEvent < aStart + 2.0 * theWidth)
+	{
+		*anEventFlag = true;
+		return theEvent;
+	}
+	*anEventFlag	= false;
+	theEnd			= fmin(fmin(aStart + theWidth, 0.5 * (aStart + theEvent)), aShells->itsTilingRadius);
+	if ( ! (theEnd > aStart) )	//	an event just above aStart, beyond the tiling's radius
+		theEnd = aShells->itsTilingRadius;
+
+	return theEnd;
+}
+
+static double DenseShellPanel(
+	const DenseShells	*aShells,
+	double				aStart,
+	double				anEnd,
+	bool				anEventFlag0,	//	does the panel start at an event?
+	bool				anEventFlag1,	//	end at one?
+	double				someValues[16])	//	output:  the integrand times ds/dt at the rule's nodes, in order
+{
+	//	The integral of A(σ(s)) S(s) from aStart to anEnd, by the 16-point Gauss-Legendre rule, after
+	//	the substitution that smooths A's changes at the events (see SmoothedPoint()).
+	double			theSum,
+					s,
+					ds,
+					g;
+	unsigned int	j;
+
+	theSum = 0.0;
+	for (j = 0; j < 16; j++)
+	{
+		s = SmoothedPoint(aStart, anEnd, anEventFlag0, anEventFlag1, GaussNode16(j), &ds);
+		g = (aShells->itsSpaceType == SpaceHyperbolic ? sinh(s) : s);
+		someValues[j] = g * g * ds
+			* KeptSolidAngle(aShells->itsSlopeX, aShells->itsSlopeY, (g > aShells->itsTileSine ? aShells->itsTileSine / g : 1.0));
+		theSum += GaussWeight16(j) * someValues[j];
+	}
+
+	return 0.5 * theSum;	//	dt = dx/2
+}
+
+static void DenseLegendre(
+	const double	someValues[16],			//	as DenseShellPanel() gives them
+	double			someCoefficients[16])	//	output
+{
+	//	The polynomial of degree 15 that takes someValues at the rule's nodes, as Σ c_k P_k(x),
+	//	P_k being Legendre's polynomials:  c_k = (2k + 1)/2 Σ_j w_j v_j P_k(x_j), as the rule is exact
+	//	for the products of P_k and that polynomial.
+	double			x,
+					p0,
+					p1,
+					p2;
+	unsigned int	j,
+					k;
+
+	for (k = 0; k < 16; k++)
+		someCoefficients[k] = 0.0;
+	for (j = 0; j < 16; j++)
+	{
+		x	= GaussNode16(j);
+		p0	= 1.0;
+		p1	= x;
+		someCoefficients[0] += GaussWeight16(j) * someValues[j] * p0;
+		someCoefficients[1] += GaussWeight16(j) * someValues[j] * p1;
+		for (k = 1; k < 15; k++)
+		{
+			p2 = ((2.0*k + 1.0) * x * p1 - k * p0) / (k + 1.0);
+			someCoefficients[k + 1] += GaussWeight16(j) * someValues[j] * p2;
+			p0 = p1;
+			p1 = p2;
+		}
+	}
+	for (k = 0; k < 16; k++)
+		someCoefficients[k] *= 0.5 * (2.0*k + 1.0);
+}
+
+static double DensePartial(
+	const double	someCoefficients[16],	//	as DenseLegendre() gives them
+	double			x)						//	from -1 to 1
+{
+	//	The integral of the panel's integrand from its start to the point at x (see SmoothedPoint()), from
+	//	the polynomial through the integrand's values:  ½ [c₀ (x + 1) + Σ c_k (P_{k+1}(x) - P_{k-1}(x)) / (2k + 1)],
+	//	the sum over k from 1.  At x = 1 it is the panel's integral by the rule, at x = -1 zero.
+	double			P[17],
+					theSum;
+	unsigned int	k;
+
+	P[0] = 1.0;
+	P[1] = x;
+	for (k = 1; k < 16; k++)
+		P[k + 1] = ((2.0*k + 1.0) * x * P[k] - k * P[k - 1]) / (k + 1.0);
+	theSum = someCoefficients[0] * (x + 1.0);
+	for (k = 1; k < 16; k++)
+		theSum += someCoefficients[k] * (P[k + 1] - P[k - 1]) / (2.0*k + 1.0);
+
+	return 0.5 * theSum;	//	dt = dx/2
+}
+
+static double SmoothedParameter(
+	double	aStart,
+	double	anEnd,
+	bool	aRootFlag0,
+	bool	aRootFlag1,
+	double	aPoint)	//	from aStart to anEnd
+{
+	//	The x from -1 to 1 at which SmoothedPoint() gives aPoint.
+	double			w,
+					t,
+					theLow,
+					theHigh;
+	unsigned int	i;
+
+	w = anEnd - aStart;
+	if ( ! (w > 0.0) )
+		return 1.0;
+	if (aRootFlag0 && aRootFlag1)
+	{
+		theLow	= 0.0;	//	3t² - 2t³ grows from 0 to 1
+		theHigh	= 1.0;
+		for (i = 0; i < 64; i++)
+		{
+			t = 0.5 * (theLow + theHigh);
+			if (aStart + w * t * t * (3.0 - 2.0 * t) < aPoint)
+				theLow	= t;
+			else
+				theHigh	= t;
+		}
+		t = theHigh;
+	}
+	else if (aRootFlag0)
+		t = sqrt(fmax(0.0, aPoint - aStart) / w);
+	else if (aRootFlag1)
+		t = 1.0 - sqrt(fmax(0.0, anEnd - aPoint) / w);
+	else
+		t = (aPoint - aStart) / w;
+
+	return fmin(1.0, fmax(-1.0, 2.0 * t - 1.0));
+}
+
+static double DenseVolumeWithin(
+	const DenseShells	*aShells,
+	double				aDistance)
+{
+	//	∫₀^r A(σ(s)) S(s) ds, the volume about the observer in which the view keeps the tiles' centers,
+	//	out to the distance r (see ExpectedTilesWithin()):  within the tile's radius, where every direction
+	//	is kept (σ ≥ 1), the ball;  beyond, panel by panel (see DenseNextBreak()), and in the last panel up
+	//	to r from the polynomial through the integrand's values at the rule's nodes.
+	double	r,
+			theVolume,
+			s0,
+			s1,
+			thePanel,
+			theValues[16],
+			theCoefficients[16];
+	bool	theEvent0,
+			theEvent1;
+
+	r = fmin(aDistance, aShells->itsTilingRadius);
+	if ( ! (r > 0.0) )
+		return 0.0;
+	if (r <= aShells->itsTileRadius)
+		return DenseBallVolume(aShells->itsSpaceType, r);
+
+	theVolume = DenseBallVolume(aShells->itsSpaceType, aShells->itsTileRadius);
+	for (s0 = aShells->itsTileRadius, theEvent0 = false; s0 < r; s0 = s1, theEvent0 = theEvent1)
+	{
+		s1			= DenseNextBreak(aShells, s0, &theEvent1);
+		thePanel	= DenseShellPanel(aShells, s0, s1, theEvent0, theEvent1, theValues);
+		if (r < s1)
+		{
+			DenseLegendre(theValues, theCoefficients);
+			theVolume += DensePartial(theCoefficients, SmoothedParameter(s0, s1, theEvent0, theEvent1, r));
+			break;
+		}
+		theVolume += thePanel;
+	}
+
+	return theVolume;
+}
+
+double ExpectedTilesWithin(
+	SpaceType	aSpaceType,
+	double		aTilesPerUnitVolume,	//	n
+	double		aSlopeX,				//	the view's sides, as for KeptSolidAngle()
+	double		aSlopeY,
+	double		aTileRadius,			//	ρ, the tile's outradius plus the objects' reach beyond it
+	double		aTilingRadius,			//	the horizon's distance plus the outradius (see CullAndSortVisibleCells())
+	double		aDistance)				//	r
+{
+	//	The number of tiles that the view keeps whose centers lie within r of the observer,
+	//	on average over the observer's places and turns (see above).
+	DenseShells	theShells;
+
+	if ( ! (aTilesPerUnitVolume > 0.0) || ! (aDistance > 0.0) )
+		return 0.0;
+	if (aSpaceType == SpaceSpherical)
+		return aTilesPerUnitVolume * DenseBallVolume(SpaceSpherical, aDistance);
+	if (aSpaceType != SpaceFlat && aSpaceType != SpaceHyperbolic)
+		return 0.0;
+
+	MakeDenseShells(&theShells, aSpaceType, aSlopeX, aSlopeY, fmax(aTileRadius, 0.0), aTilingRadius);
+	return aTilesPerUnitVolume * DenseVolumeWithin(&theShells, aDistance);
+}
+
+double DenseRowsDepth(
+	SpaceType	aSpaceType,
+	double		aTilesPerUnitVolume,	//	as for ExpectedTilesWithin()
+	double		aSlopeX,
+	double		aSlopeY,
+	double		aTileRadius,
+	double		aTilingRadius,
+	double		aNumTiles)
+{
+	//	The distance r at which ExpectedTilesWithin() reaches aNumTiles, or INFINITY when the view
+	//	keeps no more than aNumTiles tiles on average at any distance.
+	DenseShells		theShells;
+	double			theTarget,
+					theLow,
+					theHigh,
+					theMiddle,
+					theVolume,
+					thePanel,
+					theInner,
+					theValues[16],
+					theCoefficients[16],
+					s0,
+					s1;
+	bool			theEvent0,
+					theEvent1;
+	unsigned int	i;
+
+	if ( ! (aNumTiles > 0.0) )
+		return 0.0;
+	if ( ! (aTilesPerUnitVolume > 0.0) )
+		return INFINITY;
+	theTarget = aNumTiles / aTilesPerUnitVolume;	//	the volume wanted
+
+	if (aSpaceType == SpaceSpherical)
+	{
+		if (DenseBallVolume(SpaceSpherical, PI) <= theTarget)
+			return INFINITY;
+		theLow	= 0.0;
+		theHigh	= PI;
+		for (i = 0; i < 64; i++)
+		{
+			theMiddle = 0.5 * (theLow + theHigh);
+			if (DenseBallVolume(SpaceSpherical, theMiddle) < theTarget)
+				theLow	= theMiddle;
+			else
+				theHigh	= theMiddle;
+		}
+		return theHigh;
+	}
+	if (aSpaceType != SpaceFlat && aSpaceType != SpaceHyperbolic)
+		return INFINITY;
+	if ( ! (aTilingRadius > 0.0) )
+		return INFINITY;
+	if ( ! (aTileRadius > 0.0) )
+		aTileRadius = 0.0;
+
+	//	Within the tile's radius the view keeps every direction.
+	theInner = fmin(aTileRadius, aTilingRadius);
+	if (DenseBallVolume(aSpaceType, theInner) >= theTarget)
+	{
+		theLow	= 0.0;
+		theHigh	= theInner;
+		for (i = 0; i < 64; i++)
+		{
+			theMiddle = 0.5 * (theLow + theHigh);
+			if (DenseBallVolume(aSpaceType, theMiddle) < theTarget)
+				theLow	= theMiddle;
+			else
+				theHigh	= theMiddle;
+		}
+		return theHigh;
+	}
+	if (aTileRadius >= aTilingRadius)
+		return INFINITY;
+
+	//	Beyond it, panel by panel, as DenseVolumeWithin() takes them, and within the panel that reaches
+	//	the volume wanted, from the polynomial through the integrand's values, by bisection.
+	MakeDenseShells(&theShells, aSpaceType, aSlopeX, aSlopeY, aTileRadius, aTilingRadius);
+	theVolume = DenseBallVolume(aSpaceType, aTileRadius);
+	for (s0 = aTileRadius, theEvent0 = false; s0 < aTilingRadius; s0 = s1, theEvent0 = theEvent1)
+	{
+		s1			= DenseNextBreak(&theShells, s0, &theEvent1);
+		thePanel	= DenseShellPanel(&theShells, s0, s1, theEvent0, theEvent1, theValues);
+		if (theVolume + thePanel >= theTarget)
+		{
+			DenseLegendre(theValues, theCoefficients);
+			theLow	= -1.0;
+			theHigh	= +1.0;
+			for (i = 0; i < 64; i++)
+			{
+				theMiddle = 0.5 * (theLow + theHigh);
+				if (theVolume + DensePartial(theCoefficients, theMiddle) < theTarget)
+					theLow	= theMiddle;
+				else
+					theHigh	= theMiddle;
+			}
+			return fmin(s1, SmoothedPoint(s0, s1, theEvent0, theEvent1, theHigh, NULL));
+		}
+		theVolume += thePanel;
+	}
+
+	return INFINITY;
+}
+
+void CutDenseRows(
+	ModelData		*md,
+	unsigned int	anObjectsPerTile,	//	the frame's objects of the rows of several per tile in a tile, all the rows
+										//		together (see DenseObjectsPerTile());  0 when it draws none
+	double			anImageWidth,		//	as for CullAndSortVisibleCells()
+	double			anImageHeight,
+	double			aZoomFactor,		//	as for CullAndSortVisibleCells()
+	double			anObjectReach,		//	as for CullAndSortVisibleCells()
+	ImageParity		aViewParity,		//	the view matrix's, to count the plain and the reflected tiles
+	DenseRowsCut	*aCut)				//	output
+{
+	//	Call after CullAndSortVisibleCells(), which puts the tiles kept in view near to far, with the
+	//	same image size, zoom factor and reach, and with the horizon and space in md.  Says how many of
+	//	the nearest tiles show the rows of several per tile:  every tile kept, unless the views fit the
+	//	rows' numbers to MAX_DENSE_OBJECTS (see DenseRowsDrawn()) and the frame draws them on the GPU,
+	//	tile by tile.  Then only the tiles whose centers lie within the depth at which the tiles kept hold,
+	//	on average, DENSE_BUDGET_AIM of the budget (see DenseRowsDepth()), from the nearest on, and
+	//	never more than the budget allows, itsDenseBudget objects in all.  (With the telescope and the
+	//	automatic deep build only the nearest NUM_NEAR_CELLS_SORTED tiles are sorted;  beyond them the
+	//	tiles come nearly in order, and the count stops at the first tile beyond the depth.)
+	Honeycomb		*theHoneycomb;
+	DenseDepthMemo	*theMemo;
+	unsigned int	theNumVisible,
+					theLimit,
+					theNumNear,
+					theNumPlain,
+					i;
+	double			theBudget,
+					theSize,
+					theSlopeX,
+					theSlopeY,
+					theOutradius,
+					theTileRadius,
+					theTilingRadius,
+					theDensity,
+					theNumTiles,
+					theDepth;
+
+	theHoneycomb	= md->itsHoneycomb;
+	theNumVisible	= (theHoneycomb != NULL ? theHoneycomb->itsNumVisibleCells : 0);
+
+	aCut->itsActive				= false;
+	aCut->itsCut				= false;
+	aCut->itsLimitReached		= false;
+	aCut->itsDepth				= INFINITY;
+	aCut->itsAimDepth			= INFINITY;
+	aCut->itsObjectsPerTile		= anObjectsPerTile;
+	aCut->itsBudget				= md->itsDenseBudget;
+	aCut->itsNumTiles			= theNumVisible;
+	aCut->itsNumPlainTiles		= (theHoneycomb != NULL ? theHoneycomb->itsNumVisiblePlainCells : 0);
+	aCut->itsNumReflectedTiles	= (theHoneycomb != NULL ? theHoneycomb->itsNumVisibleReflectedCells : 0);
+
+	if (theHoneycomb == NULL
+	 || anObjectsPerTile == 0
+	 || ! DenseRowsBudgeted(md)
+	 || ! (anImageWidth > 0.0) || ! (anImageHeight > 0.0))
+	{
+		return;
+	}
+	aCut->itsActive = true;
+
+	theBudget = (double) md->itsDenseBudget;
+	if (theBudget < MIN_DENSE_BUDGET)
+		theBudget = MIN_DENSE_BUDGET;
+	if (theBudget > MAX_DENSE_BUDGET)
+		theBudget = MAX_DENSE_BUDGET;
+	aCut->itsBudget = (unsigned int) theBudget;
+
+	//	The view's sides, as MakeCullingHyperplanes() takes them, and the tiles' sizes and number.
+	theSize = CharacteristicViewSize(anImageWidth, anImageHeight) * aZoomFactor;
+	if ( ! (theSize > 0.0) )
+		return;
+	theSlopeX		= 0.5 * anImageWidth  / theSize;
+	theSlopeY		= 0.5 * anImageHeight / theSize;
+	theOutradius	= DirichletDomainOutradius(md->itsDirichletDomain);
+	theTileRadius	= theOutradius + (anObjectReach > 0.0 ? anObjectReach : 0.0);
+	theTilingRadius	= EffectiveHorizonRadius(md) + theOutradius;
+	theDensity		= (md->itsSpaceType == SpaceSpherical ?
+						theHoneycomb->itsNumCells / (2.0 * PI * PI) :	//	every tile, in the 3-sphere's volume 2π²
+						md->itsTilesPerUnitVolume);
+	theNumTiles		= DENSE_BUDGET_AIM * theBudget / anObjectsPerTile;
+
+	//	The depth, worked out again only when its inputs change.
+	theMemo = &md->itsDenseDepthMemo;
+	if ( ! theMemo->itsValid
+	 || theMemo->itsSpaceType			!= md->itsSpaceType
+	 || theMemo->itsTilesPerUnitVolume	!= theDensity
+	 || theMemo->itsSlopeX				!= theSlopeX
+	 || theMemo->itsSlopeY				!= theSlopeY
+	 || theMemo->itsTileRadius			!= theTileRadius
+	 || theMemo->itsTilingRadius		!= theTilingRadius
+	 || theMemo->itsNumTiles			!= theNumTiles)
+	{
+		theMemo->itsValid				= true;
+		theMemo->itsSpaceType			= md->itsSpaceType;
+		theMemo->itsTilesPerUnitVolume	= theDensity;
+		theMemo->itsSlopeX				= theSlopeX;
+		theMemo->itsSlopeY				= theSlopeY;
+		theMemo->itsTileRadius			= theTileRadius;
+		theMemo->itsTilingRadius		= theTilingRadius;
+		theMemo->itsNumTiles			= theNumTiles;
+		theMemo->itsDepth				= DenseRowsDepth(md->itsSpaceType, theDensity, theSlopeX, theSlopeY,
+											theTileRadius, theTilingRadius, theNumTiles);
+	}
+	theDepth = theMemo->itsDepth;
+
+	//	The nearest tiles within the depth, and never more than the budget allows.
+	theLimit	= (unsigned int) floor(theBudget / anObjectsPerTile);
+	theNumNear	= 0;
+	while (theNumNear < theNumVisible
+		&& theNumNear < theLimit
+		&& theHoneycomb->itsVisibleCells[theNumNear]->itsDistanceCameraToCellCenter <= theDepth)
+	{
+		theNumNear++;
+	}
+	aCut->itsLimitReached = (theNumNear == theLimit
+						  && theNumNear < theNumVisible
+						  && theHoneycomb->itsVisibleCells[theNumNear]->itsDistanceCameraToCellCenter <= theDepth);
+
+	theNumPlain = 0;
+	for (i = 0; i < theNumNear; i++)
+		if (theHoneycomb->itsVisibleCells[i]->itsMatrix.itsParity == aViewParity)
+			theNumPlain++;
+
+	aCut->itsCut				= (theNumNear < theNumVisible);
+	aCut->itsAimDepth			= theDepth;
+	aCut->itsDepth				= (aCut->itsLimitReached ?
+									(theNumNear > 0 ? theHoneycomb->itsVisibleCells[theNumNear - 1]->itsDistanceCameraToCellCenter : 0.0) :
+									theDepth);
+	aCut->itsNumTiles			= theNumNear;
+	aCut->itsNumPlainTiles		= theNumPlain;
+	aCut->itsNumReflectedTiles	= theNumNear - theNumPlain;
 }
 
 static void ShareSeveralSettings(
@@ -425,7 +1459,8 @@ bool AddSeveralKind(
 
 	//	the points (version 6.3:  points of its own when the shared ones hold MAX_SCATTERED_OBJECTS,
 	//	as before, so that the row shows its count outside the de Sitter view too, and at most
-	//	what the view's limit leaves)
+	//	what the view's limit leaves;  version 6.3.12:  every view allows MAX_DENSE_OBJECTS, and
+	//	the rule stays as it was)
 	theRow->itsOwnPoints = (SeveralTotal(md) >= MAX_SCATTERED_OBJECTS);
 	theRoom = (theRow->itsOwnPoints ? SeveralLimit(md) : SeveralLimit(md) - SeveralTotal(md));
 	if (theRow->itsOwnPoints)
@@ -1885,7 +2920,20 @@ void LegendText(
 		AppendLegendLine(aBuffer, aBufferSize, "Tiles visible: %s", theCount);
 	}
 	if (theItems & LegendItemDrawDepth)
+	{
 		AppendLegendLine(aBuffer, aBufferSize, "r_max = %.2f", EffectiveHorizonRadius(md));
+		//	Added December 2026 (version 6.3.12):  how far the rows of several per tile go, when the frame
+		//	budget stops them short of the tiles in view (see CutDenseRows()).  The depth of the budget's
+		//	aim, which stays put as the observer moves;  in a frame whose view holds more tiles than
+		//	average the budget itself may stop them a little nearer.  When the view holds fewer tiles
+		//	than the aim on average, the depth that this frame's budget reached.
+		if (md->itsDenseCut.itsActive && md->itsDenseCut.itsCut)
+		{
+			FormatWithSeparators(md->itsDenseCut.itsBudget, theCount, sizeof(theCount));
+			AppendLegendLine(aBuffer, aBufferSize, "Several per tile to r = %.2f (at most %s a frame)",
+				isfinite(md->itsDenseCut.itsAimDepth) ? md->itsDenseCut.itsAimDepth : md->itsDenseCut.itsDepth, theCount);
+		}
+	}
 	if (theItems & LegendItemFieldOfView)
 		AppendLegendLine(aBuffer, aBufferSize, "Field of view: %.3g\u00B0", md->itsFieldOfView);
 	if (theItems & LegendItemBuildRadius)
@@ -2143,7 +3191,8 @@ void SetDeSitterView(
 {
 	//	Added December 2026 (version 6.2):  see itsDeSitterView.
 	//	(Version 6.3:  the rows of several per tile may show more in a tile with the view on,
-	//	so their points follow;  see SeveralLimit().)
+	//	so their points follow;  see SeveralLimit().  Version 6.3.12:  every view allows the
+	//	same numbers, so the points are already as many as needed and nothing is remade.)
 	md->itsDeSitterView = aDeSitterView;
 	RefreshSeveralPoints(md, false);
 	md->itsChangeCount++;

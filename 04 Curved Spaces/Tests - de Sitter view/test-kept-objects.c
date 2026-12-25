@@ -1691,11 +1691,13 @@ static void TestDeepTiling(const char *aPath, double aBuildRadius, double aField
 //	8.  Rows of more than 64 objects a tile (added December 2026, version 6.3)
 //	------------------------------------------------------------------
 
-//	8a.  The numbers per tile with the view off and on.  Outside the de Sitter view a row
-//	may ask for at most 64, and the rows that share the points 64 together;  in the view of
-//	a hyperbolic space, 1,024.  A row keeps its number when the view goes off, and the views
-//	draw it fitted to their own limit, cut from the last rows as before.  With the view on,
-//	the shared rows' points in a tile are all different, up to the pool's 1,024.
+//	8a.  The numbers per tile with the view off and on.  From version 6.3.12 a row may ask
+//	for up to 1,024 in every view of every space, and the rows that share the points 1,024
+//	together (version 6.3:  1,024 only in the de Sitter view of a hyperbolic space, 64 in the
+//	others).  So the numbers no longer change when the view goes off or on;  the views that
+//	draw on the GPU keep the rows within a frame budget instead (see test 20).  Numbers of
+//	64 or fewer that vary from tile to tile keep 6.2's limit of 64.  With the view on, the
+//	shared rows' points in a tile are all different, up to the pool's 1,024.
 
 static void SetSeveralRowsOnly(ModelData *md, unsigned int aNumRows)
 {
@@ -1783,8 +1785,12 @@ static void TestDenseCounts(ModelData *md, const char *aName)
 
 	//	one row
 	SetObjectCount(md, ObjectSlotSeveral, 1024);
-	CHECK( ! DenseRowsAllowed(md) && SeveralLimit(md) == 64, "view off:  the limit is %u", SeveralLimit(md));
-	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 64, "view off:  a row asking for 1024 has %u, not 64", md->itsObjects[ObjectSlotSeveral].itsCount);
+	CHECK(DenseRowsAllowed(md) && SeveralLimit(md) == 1024, "view off:  the limit is %u, not 1024", SeveralLimit(md));
+	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 1024 && SeveralCount(md, ObjectSlotSeveral) == 1024
+	   && SeveralTotal(md) == 1024 && md->itsNumScatterPoints[ObjectSlotSeveral] == 1024,
+		"view off:  a row asking for 1024 has %u, draws %u, %u in all, %u points (1024 each expected)",
+		md->itsObjects[ObjectSlotSeveral].itsCount, SeveralCount(md, ObjectSlotSeveral), SeveralTotal(md),
+		md->itsNumScatterPoints[ObjectSlotSeveral]);
 	SetDeSitterView(md, true);
 	CHECK(DenseRowsAllowed(md) && SeveralLimit(md) == 1024, "view on:  the limit is %u", SeveralLimit(md));
 	CHECK(SeveralRoom(md, ObjectSlotSeveral) == 1024, "view on:  room %u, not 1024", SeveralRoom(md, ObjectSlotSeveral));
@@ -1794,27 +1800,27 @@ static void TestDenseCounts(ModelData *md, const char *aName)
 		"view on:  a row of 1024 has %u, draws %u, %u in all, %u points", md->itsObjects[ObjectSlotSeveral].itsCount,
 		SeveralCount(md, ObjectSlotSeveral), SeveralTotal(md), md->itsNumScatterPoints[ObjectSlotSeveral]);
 	SetDeSitterView(md, false);
-	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 1024 && SeveralCount(md, ObjectSlotSeveral) == 64
-	   && SeveralTotal(md) == 64 && md->itsNumScatterPoints[ObjectSlotSeveral] == 64,
-		"view off again:  the row keeps %u, draws %u, %u in all, %u points (1024, 64, 64, 64 expected)", md->itsObjects[ObjectSlotSeveral].itsCount,
+	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 1024 && SeveralCount(md, ObjectSlotSeveral) == 1024
+	   && SeveralTotal(md) == 1024 && md->itsNumScatterPoints[ObjectSlotSeveral] == 1024,
+		"view off again:  the row keeps %u, draws %u, %u in all, %u points (1024 each expected)", md->itsObjects[ObjectSlotSeveral].itsCount,
 		SeveralCount(md, ObjectSlotSeveral), SeveralTotal(md), md->itsNumScatterPoints[ObjectSlotSeveral]);
 	SetDeSitterView(md, true);
 	CHECK(SeveralCount(md, ObjectSlotSeveral) == 1024 && md->itsNumScatterPoints[ObjectSlotSeveral] == 1024,
 		"view on again:  draws %u, %u points", SeveralCount(md, ObjectSlotSeveral), md->itsNumScatterPoints[ObjectSlotSeveral]);
 
-	//	numbers that vary from tile to tile (uniform scatter, from 0 to twice the number):  with the view off
-	//	the row of 1024 draws 64, so a tile shows the smaller of 64 and 128 u for u uniform from 0 to 1,
-	//	48 on average (standard deviation 20.7);  with the view on, the smaller of 1024 and 2048 u,
-	//	768 on average (standard deviation 331)
+	//	numbers that vary from tile to tile (uniform scatter, from 0 to twice the number):  with the view
+	//	off or on, a tile shows the smaller of 1024 and 2048 u for u uniform from 0 to 1, 768 on average
+	//	(standard deviation 331), the same numbers in the same tiles
 	SetCountScatter(md, ObjectSlotSeveral, ScatterUniform);
 	SetDeSitterView(md, false);
 	theMeanOff = MeanTileCount(md, ObjectSlotSeveral, &theLargestOff, &theTilesOff);
 	SetDeSitterView(md, true);
 	theMeanOn = MeanTileCount(md, ObjectSlotSeveral, &theLargestOn, &theTilesOn);
-	printf("    a row of 1024 a tile, uniform scatter:  the view off shows %.1f a tile on average, at most %u (48 and 64 expected);  on, %.1f, at most %u (768 and 1024);  %u and %u tiles\n",
+	printf("    a row of 1024 a tile, uniform scatter:  the view off shows %.1f a tile on average, at most %u;  on, %.1f, at most %u (768 and 1024 expected);  %u and %u tiles\n",
 		theMeanOff, theLargestOff, theMeanOn, theLargestOn, theTilesOff, theTilesOn);
-	CHECK(theTilesOff > 100 && fabs(theMeanOff - 48.0) < 0.5 + 5.0 * 20.7 / sqrt(theTilesOff) && theLargestOff == 64,
-		"view off:  the tiles show %.1f on average, at most %u", theMeanOff, theLargestOff);
+	CHECK(theTilesOff == theTilesOn && theMeanOff == theMeanOn && theLargestOff == theLargestOn,
+		"view off:  the tiles show %.1f on average, at most %u, in %u tiles;  view on, %.1f, %u, %u (the same expected)",
+		theMeanOff, theLargestOff, theTilesOff, theMeanOn, theLargestOn, theTilesOn);
 	CHECK(theTilesOn > 100 && fabs(theMeanOn - 768.0) < 0.5 + 5.0 * 331.0 / sqrt(theTilesOn) && theLargestOn > 127 && theLargestOn <= 1024,
 		"view on:  the tiles show %.1f on average, at most %u", theMeanOn, theLargestOn);
 	SetCountScatter(md, ObjectSlotSeveral, ScatterNone);
@@ -1830,9 +1836,9 @@ static void TestDenseCounts(ModelData *md, const char *aName)
 		"view on:  the second shared row has %u, from %u, %u in all (24, 1000, 1024 expected)",
 		md->itsObjects[ObjectSlotSeveral2].itsCount, SeveralFirst(md, ObjectSlotSeveral2), SeveralTotal(md));
 	SetDeSitterView(md, false);
-	CHECK(SeveralCount(md, ObjectSlotSeveral) == 63 && SeveralCount(md, ObjectSlotSeveral2) == 1
-	   && SeveralFirst(md, ObjectSlotSeveral2) == 63 && SeveralTotal(md) == 64 && SeveralRoom(md, ObjectSlotSeveral2) == 1,
-		"view off:  the shared rows draw %u and %u, from %u, %u in all, room %u (63, 1, 63, 64, 1 expected)",
+	CHECK(SeveralCount(md, ObjectSlotSeveral) == 1000 && SeveralCount(md, ObjectSlotSeveral2) == 24
+	   && SeveralFirst(md, ObjectSlotSeveral2) == 1000 && SeveralTotal(md) == 1024 && SeveralRoom(md, ObjectSlotSeveral2) == 24,
+		"view off:  the shared rows draw %u and %u, from %u, %u in all, room %u (1000, 24, 1000, 1024, 24 expected)",
 		SeveralCount(md, ObjectSlotSeveral), SeveralCount(md, ObjectSlotSeveral2), SeveralFirst(md, ObjectSlotSeveral2),
 		SeveralTotal(md), SeveralRoom(md, ObjectSlotSeveral2));
 	SetDeSitterView(md, true);
@@ -1846,9 +1852,41 @@ static void TestDenseCounts(ModelData *md, const char *aName)
 		md->itsObjects[ObjectSlotSeveral2].itsCount, SeveralCount(md, ObjectSlotSeveral2), SeveralTotal(md),
 		md->itsNumScatterPoints[ObjectSlotSeveral2]);
 	SetDeSitterView(md, false);
-	CHECK(SeveralCount(md, ObjectSlotSeveral) == 64 && SeveralCount(md, ObjectSlotSeveral2) == 64,
-		"view off:  the rows draw %u and %u (64 and 64 expected)", SeveralCount(md, ObjectSlotSeveral), SeveralCount(md, ObjectSlotSeveral2));
+	CHECK(SeveralCount(md, ObjectSlotSeveral) == 1000 && SeveralCount(md, ObjectSlotSeveral2) == 1024,
+		"view off:  the rows draw %u and %u (1000 and 1024 expected)", SeveralCount(md, ObjectSlotSeveral), SeveralCount(md, ObjectSlotSeveral2));
 	SetDeSitterView(md, true);
+
+	//	Version 6.3.12:  a count written directly beyond the limit, as no setter and no saved setting
+	//	writes it (the window clamps a saved count to 1024):  the views draw it cut to the limit of 1024,
+	//	and FitSeveralKinds(), which follows the settings written directly, cuts it so;  the rows that
+	//	share the points, written as 1024 each, keep 1024 together, taken from the last row, each
+	//	keeping at least one (see FitSeveralCounts()).
+	md->itsObjects[ObjectSlotSeveral2].itsCount = 5000;
+	CHECK(SeveralCount(md, ObjectSlotSeveral2) == 1024 && SeveralCount(md, ObjectSlotSeveral) == 1000,
+		"a row with its own points written as 5000:  the rows draw %u and %u (1000 and 1024 expected)",
+		SeveralCount(md, ObjectSlotSeveral), SeveralCount(md, ObjectSlotSeveral2));
+	FitSeveralKinds(md);
+	RefreshAllScatterPoints(md);
+	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 1000 && md->itsObjects[ObjectSlotSeveral2].itsCount == 1024
+	   && md->itsObjects[ObjectSlotSeveral2].itsOwnPoints && md->itsNumScatterPoints[ObjectSlotSeveral2] == 1024,
+		"a row with its own points written as 5000:  after FitSeveralKinds() the rows have %u and %u, %u points of its own (1000, 1024, 1024 expected)",
+		md->itsObjects[ObjectSlotSeveral].itsCount, md->itsObjects[ObjectSlotSeveral2].itsCount, md->itsNumScatterPoints[ObjectSlotSeveral2]);
+	md->itsObjects[ObjectSlotSeveral2].itsOwnPoints	= false;
+	md->itsObjects[ObjectSlotSeveral].itsCount		= 1024;
+	md->itsObjects[ObjectSlotSeveral2].itsCount		= 1024;
+	CHECK(SeveralCount(md, ObjectSlotSeveral) == 1023 && SeveralCount(md, ObjectSlotSeveral2) == 1 && SeveralTotal(md) == 1024,
+		"two shared rows written as 1024 each:  they draw %u and %u, %u in all (1023, 1, 1024 expected)",
+		SeveralCount(md, ObjectSlotSeveral), SeveralCount(md, ObjectSlotSeveral2), SeveralTotal(md));
+	FitSeveralKinds(md);
+	RefreshAllScatterPoints(md);
+	CHECK(md->itsObjects[ObjectSlotSeveral].itsCount == 1023 && md->itsObjects[ObjectSlotSeveral2].itsCount == 1
+	   && SeveralTotal(md) == 1024 && md->itsNumScatterPoints[ObjectSlotSeveral] == 1024,
+		"two shared rows written as 1024 each:  after FitSeveralKinds() they have %u and %u, %u in all, %u points (1023, 1, 1024, 1024 expected)",
+		md->itsObjects[ObjectSlotSeveral].itsCount, md->itsObjects[ObjectSlotSeveral2].itsCount, SeveralTotal(md),
+		md->itsNumScatterPoints[ObjectSlotSeveral]);
+	SetOwnPoints(md, ObjectSlotSeveral2, true);
+	SetObjectCount(md, ObjectSlotSeveral, 1000);
+	SetObjectCount(md, ObjectSlotSeveral2, 1024);
 
 	//	numbers of 64 or fewer that vary from tile to tile:  the view on keeps 64 as the limit
 	SetOwnPoints(md, ObjectSlotSeveral2, false);

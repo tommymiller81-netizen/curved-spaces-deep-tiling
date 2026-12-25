@@ -664,14 +664,19 @@ static uint VarietyEntry(
 
 //	Added December 2026 (version 6.1):  does the tile with fill word aFillWord show
 //	object anIndex of its placement (see ObjectPlacementData)?
+//	(Version 6.3.12:  with GPU_TILE_FILL_WIDE in the placement's itsFillFlags, aFillWord holds
+//	the row's number in the tile in full, in x;  see GPU_TILE_FILL_WIDE.)
 static bool TileShowsObject(
 	uint2	aFillWord,		//	x the low 32 bits, y the high
+	uint	aFillFlags,		//	version 6.3.12:  the placement's itsFillFlags
 	uint	aFillRow,		//	1 + the placement (ObjectSlot), or 0 for every object
 	uint	anIndex)		//	the object's index in the tile
 {
 	uint	theSlot,
 			theRow;
 
+	if ((aFillFlags & GPU_TILE_FILL_WIDE) != 0u)	//	version 6.3.12
+		return anIndex < aFillWord.x;
 	if ((aFillWord.x & GPU_TILE_FILL_EMPTY) != 0u)
 		return false;
 	if (aFillRow == 0u)
@@ -1720,7 +1725,7 @@ vertex VertexOutput CurvedSpacesVertexFunction(
 	//	and a filled tile its own number of each kind several per tile.  An object left out
 	//	goes outside the clipping box, so none of its triangles get drawn.
 	if (placement.itsFillFlags != 0u
-	 && ! TileShowsObject(tileFills[theTile], placement.itsFillRow, theIndex))
+	 && ! TileShowsObject(tileFills[theTile], placement.itsFillFlags, placement.itsFillRow, theIndex))
 	{
 		out.position	= float4(4.0f, 4.0f, 2.0f, 1.0f);
 		out.texCoords	= float3(0.0f);
@@ -2348,7 +2353,7 @@ vertex PointVertexOutput CurvedSpacesPointVertexFunction(
 	//	Added December 2026 (version 6.1):  an empty tile shows no points, and a filled tile
 	//	its own number of each kind several per tile (see CurvedSpacesVertexFunction).
 	if (placement.itsFillFlags != 0u
-	 && ! TileShowsObject(tileFills[iid], placement.itsFillRow, vid))
+	 && ! TileShowsObject(tileFills[iid], placement.itsFillFlags, placement.itsFillRow, vid))
 	{
 		out.position		= float4(4.0f, 4.0f, 2.0f, 1.0f);
 		out.pointSize		= 1.0f;

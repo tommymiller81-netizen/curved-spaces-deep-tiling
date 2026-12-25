@@ -51,8 +51,10 @@ version 6.3.5, which adds test 16 and part 10 of test 2, the full set took
 (x86-64, four cores, clang 18.1.3), on 24 December 2026.  With version
 6.3.10, which adds test 19, the full set took 5 minutes 28 seconds, with
 other work running beside it, and the short set 1 minute 18 seconds, on the
-same kind of computer the same day.  On macOS the numbers differ a little
-(see "Tests on GitHub").
+same kind of computer the same day.  With version 6.3.12, which adds test
+20 and part 8a's new checks, the full set took 6 minutes 38 seconds and the
+short set 1 minute 35 seconds, on the same kind of computer on 25 December
+2026.  On macOS the numbers differ a little (see "Tests on GitHub").
 
 
 What the tests check
@@ -239,22 +241,31 @@ What the tests check
     tiling, in every direction.
 
     Part 8 (since version 6.3, which allows up to 1,024 objects of a row in
-    a tile in the de Sitter view).
+    a tile in the de Sitter view, and since version 6.3.12 in every view).
 
-    (a) The numbers per tile with the de Sitter view off and on.  With the
-        view off a row may show at most 64 objects a tile, and with it on, in
-        a hyperbolic space, 1,024.  A row of 1,024 keeps that number when the
-        view is turned off and on again, and the views draw it as 64 and
-        1,024, with points made for each.  Rows that share the points, 1,000
-        and 24 with the view on, draw 63 and 1 with it off.  A row with points
-        of its own draws 1,024 and 64.  Numbers of 64 or fewer that vary from
-        tile to tile may show the same numbers with the view on as off.  With
-        numbers that vary uniformly from 0 to twice the row's number, a row of
-        1,024 must show 48 a tile on average with the view off (the smaller of
-        64 and 128 u, for u uniform from 0 to 1) and 768 with it on.  In the
-        five spaces it showed 48.1 to 48.3 and 766.9 to 769.7, over 59,893 to
-        271,109 tiles.  Rows of 1,000 and 24 that differ from tile to tile
-        must keep no two objects at the same place.
+    (a) The numbers per tile with the de Sitter view off and on.  Since
+        version 6.3.12 a row may show 1,024 objects a tile with the view off
+        or on, in every space;  with version 6.3 a row showed at most 64
+        with the view off, and the test checked that the views drew a row of
+        1,024 as 64 and 1,024.  A row of 1,024 keeps that number when the
+        view is turned off and on again, and the views draw it as 1,024,
+        with 1,024 points.  Rows that share the points, 1,000 and 24, draw
+        1,000 and 24 with the view on and off, and a row with points of its
+        own 1,024.  Numbers of 64 or fewer that vary from tile to tile keep
+        the limit of 64, with the view on as off.  With numbers that vary
+        uniformly from 0 to twice the row's number, a row of 1,024 must show
+        768 a tile on average (the smaller of 1,024 and 2,048 u, for u
+        uniform from 0 to 1), the same numbers in the same tiles with the
+        view off and on (with version 6.3, 48 with the view off).  In the
+        five spaces it showed 766.9 to 769.7, over 60,129 to 271,109 tiles,
+        the same with the view off and on.  A count written directly beyond
+        the limit, as no setter and no saved setting writes one (the window
+        clamps a saved count to 1,024), must be drawn cut to 1,024, and
+        FitSeveralKinds(), which follows the settings written directly, must
+        cut it so;  two rows that share the points, written as 1,024 each,
+        must keep 1,024 together, 1,023 and 1, taken from the last row
+        (since version 6.3.12).  Rows of 1,000 and 24 that differ from tile
+        to tile must keep no two objects at the same place.
 
     (b) More than 64 evenly spread points, chosen by Mitchell's best
         candidate (run-tests.sh's "More than 64 evenly spread points", in
@@ -544,7 +555,11 @@ What the tests check
     pixels:  the larger side spans the fov as an angle, so the pixels are
     2 tan(fov/2) / width apart at the center, as the program takes them.
     Those checks say what CDS does on the day;  if CDS can't be reached,
-    they are skipped with a warning.  On 13 December 2026 they found north
+    they are skipped with a warning.  Since version 6.3.12, when Sesame
+    answers without a position (as it did once on GitHub on 25 December
+    2026, with status 200), the test warns and asks once more 10 seconds
+    later, and a failure prints the start of Sesame's answer.  On 13
+    December 2026 they found north
     up, east to the left (each shift 32 pixels, as expected, correlation
     1.000), and 0.10102792 degree a pixel for 20 degrees over 200 pixels,
     not the 0.1 that fov / width would give, so the program's first formula
@@ -652,23 +667,29 @@ What the tests check
     counts), no name, an empty name, no answer and an answer cut short must
     give none.
 
-    The limits for each Mac (since version 6.3.11) are checked for eight
+    The limits for each Mac (since version 6.3.11) are checked for nine
     Macs:  the two of the program's author (16 GB of memory and 14 GB free of
     494 GB;  64 GB and 705 GB free of 995 GB), 8, 32 (with 280 GB free of a
-    disk of 4,000 GB), 128 and 2 GB, and a Mac whose disk's size, or whose
-    disk, isn't known.  For each, the memory that a preparation ahead of time
-    may need (40%), that a field shown may need (60%), the decoded tiles'
-    memory (a sixteenth, from 256 MB to 4 GB), the space that work ahead of
-    time leaves free (10 GB or 5% of the disk), whether Save disk space is on
-    at first, and the line that the Downloads window shows (such as "16 GB of
-    memory;  14 GB free of 494 GB (3%)") must be the values worked out by
-    hand;  so must the edges of the 50 GB and 10% rules, and the tiles'
-    memory when the Mac's memory isn't known (768 MB, as before).  This
-    Mac's own memory and disk must be known.  The switches must be as chosen
-    for the Mac until set, as set once set, and a setting that is neither a
-    yes nor a no must count as none.  The estimates for a field's preparation
-    must be 6 bytes a pixel of the file for a PNG image, 12 for a JPEG image
-    and for one of 16 bits a channel, and its prepared images twice the file,
+    disk of 4,000 GB), 128 and 2 GB, a Mac whose disk's size, or whose disk,
+    isn't known, and since version 6.3.12 the author's iMac as it was on 24
+    December 2026 (16 GB, and 49.8 GB free of 245 GB).  For each, the memory
+    that a preparation ahead of time may need (40%), that a field shown may
+    need (60%), the decoded tiles' memory (a sixteenth, from 256 MB to 4 GB),
+    the space that work ahead of time leaves free (10 GB or 5% of the disk),
+    whether Save disk space is on at first, and the line that the Downloads
+    window shows (such as "16 GB of memory;  14.0 GB free of 494 GB (3%)")
+    must be the values worked out by hand;  so must the edges of the 50 GB and
+    10% rules, and the tiles' memory when the Mac's memory isn't known (768
+    MB, as before).  Since version 6.3.12 the free space below 100 GB is given
+    to a tenth of a GB (DiskSizeText()), so that the iMac's 49.8 GB, just
+    under the 50 GB below which Save disk space starts on, no longer shows as
+    50 GB:  the line must say "49.8 GB free of 245 GB (20%)", and 99.94 and
+    99.96 GB free must show as 99.9 GB and 100 GB.  This Mac's own memory and
+    disk must be known.  The switches must be as chosen for the Mac until set,
+    as set once set, and a setting that is neither a yes nor a no must count
+    as none.  The estimates for a field's preparation must be 6 bytes a pixel
+    of the file for a PNG image, 12 for a JPEG image and for one of 16 bits a
+    channel, and its prepared images twice the file,
     or 2 bytes a pixel of the field for a JPEG image, checked on small images
     written by the test.  The preparer's choice of the next field to prepare
     is checked in 12 cases on the iMac's limits:  the field that needs the
@@ -1046,8 +1067,8 @@ What the tests check
     repository, "Cheat Sheet - Deep Tiling.html", must be the page that the
     program writes with the default settings.
 
-    In all, test 14 makes 21,575 checks (21,261 before version 6.3.7), and
-    all pass.
+    In all, test 14 makes 21,732 checks (21,575 in version 6.3.9, 21,261
+    before version 6.3.7), and all pass.
 
     To write the copy in the repository again, after a change to the page or
     to the defaults:  run the tests once (bash run-tests.sh quick), then
@@ -1449,6 +1470,132 @@ What the tests check
     triangle fill mode and passes the mesh's own vertices to the vertex
     function:  check 21 looks at those.
 
+20. Many objects per tile in every view, and the frame budget
+    (test-dense-rows.c and test-gpu-dense.cpp;  since version 6.3.12).
+
+    Since version 6.3.12 every view allows up to 1,024 objects a tile, and
+    when the rows of several per tile have more than 64 a tile, the views
+    that draw them on the GPU stop them at the depth that a frame budget
+    allows (see "Many objects per tile and the frame budget" in the main
+    Read Me, and "the dense rows and the frame budget" in
+    CurvedSpacesOptions.c).  The depth comes from the number of tiles that
+    the view keeps within each distance, on average:  the tiles' density
+    times the integral, over the distance, of the solid angle of the
+    directions in which the view keeps a tile times the area of the sphere.
+    The test checks each step against a computation of its own, and the
+    result against the program's own choice of tiles.
+
+    Part 1:  the solid angle (KeptSolidAngle()), for a tile whose sphere
+    reaches across the view's four sides by sigma (from 0, a point, to 1,
+    every direction).  At sigma = 0, where it is the view's pyramid, it must
+    be 4 asin(sin a sin b), a and b being the half-angles of the view's width
+    and height, in 4,000 views;  at every sigma it must be the test's own,
+    which cuts the sphere into circles about another axis, finds each
+    circle's kept arcs exactly from the five planes and integrates between
+    the heights where the arcs change, in 600 cases;  and it must grow with
+    sigma and with the view.  The worst errors were 7 x 10^-13 and 10^-13.
+
+    Part 2:  the depth (DenseRowsDepth()).  For 273 numbers of tiles in
+    views of each shape, the depth must give back the number asked for
+    (ExpectedTilesWithin()) to within 10^-9 of it (the worst was
+    3 x 10^-14), be endless exactly when the view keeps fewer tiles in all,
+    grow with the number and as the view narrows, and shrink as the
+    objects' reach grows;  the number of tiles within a distance must be
+    the test's own integral, by an adaptive Gauss-Kronrod rule, to within
+    10^-10 of it (the worst was 2 x 10^-13);  and in a spherical space the
+    number within r must be the tiles' number times the share of the
+    volume.  The slowest depth took 4.3 milliseconds in the full set of 25
+    December 2026.  The test's own integrals give up beyond 100,000
+    evaluations of the program's solid angle (they need at most about
+    6,000), so that a program broken on purpose fails at once rather than
+    running on for many minutes (see "The deliberate breakages").
+
+    Part 3:  the tiles kept within a distance, against the tiles that the
+    program's own choice (CullAndSortVisibleCells()) keeps in real spaces.
+    The observers are placed uniformly in the central tile and turned at
+    random.  For such observers the mean number of tiles within a distance r
+    in any region that moves with the observer is the tiles' density times
+    the region's volume, so the share of the tiles within r that the view
+    keeps must be, on average, the share of the volume that the formula
+    gives, whatever the density.  The views are 1,600 by 900 and 900 by
+    1,600 pixels, zoomed 1, 3.73 and 22.9 times (90, 30 and 5 degrees across
+    the longer side), with the objects' reach 0 and 0.4, at six distances
+    out to the drawing depth plus the tile's radius;  each share must lie
+    within five standard errors (and 0.1%) of the formula's.  The program's
+    density of tiles (itsTilesPerUnitVolume) must be the tiles counted
+    within the tiling's radius over its volume, to within 10% (2% in a
+    spherical space).  In a spherical space every tile is kept.
+
+    Part 4:  the cut (CutDenseRows()) in the same spaces, for the same
+    observers, in three views (90 degrees wide, 30 degrees tall and 5
+    degrees wide), with five settings:  one row of 1,024 a tile and the
+    default budget;  one of 300 with a budget of 30,000;  two rows of 1,024
+    with points of their own and a budget of 1,000,000;  one row of 1,024
+    with the least budget, 10,000, where the budget itself often stops the
+    rows short of the depth;  and two rows of 600 whose numbers vary from
+    tile to tile, with 70% of the tiles filled.  In each frame the objects
+    of the tiles that show the rows must be no more than the budget;  those
+    tiles must be the nearest kept, all within the depth, and the next one
+    must lie beyond it, unless the budget itself stopped the rows;  the
+    plain and the reflected tiles among them must be counted right;  the
+    depth must be the formula's, the same for every observer;  and the
+    legend must give the line on the depth, with the depth and the budget,
+    exactly when the rows stop short of the tiles in view.  Over the
+    observers, the mean number of tiles within the depth must be the
+    budget's aim (nine tenths of the budget over the objects a tile), with
+    the program's density of tiles taken out, within five standard errors
+    plus 2% of the aim (the test gives the worst case of each space).  There
+    must be no cut where the rows' counts fit 64, as before, nor in the
+    de Sitter view of a hyperbolic space, which gathers its own objects;
+    the de Sitter view of a spherical space must cut as the usual view
+    does.  The objects a tile (DenseObjectsPerTile()) must be right for rows
+    that share the points, a row hidden, rows with points of their own,
+    objects different in each tile and numbers that vary.
+
+    Part 5:  the numbers in full that the GPU reads for a row that may show
+    more than 127 in a tile while the tiles differ (WriteWideFills()), which
+    a tile's fill word cannot hold, must be the tiles' own
+    (CellSeveralCount()), in the three orders of the tiles' matrices:  the
+    plain tiles near to far, the reflected tiles near to far, and all of
+    them far to near.
+
+    The GPU's part (test-gpu-dense.cpp) runs the program's own GPU source on
+    the processor, as tests 4, 5, 18 and 19 do.  With the flag
+    GPU_TILE_FILL_WIDE in the placement, object k of a tile must show
+    exactly when k is less than the tile's number in full, from 0 to 1,024,
+    for a mesh's draw, with the objects the same in every tile or different
+    in each, and for the points' draw:  every k next to the number and
+    others at random.  An object that shows must give every output the same
+    to the bit as the same draw without fills, and one left out must go
+    outside the clipping box, as before.  Without the flag, the fill words
+    must be read as version 6.1 reads them, worked out here from that
+    description for every row.
+
+    The full set runs parts 3 to 5 in Hyperbolic First (built to 5.0, drawn
+    to 3.5), Mirrored Dodecahedron (4.5, 3.0), the Seifert-Weber space (5.0,
+    2.0), the 3-torus (6.0, 4.0) and the Poincare dodecahedral space (3.0,
+    3.0), with 200 observers in each (100 in the Poincare dodecahedral
+    space), and the GPU's part with 3,000 draws;  the short set runs
+    Hyperbolic First, Mirrored Dodecahedron (for its reflected tiles), the
+    3-torus and the Poincare dodecahedral space, with 20 to 60 observers,
+    and 300 draws.  On 25 December 2026, in the full set, the shares of
+    part 3 were at worst 3.2 standard errors from the formula's, and the
+    program's density of tiles at worst 0.73% from the count.  In part 4
+    the rows were cut in 6,206 of 13,500 frames, 717 of them by the budget
+    itself (696 at the least budget);  in the 37 cases whose depth falls
+    inside the tiling, the mean number of tiles within the depth was at
+    worst 2.4 standard errors from the aim, and at worst 3.9% of the aim;
+    and the legend gave its line in each of the 6,206 frames and in no
+    other.  Part 5 checked 331,606 tiles' numbers in full.  In the GPU's
+    part 127,080 objects showed, in the mesh's draw and in the points'
+    draw, each the same to the bit as without the fills, and 124,920 were
+    left out.  Parts 1 and 2 made 5,869 checks, part 3 194, parts 4 and 5
+    1,094,903 and the GPU's part 3,325,884, and all passed.
+
+    The test does not run the renderer, which binds the buffers of the
+    numbers in full and stops each draw at the cut:  check 23 looks at the
+    rows on a Mac.
+
 
 What the tests cannot check
 ---------------------------
@@ -1477,7 +1624,12 @@ dots, which check 20 looks at;  and those of version 6.3.10:  each mesh's
 fade mode, the quasar's outline in each frame, the mesh's own vertices passed
 to the vertex function for a mesh of squares, and the triangle fill mode that
 draws the wireframes' lines (and the dots between them filled), which check
-21 looks at.  Nor does any test run the GPU's own blending
+21 looks at;  and those of version 6.3.12:  the cut of each draw of the rows
+of several per tile (the opaque objects' levels of detail and their dots,
+the transparent objects' bands and the points), the buffers of the numbers
+in full and where they are bound, the cut given to the legend, and the View
+tab's Frame budget, which check 23 looks at.  Nor does any test run the
+GPU's own blending
 of the dots:  test 18 checks the colors and alphas that their fragments give,
 for blending with premultiplied colors.  The runs for the panel's pictures and
 for test 17 do make the dots' pipelines, their light table's buffer and their
@@ -1585,14 +1737,15 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 188 breakages.  31 are of what version 6.2 added on 9 December
+The list has 212 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
-9 (D01 and D04 to D11) are of version 6.3's rows of up to 1,024 objects a
-tile:  the limits and the counts that the views draw, the tiles' numbers in
-full, and the evenly spread points.  (D02 and D03, of the blocks of objects
-that the thinning passed over, went with the thinning in version 6.3.2.)
+6 (D01, D04, D05, D07, D08 and D10) are of version 6.3's rows of up to 1,024
+objects a tile:  the limits and the counts that the views draw, the tiles'
+numbers in full, and the evenly spread points.  (D02 and D03, of the blocks
+of objects that the thinning passed over, went with the thinning in version
+6.3.2, and D06, D09 and D11 with version 6.3.12:  see below.)
 3 (E01 to E03) are of version 6.3.1's depth of hyperbolic spaces:  the
 tiles' matrices sheared, made plain again on the GPU, and the de Sitter
 view's w - z.  11 (F01 to F11) are of version 6.3.2's settings that leave
@@ -1690,7 +1843,38 @@ test 19 alone, and M10, M24 and M26 also as the script runs them.  2 (G23
 and G24) give the new View > Wireframes command the Legend's menu action
 and its key, Command-L, which test 14 noticed.  The renderer's part (the
 fill mode, the mesh's buffer, the fade modes and the quasar's outline) is
-Objective-C again.
+Objective-C again.  27 (N01 to N27) are of version 6.3.12's rows of up to
+1,024 a tile in every view and its frame budget:  the views that allow 1,024
+(only the de Sitter view of a hyperbolic space, as in version 6.3) and the
+views that the budget cuts (the de Sitter view of a hyperbolic space too,
+none at all, counts that fit 64 too);  the cut's aim (the whole budget), its
+safety net, its memo of the depth (not worked out again for a new shape of
+view) and its budget (the default, not the setting);  the plain tiles among
+those kept (every tile counted as plain);  the objects a tile (hidden rows
+counted);  the legend's line (left out, or with the frame's depth for the
+aim's);  the solid angle that the view keeps (its arcs counted in two
+quarters, no corner where an arc's ends meet, its square roots not
+smoothed, no narrower panels by a singular point);  the depth (the event
+panels without their smoothing, the depth within a panel at the panel's
+start, a spherical ball's volume with sin r, the zoom factor ignored, the
+objects' reach left out);  the numbers in full for the GPU (cut to 7 bits,
+near to far in the full order, every tile in the plain order);  and the
+GPU's wide mode (one object too many, the flag ignored, the flag the fill's
+own bit).  Test 20 noticed all 27 on 25 December 2026, test 2 (part 8a)
+noticed N01 too, and test 4 N27.  N13 and N15 at first made test 20's own
+integrals of the program's solid angle halve their intervals without end,
+so that the test ran on for many minutes instead of failing;  since then
+such an integral gives up after 100,000 evaluations (about 6,000 are
+needed), and the test fails at once.  Version 6.3.12 also took out D06, D09
+and D11, which can no longer be noticed:  the views no longer change their
+numbers when the de Sitter view goes on or off, so the points are already
+as many as needed when it does (D06);  every view allows 1,024 (D09);  and
+the counts kept are always within the limit that the views fit them to, so
+a view's count is the count kept, and the tiles' numbers come out the same
+from either (D11).  D10 went unnoticed at first for the same reason;  part
+8a of test 2 now writes a count beyond the limit directly, as no setter and
+no saved setting writes one, and notices it.  The renderer's part (the cut
+of each draw, the buffers of the numbers in full) is Objective-C again.
 
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
@@ -1719,8 +1903,9 @@ check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 (since versions 6.3.1 and 6.3.2), check 12 (since version 6.3.3), check 13
 (since version 6.3.4), check 14 (since version 6.3.5), check 15 (since
 version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
-6.3.8), checks 18 to 20 (since version 6.3.9), and check 21 (since version
-6.3.10).
+6.3.8), checks 18 to 20 (since version 6.3.9), check 21 (since version
+6.3.10), check 22 (since version 6.3.11) and check 23 (since version
+6.3.12).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -2205,6 +2390,41 @@ until it is fixed.
         up to 1 GB (the window shows the space that the prepared images
         take).  A field shown longer ago is prepared again when it's shown.
 
+23. Many objects per tile in every view (since version 6.3.12).  Open
+    Hyperbolic First, with the de Sitter view off, drawn out to 5 (Draw out
+    to, View tab).  In the Objects tab, show one row of Several per tile,
+    stars or a small galaxy, and choose 1,024 in its Number menu.  In Legend
+    Contents check r_max, and show the legend.
+
+    -   The Number menu offers 96 to 1,024 with the de Sitter view off (up to
+        version 6.3.11 they were dimmed).  The Objects tab's summary says
+        "With more than 64 a tile, the nearest tiles show them, as many as
+        the View tab's frame budget allows."
+    -   The legend has a line such as "Several per tile to r = 2.75 (at most
+        100,000 a frame)".  The nearest tiles show the row;  the farther ones
+        show none of it, and their walls are drawn as before.  Fly and turn:
+        the depth in the legend stays put.
+    -   In the View tab, choose Frame budget 1,000,000 objects a frame:  the
+        depth grows.  Note how smoothly the view moves at 100,000, 1,000,000
+        and 10,000,000 on this Mac, and put that in "What was tested before
+        release".  Choose 100,000 (default) again.
+    -   Narrow the field of view:  the depth grows, and the line goes away
+        when every tile in view shows the row.
+    -   Choose 64 in the Number menu:  the line goes away, and every tile
+        shows the row, as in version 6.3.11.  Choose 1,024 again.
+    -   Add a second row with 10 a tile:  it too shows only in the nearest
+        tiles, out to the same depth.  Remove it.
+    -   Turn the de Sitter view on:  in Hyperbolic First it draws the row in
+        every tile, as in version 6.3.11, and the legend has no line on the
+        budget.  Open Poincare Dodecahedral Space, with the view on and a row
+        of 1,024:  the legend shows the line, as with the view off.  Open the
+        3-torus (flat) with a row of 1,024:  the line shows too.
+    -   Save This View..., choose another Frame budget, and open the saved
+        view:  its budget comes back.
+    -   On the iMac, open Window > Deep Field Downloads...:  the line with
+        the disk's free space gives it to a tenth of a GB, such as "49.8 GB
+        free of 245 GB (20%)".
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -2234,6 +2454,9 @@ test-controls.c                 test 14 (since version 6.3.3);  also writes the
                                 cheat sheet's page (see test 14)
 test-tiles-in-view.c            test 16 (since version 6.3.5)
 test-gpu-dots.cpp               test 18 (since version 6.3.9)
+test-gpu-inside.cpp             test 19 (since version 6.3.10)
+test-dense-rows.c               test 20 (since version 6.3.12)
+test-gpu-dense.cpp              test 20's GPU part (since version 6.3.12)
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
