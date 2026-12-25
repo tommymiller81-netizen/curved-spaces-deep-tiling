@@ -3273,10 +3273,18 @@ The modifications were made on an Apple M1 Mac.
     their color, fade with the image and are drawn without it.  Test 4 found
     the GPU functions' results for its made-up draws, which neither fade nor
     draw lines, identical to those before the view.  The 28 new deliberate
-    breakages, M01 to M26, G23 and G24, were all noticed.  The renderer, the
-    panel and the menu compiled for a check of their types on Linux with no
-    error and no new warning.  No test runs the renderer's part (the fill
-    mode, each mesh's fade mode, the mesh's buffer and the quasar's
+    breakages, M01 to M26, G23 and G24, were all noticed;  on GitHub all 188
+    breakages ran in 59 minutes, and every one was noticed.  The renderer,
+    the panel and the menu compiled for a check of their types on Linux with
+    no error and no new warning.  On GitHub's Mac (macOS 26.7.3) the same day
+    the GPU functions with the fade and the wireframes went through Metal's
+    own compiler (8 functions), test 19 passed there too, with Apple's
+    compiler (847,100 checks), and the program's runs for the panel's
+    pictures and for test 17 wrote no warning that the version 3 GPU
+    functions' parts are off;  the panel's layout report found the View tab,
+    with its two new checkboxes, inside its tab, with nothing overlapping;
+    every other test there passed.  No test runs the renderer's part (the
+    fill mode, each mesh's fade mode, the mesh's buffer and the quasar's
     outline):  the fade and the wireframes are still to be seen on a Mac
     (check 21 in the tests' Read Me).
 

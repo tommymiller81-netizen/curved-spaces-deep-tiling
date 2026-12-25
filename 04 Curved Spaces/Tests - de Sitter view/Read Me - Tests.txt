@@ -1562,7 +1562,8 @@ December 2026.  Later that day a slower computer ran past the job's limit of
 the limit is 90 minutes.  The 116 of 24 December took 40 to 50 minutes, and
 with the steady dots' 44 the limit is 150 minutes since version 6.3.9.  It
 only ends a run that hangs.  The 160 took 54 minutes on GitHub the same
-day, and all were noticed.
+day, and all were noticed;  version 6.3.10's 188 took 59 minutes there
+that evening, and all were noticed.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
