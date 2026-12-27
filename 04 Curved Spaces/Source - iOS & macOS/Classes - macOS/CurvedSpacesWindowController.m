@@ -5616,7 +5616,8 @@ CleanUpOpenSpace:
 	bool					theFlag;
 	char					theBuffer[512];
 	__block unsigned int	theChecks		= 0,
-							theFailures		= 0;
+							theFailures		= 0,
+							theNumViews		= 0;	//	how often the part of a cut in your view was looked for
 	__block NSView			*theTarget		= nil;
 	void					(^Check)(bool aPassed, NSString *aWhat);
 	void					(^Spin)(double aSeconds);
@@ -5750,9 +5751,9 @@ CleanUpOpenSpace:
 	CheckWindow = ^(NSString *aWhen)
 	{
 		//	Whether the window, drawn into a picture, shows the maps' shapes where the C code puts them,
-		//	in their colors:  the walls, the page, each map's square, and you;  whether the names beside the
-		//	tile, as wide as this Mac's type makes them, leave the lines their room;  and whether every
-		//	text has room, apart from the maps and from the others.
+		//	in their colors:  the walls, the page, you, and what your view takes in;  whether the names
+		//	beside the tile, as wide as this Mac's type makes them, leave the lines their room;  and whether
+		//	every text has room, apart from the maps and from the others.
 		NSView				*theMapsView	= [self->itsMaps mapsView];
 		const MapsPicture	*thePicture		= [self->itsMaps picture];
 		const MapsLayout	*theRects		= [self->itsMaps layout];
@@ -5843,6 +5844,44 @@ CleanUpOpenSpace:
 					thePixel[0], thePixel[1], thePixel[2], 255.0 * theColor.itsRed, 255.0 * theColor.itsGreen, 255.0 * theColor.itsBlue);
 			}
 		}
+
+		//	The part of each cut that is in your view:  an area that comes right after the map's square and the
+		//	whole cut.  At a quarter or more of the places halfway from its middle to its corners it must show.
+		//	The lines, the objects and your arrow cover others.  A part of less than 200 square points may be
+		//	too thin for this.
+		for (k = 2; k < thePicture->itsNumShapes; k++)
+		{
+			theShape = &thePicture->itsShapes[k];
+			if (theShape[0].itsKind != MapShapeArea || theShape[-1].itsKind != MapShapeArea || theShape[-2].itsKind != MapShapeArea
+			 || theShape[0].itsMap != theShape[-2].itsMap)
+			{
+				continue;
+			}
+			thePoints	= &thePicture->itsPoints[theShape->itsFirstPoint];
+			thePoint	= NSMakePoint(0.0, 0.0);
+			f			= 0.0;	//	twice the area
+			for (n = 0; n < theShape->itsNumPoints; n++)
+			{
+				t			= (n + 1) % theShape->itsNumPoints;
+				thePoint.x	+= thePoints[n][0] / theShape->itsNumPoints;
+				thePoint.y	+= thePoints[n][1] / theShape->itsNumPoints;
+				f			+= (double) thePoints[n][0] * thePoints[t][1] - (double) thePoints[t][0] * thePoints[n][1];
+			}
+			if (fabs(f) < 400.0)
+				continue;
+			theNumPlaces = 0;
+			for (n = 0; n < theShape->itsNumPoints; n++)
+				theNumPlaces += PixelHasColor(PixelAt(NSMakePoint(0.5 * (thePoint.x + thePoints[n][0]), 0.5 * (thePoint.y + thePoints[n][1]))),
+									&theShape->itsColor);
+			theNumViews++;
+			if (4 * theNumPlaces < theShape->itsNumPoints)
+			{
+				theNumOthers++;
+				fprintf(stderr, "maps window:  %s, the part in your view, of %.0f square points %s, shows at %u of %u places\n",
+					[aWhen UTF8String], 0.5 * fabs(f), [theMapNames[theShape->itsMap] UTF8String], theNumPlaces, theShape->itsNumPoints);
+			}
+		}
+
 		Check((theNumWalls > 0) == (thePicture->itsState == MapsDrawn) && 10 * theNumShown >= 8 * theNumWalls && theNumOthers == 0,
 			[NSString stringWithFormat:@"%@, the window shows the maps:  %u of %u walls in their places and colors, and %u other places wrong",
 				aWhen, theNumShown, theNumWalls, theNumOthers]);
@@ -5965,6 +6004,7 @@ CleanUpOpenSpace:
 	//	---- What the window shows ----
 
 	[self openSpaceWithSavedState:[theSpaces stringByAppendingPathComponent:@"Deep Tiling/Hyperbolic First.gen"]];
+	[self deepFieldSetMainFieldOfView:DEFAULT_FIELD_OF_VIEW];	//	(whatever an earlier test left)
 	[self showMaps];
 	Spin(0.3);
 	theView		= [itsMaps mapsView];
@@ -6386,7 +6426,7 @@ CleanUpOpenSpace:
 		[itsMaps refresh];
 		Check(TextStarting(@"Drag on a map to go there.") != nil, @"back in the full tiling, you can move again");
 	}
-	[self deepFieldSetMainFieldOfView:90.0];
+	[self deepFieldSetMainFieldOfView:DEFAULT_FIELD_OF_VIEW];
 
 	//	---- Other spaces ----
 
@@ -6395,6 +6435,7 @@ CleanUpOpenSpace:
 	{
 		theTitle = [[theText lastPathComponent] stringByDeletingPathExtension];
 		[self openSpaceWithSavedState:[theSpaces stringByAppendingPathComponent:theText]];
+		[self deepFieldSetMainFieldOfView:DEFAULT_FIELD_OF_VIEW];
 		[itsMaps refresh];
 		Check([SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath([theSpaces stringByAppendingPathComponent:theText])] && [itsMaps isVisible],
 			[NSString stringWithFormat:@"%@ opens, with the maps", theTitle]);
@@ -6437,6 +6478,8 @@ CleanUpOpenSpace:
 		}
 	}
 	[self openSpaceWithSavedState:[theSpaces stringByAppendingPathComponent:@"Deep Tiling/Hyperbolic First.gen"]];
+	fprintf(stderr, "maps window:  the part of a cut that is in your view was looked for %u times\n", theNumViews);
+	Check(theNumViews >= 20, @"what your view takes in shows on the maps");
 
 	//	---- With the Deep Field window in front, and side by side ----
 
