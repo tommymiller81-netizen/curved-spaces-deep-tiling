@@ -1929,20 +1929,25 @@ What the tests check
     long computation, nothing in the window may change anything.
 
     How it looks.  The window is drawn into a picture, whose pixels must have
-    the walls, your dot and the page in their places and colors, and every
-    text must have room, with nothing over another.  The names of the tile's
-    sides, as wide as that Mac's own type makes them, must leave the maps'
-    lines their room.  The test does this at six sizes from 500 x 540 to 1,440
-    x 900 points, on a dark and on a light background, in two hyperbolic, two
-    flat and two spherical spaces, in a telescope tiling, and in 3-Sphere,
-    where the window must say that the space has no walls.  The help must open
-    beside its button, have room for its text, and be dark or light as the
-    window is, with letters that show.
+    the walls, your dot, what your view takes in and the page in their places
+    and colors, and every text must have room, with nothing over another.  The
+    names of the tile's sides, as wide as that Mac's own type makes them, must
+    leave the maps' lines their room.  The test does this at six sizes from
+    500 x 540 to 1,440 x 900 points, on a dark and on a light background, in
+    two hyperbolic, two flat and two spherical spaces, in a telescope tiling,
+    and in 3-Sphere, where the window must say that the space has no walls.
+    The help must open beside its button, have room for its text, and be dark
+    or light as the window is, with letters that show.
 
     It writes ten pictures into the job's log, as the panel's are (see "Tests
     on GitHub"):  the panel's View tab, the maps in Hyperbolic First, while
     looking, at the smallest size, in a row, on a light background, in a flat
-    and in a spherical space and in 3-Sphere, and the help.
+    and in a spherical space and in 3-Sphere, and the help.  Its first run, on
+    27 December 2026, failed 18 of its 274 checks by faults of the test
+    itself, such as clicks from a place so near a wall that the wall stopped
+    them.  Its pictures also showed that the words beside a cube touched its
+    walls;  the maps now keep them apart.  All 306 checks of the mended test
+    passed the same day.
 
 
 What the tests cannot check
@@ -2315,7 +2320,8 @@ took over a third of the longest of these:  it left the frame budget out
 altogether, so that the tests drew every galaxy.  Now it makes the budget four
 times too large, which the same checks notice.  See that a new breakage
 doesn't make the tests much longer in that way.  Since version 6.3.14 four
-computers share the list.
+computers share the list.  On 27 December 2026 its 335 took 54 to 76 minutes
+there, and all were noticed.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date

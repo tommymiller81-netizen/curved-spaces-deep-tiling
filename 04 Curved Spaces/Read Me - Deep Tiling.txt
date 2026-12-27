@@ -4002,8 +4002,19 @@ The modifications were made on an Apple M1 Mac.
     watches a program's use of its memory, and with traps on undefined
     behavior.  The window, the Mac's menus, the Deep Field code and the
     program's main window compiled for a check of their types on Linux with no
-    new error and no new warning.  How well one finds the way with the maps on
-    a Mac's own screen is still to be seen (check 25 in the tests' Read Me).
+    new error and no new warning.  On GitHub's Mac (macOS 26.7.3) the same day
+    the program built with Apple's compiler with no new warning, test 23
+    passed there too, and the new test 24 had the built program show the
+    window and use it (306 checks):  opening and closing it in every way,
+    beside the other windows;  clicks, drags, scrolls, Back, Level View, the
+    keys and the walls' colors;  and what it shows, at six sizes, dark and
+    light, in hyperbolic, flat and spherical spaces.  Test 22 passed its 408
+    checks, and every other test there passed.  There CDS's Sesame did not
+    answer in time, so test 7 made only its checks without the network (a
+    warning).  On GitHub the full set passed on Linux too, and all 335
+    deliberate breakages ran in 54 to 76 minutes on four computers, and every
+    one was noticed.  How well one finds the way with the maps on a Mac's own
+    screen is still to be seen (check 25 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -5305,6 +5316,11 @@ memory in all for the 90,130 galaxies of a 90-degree view with the budget of
 100,000, 143 MB for 899,742 with 1,000,000, and 393 MB for 2,698,815 with
 10,000,000 (on Linux).  The viewer keeps three more copies of each picture, 21
 MB each at that size, for the GPU.
+
+The maps (since version 6.3.14) cost little.  In two runs on GitHub's Mac,
+working them out took 0.05 and 0.09 thousandths of a second, and drawing them
+0.6 and 1.4 thousandths.  The window works them out 30 times a second at most
+and draws them only if they have changed.
 
 
 Computer requirements
