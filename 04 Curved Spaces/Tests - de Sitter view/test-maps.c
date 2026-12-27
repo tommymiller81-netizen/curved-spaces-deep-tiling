@@ -86,7 +86,7 @@ static const struct
 };
 static const char	*gOwnSides[3][2] = {{"left", "right"}, {"bottom", "top"}, {"front", "back"}};	//	toward smaller and larger x, y, z
 
-#define OWN_TILE_SHARE	0.79	//	of the square's width, for the tile at its widest
+#define OWN_NAME_WIDTH	2.3		//	the room for the longest name beside the tile, "front" or "back", in units of its type's size (test 24 measures them on a Mac)
 #define OWN_SLAB		0.10	//	an object shows within this much of the tile's reach from the cut
 
 //	The colors, dark and light background.
@@ -248,6 +248,25 @@ typedef struct
 			itsUnit;		//	the sizes of the lines and dots grow with the map
 } OwnPlace;
 
+static double RoomBesideNames(const MapsLayout *aLayout)
+{
+	//	How far from a map's center the names of the sides begin, which stand 3 points from the square's edge.
+	return 0.5*aLayout->itsMaps[0].itsWidth - 3.0 - OWN_NAME_WIDTH*aLayout->itsLabelSize;
+}
+
+static double OwnLineReach(const MapsLayout *aLayout)
+{
+	//	The lines for the other two maps' cuts end 2 points before the names
+	//	(but in a map too small for the names, which the window's smallest size doesn't allow).
+	return fmax(RoomBesideNames(aLayout) - 2.0, 0.30*aLayout->itsMaps[0].itsWidth);
+}
+
+static double OwnTileReach(const MapsLayout *aLayout)
+{
+	//	The tile's farthest walls lie the thickness of their line before that.
+	return OwnLineReach(aLayout) - 4.0*aLayout->itsMaps[0].itsWidth/300.0;
+}
+
 static OwnPlace PlaceOfMap(const MapsLayout *aLayout, unsigned int aMap, double aReach)
 {
 	const MapRect	*r = &aLayout->itsMaps[aMap];
@@ -255,7 +274,7 @@ static OwnPlace PlaceOfMap(const MapsLayout *aLayout, unsigned int aMap, double 
 
 	thePlace.itsCenter[0]	= r->itsLeft + 0.5*r->itsWidth;
 	thePlace.itsCenter[1]	= r->itsTop  + 0.5*r->itsHeight;
-	thePlace.itsScale		= 0.5 * OWN_TILE_SHARE * r->itsWidth / aReach;
+	thePlace.itsScale		= OwnTileReach(aLayout) / aReach;
 	thePlace.itsUnit		= r->itsWidth / 300.0;
 	return thePlace;
 }
@@ -640,6 +659,14 @@ static void TestLayout(unsigned int aNumWindows)
 		//	type that is easy to read:  15 points for a map 300 points across, and never small
 		CHECK(L.itsTitleSize >= 13.0 && L.itsLabelSize >= 12.0 && L.itsTitleSize >= L.itsLabelSize && L.itsTitleSize <= 26.0,
 			"window %g x %g:  type of %g and %g points", w, h, L.itsTitleSize, L.itsLabelSize);
+
+		//	the tile as wide as the names beside it allow
+		CHECK(fabs(L.itsTileReach - OwnTileReach(&L)) < 1.0e-9 && fabs(L.itsLineReach - OwnLineReach(&L)) < 1.0e-9 && L.itsTileReach >= 0.28*theSide,
+			"window %g x %g:  the tile reaches %g points from a map's center and the lines %g", w, h, L.itsTileReach, L.itsLineReach);
+		if (w >= MAPS_MIN_WIDTH && h >= MAPS_MIN_HEIGHT)
+			CHECK(L.itsTileReach + 2.0*theSide/300.0 <= RoomBesideNames(&L) && L.itsLineReach + 1.0 <= RoomBesideNames(&L) && L.itsTileReach >= 0.34*theSide,
+				"window %g x %g:  the names of the sides begin %g points from a map's center, the tile reaches %g and the lines %g", w, h,
+				RoomBesideNames(&L), L.itsTileReach, L.itsLineReach);
 
 		//	the map under a point
 		for (i = 0; i < 20; i++)
@@ -1415,8 +1442,8 @@ static void TestDraw(unsigned int aNumViews, const char *aPath)
 		SetFieldOfView(md, (Random() < 0.5 ? 90.0*pow(0.01/90.0, Random()) : Between(20.0, 90.0)));
 		theWidth	= Between(300.0, 3000.0);
 		theHeight	= Between(300.0, 2000.0);
-		w			= Between(500.0, 1800.0);
-		h			= Between(300.0, 1200.0);
+		w			= Between(MAPS_MIN_WIDTH, 1800.0);
+		h			= Between(MAPS_MIN_HEIGHT, 1200.0);
 		LayOutMaps(w, h, &L);
 
 		memset(&gPicture, 0xEE, sizeof(gPicture));
@@ -1555,6 +1582,11 @@ static void TestDraw(unsigned int aNumViews, const char *aPath)
 
 						CHECK(fabs(p[0] - thePlace.itsCenter[0]) < 0.5*0.86*r->itsWidth && fabs(p[1] - thePlace.itsCenter[1]) < 0.5*0.86*r->itsHeight,
 							"%s, map %u:  the drawing reaches the names", theName, m);
+						//	(You may stand beside a name, but no wall and no other line may touch one.)
+						if (gPicture.itsShapes[i].itsKind == MapShapeLine && ! IsColor(&gPicture.itsShapes[i].itsColor, theColors->itsYouEdge, 1.0))
+							CHECK(fmax(fabs(p[0] - thePlace.itsCenter[0]), fabs(p[1] - thePlace.itsCenter[1])) + 0.5*gPicture.itsShapes[i].itsSize < RoomBesideNames(&L),
+								"%s, map %u:  a line reaches %.1f points from the map's center, where the names begin at %.1f", theName, m,
+								fmax(fabs(p[0] - thePlace.itsCenter[0]), fabs(p[1] - thePlace.itsCenter[1])) + 0.5*gPicture.itsShapes[i].itsSize, RoomBesideNames(&L));
 					}
 
 			//	the center's mark
@@ -1591,14 +1623,15 @@ static void TestDraw(unsigned int aNumViews, const char *aPath)
 					CHECK(fabs(X[gOwnMaps[n].itsThrough] - thePoint[gOwnMaps[n].itsThrough]*X[3]) < 1.0e-4 * hypot(1.0, theReach) * (1.0 + (md->itsSpaceType == SpaceSpherical ? fabs(thePoint[gOwnMaps[n].itsThrough]) : 0.0)),
 						"%s, map %u:  map %u's line leaves that map's cut by %.2g", theName, m, n, X[gOwnMaps[n].itsThrough] - thePoint[gOwnMaps[n].itsThrough]*X[3]);
 				}
-				//	and it reaches across the tile
+				//	and it reaches across the tile and beyond its walls (but no farther than half of a sphere)
 				if (theList.itsShapes[0]->itsNumPoints >= 2)
 				{
 					const float	*p = gPicture.itsPoints[theList.itsShapes[0]->itsFirstPoint],
 								*q = gPicture.itsPoints[theList.itsShapes[0]->itsFirstPoint + theList.itsShapes[0]->itsNumPoints - 1];
 					double		a	= (gOwnMaps[n].itsThrough == gOwnMaps[m].itsAcross ? fabs(q[1] - p[1]) : fabs(q[0] - p[0]));
 
-					CHECK(a > 0.95 * OWN_TILE_SHARE * r->itsWidth, "%s, map %u:  map %u's line is only %.1f points long", theName, m, n, a);
+					CHECK(fabs(a - 2.0 * fmin(OwnLineReach(&L), (md->itsSpaceType == SpaceSpherical ? thePlace.itsScale : INFINITY))) < 0.1,
+						"%s, map %u:  map %u's line is %.1f points long, where the tile takes %.1f at most", theName, m, n, a, 2.0*OwnTileReach(&L));
 				}
 			}
 
@@ -1845,7 +1878,7 @@ static void TestMoves(unsigned int aNumMoves, const char *aPath)
 	for (n = 0; n < aNumMoves; n++)
 	{
 		RandomPlacement(md, theReach);
-		LayOutMaps(Between(500.0, 1800.0), Between(300.0, 1200.0), &L);
+		LayOutMaps(Between(MAPS_MIN_WIDTH, 1800.0), Between(MAPS_MIN_HEIGHT, 1200.0), &L);
 		m			= (unsigned int) (3.0 * Random());
 		thePlace	= PlaceOfMap(&L, m, theReach);
 		x			= Between(L.itsMaps[m].itsLeft, L.itsMaps[m].itsLeft + L.itsMaps[m].itsWidth);

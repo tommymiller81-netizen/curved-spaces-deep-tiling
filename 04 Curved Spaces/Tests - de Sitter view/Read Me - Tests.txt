@@ -1839,8 +1839,9 @@ What the tests check
     else, or closer than 11 points to the window's edge.  The squares must be
     as large as the better of the two arrangements allows, which the test
     finds by trying every whole size.  The titles' type must be 13 to 26
-    points, and the sides' names' at least 12.  A point of the window must be
-    found on the map that lies under it.
+    points, and the sides' names' at least 12.  The tile must be as large as
+    the names beside it allow, and at least 0.68 of the square's width across.
+    A point of the window must be found on the map that lies under it.
 
     What the maps show, for 20 observers in each space:  anywhere in the tile,
     looking any way, plain or mirror-reversed, with fields of view from 0.01
@@ -1850,14 +1851,14 @@ What the tests check
     and inside or outside your view as the view's own projection says;  only
     those within 0.3 of a point of an edge may go either way.  Each wall's
     line must lie on a wall of the space's mesh, in that wall's own hue, and
-    no wall may be missing.  The outline through the tile's center, the lines
-    of the other two maps, the dot at your place and the names must be where
-    they belong, and the arrow must point where flying a hair ahead leads
-    (within 3 x 10^-6 radians).  Each object near the cut must have its dot,
-    and there may be no other dots;  an object on the tile's border must show
-    when the tile that carries it shows it, and only then.  An observer
-    exactly on a wall must have maps too.  The same maps made twice must be
-    the same, and any change must show in them.
+    no wall may be missing.  No line may touch a name.  The outline through
+    the tile's center, the lines of the other two maps, the dot at your place
+    and the names must be where they belong, and the arrow must point where
+    flying a hair ahead leads (within 3 x 10^-6 radians).  Each object near
+    the cut must have its dot, and there may be no other dots;  an object on
+    the tile's border must show when the tile that carries it shows it, and
+    only then.  An observer exactly on a wall must have maps too.  The same
+    maps made twice must be the same, and any change must show in them.
 
     Finding your way, with 50 moves in each space.  A click in the tile must
     lead to that very point (within 6 x 10^-14 of a point on the map), and one
@@ -1880,8 +1881,8 @@ What the tests check
     so the maps must not show them either.  Without a space, and in 3-Sphere
     and Projective 3-Space, whose tiles have no walls, there must be no maps.
 
-    The full set makes 295,000 checks of the layout, 2,829,589 of what the
-    maps show, 166,259 of finding your way and 17 of what is refused, and all
+    The full set makes 303,268 checks of the layout, 3,395,857 of what the
+    maps show, 166,381 of finding your way and 17 of what is refused, and all
     passed.  The window itself is Objective-C, which this test doesn't build:
     see test 24.
 
@@ -1914,27 +1915,29 @@ What the tests check
     aside while the Deep Field window is in front, come back with the main
     window, and come up over the Deep Field window if it is opened there.
 
-    The mouse, the buttons and the keys.  On each map a click, a drag (also
-    over the map's edge), an Option-click, and a scroll with a trackpad or a
-    mouse wheel must each lead where it should, to 0.01 of a point, and Back
-    must take each back, a whole drag or scroll at once.  A trackpad's glide
-    after the fingers lift must do nothing, and so must a click beside the
-    maps.  Level View must roll you upright and change nothing else.  A key
-    pressed in the window must fly the main view, and a click on a map must
-    stop the flight.  The checkbox Same wall colors in the view, View > Color
-    Coding and the Tiling tab's Color coding must switch the walls' colors as
-    one, and the checkbox must be dimmed while the view shows no walls.  While
-    the program is busy with a long computation, nothing in the window may
-    change anything.
+    The mouse, the buttons and the keys, from a place near the middle of the
+    tile.  On each map a click, a drag (also over the map's edge), an
+    Option-click, and a scroll with a trackpad or a mouse wheel must each lead
+    where it should, to 0.01 of a point, and Back must take each back, a whole
+    drag or scroll at once.  A trackpad's glide after the fingers lift must do
+    nothing, and so must a click beside the maps.  Level View must roll you
+    upright and change nothing else.  A key pressed in the window must fly the
+    main view, and a click on a map must stop the flight.  The checkbox Same
+    wall colors in the view, View > Color Coding and the Tiling tab's Color
+    coding must switch the walls' colors as one, and the checkbox must be
+    dimmed while the view shows no walls.  While the program is busy with a
+    long computation, nothing in the window may change anything.
 
     How it looks.  The window is drawn into a picture, whose pixels must have
     the walls, your dot and the page in their places and colors, and every
-    text must have room, with nothing over another.  The test does this at six
-    sizes from 500 x 540 to 1,440 x 900 points, on a dark and on a light
-    background, in two hyperbolic, two flat and two spherical spaces, in a
-    telescope tiling, and in 3-Sphere, where the window must say that the
-    space has no walls.  The help must open beside its button and have room
-    for its text.
+    text must have room, with nothing over another.  The names of the tile's
+    sides, as wide as that Mac's own type makes them, must leave the maps'
+    lines their room.  The test does this at six sizes from 500 x 540 to 1,440
+    x 900 points, on a dark and on a light background, in two hyperbolic, two
+    flat and two spherical spaces, in a telescope tiling, and in 3-Sphere,
+    where the window must say that the space has no walls.  The help must open
+    beside its button, have room for its text, and be dark or light as the
+    window is, with letters that show.
 
     It writes ten pictures into the job's log, as the panel's are (see "Tests
     on GitHub"):  the panel's View tab, the maps in Hyperbolic First, while
@@ -2098,7 +2101,7 @@ too, first, and fails if they don't pass there.  With --part 2/4 it takes the
 second quarter of the list, as GitHub's four computers share it out (three in
 version 6.3.13), and with the names of breakages (A07 P48) only those.
 
-The list has 333 breakages.  31 are of what version 6.2 added on 9 December
+The list has 335 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -2268,29 +2271,30 @@ legend and the panel say of R, the rules and the numbers.  Test 21 noticed all
 they fail.  The panel, the renderer and the Deep Field window are Objective-C
 again:  test 22 runs them on GitHub's Mac.
 
-53 (Q01 to Q53) are of version 6.3.14's maps.  The layout:  no room for the
+55 (Q01 to Q55) are of version 6.3.14's maps.  The layout:  no room for the
 titles, a row in every wide window, the texts over a map, a click on a title
-taken for one on the map.  What the maps show:  your place without its
-division by w, a spherical space's places at sin d and not tan(d/2), its walls
-drawn straight, every cut through the tile's center, a wall in the color of
-the one beside it or of the next, your view as wide at every zoom, as wide as
-it is high, or a mere point where it misses the cut, the arrow where the top
-of your head points, or as if you were at the center, a map seen from behind,
-or with front and back swapped, the other maps' lines in the wrong color or
-place, dark maps on a light background, no maps for an observer exactly on a
-wall, and one just past a wall not brought back.  The objects:  those of
-another tile, of a tile that shows none, from half again as far away, of a
-synthetic field, of tiles filled as they were a frame before, and four ways to
-get wrong which tile holds an object on a wall or at a corner.  Finding your
-way:  a move that turns you, a click outside the tile that leads out of it or
-to the very wall, a look that tilts a level view, levels a tilted one, spins
-you as you look straight up or can't turn you straight around, a scroll the
-wrong way, by too little or through the wall, a flight that goes on, a view
-leveled upside down, moves in a telescope tiling, and Back to where you are,
-into another space, or without the last of its hundred places.  The texts:  a
+taken for one on the map, walls drawn through the names of the tile's sides.
+What the maps show:  your place without its division by w, a spherical space's
+places at sin d and not tan(d/2), its walls drawn straight, every cut through
+the tile's center, a wall in the color of the one beside it or of the next,
+your view as wide at every zoom, as wide as it is high, or a mere point where
+it misses the cut, the arrow where the top of your head points, or as if you
+were at the center, a map seen from behind, or with front and back swapped,
+the other maps' lines in the wrong color or place, or no longer than the tile,
+dark maps on a light background, no maps for an observer exactly on a wall,
+and one just past a wall not brought back.  The objects:  those of another
+tile, of a tile that shows none, from half again as far away, of a synthetic
+field, of tiles filled as they were a frame before, and four ways to get wrong
+which tile holds an object on a wall or at a corner.  Finding your way:  a
+move that turns you, a click outside the tile that leads out of it or to the
+very wall, a look that tilts a level view, levels a tilted one, spins you as
+you look straight up or can't turn you straight around, a scroll the wrong
+way, by too little or through the wall, a flight that goes on, a view leveled
+upside down, moves in a telescope tiling, and Back to where you are, into
+another space, or without the last of its hundred places.  The texts:  a
 distance as sinh d or as tanh d, the wall behind you for the one ahead, a
 mirror told as a wall with a partner, such a wall as a mirror, and not a word
-on being mirror-reversed.  Test 23 noticed all 53 on 27 December 2026, four of
+on being mirror-reversed.  Test 23 noticed all 55 on 27 December 2026, four of
 them (Q16, Q22, Q31 and Q48) once it had checks that they fail.  1 (G25) gives
 Window > Maps the Deep Field window's key, which test 14 noticed.  The Maps
 window is Objective-C:  test 24 runs it on GitHub's Mac.

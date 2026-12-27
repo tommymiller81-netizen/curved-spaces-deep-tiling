@@ -35,12 +35,10 @@ const MapInfo	gMapInfo[NUM_MAPS] =
 	{"From the side",	"front",	"back",		"bottom",	"top",		2, 1, 0, +1.0}
 };
 
-//	How much of its map's square the tile takes, across its widest;  the rest is for the names of the sides.
-#define TILE_SHARE			0.79
-
-//	The lines for the other two maps' cuts end this far from the tile's center, in units of the tile's own reach,
-//	short of the names.
-#define LINE_REACH			1.08
+//	The names of the tile's sides stand in each map's square, NAME_MARGIN points from its edge.  The longest
+//	of those beside the tile, "front" and "back", take a little less than NAME_WIDTH times their type's size.
+#define NAME_MARGIN			3.0
+#define NAME_WIDTH			2.3
 
 //	The room for a map's title, in units of its type's size.
 #define TITLE_HEIGHT		1.7
@@ -193,6 +191,11 @@ void LayOutMaps(
 	aLayout->itsRowFlag		= (theRowSide > theSquareSide);
 	aLayout->itsTitleSize	= TitleSize(theSide);
 	aLayout->itsLabelSize	= Clamp(0.043 * theSide, 12.0, 22.0);
+
+	//	The tile takes what the names leave of a map, at its widest, and so do the lines for the other two maps'
+	//	cuts, which show a little beyond a wall (4 points thick on a map 300 points across).
+	aLayout->itsLineReach	= fmax(0.5*theSide - NAME_MARGIN - NAME_WIDTH*aLayout->itsLabelSize - 2.0, 0.30*theSide);
+	aLayout->itsTileReach	= aLayout->itsLineReach - 4.0*theSide/300.0;
 
 	if (aLayout->itsRowFlag)
 	{
@@ -1038,12 +1041,13 @@ static void DrawObserver(
 static void DrawOtherCuts(
 	MapPen				*aPen,
 	const MapPalette	*aPalette,
+	double				aLineReach,		//	from the tile's center, in units of the tile's own reach
 	double				aUnit)
 {
 	//	Where the other two maps cut the tile:  one line across this map and one up it, crossing at you,
 	//	each in its own map's color.
 	const MapInfo	*theInfo	= &gMapInfo[aPen->itsMap];
-	const double	q			= LINE_REACH * aPen->itsTile->itsReach,
+	const double	q			= aLineReach * aPen->itsTile->itsReach,
 					theThrough	= aPen->itsTile->itsPoint[theInfo->itsThrough];
 	double			theOther,
 					theFar,
@@ -1137,7 +1141,7 @@ void DrawMaps(
 		thePen.itsMap		= (MapKind) m;
 		thePen.itsCenter[0]	= theRect->itsLeft + 0.5 * theRect->itsWidth;
 		thePen.itsCenter[1]	= theRect->itsTop  + 0.5 * theRect->itsHeight;
-		thePen.itsScale		= 0.5 * TILE_SHARE * theRect->itsWidth / theTile.itsReach;
+		thePen.itsScale		= aLayout->itsTileReach / theTile.itsReach;
 		theUnit				= theRect->itsWidth / 300.0;
 		theThrough			= theTile.itsPoint[theInfo->itsThrough];
 
@@ -1175,7 +1179,7 @@ void DrawMaps(
 			EndShape(&thePen);
 		}
 
-		DrawOtherCuts(&thePen, thePalette, theUnit);
+		DrawOtherCuts(&thePen, thePalette, aLayout->itsLineReach / aLayout->itsTileReach, theUnit);
 
 		//	the walls
 		for (i = 0; i < theCut.itsNumCorners; i++)
@@ -1190,8 +1194,8 @@ void DrawMaps(
 		DrawObserver(&thePen, thePalette, theUnit);
 
 		//	the names of the tile's sides, and the map's title
-		AddText(&thePen, false, theInfo->itsLeftText,		MapTextLeft,		theRect->itsLeft + 3.0,						theRect->itsTop + 0.5*theRect->itsHeight - 0.8*aLayout->itsLabelSize,	aLayout->itsLabelSize, thePalette->itsText);
-		AddText(&thePen, false, theInfo->itsRightText,		MapTextRight,		theRect->itsLeft + theRect->itsWidth - 3.0,	theRect->itsTop + 0.5*theRect->itsHeight - 0.8*aLayout->itsLabelSize,	aLayout->itsLabelSize, thePalette->itsText);
+		AddText(&thePen, false, theInfo->itsLeftText,		MapTextLeft,		theRect->itsLeft + NAME_MARGIN,						theRect->itsTop + 0.5*theRect->itsHeight - 0.8*aLayout->itsLabelSize,	aLayout->itsLabelSize, thePalette->itsText);
+		AddText(&thePen, false, theInfo->itsRightText,		MapTextRight,		theRect->itsLeft + theRect->itsWidth - NAME_MARGIN,	theRect->itsTop + 0.5*theRect->itsHeight - 0.8*aLayout->itsLabelSize,	aLayout->itsLabelSize, thePalette->itsText);
 		AddText(&thePen, false, theInfo->itsBottomText,	MapTextCentered,	theRect->itsLeft + 0.5*theRect->itsWidth,	theRect->itsTop + theRect->itsHeight - 0.7*aLayout->itsLabelSize,		aLayout->itsLabelSize, thePalette->itsText);
 		AddText(&thePen, false, theInfo->itsTopText,		MapTextCentered,	theRect->itsLeft + 0.5*theRect->itsWidth,	theRect->itsTop + 0.7*aLayout->itsLabelSize,							aLayout->itsLabelSize, thePalette->itsText);
 		AddText(&thePen, true, theInfo->itsTitle,			MapTextLeft,		aLayout->itsTitles[m].itsLeft,				aLayout->itsTitles[m].itsTop + 0.5*aLayout->itsTitles[m].itsHeight,	aLayout->itsTitleSize, thePalette->itsPlanes[m]);
@@ -1516,7 +1520,7 @@ static bool MapPointToTile(
 		return false;
 
 	theRect		= &aLayout->itsMaps[aMap];
-	theScale	= 0.5 * TILE_SHARE * theRect->itsWidth / aTile->itsReach;
+	theScale	= aLayout->itsTileReach / aTile->itsReach;
 	theAcross	=  (aLeft - (theRect->itsLeft + 0.5*theRect->itsWidth )) / theScale;
 	theUp		= -(aTop  - (theRect->itsTop  + 0.5*theRect->itsHeight)) / theScale;
 	PointShownAt(aTile, aMap, theAcross, theUp, aPoint);
@@ -1586,7 +1590,7 @@ bool MoveThroughMap(
 	}
 	theInfo	= &gMapInfo[aMap];
 	memcpy(thePoint, theTile.itsPoint, sizeof(thePoint));
-	theStep	= theInfo->itsTowardReader * aNumPoints * theTile.itsReach / (0.5 * TILE_SHARE * aLayout->itsMaps[aMap].itsWidth);
+	theStep	= theInfo->itsTowardReader * aNumPoints * theTile.itsReach / aLayout->itsTileReach;
 	if (theTile.itsSpaceType == SpaceSpherical)
 	{
 		//	From a step on the maps to one of P.  With t for P's coordinate through the page and r² for

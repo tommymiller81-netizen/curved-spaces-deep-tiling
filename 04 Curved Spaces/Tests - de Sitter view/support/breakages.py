@@ -104,7 +104,7 @@
 #	settings by name with the sliders' rounding, and the copies of them.  Test 21 notices them.  (P48 leaves a
 #	flag unset, which shows only when new memory isn't empty, so run-tests.sh fills it.)  What the program
 #	does with the field on the screen is Objective-C, which test 22 tests on GitHub's Mac.
-#	Version 6.3.14 (27 December 2026) adds the maps (Q01 to Q53):  their layout and the texts' room, the cuts
+#	Version 6.3.14 (27 December 2026) adds the maps (Q01 to Q55):  their layout and the texts' room, the cuts
 #	through the tile and their walls' lines and colors, the part in your view, the objects near a cut (also when
 #	some tiles are empty, and those that tiles share on a wall or at a corner), the arrow and the dot, going,
 #	looking, scrolling, leveling and going back, and the texts beneath.  Test 23 notices them.  G25 gives the
@@ -475,6 +475,8 @@ BREAKAGES = [
  ("Q51 no map for an observer on the wall that it's cut along", MAPS, "if (s*t > w)", "if (false)", 1),
  ("Q52 the maps' walls in the next wall's hue", DIRICH, "= (double) theFace->itsColorIndex / (double) theNumColors;\n\t\t\tsomeMirrors", "= (double) (theFace->itsColorIndex + 1) / (double) theNumColors;\n\t\t\tsomeMirrors", 1),
  ("Q53 a wall glued with left and right reversed called a mirror", DIRICH, "\t\t\t\t\tsomeMirrors[theNumFaces] = false;\n", "\t\t\t\t\t;\n", 1),
+ ("Q54 the maps' walls through the names of the sides", MAPS, "- NAME_WIDTH*aLayout->itsLabelSize - 2.0,", "- 2.0,", 1),
+ ("Q55 the lines of the other maps' cuts only as long as the tile", MAPS, "aLayout->itsLineReach / aLayout->itsTileReach, theUnit);", "1.0, theUnit);", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

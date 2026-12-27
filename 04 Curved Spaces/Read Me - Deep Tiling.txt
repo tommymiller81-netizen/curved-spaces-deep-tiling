@@ -3991,13 +3991,13 @@ The modifications were made on an Apple M1 Mac.
     in the tests' Read Me).
 -   Version 6.3.14 (not yet released).  On 27 December 2026 the full set of
     tests passed on Linux (7 minutes 52 seconds), and so did the quick set (2
-    minutes 4 seconds), with the new test 23 (3,290,865 checks in the full
+    minutes 4 seconds), with the new test 23 (3,865,523 checks in the full
     set) of the maps, in the 79 sample spaces whose tile has walls and two
     more:  the layout in 5,000 windows;  the tile, your view, the walls and
     their colors, the objects, your dot and arrow, against the program's own
     drawing of the space;  where a click, a drag, a scroll, Level View and
     Back lead;  the texts' distances, against flying there;  and what is
-    refused.  The 54 new deliberate breakages, Q01 to Q53 and G25, were all
+    refused.  The 56 new deliberate breakages, Q01 to Q55 and G25, were all
     noticed.  The maps' code ran without a complaint from valgrind, which
     watches a program's use of its memory, and with traps on undefined
     behavior.  The window, the Mac's menus, the Deep Field code and the
@@ -5201,7 +5201,7 @@ Version 6.3.14 (not yet released):
 -   Tests - de Sitter view:  test-maps.c (new, test 23);
     support/ci/maps-window.sh (new, test 24);  support/spaces (new), two
     spaces for test 23;  run-tests.sh (test 23);  support/breakages.py (Q01 to
-    Q53, and G25);  .github/workflows/tests.yml (test 24, and the breakages on
+    Q55, and G25);  .github/workflows/tests.yml (test 24, and the breakages on
     four computers);  the tests' Read Me.  They are not part of the program.
 
 

@@ -72,7 +72,9 @@ typedef struct
 			itsTitles[NUM_MAPS],	//	above them
 			itsTextRect;
 	double	itsTitleSize,			//	the type's size, in points
-			itsLabelSize;
+			itsLabelSize,
+			itsTileReach,			//	how far the tile reaches from a map's center where it's widest, in points,
+			itsLineReach;			//		and the lines for the other two maps' cuts:  both keep clear of the sides' names
 	bool	itsRowFlag;				//	in a row?
 } MapsLayout;
 

@@ -124,6 +124,7 @@ static bool					YouOnMap(const MapsPicture *aPicture, MapKind aMap, NSPoint *aPl
 static double				PlacementDifference(const Matrix *aPlacement, const Matrix *anotherPlacement);	//	version 6.3.14
 static NSEvent				*ScrollEvent(NSPoint aPlace, int aDelta, bool aWheelFlag, int64_t aPhase, int64_t aMomentumPhase);	//	version 6.3.14
 static NSBitmapImageRep		*LargePictureOfView(NSView *aView, double aScale);	//	version 6.3.14
+static bool					PixelHasColor(const uint8_t *aPixel, const MapColor *aColor);	//	version 6.3.14
 static double				PictureCorrelation(const uint8_t *aPicture, size_t aWidth, size_t aHeight,
 								const uint8_t *anotherPicture, size_t anotherWidth, size_t anotherHeight,
 								double aScale, bool aMirrorFlag, int aHalfWidth, int aHalfHeight);
@@ -5597,6 +5598,8 @@ CleanUpOpenSpace:
 							thePath[6];
 	const MapsLayout		*theLayout;
 	NSEvent					*theEvent;
+	NSMutableData			*theLetters;
+	const uint8_t			*thePixel;
 	NSTimeInterval			theStartTime,
 							theMakingTime,
 							theDrawingTime;
@@ -5718,6 +5721,8 @@ CleanUpOpenSpace:
 		if (aType == NSEventTypeLeftMouseDown)
 		{
 			theTarget = [theContentView hitTest:[[theContentView superview] convertPoint:aPlace fromView:theMapsView]];
+			if (theTarget == nil)	//	The maps are also tried at sizes larger than the window.
+				theTarget = [theMapsView hitTest:[[theMapsView superview] convertPoint:aPlace fromView:theMapsView]];
 			[theTarget mouseDown:theMouseEvent];
 		}
 		else if (aType == NSEventTypeLeftMouseDragged)
@@ -5745,88 +5750,120 @@ CleanUpOpenSpace:
 	CheckWindow = ^(NSString *aWhen)
 	{
 		//	Whether the window, drawn into a picture, shows the maps' shapes where the C code puts them,
-		//	in their colors:  the page, each map's square, you, and the walls;  and whether every
+		//	in their colors:  the walls, the page, each map's square, and you;  whether the names beside the
+		//	tile, as wide as this Mac's type makes them, leave the lines their room;  and whether every
 		//	text has room, apart from the maps and from the others.
 		NSView				*theMapsView	= [self->itsMaps mapsView];
 		const MapsPicture	*thePicture		= [self->itsMaps picture];
 		const MapsLayout	*theRects		= [self->itsMaps layout];
 		const MapShape		*theShape;
+		const float			(*thePoints)[2];
 		NSBitmapImageRep	*theBitmap		= [theMapsView bitmapImageRepForCachingDisplayInRect:[theMapsView bounds]];
 		NSMutableData		*thePixels;
 		const uint8_t		*thePixel;
-		double				theScale;
+		const uint8_t		*(^PixelAt)(NSPoint aPlace);
+		double				theScale,
+							theMiddle,
+							f;
 		size_t				w,
-							h,
-							x,
-							y;
+							h;
 		NSPoint				thePoint;
 		NSRect				theTextRect;
 		MapColor			theColor;
 		unsigned int		theNumWalls		= 0,
 							theNumShown		= 0,
+							theNumPlaces,
 							theNumOthers	= 0,
 							theRing			= 0,
 							k,
-							n;
-		bool				theSameFlag;
+							n,
+							t;
 
 		[theMapsView cacheDisplayInRect:[theMapsView bounds] toBitmapImageRep:theBitmap];
 		w			= (size_t) [theBitmap pixelsWide];
 		h			= (size_t) [theBitmap pixelsHigh];
 		theScale	= w / NSWidth([theMapsView bounds]);
 		thePixels	= PixelsOfPicture(theBitmap, kCGColorSpaceSRGB);
-
-		for (k = 0; k < thePicture->itsNumShapes + 2*NUM_MAPS; k++)
+		PixelAt		= ^const uint8_t *(NSPoint aPlace)
 		{
-			if (k < thePicture->itsNumShapes)	//	the walls, each in the middle of its line
+			size_t	x	= (size_t) fmin(fmax(floor(theScale * aPlace.x), 0.0), w - 1.0),
+					y	= (size_t) fmin(fmax(floor(theScale * aPlace.y), 0.0), h - 1.0);
+
+			return (const uint8_t *) [thePixels bytes] + 4 * (y * w + x);
+		};
+
+		//	The walls, each a quarter, a half and three quarters along its line.  You or your arrow may stand
+		//	before one of these places, and a wall may be too short to have three.
+		for (k = 0; k < thePicture->itsNumShapes; k++)
+		{
+			theShape = &thePicture->itsShapes[k];
+			if (theShape->itsKind != MapShapeLine || theShape->itsMap < 0 || theShape->itsNumPoints < 2
+			 || theShape->itsSize < 3.9 * theRects->itsMaps[theShape->itsMap].itsWidth / 300.0)
 			{
-				theShape = &thePicture->itsShapes[k];
-				if (theShape->itsKind != MapShapeLine || theShape->itsMap < 0 || theShape->itsNumPoints < 2
-				 || theShape->itsSize < 3.9 * theRects->itsMaps[theShape->itsMap].itsWidth / 300.0)
-				{
-					continue;
-				}
-				n			= theShape->itsFirstPoint + theShape->itsNumPoints / 2;
-				thePoint	= NSMakePoint(0.5 * (thePicture->itsPoints[n - 1][0] + thePicture->itsPoints[n][0]),
-										  0.5 * (thePicture->itsPoints[n - 1][1] + thePicture->itsPoints[n][1]));
-				theColor	= theShape->itsColor;
-				theNumWalls++;
+				continue;
 			}
-			else if (k < thePicture->itsNumShapes + NUM_MAPS)	//	the page, beside each map
+			theNumPlaces = 0;
+			for (t = 1; t <= 3; t++)
 			{
-				n			= k - thePicture->itsNumShapes;
+				f				= 0.25 * t * (theShape->itsNumPoints - 1);
+				n				= (unsigned int) fmin(floor(f), theShape->itsNumPoints - 2.0);
+				f				-= n;
+				thePoints		= &thePicture->itsPoints[theShape->itsFirstPoint + n];
+				thePoint		= NSMakePoint((1.0 - f) * thePoints[0][0] + f * thePoints[1][0],
+											  (1.0 - f) * thePoints[0][1] + f * thePoints[1][1]);
+				theNumPlaces	+= PixelHasColor(PixelAt(thePoint), &theShape->itsColor);
+			}
+			theNumWalls++;
+			theNumShown += (theNumPlaces >= 2);
+		}
+
+		//	The page beside each map, and you, clear of the point or the cross in your dot.
+		for (n = 0; n < 2*NUM_MAPS; n++)
+		{
+			if (n < NUM_MAPS)
+			{
 				thePoint	= NSMakePoint(theRects->itsMaps[n].itsLeft - 3.0, theRects->itsMaps[n].itsTop + 5.0);
 				theColor	= thePicture->itsPageColor;
 			}
-			else	//	you, clear of the point or the cross in your dot;  the shape after the ring is the dot itself
+			else if (YouOnMap(thePicture, (MapKind) (n - NUM_MAPS), &thePoint, NULL, &theRing) && theRing + 1 < thePicture->itsNumShapes)
 			{
-				n = k - thePicture->itsNumShapes - NUM_MAPS;
-				if ( ! YouOnMap(thePicture, (MapKind) n, &thePoint, NULL, &theRing) || theRing + 1 >= thePicture->itsNumShapes)
-				{
-					theNumOthers += (thePicture->itsState == MapsDrawn);
-					continue;
-				}
-				thePoint.y	+= 4.6 * theRects->itsMaps[n].itsWidth / 300.0;
-				theColor	= thePicture->itsShapes[theRing + 1].itsColor;
+				thePoint.y	+= 4.6 * theRects->itsMaps[n - NUM_MAPS].itsWidth / 300.0;
+				theColor	= thePicture->itsShapes[theRing + 1].itsColor;	//	The shape after the ring is the dot itself.
 			}
-			x			= (size_t) fmin(fmax(floor(theScale * thePoint.x), 0.0), w - 1.0);
-			y			= (size_t) fmin(fmax(floor(theScale * thePoint.y), 0.0), h - 1.0);
-			thePixel	= (const uint8_t *) [thePixels bytes] + 4 * (y * w + x);
-			theSameFlag	= (fabs(thePixel[0] - 255.0 * theColor.itsRed) < 14.0 && fabs(thePixel[1] - 255.0 * theColor.itsGreen) < 14.0
-						&& fabs(thePixel[2] - 255.0 * theColor.itsBlue) < 14.0);
-			if (k < thePicture->itsNumShapes)
-				theNumShown += theSameFlag;
-			else if ( ! theSameFlag )
+			else
+			{
+				theNumOthers += (thePicture->itsState == MapsDrawn);
+				continue;
+			}
+			thePixel = PixelAt(thePoint);
+			if ( ! PixelHasColor(thePixel, &theColor) )
 			{
 				theNumOthers++;
 				fprintf(stderr, "maps window:  %s, the pixel at (%.1f, %.1f) is (%d, %d, %d), not (%.0f, %.0f, %.0f)\n", [aWhen UTF8String], thePoint.x, thePoint.y,
 					thePixel[0], thePixel[1], thePixel[2], 255.0 * theColor.itsRed, 255.0 * theColor.itsGreen, 255.0 * theColor.itsBlue);
 			}
 		}
-		//	(You or an arrow may stand before the middle of a wall.)
 		Check((theNumWalls > 0) == (thePicture->itsState == MapsDrawn) && 10 * theNumShown >= 8 * theNumWalls && theNumOthers == 0,
 			[NSString stringWithFormat:@"%@, the window shows the maps:  %u of %u walls in their places and colors, and %u other places wrong",
 				aWhen, theNumShown, theNumWalls, theNumOthers]);
+
+		theNumOthers = 0;
+		for (k = 0; k < thePicture->itsNumShapes; k++)
+		{
+			theShape = &thePicture->itsShapes[k];
+			if (theShape->itsKind != MapShapeText || theShape->itsMap < 0 || theShape->itsAlign == MapTextCentered)
+				continue;
+			theMiddle	= theRects->itsMaps[theShape->itsMap].itsLeft + 0.5 * theRects->itsMaps[theShape->itsMap].itsWidth;
+			f			= [@(theShape->itsText) sizeWithAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:theShape->itsSize]}].width;
+			f			= thePicture->itsPoints[theShape->itsFirstPoint][0] + (theShape->itsAlign == MapTextLeft ? +f : -f);
+			if (fabs(f - theMiddle) < theRects->itsLineReach + 1.0)
+			{
+				theNumOthers++;
+				fprintf(stderr, "maps window:  %s, \"%s\" ends %.1f points from the map's middle, and the lines reach out to %.1f\n",
+					[aWhen UTF8String], theShape->itsText, fabs(f - theMiddle), theRects->itsLineReach);
+			}
+		}
+		Check(theNumOthers == 0, [NSString stringWithFormat:@"%@, the names beside the tile leave its lines their room (%u don't)", aWhen, theNumOthers]);
 
 		Check([TextsThatDontFit(theMapsView) length] == 0, [NSString stringWithFormat:@"%@, every text has room:  %@", aWhen, TextsThatDontFit(theMapsView)]);
 		theTextRect		= NSInsetRect(NSMakeRect(theRects->itsTextRect.itsLeft, theRects->itsTextRect.itsTop,
@@ -5880,7 +5917,9 @@ CleanUpOpenSpace:
 		&& ([theItem keyEquivalentModifierMask] & NSEventModifierFlagCommand) && ! ([theItem keyEquivalentModifierMask] & (NSEventModifierFlagOption | NSEventModifierFlagControl))
 		&& (([theItem keyEquivalentModifierMask] & NSEventModifierFlagShift) || [[theItem keyEquivalent] isEqualToString:@"M"]),
 		[NSString stringWithFormat:@"its key is Shift-Command-M (%@ with %#lx)", [theItem keyEquivalent], (unsigned long) [theItem keyEquivalentModifierMask]]);
-	theCopy = nil;	//	the Simple form's checkbox
+	itsPanelMode = DTP_PANEL_SIMPLE;	//	(the Simple form is made the first time it shows)
+	[self layOutDeepTilingPanel];
+	theCopy = nil;	//	its checkbox
 	for (NSArray *theMirror in itsSimpleMirrors)
 		if (theMirror[1] == itsMapsCheckbox)
 			theCopy = theMirror[0];
@@ -5946,6 +5985,14 @@ CleanUpOpenSpace:
 	theStart = PlacementNow();
 	SetPlacement(theStart);		//	(and no flight)
 	WriteJPEG(theView, @"maps-window-1-hyperbolic.jpg");
+
+	//	The program starts you near a wall.  From here on you start near the middle of the tile,
+	//	so that every click and every scroll below ends inside it, on each map.
+	MatrixRotation(&theIncrement, 0.1, 0.5, 0.0);
+	MatrixTranslation(&theNew, SpaceHyperbolic, 0.05, 0.03, -0.06);
+	MatrixProduct(&theIncrement, &theNew, &theStart);
+	SetPlacement(theStart);
+	CheckWindow(@"near the middle of the tile");
 
 	//	---- The walls' colors in the main view ----
 
@@ -6081,7 +6128,7 @@ CleanUpOpenSpace:
 	theEvent = ScrollEvent(NSMakePoint(123.0, 45.0), -3, true, 0, 0);
 	Check(theEvent != nil && [theEvent scrollingDeltaY] < 0.0 && ! [theEvent hasPreciseScrollingDeltas] && [theEvent phase] == NSEventPhaseNone && [theEvent momentumPhase] == NSEventPhaseNone,
 		[NSString stringWithFormat:@"(and a mouse wheel's:  %@)", theEvent]);
-	fprintf(stderr, "maps window:  a mouse wheel's event of 3 lines says %g\n", [theEvent scrollingDeltaY]);
+	fprintf(stderr, "maps window:  a mouse wheel's event of -3 lines says %g\n", [theEvent scrollingDeltaY]);
 	for (m = 0; m < NUM_MAPS; m++)
 		for (i = 0; i < 4; i++)	//	forward and back with a trackpad, then with a mouse wheel
 		{
@@ -6210,6 +6257,18 @@ CleanUpOpenSpace:
 		Check([TextsThatDontFit([[[itsMaps help] contentViewController] view]) length] == 0,
 			[NSString stringWithFormat:@"the help's text has room:  %@", TextsThatDontFit([[[itsMaps help] contentViewController] view])]);
 		WriteJPEG([[[itsMaps help] contentViewController] view], @"maps-window-3-help.jpg");
+
+		//	The help is dark or light as the window is, and its letters take a small part of its picture.
+		theText		= [[[[[itsMaps help] contentViewController] view] effectiveAppearance] bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+		theLetters	= PixelsOfPicture(LargePictureOfView([[[itsMaps help] contentViewController] view], 2.0), kCGColorSpaceSRGB);
+		thePixel	= [theLetters bytes];
+		theError	= 0.0;
+		for (i = 0; i < [theLetters length] / 4; i++)
+			theError += (abs((int) thePixel[4*i + 1] - (int) thePixel[1]) > 100);
+		theError /= fmax([theLetters length] / 4, 1.0);
+		fprintf(stderr, "maps window:  the help's letters take %.1f percent of its picture\n", 100.0 * theError);
+		Check([theText isEqualToString:[[theWindow appearance] name]] && theError > 0.02 && theError < 0.4,
+			[NSString stringWithFormat:@"it can be read, light on dark or dark on light as the window's own text (%@, with %.1f percent of it letters)", theText, 100.0 * theError]);
 	}
 	[theHelp performClick:nil];
 	Spin(0.6);
@@ -6234,6 +6293,7 @@ CleanUpOpenSpace:
 		theFlag = YouOnMap([itsMaps picture], MapFromSide, &q, NULL, NULL);
 		Check(theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01, [theTitle stringByAppendingString:@", a click takes you there too"]);
 		[theBack performClick:nil];
+		Check(DistanceFrom(theStart) < 1.0e-9, [theTitle stringByAppendingString:@", and Back takes you back"]);
 		if (i == 1)
 			WriteJPEG(theView, @"maps-window-4-smallest.jpg");
 		if (i == 2)
@@ -6265,7 +6325,8 @@ CleanUpOpenSpace:
 	[theColors performClick:nil];
 	theFlag = ([theColors state] == NSControlStateValueOff);
 	itsBusyFlag = false;
-	Check(DistanceFrom(theStart) < 1.0e-9 && theFlag && ! ColorCodingNow(), @"while the program is busy, the maps leave everything as it is");
+	Check(DistanceFrom(theStart) < 1.0e-9, @"while the program is busy, a click, a scroll and Level View leave you where you are");
+	Check(theFlag && ! ColorCodingNow(), @"and the checkbox leaves the walls' colors as they are, and itself off");
 
 	//	---- How long the maps take on this Mac ----
 
@@ -6353,6 +6414,16 @@ CleanUpOpenSpace:
 		}
 		Check([itsMaps picture]->itsState == MapsDrawn, [NSString stringWithFormat:@"%@ has maps", theTitle]);
 		CheckWindow([NSString stringWithFormat:@"in %@", theTitle]);
+		if ([theTitle hasPrefix:@"3-Torus"])
+			WriteJPEG(theView, @"maps-window-7-flat.jpg");
+		if ([theTitle hasPrefix:@"Poincar"])
+			WriteJPEG(theView, @"maps-window-8-spherical.jpg");
+		[itsModel lockModelData:&md];	//	near the middle of the tile, as above
+		MatrixTranslation(&theNew, md->itsSpaceType, 0.05, 0.03, -0.06);
+		[itsModel unlockModelData:&md];
+		MatrixRotation(&theIncrement, 0.1, 0.5, 0.0);
+		MatrixProduct(&theIncrement, &theNew, &theNew);
+		SetPlacement(theNew);
 		for (m = 0; m < NUM_MAPS; m++)
 		{
 			theOld		= PlacementNow();
@@ -6364,10 +6435,6 @@ CleanUpOpenSpace:
 			[theBack performClick:nil];
 			Check(DistanceFrom(theOld) < 1.0e-9, @"and Back takes you back");
 		}
-		if ([theTitle hasPrefix:@"3-Torus"])
-			WriteJPEG(theView, @"maps-window-7-flat.jpg");
-		if ([theTitle hasPrefix:@"Poincar"])
-			WriteJPEG(theView, @"maps-window-8-spherical.jpg");
 	}
 	[self openSpaceWithSavedState:[theSpaces stringByAppendingPathComponent:@"Deep Tiling/Hyperbolic First.gen"]];
 
@@ -12424,17 +12491,50 @@ static NSBitmapImageRep *LargePictureOfView(
 	NSView	*aView,
 	double	aScale)		//	pixels to a point
 {
-	//	Added December 2026 (version 6.3.14):  for -runMapsTest, a view as a screen with more
-	//	pixels than GitHub's Mac has would show it.
+	//	Added December 2026 (version 6.3.14):  for -runMapsTest, a view as a screen with more pixels than
+	//	GitHub's Mac has would show it, in front of a window's own background, dark or light as the view is.
 	NSSize				theSize		= [aView bounds].size;
-	NSBitmapImageRep	*theBitmap;
+	size_t				w			= (size_t) floor(aScale * theSize.width),
+						h			= (size_t) floor(aScale * theSize.height);
+	NSBitmapImageRep	*theBitmap,
+						*thePicture	= nil;
+	__block NSColor		*theColor	= nil;
+	CGColorSpaceRef		theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	CGContextRef		theContext;
+	CGImageRef			theImage;
 
 	theBitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-		pixelsWide:(NSInteger) floor(aScale * theSize.width) pixelsHigh:(NSInteger) floor(aScale * theSize.height)
+		pixelsWide:(NSInteger) w pixelsHigh:(NSInteger) h
 		bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
 	[theBitmap setSize:theSize];
 	[aView cacheDisplayInRect:[aView bounds] toBitmapImageRep:theBitmap];
-	return theBitmap;
+
+	[[aView effectiveAppearance] performAsCurrentDrawingAppearance:^
+	{
+		theColor = [[NSColor windowBackgroundColor] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+	}];
+	theContext = CGBitmapContextCreate(NULL, w, h, 8, 0, theSpace, (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
+	if (theContext != NULL)
+	{
+		CGContextSetRGBFillColor(theContext, [theColor redComponent], [theColor greenComponent], [theColor blueComponent], 1.0);
+		CGContextFillRect(theContext, CGRectMake(0.0, 0.0, w, h));
+		CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, w, h), [theBitmap CGImage]);
+		theImage	= CGBitmapContextCreateImage(theContext);
+		thePicture	= [[NSBitmapImageRep alloc] initWithCGImage:theImage];
+		CGImageRelease(theImage);
+		CGContextRelease(theContext);
+	}
+	CGColorSpaceRelease(theSpace);
+	return thePicture;
+}
+
+static bool PixelHasColor(
+	const uint8_t	*aPixel,	//	one of PixelsOfPicture()'s, in sRGB
+	const MapColor	*aColor)
+{
+	//	Added December 2026 (version 6.3.14):  for -runMapsTest, to 14 of 255.
+	return (fabs(aPixel[0] - 255.0 * aColor->itsRed) < 14.0 && fabs(aPixel[1] - 255.0 * aColor->itsGreen) < 14.0
+		 && fabs(aPixel[2] - 255.0 * aColor->itsBlue) < 14.0);
 }
 
 static NSString *DescriptionOfView(
