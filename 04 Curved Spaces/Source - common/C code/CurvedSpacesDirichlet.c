@@ -1671,6 +1671,37 @@ MatrixList *GetDirichletDomainFacePairings(
 	return theList;
 }
 
+unsigned int GetDirichletDomainFaces(
+	DirichletDomain	*aDirichletDomain,
+	unsigned int	aMaxNumFaces,		//	how many the arrays have room for
+	Vector			someHalfspaces[],	//	output, may be NULL:  inside the domain ax + by + cz + dw ≤ 0
+	Matrix			someMatrices[])		//	output, may be NULL:  each takes the domain to its neighbor across the face
+{
+	//	Added December 2026 (version 6.3.13), for the synthetic deep field:  the faces' half-spaces,
+	//	and the matrices that GetDirichletDomainFacePairings() returns, in the same order.
+	//	Returns the number of faces, 0 for a 3-sphere, whatever the arrays' room.
+	HEFace			*theFace;
+	unsigned int	theNumFaces;
+
+	theNumFaces = 0;
+	if (aDirichletDomain != NULL)
+	{
+		for (theFace = aDirichletDomain->itsFaceList; theFace != NULL; theFace = theFace->itsNext)
+		{
+			if (theNumFaces < aMaxNumFaces)
+			{
+				if (someHalfspaces != NULL)
+					someHalfspaces[theNumFaces]	= theFace->itsHalfspace;
+				if (someMatrices != NULL)
+					someMatrices[theNumFaces]	= theFace->itsMatrix;
+			}
+			theNumFaces++;
+		}
+	}
+
+	return theNumFaces;
+}
+
 static void ComputeOutradius(
 	DirichletDomain	*aDirichletDomain)
 {

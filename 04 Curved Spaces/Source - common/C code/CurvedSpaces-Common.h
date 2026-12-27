@@ -831,6 +831,162 @@ typedef enum
 #define LEGEND_TEXT_SIZE		2048	//	for LegendText()'s buffer
 
 
+//	Added December 2026 (version 6.3.13):  the synthetic deep field, galaxies at measured numbers,
+//	sizes and light, made only where the view looks and drawn in place of the tiling
+//	(see CurvedSpacesSynthetic.c, whose opening comment says what the model holds).
+typedef enum
+{
+	SyntheticRadiusMatched,		//	R chosen so that the model has as many galaxies as the Hubble Ultra Deep Field's catalog
+	SyntheticRadius253,			//	253 megaparsecs
+	SyntheticRadius4000,		//	4,000 megaparsecs
+	SyntheticRadius1200000,		//	1.2 million megaparsecs
+	SyntheticRadiusCustom		//	itsCustomRadius
+} SyntheticRadiusChoice;
+#define NUM_SYNTHETIC_RADIUS_CHOICES	5
+
+typedef enum
+{
+	SyntheticThroughSpace,		//	as many galaxies in every cubic megaparsec of de Sitter's space, near or far:
+								//		an image at redshift z shows only the share 1/(z + 1)³ of its tile's galaxies
+	SyntheticThroughTiles		//	every image of the tile shows all its galaxies
+} SyntheticDensityRule;
+#define NUM_SYNTHETIC_DENSITY_RULES		2
+
+typedef struct
+{
+	bool					itsFlag;			//	show the synthetic deep field?
+	SyntheticRadiusChoice	itsRadiusChoice;
+	double					itsCustomRadius;	//	in megaparsecs
+	SyntheticDensityRule	itsDensityRule;
+	double					itsMagnitudeLimit,	//	the faintest galaxy drawn, in the near infrared (775 nanometers, AB magnitudes)
+							itsRedshiftLimit,	//	the greatest redshift drawn
+							itsFaintEnd,		//	the least luminous galaxy, as an absolute magnitude
+							itsNumberFactor,	//	1 = the number of galaxies measured nearby
+							itsSizeFactor,		//	1 = the sizes measured nearby
+							itsYoungShare,		//	0 = the colors measured nearby;  up to 1, the share of the light of spirals and
+												//		irregulars that comes from young blue stars instead
+							itsExposure,		//	the surface brightness drawn white, in magnitudes per square arcsecond
+							itsStretch;			//	0 to 1:  how far the faint parts are raised (see SyntheticTone())
+	bool					itsBlurFlag,		//	blur the picture as Hubble's does?
+							itsSkyFlag;			//	add the glow and the grain of the sky, as in the Ultra Deep Field's picture?
+	unsigned int			itsFieldNumber;		//	another number is another set of galaxies
+} SyntheticSettings;
+
+//	Starting values for all the settings but itsFlag and itsFieldNumber.
+typedef enum
+{
+	SyntheticStartClosest,		//	the closest match to the Hubble Ultra Deep Field's published picture:  the galaxies
+								//		are larger and bluer than those measured nearby (see SYNTHETIC_CLOSEST_SIZE_FACTOR)
+	SyntheticStartMeasured		//	the same, with the sizes and the colors measured nearby
+} SyntheticStart;
+#define NUM_SYNTHETIC_STARTS			2
+
+#define DEFAULT_SYNTHETIC_CUSTOM_RADIUS	4000.0
+#define MIN_SYNTHETIC_RADIUS			10.0
+#define MAX_SYNTHETIC_RADIUS			2.0e6
+#define DEFAULT_SYNTHETIC_MAGNITUDE		29.0	//	the depth of the Hubble Ultra Deep Field
+#define MIN_SYNTHETIC_MAGNITUDE			14.0
+#define MAX_SYNTHETIC_MAGNITUDE			32.0
+#define DEFAULT_SYNTHETIC_REDSHIFT		6.0
+#define MIN_SYNTHETIC_REDSHIFT			0.05
+#define MAX_SYNTHETIC_REDSHIFT			7.0		//	beyond about 7.4 the 775 nm band is dark (see gSpectrumLogs)
+#define DEFAULT_SYNTHETIC_FAINT_END		(-16.0)
+#define MIN_SYNTHETIC_FAINT_END			(-20.0)	//	the most luminous
+#define MAX_SYNTHETIC_FAINT_END			(-12.0)	//	the least luminous
+#define MIN_SYNTHETIC_NUMBER_FACTOR		0.01
+#define MAX_SYNTHETIC_NUMBER_FACTOR		100.0
+#define MIN_SYNTHETIC_SIZE_FACTOR		0.1
+#define MAX_SYNTHETIC_SIZE_FACTOR		10.0
+#define SYNTHETIC_CLOSEST_SIZE_FACTOR	2.0		//	fitted to the picture, with R matched to the catalog's count
+#define SYNTHETIC_CLOSEST_YOUNG_SHARE	0.05	//		(see "Tests - de Sitter view/support/synthetic/fit-picture.py")
+#define DEFAULT_SYNTHETIC_EXPOSURE		22.0	//		the same
+#define MIN_SYNTHETIC_EXPOSURE			15.0
+#define MAX_SYNTHETIC_EXPOSURE			31.0
+#define DEFAULT_SYNTHETIC_STRETCH		0.0
+#define DEFAULT_SYNTHETIC_FIELD_NUMBER	1
+#define MAX_SYNTHETIC_FIELD_NUMBER		999999
+#define MAX_SYNTHETIC_GALAXIES			3000000	//	in one frame, about 260 MB;  the frame budget (itsDenseBudget) is usually less
+
+//	One galaxy of the synthetic field, as one frame draws it.  Lengths are in pixels.
+#define SYNTHETIC_NUM_BANDS				3		//	red, green, blue:  775, 606 and 435 nanometers, the Ultra Deep Field's filters
+typedef struct
+{
+	float		itsX,						//	the center, from the view's top left corner
+				itsY,
+				itsAxes[3][2],				//	how the galaxy's own three axes show:  its half-light radius along the disk's two
+											//		(or the spheroid's two long ones) and along the short one
+				itsLight[2][SYNTHETIC_NUM_BANDS],	//	the light of the spheroid (0) and the disk (1), as the sum
+											//		over the pixels of the brightness drawn, 1 being white
+				itsThickness,				//	of a spheroid that is the whole galaxy
+				itsMagnitude,				//	in the 775 nm band
+				itsAbsoluteMagnitude,		//	at the reference wavelength (see CurvedSpacesSynthetic.c)
+				itsSinhDistance,			//	sinh d, exact enough even near the observer;  z + 1 = cosh d = √(1 + sinh² d)
+				itsColorParameter;			//	the redshift colors' (see RedshiftColorParameter())
+	uint32_t	itsClass;					//	SyntheticClass
+	uint64_t	itsIdentity;				//	the galaxy's own number, the same in every image of it
+} SyntheticGalaxy;
+
+typedef enum
+{
+	SyntheticClassSpheroid,		//	E and S0
+	SyntheticClassEarlySpiral,	//	S0/a to Sb
+	SyntheticClassLateSpiral,	//	Sbc to Sd
+	SyntheticClassIrregular,	//	Im
+	NUM_SYNTHETIC_CLASSES
+} SyntheticClass;
+
+//	What the latest frame showed, for the legend and the panel.
+typedef struct
+{
+	unsigned int	itsNumGalaxies;		//	whose centers lie in the view
+	double			itsMagnitudeCut;	//	the faintest magnitude drawn
+	bool			itsBudgetCut;		//	did the frame budget stop short of the magnitude limit?
+} SyntheticReport;
+
+typedef struct SyntheticModel	SyntheticModel;	//	private to CurvedSpacesSynthetic.c
+
+//	All that the picture of the field depends on.  While none of it changes, the view needs no new picture.
+typedef struct
+{
+	SyntheticSettings	itsSettings;
+	Matrix				itsPlacement;			//	the observer's
+	uint64_t			itsTileNumber;			//	made from the tile's faces, so that another tile has another
+	double				itsFieldOfView,
+						itsBrightness,
+						itsRedshiftRange;		//	0 with the redshift colors off, when it changes nothing
+	RedshiftColoring	itsRedshiftColoring;
+	unsigned int		itsWidth,				//	in pixels
+						itsHeight,
+						itsBudget;				//	the frame budget
+	bool				itsMetricLaw,
+						itsBlackBeyondRange,	//	false with the redshift colors off
+						itsLightBackground,
+						itsDisplayP3;
+} SyntheticPictureKey;
+
+//	A whole picture of the field takes a while to make, a tenth of a second or more on some computers.
+//	So while the view changes, the program makes smaller ones with fewer galaxies (level 1 and up,
+//	see gSyntheticLevels), and once it has been still for a moment, a whole one (level 0).
+//	The pacer says when, and learns from the time that each picture took which level keeps up.
+#define NUM_SYNTHETIC_LEVELS			6
+#define SYNTHETIC_KEEP_PICTURE			NUM_SYNTHETIC_LEVELS	//	from NextSyntheticLevel():  no new picture is needed
+#define SYNTHETIC_REST_TIME				0.2		//	seconds without a change, before the whole picture
+#define SYNTHETIC_GOAL_TIME				0.030	//	how long a picture may take while the view changes:  as intended,
+#define SYNTHETIC_LIMIT_TIME			0.040	//		and at most, before the next ones become smaller
+#define SYNTHETIC_QUICK_TIME			0.010	//	Pictures quicker than this may become larger.
+typedef struct
+{
+	SyntheticPictureKey	itsKey;				//	of the picture asked for last
+	bool				itsKeyFlag,			//	Has one been asked for?
+						itsMotionFlag;		//	Was it asked for while the view changed?
+	unsigned int		itsLevel,			//	the level of the picture on display
+						itsMotionLevel,		//	the level to use while the view changes
+						itsNumQuick,		//	how many pictures in a row were quick,
+						itsNumQuickNeeded;	//		and how many of them it takes to try the next larger size
+	double				itsTime;			//	when the picture on display was done, in seconds
+} SyntheticPacer;
+
+
 //	All platform-independent data about the space and
 //	how it's displayed live in the ModelData structure.
 struct ModelData
@@ -971,6 +1127,13 @@ struct ModelData
 	//	Added December 2026 (version 6.3.12):  the frame budget of the dense rows, in objects
 	//	(see DEFAULT_DENSE_BUDGET).
 	unsigned int	itsDenseBudget;
+
+	//	Added December 2026 (version 6.3.13):  the synthetic deep field's settings, the tables made
+	//	from them (see SyntheticModelFor()), and what the latest frame showed, written by the
+	//	renderer while it holds the model lock.  The frame budget above applies to it too.
+	SyntheticSettings	itsSynthetic;
+	SyntheticModel		*itsSyntheticModel;
+	SyntheticReport		itsSyntheticReport;
 	
 	//	Enable fog?
 	bool			itsFogFlag;
@@ -1638,6 +1801,8 @@ extern double		ReachBeyondTile(ObjectLocation aLocation, double anObjectReach, d
 extern double		TileReach(ModelData *md, const double someKleinRadii[NUM_OBJECT_SLOTS], const ObjectLocation someLocations[NUM_OBJECT_SLOTS],
 						double anObserverKleinRadius, double anOutradius);
 extern MatrixList	*GetDirichletDomainFacePairings(DirichletDomain *aDirichletDomain);	//	added November 2026 (version 3)
+extern unsigned int	GetDirichletDomainFaces(DirichletDomain *aDirichletDomain, unsigned int aMaxNumFaces,
+						Vector someHalfspaces[], Matrix someMatrices[]);				//	added December 2026 (version 6.3.13)
 extern double		VertexFigureScaleLimit(DirichletDomain *aDirichletDomain);				//	added November 2026 (version 3)
 extern ErrorText	RescaleVertexFigures(DirichletDomain *aDirichletDomain, double aScale);	//	added November 2026 (version 3)
 #ifdef START_OUTSIDE
@@ -1665,6 +1830,35 @@ extern ErrorText	ComputeStartingPlacement(DirichletDomain *aDirichletDomain, Hon
 						Matrix *aPlacement, StartingPointReport *aReport);
 extern double		NearestEdgeInView(DirichletDomain *aDirichletDomain, Honeycomb *aHoneycomb, const Matrix *aPlacement,
 						double aViewHalfAngle, unsigned int aSamplesPerEdge, double aMaxDistanceFromBasepoint);
+
+//	in CurvedSpacesSynthetic.c, added December 2026 (version 6.3.13)
+extern void			SetUpSyntheticSettings(SyntheticSettings *someSettings);
+extern void			StartSyntheticSettings(SyntheticSettings *someSettings, SyntheticStart aStart);
+extern void			FitSyntheticSettings(SyntheticSettings *someSettings);
+extern void			SetSyntheticSettings(ModelData *md, const SyntheticSettings *someSettings);
+extern bool			SyntheticFieldActive(ModelData *md);
+extern void			FreeSyntheticModel(ModelData *md);
+extern double		SyntheticRadius(ModelData *md);
+extern double		SyntheticCountPerSteradian(ModelData *md, double aMagnitude);
+extern double		SyntheticCountInUltraDeepField(ModelData *md);
+extern double		SyntheticMedianRedshift(ModelData *md);
+extern double		SyntheticMagnitude(ModelData *md, SyntheticClass aClass, unsigned int aBand, double anAbsoluteMagnitude, double aDistance);
+extern double		SyntheticTone(double aStretch, unsigned int aBand, double aBrightness);
+extern ErrorText	MakeSyntheticGalaxies(ModelData *md, unsigned int aWidth, unsigned int aHeight,
+						SyntheticGalaxy **someGalaxies, unsigned int *aNumGalaxies, SyntheticReport *aReport);
+extern void			FreeSyntheticGalaxies(SyntheticGalaxy **someGalaxies);
+extern void			DrawSyntheticGalaxies(ModelData *md, unsigned int aWidth, unsigned int aHeight,
+						const SyntheticGalaxy *someGalaxies, unsigned int aNumGalaxies, bool aDisplayP3Flag,
+						uint8_t *someRGBA, size_t aBytesPerRow, float *someLight);
+extern void			SyntheticPictureSize(unsigned int aWidth, unsigned int aHeight, unsigned int aLevel,
+						unsigned int *aPictureWidth, unsigned int *aPictureHeight);
+extern ErrorText	MakeSyntheticPicture(ModelData *md, unsigned int aWidth, unsigned int aHeight, unsigned int aLevel, bool aDisplayP3Flag,
+						uint8_t *someRGBA, size_t aBytesPerRow);
+extern void			GetSyntheticPictureKey(ModelData *md, unsigned int aWidth, unsigned int aHeight, bool aDisplayP3Flag, SyntheticPictureKey *aKey);
+extern bool			SameSyntheticPicture(const SyntheticPictureKey *aKey, const SyntheticPictureKey *anotherKey);
+extern void			ResetSyntheticPacer(SyntheticPacer *aPacer);
+extern unsigned int	NextSyntheticLevel(SyntheticPacer *aPacer, const SyntheticPictureKey *aKey, double aTime, bool *anAgainFlag);
+extern void			NoteSyntheticPicture(SyntheticPacer *aPacer, unsigned int aLevel, double aStartTime, double anEndTime);
 
 //	in CurvedSpacesSphere.c
 extern void			MakeSphereMesh(double aRadius, unsigned int aNumSubdivisions, const double aColor[4],

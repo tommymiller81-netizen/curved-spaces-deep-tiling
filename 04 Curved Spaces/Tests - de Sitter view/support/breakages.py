@@ -18,6 +18,7 @@
 #		python3 support/breakages.py A07 B02        only the ones named
 #		python3 support/breakages.py --jobs 2       two at a time (default:  the number of cores, at most 4)
 #		python3 support/breakages.py --keep         keep the scratch copies (their place is printed)
+#		python3 support/breakages.py --part 2/3     the second third of them, as GitHub's computers share them out
 #
 #	The exit status is 0 if every breakage was noticed, and 1 if one was not, or if
 #	a text to replace was not found the stated number of times.  In that last case
@@ -89,12 +90,20 @@
 #	count kept and the tiles' numbers come out the same from either (D11).  D10 is noticed by part 8a, which
 #	now writes a count beyond the limit directly, as no setter and no saved setting writes one.  The
 #	renderer's part (the cut of each draw, the buffers of the numbers in full) is Objective-C again.
+#	Version 6.3.13 (27 December 2026) adds the synthetic deep field (P01 to P51):  its settings, the counts,
+#	the light in each band with its redshift, the galaxies evenly in volume, once in each place of the tile and through
+#	space or through the tiles, their sizes, scatters, colors and bulges, the shapes at the view's edges, the
+#	tiles and the cells in view, the frame budget, the profiles, the blur, the arms and the clumps, the tone
+#	curve and its stretch, the sky's glow and grain, the negative and a Display P3 screen's colors, what asks
+#	for a new picture, and the smaller pictures of a moving view.  Test 21 notices them.  (P48 leaves a
+#	flag unset, which shows only when new memory isn't empty, so run-tests.sh fills it.)
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
 import concurrent.futures
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -110,6 +119,8 @@ COMMON = "04 Curved Spaces/Source - common/C code/CurvedSpaces-Common.h"
 DIRICH = "04 Curved Spaces/Source - common/C code/CurvedSpacesDirichlet.c"
 PROJ   = "04 Curved Spaces/Source - common/C code/CurvedSpacesProjection.c"
 CTRL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesControls.c"
+SYNTH  = "04 Curved Spaces/Source - common/C code/CurvedSpacesSynthetic.c"
+SIMULATION = "04 Curved Spaces/Source - common/C code/CurvedSpacesSimulation.c"
 
 #	Each entry:  a tag and what the breakage does, the file, the text to replace,
 #	the text to put in its place, and how many times the first text occurs in the file.
@@ -328,6 +339,57 @@ BREAKAGES = [
  ("M26 a spherical space's parts near the antipode not faded", GPU, "\t\treturn min(atan2(length(aViewPoint.xyz),  aViewPoint.w),\n\t\t\t\t   atan2(length(aViewPoint.xyz), -aViewPoint.w));", "\t\treturn atan2(length(aViewPoint.xyz),  aViewPoint.w);", 1),
  ("G23 Wireframes with Legend's menu item", CTRL, "\"commandWireframes:\",\t\t\t-1,\tNONE\t\t\t},", "\"commandLegend:\",\t\t\t-1,\tNONE\t\t\t},", 1),
  ("G24 Wireframes with Legend's key", CTRL, "\"commandWireframes:\",\t\t\t-1,\tNONE\t\t\t},", "\"commandWireframes:\",\t\t\t-1,\t{'l', CMD}\t\t},", 1),
+ ("P01 the factor on the number of galaxies ignored", SYNTH, "theNumber\t\t= theSettings.itsNumberFactor * SCHECHTER_PHI_STAR", "theNumber\t\t= SCHECHTER_PHI_STAR", 1),
+ ("P02 the factor on the sizes ignored", SYNTH, "theFrame->itsSizeFactor\t\t\t= md->itsSynthetic.itsSizeFactor;", "theFrame->itsSizeFactor\t\t\t= 1.0;", 1),
+ ("P03 the same galaxies whatever the field's number", SYNTH, "((uint64_t) aFrame->itsFieldNumber << 32) | (b << 8) | j;", "(b << 8) | j;", 1),
+ ("P04 the young stars' share ignored", SYNTH, "\ttheSettings.itsYoungShare\t\t= md->itsSynthetic.itsYoungShare;\n", "", 1),
+ ("P05 the metric's distance law ignored", SYNTH, "theMetricLaw = (EffectiveDistanceLaw(md) == DistanceLawDeSitterMetric);", "theMetricLaw = false;", 1),
+ ("P06 a band that holds no more of a redshifted galaxy's frequencies", SYNTH, "\t\t - 2.5 * 0.4342944819032518 * theLogCosh;", "\t\t - 0.0 * theLogCosh;", 1),
+ ("P07 evenly through space by the square of z + 1", SYNTH, "theMark * q[3] * q[3] * q[3] >= 1.0", "theMark * q[3] * q[3] >= 1.0", 1),
+ ("P08 light from below 912 angstroms", SYNTH, "\tif (aLogWavelength < gSpectrumLogs[0])\n\t\treturn INFINITY;\n", "\tif (aLogWavelength < gSpectrumLogs[0])\n\t\taLogWavelength = gSpectrumLogs[0];\n", 1),
+ ("P09 a galaxy's color strays about 623 nm, not 775 nm", SYNTH, "+ theTilt * log2(gBandWavelengths[0] / gBandWavelengths[i]);", "+ theTilt * log2(6230.0 / gBandWavelengths[i]);", 1),
+ ("P10 galaxies in the corners beyond the tile's faces", SYNTH, "\t\t\tif (f < aFrame->itsNumFaces)\n\t\t\t\tcontinue;\t//\toutside the tile", "\t\t\tif (false)\n\t\t\t\tcontinue;", 1),
+ ("P11 galaxies even in Klein's coordinates, not in volume", SYNTH, "if (NextFraction(&theState) * theGreatestDensity * (1.0 - theSquare) * (1.0 - theSquare) >= 1.0", "if (NextFraction(&theState) * theGreatestDensity * (1.0 - theLargest) * (1.0 - theLargest) >= 1.0", 1),
+ ("P12 a galaxy's shape without the flat picture's stretch", SYNTH, "aGalaxy->itsAxes[i][0] =  theSize * theScale * (theTransverse[0] - theTransverse[2] * e[0] / e[2]);", "aGalaxy->itsAxes[i][0] =  theSize * theScale * theTransverse[0];", 1),
+ ("P13 a galaxy beyond the edge stretched as its own place would have it", SYNTH, "\t\tif (t < 0.0)\n\t\t\tfor (j = 0; j < 3; j++)\n\t\t\t\te[j] -= t * thePlane[j];", "\t\tif (t < -2.0)\n\t\t\tfor (j = 0; j < 3; j++)\n\t\t\t\te[j] -= t * thePlane[j];", 1),
+ ("P14 bright galaxies cut off 8 half-light radii out", SYNTH, "\treturn theReach;\n", "\treturn fmin(theReach, 8.0 * aSize + 4.0 * aBlur);\n", 1),
+ ("P15 the budget keeps the first galaxies, not the brightest", SYNTH, "if (theGalaxies[t].itsMagnitude <= theFaintest)", "if (true)", 1),
+ ("P16 the frame budget ignored", SYNTH, "theBudget = aBudget;", "theBudget = MAX_SYNTHETIC_GALAXIES;", 1),
+ ("P17 tiles left out when their centers lie outside the view", SYNTH, "if (theProduct < - theMargin)", "if (theProduct < 0.0)", 1),
+ ("P18 a layer as deep as its irregulars show, not its ellipticals", SYNTH, "theBinCosh = fmax(theBinCosh, (i < MODEL_NUM_DISTANCES - 2 ? cosh(theModel->itsDistances[i + 2]) : theLimitCosh));", "theBinCosh = (i < MODEL_NUM_DISTANCES - 2 ? cosh(theModel->itsDistances[i + 2]) : theLimitCosh);", 1),
+ ("P19 sizes as the circles measured them, not the galaxies' own", SYNTH, "* MedianHalfLightRadius(theClass, theMagnitude) / gShapes[theClass].itsCircleFactor", "* MedianHalfLightRadius(theClass, theMagnitude)", 1),
+ ("P20 sizes scattered as measured, the tilts' part counted twice", SYNTH, "return sqrt(theMeasured * theMeasured - gShapes[aClass].itsCircleScatter * gShapes[aClass].itsCircleScatter);", "return theMeasured;", 1),
+ ("P21 a bulge as blue as its disk", SYNTH, "SpectrumMagnitude(SyntheticClassSpheroid, 0.0, log(gBandWavelengths[i]) - theLogCosh)", "SpectrumMagnitude(theClass, theModel->itsSettings.itsYoungShare, log(gBandWavelengths[i]) - theLogCosh)", 1),
+ ("P22 the three colors' tone curves alike", SYNTH, "= { 0.3, 0.2, 0.5 };", "= { 0.3, 0.3, 0.3 };", 1),
+ ("P23 a stretch unlike the Deep Field window's", SYNTH, "double\ta = pow(1000.0, aStretch) - 1.0;", "double\ta = 999.0 * aStretch;", 1),
+ ("P24 the green light weighted 1.35", SYNTH, "= { 1.0, 1.4, 3.2 },", "= { 1.0, 1.35, 3.2 },", 1),
+ ("P25 the sky's grain as coarse in larger pixels", SYNTH, "u = (theAveraging < 1.0 ? UncutMean(theAveraging * CutScatter(t) / CutMean(t)) : t);", "u = t;", 1),
+ ("P26 the sky behind a galaxy cut off as empty sky is", SYNTH, "\t\t\ts = t * theSteps;\n", "\t\t\ts = 0.0f * theSteps;\n", 1),
+ ("P27 the same grain in all three colors", SYNTH, "(aSky->itsGrayFlag ? 0 : aBand)", "0", 1),
+ ("P28 the same grain wherever the observer is", SYNTH, "\taSky->itsSeed = Scramble(md->itsSynthetic.itsFieldNumber);\n\tfor (b = 0; b < 4; b++)", "\taSky->itsSeed = Scramble(md->itsSynthetic.itsFieldNumber);\n\tfor (b = 0; b < 0; b++)", 1),
+ ("P29 the redshift colors' negative on gray", SYNTH, "theWhite\t\t= thePaper * (1.0f - theTone);", "theWhite\t\t= 0.5f * thePaper * (1.0f - theTone);", 1),
+ ("P30 a Display P3 screen's red as sRGB's", SYNTH, "(0.8224619687f * lr + 0.1775380313f * lg", "(1.0f * lr + 0.0f * lg", 1),
+ ("P31 the arms add light", SYNTH, "(c + (float) ARMS_SHARPNESS * (2.0f * c * c - 1.0f))", "(c + (float) ARMS_SHARPNESS * (2.0f * c * c))", 1),
+ ("P32 the clumps' light not taken from the disk", SYNTH, "\t\t\taDrawnGalaxy->itsLight[PART_DISK][i]\t-= aDrawnGalaxy->itsLight[PART_CLUMPS][i];\n", "", 1),
+ ("P33 terms of a profile drawn as one lose their width", SYNTH, "\t\ttheVariance /= theShare;\n", "\t\ttheVariance = theFirstVariance;\n", 1),
+ ("P34 the telescope's blur 0.1 arcseconds", SYNTH, "#define TELESCOPE_BLUR\t\t\t\t0.081", "#define TELESCOPE_BLUR\t\t\t\t0.1", 1),
+ ("P35 galaxies beyond the view's edges counted", SYNTH, "\t\tif (theGalaxies[i].itsX >= 0.0f && theGalaxies[i].itsX < (float) aWidth\n", "\t\tif (true || theGalaxies[i].itsX < (float) aWidth\n", 1),
+ ("P36 R matched to the catalog at the settings' own depth", SYNTH, "5.0 * log10(theMiddle), ULTRA_DEEP_FIELD_DEPTH, NULL)", "5.0 * log10(theMiddle), aModel->itsSettings.itsMagnitudeLimit, NULL)", 1),
+ ("P37 the field in spaces that aren't hyperbolic", SYNTH, "\t\t&& md->itsSpaceType == SpaceHyperbolic\n", "", 1),
+ ("P38 settings beyond their range", SYNTH, "(aValue > aMaximum ? aMaximum : aValue)", "aValue", 1),
+ ("P39 cells dropped though a corner of them shows", SYNTH, "\t\t\t\t+ h * aSight->itsPlaneSpans[i] < 0.0)", "\t\t\t\t< 0.0)", 1),
+ ("P40 sizes by sinh d, not tanh d", SYNTH, "* q[3] / theSinh;\t\t//\ta length spans itself / tanh d", "/ theSinh;", 1),
+ ("P41 a budget-limited view's cut as if the sky were a square", SYNTH, "/ sqrt((1.0 + theHalfWidth * theHalfWidth) * (1.0 + theHalfHeight * theHalfHeight)));\n\tfor (i = 0; i < 2; i++)", ");\n\tfor (i = 0; i < 2; i++)", 1),
+ ("P42 a new brightness gets no new picture", SYNTH, "\taKey->itsBrightness\t\t\t= md->itsBrightness;\n", "", 1),
+ ("P43 another space gets no new picture", SYNTH, "\t\t\taKey->itsTileNumber = Scramble(aKey->itsTileNumber ^ theBits);\n", "\t\t\t(void) theBits;\n", 1),
+ ("P44 a new picture for a change in the placement's last bits", SYNTH, "<= 1.0e-11 * (1.0 + fabs(", "<= 0.0 * (1.0 + fabs(", 1),
+ ("P45 the field drawn again and again while it rests", SIMULATION, "\tif (SyntheticFieldActive(md) && md->itsUserSpeed == 0.0)\n\t\treturn false;\n", "", 1),
+ ("P46 a view that has stopped keeps its small picture", SYNTH, "\t\tif (aPacer->itsLevel == 0)\n\t\t\treturn SYNTHETIC_KEEP_PICTURE;\n", "\t\tif (aPacer->itsLevel < NUM_SYNTHETIC_LEVELS)\n\t\t\treturn SYNTHETIC_KEEP_PICTURE;\n", 1),
+ ("P47 a moving view's slow pictures stay as large", SYNTH, "\t\t\taPacer->itsMotionLevel = aLevel + 1;\n", "\t\t\taPacer->itsMotionLevel = aLevel;\n", 1),
+ ("P48 the table of the sky's grain taken for ready before it is made", SYNTH, "\t\ttheModel->itsGrainTableReady\t= false;\n", "", 1),
+ ("P49 the small pictures with all the galaxies", SYNTH, "\t\ttheBudget /= gSyntheticLevels[aLevel].itsBudgetDivisor;\n", "", 1),
+ ("P50 a custom R that isn't in use gets a new picture", SYNTH, "\tif (aKey->itsSettings.itsRadiusChoice != SyntheticRadiusCustom)\n", "\tif (false)\n", 1),
+ ("P51 a new setting gets a small picture first", SYNTH, "aPacer->itsKeyFlag && ! (theRestFlag && ! OnlyViewDiffers(&aPacer->itsKey, aKey));", "aPacer->itsKeyFlag;", 1),
 ]
 
 def ignore_builds(aFolder, theNames):
@@ -365,7 +427,7 @@ def run_one(aBreakage, aWorkFolder):
             theCurrentTest = theLine[4:]
         if theLine.startswith("*** THIS TEST FAILED") and theCurrentTest:
             theFailedTests.append(theCurrentTest.split(".")[0].strip() or theCurrentTest)
-    theDetails = [theLine.strip() for theLine in theLines if "FAIL " in theLine][:3]
+    theDetails = [theLine.strip() for theLine in theLines if re.search(r"\bFAIL\b", theLine)][:3]
     theDetails += [theLine for theLine in theLines if "failures" in theLine and "checks" in theLine][-1:]
 
     if theRun.returncode == 0:
@@ -379,6 +441,7 @@ def run_one(aBreakage, aWorkFolder):
 def main(theArguments):
     theJobs = min(os.cpu_count() or 1, 4)
     theKeepFlag = False
+    thePart, theNumParts = 1, 1
     theTags = []
     i = 0
     while i < len(theArguments):
@@ -388,8 +451,14 @@ def main(theArguments):
         elif theArguments[i] == "--keep":
             theKeepFlag = True
             i += 1
+        elif theArguments[i] == "--part" and i + 1 < len(theArguments):
+            thePart, theNumParts = (int(n) for n in theArguments[i + 1].split("/"))
+            if not 1 <= thePart <= theNumParts:
+                print("there is no part %s" % theArguments[i + 1])
+                return 2
+            i += 2
         elif theArguments[i].startswith("-"):
-            print("usage:  python3 breakages.py [--jobs <n>] [--keep] [<tag> ...]")
+            print("usage:  python3 breakages.py [--jobs <n>] [--keep] [--part <n>/<parts>] [<tag> ...]")
             return 2
         else:
             theTags.append(theArguments[i])
@@ -399,9 +468,12 @@ def main(theArguments):
     if not theList:
         print("no breakage has such a tag")
         return 2
+    theNumInAll = len(theList)
+    theList = theList[thePart - 1::theNumParts]    #	every third one, say, so that the parts take about as long
 
     theWorkFolder = tempfile.mkdtemp(prefix="curved-spaces-breakages-")
-    print("Deliberate breakages:  %d of them, %d at a time, in scratch copies under %s" % (len(theList), theJobs, theWorkFolder))
+    print("Deliberate breakages:  %d of them%s, %d at a time, in scratch copies under %s"
+          % (len(theList), "" if theNumParts == 1 else " (part %d of %d of the %d)" % (thePart, theNumParts, theNumInAll), theJobs, theWorkFolder))
     sys.stdout.flush()
 
     theNoticed, theMissed = 0, 0

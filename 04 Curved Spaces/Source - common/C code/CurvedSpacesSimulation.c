@@ -3,6 +3,7 @@
 //	© 2022 by Jeff Weeks
 //	See TermsOfUse.txt
 //	Modified November 2026: no motion during a telescope build (see "Read Me - Deep Tiling.txt").
+//	Modified December 2026: no updates while the synthetic deep field is at rest (version 6.3.13).
 
 #include "CurvedSpaces-Common.h"
 #include <math.h>
@@ -48,6 +49,11 @@ static void		UpdateViewpoint(ModelData *md, double aFramePeriod);
 bool SimulationWantsUpdates(
 	ModelData	*md)
 {
+	//	Added December 2026 (version 6.3.13):  the synthetic deep field shows no centerpiece, so nothing
+	//	turns there, and its picture stays as it is for as long as the observer rests.
+	if (SyntheticFieldActive(md) && md->itsUserSpeed == 0.0)
+		return false;
+
 	return
 	(
 		md->itsSpaceType != SpaceNone

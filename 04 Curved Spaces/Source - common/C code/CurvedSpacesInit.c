@@ -187,6 +187,9 @@ void SetUpModelData(ModelData *md)
 	md->itsInsideFadeFlag		= true;		//	version 6.3.10:  objects you are inside fade
 	md->itsWireframeFlag		= false;	//	version 6.3.10:  surfaces, not wireframes
 	md->itsDenseBudget			= DEFAULT_DENSE_BUDGET;	//	version 6.3.12:  objects of the dense rows in a frame
+	SetUpSyntheticSettings(&md->itsSynthetic);			//	version 6.3.13:  the synthetic deep field, off
+	md->itsSyntheticModel		= NULL;
+	memset(&md->itsSyntheticReport, 0, sizeof(md->itsSyntheticReport));
 #if (defined(HIGH_RESOLUTION_SCREENSHOT)	\
   || defined(SHAPE_OF_SPACE_CH_15)			\
   || (SHAPE_OF_SPACE_CH_16 == 3))
@@ -215,4 +218,5 @@ void ShutDownModelData(ModelData *md)
 	FreeDirichletDomain(&md->itsDirichletDomain);
 	FreeHoneycomb(&md->itsHoneycomb);
 	ClearVertexClasses(md);	//	added November 2026
+	FreeSyntheticModel(md);	//	added December 2026 (version 6.3.13)
 }

@@ -62,6 +62,8 @@
 		1F418FE91DEB2BF700CDEE06 /* CurvedSpacesSafeMath.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F418FC81DEB2BF700CDEE06 /* CurvedSpacesSafeMath.c */; };
 		1F418FEA1DEB2BF700CDEE06 /* CurvedSpacesSimulation.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F418FC91DEB2BF700CDEE06 /* CurvedSpacesSimulation.c */; };
 		1F418FEB1DEB2BF700CDEE06 /* CurvedSpacesSimulation.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F418FC91DEB2BF700CDEE06 /* CurvedSpacesSimulation.c */; };
+		9C41E7A25D3B4F60812C6D02 /* CurvedSpacesSynthetic.c in Sources */ = {isa = PBXBuildFile; fileRef = 9C41E7A25D3B4F60812C6D01 /* CurvedSpacesSynthetic.c */; };
+		9C41E7A25D3B4F60812C6D03 /* CurvedSpacesSynthetic.c in Sources */ = {isa = PBXBuildFile; fileRef = 9C41E7A25D3B4F60812C6D01 /* CurvedSpacesSynthetic.c */; };
 		1F418FEC1DEB2BF700CDEE06 /* CurvedSpacesTiling.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F418FCA1DEB2BF700CDEE06 /* CurvedSpacesTiling.c */; };
 		1F418FED1DEB2BF700CDEE06 /* CurvedSpacesTiling.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F418FCA1DEB2BF700CDEE06 /* CurvedSpacesTiling.c */; };
 		1F418FEE1DEB2BF700CDEE06 /* CurvedSpacesProjection.c in Sources */ = {isa = PBXBuildFile; fileRef = 1F418FCB1DEB2BF700CDEE06 /* CurvedSpacesProjection.c */; };
@@ -177,6 +179,7 @@
 		1F418FC71DEB2BF700CDEE06 /* CurvedSpacesOptions.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = CurvedSpacesOptions.c; sourceTree = "<group>"; };
 		1F418FC81DEB2BF700CDEE06 /* CurvedSpacesSafeMath.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = CurvedSpacesSafeMath.c; sourceTree = "<group>"; };
 		1F418FC91DEB2BF700CDEE06 /* CurvedSpacesSimulation.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = CurvedSpacesSimulation.c; sourceTree = "<group>"; };
+		9C41E7A25D3B4F60812C6D01 /* CurvedSpacesSynthetic.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = CurvedSpacesSynthetic.c; sourceTree = "<group>"; };
 		1F418FCA1DEB2BF700CDEE06 /* CurvedSpacesTiling.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = CurvedSpacesTiling.c; sourceTree = "<group>"; };
 		1F418FCB1DEB2BF700CDEE06 /* CurvedSpacesProjection.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = CurvedSpacesProjection.c; sourceTree = "<group>"; };
 		1F418FF11DEB2C6600CDEE06 /* Languages */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Languages; sourceTree = "<group>"; };
@@ -378,6 +381,7 @@
 				1F35FCF220F3804C0073ACBB /* CurvedSpacesGestures.c */,
 				1F418FC71DEB2BF700CDEE06 /* CurvedSpacesOptions.c */,
 				1F418FC91DEB2BF700CDEE06 /* CurvedSpacesSimulation.c */,
+				9C41E7A25D3B4F60812C6D01 /* CurvedSpacesSynthetic.c */,
 				1F418FBD1DEB2BF700CDEE06 /* CurvedSpacesFileIO.c */,
 				1F418FCA1DEB2BF700CDEE06 /* CurvedSpacesTiling.c */,
 				1F418FBB1DEB2BF700CDEE06 /* CurvedSpacesDirichlet.c */,
@@ -660,6 +664,7 @@
 				1FE8820E1FAA5ACC00E8C875 /* CurvedSpacesGraphicsViewiOS.m in Sources */,
 				1F0188AE1DE9CB8E00694FD6 /* GeometryGamesLocalization.c in Sources */,
 				1F418FEA1DEB2BF700CDEE06 /* CurvedSpacesSimulation.c in Sources */,
+				9C41E7A25D3B4F60812C6D02 /* CurvedSpacesSynthetic.c in Sources */,
 				1F418FD41DEB2BF700CDEE06 /* CurvedSpacesFileIO.c in Sources */,
 				1F01887E1DE9CA5F00694FD6 /* GeometryGamesGraphicsViewController.m in Sources */,
 				1F418FD01DEB2BF700CDEE06 /* CurvedSpacesDirichlet.c in Sources */,
@@ -729,6 +734,7 @@
 				1F418FE31DEB2BF700CDEE06 /* CurvedSpacesMouse.c in Sources */,
 				1F418FED1DEB2BF700CDEE06 /* CurvedSpacesTiling.c in Sources */,
 				1F418FEB1DEB2BF700CDEE06 /* CurvedSpacesSimulation.c in Sources */,
+				9C41E7A25D3B4F60812C6D03 /* CurvedSpacesSynthetic.c in Sources */,
 				1F0057281DEC6563000D8964 /* CurvedSpacesWindowController.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

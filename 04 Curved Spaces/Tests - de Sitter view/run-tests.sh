@@ -6,8 +6,9 @@
 #	13 (version 6.3.1), 14 (version 6.3.3:  the keys, the game controller and the
 #	cheat sheet), 16 (version 6.3.5:  the tiles in view and their order),
 #	18 (version 6.3.9:  the steady dots), 19 (version 6.3.10:  the fade of
-#	objects you are inside, and the wireframes) and 20 (version 6.3.12:  rows of
-#	up to 1,024 objects a tile in every view, and the frame budget).
+#	objects you are inside, and the wireframes), 20 (version 6.3.12:  rows of
+#	up to 1,024 objects a tile in every view, and the frame budget) and 21
+#	(version 6.3.13:  the synthetic deep field).
 #	Tests 6 to 12 and 15 run on a Mac only (support/mac).
 #	"Read Me - Tests.txt", in this folder, says what each test checks.
 #
@@ -110,9 +111,9 @@ build_everything()
 		wait "$thePID" || { echo "A file did not compile.";  exit 1; }
 	done
 
-	#	the five tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
-	#	version 6.3.12:  test-dense-rows)
-	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows
+	#	the six tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
+	#	version 6.3.12:  test-dense-rows;  version 6.3.13:  test-synthetic)
+	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows test-synthetic
 	do
 		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" "$HERE/$theTest.c" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 			"${LIBRARIES[@]}" -o "$OUT/$theTest"
@@ -154,10 +155,12 @@ build_everything()
 FAILED=0
 run_test()	#	<title> <command> [<argument> ...]
 {
+	#	Version 6.3.13:  new memory comes filled with a pattern (the first setting is for Linux, the
+	#	second for macOS), so that a test notices when the program uses memory that it hasn't set.
 	echo
 	echo "=== $1"
 	shift
-	if "$@"
+	if MALLOC_PERTURB_=165 MallocPreScribble=1 "$@"
 	then
 		:
 	else
@@ -215,6 +218,12 @@ run_everything()
 		#	Version 6.3.12, test 20:  each space comes with its build radius, the drawing depth and the number of observers.
 		DENSE_SPACES=("$SPACES/Hyperbolic First.gen" 4.5 3.0 60  "$SPACES/Mirrored Dodecahedron.gen" 4.5 2.0 20  "$FLAT_SPACE" 6.0 4.0 60  "$SPHERICAL_SPACE" 3.0 3.0 60)	#	(the Mirrored Dodecahedron for its reflected tiles)
 		GPU_DENSE_DRAWS=300
+		#	Version 6.3.13, test 21:  each space comes with its build radius, the R in megaparsecs and the greatest redshift
+		#	of its galaxies.  Then the settings to try, the fields to count, and the galaxies to measure.
+		SYNTHETIC_SPACES=("$SPACES/Mirrored Dodecahedron.gen" 4.5 25 2)
+		SYNTHETIC_SETTINGS=30
+		SYNTHETIC_FIELDS=2
+		SYNTHETIC_TILTS=60
 		NUM_DRAWS=600
 	else
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
@@ -232,6 +241,10 @@ run_everything()
 		DENSE_SPACES=("$SPACES/Hyperbolic First.gen" 5.0 3.5 200  "$SPACES/Mirrored Dodecahedron.gen" 4.5 3.0 200  "$SPACES/Seifert Weber R.gen" 5.0 2.0 200 \
 					"$FLAT_SPACE" 6.0 4.0 200  "$SPHERICAL_SPACE" 3.0 3.0 100)
 		GPU_DENSE_DRAWS=3000
+		SYNTHETIC_SPACES=("$SPACES/Hyperbolic First.gen" 5.0 25 2  "$SPACES/Mirrored Dodecahedron.gen" 4.5 25 2  "$SPACES/Seifert Weber R.gen" 5.5 15 1.5)
+		SYNTHETIC_SETTINGS=300
+		SYNTHETIC_FIELDS=16
+		SYNTHETIC_TILTS=400
 		NUM_DRAWS=6000
 	fi
 	#	(Version 6.3.2:  the de Sitter view keeps every object of the tiles that it draws, less those
@@ -276,6 +289,16 @@ run_everything()
 	run_test "    The tiles that the view keeps within a distance, in real spaces"	"$OUT/test-dense-rows" tiles "${DENSE_SPACES[@]}"
 	run_test "    The budget's cut, and the numbers in full for the GPU"			"$OUT/test-dense-rows" cut "${DENSE_SPACES[@]}"
 	run_test "    The GPU's numbers in full"										"$OUT/test-gpu-dense" "$GPU_DENSE_DRAWS"
+	#	Version 6.3.13:  galaxies made in the view, billions to a tile, at measured numbers, sizes and light.
+	run_test "21. The synthetic deep field:  its counts, redshifts and magnitudes"	"$OUT/test-synthetic" model "$SPACES/Hyperbolic First.gen" "$SYNTHETIC_SETTINGS"
+	run_test "    Its settings, and the frame budget"								"$OUT/test-synthetic" settings "$SPACES/Hyperbolic First.gen" "$FLAT_SPACE" "$SPHERICAL_SPACE"
+	run_test "    Every tile holds the same galaxies, for every observer"			"$OUT/test-synthetic" images "${SYNTHETIC_SPACES[@]}"
+	run_test "    The galaxies in number, from the widest view to the narrowest"	"$OUT/test-synthetic" numbers \
+		"$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$SPACES/Seifert Weber R.gen" "$SYNTHETIC_FIELDS"
+	run_test "    The view's edges"													"$OUT/test-synthetic" edges "$SPACES/Hyperbolic First.gen"
+	run_test "    The drawing:  light, shapes, sizes, colors and the sky"			"$OUT/test-synthetic" draw "$SPACES/Hyperbolic First.gen" "$SYNTHETIC_TILTS"
+	run_test "    When the view needs a new picture, and how large"					"$OUT/test-synthetic" pictures \
+		"$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$SPACES/Seifert Weber R.gen" "$FLAT_SPACE"
 
 	echo
 	if [ "$FAILED" = "0" ]

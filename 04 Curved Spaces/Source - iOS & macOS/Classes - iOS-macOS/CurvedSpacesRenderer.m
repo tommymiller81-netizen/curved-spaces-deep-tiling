@@ -4,6 +4,7 @@
 //	See TermsOfUse.txt
 //	Modified November 2026: deeper hyperbolic tiling (see "Read Me - Deep Tiling.txt").
 //	Modified December 2026 (version 6.2): the de Sitter view (see -writeDeSitterObjectsIntoFrame:…).
+//	Modified December 2026 (version 6.3.13): the synthetic deep field (see -syntheticPictureForScreenWithModelData:).
 
 
 #import "CurvedSpacesRenderer.h"
@@ -14,6 +15,7 @@
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesFauxSimd.h"	//	Metal file would need explicit path
 #import <MetalKit/MetalKit.h>
+#import <QuartzCore/QuartzCore.h>	//	added December 2026 (version 6.3.13), for CACurrentMediaTime()
 #import <ImageIO/ImageIO.h>	//	added November 2026, for LoadTexture()
 #include <math.h>	//	added November 2026
 #if TARGET_OS_OSX
@@ -28,6 +30,14 @@
 
 //	Added December 2026 (version 6.2):  DE_SITTER_MAX_OBJECTS, the most objects of one placement
 //	that the de Sitter view draws in a hyperbolic space, is in CurvedSpaces-Common.h since version 6.3.2.
+
+//	Added December 2026 (version 6.3.13):  the color space that the frame buffer's numbers are taken to be in
+//	(see GeometryGamesRenderer.m), in which the synthetic deep field's picture must be made.
+#if TARGET_OS_OSX
+#define SYNTHETIC_PICTURE_IN_DISPLAY_P3	true
+#else
+#define SYNTHETIC_PICTURE_IN_DISPLAY_P3	false
+#endif
 
 
 //	How big should the possible centerpieces be?
@@ -527,6 +537,14 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 - (void)encodeLegendWithEncoder:(id<MTLRenderCommandEncoder>)anEncoder renderPassDescriptor:(MTLRenderPassDescriptor *)aRenderPassDescriptor
 	modelData:(ModelData *)md;	//	version 6.0.1
 
+//	Added December 2026 (version 6.3.13):  the synthetic deep field.
+- (bool)drawsSyntheticFieldWithModelData:(ModelData *)md;
+- (void)forgetSyntheticPictures;
+- (id<MTLTexture>)syntheticPictureForScreenWithModelData:(ModelData *)md;
+- (id<MTLTexture>)syntheticPictureOfWidth:(unsigned int)aWidth height:(unsigned int)aHeight level:(unsigned int)aLevel
+	reusing:(id<MTLTexture>)aTexture modelData:(ModelData *)md;
+- (void)encodeSyntheticPicture:(id<MTLTexture>)aPicture withEncoder:(id<MTLRenderCommandEncoder>)anEncoder;
+
 @end
 
 
@@ -664,6 +682,15 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	double						itsLegendTextureFontPx,
 								itsLegendTextureMaxWidthPx;
 	bool						itsLegendTextureLight;
+
+	//	Added December 2026 (version 6.3.13):  the synthetic deep field's picture on the screen
+	//	(see -syntheticPictureForScreenWithModelData:), with what the legend and the panel say of it.
+	SyntheticPacer				itsSyntheticPacer;
+	id<MTLTexture>				itsSyntheticTextures[NUM_INFLIGHT_BUFFERS];
+	unsigned int				itsSyntheticTextureIndex;	//	the latest picture's
+	NSMutableData				*itsSyntheticPixels;		//	where the pictures are made
+	SyntheticReport				itsSyntheticScreenReport;
+	bool						itsMovieFrame;				//	while a video's frame is being drawn
 }
 
 
@@ -1163,6 +1190,8 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsStoneVertexFigureTexture	= LoadTexture(theTextureLoader, @"stone", theTextureLoaderOptions, &theError);
 
 	itsWhiteObserverTexture		= [self makeRGBATextureOfColor:(ColorP3Linear){1.0, 1.0, 1.0, 1.0} size:1];
+
+	ResetSyntheticPacer(&itsSyntheticPacer);	//	version 6.3.13:  no picture of the synthetic deep field yet
 }
 
 - (void)shutDownTextures
@@ -1174,6 +1203,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	itsWhiteObserverTexture		= nil;
 	itsLegendTexture			= nil;	//	version 6.0.1
 	itsLegendTextureText		= nil;
+	[self forgetSyntheticPictures];		//	version 6.3.13
 }
 
 - (void)setUpSamplers
@@ -1223,6 +1253,17 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	double								theObjectReach;	//	added December 2026 (version 6.3.12)
 
 	theDictionary = [[NSMutableDictionary<NSString *, id> alloc] initWithCapacity:2];
+
+	//	Added December 2026 (version 6.3.13):  the synthetic deep field takes the whole frame,
+	//	so the frame needs nothing else but the legend.
+	if ([self drawsSyntheticFieldWithModelData:md])
+	{
+		[theDictionary setValue:	[self syntheticPictureForScreenWithModelData:md]
+						 forKey:	@"synthetic picture"];
+		return theDictionary;
+	}
+	if (itsSyntheticPacer.itsKeyFlag)
+		[self forgetSyntheticPictures];
 
 	theViewProjectionMatrixSet = [self makeViewProjectionMatrixSetForImageSize:itsOnscreenNativeSizePx modelData:md];
 	
@@ -1300,6 +1341,27 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	double								theObjectReach;				//	added December 2026 (version 6.3.12)
 	
 	theDictionary = [[NSMutableDictionary<NSString *, id> alloc] initWithCapacity:2];
+
+	//	Added December 2026 (version 6.3.13):  the synthetic deep field, always the whole picture,
+	//	except in a video's frame while the view moves:  that one shows the screen's latest picture,
+	//	since a whole one for each frame would slow the flight that the video shows.
+	if ([self drawsSyntheticFieldWithModelData:md])
+	{
+		if (itsMovieFrame && itsSyntheticPacer.itsLevel > 0 && itsSyntheticTextures[itsSyntheticTextureIndex] != nil)
+			[theDictionary setValue:	itsSyntheticTextures[itsSyntheticTextureIndex]
+							 forKey:	@"synthetic picture"];
+		else
+		{
+			[theDictionary setValue:	[self syntheticPictureOfWidth:	(unsigned int) anImageSize.width
+																height:	(unsigned int) anImageSize.height
+																 level:	0
+															   reusing:	nil
+															 modelData:	md]
+							 forKey:	@"synthetic picture"];
+			itsSyntheticPixels = nil;	//	an image may be much larger than the screen
+		}
+		return theDictionary;
+	}
 
 	theViewProjectionMatrixSet = [self makeViewProjectionMatrixSetForImageSize:anImageSize modelData:md];
 	
@@ -2453,6 +2515,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 								*theFaceTilingBufferSet;		//	version 6
 	id<MTLRenderCommandEncoder>	theRenderEncoder;
 	bool						theDepthCueFlag;	//	added November 2026 (version 3)
+	id<MTLTexture>				theSyntheticPicture;	//	added December 2026 (version 6.3.13)
 
 	//	Unpack the dictionary of inflight data buffers.
 	theUniformBuffer		= [someInflightDataBuffers objectForKey:@"uniform buffer"				];
@@ -2462,6 +2525,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	theObjectFrame			= [someInflightDataBuffers objectForKey:@"object frame"					];
 	theVertexTilingBufferSet	= [someInflightDataBuffers objectForKey:@"vertex tiling buffer set"	];
 	theFaceTilingBufferSet		= [someInflightDataBuffers objectForKey:@"face tiling buffer set"	];	//	version 6
+	theSyntheticPicture			= [someInflightDataBuffers objectForKey:@"synthetic picture"		];	//	version 6.3.13:  if there, the others aren't
 
 	//	Added November 2026 (version 3):  use the "fog" pipeline states
 	//	whenever any depth cue is on.  The version 2.1 fallback GPU functions
@@ -2485,8 +2549,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	//	but then...
 	theRenderEncoder = [aCommandBuffer renderCommandEncoderWithDescriptor:aRenderPassDescriptor];
 
+	//	Added December 2026 (version 6.3.13):  the synthetic deep field instead of the tiling, or...
+	if (theSyntheticPicture != nil)
+		[self encodeSyntheticPicture:theSyntheticPicture withEncoder:theRenderEncoder];
+	else
 	//	...draw a tiling only if itsTotalNumTiles > 0.
-	if (theTilingBufferSet->itsTotalNumTiles > 0)
+	if (theTilingBufferSet != nil && theTilingBufferSet->itsTotalNumTiles > 0)
 	{
 		[theRenderEncoder setDepthStencilState:[self depthStencilStateForSpace:md->itsSpaceType]];	//	version 6.3.1:  for the space
 
@@ -2591,7 +2659,145 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 		[self encodeLegendWithEncoder:theRenderEncoder renderPassDescriptor:aRenderPassDescriptor modelData:md];
 
 	[theRenderEncoder endEncoding];
+
+	//	Added December 2026 (version 6.3.13):  an image's own numbers were for its legend;  the panel's are the screen's.
+	if (theSyntheticPicture != nil && itsSyntheticPacer.itsKeyFlag)
+		md->itsSyntheticReport = itsSyntheticScreenReport;
 }
+
+
+#pragma mark -
+#pragma mark synthetic deep field
+
+//	Added December 2026 (version 6.3.13).  While the synthetic deep field is on, a frame is one picture,
+//	made by the CPU (see CurvedSpacesSynthetic.c) and drawn over the whole frame as the legend's texture
+//	is over its corner, with the legend on top.  A new picture is made only when the view or a setting
+//	changes.  While the view moves the pictures are smaller ones, scaled up, as many as this computer can
+//	make smoothly;  when it has rested for a moment comes the whole one, pixel for pixel (see
+//	"Keeping up with a view that changes" in CurvedSpacesSynthetic.c).
+
+- (bool)drawsSyntheticFieldWithModelData:(ModelData *)md
+{
+	//	Without the legend's GPU functions (see -setUpPipelineStates) the picture couldn't be drawn.
+	return SyntheticFieldActive(md) && itsLegendPipelineState != nil;
+}
+
+- (void)forgetSyntheticPictures
+{
+	unsigned int	i;
+
+	ResetSyntheticPacer(&itsSyntheticPacer);
+	for (i = 0; i < NUM_INFLIGHT_BUFFERS; i++)
+		itsSyntheticTextures[i] = nil;	//	(the GPU keeps the one that a frame still needs)
+	itsSyntheticPixels = nil;
+}
+
+- (id<MTLTexture>)syntheticPictureForScreenWithModelData:(ModelData *)md
+{
+	unsigned int		theWidth	= (unsigned int) itsOnscreenNativeSizePx.width,	//	-drawViewWithModelData: checks that they aren't 0
+						theHeight	= (unsigned int) itsOnscreenNativeSizePx.height,
+						theLevel;
+	SyntheticPictureKey	theKey;
+	double				theStartTime;
+	bool				theAgainFlag;
+
+	GetSyntheticPictureKey(md, theWidth, theHeight, SYNTHETIC_PICTURE_IN_DISPLAY_P3, &theKey);
+	theStartTime	= CACurrentMediaTime();
+	theLevel		= NextSyntheticLevel(&itsSyntheticPacer, &theKey, theStartTime, &theAgainFlag);
+	if (theLevel != SYNTHETIC_KEEP_PICTURE)
+	{
+		//	The frames before this one that the GPU may still be drawing, at most NUM_INFLIGHT_BUFFERS - 1
+		//	of them, show the latest pictures, so the oldest texture is free.
+		itsSyntheticTextureIndex = (itsSyntheticTextureIndex + 1) % NUM_INFLIGHT_BUFFERS;
+		itsSyntheticTextures[itsSyntheticTextureIndex]
+			= [self syntheticPictureOfWidth:	theWidth
+									 height:	theHeight
+									  level:	theLevel
+									reusing:	itsSyntheticTextures[itsSyntheticTextureIndex]
+								  modelData:	md];
+		itsSyntheticScreenReport = md->itsSyntheticReport;
+		NoteSyntheticPicture(&itsSyntheticPacer, theLevel, theStartTime, CACurrentMediaTime());
+	}
+
+	//	-updateAnimation in GeometryGamesGraphicsViewMac.m read the count of changes
+	//	before it called this renderer, so one more brings one more frame.
+	if (theAgainFlag)
+		md->itsChangeCount++;
+
+	return itsSyntheticTextures[itsSyntheticTextureIndex];
+}
+
+- (id<MTLTexture>)syntheticPictureOfWidth:	(unsigned int)aWidth	//	the view's or the image's, in pixels
+								   height:	(unsigned int)aHeight
+									level:	(unsigned int)aLevel	//	0 for the whole picture, or a smaller one
+								  reusing:	(id<MTLTexture>)aTexture	//	may be nil
+								modelData:	(ModelData *)md
+{
+	unsigned int			thePictureWidth,
+							thePictureHeight;
+	size_t					theBytesPerRow;
+	ErrorText				theError;
+	MTLTextureDescriptor	*theDescriptor;
+
+	SyntheticPictureSize(aWidth, aHeight, aLevel, &thePictureWidth, &thePictureHeight);
+	theBytesPerRow = 4 * (size_t) thePictureWidth;
+	if (itsSyntheticPixels == nil || [itsSyntheticPixels length] < theBytesPerRow * thePictureHeight)
+		itsSyntheticPixels = [NSMutableData dataWithLength:theBytesPerRow * thePictureHeight];
+	if (itsSyntheticPixels == nil)
+		return nil;
+
+	//	If there's too little memory for the galaxies, the picture is of the sky without them.
+	theError = MakeSyntheticPicture(md, aWidth, aHeight, aLevel, SYNTHETIC_PICTURE_IN_DISPLAY_P3, [itsSyntheticPixels mutableBytes], theBytesPerRow);
+	if (theError != NULL)
+		NSLog(@"The synthetic deep field:  %@", GetNSStringFromZeroTerminatedString(theError));
+
+	if (aTexture == nil || [aTexture width] != thePictureWidth || [aTexture height] != thePictureHeight)
+	{
+		//	The picture's bytes are coded as the frame buffer's are (with sRGB's curve, which is Display P3's too).
+		theDescriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB
+							width:thePictureWidth height:thePictureHeight mipmapped:NO];
+		[theDescriptor setUsage:MTLTextureUsageShaderRead];
+		aTexture = [itsDevice newTextureWithDescriptor:theDescriptor];
+	}
+	[aTexture replaceRegion:MTLRegionMake2D(0, 0, thePictureWidth, thePictureHeight)
+				mipmapLevel:0 withBytes:[itsSyntheticPixels bytes] bytesPerRow:theBytesPerRow];
+
+	return aTexture;
+}
+
+- (void)encodeSyntheticPicture:	(id<MTLTexture>)aPicture
+				   withEncoder:	(id<MTLRenderCommandEncoder>)anEncoder
+{
+	//	The whole picture lands pixel for pixel;  a smaller one is scaled up smoothly.
+	float	theRect[4] = {-1.0f, -1.0f, 1.0f, 1.0f};	//	(x0, y0, x1, y1) in clip coordinates:  the whole frame
+
+	[anEncoder setRenderPipelineState:itsLegendPipelineState];
+	[anEncoder setDepthStencilState:itsLegendDepthStencilState];
+	[anEncoder setCullMode:MTLCullModeNone];
+	[anEncoder setVertexBytes:theRect length:sizeof(theRect) atIndex:BufferIndexVertexAttributes];
+	[anEncoder setFragmentTexture:aPicture atIndex:TextureIndexPrimary];
+	[anEncoder setFragmentSamplerState:itsLegendSampler atIndex:SamplerIndexPrimary];
+	[anEncoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+}
+
+#if TARGET_OS_OSX
+- (bool)renderOffscreenIntoPixelBuffer:(CVPixelBufferRef)aPixelBuffer modelData:(ModelData *)md
+{
+	//	A frame of a video, right after the same frame on the screen (see
+	//	-didDrawFrameWithModelData: in CurvedSpacesGraphicsViewMac.m).
+	bool	theResult;
+
+	itsMovieFrame	= true;
+	theResult		= [super renderOffscreenIntoPixelBuffer:aPixelBuffer modelData:md];
+	itsMovieFrame	= false;
+
+	return theResult;
+}
+#endif
+
+
+#pragma mark -
+#pragma mark legend and objects
 
 //	Added November 2026 (version 6.0.1):  the legend in the frame's bottom-left corner,
 //	its size a fixed fraction of the frame's height.
