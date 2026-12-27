@@ -1870,10 +1870,13 @@ What the tests check
     down.  A scroll must move the cut by as many points as asked, up to the
     wall.  Level View must turn the tile's top up and nothing else.  Back must
     retrace all of it, 100 places at most, and never lead into another space.
-    When you have just flown through a wall, the maps must show the place where
-    you come back in.  The texts' distances must be right, and the wall that
-    they say is straight ahead, its color, and whether it is a mirror, must be
-    what flying there finds.
+    A click that leads nowhere must be no step for Back, although the frames
+    that go by while you rest may change the last bits of your placement (in
+    the full set they did so 24,245 times of 27,297);  but a scroll by a
+    thousandth of a point must be one.  When you have just flown through a
+    wall, the maps must show the place where you come back in.  The texts'
+    distances must be right, and the wall that they say is straight ahead, its
+    color, and whether it is a mirror, must be what flying there finds.
 
     What is refused.  A telescope tiling must let you look but not go.  A
     point off the maps must do nothing, and a view without a size must have
@@ -1882,7 +1885,7 @@ What the tests check
     and Projective 3-Space, whose tiles have no walls, there must be no maps.
 
     The full set makes 303,268 checks of the layout, 3,395,857 of what the
-    maps show, 166,381 of finding your way and 17 of what is refused, and all
+    maps show, 167,588 of finding your way and 17 of what is refused, and all
     passed.  The window itself is Objective-C, which this test doesn't build:
     see test 24.
 
@@ -1921,12 +1924,16 @@ What the tests check
     where it should, to 0.01 of a point, and Back must take each back, a whole
     drag or scroll at once.  A trackpad's glide after the fingers lift must do
     nothing, and so must a click beside the maps.  Level View must roll you
-    upright and change nothing else.  A key pressed in the window must fly the
-    main view, and a click on a map must stop the flight.  The checkbox Same
-    wall colors in the view, View > Color Coding and the Tiling tab's Color
-    coding must switch the walls' colors as one, and the checkbox must be
-    dimmed while the view shows no walls.  While the program is busy with a
-    long computation, nothing in the window may change anything.
+    upright and change nothing else, and pressed again it must do nothing and
+    be no step for Back.  Before each click, drag, scroll and press the test
+    lets a frame go by, which may change the last bits of your placement, so
+    that it doesn't matter when the real frames come.  A key pressed in the
+    window must fly the main view, and a click on a map must stop the flight.
+    The checkbox Same wall colors in the view, View > Color Coding and the
+    Tiling tab's Color coding must switch the walls' colors as one, and the
+    checkbox must be dimmed while the view shows no walls.  While the program
+    is busy with a long computation, nothing in the window may change
+    anything.
 
     How it looks.  The window is drawn into a picture, whose pixels must have
     the walls, your dot, what your view takes in and the page in their places
@@ -1946,8 +1953,11 @@ What the tests check
     27 December 2026, failed 18 of its 274 checks by faults of the test
     itself, such as clicks from a place so near a wall that the wall stopped
     them.  Its pictures also showed that the words beside a cube touched its
-    walls;  the maps now keep them apart.  All 306 checks of the mended test
-    passed the same day.
+    walls;  the maps now keep them apart.  All 305 checks of the mended test
+    passed, but in the next run, with one check more, 4 failed by a fault of
+    the program:  a frame had come between two presses, and Back, which
+    compared places to the last bit, took the one where you were for another.
+    Back now allows for that, and the test makes 307 checks.
 
 
 What the tests cannot check
@@ -2106,7 +2116,7 @@ too, first, and fails if they don't pass there.  With --part 2/4 it takes the
 second quarter of the list, as GitHub's four computers share it out (three in
 version 6.3.13), and with the names of breakages (A07 P48) only those.
 
-The list has 335 breakages.  31 are of what version 6.2 added on 9 December
+The list has 338 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -2276,7 +2286,7 @@ legend and the panel say of R, the rules and the numbers.  Test 21 noticed all
 they fail.  The panel, the renderer and the Deep Field window are Objective-C
 again:  test 22 runs them on GitHub's Mac.
 
-55 (Q01 to Q55) are of version 6.3.14's maps.  The layout:  no room for the
+58 (Q01 to Q58) are of version 6.3.14's maps.  The layout:  no room for the
 titles, a row in every wide window, the texts over a map, a click on a title
 taken for one on the map, walls drawn through the names of the tile's sides.
 What the maps show:  your place without its division by w, a spherical space's
@@ -2295,14 +2305,16 @@ move that turns you, a click outside the tile that leads out of it or to the
 very wall, a look that tilts a level view, levels a tilted one, spins you as
 you look straight up or can't turn you straight around, a scroll the wrong
 way, by too little or through the wall, a flight that goes on, a view leveled
-upside down, moves in a telescope tiling, and Back to where you are, into
-another space, or without the last of its hundred places.  The texts:  a
-distance as sinh d or as tanh d, the wall behind you for the one ahead, a
-mirror told as a wall with a partner, such a wall as a mirror, and not a word
-on being mirror-reversed.  Test 23 noticed all 55 on 27 December 2026, four of
-them (Q16, Q22, Q31 and Q48) once it had checks that they fail.  1 (G25) gives
-Window > Maps the Deep Field window's key, which test 14 noticed.  The Maps
-window is Objective-C:  test 24 runs it on GitHub's Mac.
+upside down, moves in a telescope tiling, and Back to where you are (always,
+or once a frame has changed your placement's last bits), into another space,
+past a place a hair away, or without the last of its hundred places, and a
+place kept twice.  The texts:  a distance as sinh d or as tanh d, the wall
+behind you for the one ahead, a mirror told as a wall with a partner, such a
+wall as a mirror, and not a word on being mirror-reversed.  Test 23 noticed
+all 58 on 27 December 2026, four of them (Q16, Q22, Q31 and Q48) once it had
+checks that they fail.  1 (G25) gives Window > Maps the Deep Field window's
+key, which test 14 noticed.  The Maps window is Objective-C:  test 24 runs it
+on GitHub's Mac.
 
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
@@ -2320,8 +2332,8 @@ took over a third of the longest of these:  it left the frame budget out
 altogether, so that the tests drew every galaxy.  Now it makes the budget four
 times too large, which the same checks notice.  See that a new breakage
 doesn't make the tests much longer in that way.  Since version 6.3.14 four
-computers share the list.  On 27 December 2026 its 335 took 54 to 76 minutes
-there, and all were noticed.
+computers share the list.  On 27 December 2026 the 335 that it had then took
+47 to 76 minutes there, and all were noticed.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date

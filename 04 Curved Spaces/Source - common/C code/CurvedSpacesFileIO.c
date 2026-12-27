@@ -2295,7 +2295,7 @@ bool HornNeeded(
 	return AutomaticDepth(md->itsSpaceType, md->itsHorizonRadius, md->itsFieldOfView) > theFullRadius + HORN_MIN_GAIN;
 }
 
-static bool PlacementsMatch(
+bool PlacementsMatch(
 	const Matrix	*aPlacementA,
 	const Matrix	*aPlacementB,
 	unsigned int	aFirstRow,
@@ -2303,6 +2303,7 @@ static bool PlacementsMatch(
 {
 	//	The placement goes through FastGramSchmidt() every frame, which may change
 	//	its last bit while the observer is still, so compare with a tolerance.
+	//	(Version 6.3.14:  the maps' Back uses this too;  see NumPlacesBack().)
 	unsigned int	i,
 					j;
 

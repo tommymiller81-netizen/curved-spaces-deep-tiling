@@ -1654,6 +1654,7 @@ extern double		FullTilingRadius(ModelData *md);
 extern bool			HornNeeded(ModelData *md);
 extern double		HornViewAngle(ModelData *md, const Matrix *aHornPlacement, double aViewWidth, double aViewHeight);
 extern bool			HornPositionMatches(ModelData *md, const Matrix *aHornPlacement);
+extern bool			PlacementsMatch(const Matrix *aPlacementA, const Matrix *aPlacementB, unsigned int aFirstRow, unsigned int aLastRow);
 extern void			PlanHornBuild(ModelData *md, double aViewWidth, double aViewHeight, double aBudget,
 						HornShape *aHorn, unsigned int *aStage, unsigned int *aNumStages);
 extern bool			HornBuildServesView(ModelData *md, const HornShape *aHorn, const Matrix *aPlacement,

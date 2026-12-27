@@ -1651,7 +1651,7 @@ void RememberMapsPlace(
 		aHistory->itsSpaceGeneration	= md->itsSpaceGeneration;
 	}
 	if (aHistory->itsNumPlaces > 0
-	 && memcmp(aHistory->itsPlaces[aHistory->itsNumPlaces - 1].m, md->itsUserBodyPlacement.m, sizeof(md->itsUserBodyPlacement.m)) == 0)
+	 && PlacementsMatch(&aHistory->itsPlaces[aHistory->itsNumPlaces - 1], &md->itsUserBodyPlacement, 0, 3))
 	{
 		return;
 	}
@@ -1667,14 +1667,15 @@ static unsigned int NumPlacesBack(
 	ModelData			*md,
 	const MapsHistory	*aHistory)
 {
-	//	Not counting the last ones if you're there now:  a click that led nowhere, say.
+	//	Not counting the last ones if you're there now:  a click that led nowhere, say.  Each frame since
+	//	then may have changed the last bits of your placement, so equal bits would be too much to ask.
 	unsigned int	theNumPlaces;
 
 	if ( ! MapsAllowMoves(md) || aHistory->itsSpaceGeneration != md->itsSpaceGeneration )
 		return 0;
 	theNumPlaces = aHistory->itsNumPlaces;
 	while (theNumPlaces > 0
-		&& memcmp(aHistory->itsPlaces[theNumPlaces - 1].m, md->itsUserBodyPlacement.m, sizeof(md->itsUserBodyPlacement.m)) == 0)
+		&& PlacementsMatch(&aHistory->itsPlaces[theNumPlaces - 1], &md->itsUserBodyPlacement, 0, 3))
 	{
 		theNumPlaces--;
 	}

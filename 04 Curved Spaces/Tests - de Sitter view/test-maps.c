@@ -19,7 +19,8 @@
 //	    the tile leads to that very point and one outside it to the nearest point of its border, that the
 //	    observer never leaves the tile and never turns on the way, that looking puts the point in the
 //	    middle of the view and keeps a level view level, that scrolling moves the cut by as many points as asked,
-//	    up to the wall, and that Back retraces it all;  and what the telescope tiling and spaces without walls refuse.
+//	    up to the wall, and that Back retraces it all, whatever a frame in between does to a placement's last bits;
+//	    and what the telescope tiling and spaces without walls refuse.
 //	4.  The text:  the distances, against the program's own and against flying to the wall ahead.
 //
 //	usage:	test-maps layout <windows>
@@ -450,6 +451,18 @@ static bool WallHasHue(const double X[4], double aHue, double aTolerance)
 static bool SameMatrix(const Matrix *aMatrix, const Matrix *anotherMatrix)
 {
 	return memcmp(aMatrix->m, anotherMatrix->m, sizeof(aMatrix->m)) == 0 && aMatrix->itsParity == anotherMatrix->itsParity;
+}
+
+static bool NearlySame(const Matrix *aMatrix, const Matrix *anotherMatrix)
+{
+	unsigned int	i,
+					j;
+
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+			if ( ! (fabs(aMatrix->m[i][j] - anotherMatrix->m[i][j]) <= 1.0e-6 * (1.0 + fabs(anotherMatrix->m[i][j]))) )
+				return false;
+	return aMatrix->itsParity == anotherMatrix->itsParity;
 }
 
 static void RandomPlacement(ModelData *md, double aReach)
@@ -1811,6 +1824,32 @@ static double AngleApart(double a, double b)
 	return fmin(d, 2.0*PI - d);
 }
 
+static void RandomPlaceElsewhere(ModelData *md, double aReach, const Matrix *aPlacement)
+{
+	//	(Two of RandomPlacement()'s may be one and the same, at the tile's center for example, but for their last bits.)
+	do
+		RandomPlacement(md, aReach);
+	while (NearlySame(&md->itsUserBodyPlacement, aPlacement));
+}
+
+static unsigned int	gNumRests	= 0,	//	how often LetFramesGoBy() was called,
+					gNumNewBits	= 0;	//	and how often it changed the placement
+
+static void LetFramesGoBy(ModelData *md)
+{
+	//	What three frames do while the observer rests:  each squares his/her placement up again, which may
+	//	change its last bits (see PlacementsMatch()).  Back must still know the place.
+	Matrix			theOld	= md->itsUserBodyPlacement;
+	unsigned int	i;
+
+	md->itsUserSpeed = 0.0;
+	for (i = 0; i < 3; i++)
+		SimulationUpdate(md, 1.0 / 60.0);
+	gNumRests++;
+	if ( ! SameMatrix(&md->itsUserBodyPlacement, &theOld) )
+		gNumNewBits++;
+}
+
 static void TestMoves(unsigned int aNumMoves, const char *aPath)
 {
 	ModelData		*md	= LoadSpace(aPath, 0.0);
@@ -1860,7 +1899,8 @@ static void TestMoves(unsigned int aNumMoves, const char *aPath)
 					theNumLevel		= 0,
 					theNumStops		= 0,
 					theNumOut		= 0,
-					theNumCrossed	= 0;
+					theNumCrossed	= 0,
+					theNumHairs		= 0;
 	MapsLayout		L;
 	OwnPlace		thePlace;
 	ShapeList		theCut;
@@ -2071,19 +2111,34 @@ static void TestMoves(unsigned int aNumMoves, const char *aPath)
 
 		if (n % 10 == 0)
 		{
+			theHistory.itsNumPlaces = 0;
 			for (i = 0; i < 8; i++)
 			{
 				thePast[i] = md->itsUserBodyPlacement;
 				RememberMapsPlace(md, &theHistory);
+				LetFramesGoBy(md);
 				RememberMapsPlace(md, &theHistory);	//	twice, for a click that leads nowhere:  once is enough
-				do RandomPlacement(md, theReach); while (SameMatrix(&thePast[i], &md->itsUserBodyPlacement));
+				RandomPlaceElsewhere(md, theReach, &thePast[i]);
 			}
-			md->itsUserSpeed = 0.25;
+			CHECK(theHistory.itsNumPlaces == 8, "%s:  %u places kept, not 8", theName, theHistory.itsNumPlaces);
 			for (i = 8; i-- > 0; )
 			{
+				RememberMapsPlace(md, &theHistory);	//	a click that leads nowhere is no step for Back
+				LetFramesGoBy(md);
+				md->itsUserSpeed = 0.25;
 				CHECK(CanGoBack(md, &theHistory) && GoBackOnMaps(md, &theHistory), "%s:  can't go back", theName);
 				CHECK(SameMatrix(&md->itsUserBodyPlacement, &thePast[i]) && md->itsUserSpeed == 0.0,
 					"%s:  Back leads elsewhere", theName);
+			}
+			RememberMapsPlace(md, &theHistory);
+			LetFramesGoBy(md);
+			CHECK( ! CanGoBack(md, &theHistory) && ! GoBackOnMaps(md, &theHistory), "%s:  nowhere further back to go, and yet", theName);
+			if (MoveThroughMap(md, &L, (MapKind) m, 1.0e-3)	//	but a scroll by a thousandth of a point is one, where a wall allows it
+			 && Distance(md, thePast[0].m[3], md->itsUserBodyPlacement.m[3]) > 1.0e-8)
+			{
+				theNumHairs++;
+				CHECK(CanGoBack(md, &theHistory) && GoBackOnMaps(md, &theHistory) && SameMatrix(&md->itsUserBodyPlacement, &thePast[0]),
+					"%s:  Back doesn't know a place a hair away", theName);
 			}
 		}
 	}
@@ -2148,32 +2203,35 @@ static void TestMoves(unsigned int aNumMoves, const char *aPath)
 	for (i = 0; i < 250; i++)
 	{
 		thePast[0] = md->itsUserBodyPlacement;
-		do RandomPlacement(md, theReach); while (SameMatrix(&thePast[0], &md->itsUserBodyPlacement));
+		RandomPlaceElsewhere(md, theReach, &thePast[0]);
 		if (i == 150)
 			theOld = md->itsUserBodyPlacement;
 		RememberMapsPlace(md, &theHistory);
+		LetFramesGoBy(md);
+		RememberMapsPlace(md, &theHistory);
 	}
 	thePast[0] = md->itsUserBodyPlacement;
-	do RandomPlacement(md, theReach); while (SameMatrix(&thePast[0], &md->itsUserBodyPlacement));
+	RandomPlaceElsewhere(md, theReach, &thePast[0]);
 	for (i = 0; GoBackOnMaps(md, &theHistory); i++)
 		;
 	CHECK(i == 100 && SameMatrix(&md->itsUserBodyPlacement, &theOld), "%s:  the history goes back %u places", theName, i);
 	//	A click that leads nowhere is no place to go back to.
 	RememberMapsPlace(md, &theHistory);
+	LetFramesGoBy(md);
 	CHECK(theHistory.itsNumPlaces == 1 && ! CanGoBack(md, &theHistory) && ! GoBackOnMaps(md, &theHistory), "%s:  Back leads to where you are", theName);
-	RandomPlacement(md, theReach);
-	thePast[0] = md->itsUserBodyPlacement;
+	RandomPlaceElsewhere(md, theReach, &theOld);
 	RememberMapsPlace(md, &theHistory);
-	CHECK(SameMatrix(&thePast[0], &theOld) || (CanGoBack(md, &theHistory) && GoBackOnMaps(md, &theHistory) && SameMatrix(&md->itsUserBodyPlacement, &theOld)),
+	LetFramesGoBy(md);
+	CHECK(CanGoBack(md, &theHistory) && GoBackOnMaps(md, &theHistory) && SameMatrix(&md->itsUserBodyPlacement, &theOld),
 		"%s:  Back doesn't leave where you are", theName);
 	RememberMapsPlace(md, &theHistory);
-	do RandomPlacement(md, theReach); while (SameMatrix(&theOld, &md->itsUserBodyPlacement));
+	RandomPlaceElsewhere(md, theReach, &theOld);
 	CHECK(CanGoBack(md, &theHistory), "%s:  no way back", theName);
 	md->itsSpaceGeneration++;
 	CHECK( ! CanGoBack(md, &theHistory) && ! GoBackOnMaps(md, &theHistory), "%s:  Back leads into another space", theName);
 	RememberMapsPlace(md, &theHistory);
 	thePast[0] = md->itsUserBodyPlacement;
-	do RandomPlacement(md, theReach); while (SameMatrix(&thePast[0], &md->itsUserBodyPlacement));
+	RandomPlaceElsewhere(md, theReach, &thePast[0]);
 	CHECK(theHistory.itsNumPlaces == 1 && CanGoBack(md, &theHistory), "%s:  the new space's places come after the old one's", theName);
 
 	//	-------- the text:  the distances
@@ -2240,8 +2298,8 @@ static void TestMoves(unsigned int aNumMoves, const char *aPath)
 	}
 
 	printf("  %-40s %u moves, %u in the tile and %u from outside;  points to %.1g, border to %.1g of the map, turns to %.1g;  looks to %.1g, rolls to %.1g;  "
-		   "scrolls to %.1g, %u to a wall;  %u leveled, to %.1g;  %u just past a wall;  %u walls crossed\n",
-		theName, aNumMoves, theNumInside, theNumOutside, theWorstPlace, theWorstBorder, theWorstTurn, theWorstLook, theWorstRoll, theWorstScroll, theNumStops, theNumLevel, theWorstLevel, theNumOut, theNumCrossed);
+		   "scrolls to %.1g, %u to a wall;  %u leveled, to %.1g;  %u just past a wall;  back from %u places a hair away;  %u walls crossed\n",
+		theName, aNumMoves, theNumInside, theNumOutside, theWorstPlace, theWorstBorder, theWorstTurn, theWorstLook, theWorstRoll, theWorstScroll, theNumStops, theNumLevel, theWorstLevel, theNumOut, theNumHairs, theNumCrossed);
 
 	ShutDownModelData(md);
 	free(md);
@@ -2494,8 +2552,12 @@ int main(int argc, char **argv)
 		for (i = 3; i < argc; i++)
 			TestDraw((unsigned int) atoi(argv[2]), argv[i]);
 	else if (argc >= 4 && strcmp(argv[1], "moves") == 0)
+	{
 		for (i = 3; i < argc; i++)
 			TestMoves((unsigned int) atoi(argv[2]), argv[i]);
+		printf("frames went by %u times while the observer rested, and changed the last bits of the placement %u times\n", gNumRests, gNumNewBits);
+		CHECK(gNumNewBits > 0, "no frame changed a bit, so this doesn't test whether Back still knows the place");
+	}
 	else if (argc >= 3 && strcmp(argv[1], "refusals") == 0)
 		TestRefusals(argc - 2, argv + 2);
 	else if (argc == 15 && strcmp(argv[1], "picture") == 0)

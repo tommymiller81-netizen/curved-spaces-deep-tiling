@@ -3991,13 +3991,13 @@ The modifications were made on an Apple M1 Mac.
     in the tests' Read Me).
 -   Version 6.3.14 (not yet released).  On 27 December 2026 the full set of
     tests passed on Linux (7 minutes 52 seconds), and so did the quick set (2
-    minutes 4 seconds), with the new test 23 (3,865,523 checks in the full
+    minutes 4 seconds), with the new test 23 (3,866,730 checks in the full
     set) of the maps, in the 79 sample spaces whose tile has walls and two
     more:  the layout in 5,000 windows;  the tile, your view, the walls and
     their colors, the objects, your dot and arrow, against the program's own
     drawing of the space;  where a click, a drag, a scroll, Level View and
     Back lead;  the texts' distances, against flying there;  and what is
-    refused.  The 56 new deliberate breakages, Q01 to Q55 and G25, were all
+    refused.  The 59 new deliberate breakages, Q01 to Q58 and G25, were all
     noticed.  The maps' code ran without a complaint from valgrind, which
     watches a program's use of its memory, and with traps on undefined
     behavior.  The window, the Mac's menus, the Deep Field code and the
@@ -4005,16 +4005,23 @@ The modifications were made on an Apple M1 Mac.
     new error and no new warning.  On GitHub's Mac (macOS 26.7.3) the same day
     the program built with Apple's compiler with no new warning, test 23
     passed there too, and the new test 24 had the built program show the
-    window and use it (306 checks):  opening and closing it in every way,
-    beside the other windows;  clicks, drags, scrolls, Back, Level View, the
-    keys and the walls' colors;  and what it shows, at six sizes, dark and
-    light, in hyperbolic, flat and spherical spaces.  Test 22 passed its 408
+    window and use it:  opening and closing it in every way, beside the other
+    windows;  clicks, drags, scrolls, Back, Level View, the keys and the
+    walls' colors;  and what it shows, at six sizes, dark and light, in
+    hyperbolic, flat and spherical spaces.  All of it passed in one run, but
+    in the next run 4 checks failed, by a fault of the program:  Back compared
+    your place with those it remembers to the last bit, and a frame may change
+    the last bits while you rest, so after a press that changes nothing, such
+    as Level View in a level view, Back could lead to where you were already.
+    Back now allows for that, and tests 23 and 24 let frames go by between the
+    clicks and presses (307 checks in test 24).  Test 22 passed its 408
     checks, and every other test there passed.  There CDS's Sesame did not
     answer in time, so test 7 made only its checks without the network (a
-    warning).  On GitHub the full set passed on Linux too, and all 335
-    deliberate breakages ran in 54 to 76 minutes on four computers, and every
-    one was noticed.  How well one finds the way with the maps on a Mac's own
-    screen is still to be seen (check 25 in the tests' Read Me).
+    warning).  On GitHub the full set passed on Linux too, and the deliberate
+    breakages, 335 without the last three, ran in 47 to 76 minutes on four
+    computers, and every one was noticed.  How well one finds the way with the
+    maps on a Mac's own screen is still to be seen (check 25 in the tests'
+    Read Me).
 
 
 Changes from Weeks' code
@@ -5187,7 +5194,8 @@ Version 6.3.14 (not yet released):
     direction;  the places to go back to;  and the texts.
     CurvedSpacesDirichlet.c and CurvedSpaces-Common.h:
     GetDirichletDomainFaceHues() (new), the walls' hues, and which walls are
-    mirrors.
+    mirrors.  CurvedSpacesFileIO.c:  PlacementsMatch(), which compares two
+    placements but for their last digits, serves the maps' Back too.
 -   CurvedSpacesMapsWindow.m and CurvedSpacesMapsWindow.h (new):  the window,
     which looks 30 times a second whether the shapes have changed, draws them,
     and passes the mouse on.  The preferences keep its size and place under
@@ -5212,7 +5220,7 @@ Version 6.3.14 (not yet released):
 -   Tests - de Sitter view:  test-maps.c (new, test 23);
     support/ci/maps-window.sh (new, test 24);  support/spaces (new), two
     spaces for test 23;  run-tests.sh (test 23);  support/breakages.py (Q01 to
-    Q55, and G25);  .github/workflows/tests.yml (test 24, and the breakages on
+    Q58, and G25);  .github/workflows/tests.yml (test 24, and the breakages on
     four computers);  the tests' Read Me.  They are not part of the program.
 
 

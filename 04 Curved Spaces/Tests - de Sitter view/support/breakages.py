@@ -104,10 +104,11 @@
 #	settings by name with the sliders' rounding, and the copies of them.  Test 21 notices them.  (P48 leaves a
 #	flag unset, which shows only when new memory isn't empty, so run-tests.sh fills it.)  What the program
 #	does with the field on the screen is Objective-C, which test 22 tests on GitHub's Mac.
-#	Version 6.3.14 (27 December 2026) adds the maps (Q01 to Q55):  their layout and the texts' room, the cuts
+#	Version 6.3.14 (27 December 2026) adds the maps (Q01 to Q58):  their layout and the texts' room, the cuts
 #	through the tile and their walls' lines and colors, the part in your view, the objects near a cut (also when
 #	some tiles are empty, and those that tiles share on a wall or at a corner), the arrow and the dot, going,
-#	looking, scrolling, leveling and going back, and the texts beneath.  Test 23 notices them.  G25 gives the
+#	looking, scrolling, leveling and going back (Q56 to Q58:  also once a frame has changed the last bits of
+#	your placement, and from a place a hair away), and the texts beneath.  Test 23 notices them.  G25 gives the
 #	new Window > Maps command a key already taken, which test 14 notices.  What the Maps window does with a
 #	mouse and the keys is Objective-C, which test 24 tests on GitHub's Mac.
 #
@@ -477,6 +478,9 @@ BREAKAGES = [
  ("Q53 a wall glued with left and right reversed called a mirror", DIRICH, "\t\t\t\t\tsomeMirrors[theNumFaces] = false;\n", "\t\t\t\t\t;\n", 1),
  ("Q54 the maps' walls through the names of the sides", MAPS, "- NAME_WIDTH*aLayout->itsLabelSize - 2.0,", "- 2.0,", 1),
  ("Q55 the lines of the other maps' cuts only as long as the tile", MAPS, "aLayout->itsLineReach / aLayout->itsTileReach, theUnit);", "1.0, theUnit);", 1),
+ ("Q56 a place kept twice, once a frame has changed its last bits", MAPS, "PlacementsMatch(&aHistory->itsPlaces[aHistory->itsNumPlaces - 1], &md->itsUserBodyPlacement, 0, 3)", "memcmp(aHistory->itsPlaces[aHistory->itsNumPlaces - 1].m, md->itsUserBodyPlacement.m, sizeof(md->itsUserBodyPlacement.m)) == 0", 1),
+ ("Q57 Back leads to where you are, once a frame has changed its last bits", MAPS, "PlacementsMatch(&aHistory->itsPlaces[theNumPlaces - 1], &md->itsUserBodyPlacement, 0, 3)", "memcmp(aHistory->itsPlaces[theNumPlaces - 1].m, md->itsUserBodyPlacement.m, sizeof(md->itsUserBodyPlacement.m)) == 0", 1),
+ ("Q58 Back passes over a place a hair away", FILEIO, "if (fabs(aPlacementA->m[i][j] - aPlacementB->m[i][j]) > 1.0e-9 * (1.0 + fabs(aPlacementB->m[i][j])))\n\t\t\t\treturn false;", "if (fabs(aPlacementA->m[i][j] - aPlacementB->m[i][j]) > 1.0e-4 * (1.0 + fabs(aPlacementB->m[i][j])))\n\t\t\t\treturn false;", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

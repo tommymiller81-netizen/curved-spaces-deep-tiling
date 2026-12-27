@@ -5617,7 +5617,9 @@ CleanUpOpenSpace:
 	char					theBuffer[512];
 	__block unsigned int	theChecks		= 0,
 							theFailures		= 0,
-							theNumViews		= 0;	//	how often the part of a cut in your view was looked for
+							theNumViews		= 0,	//	how often the part of a cut in your view was looked for
+							theNumFrames	= 0,	//	how often LetAFrameGoBy() let one go by
+							theNumNewBits	= 0;	//	and how often it changed the last bits of your placement
 	__block NSView			*theTarget		= nil;
 	void					(^Check)(bool aPassed, NSString *aWhat);
 	void					(^Spin)(double aSeconds);
@@ -5627,6 +5629,8 @@ CleanUpOpenSpace:
 	void					(^SetPlacement)(Matrix aPlacement);
 	double					(^DistanceFrom)(Matrix aPlacement);
 	NSPoint					(^PlaceOnMap)(MapKind aMap, double anAcross, double anUp);
+	void					(^LetAFrameGoBy)(void);
+	void					(^Press)(NSButton *aButton);
 	void					(^Send)(NSEventType aType, NSPoint aPlace, NSEventModifierFlags someFlags);
 	void					(^Click)(NSPoint aPlace, NSEventModifierFlags someFlags);
 	void					(^Scroll)(NSPoint aPlace, int aDelta, bool aWheelFlag, int64_t aPhase, int64_t aMomentumPhase);
@@ -5710,6 +5714,30 @@ CleanUpOpenSpace:
 
 		return NSMakePoint(theRect.itsLeft + (0.5 + anAcross) * theRect.itsWidth, theRect.itsTop + (0.5 - anUp) * theRect.itsHeight);
 	};
+	LetAFrameGoBy = ^
+	{
+		//	What a frame does while you rest and something in the tile turns:  it squares your placement up
+		//	again, which may change its last bits (see PlacementsMatch()).  One goes by before each of this
+		//	test's clicks, drags, scrolls and presses, so that it doesn't matter when the real frames come.
+		ModelData	*md2	= NULL;
+		Matrix		thePlacement;
+
+		[self->itsModel lockModelData:&md2];
+		if (md2->itsUserSpeed == 0.0)
+		{
+			thePlacement = md2->itsUserBodyPlacement;
+			SimulationUpdate(md2, 1.0 / 60.0);
+			theNumFrames++;
+			if (memcmp(thePlacement.m, md2->itsUserBodyPlacement.m, sizeof(thePlacement.m)) != 0)
+				theNumNewBits++;
+		}
+		[self->itsModel unlockModelData:&md2];
+	};
+	Press = ^(NSButton *aButton)
+	{
+		LetAFrameGoBy();
+		[aButton performClick:nil];
+	};
 	Send = ^(NSEventType aType, NSPoint aPlace, NSEventModifierFlags someFlags)
 	{
 		//	The view under the mouse gets the press, and what follows until the release, as in AppKit.
@@ -5719,6 +5747,7 @@ CleanUpOpenSpace:
 										timestamp:[[NSProcessInfo processInfo] systemUptime] windowNumber:[[self->itsMaps window] windowNumber]
 										context:nil eventNumber:0 clickCount:1 pressure:(aType == NSEventTypeLeftMouseUp ? 0.0 : 1.0)];
 
+		LetAFrameGoBy();
 		if (aType == NSEventTypeLeftMouseDown)
 		{
 			theTarget = [theContentView hitTest:[[theContentView superview] convertPoint:aPlace fromView:theMapsView]];
@@ -5738,6 +5767,7 @@ CleanUpOpenSpace:
 	};
 	Scroll = ^(NSPoint aPlace, int aDelta, bool aWheelFlag, int64_t aPhase, int64_t aMomentumPhase)
 	{
+		LetAFrameGoBy();
 		[[self->itsMaps mapsView] scrollWheel:
 			ScrollEvent([[self->itsMaps mapsView] convertPoint:aPlace toView:nil], aDelta, aWheelFlag, aPhase, aMomentumPhase)];
 	};
@@ -6105,9 +6135,9 @@ CleanUpOpenSpace:
 		theLater = PlacementNow();
 		Send(NSEventTypeLeftMouseDragged,	PlaceOnMap(m, 0.0, 0.0), 0);
 		Check(DistanceFrom(theLater) < 1.0e-9, @"once the button is up, nothing follows the mouse");
-		[theBack performClick:nil];
+		Press(theBack);
 		Check(DistanceFrom(theNew) < 1.0e-9, @"Back takes a whole drag back");
-		[theBack performClick:nil];
+		Press(theBack);
 		Check(DistanceFrom(theOld) < 1.0e-9, @"and then the click");
 	}
 	Check(DistanceFrom(theStart) < 1.0e-9 && ! [theBack isEnabled], @"so you are where you started, with nowhere further back to go");
@@ -6143,7 +6173,7 @@ CleanUpOpenSpace:
 			Check(theFlag && hypot(q.x - thePlaces[m].x, q.y - thePlaces[m].y) < 0.01 && theError < 1.0e-3
 				&& (theTip.x - q.x) * (thePlace.x - q.x) + (theTip.y - q.y) * (thePlace.y - q.y) > 0.0,
 				[NSString stringWithFormat:@"%@, an Option-click turns you to look there, where you are (off by %.2g)", theMapNames[m], theError]);
-			[theBack performClick:nil];
+			Press(theBack);
 			Check(DistanceFrom(theOld) < 1.0e-9, @"and Back turns you back");
 		}
 	}
@@ -6156,7 +6186,7 @@ CleanUpOpenSpace:
 		&& fabs(sin(atan2(theTip.y - q.y, theTip.x - q.x) - atan2(thePlace.y - q.y, thePlace.x - q.x))) < 1.0e-3,
 		@"with the Option key pressed during a drag, you stay there and look");
 	WriteJPEG(theView, @"maps-window-2-looking.jpg");
-	[theBack performClick:nil];
+	Press(theBack);
 	Check(DistanceFrom(theStart) < 1.0e-9, @"and Back takes both back");
 
 	//	---- Scrolling:  a trackpad's two fingers, and a mouse wheel ----
@@ -6208,7 +6238,7 @@ CleanUpOpenSpace:
 			}
 			Check(theError < 0.01 && N != 0.0, [NSString stringWithFormat:@"%@, a scroll of %g points with a %@ moves you as far through the tile, as the other two maps show (off by %.2g)",
 				theMapNames[m], N, (i < 2 ? @"trackpad" : @"mouse wheel"), theError]);
-			[theBack performClick:nil];
+			Press(theBack);
 			Check(DistanceFrom(theOld) < 1.0e-9, @"and Back takes the whole scroll back");
 			if (i >= 2)
 				Spin(0.6);	//	a pause ends a mouse wheel's scroll
@@ -6233,21 +6263,21 @@ CleanUpOpenSpace:
 	[itsModel unlockModelData:&md];
 	thePath[3] = PlacementNow();
 	[itsMaps refresh];
-	[theLevel performClick:nil];
+	Press(theLevel);
 	theNew = PlacementNow();
 	theError = 0.0;
 	for (i = 0; i < 4; i++)	//	forward, and where you are
 		theError = fmax(theError, fmax(fabs(theNew.m[2][i] - thePath[3].m[2][i]), fabs(theNew.m[3][i] - thePath[3].m[3][i])));
 	Check(theError < 1.0e-9 && DistanceFrom(thePath[3]) > 0.1 && theNew.m[1][1] > 0.0,
 		[NSString stringWithFormat:@"Level View rolls you upright, where you are and look (off by %.2g)", theError]);
-	[theLevel performClick:nil];
+	Press(theLevel);
 	Check(DistanceFrom(theNew) < 1.0e-9, @"once level, it changes nothing");
 	for (i = 4; i-- > 0; )
 	{
 		if (i == 2)	//	Back leads from the rolled view, where Level View was used, to where the last deed on the maps began.
 			continue;
 		Check([theBack isEnabled], @"Back leads farther back");
-		[theBack performClick:nil];
+		Press(theBack);
 		Check(DistanceFrom(thePath[i]) < 1.0e-9, [NSString stringWithFormat:@"Back takes you to place %u of the way here (off by %.2g)", i, DistanceFrom(thePath[i])]);
 	}
 	Check( ! [theBack isEnabled], @"and no farther than the start");
@@ -6332,7 +6362,7 @@ CleanUpOpenSpace:
 		Click(thePlace, 0);
 		theFlag = YouOnMap([itsMaps picture], MapFromSide, &q, NULL, NULL);
 		Check(theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01, [theTitle stringByAppendingString:@", a click takes you there too"]);
-		[theBack performClick:nil];
+		Press(theBack);
 		Check(DistanceFrom(theStart) < 1.0e-9, [theTitle stringByAppendingString:@", and Back takes you back"]);
 		if (i == 1)
 			WriteJPEG(theView, @"maps-window-4-smallest.jpg");
@@ -6361,7 +6391,7 @@ CleanUpOpenSpace:
 	itsBusyFlag = true;
 	Click(PlaceOnMap(MapFromAbove, 0.1, 0.1), 0);
 	Scroll(PlaceOnMap(MapFromAbove, 0.1, 0.1), 10, false, kCGScrollPhaseBegan, 0);
-	[theLevel performClick:nil];
+	Press(theLevel);
 	[theColors performClick:nil];
 	theFlag = ([theColors state] == NSControlStateValueOff);
 	itsBusyFlag = false;
@@ -6473,13 +6503,15 @@ CleanUpOpenSpace:
 			theFlag = YouOnMap([itsMaps picture], m, &q, NULL, NULL);
 			Check(theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01,
 				[NSString stringWithFormat:@"in %@, a click on the map %@ takes you there (to (%.2f, %.2f), asked for (%.2f, %.2f))", theTitle, theMapNames[m], q.x, q.y, thePlace.x, thePlace.y]);
-			[theBack performClick:nil];
+			Press(theBack);
 			Check(DistanceFrom(theOld) < 1.0e-9, @"and Back takes you back");
 		}
 	}
 	[self openSpaceWithSavedState:[theSpaces stringByAppendingPathComponent:@"Deep Tiling/Hyperbolic First.gen"]];
 	fprintf(stderr, "maps window:  the part of a cut that is in your view was looked for %u times\n", theNumViews);
 	Check(theNumViews >= 20, @"what your view takes in shows on the maps");
+	fprintf(stderr, "maps window:  %u frames went by while you rested, and %u of them changed the last bits of your placement\n", theNumFrames, theNumNewBits);
+	Check(theNumNewBits > 0, @"(or this wouldn't test whether Back still knows a place after a frame)");
 
 	//	---- With the Deep Field window in front, and side by side ----
 
