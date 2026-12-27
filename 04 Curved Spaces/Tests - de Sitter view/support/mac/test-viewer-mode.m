@@ -28,7 +28,13 @@
 //		windows, that the panel hides, goes behind the Deep Field window or stays in front while that is the
 //		key window, as chosen, and comes back as it was when the main window is;  that a panel the user hid
 //		or showed (Command-D) is the user's;  that a change of the setting while the panel is aside puts it
-//		back;  and that the Downloads window no longer floats over the program's other windows.
+//		back;  and that the Downloads window no longer floats over the program's other windows;
+//	-	since version 6.3.13, the window's row for the main view's synthetic deep field:  its checkbox and
+//		buttons with a main view that has such a field and with one that hasn't, what each asks of the main
+//		window, that the two sliders set the main view's brightness and stretch while the field shows (and
+//		only then), the two commands that the window passes on to the main window, the field that the window
+//		opens on beside it (openOnFieldWithKey:), and that the controls above the field don't overlap, lie
+//		above it, and have room for their titles;  with --pictures, a picture of the window.
 //
 //	It needs no network and no field's image:  the field view is given a field's record (its size) without
 //	the image, and the window, whose fields' folders are set to a temporary folder, shows a field that isn't
@@ -509,7 +515,7 @@ static void TestCard(NSString *aPictures)
 	[h setViewSize:NSMakeSize(1000.0, 600.0)];
 
 	c = [[DeepFieldWindowController alloc] initWithHost:h];
-	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 94.0 + 46.0)];	//	(the field's view:  1000 x 600)
+	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 124.0 + 46.0)];	//	(the field's view:  1000 x 600)
 	v = CardViewOf(c);
 	Check(v != nil && ! [v isHidden] && NSEqualRects([v frame], [[c fieldView] bounds]),
 		@"the window opens on a field that isn't here, with its card over the whole field's view");
@@ -608,16 +614,16 @@ static void TestCard(NSString *aPictures)
 	WritePicture(c, aPictures, @"deep-field-card-4-refused.png");
 
 	//	in the smallest window:  the steps' text below their buttons, and the card scrolls.  The field's view
-	//	is then at most 160 points high:  the window's 300 less the bars, 94 above and at least 46 below.
+	//	is then at most 160 points high:  the window's 330 less the bars, 124 above and at least 46 below.
 	//	The line below, with the field's credit, takes as many lines as the credit needs at the window's
 	//	width (layOutBars), so the view is less high for a long credit:  COSMOS-Web's takes six lines,
 	//	and its view is 112 points high.  (Version 6.3.8's first run on GitHub asked for 160 exactly.)
-	[[c window] setContentSize:NSMakeSize(420.0, 300.0)];
+	[[c window] setContentSize:NSMakeSize(420.0, 330.0)];
 	Check(NSEqualRects([v frame], [[c fieldView] bounds]) && NSWidth([v bounds]) == 420.0
 	   && NSHeight([v bounds]) > 0.0 && NSHeight([v bounds]) <= 160.0,
 		[NSString stringWithFormat:@"the smallest window:  the card's view still fills the field's view (%@, the field's view %@)",
 			NSStringFromRect([v frame]), NSStringFromRect([[c fieldView] frame])]);
-	Check(NSMaxY([[c fieldView] frame]) == 300.0 - 94.0
+	Check(NSMaxY([[c fieldView] frame]) == 330.0 - 124.0
 	   && NSMinY([[c fieldView] frame]) >= 46.0,
 		[NSString stringWithFormat:@"there the field's view lies between the bars (%@)", NSStringFromRect([[c fieldView] frame])]);
 	Check([v scrolls], @"there the card scrolls");
@@ -642,7 +648,7 @@ static void TestCard(NSString *aPictures)
 	Check([theHit isDescendantOf:v], [NSString stringWithFormat:@"there the card's edge takes the scroll wheel (%@)", NSStringFromClass([theHit class])]);
 	WritePicture(c, aPictures, @"deep-field-card-5-smallest-window.png");
 
-	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 94.0 + 46.0)];
+	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 124.0 + 46.0)];
 	Check( ! [v scrolls], @"back in the larger window it doesn't scroll");
 	CheckCardLayout(v, @"COSMOS-Web, refused, again");
 
@@ -1008,6 +1014,279 @@ static void TestPanelStepsAside(void)
 		[theDefaults setObject:theSaved forKey:kPrefPanelWithField];
 }
 
+#pragma mark the main view's synthetic field (since version 6.3.13)
+
+//	A main window with the synthetic deep field's methods, which notes what the window asks of it.
+@interface TestSyntheticHost : TestHost
+@property (nonatomic)	bool			shows,			//	the main view shows a synthetic field
+										refuses;		//	and won't, or won't stop (as when the user cancels)
+@property (nonatomic)	unsigned int	sideBySides,	//	how often each was asked for
+										newFields,
+										settings,
+										matches,
+										fieldCommands,
+										besideCommands;
+@property (nonatomic)	double			brightness,		//	as last set
+										logStretch;
+- (void)commandSyntheticField:(id)sender;
+- (void)commandBesideRealField:(id)sender;
+@end
+
+@implementation TestSyntheticHost
+- (bool)deepFieldSyntheticFieldShows			{ return _shows; }
+- (void)deepFieldShowSyntheticField:(bool)aFlag	{ if ( ! _refuses ) _shows = aFlag; }
+- (void)deepFieldShowSideBySide					{ _sideBySides++;  _shows = true; }
+- (void)deepFieldNewSyntheticField				{ _newFields++; }
+- (void)deepFieldShowSyntheticSettings			{ _settings++; }
+- (void)deepFieldSetBrightness:(double)aBrightness logStretch:(double)aLogStretch
+{
+	_matches++;
+	_brightness	= aBrightness;
+	_logStretch	= aLogStretch;
+}
+- (void)commandSyntheticField:(id)sender		{ (void) sender;  _fieldCommands++; }
+- (void)commandBesideRealField:(id)sender		{ (void) sender;  _besideCommands++; }
+- (BOOL)validateMenuItem:(NSMenuItem *)anItem
+{
+	[anItem setState:(_shows ? NSControlStateValueOn : NSControlStateValueOff)];
+	return [anItem action] == @selector(commandSyntheticField:);
+}
+@end
+
+static NSButton *ButtonTitled(DeepFieldWindowController *c, NSString *aTitle)
+{
+	for (NSView *theView in [[[c window] contentView] subviews])
+		if ([theView isKindOfClass:[NSButton class]] && [[(NSButton *) theView title] isEqualToString:aTitle])
+			return (NSButton *) theView;
+	return nil;
+}
+
+static NSSlider *StretchSlider(DeepFieldWindowController *c, double aLeast)
+{
+	//	The brightness slider, whose least value is DEEP_FIELD_MIN_BRIGHTNESS, or the stretch's, 0
+	for (NSView *theView in [[[c window] contentView] subviews])
+		if ([theView isKindOfClass:[NSSlider class]] && [(NSSlider *) theView action] == NSSelectorFromString(@"stretchChanged:")
+		 && [(NSSlider *) theView minValue] == aLeast)
+			return (NSSlider *) theView;
+	return nil;
+}
+
+static void MoveSlider(NSSlider *aSlider, double aValue)
+{
+	[aSlider setDoubleValue:aValue];
+	[aSlider sendAction:[aSlider action] to:[aSlider target]];
+}
+
+static void CheckTopBar(DeepFieldWindowController *c)
+{
+	//	The controls above the field:  within the window, above the field's view, no two overlapping, and
+	//	each button wide enough for its title.
+	NSView						*theContent	= [[c window] contentView];
+	NSMutableArray<NSView *>	*theViews	= [NSMutableArray array];
+	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array],
+								*theNarrow	= [NSMutableArray array];
+	NSRect						theFieldFrame	= [[c fieldView] frame],
+								r;
+	NSUInteger					i,
+								j;
+	double						theNeed;
+
+	for (NSView *theView in [theContent subviews])
+		if (theView != [c fieldView] && NSMinY([theView frame]) > NSMidY(theFieldFrame) && ! [theView isHidden])
+			[theViews addObject:theView];
+	for (i = 0; i < [theViews count]; i++)
+	{
+		r = [theViews[i] frame];
+		if (NSMinY(r) < NSMaxY(theFieldFrame) || ! NSContainsRect([theContent bounds], r))
+			[theProblems addObject:[NSString stringWithFormat:@"%@ %@ outside", NSStringFromClass([theViews[i] class]), NSStringFromRect(r)]];
+		for (j = i + 1; j < [theViews count]; j++)
+			if (NSIntersectsRect(r, [theViews[j] frame]))
+				[theProblems addObject:[NSString stringWithFormat:@"%@ %@ over %@ %@", NSStringFromClass([theViews[i] class]), NSStringFromRect(r),
+										NSStringFromClass([theViews[j] class]), NSStringFromRect([theViews[j] frame])]];
+		if ([theViews[i] isKindOfClass:[NSButton class]] && ! [theViews[i] isKindOfClass:[NSPopUpButton class]])
+		{
+			theNeed = [[(NSButton *) theViews[i] cell] cellSize].width;
+			if (theNeed > NSWidth(r))
+				[theNarrow addObject:[NSString stringWithFormat:@"\"%@\" needs %.1f of %.1f points", [(NSButton *) theViews[i] title], theNeed, NSWidth(r)]];
+		}
+	}
+	Check([theViews count] >= 20, [NSString stringWithFormat:@"%lu controls and labels above the field", (unsigned long) [theViews count]]);
+	Check([theProblems count] == 0, [NSString stringWithFormat:@"each lies above the field and none overlaps another (%@)", [theProblems componentsJoinedByString:@";  "]]);
+	Check([theNarrow count] == 0, [NSString stringWithFormat:@"each button has room for its title (%@)", [theNarrow componentsJoinedByString:@";  "]]);
+}
+
+static void TestSyntheticRow(NSString *aPictures)
+{
+	NSUserDefaults				*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSArray<NSString *>			*theKeys		= @[@"DeepField.Field", @"DeepField.OpeningField", @"DeepField.ViewerMode", @"DeepField.ZoomSpeed",
+													@"DeepField.Brightness", @"DeepField.LogStretch"];
+	NSArray<NSString *>			*theTitles		= @[@"Synthetic field in the main view", @"Side by Side", @"New Field", @"Settings\u2026"];
+	NSMutableDictionary			*theSaved		= [NSMutableDictionary dictionary];
+	NSFileManager				*theManager		= [NSFileManager defaultManager];
+	DeepFieldLibrary			*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	NSString					*theFolder		= [NSTemporaryDirectory() stringByAppendingPathComponent:
+													[NSString stringWithFormat:@"test-viewer-mode-synthetic-%d", [[NSProcessInfo processInfo] processIdentifier]]],
+								*theFirst;
+	TestHost					*h				= [[TestHost alloc] init];
+	TestSyntheticHost			*h2				= [[TestSyntheticHost alloc] init];
+	DeepFieldWindowController	*c;
+	NSButton					*theBox,
+								*theBeside,
+								*theNew,
+								*theSettings,
+								*theReset;
+	NSSlider					*theBrightness,
+								*theStretch;
+	NSMenuItem					*theItem,
+								*theBesideItem;
+	const DeepFieldInfo			*theHUDF		= DeepFieldWithKey(@"HUDF_2004");
+	unsigned int				theMatches;
+
+	printf("8.  The row for the main view's synthetic deep field (since version 6.3.13)\n");
+	for (NSString *k in theKeys)
+	{
+		if ([theDefaults objectForKey:k] != nil)
+			theSaved[k] = [theDefaults objectForKey:k];
+		[theDefaults removeObjectForKey:k];
+	}
+	[theLibrary setBundleFolder:[theFolder stringByAppendingPathComponent:@"Bundle"]];
+	[theLibrary setDownloadFolder:[theFolder stringByAppendingPathComponent:@"Downloads"]];
+	[theLibrary setCacheFolder:[theFolder stringByAppendingPathComponent:@"Prepared"]];
+	theItem			= [[NSMenuItem alloc] initWithTitle:@"Synthetic Deep Field" action:@selector(commandSyntheticField:) keyEquivalent:@""];
+	theBesideItem	= [[NSMenuItem alloc] initWithTitle:@"Deep Fields Side by Side" action:@selector(commandBesideRealField:) keyEquivalent:@""];
+
+	//	With a main window that has no synthetic field, the row is there, dimmed.
+	[h setFieldOfView:0.5];
+	[h setViewSize:NSMakeSize(1000.0, 700.0)];
+	c = [[DeepFieldWindowController alloc] initWithHost:h];
+	for (NSString *theTitle in theTitles)
+		Check(ButtonTitled(c, theTitle) != nil && ! [ButtonTitled(c, theTitle) isEnabled],
+			[NSString stringWithFormat:@"with a main window that has no synthetic field, \"%@\" is there, dimmed", theTitle]);
+	Check([ButtonTitled(c, theTitles[0]) state] == NSControlStateValueOff, @"and its checkbox isn't checked");
+	Check( ! [(id) c validateMenuItem:theItem] && ! [(id) c validateMenuItem:theBesideItem], @"and the two menu commands are dimmed");
+	[NSApp sendAction:@selector(commandSyntheticField:) to:c from:theItem];		//	(does nothing)
+	[NSApp sendAction:@selector(commandBesideRealField:) to:c from:theBesideItem];
+	MoveSlider(StretchSlider(c, DEEP_FIELD_MIN_BRIGHTNESS), 1.0);
+	Check([[c fieldView] brightness] == 1.0, @"there the sliders set this window's picture alone");
+	MoveSlider(StretchSlider(c, DEEP_FIELD_MIN_BRIGHTNESS), 0.0);
+	[c closeWindow];
+
+	//	With one that has it.
+	[h2 setFieldOfView:0.5];
+	[h2 setViewSize:NSMakeSize(1000.0, 700.0)];
+	c = [[DeepFieldWindowController alloc] initWithHost:h2];
+	theBox			= ButtonTitled(c, theTitles[0]);
+	theBeside		= ButtonTitled(c, theTitles[1]);
+	theNew			= ButtonTitled(c, theTitles[2]);
+	theSettings		= ButtonTitled(c, theTitles[3]);
+	theReset		= ButtonTitled(c, @"As in the File");
+	theBrightness	= StretchSlider(c, DEEP_FIELD_MIN_BRIGHTNESS);
+	theStretch		= StretchSlider(c, 0.0);
+	Check(theBox != nil && theBeside != nil && theNew != nil && theSettings != nil && theReset != nil && theBrightness != nil && theStretch != nil,
+		@"the row's four controls, the two sliders and As in the File are in the window");
+	if (theBox == nil || theBeside == nil || theNew == nil || theSettings == nil || theReset == nil || theBrightness == nil || theStretch == nil)
+		return;
+	for (NSButton *b in @[theBox, theBeside, theNew, theSettings])
+		Check([[b toolTip] length] > 0 && [[b font] pointSize] >= [NSFont systemFontSize],
+			[NSString stringWithFormat:@"\"%@\" has a tooltip, and type of the regular size (%.0f points)", [b title], [[b font] pointSize]]);
+	CheckTopBar(c);
+	WritePicture(c, aPictures, @"deep-field-synthetic-row-1.png");
+	Check([theBox isEnabled] && [theBox state] == NSControlStateValueOff && [theBeside isEnabled] && [theSettings isEnabled] && ! [theNew isEnabled],
+		@"while no synthetic field shows:  the checkbox is empty, and only New Field is dimmed");
+
+	MoveSlider(theBrightness, 1.5);
+	MoveSlider(theStretch, 0.25);
+	Check([h2 matches] == 0 && [[c fieldView] brightness] == 1.5 && [[c fieldView] logStretch] == 0.25,
+		@"then the sliders leave the main view as it is");
+	[theBox performClick:nil];
+	Check([h2 shows] && [theBox state] == NSControlStateValueOn && [theNew isEnabled], @"the checkbox shows a synthetic field, and New Field can be pressed");
+	Check([h2 matches] >= 1 && [h2 brightness] == 1.5 && [h2 logStretch] == 0.25,
+		[NSString stringWithFormat:@"with this window's brightness and stretch (%.3f, %.3f)", [h2 brightness], [h2 logStretch]]);
+	theMatches = [h2 matches];
+	MoveSlider(theBrightness, -0.75);
+	Check([h2 matches] > theMatches && [h2 brightness] == -0.75 && [h2 logStretch] == 0.25, @"now the brightness slider sets the main view's too");
+	theMatches = [h2 matches];
+	MoveSlider(theStretch, 0.5);
+	Check([h2 matches] > theMatches && [h2 brightness] == -0.75 && [h2 logStretch] == 0.5, @"and so does the stretch's");
+	theMatches = [h2 matches];
+	[theReset performClick:nil];
+	Check([h2 matches] > theMatches && [h2 brightness] == 0.0 && [h2 logStretch] == 0.0 && [[c fieldView] brightness] == 0.0,
+		@"and As in the File sets both back, in both");
+	[theNew performClick:nil];
+	Check([h2 newFields] == 1 && [h2 shows], @"New Field asks for another field");
+	[theSettings performClick:nil];
+	Check([h2 settings] == 1, @"Settings\u2026 asks for the settings");
+	CheckTopBar(c);
+	WritePicture(c, aPictures, @"deep-field-synthetic-row-2.png");
+
+	//	Changed in the main window, the row follows (at the window's timer, ten times a second).
+	[h2 setShows:false];
+	[NSApp sendAction:NSSelectorFromString(@"timerFired:") to:c from:nil];
+	Check([theBox state] == NSControlStateValueOff && ! [theNew isEnabled], @"turned off in the main window, the checkbox empties");
+	[h2 setRefuses:true];
+	theMatches = [h2 matches];
+	[theBox performClick:nil];
+	Check( ! [h2 shows] && [theBox state] == NSControlStateValueOff && ! [theNew isEnabled] && [h2 matches] == theMatches,
+		@"when the main window can't show it, the checkbox stays empty");
+	[h2 setRefuses:false];
+	[theBeside performClick:nil];
+	Check([h2 sideBySides] == 1 && [theBox state] == NSControlStateValueOn && [theNew isEnabled], @"Side by Side asks for both, and the checkbox follows");
+	[theBox performClick:nil];
+	Check( ! [h2 shows] && [theBox state] == NSControlStateValueOff && ! [theNew isEnabled], @"the checkbox hides the field again");
+
+	//	The two commands go on to the main window, which says how their items look.
+	[NSApp sendAction:@selector(commandSyntheticField:) to:c from:theItem];
+	[NSApp sendAction:@selector(commandBesideRealField:) to:c from:theBesideItem];
+	Check([h2 fieldCommands] == 1 && [h2 besideCommands] == 1, @"the two menu commands go on to the main window");
+	Check([(id) c validateMenuItem:theItem] && [theItem state] == NSControlStateValueOff && ! [(id) c validateMenuItem:theBesideItem],
+		@"which says whether they are dimmed");
+	[h2 setShows:true];
+	Check([(id) c validateMenuItem:theItem] && [theItem state] == NSControlStateValueOn, @"and checked");
+
+	//	The field to open on beside the synthetic one:  not one that isn't on this Mac, nor over a pinned
+	//	one, nor in a window that's open already.
+	Check([c field] != NULL && theHUDF != NULL, @"the window has a field, and the Ultra Deep Field is in the table");
+	if ([c field] == NULL || theHUDF == NULL)
+		return;
+	theFirst = @([c field]->itsKey);
+	[c openOnFieldWithKey:@"HUDF_2004"];
+	Check([theFirst isEqualToString:@([c field]->itsKey)] && ! [theFirst isEqualToString:@"HUDF_2004"],
+		[NSString stringWithFormat:@"a field that isn't on this Mac isn't opened (%s)", [c field]->itsKey]);
+	(void) [theManager createDirectoryAtPath:[theLibrary bundleFolder] withIntermediateDirectories:YES attributes:nil error:NULL];
+	Check([[@"a stand-in, not an image" dataUsingEncoding:NSUTF8StringEncoding]
+				writeToFile:[[theLibrary bundleFolder] stringByAppendingPathComponent:@(theHUDF->itsFile)] atomically:YES],
+		@"a stand-in for the Ultra Deep Field's file");
+	[theDefaults setObject:theFirst forKey:@"DeepField.OpeningField"];
+	[c openOnFieldWithKey:@"HUDF_2004"];
+	Check([theFirst isEqualToString:@([c field]->itsKey)], @"nor one in place of the field that the window always opens on");
+	[theDefaults removeObjectForKey:@"DeepField.OpeningField"];
+	[c openOnFieldWithKey:@"HUDF_2004"];
+	Check([c field] == theHUDF, [NSString stringWithFormat:@"otherwise the window opens on it (%s)", [c field]->itsKey]);
+	[c openOnFieldWithKey:@"no such field"];
+	Check([c field] == theHUDF, @"a key that no field has changes nothing");
+	if ([[NSScreen screens] count] > 0)
+	{
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+		[c chooseFieldWithKey:theFirst];
+		[c showWindow];
+		[c openOnFieldWithKey:@"HUDF_2004"];
+		Check([theFirst isEqualToString:@([c field]->itsKey)], @"and a window that's open keeps its field");
+	}
+	else
+		printf("    note:  this Mac has no screen, so the check of a window that's open wasn't made\n");
+	RunFor(0.3);	//	(the stand-in's preparation ends, with a message)
+
+	[c closeWindow];
+	for (NSString *k in theKeys)
+	{
+		if (theSaved[k] != nil)
+			[theDefaults setObject:theSaved[k] forKey:k];
+		else
+			[theDefaults removeObjectForKey:k];
+	}
+	[theManager removeItemAtPath:theFolder error:NULL];
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
@@ -1030,6 +1309,7 @@ int main(int argc, const char *argv[])
 		TestCard(thePictures);
 		TestComingToFront();	//	since version 6.3.9
 		TestPanelStepsAside();	//	since version 6.3.11
+		TestSyntheticRow(thePictures);	//	since version 6.3.13
 
 		printf("viewer mode:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

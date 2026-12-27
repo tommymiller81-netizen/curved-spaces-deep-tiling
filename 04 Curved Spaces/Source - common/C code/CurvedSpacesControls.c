@@ -61,6 +61,7 @@ const CommandInfo	gCommandInfo[NumCommands] =
 	{"view.self",					"Self",									MenuView,	NULL,	"commandObserver:",				-1,	NONE			},
 	{"view.legend",					"Legend",								MenuView,	NULL,	"commandLegend:",				-1,	{'l', CMD}		},
 	{"view.wireframes",				"Wireframes",							MenuView,	NULL,	"commandWireframes:",			-1,	NONE			},	//	version 6.3.10
+	{"view.synthetic-field",		"Synthetic Deep Field",					MenuView,	NULL,	"commandSyntheticField:",		-1,	NONE			},	//	version 6.3.13
 	{"view.narrower",				"Narrower Field of View",				MenuView,	NULL,	"commandNarrowerFieldOfView:",	-1,	{'=', CMD}		},
 	{"view.wider",					"Wider Field of View",					MenuView,	NULL,	"commandWiderFieldOfView:",		-1,	{'-', CMD}		},
 	{"view.normal",					"Field of View 90\u00B0",				MenuView,	NULL,	"commandNormalFieldOfView:",	-1,	{'0', CMD}		},
@@ -78,6 +79,7 @@ const CommandInfo	gCommandInfo[NumCommands] =
 	{"window.minimize",				"Minimize",								MenuWindow,	NULL,	"performMiniaturize:",			-1,	{'m', CMD}		},
 	{"window.zoom",					"Zoom",									MenuWindow,	NULL,	"performZoom:",					-1,	NONE			},
 	{"window.deep-field",			"Deep Field",							MenuWindow,	NULL,	"commandDeepField:",			-1,	{'d', SHIFT | CMD}},
+	{"window.deep-fields-side-by-side",	"Deep Fields Side by Side",			MenuWindow,	NULL,	"commandBesideRealField:",		-1,	NONE			},	//	version 6.3.13
 	{"window.deep-field-downloads",	"Deep Field Downloads\u2026",			MenuWindow,	NULL,	"commandDeepFieldDownloads:",	-1,	NONE			},
 	{"window.open-image",			"Open Image in Deep Field\u2026",		MenuWindow,	NULL,	"commandOpenImageInDeepField:",	-1,	{'o', SHIFT | CMD}},
 	{"window.sky-cutout",			"Sky Cutout in Deep Field\u2026",		MenuWindow,	NULL,	"commandSkyCutoutInDeepField:",	-1,	NONE			},

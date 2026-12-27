@@ -881,6 +881,35 @@ typedef enum
 } SyntheticStart;
 #define NUM_SYNTHETIC_STARTS			2
 
+//	The settings one by one, for the program's preferences, the files of saved views and the Deep Tiling panel
+//	(see SyntheticSettingKey(), GetSyntheticSetting() and PutSyntheticSetting()).
+typedef enum
+{
+	SyntheticSettingOn,
+	SyntheticSettingRadius,			//	a SyntheticRadiusChoice
+	SyntheticSettingCustomRadius,
+	SyntheticSettingDensity,		//	a SyntheticDensityRule
+	SyntheticSettingMagnitude,
+	SyntheticSettingRedshift,
+	SyntheticSettingFaintEnd,
+	SyntheticSettingNumbers,
+	SyntheticSettingSizes,
+	SyntheticSettingYoungStars,
+	SyntheticSettingExposure,
+	SyntheticSettingStretch,
+	SyntheticSettingBlur,
+	SyntheticSettingSky,
+	SyntheticSettingFieldNumber,
+	NUM_SYNTHETIC_SETTINGS
+} SyntheticSetting;
+
+typedef enum
+{
+	SyntheticSettingFlag,			//	0 or 1
+	SyntheticSettingWhole,
+	SyntheticSettingReal
+} SyntheticSettingType;
+
 #define DEFAULT_SYNTHETIC_CUSTOM_RADIUS	4000.0
 #define MIN_SYNTHETIC_RADIUS			10.0
 #define MAX_SYNTHETIC_RADIUS			2.0e6
@@ -905,6 +934,7 @@ typedef enum
 #define DEFAULT_SYNTHETIC_STRETCH		0.0
 #define DEFAULT_SYNTHETIC_FIELD_NUMBER	1
 #define MAX_SYNTHETIC_FIELD_NUMBER		999999
+#define ULTRA_DEEP_FIELD_COUNT			10040.0	//	the galaxies in the Hubble Ultra Deep Field's catalog (see CurvedSpacesSynthetic.c)
 #define MAX_SYNTHETIC_GALAXIES			3000000	//	in one frame, about 260 MB;  the frame budget (itsDenseBudget) is usually less
 
 //	One galaxy of the synthetic field, as one frame draws it.  Lengths are in pixels.
@@ -1460,6 +1490,10 @@ extern void			SetLegendFlag(ModelData *md, bool aLegendFlag);					//	version 6.0
 extern void			SetLegendItems(ModelData *md, unsigned int someLegendItems);
 extern void			SetLegendStrings(ModelData *md, const char *aSpaceName, const char *anObjectsText, const char *aProgramVersion);
 extern void			LegendText(ModelData *md, unsigned int aNumTilesVisible, char *aBuffer, size_t aBufferSize);
+extern void			SyntheticRadiusText(double aRadius, char *aBuffer, size_t aBufferSize);	//	version 6.3.13 from here on
+extern void			LargeNumberText(double aNumber, char *aBuffer, size_t aBufferSize);
+extern void			SyntheticCountText(const SyntheticReport *aReport, char *aBuffer, size_t aBufferSize);
+extern void			SyntheticModelText(ModelData *md, char *aBuffer, size_t aBufferSize);
 extern void			SetInsideFadeFlag(ModelData *md, bool anInsideFadeFlag);		//	version 6.3.10
 extern void			SetWireframeFlag(ModelData *md, bool aWireframeFlag);			//	version 6.3.10
 extern void			SetFogFlag(ModelData *md, bool aFogFlag);
@@ -1836,12 +1870,19 @@ extern void			SetUpSyntheticSettings(SyntheticSettings *someSettings);
 extern void			StartSyntheticSettings(SyntheticSettings *someSettings, SyntheticStart aStart);
 extern void			FitSyntheticSettings(SyntheticSettings *someSettings);
 extern void			SetSyntheticSettings(ModelData *md, const SyntheticSettings *someSettings);
+extern int			SyntheticStartOf(const SyntheticSettings *someSettings);
+extern const char	*SyntheticSettingKey(SyntheticSetting aSetting);
+extern SyntheticSettingType	SyntheticSettingTypeOf(SyntheticSetting aSetting);
+extern double		GetSyntheticSetting(const SyntheticSettings *someSettings, SyntheticSetting aSetting);
+extern void			PutSyntheticSetting(SyntheticSettings *someSettings, SyntheticSetting aSetting, double aValue);
+extern double		RoundSyntheticSetting(SyntheticSetting aSetting, double aValue);	//	what a slider gives, as a number of few digits
 extern bool			SyntheticFieldActive(ModelData *md);
 extern void			FreeSyntheticModel(ModelData *md);
 extern double		SyntheticRadius(ModelData *md);
 extern double		SyntheticCountPerSteradian(ModelData *md, double aMagnitude);
 extern double		SyntheticCountInUltraDeepField(ModelData *md);
 extern double		SyntheticMedianRedshift(ModelData *md);
+extern double		SyntheticGalaxiesPerTile(ModelData *md);
 extern double		SyntheticMagnitude(ModelData *md, SyntheticClass aClass, unsigned int aBand, double anAbsoluteMagnitude, double aDistance);
 extern double		SyntheticTone(double aStretch, unsigned int aBand, double aBrightness);
 extern ErrorText	MakeSyntheticGalaxies(ModelData *md, unsigned int aWidth, unsigned int aHeight,

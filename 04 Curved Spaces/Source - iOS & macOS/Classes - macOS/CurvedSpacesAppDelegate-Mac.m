@@ -395,6 +395,10 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		[theMenu addItemWithTitle:@"Wireframes"
 			action:@selector(commandWireframes:) keyEquivalent:@""];
 
+		//	Added December 2026 (version 6.3.13, English only):  galaxies made only in the view, in place of the tiles
+		[theMenu addItemWithTitle:@"Synthetic Deep Field"
+			action:@selector(commandSyntheticField:) keyEquivalent:@""];
+
 		//	Added December 2026 (version 6.3.3, English only):  the field of view, a step at a time
 		//	(the scroll wheel changes it too).  The hidden item gives Command-+ as well as Command-=
 		//	(see ApplyKeysToMenu() in CurvedSpacesSettings.m).
@@ -487,6 +491,9 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		//	Added December 2026 (version 6.1):  a real deep field beside the main view, at its scale.
 		[theMenu addItemWithTitle:@"Deep Field"
 			action:@selector(commandDeepField:) keyEquivalent:@""];
+		//	Added December 2026 (version 6.3.13):  the synthetic deep field and a real one, at one scale.
+		[theMenu addItemWithTitle:@"Deep Fields Side by Side"
+			action:@selector(commandBesideRealField:) keyEquivalent:@""];
 		[theMenu addItemWithTitle:@"Deep Field Downloads\u2026"
 			action:@selector(commandDeepFieldDownloads:) keyEquivalent:@""];
 		//	Added December 2026 (version 6.3.11):  what the Deep Tiling panel does while the Deep Field window is in front.

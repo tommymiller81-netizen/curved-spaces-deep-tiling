@@ -4461,7 +4461,8 @@ static NSString *ObjectTypeText(NSString *aType)
 
 static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.2.2, below
 
-#define DEEP_FIELD_TOP_BAR		94.0	//	(40 before step E added its row of sliders, 66 before version 6.2.2 added the viewer mode's)
+#define DEEP_FIELD_TOP_BAR		124.0	//	(40 before step E added its row of sliders, 66 before version 6.2.2 added the viewer mode's,
+										//		94 before version 6.3.13 added the synthetic field's)
 #define DEEP_FIELD_BOTTOM_BAR	46.0
 #define kPrefDeepField			@"DeepField.Field"
 #define kPrefOpeningField		@"DeepField.OpeningField"	//	since version 6.2.2:  the field pinned, or none
@@ -4652,6 +4653,10 @@ bool DeepFieldWindowIsReachable(
 	DeepFieldMissingView		*itsMissingView;		//	since version 6.3.8:  the card for a field that isn't on this Mac
 	DeepFieldPyramid			*itsPreparingPyramid;	//	since version 6.3.11:  the image this window is preparing, or nil,
 	bool						itsOwnProgressFlag;		//		and whether its preparation has said how far it has come
+	NSButton					*itsSyntheticCheckbox,	//	since version 6.3.13:  the row of the main view's synthetic field
+								*itsSideBySideButton,
+								*itsNewFieldButton,
+								*itsSyntheticSettingsButton;
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -4671,7 +4676,7 @@ bool DeepFieldWindowIsReachable(
 		[_window setTitle:@"Deep Field"];
 		[_window setReleasedWhenClosed:NO];
 		[_window setDelegate:self];
-		[_window setContentMinSize:NSMakeSize(420.0, 300.0)];
+		[_window setContentMinSize:NSMakeSize(420.0, 330.0)];	//	(300 high up to version 6.3.12)
 		theContent = [_window contentView];
 
 		_fieldPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(10.0, NSHeight(theFrame) - 34.0, 330.0, 28.0) pullsDown:NO];
@@ -4712,8 +4717,9 @@ bool DeepFieldWindowIsReachable(
 		[itsMissingView setHidden:YES];
 		[_fieldView addSubview:itsMissingView];
 
-		[self addStretchControlsTo:theContent top:NSHeight(theFrame) - 38.0];	//	step E (after the view, which it sets)
-		[self addViewerControlsTo:theContent top:NSHeight(theFrame) - 66.0];	//	since version 6.2.2
+		[self addSyntheticControlsTo:theContent top:NSHeight(theFrame) - 36.0];	//	since version 6.3.13
+		[self addStretchControlsTo:theContent top:NSHeight(theFrame) - 68.0];	//	step E (after the view, which it sets)
+		[self addViewerControlsTo:theContent top:NSHeight(theFrame) - 96.0];	//	since version 6.2.2
 		[_window setInitialFirstResponder:_fieldView];	//	step F:  the keyboard
 		[_window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];	//	since version 6.2.2:  it may fill the screen
 
@@ -4876,6 +4882,14 @@ bool DeepFieldWindowIsReachable(
 
 	return DeepFieldOpeningKey([theDefaults stringForKey:kPrefOpeningField], [theDefaults stringForKey:kPrefDeepField],
 							   ^bool(const DeepFieldInfo *aField) { return DeepFieldIsPresent(aField); });
+}
+
+- (void)openOnFieldWithKey:(NSString *)aKey	//	since version 6.3.13
+{
+	if ( ! [_window isVisible] && ! [_window isMiniaturized]
+	 && [[NSUserDefaults standardUserDefaults] stringForKey:kPrefOpeningField] == nil
+	 && DeepFieldIsPresent(DeepFieldWithKey(aKey)) )
+		[self chooseFieldWithKey:aKey];
 }
 
 - (void)pinField
@@ -5301,13 +5315,32 @@ bool DeepFieldWindowIsReachable(
 		[theHost commandDeepTilingPanel:sender];
 }
 
+- (void)commandSyntheticField:(id)sender
+{
+	//	Since version 6.3.13:  View > Synthetic Deep Field, and Window > Deep Fields Side by Side
+	id	theHost	= itsHost;
+
+	if ([theHost respondsToSelector:@selector(commandSyntheticField:)])
+		[theHost commandSyntheticField:sender];
+}
+
+- (void)commandBesideRealField:(id)sender
+{
+	id	theHost	= itsHost;
+
+	if ([theHost respondsToSelector:@selector(commandBesideRealField:)])
+		[theHost commandBesideRealField:sender];
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)aMenuItem
 {
 	//	Every item that comes here is enabled, as it was before this method was written;
 	//	the Deep Field item is checked, since this window shows.
 	id	theHost	= itsHost;
 
-	if ([aMenuItem action] == @selector(commandDeepTilingPanel:))	//	since version 6.3.11:  as the main window says
+	if ([aMenuItem action] == @selector(commandDeepTilingPanel:)	//	since version 6.3.11:  as the main window says
+	 || [aMenuItem action] == @selector(commandSyntheticField:)		//	since version 6.3.13
+	 || [aMenuItem action] == @selector(commandBesideRealField:))
 		return ([theHost respondsToSelector:@selector(validateMenuItem:)] ? [theHost validateMenuItem:aMenuItem] : NO);
 	if ([aMenuItem action] == @selector(commandDeepField:))
 		[aMenuItem setState:NSControlStateValueOn];
@@ -5864,8 +5897,10 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		[theSlider setAutoresizingMask:NSViewMinYMargin];
 		[theSlider setDoubleValue:[theDefaults doubleForKey:(i == 0 ? kPrefBrightness : kPrefLogStretch)]];
 		[theSlider setToolTip:(i == 0 ?
-			@"Multiplies the image's values, from a quarter to 16 times;  the brightest parts turn white.  Only the display changes." :
-			@"A logarithmic stretch, which lifts the faint parts and keeps the bright ones below white.  At the left, none.  Only the display changes.")];
+			@"Multiplies the image's values, from a quarter to 16 times;  the brightest parts turn white.  Only the display changes.  "
+			@"While the main view shows a synthetic field, that gets the same." :
+			@"A logarithmic stretch, which lifts the faint parts and keeps the bright ones below white.  At the left, none.  Only the display changes.  "
+			@"While the main view shows a synthetic field, that gets the same.")];
 		[aView addSubview:theSlider];
 		if (i == 0)
 			itsBrightnessSlider = theSlider;
@@ -5893,6 +5928,85 @@ static bool ReadNumber(NSString *aText, double *aValue)
 							   @"to compare the telescopes.  The picture is asked of CDS's hips2fits;  only the field's place is sent."];
 	[aView addSubview:itsBlinkButton];
 	[self rebuildBlinkMenu];
+}
+
+#pragma mark the main view's synthetic field (since version 6.3.13)
+
+//	Added December 2026 (version 6.3.13):  a row under the field's menu for the synthetic deep field that the main
+//	view can show, to be compared with the real one in this window.  Its settings are in the Deep Tiling panel
+//	(see CurvedSpacesWindowController.m).
+
+- (void)addSyntheticControlsTo:(NSView *)aView top:(double)aTop
+{
+	itsSyntheticCheckbox = [NSButton checkboxWithTitle:@"Synthetic field in the main view" target:self action:@selector(syntheticFieldChanged:)];
+	[itsSyntheticCheckbox setFrame:NSMakeRect(12.0, aTop - 24.0, 234.0, 20.0)];
+	[itsSyntheticCheckbox setToolTip:@"Galaxies made by the program in the main view, at the numbers and sizes set in the Deep Tiling panel's "
+									 @"Synthetic tab, to compare with the real ones here."];
+
+	itsSideBySideButton = [NSButton buttonWithTitle:@"Side by Side" target:self action:@selector(sideBySide:)];
+	[itsSideBySideButton setFrame:NSMakeRect(250.0, aTop - 28.0, 116.0, 28.0)];
+	[itsSideBySideButton setToolTip:@"Shows a synthetic field in the main window on the left half of the screen, and this window on the right half, "
+									@"both at this field's width, with the same brightness and stretch."];
+
+	itsNewFieldButton = [NSButton buttonWithTitle:@"New Field" target:self action:@selector(newSyntheticField:)];
+	[itsNewFieldButton setFrame:NSMakeRect(370.0, aTop - 28.0, 104.0, 28.0)];
+	[itsNewFieldButton setToolTip:@"Another synthetic field in the main view, with other galaxies"];
+
+	itsSyntheticSettingsButton = [NSButton buttonWithTitle:@"Settings\u2026" target:self action:@selector(syntheticSettings:)];
+	[itsSyntheticSettingsButton setFrame:NSMakeRect(478.0, aTop - 28.0, 104.0, 28.0)];
+	[itsSyntheticSettingsButton setToolTip:@"The synthetic field's settings, in the Deep Tiling panel"];
+
+	for (NSButton *theButton in @[itsSyntheticCheckbox, itsSideBySideButton, itsNewFieldButton, itsSyntheticSettingsButton])
+	{
+		[theButton setAutoresizingMask:NSViewMinYMargin];
+		[aView addSubview:theButton];
+	}
+	[self refreshSyntheticControls];
+}
+
+- (void)refreshSyntheticControls
+{
+	id<DeepFieldHost>	theHost			= itsHost;
+	bool				theHostFlag		= [theHost respondsToSelector:@selector(deepFieldSyntheticFieldShows)],
+						theShowsFlag	= (theHostFlag && [theHost deepFieldSyntheticFieldShows]);
+
+	[itsSyntheticCheckbox setState:(theShowsFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsSyntheticCheckbox setEnabled:theHostFlag];
+	[itsSideBySideButton setEnabled:theHostFlag];
+	[itsNewFieldButton setEnabled:theShowsFlag];
+	[itsSyntheticSettingsButton setEnabled:theHostFlag];
+}
+
+- (void)syntheticFieldChanged:(id)sender
+{
+	[itsHost deepFieldShowSyntheticField:([itsSyntheticCheckbox state] == NSControlStateValueOn)];
+	[self matchSyntheticField];
+	[self refreshSyntheticControls];	//	(the main window may not have been able to)
+}
+
+- (void)sideBySide:(id)sender
+{
+	[itsHost deepFieldShowSideBySide];
+	[self refreshSyntheticControls];
+}
+
+- (void)newSyntheticField:(id)sender
+{
+	[itsHost deepFieldNewSyntheticField];
+}
+
+- (void)syntheticSettings:(id)sender
+{
+	[itsHost deepFieldShowSyntheticSettings];
+}
+
+- (void)matchSyntheticField
+{
+	//	The synthetic field, if it shows, with this window's brightness and stretch
+	id<DeepFieldHost>	theHost	= itsHost;
+
+	if ([theHost respondsToSelector:@selector(deepFieldSetBrightness:logStretch:)] && [theHost deepFieldSyntheticFieldShows])
+		[theHost deepFieldSetBrightness:[_fieldView brightness] logStretch:[_fieldView logStretch]];
 }
 
 #pragma mark the viewer mode (since version 6.2.2)
@@ -6092,6 +6206,7 @@ static NSString *ZoomPercentText(double aPercent)
 	[_fieldView setBrightness:[itsBrightnessSlider doubleValue]];
 	[_fieldView setLogStretch:[itsStretchSlider doubleValue]];
 	[self refreshInfo];
+	[self matchSyntheticField];
 }
 
 - (void)refreshSkyMapping
@@ -6739,6 +6854,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	if ([_fieldView marks] != nil)	//	step C:  the main view's redshift colors may have changed
 		[self refreshMarkColors];
 	[self refreshViewerControls];	//	since version 6.2.2
+	[self refreshSyntheticControls];	//	since version 6.3.13
 }
 
 - (void)closeWindow

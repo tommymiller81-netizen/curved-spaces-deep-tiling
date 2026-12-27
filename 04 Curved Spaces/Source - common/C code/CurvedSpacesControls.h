@@ -109,6 +109,7 @@ typedef enum
 	CommandSelf,
 	CommandLegend,
 	CommandWireframes,				//	version 6.3.10
+	CommandSyntheticField,			//	version 6.3.13
 	CommandNarrowerFieldOfView,
 	CommandWiderFieldOfView,
 	CommandNormalFieldOfView,
@@ -124,6 +125,7 @@ typedef enum
 	CommandMinimize,
 	CommandZoomWindow,
 	CommandDeepField,
+	CommandDeepFieldsSideBySide,	//	version 6.3.13
 	CommandDeepFieldDownloads,
 	CommandOpenImageInDeepField,
 	CommandSkyCutout,

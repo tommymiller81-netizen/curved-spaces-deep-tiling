@@ -71,14 +71,16 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define MEMORY_FRACTION_LIMIT		0.5
 #define DTP_MARGIN			 16
 #define DTP_STATUS_HEIGHT	146		//	room below the tabs for the status lines and the buttons
-#define DTP_NUM_TABS		  5		//	version 6.0.1:  Space, Tiling (with the telescope), Objects, Light;
-									//	version 6.3.6:  Space, View, Tiling, Objects, Light
+#define DTP_NUM_TABS		  6		//	version 6.0.1:  Space, Tiling (with the telescope), Objects, Light;
+									//	version 6.3.6:  Space, View, Tiling, Objects, Light;
+									//	version 6.3.13:  and Synthetic
 #define DTP_TAB_SPACE		  0		//	version 6.3.6:  the tabs, in order
 #define DTP_TAB_VIEW		  1
 #define DTP_TAB_TILING		  2
 #define DTP_TAB_OBJECTS		  3
 #define DTP_TAB_LIGHT		  4
-#define DTP_GRID_COLUMNS	  2		//	version 6.0.1:  the All view's columns
+#define DTP_TAB_SYNTHETIC	  5		//	version 6.3.13
+#define DTP_GRID_COLUMNS	  3		//	version 6.0.1:  the All view's columns (two up to version 6.3.12)
 #define DTP_PANEL_SIMPLE	  0		//	version 6.0.1:  the panel's three forms
 #define DTP_PANEL_TABS		  1
 #define DTP_PANEL_ALL		  2
@@ -89,6 +91,8 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define DTP_BLACK_BEYOND_ROW_HEIGHT	26	//	version 6.2:  the Light tab's row "Black beyond the range (Olbers)"
 #define DTP_VALUE_WIDTH		 72
 #define MAX_TELESCOPE_DEPTHS 16
+#define NUM_SYNTHETIC_SLIDERS 9		//	version 6.3.13:  the Synthetic tab's
+#define SYNTHETIC_ROW_PITCH	 25.0
 #define TILING_PADDING		1.0			//	HYPERBOLIC_TILING_RADIUS_PADDING in CurvedSpacesFileIO.c
 static NSTextField			*AddLabel(NSView *aParentView, NSString *aString, NSRect aFrame, bool aSmallFontFlag);
 static NSString				*DescribeTileCount(double aNumTiles);
@@ -104,6 +108,16 @@ static NSView				*FindSubview(NSView *aView, BOOL (^aTest)(NSView *aSubview));	/
 static NSButton				*FindButtonTitled(NSView *aView, NSString *aTitle);	//	version 6.3.7
 static double				ViewDifference(NSDictionary *aView, NSDictionary *anotherView);	//	version 6.3.7
 #define SAVED_VIEW_TEST_TOLERANCE	1e-12	//	version 6.3.7:  for ViewDifference() in -runSavedViewsTest
+static NSString				*DescriptionOfView(NSView *aView);	//	version 6.3.6
+static NSString				*SyntheticDifferences(const SyntheticSettings *someSettings, const SyntheticSettings *otherSettings);	//	version 6.3.13 from here on
+static NSString				*TextsThatDontFit(NSView *aView);
+static NSMutableData		*PixelsOfPicture(NSBitmapImageRep *aPicture, CFStringRef aColorSpace);
+static NSBitmapImageRep		*PictureOfPixels(NSMutableData *somePixels, size_t aWidth, size_t aHeight, CFStringRef aColorSpace);
+static double				PictureDifference(const uint8_t *aPicture, const uint8_t *anotherPicture, size_t aWidth, size_t aHeight,
+								bool aMirrorFlag, bool aFlipFlag, unsigned int *aLargest);
+static double				PictureCorrelation(const uint8_t *aPicture, size_t aWidth, size_t aHeight,
+								const uint8_t *anotherPicture, size_t anotherWidth, size_t anotherHeight,
+								double aScale, bool aMirrorFlag, int aHalfWidth, int aHalfHeight);
 static NSPopUpButton		*AddPopUp(NSView *aParentView, NSRect aFrame, id aTarget, SEL anAction);
 static NSPopUpButton		*AddPanelModePopUp(NSView *aParentView, NSRect aFrame, id aTarget);	//	version 6.0.1
 static CGFloat				UsedHeight(NSView *aTabContents);									//	version 6.0.1
@@ -680,6 +694,11 @@ static NSString * const	kSettingAperture				= @"Aperture";
 static NSString * const	kSettingAutoDeepen				= @"AutoDeepen";		//	version 5
 static NSString * const	kSettingDenseBudget				= @"DenseBudget";		//	version 6.3.12:  the frame budget, the most objects a frame of the rows of several per tile
 																		//		when they have more than 64 a tile (see CutDenseRows();  100,000 by default)
+static NSString * const	kSyntheticFieldSpace			= @"Sample Spaces/Deep Tiling/Hyperbolic First.gen";	//	version 6.3.13:  opened for the synthetic
+																		//		deep field from a space that isn't hyperbolic
+static NSString * const	kSyntheticFieldPicture			= @"HUDF_2004";		//		and the real field that it's matched to
+static NSString * const	kSettingSyntheticGroup			= @"Synthetic.*";		//	version 6.3.13:  not a setting:  all of the synthetic deep field's
+																		//		(see SyntheticKey()) but its switch and its number, for Restore Default
 static NSString * const	kSettingTileFillGroup			= @"Fill.*";			//	version 6.1:  not a setting:  every row's fill (see
 																		//		kObjectFillFields), for Restore Default
 
@@ -1356,6 +1375,7 @@ static NSString * const	kPrefPanelMode			= @"DeepTilingPanelMode";	//	version 6.
 static NSString * const	kPrefPanelHidden		= @"DeepTilingPanelHidden";	//	version 6.3.1:  hidden with Command-D or its close button
 static NSString * const	kArgPanelPictures		= @"PanelPicturesFolder";	//	version 6.3.6:  an argument only (see -writePanelPictures)
 static NSString * const	kArgSavedViewsTest		= @"SavedViewsTestFolder";	//	version 6.3.7:  an argument only (see -runSavedViewsTest)
+static NSString * const	kArgSyntheticTest		= @"SyntheticTestFolder";	//	version 6.3.13:  an argument only (see -runSyntheticFieldTest)
 static NSString * const	kPrefStatesVersion		= @"DeepTilingStatesVersion";	//	version 6:  see StatesResetForVersion6()
 static NSString * const	kMainWindowFrameName	= @"DeepTilingMainWindow";		//	version 6:  the main window's saved frame
 static NSString * const	kPrefMovieSize			= @"DeepTilingMovieSize";		//	version 6:  1920 or 3840 pixels across
@@ -1508,6 +1528,59 @@ static NSDictionary *SettingsWithObjectSlots(
 	return theSettings;
 }
 
+static NSString *SyntheticKey(	//	added December 2026 (version 6.3.13):  the key of one of the synthetic deep field's settings
+	unsigned int	aSetting)	//	a SyntheticSetting
+{
+	return [NSString stringWithUTF8String:SyntheticSettingKey((SyntheticSetting) aSetting)];
+}
+
+static NSNumber *SyntheticNumber(	//	its value, as a boolean, a whole number or a real one
+	const SyntheticSettings	*someSettings,
+	unsigned int			aSetting)
+{
+	double	v = GetSyntheticSetting(someSettings, (SyntheticSetting) aSetting);
+
+	switch (SyntheticSettingTypeOf((SyntheticSetting) aSetting))
+	{
+		case SyntheticSettingFlag:	return (v != 0.0 ? @YES : @NO);
+		case SyntheticSettingWhole:	return @((unsigned int) v);
+		default:					return @(v);
+	}
+}
+
+//	Added December 2026 (version 6.3.13):  the Synthetic tab's sliders, from the top down.
+static const struct
+{
+	SyntheticSetting	itsSetting;
+	bool				itsLogFlag;		//	a logarithmic scale?
+	double				itsMin,
+						itsMax,
+						itsUnit;		//	the value shown for 1
+	const char			*itsLabel,
+						*itsFormat,		//	of the value shown
+						*itsToolTip;
+} gSyntheticSliders[NUM_SYNTHETIC_SLIDERS] =
+{
+	{SyntheticSettingCustomRadius,	true,	MIN_SYNTHETIC_RADIUS,			MAX_SYNTHETIC_RADIUS,			1.0,	"Megaparsecs:",		NULL,	//	see -refreshSyntheticTab
+		"R, when the choice above is Custom."},
+	{SyntheticSettingMagnitude,		false,	MIN_SYNTHETIC_MAGNITUDE,		MAX_SYNTHETIC_MAGNITUDE,		1.0,	"Magnitude limit:",	"%.1f",
+		"The faintest galaxies drawn, as AB magnitudes in the near infrared (775 nanometers).  The Hubble Ultra Deep Field goes to about 29."},
+	{SyntheticSettingRedshift,		true,	MIN_SYNTHETIC_REDSHIFT,			MAX_SYNTHETIC_REDSHIFT,			1.0,	"Redshift limit:",	"z ≤ %.3g",
+		"The greatest redshift drawn."},
+	{SyntheticSettingFaintEnd,		false,	MIN_SYNTHETIC_FAINT_END,		MAX_SYNTHETIC_FAINT_END,		1.0,	"Least luminous:",	"M = %.1f",
+		"The least luminous galaxies of the model, as an absolute magnitude.  Farther right, it has galaxies of less light too."},
+	{SyntheticSettingNumbers,		true,	MIN_SYNTHETIC_NUMBER_FACTOR,	MAX_SYNTHETIC_NUMBER_FACTOR,	1.0,	"Numbers:",			"× %.3g",
+		"How many galaxies there are for each one measured nearby."},
+	{SyntheticSettingSizes,			true,	MIN_SYNTHETIC_SIZE_FACTOR,		MAX_SYNTHETIC_SIZE_FACTOR,		1.0,	"Sizes:",			"× %.3g",
+		"How large the galaxies are, 1 being the sizes measured nearby.  Each keeps its light."},
+	{SyntheticSettingYoungStars,	false,	0.0,							1.0,							100.0,	"Young stars:",		"%.0f%%",
+		"The share of the light of spirals and irregulars that comes from young blue stars, in place of light of the colors measured nearby.  The real field's faint galaxies are bluer than today's."},
+	{SyntheticSettingExposure,		false,	MIN_SYNTHETIC_EXPOSURE,			MAX_SYNTHETIC_EXPOSURE,			1.0,	"White at:",		"%.1f",
+		"The surface brightness drawn white, in magnitudes per square arcsecond.  Farther right, the picture is brighter."},
+	{SyntheticSettingStretch,		false,	0.0,							1.0,							1.0,	"Faint parts:",		"%.2f",
+		"Raises the faint parts, as the Deep Field window's Log stretch does."}
+};
+
 static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 	ModelData	*md)
 {
@@ -1601,6 +1674,9 @@ static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
 	}
 	[theSettings setObject:@(SeveralKindsPresent(md)) forKey:ObjectSettingKey(ObjectSlotSeveral, kObjectKinds)];	//	version 6.0.1
 
+	for (s = 0; s < NUM_SYNTHETIC_SETTINGS; s++)	//	version 6.3.13:  the synthetic deep field
+		[theSettings setObject:SyntheticNumber(&md->itsSynthetic, s) forKey:SyntheticKey(s)];
+
 	return theSettings;
 }
 
@@ -1611,9 +1687,10 @@ static void WriteModelSettings(
 	//	Set the fields directly, within their ranges.  The caller takes care of
 	//	the work some settings imply (the vertex figures' size, objects at the vertices),
 	//	or lets LoadGeneratorFile() do it.
-	NSNumber		*v;
-	int				n;
-	unsigned int	s;
+	NSNumber			*v;
+	int					n;
+	unsigned int		s;
+	SyntheticSettings	theSynthetic;	//	version 6.3.13
 
 	aSettings = SettingsWithPointSourceKind(SettingsWithObjectSlots(aSettings));	//	version 6 (and 6.0.1)
 
@@ -1742,6 +1819,12 @@ static void WriteModelSettings(
 	}
 	if (SETTING(ObjectSettingKey(ObjectSlotSeveral, kObjectKinds)))	//	version 6.0.1
 		md->itsNumSeveralKinds = (unsigned int) ClampWhole([v doubleValue], 1.0, MAX_SEVERAL_KINDS);
+	//	Version 6.3.13:  the synthetic deep field;  spaces and views saved earlier take the defaults, with the field switched off
+	theSynthetic = md->itsSynthetic;
+	for (s = 0; s < NUM_SYNTHETIC_SETTINGS; s++)
+		if (SETTING(SyntheticKey(s)))
+			PutSyntheticSetting(&theSynthetic, (SyntheticSetting) s, [v doubleValue]);
+	SetSyntheticSettings(md, &theSynthetic);
 	FitSeveralKinds(md);	//	version 6.0.1:  the rows within range, and their points' settings shared
 	FitTileFillSettings(md);	//	version 6.1
 	RefreshAllVariety(md);		//	version 6.1:  the rows' variety drawn for their settings
@@ -1957,6 +2040,7 @@ static bool HornBuildProgress(
 - (bool)openSavedView:(NSDictionary *)aContents named:(NSString *)aName;
 - (void)showSavedViewProblem:(NSString *)aTitle text:(NSString *)aText;
 - (void)runSavedViewsTest;
+- (void)runSyntheticFieldTest;											//	version 6.3.13
 - (void)refreshDeepTilingPanel;
 - (void)reloadCurrentSpace;
 - (ErrorText)loadFlatComparison;
@@ -1992,6 +2076,10 @@ static bool HornBuildProgress(
 - (bool)prepareVertexOwnershipWithProgress;	//	version 5
 - (void)applyObjectSetting:(NSString *)aField ofSlot:(unsigned int)aSlot value:(NSNumber *)aValue;	//	version 6
 - (NSString *)automaticDeepBuildStatus;
+- (void)changeSyntheticSettings:(void (^)(SyntheticSettings *someSettings))aChange;	//	version 6.3.13 from here on
+- (bool)syntheticFieldShows;
+- (bool)showSyntheticField:(bool)aFlag asking:(bool)anAskFlag;
+- (void)refreshSyntheticTab;
 - (void)makeFillPopoverForSlot:(unsigned int)aSlot;	//	version 6.1
 - (void)deepTilingVarietyOrientationChanged:(id)sender;	//	version 6.1 from here on:  the variety
 - (void)deepTilingVarietyBrightnessChanged:(id)sender;
@@ -2198,6 +2286,22 @@ static bool HornBuildProgress(
 	double					itsHornLastField;		//	version 6:  the field of view and the view's size
 	NSSize					itsHornLastViewSize;	//		at the last check, for the stillness test
 	bool					itsHornEmpty;			//	version 6:  the last build found nothing beyond the full tiling
+
+	//	Added December 2026 (version 6.3.13):  the Synthetic tab
+	NSButton				*itsSyntheticCheckbox,
+							*itsSyntheticBlurCheckbox,
+							*itsSyntheticSkyCheckbox,
+							*itsSyntheticNewFieldButton,
+							*itsSyntheticWidthButton,
+							*itsSyntheticBesideButton;
+	NSPopUpButton			*itsSyntheticStartPopUp,
+							*itsSyntheticRadiusPopUp,
+							*itsSyntheticDensityPopUp;
+	NSSlider				*itsSyntheticSliders[NUM_SYNTHETIC_SLIDERS];	//	see gSyntheticSliders
+	NSTextField				*itsSyntheticValues[NUM_SYNTHETIC_SLIDERS],
+							*itsSyntheticNote,
+							*itsSyntheticStartNote,
+							*itsSyntheticNumberText;
 }
 
 
@@ -2258,6 +2362,10 @@ static bool HornBuildProgress(
 		//	is started with -SavedViewsTestFolder <folder> (see -runSavedViewsTest).
 		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgSavedViewsTest] != nil)
 			[self performSelector:@selector(runSavedViewsTest) withObject:nil afterDelay:2.5];
+		//	Version 6.3.13:  the test of the synthetic deep field, for the tests on GitHub, when the
+		//	program is started with -SyntheticTestFolder <folder> (see -runSyntheticFieldTest).
+		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgSyntheticTest] != nil)
+			[self performSelector:@selector(runSyntheticFieldTest) withObject:nil afterDelay:2.5];
 		[[NSNotificationCenter defaultCenter] addObserver:self	//	version 4:  save the space's state at quit
 										selector:@selector(deepTilingApplicationWillTerminate:)
 										name:NSApplicationWillTerminateNotification object:nil];
@@ -2561,6 +2669,16 @@ static bool HornBuildProgress(
 
 		return YES;
 	}
+
+	if (theAction == @selector(commandSyntheticField:))	//	version 6.3.13
+	{
+		[aMenuItem setState:([self syntheticFieldShows] ? NSControlStateValueOn : NSControlStateValueOff)];
+
+		return ( ! itsBusyFlag );
+	}
+
+	if (theAction == @selector(commandBesideRealField:))	//	version 6.3.13
+		return ( ! itsBusyFlag );
 
 	if (theAction == @selector(commandFog:))
 	{
@@ -3675,6 +3793,58 @@ CleanUpOpenSpace:
 	return theColors;
 }
 
+//	Added December 2026 (version 6.3.13):  the synthetic deep field, for the Deep Field window
+
+- (bool)deepFieldSyntheticFieldShows
+{
+	return [self syntheticFieldShows];
+}
+
+- (void)deepFieldShowSyntheticField:(bool)aFlag
+{
+	(void) [self showSyntheticField:aFlag asking:true];
+}
+
+- (void)deepFieldShowSideBySide
+{
+	[self commandBesideRealField:nil];
+}
+
+- (void)deepFieldNewSyntheticField
+{
+	[self syntheticNewField:nil];
+}
+
+- (void)deepFieldShowSyntheticSettings
+{
+	//	The Deep Tiling panel, in front, with the Synthetic tab in sight.  The Simple form doesn't have it.
+	[itsPanelMinder panelToggledByUser];
+	[[NSUserDefaults standardUserDefaults] setBool:NO forKey:kPrefPanelHidden];
+	if (itsPanelMode == DTP_PANEL_SIMPLE)
+	{
+		itsPanelMode = DTP_PANEL_TABS;
+		[[NSUserDefaults standardUserDefaults] setInteger:itsPanelMode forKey:kPrefPanelMode];
+		[self layOutDeepTilingPanel];
+	}
+	if (itsPanelMode == DTP_PANEL_TABS)
+		[itsTabView selectTabViewItemAtIndex:DTP_TAB_SYNTHETIC];
+	else
+		(void) [itsTabBoxes[DTP_TAB_SYNTHETIC] scrollRectToVisible:[itsTabBoxes[DTP_TAB_SYNTHETIC] bounds]];
+	[self showDeepTilingPanel];
+}
+
+- (void)deepFieldSetBrightness:(double)aBrightness logStretch:(double)aLogStretch
+{
+	//	The Light tab's Brightness and the synthetic field's Faint parts, as the Deep Field window's two sliders have them
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetBrightness(md, exp2(aBrightness));
+	[itsModel unlockModelData:&md];
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+		{ PutSyntheticSetting(someSettings, SyntheticSettingStretch, aLogStretch); }];
+}
+
 - (BOOL)restoreSavedFrame
 {
 	//	Added November 2026 (version 6):  the main window keeps its place and size
@@ -4478,6 +4648,792 @@ CleanUpOpenSpace:
 	[NSApp terminate:nil];
 }
 
+- (void)runSyntheticFieldTest
+{
+	//	Added December 2026 (version 6.3.13):  test 22 of "Read Me - Tests.txt", on GitHub's Mac
+	//	(support/ci/synthetic-field.sh), when the program is started with the argument
+	//	-SyntheticTestFolder <folder>, which no saved setting can give.  Test 21 tests the C code that
+	//	makes the synthetic deep field;  this one, what the program does with it.  It uses every control
+	//	of the Synthetic tab, the two menu commands, Restore Default, a saved view, and the question asked
+	//	in a space that isn't hyperbolic;  compares images and the screen with what the C code
+	//	makes;  and shows the synthetic field beside a real one.  GitHub's Mac doesn't have the real
+	//	fields' files, so the file of the Ultra Deep Field is one that the test makes:  the synthetic field's
+	//	own picture, as large as the real one and at its scale.  Both windows must then show the same
+	//	galaxies at the same places.  The deep fields' folders are moved into <folder>, away from the user's.
+	//	The test writes pictures into <folder>, prints how long the field's pictures take on this
+	//	Mac and "synthetic field:  N checks, M failed", and quits.
+	NSUserDefaults			*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSFileManager			*theManager		= [NSFileManager defaultManager];
+	DeepFieldLibrary		*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	const DeepFieldInfo		*theHubble		= DeepFieldWithKey(kSyntheticFieldPicture);
+	ModelData				*md				= NULL;
+	id						theArgument;
+	NSString				*theFolder,
+							*theTorus,
+							*theHyperbolic,
+							*theTitle,
+							*theText,
+							*theKey;
+	NSMenuItem				*theShowItem,
+							*theBesideItem;
+	NSView					*theTab,
+							*theContent;
+	NSMutableArray<NSControl *>	*theControls;
+	NSMutableSet<NSString *>	*theKeys;
+	NSMutableDictionary		*theSaved;
+	NSMutableData			*theImage,
+							*theOwn,
+							*theStandIn;
+	NSBitmapImageRep		*thePicture;
+	NSButton				*theCopy,
+							*theButton;
+	NSSlider				*theSlider;
+	DeepFieldView			*theFieldView;
+	SyntheticSettings		s,
+							t,
+							theStart;
+	SyntheticSetting		theSetting;
+	SyntheticReport			theReport,
+							theWhole;
+	ErrorText				theError;
+	Matrix					theIncrement;
+	NSRect					theVisible,
+							theFrame;
+	CGSize					theSize;
+	NSTimeInterval			theStartTime;
+	size_t					w,
+							h,
+							w2,
+							h2;
+	int						hw,
+							hh;
+	unsigned int			i,
+							j,
+							k,
+							theWrong,
+							theLargest,
+							theCustom		= 0,
+							theOldNumber;
+	double					theMin,
+							theMax,
+							v,
+							d,
+							m,
+							c[4];
+	char					theBuffer[640];
+	__block unsigned int	theChecks		= 0,
+							theFailures		= 0,
+							theQuestions	= 0;
+	__block NSString		*theQuestion	= @"";
+	void					(^Check)(bool aPassed, NSString *aWhat);
+	void					(^Spin)(double aSeconds);
+	SyntheticSettings		(^SettingsNow)(void);
+	SyntheticReport			(^ReportNow)(void);
+	void					(^CheckChange)(NSString *aWhat, SyntheticSettings aStart, SyntheticSetting aSetting, double aValue);
+	void					(^UseControl)(NSControl *aControl);
+	void					(^UseOddSettings)(void);
+	void					(^CheckTexts)(NSString *aWhen);
+	void					(^AnswerWhile)(NSString *aButton, void (^aDeed)(void));
+	NSBitmapImageRep		*(^ImageOfSize)(CGSize aSize);
+	void					(^WriteJPEG)(NSBitmapImageRep *aPicture, NSString *aName);
+
+	theArgument = [[theDefaults volatileDomainForName:NSArgumentDomain] objectForKey:kArgSyntheticTest];
+	if ( ! [theArgument isKindOfClass:[NSString class]] )
+		return;
+	if (itsBusyFlag)	//	the first space is still being built
+	{
+		[self performSelector:@selector(runSyntheticFieldTest) withObject:nil afterDelay:1.0];
+		return;
+	}
+
+	SetUpSyntheticSettings(&theStart);
+	theFolder = [(NSString *) theArgument stringByStandardizingPath];
+
+	Check = ^(bool aPassed, NSString *aWhat)
+	{
+		theChecks++;
+		if ( ! aPassed )
+		{
+			theFailures++;
+			fprintf(stderr, "synthetic field:  FAILED:  %s\n", [aWhat UTF8String]);
+		}
+	};
+	Spin = ^(double aSeconds)
+	{
+		[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:aSeconds]];
+	};
+	SettingsNow = ^SyntheticSettings(void)
+	{
+		ModelData			*md2	= NULL;
+		SyntheticSettings	theSettings;
+
+		[self->itsModel lockModelData:&md2];
+		theSettings = md2->itsSynthetic;
+		[self->itsModel unlockModelData:&md2];
+		return theSettings;
+	};
+	ReportNow = ^SyntheticReport(void)
+	{
+		ModelData		*md2	= NULL;
+		SyntheticReport	theScreenReport;
+
+		[self->itsModel lockModelData:&md2];
+		theScreenReport = md2->itsSyntheticReport;
+		[self->itsModel unlockModelData:&md2];
+		return theScreenReport;
+	};
+	CheckChange = ^(NSString *aWhat, SyntheticSettings aStart, SyntheticSetting aSetting, double aValue)
+	{
+		//	From aStart, one setting has become aValue and the others are as they were.
+		SyntheticSettings	theNow	= SettingsNow();
+
+		PutSyntheticSetting(&aStart, aSetting, aValue);
+		Check([SyntheticDifferences(&theNow, &aStart) length] == 0,
+			[NSString stringWithFormat:@"%@:  %@ should be %.10g and is %.10g (all that differs:  %@)", aWhat, SyntheticKey(aSetting),
+				GetSyntheticSetting(&aStart, aSetting), GetSyntheticSetting(&theNow, aSetting), SyntheticDifferences(&theNow, &aStart)]);
+	};
+	UseControl = ^(NSControl *aControl)	//	once its new value is set
+	{
+		(void) [aControl sendAction:[aControl action] to:[aControl target]];
+	};
+	UseOddSettings = ^
+	{
+		//	Every setting other than its default
+		[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+		{
+			const double	theOdd[NUM_SYNTHETIC_SETTINGS] = {1.0, SyntheticRadiusCustom, 1234.0, SyntheticThroughTiles, 27.5, 5.0, -15.0,
+															  1.5, 1.2, 0.3, 23.0, 0.4, 0.0, 0.0, 77.0};
+			unsigned int	n;
+
+			for (n = 0; n < NUM_SYNTHETIC_SETTINGS; n++)
+				PutSyntheticSetting(someSettings, (SyntheticSetting) n, theOdd[n]);
+		}];
+	};
+	CheckTexts = ^(NSString *aWhen)
+	{
+		NSString	*theTabTexts	= TextsThatDontFit(self->itsTabContents[DTP_TAB_SYNTHETIC]),
+					*theStatusTexts	= TextsThatDontFit(self->itsBottomView);
+
+		Check([theTabTexts length] == 0 && [theStatusTexts length] == 0,
+			[NSString stringWithFormat:@"%@, every text has room:  %@  %@", aWhen, theTabTexts, theStatusTexts]);
+	};
+	AnswerWhile = ^(NSString *aButton, void (^aDeed)(void))
+	{
+		//	Does aDeed, and answers the question that the program asks meanwhile, if any, with a click on aButton.
+		NSTimer	*theTimer;
+
+		theTimer = [NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *aTimer)
+		{
+			NSWindow	*theAlert	= [NSApp modalWindow];
+
+			if (theAlert == nil || FindButtonTitled([theAlert contentView], @"Open Hyperbolic First") == nil)
+				return;	//	(a long build shows its progress in a window of its own)
+			[aTimer invalidate];
+			theQuestions++;
+			theQuestion = @"";
+			(void) FindSubview([theAlert contentView], ^BOOL(NSView *aSubview)
+			{
+				if ([aSubview isKindOfClass:[NSTextField class]])
+					theQuestion = [theQuestion stringByAppendingFormat:@"%@  ", [(NSTextField *) aSubview stringValue]];
+				return NO;
+			});
+			WritePictureOfView([theAlert contentView], [theFolder stringByAppendingPathComponent:@"synthetic-field-2-question.png"]);
+			[FindButtonTitled([theAlert contentView], aButton) performClick:nil];
+			//	The modal loop looks whether it has been stopped only after an event, and a timer isn't one.
+			[NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0.0
+										windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+		}];
+		[[NSRunLoop currentRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
+		aDeed();
+		[theTimer invalidate];
+	};
+	ImageOfSize = ^NSBitmapImageRep *(CGSize aSize)
+	{
+		//	as File > Save Image makes it
+		return [NSBitmapImageRep imageRepWithData:[self->itsCurvedSpacesView imageAsPNGofSize:aSize alphaChannel:false]];
+	};
+	WriteJPEG = ^(NSBitmapImageRep *aPicture, NSString *aName)
+	{
+		[[aPicture representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @(0.85)}]
+			writeToFile:[theFolder stringByAppendingPathComponent:aName] atomically:YES];
+	};
+
+	if (theHubble == NULL || [theManager fileExistsAtPath:[theFolder stringByAppendingPathComponent:@"Deep Fields"]])
+	{
+		fprintf(stderr, "synthetic field:  FAILED:  the test needs a new folder, and %s was used before\n", [theFolder UTF8String]);
+		fprintf(stderr, "synthetic field:  0 checks, 1 failed\n");
+		[NSApp terminate:nil];
+		return;
+	}
+	[theLibrary setBundleFolder:	[theFolder stringByAppendingPathComponent:@"Deep Fields"]];
+	[theLibrary setDownloadFolder:	[theFolder stringByAppendingPathComponent:@"Downloaded"]];
+	[theLibrary setCacheFolder:		[theFolder stringByAppendingPathComponent:@"Prepared"]];
+	for (theText in @[[theLibrary bundleFolder], [theLibrary downloadFolder], [theLibrary cacheFolder]])
+		(void) [theManager createDirectoryAtPath:theText withIntermediateDirectories:YES attributes:nil error:NULL];
+
+	theTorus		= [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces/Deep Tiling/3-Torus.gen"];
+	theHyperbolic	= [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:kSyntheticFieldSpace];
+	[self openSpaceWithSavedState:theHyperbolic];
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings) { *someSettings = theStart; }];
+	Check([SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath(theHyperbolic)] && ! [self syntheticFieldShows],
+		@"Hyperbolic First opens for the test, with the synthetic field off");
+
+	//	---- The menus' commands ----
+
+	theShowItem		= MenuItemForCommand([NSApp mainMenu], CommandSyntheticField);
+	theBesideItem	= MenuItemForCommand([NSApp mainMenu], CommandDeepFieldsSideBySide);
+	Check(theShowItem != nil && [[theShowItem title] isEqualToString:@"Synthetic Deep Field"] && [[[theShowItem menu] title] isEqualToString:@"View"],
+		[NSString stringWithFormat:@"View > Synthetic Deep Field (it is in the menu %@)", [[theShowItem menu] title]]);
+	Check(theBesideItem != nil && [[theBesideItem title] isEqualToString:@"Deep Fields Side by Side"] && [[[theBesideItem menu] title] isEqualToString:@"Window"],
+		[NSString stringWithFormat:@"Window > Deep Fields Side by Side (it is in the menu %@)", [[theBesideItem menu] title]]);
+	Check(theShowItem != nil && [self validateMenuItem:theShowItem] && [theShowItem state] == NSControlStateValueOff
+		&& theBesideItem != nil && [self validateMenuItem:theBesideItem], @"both are enabled, and the first has no checkmark while the field is off");
+
+	//	---- The tab, with the field off ----
+
+	itsPanelMode = DTP_PANEL_SIMPLE;	//	which doesn't have the tab
+	[self layOutDeepTilingPanel];
+	[itsDeepTilingPanel orderOut:nil];
+	[self deepFieldShowSyntheticSettings];	//	the Deep Field window's Settings…
+	Spin(0.3);
+	Check([itsDeepTilingPanel isVisible] && itsPanelMode == DTP_PANEL_TABS
+		&& [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]] == DTP_TAB_SYNTHETIC, @"Settings\u2026 brings the panel, with the Synthetic tab");
+	theTab		= itsTabContents[DTP_TAB_SYNTHETIC];
+	theControls	= [NSMutableArray array];
+	theWrong	= 0;
+	for (NSView *theView in [theTab subviews])
+		if ([theView isKindOfClass:[NSButton class]] || [theView isKindOfClass:[NSSlider class]] || theView == itsSyntheticNumberText)
+		{
+			[theControls addObject:(NSControl *) theView];
+			if ([(NSControl *) theView isEnabled] != (theView == itsSyntheticCheckbox || theView == itsSyntheticBesideButton))
+				theWrong++;
+		}
+	Check([theControls count] == NUM_SYNTHETIC_SLIDERS + 10, [NSString stringWithFormat:@"the tab has %lu controls", (unsigned long) [theControls count]]);
+	Check(theWrong == 0, [NSString stringWithFormat:@"with the field off, the tab's checkbox and Beside the Real Field can be used and the others are dimmed (%u aren't so)", theWrong]);
+	CheckTexts(@"With the field off");
+
+	//	---- On and off ----
+
+	[self commandSyntheticField:theShowItem];
+	Check([self syntheticFieldShows] && [itsSyntheticCheckbox state] == NSControlStateValueOn
+		&& [self validateMenuItem:theShowItem] && [theShowItem state] == NSControlStateValueOn, @"the menu command shows the field, with checkmarks in the menu and the tab");
+	CheckChange(@"the menu command", theStart, SyntheticSettingOn, 1.0);
+	for (k = 0; k < NUM_SYNTHETIC_SLIDERS; k++)
+		if (gSyntheticSliders[k].itsSetting == SyntheticSettingCustomRadius)
+			theCustom = k;
+	theWrong = 0;
+	for (NSControl *theControl in theControls)
+		if ([theControl isEnabled] != (theControl != itsSyntheticSliders[theCustom]))
+			theWrong++;
+	Check(theWrong == 0, [NSString stringWithFormat:@"with the field on, every control can be used but the slider of a custom R (%u aren't so)", theWrong]);
+	CheckTexts(@"With the starting values");
+	Check([[itsSyntheticStartPopUp selectedItem] tag] == SyntheticStartClosest && [[itsSyntheticRadiusPopUp selectedItem] tag] == SyntheticRadiusMatched
+		&& [[itsSyntheticDensityPopUp selectedItem] tag] == SyntheticThroughSpace, @"the menus show the starting values");
+	[itsSyntheticCheckbox performClick:nil];
+	Check( ! [self syntheticFieldShows] && [itsSyntheticCheckbox state] == NSControlStateValueOff, @"a click on the tab's checkbox hides the field");
+	[itsSyntheticCheckbox performClick:nil];
+	Check([self syntheticFieldShows] && [itsSyntheticCheckbox state] == NSControlStateValueOn, @"and another shows it");
+
+	theCopy = nil;	//	the Simple form's checkbox
+	for (NSArray *theMirror in itsSimpleMirrors)
+		if (theMirror[1] == itsSyntheticCheckbox)
+			theCopy = theMirror[0];
+	Check(theCopy != nil && [theCopy state] == NSControlStateValueOn, @"the Simple form has a checkbox for the field, checked");
+	[theCopy setState:NSControlStateValueOff];
+	UseControl(theCopy);
+	Check( ! [self syntheticFieldShows] && [itsSyntheticCheckbox state] == NSControlStateValueOff, @"which hides the field");
+	[theCopy setState:NSControlStateValueOn];
+	UseControl(theCopy);
+	Check([self syntheticFieldShows] && [itsSyntheticCheckbox state] == NSControlStateValueOn && [theCopy state] == NSControlStateValueOn, @"and shows it");
+
+	//	---- The sliders, each at nine places, and a double-click on each ----
+
+	for (k = 0; k < NUM_SYNTHETIC_SLIDERS; k++)
+	{
+		theSetting	= gSyntheticSliders[k].itsSetting;
+		theTitle	= [NSString stringWithFormat:@"the slider \u201C%s\u201D", gSyntheticSliders[k].itsLabel];
+		if (k == theCustom)
+		{
+			[itsSyntheticRadiusPopUp selectItemWithTag:SyntheticRadiusCustom];
+			UseControl(itsSyntheticRadiusPopUp);
+		}
+		Check([itsSyntheticSliders[k] isEnabled], [theTitle stringByAppendingString:@" can be used"]);
+		theMin = [itsSyntheticSliders[k] minValue];
+		theMax = [itsSyntheticSliders[k] maxValue];
+		for (i = 0; i <= 8; i++)
+		{
+			s = SettingsNow();
+			v = theMin + (theMax - theMin) * i / 8.0;
+			[itsSyntheticSliders[k] setDoubleValue:v];
+			UseControl(itsSyntheticSliders[k]);
+			CheckChange([NSString stringWithFormat:@"%@ at %u of 8", theTitle, i], s, theSetting,
+				RoundSyntheticSetting(theSetting, gSyntheticSliders[k].itsLogFlag ? pow(10.0, v) : v));
+			t = SettingsNow();
+			v = GetSyntheticSetting(&t, theSetting);
+			Check(fabs([itsSyntheticSliders[k] doubleValue] - (gSyntheticSliders[k].itsLogFlag ? log10(v) : v)) < 1.0e-9
+				&& [[itsSyntheticValues[k] stringValue] length] > 0,
+				[NSString stringWithFormat:@"%@ at %u of 8 then shows the value kept, %g", theTitle, i, v]);
+			CheckTexts([NSString stringWithFormat:@"With %@ at %u of 8", theTitle, i]);
+		}
+		s = SettingsNow();
+		[self deepTilingRestoreDefault:itsSyntheticSliders[k]];	//	what a double-click sends
+		CheckChange([NSString stringWithFormat:@"a double-click on %@", theTitle], s, theSetting, GetSyntheticSetting(&theStart, theSetting));
+	}
+
+	//	---- The menus:  R, the density rule and the starting values ----
+
+	for (NSMenuItem *theItem in [itsSyntheticRadiusPopUp itemArray])
+	{
+		s = SettingsNow();
+		[itsSyntheticRadiusPopUp selectItem:theItem];
+		UseControl(itsSyntheticRadiusPopUp);
+		CheckChange([NSString stringWithFormat:@"R:  \u201C%@\u201D", [theItem title]], s, SyntheticSettingRadius, [theItem tag]);
+		[itsModel lockModelData:&md];
+		v = SyntheticRadius(md);
+		d = SyntheticCountInUltraDeepField(md);
+		[itsModel unlockModelData:&md];
+		Check(([theItem tag] == SyntheticRadiusMatched ? fabs(d - ULTRA_DEEP_FIELD_COUNT) < 0.001 * ULTRA_DEEP_FIELD_COUNT :
+				v == ([theItem tag] == SyntheticRadius253 ? 253.0 : [theItem tag] == SyntheticRadius4000 ? 4000.0 :
+					  [theItem tag] == SyntheticRadius1200000 ? 1.2e6 : s.itsCustomRadius))
+			&& fabs([itsSyntheticSliders[theCustom] doubleValue] - log10(v)) < 1.0e-9
+			&& [itsSyntheticSliders[theCustom] isEnabled] == ([theItem tag] == SyntheticRadiusCustom),
+			[NSString stringWithFormat:@"R with \u201C%@\u201D is %g megaparsecs, for %g galaxies in the Ultra Deep Field;  the slider shows it, and moves only for Custom",
+				[theItem title], v, d]);
+		CheckTexts([NSString stringWithFormat:@"With R \u201C%@\u201D", [theItem title]]);
+	}
+	Check([itsSyntheticRadiusPopUp numberOfItems] == NUM_SYNTHETIC_RADIUS_CHOICES && [itsSyntheticDensityPopUp numberOfItems] == NUM_SYNTHETIC_DENSITY_RULES,
+		@"the menus have every choice");
+	for (i = 0; i < NUM_SYNTHETIC_DENSITY_RULES; i++)
+	{
+		s = SettingsNow();
+		[itsSyntheticDensityPopUp selectItemAtIndex:NUM_SYNTHETIC_DENSITY_RULES - 1 - i];
+		UseControl(itsSyntheticDensityPopUp);
+		CheckChange([NSString stringWithFormat:@"spread evenly:  \u201C%@\u201D", [itsSyntheticDensityPopUp titleOfSelectedItem]], s, SyntheticSettingDensity,
+			[[itsSyntheticDensityPopUp selectedItem] tag]);
+	}
+	Check([[itsSyntheticDensityPopUp itemAtIndex:0] tag] == SyntheticThroughSpace && [[itsSyntheticDensityPopUp itemAtIndex:1] tag] == SyntheticThroughTiles,
+		@"the density rule's two choices");
+	for (i = 0; i < NUM_SYNTHETIC_STARTS; i++)
+	{
+		UseOddSettings();
+		Check([[itsSyntheticStartPopUp selectedItem] tag] == -1 && ! [[itsSyntheticStartPopUp selectedItem] isEnabled],
+			@"other settings than the starting values are \u201CYour own\u201D, which can't be chosen");
+		CheckTexts(@"With settings of one's own");
+		s = SettingsNow();
+		UseControl(itsSyntheticStartPopUp);
+		t = SettingsNow();
+		Check([SyntheticDifferences(&s, &t) length] == 0, @"and \u201CYour own\u201D changes nothing");
+		[itsSyntheticStartPopUp selectItemWithTag:NUM_SYNTHETIC_STARTS - 1 - i];
+		UseControl(itsSyntheticStartPopUp);
+		StartSyntheticSettings(&s, (SyntheticStart) (NUM_SYNTHETIC_STARTS - 1 - i));
+		t		= SettingsNow();
+		theText	= [itsSyntheticStartNote stringValue];
+		Check([SyntheticDifferences(&s, &t) length] == 0 && [[itsSyntheticStartPopUp selectedItem] tag] == (NSInteger) (NUM_SYNTHETIC_STARTS - 1 - i),
+			[NSString stringWithFormat:@"the starting values \u201C%@\u201D (different:  %@)", [itsSyntheticStartPopUp titleOfSelectedItem], SyntheticDifferences(&s, &t)]);
+		Check([theText isEqualToString:(NUM_SYNTHETIC_STARTS - 1 - i == SyntheticStartMeasured ? @"Numbers, sizes and colors as measured nearby." :
+			@"Sizes × 2 and 5% young stars are chosen to match Hubble's picture, not measured.")],
+			[NSString stringWithFormat:@"the note says what is measured:  %@", theText]);
+		CheckTexts(@"With those starting values");
+	}
+
+	//	---- The checkboxes, the field's number and the buttons ----
+
+	for (i = 0; i < 4; i++)
+	{
+		theButton	= (i < 2 ? itsSyntheticBlurCheckbox : itsSyntheticSkyCheckbox);
+		theSetting	= (i < 2 ? SyntheticSettingBlur : SyntheticSettingSky);
+		s			= SettingsNow();
+		[theButton performClick:nil];
+		CheckChange([NSString stringWithFormat:@"a click on \u201C%@\u201D", [theButton title]], s, theSetting, GetSyntheticSetting(&s, theSetting) == 0.0);
+	}
+	for (NSArray *theCase in @[@[@"12,345", @(12345)], @[@"no number", @(12345)], @[@" 42 ", @(42)], @[@"0", @(1)], @[@"7654321", @(MAX_SYNTHETIC_FIELD_NUMBER)]])
+	{
+		s = SettingsNow();
+		[itsSyntheticNumberText setStringValue:theCase[0]];
+		UseControl(itsSyntheticNumberText);
+		Spin(0.1);
+		CheckChange([NSString stringWithFormat:@"\u201C%@\u201D typed as the field's number", theCase[0]], s, SyntheticSettingFieldNumber, [theCase[1] doubleValue]);
+		Check([[itsSyntheticNumberText stringValue] isEqualToString:[theCase[1] stringValue]],
+			[NSString stringWithFormat:@"after \u201C%@\u201D the number in use shows (%@)", theCase[0], [itsSyntheticNumberText stringValue]]);
+	}
+	for (i = 0; i < 3; i++)
+	{
+		s				= SettingsNow();
+		theOldNumber	= s.itsFieldNumber;
+		[itsSyntheticNewFieldButton performClick:nil];
+		t = SettingsNow();
+		CheckChange(@"New Field", s, SyntheticSettingFieldNumber, t.itsFieldNumber);
+		Check(t.itsFieldNumber != theOldNumber && t.itsFieldNumber >= 1 && t.itsFieldNumber <= MAX_SYNTHETIC_FIELD_NUMBER,
+			[NSString stringWithFormat:@"New Field brings another field (%u after %u)", t.itsFieldNumber, theOldNumber]);
+	}
+	[self deepFieldSetMainFieldOfView:60.0];
+	[itsSyntheticWidthButton performClick:nil];
+	v = 2.0 * atan(0.5 * 6200.0 * 0.03 / 3600.0 * PI/180.0) * 180.0/PI;	//	the published picture's 6,200 pixels of 0.03 arcseconds
+	Check(fabs([self deepFieldMainFieldOfView] - v) < 1.0e-9,
+		[NSString stringWithFormat:@"Ultra Deep Field's Width gives a field of view of %.6f° (%.6f° expected)", [self deepFieldMainFieldOfView], v]);
+
+	//	---- Restore Default, in the menu of each setting's name, slider or checkbox ----
+
+	theKeys = [NSMutableSet set];
+	for (NSView *theView in [theTab subviews])
+		for (NSMenuItem *theItem in [[theView menu] itemArray])
+		{
+			theKey = [theItem representedObject];
+			if ( ! [theKey isKindOfClass:[NSString class]] || ! [theKey hasPrefix:@"Synthetic."] )
+				continue;
+			[theKeys addObject:theKey];
+			UseOddSettings();
+			s = SettingsNow();
+			(void) [NSApp sendAction:[theItem action] to:[theItem target] from:theItem];
+			if ([theKey isEqualToString:kSettingSyntheticGroup])
+				StartSyntheticSettings(&s, SyntheticStartClosest);
+			for (i = 0; i < NUM_SYNTHETIC_SETTINGS; i++)
+				if ([theKey isEqualToString:SyntheticKey(i)])
+					PutSyntheticSetting(&s, (SyntheticSetting) i, GetSyntheticSetting(&theStart, (SyntheticSetting) i));
+			t = SettingsNow();
+			Check([[theItem title] isEqualToString:@"Restore Default"] && [SyntheticDifferences(&s, &t) length] == 0,
+				[NSString stringWithFormat:@"%@ of %@ (wrong:  %@)", [theItem title], theKey, SyntheticDifferences(&s, &t)]);
+		}
+	Check([theKeys count] == NUM_SYNTHETIC_SETTINGS + 1, [NSString stringWithFormat:@"%lu settings can be restored, one by one or together", (unsigned long) [theKeys count]]);
+	UseOddSettings();
+	s = SettingsNow();
+	theWrong = 0;
+	for (i = 0; i < NUM_SYNTHETIC_SETTINGS; i++)
+		if (GetSyntheticSetting(&s, (SyntheticSetting) i) == GetSyntheticSetting(&theStart, (SyntheticSetting) i))
+			theWrong++;
+	Check(theWrong == 0, [NSString stringWithFormat:@"(the settings that these checks start from are none of them the default;  %u are)", theWrong]);
+
+	//	---- Kept in a saved view, and with the space ----
+
+	theSaved = [[self contentsForSavedView] mutableCopy];
+	theWrong = 0;
+	for (theKey in [theSaved objectForKey:kSavedViewSettings])
+		if ([theKey hasPrefix:@"Synthetic."])
+			theWrong++;
+	Check(theWrong == NUM_SYNTHETIC_SETTINGS, [NSString stringWithFormat:@"a saved view holds the %d settings (%u)", NUM_SYNTHETIC_SETTINGS, theWrong]);
+	//	(the settings as a file gives them back)
+	[theSaved setObject:[NSPropertyListSerialization propertyListWithData:[NSPropertyListSerialization dataWithPropertyList:[theSaved objectForKey:kSavedViewSettings]
+																			format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL]
+																  options:NSPropertyListImmutable format:NULL error:NULL]
+				 forKey:kSavedViewSettings];
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings) { *someSettings = theStart; }];
+	Check([self openSavedView:theSaved named:@"the test's"], @"the view opens");
+	t = SettingsNow();
+	Check([SyntheticDifferences(&s, &t) length] == 0 && [self syntheticFieldShows],
+		[NSString stringWithFormat:@"and brings the field back with its settings (different:  %@)", SyntheticDifferences(&s, &t)]);
+	[self openSpaceWithSavedState:theTorus];
+	Check([SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath(theTorus)] && ! [self syntheticFieldShows], @"another space opens without the field");
+	[self openSpaceWithSavedState:theHyperbolic];
+	t = SettingsNow();
+	Check([SyntheticDifferences(&s, &t) length] == 0 && [self syntheticFieldShows],
+		[NSString stringWithFormat:@"and back in the first, the field shows again with its settings (different:  %@)", SyntheticDifferences(&s, &t)]);
+
+	//	---- In a space that isn't hyperbolic ----
+
+	[self openSpaceWithSavedState:theTorus];
+	Check([itsSyntheticCheckbox isEnabled] && [itsSyntheticCheckbox state] == NSControlStateValueOff && [[itsSyntheticNote stringValue] hasPrefix:@"This space isn't hyperbolic."],
+		[NSString stringWithFormat:@"in 3-Torus the tab says so:  %@", [itsSyntheticNote stringValue]]);
+	CheckTexts(@"In 3-Torus");
+	AnswerWhile(@"Cancel", ^{ [self->itsSyntheticCheckbox performClick:nil]; });
+	Check(theQuestions == 1 && [theQuestion containsString:@"The synthetic deep field needs a hyperbolic space."]
+		&& ! [self syntheticFieldShows] && [itsSyntheticCheckbox state] == NSControlStateValueOff
+		&& [SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath(theTorus)],
+		[NSString stringWithFormat:@"the checkbox asks first, and Cancel changes nothing (%u questions;  \u201C%@\u201D)", theQuestions, theQuestion]);
+	AnswerWhile(@"Open Hyperbolic First", ^{ [self commandSyntheticField:nil]; });
+	Check(theQuestions == 2 && [self syntheticFieldShows] && [SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath(theHyperbolic)],
+		[NSString stringWithFormat:@"the menu command asks too, and Open Hyperbolic First opens it with the field (%u questions)", theQuestions]);
+	[self commandFlatComparison:self];
+	Check(itsHyperbolicFilePath != nil && ! [self syntheticFieldShows] && [[itsSyntheticNote stringValue] hasPrefix:@"It needs the hyperbolic space"],
+		[NSString stringWithFormat:@"the flat comparison is without the field, and the tab says so:  %@", [itsSyntheticNote stringValue]]);
+	CheckTexts(@"In the flat comparison");
+	AnswerWhile(@"Cancel", ^{ [self commandSyntheticField:nil]; });
+	Check(theQuestions == 2 && itsHyperbolicFilePath == nil && [self syntheticFieldShows],
+		@"the field brings the hyperbolic space back from the flat comparison, without a question");
+
+	//	---- Images, against the C code's picture of the same view ----
+
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)	//	(the sky's grain hides small mistakes)
+		{ *someSettings = theStart;  someSettings->itsFlag = true;  someSettings->itsSkyFlag = false; }];
+	[self applySettingInPlace:kSettingLegend value:@NO];
+	[self deepFieldSetBrightness:0.0 logStretch:0.0];
+	[self deepFieldSetMainFieldOfView:0.2];
+	theOwn = nil;
+	for (i = 0; i < 4; i++)
+	{
+		theSize = [itsCurvedSpacesView convertSizeToBacking:[itsCurvedSpacesView bounds].size];
+		if (i == 1)
+			theSize = CGSizeMake(1201.0, 801.0);
+		if (i == 2)
+		{
+			[self applySettingInPlace:kSettingLightBackground value:@YES];
+			[self applySettingInPlace:kSettingRedshiftColors value:@((int) RedshiftColoringSpectrum)];
+		}
+		if (i == 3)
+		{
+			[self applySettingInPlace:kSettingLightBackground value:@NO];
+			[self applySettingInPlace:kSettingRedshiftColors value:@((int) RedshiftColoringNone)];
+			[self applySettingInPlace:kSettingLegend value:@YES];
+		}
+		theTitle	= (i == 0 ? @"the view" : i == 1 ? @"another size" : i == 2 ? @"a light background and redshift colors" : @"the legend");
+		thePicture	= ImageOfSize(theSize);
+		w			= (size_t) [thePicture pixelsWide];
+		h			= (size_t) [thePicture pixelsHigh];
+		Check(w == (size_t) floor(theSize.width) && h == (size_t) floor(theSize.height),
+			[NSString stringWithFormat:@"%@:  the image has %zu × %zu pixels, asked for %.1f × %.1f", theTitle, w, h, theSize.width, theSize.height]);
+		theImage	= PixelsOfPicture(thePicture, kCGColorSpaceDisplayP3);
+		theOwn		= [NSMutableData dataWithLength:4 * w * h];
+		[itsModel lockModelData:&md];
+		theError	= MakeSyntheticPicture(md, (unsigned int) w, (unsigned int) h, 0, true, [theOwn mutableBytes], 4 * w);
+		theWhole	= md->itsSyntheticReport;
+		[itsModel unlockModelData:&md];
+		d = PictureDifference([theImage bytes], [theOwn bytes], w, h, false, false, &theLargest);
+		m = fmin(PictureDifference([theImage bytes], [theOwn bytes], w, h, true, false, NULL),
+				 PictureDifference([theImage bytes], [theOwn bytes], w, h, false, true, NULL));
+		fprintf(stderr, "synthetic field:  %s, %zu × %zu pixels with %u galaxies:  the image differs from the C code's picture by %.3f of 255 on average, %u at most;  from that turned over, by %.1f\n",
+			[theTitle UTF8String], w, h, theWhole.itsNumGalaxies, d, theLargest, m);
+		if (i < 3)
+			Check(theError == NULL && theWhole.itsNumGalaxies > 1000 && theLargest <= 2 && m > 20.0 * d && m > 1.0,
+				[NSString stringWithFormat:@"%@:  the image is the C code's picture, the right way up and around", theTitle]);
+		else
+		{
+			//	The legend is in the lower left corner, so the upper half has only the field.
+			(void) PictureDifference([theImage bytes], [theOwn bytes], w, h/2, false, false, &j);
+			Check(theError == NULL && theLargest > 100 && j <= 2, @"the legend shows over the field, below the middle");
+		}
+	}
+
+	//	---- The screen, at rest and while the view turns ----
+
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings) { someSettings->itsSkyFlag = true; }];
+	[self deepFieldSetMainFieldOfView:10.0];
+	for (j = 0; j < 2; j++)
+	{
+		if (j == 1)
+		{
+			//	The view turns for two seconds, a little every sixtieth, and rests.
+			memset(&theReport, 0, sizeof(theReport));
+			theWrong = 0;
+			MatrixRotation(&theIncrement, 0.001, 0.0015, 0.0005);
+			for (i = 0; i < 120; i++)
+			{
+				[itsModel lockModelData:&md];
+				MatrixProduct(&theIncrement, &md->itsUserBodyPlacement, &md->itsUserBodyPlacement);
+				md->itsChangeCount++;
+				[itsModel unlockModelData:&md];
+				Spin(1.0 / 60.0);
+				theWhole = ReportNow();
+				if (theWhole.itsMagnitudeCut != theReport.itsMagnitudeCut || theWhole.itsNumGalaxies != theReport.itsNumGalaxies)
+					theWrong++;
+				theReport = theWhole;
+			}
+			[itsModel lockModelData:&md];
+			theWrong = (md->itsUserSpeed == 0.0 ? theWrong : 0);	//	(only the test moves the view)
+			[itsModel unlockModelData:&md];
+			fprintf(stderr, "synthetic field:  while the view turned for 120 steps, the screen's report changed %u times, last to %u galaxies down to magnitude %.2f\n",
+				theWrong, theReport.itsNumGalaxies, theReport.itsMagnitudeCut);
+			Check(theWrong >= 10, [NSString stringWithFormat:@"the screen follows a view that turns (%u pictures)", theWrong]);
+		}
+		else
+		{
+			[itsModel lockModelData:&md];
+			memset(&md->itsSyntheticReport, 0, sizeof(md->itsSyntheticReport));
+			md->itsChangeCount++;
+			[itsModel unlockModelData:&md];
+		}
+		Spin(2.0);
+		theReport	= ReportNow();
+		theSize		= [itsCurvedSpacesView convertSizeToBacking:[itsCurvedSpacesView bounds].size];
+		w			= (size_t) floor(theSize.width);
+		h			= (size_t) floor(theSize.height);
+		theOwn		= [NSMutableData dataWithLength:4 * w * h];
+		[itsModel lockModelData:&md];
+		(void) MakeSyntheticPicture(md, (unsigned int) w, (unsigned int) h, 0, true, [theOwn mutableBytes], 4 * w);
+		theWhole = md->itsSyntheticReport;
+		md->itsSyntheticReport = theReport;
+		[itsModel unlockModelData:&md];
+		Check(theReport.itsNumGalaxies > 1000 && theReport.itsNumGalaxies == theWhole.itsNumGalaxies && theReport.itsMagnitudeCut == theWhole.itsMagnitudeCut
+			&& theReport.itsBudgetCut == theWhole.itsBudgetCut,
+			[NSString stringWithFormat:@"%@, the screen shows the whole picture:  %u galaxies down to %.4f (%u down to %.4f expected)", (j == 0 ? @"at rest" : @"after a turn"),
+				theReport.itsNumGalaxies, theReport.itsMagnitudeCut, theWhole.itsNumGalaxies, theWhole.itsMagnitudeCut]);
+		[self refreshDeepTilingPanel];
+		SyntheticCountText(&theReport, theBuffer, sizeof(theBuffer));
+		Check([[itsCountLabel stringValue] isEqualToString:@(theBuffer)], [NSString stringWithFormat:@"the panel counts them:  %@", [itsCountLabel stringValue]]);
+		[itsModel lockModelData:&md];
+		SyntheticModelText(md, theBuffer, sizeof(theBuffer));
+		[itsModel unlockModelData:&md];
+		Check([[itsSpaceLabel stringValue] isEqualToString:@(theBuffer)], [NSString stringWithFormat:@"and says what R gives:  %@", [itsSpaceLabel stringValue]]);
+		CheckTexts(@"With the frame budget's cut");
+	}
+	WritePictureOfView([itsDeepTilingPanel contentView], [theFolder stringByAppendingPathComponent:@"synthetic-field-1-panel.png"]);
+	WriteJPEG(ImageOfSize([itsCurvedSpacesView convertSizeToBacking:[itsCurvedSpacesView bounds].size]), @"synthetic-field-3-10-degrees.jpg");
+
+	//	---- How long the pictures take on this Mac ----
+
+	for (j = 0; j < 2; j++)
+	{
+		theSize = [itsCurvedSpacesView convertSizeToBacking:[itsCurvedSpacesView bounds].size];
+		if (j == 1)
+			theSize = CGSizeMake(2880.0, 1800.0);
+		w		= (size_t) floor(theSize.width);
+		h		= (size_t) floor(theSize.height);
+		theOwn	= [NSMutableData dataWithLength:4 * w * h];
+		for (i = 0; i < 3; i++)
+		{
+			v = (i == 0 ? DeepFieldMatchingFieldOfView(theHubble, w, h) : i == 1 ? 10.0 : 90.0);
+			theText = @"";
+			[itsModel lockModelData:&md];
+			d = md->itsFieldOfView;
+			md->itsFieldOfView = v;
+			for (k = 0; k < NUM_SYNTHETIC_LEVELS; k++)
+			{
+				theStartTime	= [NSDate timeIntervalSinceReferenceDate];
+				(void) MakeSyntheticPicture(md, (unsigned int) w, (unsigned int) h, k, true, [theOwn mutableBytes], 4 * w);
+				theText			= [theText stringByAppendingFormat:@"%s%.0f", (k == 0 ? "" : ", "), 1000.0 * ([NSDate timeIntervalSinceReferenceDate] - theStartTime)];
+			}
+			md->itsFieldOfView = d;
+			[itsModel unlockModelData:&md];
+			fprintf(stderr, "synthetic field:  a view of %zu × %zu pixels and %.4g°:  the whole picture and the five quicker ones take %s thousandths of a second\n",
+				w, h, v, [theText UTF8String]);
+		}
+	}
+
+	//	---- Beside a real field, which here is the synthetic one's own picture ----
+
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+		{ *someSettings = theStart;  someSettings->itsFlag = true;  someSettings->itsSkyFlag = false; }];
+	[self applySettingInPlace:kSettingLegend value:@NO];
+	w = theHubble->itsWidthPx;
+	h = theHubble->itsHeightPx;
+	theStandIn = [NSMutableData dataWithLength:4 * w * h];
+	[itsModel lockModelData:&md];
+	d						= md->itsFieldOfView;
+	md->itsFieldOfView		= DeepFieldMatchingFieldOfView(theHubble, w, h);
+	theError				= MakeSyntheticPicture(md, (unsigned int) w, (unsigned int) h, 0, false, [theStandIn mutableBytes], 4 * w);
+	md->itsFieldOfView		= d;
+	[itsModel unlockModelData:&md];
+	@autoreleasepool	//	(several times 150 megabytes)
+	{
+		Check(theError == NULL && [[PictureOfPixels(theStandIn, w, h, kCGColorSpaceSRGB) TIFFRepresentation]
+									writeToFile:[[theLibrary bundleFolder] stringByAppendingPathComponent:@(theHubble->itsFile)] atomically:YES],
+			@"the stand-in for the Ultra Deep Field's file is made");
+	}
+	theStandIn = nil;
+
+	[itsSyntheticBesideButton performClick:nil];
+	Check(itsDeepField != nil && [[itsDeepField window] isVisible] && [itsDeepField field] == theHubble, @"Beside the Real Field opens the Deep Field window on the Ultra Deep Field");
+	Check( ! [itsDeepTilingPanel isVisible] && ! [theDefaults boolForKey:kPrefPanelHidden], @"and the panel hides, but not for the next launch");
+	theVisible				= [[itsWindow screen] visibleFrame];
+	theFrame				= theVisible;
+	theFrame.size.width		= floor(0.5 * NSWidth(theVisible));
+	Check(NSEqualRects([itsWindow frame], theFrame),
+		[NSString stringWithFormat:@"the main window is the screen's left half (%@ of %@)", NSStringFromRect([itsWindow frame]), NSStringFromRect(theVisible)]);
+	theFrame.origin.x		= NSMaxX(theVisible) - NSWidth(theFrame);
+	Check(NSEqualRects([[itsDeepField window] frame], theFrame),
+		[NSString stringWithFormat:@"and the Deep Field window the right half (%@)", NSStringFromRect([[itsDeepField window] frame])]);
+	theFieldView = [itsDeepField fieldView];
+	for (i = 0; i < 1200 && [theFieldView pyramid] == nil; i++)
+		Spin(0.1);
+	Check([theFieldView pyramid] != nil, @"the field's picture is prepared");
+	fprintf(stderr, "synthetic field:  the stand-in's picture took about %.1f seconds to prepare\n", 0.1 * i);
+	Spin(0.5);
+	theSize = [itsCurvedSpacesView bounds].size;
+	Check(fabs([self deepFieldMainFieldOfView] - DeepFieldMatchingFieldOfView(theHubble, theSize.width, theSize.height)) < 1.0e-9,
+		[NSString stringWithFormat:@"the main view is as wide as the field, %.6f°", [self deepFieldMainFieldOfView]]);
+	[theFieldView setSynchronousLoading:true];
+	theContent = [[itsDeepField window] contentView];
+	for (i = 0; i < 3; i++)
+	{
+		if (i == 1)	//	The Deep Field window follows the main view's zoom.
+		{
+			[self deepFieldSetMainFieldOfView:0.5 * [self deepFieldMainFieldOfView]];
+			Spin(0.5);
+		}
+		if (i == 2)	//	and the main view the Deep Field window's brightness and stretch
+		{
+			[self deepFieldSetMainFieldOfView:2.0 * [self deepFieldMainFieldOfView]];
+			for (j = 0; j < 2; j++)
+			{
+				theSlider = (NSSlider *) FindSubview(theContent, ^BOOL(NSView *aSubview)
+				{
+					return [aSubview isKindOfClass:[NSSlider class]] && [(NSSlider *) aSubview action] == NSSelectorFromString(@"stretchChanged:")
+						&& ([(NSSlider *) aSubview maxValue] == 1.0) == (j == 1);
+				});
+				[theSlider setDoubleValue:(j == 0 ? 1.0 : 0.4)];
+				UseControl(theSlider);
+			}
+			Spin(0.5);
+			[itsModel lockModelData:&md];
+			v = md->itsBrightness;
+			[itsModel unlockModelData:&md];
+			s = SettingsNow();
+			Check(v == 2.0 && s.itsStretch == 0.4, [NSString stringWithFormat:@"the Deep Field window's sliders set the main view's too (a brightness of %g and a stretch of %g)", v, s.itsStretch]);
+		}
+		theTitle	= (i == 0 ? @"at the field's width" : i == 1 ? @"at half of it" : @"brighter, with the faint parts raised");
+		theSize		= [itsCurvedSpacesView convertSizeToBacking:[itsCurvedSpacesView bounds].size];
+		thePicture	= ImageOfSize(theSize);
+		w			= (size_t) [thePicture pixelsWide];
+		h			= (size_t) [thePicture pixelsHigh];
+		theOwn		= PixelsOfPicture(thePicture, kCGColorSpaceSRGB);
+		thePicture	= [theFieldView bitmapImageRepForCachingDisplayInRect:[theFieldView bounds]];
+		[theFieldView cacheDisplayInRect:[theFieldView bounds] toBitmapImageRep:thePicture];
+		w2			= (size_t) [thePicture pixelsWide];
+		h2			= (size_t) [thePicture pixelsHigh];
+		theImage	= PixelsOfPicture(thePicture, kCGColorSpaceSRGB);
+		hw			= (int) (MIN(w, w2) / 4);	//	the middle, without the field's scale bar and navigator
+		hh			= (int) (MIN(h, h2) / 4);
+		for (k = 0; k < 4; k++)
+			c[k] = PictureCorrelation([theOwn bytes], w, h, [theImage bytes], w2, h2, (k == 1 ? 0.95 : k == 2 ? 1.05 : 1.0), k == 3, hw, hh);
+		fprintf(stderr, "synthetic field:  side by side %s:  the views' middles, of %d × %d pixels, correlate by %.3f;  with one drawn 5%% smaller or larger by %.3f and %.3f, and mirrored by %.3f\n",
+			[theTitle UTF8String], 2 * hw, 2 * hh, c[0], c[1], c[2], c[3]);
+		Check(c[0] >= 0.9 && c[0] - fmax(c[1], c[2]) >= 0.1 && c[3] < 0.3,
+			[NSString stringWithFormat:@"side by side %@, both windows show the same galaxies at one scale (%.3f, %.3f, %.3f, %.3f)", theTitle, c[0], c[1], c[2], c[3]]);
+	}
+
+	//	The row of buttons in the Deep Field window
+	theButton = FindButtonTitled(theContent, @"As in the File");
+	[theButton performClick:nil];
+	[itsModel lockModelData:&md];
+	v = md->itsBrightness;
+	[itsModel unlockModelData:&md];
+	s = SettingsNow();
+	Check(theButton != nil && v == 1.0 && s.itsStretch == 0.0, @"As in the File takes the brightness and the stretch away in both windows");
+	theButton = FindButtonTitled(theContent, @"New Field");
+	[theButton performClick:nil];
+	t = SettingsNow();
+	CheckChange(@"the Deep Field window's New Field", s, SyntheticSettingFieldNumber, t.itsFieldNumber);
+	Check(theButton != nil && [theButton isEnabled] && t.itsFieldNumber != s.itsFieldNumber, @"which brings another field");
+	theCopy = FindButtonTitled(theContent, @"Synthetic field in the main view");
+	Check(theCopy != nil && [theCopy state] == NSControlStateValueOn, @"its checkbox is checked");
+	[theCopy performClick:nil];
+	Spin(0.3);
+	Check( ! [self syntheticFieldShows] && ! [theButton isEnabled], @"and takes the field out of the main view, where New Field then has nothing to do");
+	[theCopy performClick:nil];
+	Spin(0.3);
+	Check([self syntheticFieldShows] && [theButton isEnabled], @"and brings it back");
+	Check( ! [itsDeepTilingPanel isVisible], @"the panel has stayed hidden");
+	[self commandDeepTilingPanel:nil];
+	Check([itsDeepTilingPanel isVisible], @"and Command-D brings it back");
+	[self commandDeepTilingPanel:nil];
+	theButton = FindButtonTitled(theContent, @"Settings\u2026");
+	[theButton performClick:nil];
+	Check(theButton != nil && [itsDeepTilingPanel isVisible], @"as Settings\u2026 does");
+	[itsDeepTilingPanel orderOut:nil];
+
+	//	Pictures to look at, with the sky, as a user sees the two
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings) { *someSettings = theStart;  someSettings->itsFlag = true; }];
+	[self applySettingInPlace:kSettingLegend value:@YES];
+	Spin(0.5);
+	WriteJPEG(ImageOfSize([itsCurvedSpacesView convertSizeToBacking:[itsCurvedSpacesView bounds].size]), @"synthetic-field-4-main-view.jpg");
+	thePicture = [theContent bitmapImageRepForCachingDisplayInRect:[theContent bounds]];
+	[theContent cacheDisplayInRect:[theContent bounds] toBitmapImageRep:thePicture];
+	WriteJPEG(thePicture, @"synthetic-field-5-deep-field-window.jpg");
+	[[itsDeepField window] orderOut:nil];
+	(void) [self showSyntheticField:false asking:false];
+
+	fprintf(stderr, "synthetic field:  %u checks, %u failed\n", theChecks, theFailures);
+	[NSApp terminate:nil];
+}
+
 - (void)makeDeepTilingPanel
 {
 	NSView						*theTab;
@@ -5135,6 +6091,115 @@ CleanUpOpenSpace:
 	y -= 34.0;
 	itsDepthCueNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
 
+	//	==== Synthetic (added December 2026, version 6.3.13) ====
+	theTab								= AddTab(itsTabView, @"Synthetic");
+	itsTabContents[DTP_TAB_SYNTHETIC]	= theTab;
+	y									= H - DTP_TAB_MARGIN - 20.0;
+	itsSyntheticCheckbox = AddCheckbox(theTab, @"Show a synthetic deep field in place of the tiling",
+							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(syntheticCheckboxChanged:));
+	[itsSyntheticCheckbox setToolTip:@"Draws galaxies at the numbers, sizes and colors measured nearby, as de Sitter's universe would show them, in place of the tiles and their objects.  A tile may hold billions of galaxies, so the program makes only those in the view.  The field needs a hyperbolic space."];
+	AttachRestoreDefaultMenu(itsSyntheticCheckbox, SyntheticKey(SyntheticSettingOn), self);
+	y -= 18.0;
+	itsSyntheticNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 16.0), true);
+
+	y -= 32.0;
+	theLabel = AddLabel(theTab, @"Starting values:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, kSettingSyntheticGroup, self);
+	itsSyntheticStartPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+							self, @selector(syntheticStartChosen:));
+	[itsSyntheticStartPopUp addItemWithTitle:@"Closest to the Ultra Deep Field"];
+	[[itsSyntheticStartPopUp lastItem] setTag:SyntheticStartClosest];
+	[itsSyntheticStartPopUp addItemWithTitle:@"Measured nearby, unchanged"];
+	[[itsSyntheticStartPopUp lastItem] setTag:SyntheticStartMeasured];
+	[itsSyntheticStartPopUp addItemWithTitle:@"Your own"];	//	shown when the settings are neither, never chosen
+	[[itsSyntheticStartPopUp lastItem] setTag:-1];
+	[[itsSyntheticStartPopUp lastItem] setEnabled:NO];
+	[itsSyntheticStartPopUp setToolTip:[NSString stringWithFormat:@"The closest match makes the galaxies %.3g times as large as those measured nearby, with %.0f%% of the light of spirals and irregulars from young stars.  That brings the picture closest to the one that the Space Telescope Science Institute published of the Hubble Ultra Deep Field in 2004.  Those two values are chosen to match, not measured.  The other set keeps the sizes and colors measured nearby.  Both choose R to match the number of galaxies.",
+		SYNTHETIC_CLOSEST_SIZE_FACTOR, 100.0 * SYNTHETIC_CLOSEST_YOUNG_SHARE]];
+	y -= 30.0;
+	itsSyntheticStartNote = AddLabel(theTab, @"", NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 30.0), true);
+
+	y -= 30.0;
+	theLabel = AddLabel(theTab, @"Radius R:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, SyntheticKey(SyntheticSettingRadius), self);
+	itsSyntheticRadiusPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+							self, @selector(syntheticChoiceMade:));
+	[itsSyntheticRadiusPopUp addItemWithTitle:@"Matched to the Ultra Deep Field's count"];
+	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadiusMatched];
+	[itsSyntheticRadiusPopUp addItemWithTitle:@"253 megaparsecs"];
+	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadius253];
+	[itsSyntheticRadiusPopUp addItemWithTitle:@"4,000 megaparsecs"];
+	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadius4000];
+	[itsSyntheticRadiusPopUp addItemWithTitle:@"1,200,000 megaparsecs"];
+	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadius1200000];
+	[itsSyntheticRadiusPopUp addItemWithTitle:@"Custom"];
+	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadiusCustom];
+	[itsSyntheticRadiusPopUp setToolTip:@"R, the radius of de Sitter's universe, sets how far away the galaxies are, and so how many a tile holds and how large and bright they look.  Matched is the R with which the model has 10,040 galaxies down to magnitude 29 in the Hubble Ultra Deep Field's 11 square arcminutes, as many as its catalog.  That R is chosen to match, not measured."];
+
+	for (k = 0; k < NUM_SYNTHETIC_SLIDERS; k++)
+	{
+		//	The slider of a custom R comes first, below R's choices, and then the density rule's choices.
+		if (k == 1)
+		{
+			y -= 30.0;
+			theLabel = AddLabel(theTab, @"Spread evenly:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+			AttachRestoreDefaultMenu(theLabel, SyntheticKey(SyntheticSettingDensity), self);
+			itsSyntheticDensityPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+									self, @selector(syntheticChoiceMade:));
+			[itsSyntheticDensityPopUp addItemWithTitle:@"Through space"];
+			[[itsSyntheticDensityPopUp lastItem] setTag:SyntheticThroughSpace];
+			[itsSyntheticDensityPopUp addItemWithTitle:@"Through the tiles"];
+			[[itsSyntheticDensityPopUp lastItem] setTag:SyntheticThroughTiles];
+			[itsSyntheticDensityPopUp setToolTip:@"Through space:  every cubic megaparsec of de Sitter's space holds as many galaxies, near or far, so an image of a tile at the redshift z shows only the share 1/(z + 1)³ of its galaxies.  Through the tiles:  every image of a tile shows all of its galaxies."];
+			y -= 2.0;
+		}
+		y -= SYNTHETIC_ROW_PITCH;
+		theLabel = AddLabel(theTab, @(gSyntheticSliders[k].itsLabel), NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+		AttachRestoreDefaultMenu(theLabel, SyntheticKey(gSyntheticSliders[k].itsSetting), self);
+		itsSyntheticSliders[k] = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+								(gSyntheticSliders[k].itsLogFlag ? log10(gSyntheticSliders[k].itsMin) : gSyntheticSliders[k].itsMin),
+								(gSyntheticSliders[k].itsLogFlag ? log10(gSyntheticSliders[k].itsMax) : gSyntheticSliders[k].itsMax),
+								self, @selector(syntheticSliderChanged:), SyntheticKey(gSyntheticSliders[k].itsSetting));
+		[itsSyntheticSliders[k] setToolTip:[NSString stringWithFormat:@"%@  Double-click to restore the default.", @(gSyntheticSliders[k].itsToolTip)]];
+		itsSyntheticValues[k] = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	}
+
+	y -= 26.0;
+	itsSyntheticBlurCheckbox = AddCheckbox(theTab, @"Hubble's blur", NSMakeRect(DTP_TAB_MARGIN, y, theControlX - DTP_TAB_MARGIN, 20.0),
+							self, @selector(syntheticCheckboxChanged:));
+	[itsSyntheticBlurCheckbox setToolTip:@"Blurs the picture as Hubble does, where a star is 0.081 arcseconds wide."];
+	AttachRestoreDefaultMenu(itsSyntheticBlurCheckbox, SyntheticKey(SyntheticSettingBlur), self);
+	itsSyntheticSkyCheckbox = AddCheckbox(theTab, @"The sky's glow and grain", NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 20.0),
+							self, @selector(syntheticCheckboxChanged:));
+	[itsSyntheticSkyCheckbox setToolTip:@"Adds the glow and the grain that the empty sky has in the published picture of the Hubble Ultra Deep Field."];
+	AttachRestoreDefaultMenu(itsSyntheticSkyCheckbox, SyntheticKey(SyntheticSettingSky), self);
+
+	y -= 32.0;
+	theLabel = AddLabel(theTab, @"Field number:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	AttachRestoreDefaultMenu(theLabel, SyntheticKey(SyntheticSettingFieldNumber), self);
+	itsSyntheticNumberText = [NSTextField textFieldWithString:@""];
+	[itsSyntheticNumberText setFrame:NSMakeRect(theControlX, y, 84.0, 22.0)];
+	[itsSyntheticNumberText setAlignment:NSTextAlignmentRight];
+	[itsSyntheticNumberText setTarget:self];
+	[itsSyntheticNumberText setAction:@selector(syntheticNumberTyped:)];
+	[[itsSyntheticNumberText cell] setSendsActionOnEndEditing:YES];
+	[itsSyntheticNumberText setToolTip:@"Each number, from 1 to 999,999, is another field with other galaxies.  The same number brings the same galaxies back."];
+	[theTab addSubview:itsSyntheticNumberText];
+	itsSyntheticNewFieldButton = [NSButton buttonWithTitle:@"New Field" target:self action:@selector(syntheticNewField:)];
+	[itsSyntheticNewFieldButton setFrame:NSMakeRect(theControlX + 88.0, y - 5.0, 110.0, 32.0)];
+	[itsSyntheticNewFieldButton setToolTip:@"Another field, with a number chosen at random"];
+	[theTab addSubview:itsSyntheticNewFieldButton];
+
+	y -= 38.0;
+	itsSyntheticWidthButton = [NSButton buttonWithTitle:@"Ultra Deep Field's Width" target:self action:@selector(syntheticHubbleWidth:)];
+	[itsSyntheticWidthButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsSyntheticWidthButton setToolTip:@"Narrows the field of view until the Hubble Ultra Deep Field, 3.1 arcminutes wide, would fill the view."];
+	[theTab addSubview:itsSyntheticWidthButton];
+	itsSyntheticBesideButton = [NSButton buttonWithTitle:@"Beside the Real Field" target:self action:@selector(commandBesideRealField:)];
+	[itsSyntheticBesideButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsSyntheticBesideButton setToolTip:@"Shows the synthetic field in the main window on the left half of the screen, and a real one in the Deep Field window on the right half, both at the real one's width.  This panel hides;  Command-D brings it back."];
+	[theTab addSubview:itsSyntheticBesideButton];
+
 	//	Added December 2026 (version 6.3.6):  the tabs only as tall as the tallest tab's contents
 	//	(the Objects tab's, with all eight rows of several per tile), so that the panel with tabs is
 	//	no taller than it needs to be.  Every tab was built in the tab view's full height, from the
@@ -5192,10 +6257,9 @@ CleanUpOpenSpace:
 {
 	//	Added November 2026 (version 4).  Modified November 2026 (version 6.0.1):  three forms.
 	//	Tabs:	the tabs one at a time, with the status area below them.
-	//	All:	the tabs at once in two columns (since version 6.3.6, Space, View and Tiling on the
-	//			left, Objects and Light on the right;  before, Space above Objects and Tiling above
-	//			Light), each box only as tall as its tab's contents, with the status area below
-	//			the shorter column.
+	//	All:	the tabs at once in three columns (since version 6.3.13:  Space and Light, View and
+	//			Tiling, Objects and Synthetic;  before, two), each box only as tall as its tab's
+	//			contents, with the status area below the shortest column.
 	//	Simple:	one column of the controls used most (see -makeSimplePanel).
 	//	The panel keeps its top left corner and stays on the screen;  if the All view
 	//	is larger than the screen, it scrolls.
@@ -5214,17 +6278,17 @@ CleanUpOpenSpace:
 	CGFloat			theUsed[DTP_NUM_TABS],
 					theColumnHeight[DTP_GRID_COLUMNS],
 					theColumnWidth,
+					theGridHeight,
 					x,
 					y;
 	NSInteger		theSelectedIndex;
 	unsigned int	i,
 					theColumn,
-					theShorter;
+					theShortest	= 0;
 
-	static NSString * const		theTitles[DTP_NUM_TABS]		= {@"Space", @"View", @"Tiling", @"Objects", @"Light"};
-	static const unsigned int	theColumns[DTP_NUM_TABS]	= {0, 0, 0, 1, 1};	//	version 6.3.6:  Space, View and Tiling left,
-																				//	Objects and Light right (was Space and Objects
-																				//	left, Tiling and Light right)
+	static NSString * const		theTitles[DTP_NUM_TABS]		= {@"Space", @"View", @"Tiling", @"Objects", @"Light", @"Synthetic"};
+	static const unsigned int	theColumns[DTP_NUM_TABS]	= {0, 1, 1, 2, 0, 2};	//	version 6.3.13:  the three columns' heights
+																					//	come out much alike
 
 	if (itsDeepTilingPanel == nil || itsTabView == nil)
 		return;
@@ -5301,10 +6365,15 @@ CleanUpOpenSpace:
 			theColumnHeight[theColumn] = 0.0;
 		for (i = 0; i < DTP_NUM_TABS; i++)
 			theColumnHeight[theColumns[i]] += theBoxSize[i].height + (theColumnHeight[theColumns[i]] > 0.0 ? DTP_GRID_GAP : 0.0);
-		theShorter = (theColumnHeight[0] <= theColumnHeight[1] ? 0 : 1);
+		for (theColumn = 1; theColumn < DTP_GRID_COLUMNS; theColumn++)
+			if (theColumnHeight[theColumn] < theColumnHeight[theShortest])
+				theShortest = theColumn;
+		theGridHeight = theColumnHeight[theShortest] + DTP_STATUS_HEIGHT;
+		for (theColumn = 0; theColumn < DTP_GRID_COLUMNS; theColumn++)
+			theGridHeight = fmax(theGridHeight, theColumnHeight[theColumn]);
 		theGridSize = NSMakeSize(
 			DTP_GRID_COLUMNS * theColumnWidth + (DTP_GRID_COLUMNS - 1) * DTP_GRID_GAP + 2.0 * DTP_GRID_MARGIN,
-			fmax(theColumnHeight[1 - theShorter], theColumnHeight[theShorter] + DTP_STATUS_HEIGHT) + 2.0 * DTP_GRID_MARGIN);
+			theGridHeight + 2.0 * DTP_GRID_MARGIN);
 		itsAllTabsView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theGridSize.width, theGridSize.height)];
 
 		for (theColumn = 0; theColumn < DTP_GRID_COLUMNS; theColumn++)
@@ -5333,9 +6402,9 @@ CleanUpOpenSpace:
 			itsTabBoxes[i] = theBox;
 		}
 
-		//	The status area below the shorter column, its text lined up with the boxes'.
-		x = DTP_GRID_MARGIN + theShorter * (theColumnWidth + DTP_GRID_GAP);
-		y = theGridSize.height - DTP_GRID_MARGIN - theColumnHeight[theShorter] - DTP_STATUS_HEIGHT + DTP_GRID_GAP;
+		//	The status area below the shortest column, its text lined up with the boxes'.
+		x = DTP_GRID_MARGIN + theShortest * (theColumnWidth + DTP_GRID_GAP);
+		y = theGridSize.height - DTP_GRID_MARGIN - theColumnHeight[theShortest] - DTP_STATUS_HEIGHT + DTP_GRID_GAP;
 		[itsBottomView setFrameOrigin:NSMakePoint(x - DTP_MARGIN, y)];
 		[itsAllTabsView addSubview:itsBottomView];
 
@@ -5381,7 +6450,8 @@ CleanUpOpenSpace:
 {
 	//	One column of the controls used most:  the Space tab's spaces and Back to the starting point;
 	//	Field of view and Draw out to, with one status line;  the four rows of objects (shown, kind,
-	//	size, luminosity);  Show walls and Wall thickness;  Brightness;  Show legend;  the panel's form.
+	//	size, luminosity);  Show walls and Wall thickness;  Brightness;  Show legend and (since version
+	//	6.3.13) the synthetic deep field;  the panel's form.
 	//	Each control mirrors one in the tabs:  it shows what the original shows (MirrorControl()),
 	//	and a change goes to the original, whose own action then runs (-simpleControlChanged:).
 	//	The space buttons are their own, with the Space tab's action.
@@ -5490,6 +6560,8 @@ CleanUpOpenSpace:
 	y -= 30.0;
 	theButton = AddCheckbox(v, [itsLegendCheckbox title], NSMakeRect(DTP_MARGIN, y, 0.5 * W, 20.0), self, @selector(simpleControlChanged:));
 	[itsSimpleMirrors addObject:@[theButton, itsLegendCheckbox, @NO]];
+	theButton = AddCheckbox(v, @"Synthetic deep field", NSMakeRect(0.5 * W, y, 0.5 * W - DTP_MARGIN, 20.0), self, @selector(simpleControlChanged:));	//	version 6.3.13
+	[itsSimpleMirrors addObject:@[theButton, itsSyntheticCheckbox, @NO]];
 
 	//	The panel's form
 	y -= 40.0;
@@ -6208,11 +7280,21 @@ CleanUpOpenSpace:
 			theText = [theText stringByAppendingFormat:@" %u vertex class%@. Where several tiles share a vertex, the one nearest the center carries its object.",
 						theNumClasses, (theNumClasses == 1 ? @"" : @"es")];
 	}
+	if ([self syntheticFieldShows])	//	version 6.3.13:  what the synthetic field's R gives
+	{
+		char	theModelText[640];
+
+		[itsModel lockModelData:&md];
+		SyntheticModelText(md, theModelText, sizeof(theModelText));
+		[itsModel unlockModelData:&md];
+		theText = @(theModelText);
+	}
 	[itsSpaceLabel setStringValue:theText];
 
 	UNUSED_PARAMETER(theTelescopeHalfAngle);
 	UNUSED_PARAMETER(theTelescopeNumTiles);
 
+	[self refreshSyntheticTab];	//	version 6.3.13
 	[self deepTilingTimerFired:nil];
 }
 
@@ -6260,6 +7342,7 @@ static bool PlacementRowsDiffer(
 		 && md->itsDirichletDomain != NULL
 		 && md->itsHorizonRadius > 0.0
 		 && md->itsUserSpeed == 0.0
+		 && ! SyntheticFieldActive(md)		//	version 6.3.13:  which shows no tiles
 		 && itsHyperbolicFilePath == nil);	//	not during the flat comparison
 }
 
@@ -6489,6 +7572,9 @@ static double NarrowestFieldForDepth(
 	if (md->itsTelescopeFlag)
 		theText = @"Not used while the telescope tiling is in use.";
 	else
+	if (SyntheticFieldActive(md))	//	version 6.3.13
+		theText = @"Not used while the synthetic deep field shows.";
+	else
 	if (itsHyperbolicFilePath != nil)
 		theText = @"Not used in the flat comparison.";
 	else
@@ -6545,6 +7631,9 @@ static double NarrowestFieldForDepth(
 	SpaceType		theSpaceType;
 	NSSize			theViewSize;
 	NSString		*theText;
+	bool			theSyntheticFlag;		//	version 6.3.13
+	SyntheticReport	theSyntheticReport;
+	char			theSyntheticText[256];
 
 	//	Added November 2026 (version 4):  this timer also runs during a long computation
 	//	(in the progress window's modal session), when it has nothing to do.
@@ -6585,6 +7674,8 @@ static double NarrowestFieldForDepth(
 	theTelescopeHalfAngle	= md->itsTelescopeHalfAngle;
 	theAimAngle				= TelescopeAimAngle(md);
 	theSpaceType			= md->itsSpaceType;
+	theSyntheticFlag		= SyntheticFieldActive(md);	//	version 6.3.13
+	theSyntheticReport		= md->itsSyntheticReport;
 	[itsModel unlockModelData:&md];
 
 	//	Version 6:  the left and right arrow keys change the walls' thickness too.
@@ -6616,6 +7707,11 @@ static double NarrowestFieldForDepth(
 		theText = [theText stringByAppendingFormat:@"\nObjects at vertices in this view: %@%@",
 					FormatCount(theNumVertexObjects),
 					(theCappedFlag ? @" (limit reached; the farthest are left out)" : @"")];
+	if (theSyntheticFlag)	//	version 6.3.13:  the synthetic field shows in place of the tiles
+	{
+		SyntheticCountText(&theSyntheticReport, theSyntheticText, sizeof(theSyntheticText));
+		theText = @(theSyntheticText);
+	}
 	[itsCountLabel setStringValue:theText];
 
 	//	Telescope status
@@ -7024,8 +8120,10 @@ static double NarrowestFieldForDepth(
 	NSMutableDictionary	*theSettings;
 	NSDictionary		*theView;
 	ErrorText			theError;
-	unsigned int		theSlot;	//	version 6
+	unsigned int		theSlot,	//	version 6
+						k;
 	NSString			*theField;
+	SyntheticSettings	theSynthetic;	//	version 6.3.13
 
 	if ([aValue isKindOfClass:[NSString class]]	//	version 6.1, step 8:  the irregular galaxy's images, held by their key
 	 && ParseObjectSettingKey(aKey, &theSlot, &theField) && [theField isEqualToString:kObjectIrregularImages])
@@ -7158,6 +8256,14 @@ static double NarrowestFieldForDepth(
 	else if ([aKey isEqualToString:kSettingLightBackground])	SetLightBackgroundFlag(md, b);
 	else if ([aKey isEqualToString:kSettingAperture])			WriteModelSettings(md, @{kSettingAperture: aValue});
 	else if ([aKey isEqualToString:kSettingDenseBudget])		SetDenseBudget(md, NearestDenseBudget(v));	//	version 6.3.12
+	else if ([aKey hasPrefix:@"Synthetic."])		//	version 6.3.13
+	{
+		theSynthetic = md->itsSynthetic;
+		for (k = 0; k < NUM_SYNTHETIC_SETTINGS; k++)
+			if ([aKey isEqualToString:SyntheticKey(k)])
+				PutSyntheticSetting(&theSynthetic, (SyntheticSetting) k, v);
+		SetSyntheticSettings(md, &theSynthetic);
+	}
 	if (md->itsHornInstalled && HornShouldGiveWay(md))	//	version 6:  automatic depth off, or a 90° view
 		RestoreFullTiling(md);
 	[itsModel unlockModelData:&md];
@@ -7428,6 +8534,14 @@ static double NarrowestFieldForDepth(
 			[self refreshDeepTilingPanel];
 			return;
 		}
+	}
+
+	//	Added December 2026 (version 6.3.13):  the synthetic deep field's starting values, all together
+	if ([theKey isEqualToString:kSettingSyntheticGroup])
+	{
+		[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+			{ StartSyntheticSettings(someSettings, SyntheticStartClosest); }];
+		return;
 	}
 
 	theValue = [[self currentSpaceDefaultSettings] objectForKey:theKey];	//	version 6:  per space
@@ -7971,6 +9085,305 @@ static double NarrowestFieldForDepth(
 	//	Added December 2026 (version 6.3.10).
 	[self applySettingInPlace:kSettingWireframe value:@([itsWireframeCheckbox state] == NSControlStateValueOn)];
 	[self refreshDeepTilingPanel];
+}
+
+//	Added December 2026 (version 6.3.13):  the synthetic deep field (see CurvedSpacesSynthetic.c)
+
+- (void)changeSyntheticSettings:(void (^)(SyntheticSettings *someSettings))aChange
+{
+	ModelData			*md	= NULL;
+	SyntheticSettings	theSettings;
+
+	[itsModel lockModelData:&md];
+	theSettings = md->itsSynthetic;
+	aChange(&theSettings);
+	SetSyntheticSettings(md, &theSettings);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (bool)syntheticFieldShows
+{
+	ModelData	*md	= NULL;
+	bool		theFlag;
+
+	[itsModel lockModelData:&md];
+	theFlag = SyntheticFieldActive(md);
+	[itsModel unlockModelData:&md];
+
+	return theFlag;
+}
+
+- (bool)showSyntheticField:(bool)aFlag asking:(bool)anAskFlag
+{
+	//	Turns the synthetic field on or off, and returns whether the view now shows what was asked.
+	//	The field needs a hyperbolic space.  The flat comparison gives way to the space that it stands
+	//	in for, and any other space to Hyperbolic First, if the user agrees (when anAskFlag says to ask).
+	ModelData	*md	= NULL;
+	SpaceType	theSpaceType;
+	NSAlert		*theAlert;
+
+	if (itsBusyFlag)
+		return false;
+
+	if (aFlag && itsHyperbolicFilePath != nil)
+		[self commandFlatComparison:self];
+
+	[itsModel lockModelData:&md];
+	theSpaceType = md->itsSpaceType;
+	[itsModel unlockModelData:&md];
+	if (aFlag && theSpaceType != SpaceHyperbolic)
+	{
+		if (anAskFlag && itsHyperbolicFilePath == nil)	//	(not when the user has just stopped the way back)
+		{
+			theAlert = [[NSAlert alloc] init];
+			[theAlert setMessageText:@"The synthetic deep field needs a hyperbolic space."];
+			[theAlert setInformativeText:@"It shows de Sitter's universe, which this program draws in hyperbolic spaces.  Open Hyperbolic First with it?"];
+			[theAlert addButtonWithTitle:@"Open Hyperbolic First"];
+			[theAlert addButtonWithTitle:@"Cancel"];
+			if ([theAlert runModal] != NSAlertFirstButtonReturn)
+			{
+				[self refreshDeepTilingPanel];
+				return false;
+			}
+		}
+		if (itsHyperbolicFilePath == nil)
+			[self openSpaceWithSavedState:[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:kSyntheticFieldSpace]];
+		[itsModel lockModelData:&md];
+		theSpaceType = md->itsSpaceType;
+		[itsModel unlockModelData:&md];
+		if (theSpaceType != SpaceHyperbolic)	//	the user stopped the build
+		{
+			[self refreshDeepTilingPanel];
+			return false;
+		}
+	}
+
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+		{ someSettings->itsFlag = aFlag; }];
+
+	return ([self syntheticFieldShows] == aFlag);
+}
+
+- (void)commandSyntheticField:(id)sender
+{
+	//	View > Synthetic Deep Field
+	(void) [self showSyntheticField:( ! [self syntheticFieldShows] ) asking:true];
+}
+
+- (void)commandBesideRealField:(id)sender
+{
+	//	Window > Deep Fields Side by Side, and the buttons of the Synthetic tab and of the Deep Field window:
+	//	the synthetic field in the main window, on the left half of its screen, and a real one in the Deep Field
+	//	window, on the right half, both at the real one's width, and with that window's brightness and stretch.
+	//	The Deep Tiling panel would cover one of them, so it hides until the user brings it back (Command-D).
+	//	A window that fills the screen stays as it is.
+	NSScreen	*theScreen;
+	NSRect		theHalf;
+
+	if ( ! [self showSyntheticField:true asking:true] )
+		return;
+
+	[itsPanelMinder panelToggledByUser];
+	[itsDeepTilingPanel orderOut:nil];
+	if ([itsWindow isMiniaturized])
+		[itsWindow deminiaturize:nil];
+	[itsWindow orderFront:nil];
+	[self makeDeepFieldWindowIfNeeded];
+	[itsDeepField openOnFieldWithKey:kSyntheticFieldPicture];
+	[itsDeepField setViewerMode:false];	//	in which it doesn't follow the main view's scale
+	[itsDeepField showWindow];
+	if ( ! (([itsWindow styleMask] | [[itsDeepField window] styleMask]) & NSWindowStyleMaskFullScreen) )
+	{
+		theScreen = ([itsWindow screen] != nil ? [itsWindow screen] : [NSScreen mainScreen]);
+		theHalf = [theScreen visibleFrame];
+		theHalf.size.width = floor(0.5 * theHalf.size.width);
+		[itsWindow setFrame:theHalf display:YES];
+		theHalf.origin.x = NSMaxX([theScreen visibleFrame]) - theHalf.size.width;
+		[[itsDeepField window] setFrame:theHalf display:YES];
+	}
+	[itsDeepField matchFieldOfView:sender];
+	[self deepFieldSetBrightness:[[itsDeepField fieldView] brightness] logStretch:[[itsDeepField fieldView] logStretch]];
+}
+
+- (void)syntheticCheckboxChanged:(id)sender
+{
+	bool	theFlag = ([(NSButton *) sender state] == NSControlStateValueOn);
+
+	if (sender == itsSyntheticCheckbox)
+		(void) [self showSyntheticField:theFlag asking:true];
+	else
+		[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+			{ PutSyntheticSetting(someSettings, (sender == self->itsSyntheticBlurCheckbox ? SyntheticSettingBlur : SyntheticSettingSky), theFlag); }];
+}
+
+- (void)syntheticStartChosen:(id)sender
+{
+	NSInteger	theStart = [[itsSyntheticStartPopUp selectedItem] tag];
+
+	if (theStart >= 0 && theStart < NUM_SYNTHETIC_STARTS)
+		[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+			{ StartSyntheticSettings(someSettings, (SyntheticStart) theStart); }];
+}
+
+- (void)syntheticChoiceMade:(id)sender
+{
+	//	R's choice, or the density rule's
+	NSInteger	theTag = [[(NSPopUpButton *) sender selectedItem] tag];
+
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+		{ PutSyntheticSetting(someSettings, (sender == self->itsSyntheticRadiusPopUp ? SyntheticSettingRadius : SyntheticSettingDensity), theTag); }];
+}
+
+- (void)syntheticSliderChanged:(id)sender
+{
+	unsigned int	k;
+	double			v;
+
+	for (k = 0; k < NUM_SYNTHETIC_SLIDERS; k++)
+		if (sender == itsSyntheticSliders[k])
+		{
+			v = [itsSyntheticSliders[k] doubleValue];
+			if (gSyntheticSliders[k].itsLogFlag)
+				v = pow(10.0, v);
+			[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+				{ PutSyntheticSetting(someSettings, gSyntheticSliders[k].itsSetting, RoundSyntheticSetting(gSyntheticSliders[k].itsSetting, v)); }];
+			break;
+		}
+}
+
+- (void)syntheticNumberTyped:(id)sender
+{
+	//	The number typed, or its digits.  The keyboard then goes back to the main window, for flying.
+	NSString		*theDigits;
+	double			theNumber;
+
+	theDigits	= [[[itsSyntheticNumberText stringValue] componentsSeparatedByCharactersInSet:
+						[[NSCharacterSet decimalDigitCharacterSet] invertedSet]] componentsJoinedByString:@""];
+	theNumber	= [theDigits doubleValue];
+	if ([theDigits length] > 0)
+		[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+			{ PutSyntheticSetting(someSettings, SyntheticSettingFieldNumber, theNumber); }];
+
+	//	(not while the text field is still telling us of its change)
+	dispatch_async(dispatch_get_main_queue(),
+	^{
+		if ([self->itsSyntheticNumberText currentEditor] != nil)
+			[self->itsDeepTilingPanel makeFirstResponder:nil];
+		if ([self->itsDeepTilingPanel isKeyWindow])
+			[self->itsWindow makeKeyWindow];
+		[self refreshSyntheticTab];	//	the number in use, whatever was typed
+	});
+}
+
+- (void)syntheticNewField:(id)sender
+{
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+		{
+			unsigned int	theOldNumber = someSettings->itsFieldNumber;
+
+			do
+				someSettings->itsFieldNumber = 1 + arc4random_uniform(MAX_SYNTHETIC_FIELD_NUMBER);
+			while (someSettings->itsFieldNumber == theOldNumber);
+		}];
+}
+
+- (void)syntheticHubbleWidth:(id)sender
+{
+	NSSize	theSize = [itsCurvedSpacesView bounds].size;
+
+	[self deepFieldSetMainFieldOfView:DeepFieldMatchingFieldOfView(DeepFieldWithKey(kSyntheticFieldPicture), theSize.width, theSize.height)];
+}
+
+- (void)refreshSyntheticTab
+{
+	ModelData			*md	= NULL;
+	SyntheticSettings	s;
+	bool				theActiveFlag,
+						theHyperbolicFlag;
+	double				theRadius	= 0.0,
+						v;
+	int					theStart;
+	char				theRadiusText[32];
+	unsigned int		k;
+	NSString			*theText;
+
+	if (itsSyntheticCheckbox == nil)
+		return;
+
+	[itsModel lockModelData:&md];
+	s					= md->itsSynthetic;
+	theActiveFlag		= SyntheticFieldActive(md);
+	theHyperbolicFlag	= (md->itsSpaceType == SpaceHyperbolic);
+	if (theActiveFlag)	//	(the model's tables, which R may need, are made only while the field shows)
+		theRadius = SyntheticRadius(md);
+	[itsModel unlockModelData:&md];
+
+	[itsSyntheticCheckbox setState:(theActiveFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsSyntheticCheckbox setEnabled:( ! itsBusyFlag )];
+	if (theHyperbolicFlag)
+		theText = @"Galaxies by the billion, made only where you look.";
+	else
+	if (itsHyperbolicFilePath != nil)
+		theText = @"It needs the hyperbolic space, and brings it back.";
+	else
+		theText = @"This space isn't hyperbolic.  The field opens Hyperbolic First.";
+	[itsSyntheticNote setStringValue:theText];
+
+	theStart = SyntheticStartOf(&s);
+	[itsSyntheticStartPopUp selectItemWithTag:theStart];
+	[itsSyntheticStartPopUp setEnabled:theActiveFlag];
+	if (s.itsNumberFactor == 1.0 && s.itsSizeFactor == 1.0 && s.itsYoungShare == 0.0)
+		theText = @"Numbers, sizes and colors as measured nearby.";
+	else
+	if (theStart == SyntheticStartClosest)
+		theText = [NSString stringWithFormat:@"Sizes × %.3g and %.0f%% young stars are chosen to match Hubble's picture, not measured.",
+					s.itsSizeFactor, 100.0 * s.itsYoungShare];
+	else
+		theText = @"Numbers × 1, sizes × 1 and 0% young stars would be as measured nearby.";
+	[itsSyntheticStartNote setStringValue:theText];
+
+	[itsSyntheticRadiusPopUp selectItemWithTag:s.itsRadiusChoice];
+	[itsSyntheticRadiusPopUp setEnabled:theActiveFlag];
+	[itsSyntheticDensityPopUp selectItemWithTag:s.itsDensityRule];
+	[itsSyntheticDensityPopUp setEnabled:theActiveFlag];
+
+	for (k = 0; k < NUM_SYNTHETIC_SLIDERS; k++)
+	{
+		v = GetSyntheticSetting(&s, gSyntheticSliders[k].itsSetting);
+		if (gSyntheticSliders[k].itsSetting == SyntheticSettingCustomRadius)	//	shows the R in use, whatever chose it
+		{
+			theRadiusText[0] = 0;
+			if (theRadius > 0.0)
+			{
+				v = theRadius;
+				SyntheticRadiusText(v, theRadiusText, sizeof(theRadiusText));
+			}
+			theText = @(theRadiusText);
+			[itsSyntheticSliders[k] setEnabled:(theActiveFlag && s.itsRadiusChoice == SyntheticRadiusCustom)];
+		}
+		else
+		{
+			theText = [[NSString stringWithFormat:@(gSyntheticSliders[k].itsFormat), gSyntheticSliders[k].itsUnit * v]
+						stringByReplacingOccurrencesOfString:@"-" withString:@"\u2212"];
+			[itsSyntheticSliders[k] setEnabled:theActiveFlag];
+		}
+		[itsSyntheticSliders[k] setDoubleValue:(gSyntheticSliders[k].itsLogFlag ? log10(v) : v)];
+		[itsSyntheticValues[k] setStringValue:theText];
+	}
+
+	[itsSyntheticBlurCheckbox setState:(s.itsBlurFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsSyntheticBlurCheckbox setEnabled:theActiveFlag];
+	[itsSyntheticSkyCheckbox setState:(s.itsSkyFlag ? NSControlStateValueOn : NSControlStateValueOff)];
+	[itsSyntheticSkyCheckbox setEnabled:theActiveFlag];
+
+	if ([itsSyntheticNumberText currentEditor] == nil)	//	not while the user types
+		[itsSyntheticNumberText setStringValue:[NSString stringWithFormat:@"%u", s.itsFieldNumber]];
+	[itsSyntheticNumberText setEnabled:theActiveFlag];
+	[itsSyntheticNewFieldButton setEnabled:theActiveFlag];
+	[itsSyntheticWidthButton setEnabled:theActiveFlag];
+	[itsSyntheticBesideButton setEnabled:( ! itsBusyFlag )];
 }
 
 - (void)commandWireframes:(id)sender
@@ -9746,6 +11159,211 @@ static double ViewDifference(
 		for (j = 0; j < 4; j++)
 			theDifference = fmax(theDifference, fabs(a.m[i][j] - b.m[i][j]) / (1.0 + fmax(fabs(a.m[i][j]), fabs(b.m[i][j]))));
 	return theDifference;
+}
+
+static NSString *SyntheticDifferences(
+	const SyntheticSettings	*someSettings,
+	const SyntheticSettings	*otherSettings)
+{
+	//	Added December 2026 (version 6.3.13):  for -runSyntheticFieldTest, the names of the synthetic
+	//	field's settings that differ, or "" if none does.
+	NSMutableArray<NSString *>	*theNames	= [NSMutableArray array];
+	unsigned int				i;
+
+	for (i = 0; i < NUM_SYNTHETIC_SETTINGS; i++)
+		if (GetSyntheticSetting(someSettings, (SyntheticSetting) i) != GetSyntheticSetting(otherSettings, (SyntheticSetting) i))
+			[theNames addObject:SyntheticKey(i)];
+	return [theNames componentsJoinedByString:@", "];
+}
+
+static NSString *TextsThatDontFit(
+	NSView	*aView)
+{
+	//	Added December 2026 (version 6.3.13):  for -runSyntheticFieldTest, the labels, pop-up buttons and
+	//	buttons of a part of the Deep Tiling panel whose text needs more room than they have, or "".
+	NSMutableArray<NSString *>	*theTexts	= [NSMutableArray array];
+	NSSize						theNeed;
+	bool						theFitsFlag;
+
+	for (NSView *theView in [aView subviews])
+	{
+		if ([theView isHidden])
+			continue;
+		if ([theView isKindOfClass:[NSTextField class]] && ! [(NSTextField *) theView isEditable])
+		{
+			theNeed		= [[(NSTextField *) theView cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, NSWidth([theView frame]), 10000.0)];
+			theFitsFlag	= (theNeed.height <= NSHeight([theView frame]) + 0.5);
+		}
+		else
+		if ([theView isKindOfClass:[NSButton class]])	//	(a pop-up button is one too)
+		{
+			theNeed		= [[(NSButton *) theView cell] cellSize];
+			theFitsFlag	= (theNeed.width <= NSWidth([theView frame]) + 0.5);
+		}
+		else
+			continue;
+		if ( ! theFitsFlag )
+			[theTexts addObject:[NSString stringWithFormat:@"%@ needs %.0f by %.0f", DescriptionOfView(theView), theNeed.width, theNeed.height]];
+	}
+	return [theTexts componentsJoinedByString:@";  "];
+}
+
+static NSMutableData *PixelsOfPicture(
+	NSBitmapImageRep	*aPicture,
+	CFStringRef			aColorSpace)	//	one of Core Graphics' names
+{
+	//	Added December 2026 (version 6.3.13):  for -runSyntheticFieldTest, a picture as DrawSyntheticGalaxies()
+	//	writes one:  4 bytes a pixel, red, green, blue and one unused, the top row first.
+	size_t			w			= (size_t) [aPicture pixelsWide],
+					h			= (size_t) [aPicture pixelsHigh];
+	NSMutableData	*thePixels	= [NSMutableData dataWithLength:4 * w * h];
+	CGColorSpaceRef	theSpace	= CGColorSpaceCreateWithName(aColorSpace);
+	CGContextRef	theContext;
+
+	theContext = CGBitmapContextCreate([thePixels mutableBytes], w, h, 8, 4 * w, theSpace, (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
+	if (theContext != NULL)
+	{
+		CGContextSetInterpolationQuality(theContext, kCGInterpolationNone);
+		CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, w, h), [aPicture CGImage]);
+		CGContextRelease(theContext);
+	}
+	CGColorSpaceRelease(theSpace);
+	return thePixels;
+}
+
+static NSBitmapImageRep *PictureOfPixels(
+	NSMutableData	*somePixels,	//	as PixelsOfPicture() returns them
+	size_t			aWidth,
+	size_t			aHeight,
+	CFStringRef		aColorSpace)
+{
+	//	Added December 2026 (version 6.3.13):  for -runSyntheticFieldTest, the other way.
+	CGColorSpaceRef		theSpace	= CGColorSpaceCreateWithName(aColorSpace);
+	CGContextRef		theContext;
+	CGImageRef			theImage	= NULL;
+	NSBitmapImageRep	*thePicture	= nil;
+
+	theContext = CGBitmapContextCreate([somePixels mutableBytes], aWidth, aHeight, 8, 4 * aWidth, theSpace, (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
+	if (theContext != NULL)
+	{
+		theImage = CGBitmapContextCreateImage(theContext);
+		CGContextRelease(theContext);
+	}
+	CGColorSpaceRelease(theSpace);
+	if (theImage != NULL)
+	{
+		thePicture = [[NSBitmapImageRep alloc] initWithCGImage:theImage];
+		CGImageRelease(theImage);
+	}
+	return thePicture;
+}
+
+static double PictureDifference(
+	const uint8_t	*aPicture,			//	as PixelsOfPicture() returns it
+	const uint8_t	*anotherPicture,	//	of the same size
+	size_t			aWidth,
+	size_t			aHeight,
+	bool			aMirrorFlag,		//	compare with the other picture mirrored left to right?
+	bool			aFlipFlag,			//	and top to bottom?
+	unsigned int	*aLargest)			//	output:  the largest difference, or NULL
+{
+	//	Added December 2026 (version 6.3.13):  for -runSyntheticFieldTest, the average difference
+	//	of two pictures' red, green and blue, of 255.
+	size_t			x,
+					y;
+	unsigned int	i,
+					d,
+					theLargest	= 0;
+	double			theSum		= 0.0;
+	const uint8_t	*p,
+					*q;
+
+	for (y = 0; y < aHeight; y++)
+		for (x = 0; x < aWidth; x++)
+		{
+			p = aPicture + 4 * (y * aWidth + x);
+			q = anotherPicture + 4 * ((aFlipFlag ? aHeight - 1 - y : y) * aWidth + (aMirrorFlag ? aWidth - 1 - x : x));
+			for (i = 0; i < 3; i++)
+			{
+				d			= (p[i] > q[i] ? p[i] - q[i] : q[i] - p[i]);
+				theSum		+= d;
+				theLargest	= (d > theLargest ? d : theLargest);
+			}
+		}
+	if (aLargest != NULL)
+		*aLargest = theLargest;
+	return theSum / (3.0 * aWidth * aHeight);
+}
+
+static double BrightnessOfPicture(	//	between its pixels, from the four around the point
+	const uint8_t	*aPicture,
+	size_t			aWidth,
+	size_t			aHeight,
+	double			x,				//	in pixels from the picture's top left corner
+	double			y)
+{
+	double			u	= fmin(fmax(x - 0.5, 0.0), aWidth  - 1.0),
+					v	= fmin(fmax(y - 0.5, 0.0), aHeight - 1.0),
+					theSum	= 0.0;
+	size_t			i	= (size_t) u,
+					j	= (size_t) v,
+					a,
+					b;
+	const uint8_t	*p;
+
+	for (b = 0; b < 2; b++)
+		for (a = 0; a < 2; a++)
+		{
+			p		= aPicture + 4 * ((j + b < aHeight ? j + b : j) * aWidth + (i + a < aWidth ? i + a : i));
+			theSum	+= (a == 0 ? 1.0 - (u - i) : u - i) * (b == 0 ? 1.0 - (v - j) : v - j)
+					 * (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]);
+		}
+	return theSum;
+}
+
+static double PictureCorrelation(
+	const uint8_t	*aPicture,			//	as PixelsOfPicture() returns it
+	size_t			aWidth,
+	size_t			aHeight,
+	const uint8_t	*anotherPicture,	//	of any size
+	size_t			anotherWidth,
+	size_t			anotherHeight,
+	double			aScale,				//	how much larger to take the other picture, about its center
+	bool			aMirrorFlag,		//	take it mirrored left to right?
+	int				aHalfWidth,			//	of the part compared, around both pictures' centers, in pixels
+	int				aHalfHeight)
+{
+	//	Added December 2026 (version 6.3.13):  for -runSyntheticFieldTest, how well the brightness of two
+	//	pictures agrees around their centers:  1 for the same picture, whatever its contrast, and about 0
+	//	for pictures that have nothing to do with each other.
+	double	a,
+			b,
+			sa	= 0.0,
+			sb	= 0.0,
+			saa	= 0.0,
+			sbb	= 0.0,
+			sab	= 0.0,
+			n	= 4.0 * aHalfWidth * aHalfHeight;
+	int		i,
+			j;
+
+	for (j = -aHalfHeight; j < aHalfHeight; j++)
+		for (i = -aHalfWidth; i < aHalfWidth; i++)
+		{
+			a	= BrightnessOfPicture(aPicture, aWidth, aHeight, 0.5 * aWidth + i + 0.5, 0.5 * aHeight + j + 0.5);
+			b	= BrightnessOfPicture(anotherPicture, anotherWidth, anotherHeight,
+						0.5 * anotherWidth  + (aMirrorFlag ? -1.0 : 1.0) * (i + 0.5) / aScale,
+						0.5 * anotherHeight + (j + 0.5) / aScale);
+			sa	+= a;
+			sb	+= b;
+			saa	+= a * a;
+			sbb	+= b * b;
+			sab	+= a * b;
+		}
+	saa -= sa * sa / n;
+	sbb -= sb * sb / n;
+	sab -= sa * sb / n;
+	return (saa > 0.0 && sbb > 0.0 ? sab / sqrt(saa * sbb) : 0.0);
 }
 
 static NSString *DescriptionOfView(

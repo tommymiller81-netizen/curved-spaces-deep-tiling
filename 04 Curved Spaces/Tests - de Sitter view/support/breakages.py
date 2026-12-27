@@ -90,13 +90,15 @@
 #	count kept and the tiles' numbers come out the same from either (D11).  D10 is noticed by part 8a, which
 #	now writes a count beyond the limit directly, as no setter and no saved setting writes one.  The
 #	renderer's part (the cut of each draw, the buffers of the numbers in full) is Objective-C again.
-#	Version 6.3.13 (27 December 2026) adds the synthetic deep field (P01 to P51):  its settings, the counts,
+#	Version 6.3.13 (27 December 2026) adds the synthetic deep field (P01 to P67):  its settings, the counts,
 #	the light in each band with its redshift, the galaxies evenly in volume, once in each place of the tile and through
 #	space or through the tiles, their sizes, scatters, colors and bulges, the shapes at the view's edges, the
 #	tiles and the cells in view, the frame budget, the profiles, the blur, the arms and the clumps, the tone
 #	curve and its stretch, the sky's glow and grain, the negative and a Display P3 screen's colors, what asks
-#	for a new picture, and the smaller pictures of a moving view.  Test 21 notices them.  (P48 leaves a
-#	flag unset, which shows only when new memory isn't empty, so run-tests.sh fills it.)
+#	for a new picture, the smaller pictures of a moving view, the legend's and the panel's texts, the
+#	settings by name with the sliders' rounding, and the copies of them.  Test 21 notices them.  (P48 leaves a
+#	flag unset, which shows only when new memory isn't empty, so run-tests.sh fills it.)  What the program
+#	does with the field on the screen is Objective-C, which test 22 tests on GitHub's Mac.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -120,6 +122,7 @@ DIRICH = "04 Curved Spaces/Source - common/C code/CurvedSpacesDirichlet.c"
 PROJ   = "04 Curved Spaces/Source - common/C code/CurvedSpacesProjection.c"
 CTRL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesControls.c"
 SYNTH  = "04 Curved Spaces/Source - common/C code/CurvedSpacesSynthetic.c"
+FILEIO = "04 Curved Spaces/Source - common/C code/CurvedSpacesFileIO.c"
 SIMULATION = "04 Curved Spaces/Source - common/C code/CurvedSpacesSimulation.c"
 
 #	Each entry:  a tag and what the breakage does, the file, the text to replace,
@@ -390,6 +393,22 @@ BREAKAGES = [
  ("P49 the small pictures with all the galaxies", SYNTH, "\t\ttheBudget /= gSyntheticLevels[aLevel].itsBudgetDivisor;\n", "", 1),
  ("P50 a custom R that isn't in use gets a new picture", SYNTH, "\tif (aKey->itsSettings.itsRadiusChoice != SyntheticRadiusCustom)\n", "\tif (false)\n", 1),
  ("P51 a new setting gets a small picture first", SYNTH, "aPacer->itsKeyFlag && ! (theRestFlag && ! OnlyViewDiffers(&aPacer->itsKey, aKey));", "aPacer->itsKeyFlag;", 1),
+ ("P52 the legend calls any R matched", OPT, "s->itsRadiusChoice == SyntheticRadiusMatched ? \" (matched)\" : \"\", s->itsRedshiftLimit,", "\" (matched)\", s->itsRedshiftLimit,", 1),
+ ("P53 the legend's magnitude limit not the budget's", OPT, "r->itsBudgetCut ? r->itsMagnitudeCut : s->itsMagnitudeLimit);", "s->itsMagnitudeLimit);", 1),
+ ("P54 the legend's two distance rules exchanged", OPT, "EffectiveDistanceLaw(md) == DistanceLawDeSitterMetric ? \"sinh d cosh d\" : \"tanh d\");\n\t\tAppendLegendLine(aBuffer, aBufferSize, \"Galaxies spread", "EffectiveDistanceLaw(md) != DistanceLawDeSitterMetric ? \"sinh d cosh d\" : \"tanh d\");\n\t\tAppendLegendLine(aBuffer, aBufferSize, \"Galaxies spread", 1),
+ ("P55 the legend counts the tiles beside the galaxies", OPT, "theItems &= ~(LegendItemTilesVisible | LegendItemDrawDepth | LegendItemObjects);\n\t}\n", "theItems &= ~(LegendItemDrawDepth | LegendItemObjects);\n\t}\n", 1),
+ ("P56 the legend's two density rules exchanged", OPT, "md->itsSynthetic.itsDensityRule == SyntheticThroughTiles ? \"the tiles\" : \"space\"", "md->itsSynthetic.itsDensityRule == SyntheticThroughSpace ? \"the tiles\" : \"space\"", 1),
+ ("P57 a copy of the settings shares the synthetic field's tables", FILEIO, "\ttheCopy->itsSyntheticModel\t\t\t= NULL;", "\t//", 1),
+ ("P58 the numbers' factor saved as the sizes'", SYNTH, "return someSettings->itsNumberFactor;", "return someSettings->itsSizeFactor;", 1),
+ ("P59 a density rule from a later version's file taken", SYNTH, "if (aValue >= 0.0 && aValue < NUM_SYNTHETIC_DENSITY_RULES)", "if (aValue >= 0.0)", 1),
+ ("P60 settings of one's own taken for the starting values", SYNTH, "\t\tif (k == NUM_SYNTHETIC_SETTINGS)\n\t\t\treturn (int) s;", "\t\tif (k >= SyntheticSettingBlur)\n\t\t\treturn (int) s;", 1),
+ ("P61 as many galaxies to a tile whatever R is", SYNTH, "* pow(theModel->itsRadius, 3.0) * md->itsVolumeEstimate : 0.0);", "* pow(9000.0, 3.0) * md->itsVolumeEstimate : 0.0);", 1),
+ ("P62 the panel doesn't say that the count is of the brightest", OPT, "\"Synthetic galaxies in this view: the brightest %s\\n(down", "\"Synthetic galaxies in this view: %s\\n(down", 1),
+ ("P63 the panel says of any R that it matches the catalog", OPT, "if (md->itsSynthetic.itsRadiusChoice == SyntheticRadiusMatched && fabs(", "if (true || fabs(", 1),
+ ("P64 a billion galaxies called a million", OPT, "{1.0e9, \"billion\"}", "{1.0e9, \"million\"}", 1),
+ ("P65 a slider's tenths that aren't the number its digits stand for", SYNTH, "return round(10.0 * aValue) / 10.0;", "return round(10.0 * aValue) * 0.1;", 1),
+ ("P66 one digit of a slider's factor below 1", SYNTH, "theExponent = (int) floor(log10(aValue)) - 1;", "theExponent = (int) log10(aValue) - 1;", 1),
+ ("P67 the sky as bright whatever Brightness is", SYNTH, "theExposure\t\t= md->itsBrightness * pow(10.0,", "theExposure\t\t= pow(10.0,", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

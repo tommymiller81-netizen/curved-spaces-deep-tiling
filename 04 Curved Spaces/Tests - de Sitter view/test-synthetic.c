@@ -12,7 +12,7 @@
 //	    squeezed by z + 1 and spread over the sphere of the luminosity distance.
 //	2.  The settings:  each fitted to its range, the two sets of starting values, where the field applies,
 //	    the budget (never exceeded, and it keeps the brightest), the same galaxies every time, and others
-//	    for another field number.
+//	    for another field number;  and what the legend says of the field.
 //	3.  The galaxies one by one.  Each image tells where in the tile its galaxy lies and which way its
 //	    three axes point there.  All images of a galaxy, from any observer and in any tile, plain or
 //	    mirrored, must give the same place, the same axes, size, luminosity, type and colors.  Then, from the
@@ -755,6 +755,430 @@ static unsigned int NumShared(const SyntheticGalaxy *someGalaxies, unsigned int 
 	return n;
 }
 
+static void TestLegend(ModelData *md, ModelData *mdFlat)
+{
+	//	What the legend in the view says of the synthetic field, line by line.  mdFlat is a flat space with the field's
+	//	switch on, where the legend must stay as it was.
+	SyntheticSettings		s;
+	char					theText[LEGEND_TEXT_SIZE],
+							theItemText[LEGEND_TEXT_SIZE],
+							theSum[LEGEND_TEXT_SIZE + 16],
+							theRadius[64];
+	unsigned int			i,
+							j,
+							theOldItems	= md->itsLegendItems;
+	double					theOldView	= md->itsFieldOfView;
+	SyntheticReport			theOldReport = md->itsSyntheticReport;
+	static const struct
+	{
+		double		itsRadius;
+		const char	*itsText;
+	} theRadii[] =
+	{
+		{10.0, "10"}, {12.34, "12.3"}, {99.94, "99.9"}, {99.96, "100"}, {253.0, "253"}, {999.4, "999"}, {999.6, "1,000"},
+		{9068.7, "9,069"}, {123456.0, "123,456"}, {1200000.0, "1,200,000"}, {2000000.0, "2,000,000"}
+	};
+
+	for (i = 0; i < sizeof(theRadii) / sizeof(theRadii[0]); i++)
+	{
+		SyntheticRadiusText(theRadii[i].itsRadius, theRadius, sizeof(theRadius));
+		CHECK(strcmp(theRadius, theRadii[i].itsText) == 0, "an R of %g is written %s, not %s", theRadii[i].itsRadius, theRadius, theRadii[i].itsText);
+	}
+
+	SetLegendStrings(md, "A Hyperbolic Space", "3 objects a tile", "Version 1.2.3");
+	SetLegendItems(md, ALL_LEGEND_ITEMS);
+	for (j = 0; j < 4; j++)
+	{
+		const char	*theRight;
+
+		SetUpSyntheticSettings(&s);
+		s.itsFlag			= true;
+		md->itsFieldOfView	= 0.0517;
+		switch (j)
+		{
+			case 0:		//	at the start
+				s.itsFieldNumber			= 7;
+				md->itsSyntheticReport		= (SyntheticReport) {1234567, 29.0, false};
+				theRight =	"A Hyperbolic Space\nSynthetic deep field 7: 1,234,567 galaxies\nR = 9,069 Mpc (matched), z ≤ 6, magnitude ≤ 29.0\n"
+							"Galaxies as measured nearby, but sizes × 2, 5% young light\nField of view: 0.0517°\nBrightness × 1\nNo redshift colors\n"
+							"de Sitter: z + 1 = cosh d, D_L = tanh d\nGalaxies spread evenly through space\nVersion 1.2.3";
+				break;
+			case 1:		//	everything else, with the budget's cut
+				StartSyntheticSettings(&s, SyntheticStartMeasured);
+				s.itsRadiusChoice			= SyntheticRadius253;
+				s.itsDensityRule			= SyntheticThroughTiles;
+				s.itsRedshiftLimit			= 2.5;
+				md->itsSyntheticReport		= (SyntheticReport) {90012, 25.04, true};
+				md->itsDistanceLaw			= DistanceLawDeSitterMetric;
+				md->itsRedshiftColoring		= RedshiftColoringSpectrum;
+				md->itsRedshiftRange		= 1000.0;
+				md->itsBlackBeyondRange		= true;
+				md->itsBrightness			= 4.0;
+				theRight =	"A Hyperbolic Space\nSynthetic deep field 1: the brightest 90,012 galaxies\nR = 253 Mpc, z ≤ 2.5, magnitude ≤ 25.0\n"
+							"Galaxies as measured nearby\nField of view: 0.0517°\nBrightness × 4\nz_max = 1,000, black beyond\n"
+							"de Sitter: z + 1 = cosh d, D_L = sinh d cosh d\nGalaxies spread evenly through the tiles\nVersion 1.2.3";
+				break;
+			case 2:		//	a law that the field doesn't know:  it keeps de Sitter's
+				s.itsRadiusChoice			= SyntheticRadiusCustom;
+				s.itsCustomRadius			= 12.34;
+				s.itsNumberFactor			= 0.5;
+				s.itsYoungShare				= 0.0;
+				s.itsMagnitudeLimit			= 26.96;
+				md->itsSyntheticReport		= (SyntheticReport) {1, 26.96, false};
+				md->itsDistanceLaw			= DistanceLawNone;
+				md->itsRedshiftColoring		= RedshiftColoringSpectrum;
+				md->itsRedshiftRange		= 6.0;
+				theRight =	"A Hyperbolic Space\nSynthetic deep field 1: 1 galaxy\nR = 12.3 Mpc, z ≤ 6, magnitude ≤ 27.0\n"
+							"Galaxies as measured nearby, but numbers × 0.5, sizes × 2\nField of view: 0.0517°\nBrightness × 1\nz_max = 6\n"
+							"de Sitter: z + 1 = cosh d, D_L = tanh d\nGalaxies spread evenly through space\nVersion 1.2.3";
+				break;
+			default:	//	switched off
+				s.itsFlag					= false;
+				theRight					= NULL;
+				break;
+		}
+		SetSyntheticSettings(md, &s);
+		LegendText(md, 4321, theText, sizeof(theText));
+		if (theRight != NULL)
+			CHECK(strcmp(theText, theRight) == 0, "the legend, case %u, says\n%s\n    and not\n%s", j, theText, theRight);
+		else
+			CHECK(strstr(theText, "ynthetic") == NULL && strstr(theText, "alax") == NULL && strstr(theText, "\nTiles visible: 4,321\nr_max = ") != NULL
+				&& strstr(theText, "Fog length") != NULL && strstr(theText, "3 objects a tile") != NULL,
+				"with the field switched off, the legend says\n%s", theText);
+
+		//	Each item alone gives its own lines, and the items together those of each, in order.
+		theSum[0] = 0;
+		for (i = 0; i < NUM_LEGEND_ITEMS; i++)
+		{
+			//	the order in the legend:  the law comes before the version
+			unsigned int	theItem = (i == 12 ? LegendItemDistanceLaw : i == 13 ? LegendItemVersion : 1u << i);
+
+			SetLegendItems(md, theItem);
+			LegendText(md, 4321, theItemText, sizeof(theItemText));
+			if (theRight != NULL && (theItem == LegendItemObjects || theItem == LegendItemFieldOfView))
+				continue;	//	their order is the other way round in the synthetic field;  see below
+			if (theItemText[0] != 0)
+				snprintf(theSum + strlen(theSum), sizeof(theSum) - strlen(theSum), "%s%s", theSum[0] != 0 ? "\n" : "", theItemText);
+			if (theRight != NULL && theItem == LegendItemDrawDepth)
+			{
+				SetLegendItems(md, LegendItemObjects);
+				LegendText(md, 4321, theItemText, sizeof(theItemText));
+				snprintf(theSum + strlen(theSum), sizeof(theSum) - strlen(theSum), "\n%s", theItemText);
+				SetLegendItems(md, LegendItemFieldOfView);
+				LegendText(md, 4321, theItemText, sizeof(theItemText));
+				snprintf(theSum + strlen(theSum), sizeof(theSum) - strlen(theSum), "\n%s", theItemText);
+			}
+		}
+		CHECK(strcmp(theSum, theText) == 0, "the legend, case %u, isn't the sum of its items:\n%s\n    and\n%s", j, theText, theSum);
+		SetLegendItems(md, ALL_LEGEND_ITEMS);
+
+		md->itsDistanceLaw		= DistanceLawByGeometry;
+		md->itsRedshiftColoring	= RedshiftColoringNone;
+		md->itsRedshiftRange	= DEFAULT_REDSHIFT_RANGE;
+		md->itsBlackBeyondRange	= false;
+		md->itsBrightness		= 1.0;
+	}
+
+	//	In a flat space the switch changes nothing.
+	SetLegendItems(mdFlat, ALL_LEGEND_ITEMS);
+	LegendText(mdFlat, 4321, theText, sizeof(theText));
+	SetUpSyntheticSettings(&s);
+	SetSyntheticSettings(mdFlat, &s);
+	LegendText(mdFlat, 4321, theItemText, sizeof(theItemText));
+	CHECK(strcmp(theText, theItemText) == 0 && strstr(theText, "Tiles visible: 4,321") != NULL, "in a flat space the legend says\n%s\n    and with the field switched off\n%s", theText, theItemText);
+
+	md->itsFieldOfView		= theOldView;
+	md->itsSyntheticReport	= theOldReport;
+	SetLegendItems(md, theOldItems);
+	printf("    the legend's lines, in three states of the field, switched off, and in a flat space\n");
+}
+
+static void TestPanelTexts(ModelData *md)
+{
+	//	The Deep Tiling panel's status lines while the synthetic field shows:  the galaxies in the view, and
+	//	what the model gives with its R.
+	SyntheticSettings	s;
+	char				theText[1024],
+						theNumber[64];
+	unsigned int		i;
+	double				theCount;
+	static const struct
+	{
+		double		itsNumber;
+		const char	*itsText;
+	} theNumbers[] =
+	{
+		{0.0, "less than 0.01"}, {0.0099, "less than 0.01"}, {0.0101, "0.01"}, {0.234, "0.23"}, {0.996, "1"}, {4.06, "4.1"}, {9.96, "10"},
+		{72.1, "72"}, {926.6, "930"}, {994.9, "990"}, {995.1, "1,000"}, {9068.7, "9,100"}, {372000.0, "370,000"}, {994999.0, "990,000"},
+		{996000.0, "1 million"}, {4.06e6, "4.1 million"}, {1.58e10, "16 billion"}, {3.44e11, "340 billion"}, {9.96e11, "1 trillion"},
+		{4.1e16, "41 quadrillion"}, {1.7e19, "17 quintillion"}, {4.5e20, "450 quintillion"}, {NAN, "less than 0.01"}
+	};
+	static const struct
+	{
+		SyntheticReport	itsReport;
+		const char		*itsText;
+	} theReports[] =
+	{
+		{{0, 29.0, false},			"Synthetic galaxies in this view: 0"},
+		{{10012, 29.0, false},		"Synthetic galaxies in this view: 10,012"},
+		{{90012, 26.34, true},		"Synthetic galaxies in this view: the brightest 90,012\n(down to magnitude 26.3, as many as the View tab's frame budget allows)"}
+	};
+
+	for (i = 0; i < sizeof(theNumbers) / sizeof(theNumbers[0]); i++)
+	{
+		LargeNumberText(theNumbers[i].itsNumber, theNumber, sizeof(theNumber));
+		CHECK(strcmp(theNumber, theNumbers[i].itsText) == 0, "%g is written %s, not %s", theNumbers[i].itsNumber, theNumber, theNumbers[i].itsText);
+	}
+	for (i = 0; i < sizeof(theReports) / sizeof(theReports[0]); i++)
+	{
+		SyntheticCountText(&theReports[i].itsReport, theText, sizeof(theText));
+		CHECK(strcmp(theText, theReports[i].itsText) == 0, "the panel says\n%s\n    and not\n%s", theText, theReports[i].itsText);
+	}
+
+	for (i = 0; i < 5; i++)
+	{
+		const char	*theRight	= NULL;
+
+		SetUpSyntheticSettings(&s);
+		s.itsFlag = true;
+		switch (i)
+		{
+			case 0:	//	at the start
+				theRight = "R = 9,069 megaparsecs, which gives the Hubble Ultra Deep Field as many galaxies as its catalog, 10,040. "
+						   "Half of those down to magnitude 29.0 lie nearer than z = 0.94. A tile holds about 16 billion.";
+				break;
+			case 1:
+				s.itsRadiusChoice	= SyntheticRadius4000;
+				s.itsMagnitudeLimit	= 26.0;
+				break;
+			case 2:
+				s.itsRadiusChoice	= SyntheticRadiusCustom;
+				s.itsCustomRadius	= 10.0;
+				s.itsRedshiftLimit	= 2.0;
+				break;
+			case 3:	//	as few galaxies as the settings allow:  an R still gives the catalog's number
+				s.itsNumberFactor	= MIN_SYNTHETIC_NUMBER_FACTOR;
+				s.itsRedshiftLimit	= MIN_SYNTHETIC_REDSHIFT;
+				s.itsFaintEnd		= MIN_SYNTHETIC_FAINT_END;
+				break;
+			case 4:	//	only the nearest
+				s.itsRadiusChoice	= SyntheticRadius1200000;
+				s.itsMagnitudeLimit	= 14.0;
+				break;
+		}
+		SetSyntheticSettings(md, &s);
+		SyntheticModelText(md, theText, sizeof(theText));
+		if (theRight != NULL)
+			CHECK(strcmp(theText, theRight) == 0, "the panel says\n%s\n    and not\n%s", theText, theRight);
+		else
+		{
+			char	theParts[3][256],
+					theRadius[64],
+					theOwn[1024];
+
+			theCount = SyntheticCountInUltraDeepField(md);
+			SyntheticRadiusText(SyntheticRadius(md), theRadius, sizeof(theRadius));
+			LargeNumberText(theCount, theNumber, sizeof(theNumber));
+			CHECK((i == 3) == (fabs(theCount - 10040.0) < 1.0), "case %u has %g galaxies in the Ultra Deep Field", i, theCount);
+			CHECK((i == 2) == (theCount < 0.01), "case %u has %g galaxies in the Ultra Deep Field", i, theCount);
+			CHECK((i == 4) == (SyntheticMedianRedshift(md) < 0.001), "case %u has the median redshift %g", i, SyntheticMedianRedshift(md));
+			if (i == 3)
+				snprintf(theParts[0], sizeof(theParts[0]), "R = %s megaparsecs, which gives the Hubble Ultra Deep Field as many galaxies as its catalog, 10,040. ", theRadius);
+			else
+				snprintf(theParts[0], sizeof(theParts[0]), "R = %s megaparsecs, which gives the Hubble Ultra Deep Field %s%s galaxies. Its catalog has 10,040. ", theRadius, i == 2 ? "" : "about ", theNumber);
+			if (i == 4)
+				snprintf(theParts[1], sizeof(theParts[1]), "More than half of those down to magnitude 14.0 lie nearer than z = 0.001. ");
+			else
+				snprintf(theParts[1], sizeof(theParts[1]), "Half of those down to magnitude %.1f lie nearer than z = %.2g. ", s.itsMagnitudeLimit, SyntheticMedianRedshift(md));
+			LargeNumberText(SyntheticGalaxiesPerTile(md), theNumber, sizeof(theNumber));
+			snprintf(theParts[2], sizeof(theParts[2]), "A tile holds about %s.", theNumber);
+			snprintf(theOwn, sizeof(theOwn), "%s%s%s", theParts[0], theParts[1], theParts[2]);
+			CHECK(strcmp(theText, theOwn) == 0, "case %u:  the panel says\n%s\n    and not\n%s", i, theText, theOwn);
+		}
+		if (i == 2 || i == 4)
+			printf("    \"%s\"\n", theText);
+	}
+
+	//	A buffer that is too short gets no half of a letter, and nothing past its end.
+	for (i = 1; i < 200; i++)
+	{
+		memset(theText, 'x', sizeof(theText));
+		SyntheticModelText(md, theText, i);
+		CHECK(strlen(theText) < i && theText[i] == 'x', "a text of %u bytes runs over a buffer of %u", (unsigned int) strlen(theText), i);
+	}
+}
+
+//	The settings one by one, as the program's preferences and the files of saved views hold them.
+//	Files written once are read for years, so the names below may never change.
+static const struct
+{
+	const char				*itsKey;
+	SyntheticSettingType	itsType;
+	size_t					itsOffset;
+} gFileSettings[] =
+{
+	{"Synthetic.On",			SyntheticSettingFlag,	offsetof(SyntheticSettings, itsFlag)},
+	{"Synthetic.Radius",		SyntheticSettingWhole,	offsetof(SyntheticSettings, itsRadiusChoice)},
+	{"Synthetic.CustomRadius",	SyntheticSettingReal,	offsetof(SyntheticSettings, itsCustomRadius)},
+	{"Synthetic.Density",		SyntheticSettingWhole,	offsetof(SyntheticSettings, itsDensityRule)},
+	{"Synthetic.Magnitude",		SyntheticSettingReal,	offsetof(SyntheticSettings, itsMagnitudeLimit)},
+	{"Synthetic.RedshiftLimit",	SyntheticSettingReal,	offsetof(SyntheticSettings, itsRedshiftLimit)},
+	{"Synthetic.FaintEnd",		SyntheticSettingReal,	offsetof(SyntheticSettings, itsFaintEnd)},
+	{"Synthetic.Numbers",		SyntheticSettingReal,	offsetof(SyntheticSettings, itsNumberFactor)},
+	{"Synthetic.Sizes",			SyntheticSettingReal,	offsetof(SyntheticSettings, itsSizeFactor)},
+	{"Synthetic.YoungStars",	SyntheticSettingReal,	offsetof(SyntheticSettings, itsYoungShare)},
+	{"Synthetic.Exposure",		SyntheticSettingReal,	offsetof(SyntheticSettings, itsExposure)},
+	{"Synthetic.Stretch",		SyntheticSettingReal,	offsetof(SyntheticSettings, itsStretch)},
+	{"Synthetic.Blur",			SyntheticSettingFlag,	offsetof(SyntheticSettings, itsBlurFlag)},
+	{"Synthetic.Sky",			SyntheticSettingFlag,	offsetof(SyntheticSettings, itsSkyFlag)},
+	{"Synthetic.FieldNumber",	SyntheticSettingWhole,	offsetof(SyntheticSettings, itsFieldNumber)}
+};
+#define NUM_FILE_SETTINGS	(sizeof(gFileSettings) / sizeof(gFileSettings[0]))
+
+static double FieldOf(const SyntheticSettings *someSettings, unsigned int aSetting)	//	read without GetSyntheticSetting()
+{
+	const char	*theField = (const char *) someSettings + gFileSettings[aSetting].itsOffset;
+
+	switch (gFileSettings[aSetting].itsType)
+	{
+		case SyntheticSettingFlag:	return (*(const bool *) theField ? 1.0 : 0.0);
+		case SyntheticSettingWhole:	return (double) *(const unsigned int *) theField;	//	the enumerations are of this size too
+		default:					return *(const double *) theField;
+	}
+}
+
+static void TestSettingsByName(void)
+{
+	SyntheticSettings	s,
+						t,
+						u;
+	unsigned int		i,
+						j,
+						k,
+						theFailures = 0;
+	static const double	theValues[NUM_FILE_SETTINGS][2] =	//	two that each setting may have, neither of them its starting value
+							{{1, 1}, {1, 4}, {123.0, 1.0e6}, {1, 1}, {14.0, 28.5}, {0.05, 3.25}, {-20.0, -12.5}, {0.01, 77.0}, {0.1, 1.0}, {0.0, 1.0},
+							 {15.0, 24.25}, {0.5, 1.0}, {0, 0}, {0, 0}, {2, 999999}},
+						theNonsense[5] = {NAN, INFINITY, -INFINITY, -1.0e300, 1.0e300};
+
+	_Static_assert(sizeof(SyntheticRadiusChoice) == sizeof(unsigned int) && sizeof(SyntheticDensityRule) == sizeof(unsigned int), "FieldOf() reads enumerations as whole numbers");
+
+	CHECK(NUM_SYNTHETIC_SETTINGS == NUM_FILE_SETTINGS, "%u settings have names, not %u", (unsigned int) NUM_SYNTHETIC_SETTINGS, (unsigned int) NUM_FILE_SETTINGS);
+	if (NUM_SYNTHETIC_SETTINGS != NUM_FILE_SETTINGS)
+		return;
+	for (i = 0; i < NUM_FILE_SETTINGS; i++)
+	{
+		CHECK(strcmp(SyntheticSettingKey((SyntheticSetting) i), gFileSettings[i].itsKey) == 0, "setting %u is %s, not %s", i, SyntheticSettingKey((SyntheticSetting) i), gFileSettings[i].itsKey);
+		CHECK(SyntheticSettingTypeOf((SyntheticSetting) i) == gFileSettings[i].itsType, "%s has the wrong type", gFileSettings[i].itsKey);
+
+		//	Each reads its own field, and changes only that one.
+		for (k = 0; k < 2; k++)
+		{
+			SetUpSyntheticSettings(&s);
+			t = s;
+			CHECK_FEW(theFailures, FieldOf(&s, i) != theValues[i][k], "%s starts at %g already", gFileSettings[i].itsKey, theValues[i][k]);
+			PutSyntheticSetting(&t, (SyntheticSetting) i, theValues[i][k]);
+			CHECK_FEW(theFailures, FieldOf(&t, i) == theValues[i][k], "%s, set to %g, holds %g", gFileSettings[i].itsKey, theValues[i][k], FieldOf(&t, i));
+			for (j = 0; j < NUM_FILE_SETTINGS; j++)
+			{
+				CHECK_FEW(theFailures, GetSyntheticSetting(&t, (SyntheticSetting) j) == FieldOf(&t, j), "%s reads as %g, but is %g", gFileSettings[j].itsKey, GetSyntheticSetting(&t, (SyntheticSetting) j), FieldOf(&t, j));
+				CHECK_FEW(theFailures, j == i || FieldOf(&t, j) == FieldOf(&s, j), "setting %s changes %s", gFileSettings[i].itsKey, gFileSettings[j].itsKey);
+			}
+			u = t;
+			FitSyntheticSettings(&u);
+			CHECK_FEW(theFailures, memcmp(&t, &u, sizeof(t)) == 0, "%s at %g is outside its range", gFileSettings[i].itsKey, theValues[i][k]);
+			PutSyntheticSetting(&t, (SyntheticSetting) i, FieldOf(&s, i));
+			CHECK_FEW(theFailures, memcmp(&s, &t, sizeof(s)) == 0, "%s doesn't go back to what it was", gFileSettings[i].itsKey);
+		}
+
+		//	A damaged file:  a number that makes no sense leaves settings that do.
+		for (k = 0; k < 5; k++)
+		{
+			SetUpSyntheticSettings(&t);
+			t.itsRadiusChoice	= SyntheticRadius4000;
+			t.itsDensityRule	= SyntheticThroughTiles;
+			s = t;
+			PutSyntheticSetting(&t, (SyntheticSetting) i, theNonsense[k]);
+			u = t;
+			FitSyntheticSettings(&u);
+			CHECK_FEW(theFailures, memcmp(&t, &u, sizeof(t)) == 0, "%s takes %g as it is", gFileSettings[i].itsKey, theNonsense[k]);
+			for (j = 0; j < NUM_FILE_SETTINGS; j++)
+				CHECK_FEW(theFailures, j == i || FieldOf(&t, j) == FieldOf(&s, j), "setting %s to %g changes %s", gFileSettings[i].itsKey, theNonsense[k], gFileSettings[j].itsKey);
+			if (i == 1 || i == 3)
+				CHECK_FEW(theFailures, FieldOf(&t, i) == FieldOf(&s, i), "%s takes the choice %g, which doesn't exist", gFileSettings[i].itsKey, theNonsense[k]);
+		}
+	}
+	SetUpSyntheticSettings(&t);
+	PutSyntheticSetting(&t, SyntheticSettingRadius, NUM_SYNTHETIC_RADIUS_CHOICES);
+	PutSyntheticSetting(&t, SyntheticSettingDensity, NUM_SYNTHETIC_DENSITY_RULES);
+	CHECK(t.itsRadiusChoice == SyntheticRadiusMatched && t.itsDensityRule == SyntheticThroughSpace, "a choice past the last is taken");
+	PutSyntheticSetting(&t, SyntheticSettingOn, NAN);
+	CHECK( ! t.itsFlag, "a switch that isn't a number is on");
+
+	//	Which starting values the settings have, whatever the switch, the field's number and a custom R out of use
+	for (k = 0; k < NUM_SYNTHETIC_STARTS; k++)
+	{
+		SetUpSyntheticSettings(&s);
+		StartSyntheticSettings(&s, (SyntheticStart) k);
+		CHECK(SyntheticStartOf(&s) == (int) k, "starting values %u are taken for %d", k, SyntheticStartOf(&s));
+		for (i = 0; i < NUM_FILE_SETTINGS; i++)
+		{
+			t = s;
+			PutSyntheticSetting(&t, (SyntheticSetting) i, theValues[i][k == 0 ? 0 : 1]);
+			if (i == SyntheticSettingSizes)	//	(1 is the measured start's own)
+				PutSyntheticSetting(&t, SyntheticSettingSizes, 3.0);
+			if (i == SyntheticSettingYoungStars)
+				PutSyntheticSetting(&t, SyntheticSettingYoungStars, 0.5);
+			if (i == SyntheticSettingOn || i == SyntheticSettingFieldNumber || i == SyntheticSettingCustomRadius)
+				CHECK(SyntheticStartOf(&t) == (int) k, "%s makes starting values %u unknown", gFileSettings[i].itsKey, k);
+			else
+				CHECK(SyntheticStartOf(&t) == -1, "with another %s the settings are still taken for starting values %d", gFileSettings[i].itsKey, SyntheticStartOf(&t));
+		}
+	}
+
+	//	What a slider gives, against the number that printf() writes with as many digits
+	for (i = 0; i < NUM_FILE_SETTINGS; i++)
+	{
+		static const char * const	theFormats[NUM_FILE_SETTINGS] = {NULL, NULL, "%.1e", NULL, "%.1f", "%.1e", "%.1f", "%.1e", "%.1e", "%.2f", "%.1f", "%.2f", NULL, NULL, NULL};
+		double						v,
+									w,
+									theLow,
+									theHigh;
+		char						theText[32];
+
+		for (k = 0; k < NUM_SYNTHETIC_STARTS; k++)	//	a slider, logarithmic or not, that comes back to a starting value
+		{
+			SetUpSyntheticSettings(&s);
+			StartSyntheticSettings(&s, (SyntheticStart) k);
+			v = FieldOf(&s, i);
+			CHECK(RoundSyntheticSetting((SyntheticSetting) i, v) == v, "%s's starting value, %g, is rounded to %.17g", gFileSettings[i].itsKey, v, RoundSyntheticSetting((SyntheticSetting) i, v));
+			if (theFormats[i] != NULL && theFormats[i][3] == 'e')
+				for (j = 0; j < 3; j++)
+				{
+					w = RoundSyntheticSetting((SyntheticSetting) i, pow(10.0, log10(v) + ((double) j - 1.0) * 1.0e-15));
+					CHECK(w == v, "%s's logarithmic slider makes %.17g of its starting value %g", gFileSettings[i].itsKey, w, v);
+				}
+		}
+		if (theFormats[i] == NULL)
+			continue;
+		PutSyntheticSetting(&s, (SyntheticSetting) i, -1.0e9);
+		theLow = FieldOf(&s, i);
+		PutSyntheticSetting(&s, (SyntheticSetting) i, 1.0e9);
+		theHigh = FieldOf(&s, i);
+		CHECK(theLow < theHigh && RoundSyntheticSetting((SyntheticSetting) i, theLow) == theLow && RoundSyntheticSetting((SyntheticSetting) i, theHigh) == theHigh,
+			"the ends of %s's range, %g and %g, aren't rounded numbers", gFileSettings[i].itsKey, theLow, theHigh);
+		for (j = 0; j < 20000; j++)
+		{
+			v = (theFormats[i][3] == 'e' ? LogUniform(theLow, theHigh) : Between(theLow, theHigh));
+			w = RoundSyntheticSetting((SyntheticSetting) i, v);
+			snprintf(theText, sizeof(theText), theFormats[i], v);
+			CHECK_FEW(theFailures, w == strtod(theText, NULL), "%s of %.17g is rounded to %.17g, not %s", gFileSettings[i].itsKey, v, w, theText);
+			CHECK_FEW(theFailures, w >= theLow && w <= theHigh, "%s of %.17g is rounded out of its range", gFileSettings[i].itsKey, v);
+		}
+	}
+	printf("    %u settings by name, in and out, with nonsense in their place;  the starting values recognized, also from a slider\n", (unsigned int) NUM_FILE_SETTINGS);
+}
+
 static void TestSettings(const char *aHyperbolicPath, const char *aFlatPath, const char *aSphericalPath)
 {
 	ModelData			*md,
@@ -848,6 +1272,8 @@ static void TestSettings(const char *aHyperbolicPath, const char *aFlatPath, con
 	FitSyntheticSettings(&s);
 	CHECK(s.itsFieldNumber == 999999, "field 4,000,000,000 becomes %u", s.itsFieldNumber);
 
+	TestSettingsByName();
+
 	//	Where it applies
 	for (i = 0; i < 2; i++)
 	{
@@ -909,6 +1335,55 @@ static void TestSettings(const char *aHyperbolicPath, const char *aFlatPath, con
 		ShutDownModelData(mdOther);
 		free(mdOther);
 	}
+
+	//	To open another space, the program works on a copy of the settings, and then frees the copy.
+	//	The copy has the same settings and tables of its own, or the tables in use would go with it.
+	R1		= SyntheticRadius(md);
+	mdOther	= CopyModelDataSettings(md);
+	CHECK(mdOther != NULL && mdOther->itsSyntheticModel == NULL && md->itsSyntheticModel != NULL, "a copy shares the tables of its original");
+	if (mdOther != NULL && mdOther->itsSyntheticModel == NULL)
+	{
+		CHECK(memcmp(&mdOther->itsSynthetic, &md->itsSynthetic, sizeof(md->itsSynthetic)) == 0, "a copy has other settings");
+		CHECK(SyntheticRadius(mdOther) == R1, "R is %g in a copy, not %g", SyntheticRadius(mdOther), R1);
+		FreeModelDataCopy(&mdOther);
+		CHECK(SyntheticRadius(md) == R1 && SyntheticCountPerSteradian(md, 27.0) == N1, "without its copy, R is %g, not %g", SyntheticRadius(md), R1);
+	}
+
+	//	The galaxies that a tile holds:  their density times R³ times the tile's volume
+	CHECK(md->itsVolumeEstimate > 0.5 && md->itsVolumeEstimate < 2.0, "the tile's volume is taken for %g", md->itsVolumeEstimate);
+	for (i = 0; i < 4; i++)
+	{
+		double			theRight = 0.0;
+		unsigned int	k;
+
+		t = s;
+		switch (i)
+		{
+			case 1:	t.itsRadiusChoice	= SyntheticRadius253;																break;
+			case 2:	t.itsFaintEnd		= -12.0;	t.itsNumberFactor	= 3.0;											break;
+			case 3:	t.itsDensityRule	= SyntheticThroughTiles;	t.itsMagnitudeLimit = 20.0;	t.itsRedshiftLimit = 0.1;	break;	//	limits of the view, not of the tile
+		}
+		SetSyntheticSettings(md, &t);
+		for (k = 0; k < NUM_TYPES; k++)
+			theRight += t.itsNumberFactor * OwnCumulative(k, t.itsFaintEnd);
+		theRight *= pow(SyntheticRadius(md), 3.0) * md->itsVolumeEstimate;
+		CHECK(fabs(SyntheticGalaxiesPerTile(md) / theRight - 1.0) < 1.0e-3, "case %u:  a tile holds %.6g galaxies, not %.6g", i, SyntheticGalaxiesPerTile(md), theRight);
+		if (i == 0)
+			printf("    R = %.1f megaparsecs with the starting values:  %.3g galaxies to a tile of volume %.4f R³\n", SyntheticRadius(md), SyntheticGalaxiesPerTile(md), md->itsVolumeEstimate);
+	}
+
+	//	How long the tables take, which a moving slider in the panel makes again and again
+	N1 = Seconds();
+	for (i = 0; i < 20; i++)
+	{
+		t.itsFaintEnd		= -16.0 - 0.1 * i;
+		t.itsRadiusChoice	= SyntheticRadiusMatched;
+		t.itsNumberFactor	= 1.0;
+		SetSyntheticSettings(md, &t);
+		CHECK(SyntheticRadius(md) > 0.0, "no R");
+	}
+	printf("    %.1f thousandths of a second for the tables, the matched R included\n", 1000.0 * (Seconds() - N1) / i);
+	SetSyntheticSettings(md, &s);
 
 	//	The budget:  a view of about 100,000 galaxies, drawn with less and less room
 	md->itsFieldOfView	= 0.17;
@@ -1030,6 +1505,17 @@ static void TestSettings(const char *aHyperbolicPath, const char *aFlatPath, con
 	}
 	CHECK(j > 5 && j < 60, "%u of 100 fields fill the budget", j);
 	printf("    the budget in views from 0.17° to 90°, and in 100 fields, to %u of which chance brings more galaxies than it allows\n", j);
+
+	//	The legend
+	mdOther = LoadSpace(aFlatPath, 1.0);
+	if (mdOther == NULL) { gFailures++; return; }
+	SetUpSyntheticSettings(&s);
+	s.itsFlag = true;
+	SetSyntheticSettings(mdOther, &s);
+	TestPanelTexts(md);
+	TestLegend(md, mdOther);
+	ShutDownModelData(mdOther);
+	free(mdOther);
 
 	ShutDownModelData(md);
 	free(md);
@@ -3254,6 +3740,72 @@ static void TestDrawing(const char *aPath, unsigned int aNumToMeasure)
 		PictureStatistics(thePictures[3], n, n, theMeans, theScatters);
 		for (b = 0; b < 3; b++)
 			CHECK(fabs(theMeans[b] / theOnes[b] - 2.512) < 0.05, "an exposure one magnitude longer makes the sky %.3f times as bright", theMeans[b] / theOnes[b]);
+		s.itsExposure -= 1.0;
+		SetSyntheticSettings(md, &s);
+
+		//	Brightness is a gain on the whole picture before its tone curve, as the Deep Field window's is on a real one:  it leaves
+		//	the galaxies as easy to tell from the sky's grain as they were.  First the galaxies' light alone.  (It is cut off where
+		//	it can't be seen, a little farther out in a brighter picture.)
+		{
+			float			*theFaint	= Memory(3 * sizeof(float) * n * n),
+							*theBright	= Memory(3 * sizeof(float) * n * n);
+			SyntheticGalaxy	*theGalaxies;
+			SyntheticReport	theReport;
+			unsigned int	theNumber,
+							theNumLit	= 0,
+							theNumUnlike,
+							theLargest;
+			double			theWorstGain	= 0.0;
+
+			theGalaxies	= Galaxies(md, n, n, &theNumber, &theReport);
+			DrawSyntheticGalaxies(md, n, n, theGalaxies, theNumber, false, NULL, 0, theFaint);
+			free(theGalaxies);
+			SetBrightness(md, 3.0);
+			theGalaxies	= Galaxies(md, n, n, &theNumber, &theReport);
+			DrawSyntheticGalaxies(md, n, n, theGalaxies, theNumber, false, NULL, 0, theBright);
+			free(theGalaxies);
+			SetBrightness(md, 1.0);
+			for (i = 0; i < 3 * n * n; i++)
+			{
+				theWorstGain = fmax(theWorstGain, fabs(theBright[i] - 3.0 * theFaint[i]) / fmax(1.0, theBright[i]));
+				theNumLit	+= (theBright[i] > 1.0);
+			}
+			CHECK(theWorstGain < 0.02, "three times the Brightness leaves the galaxies' light off by %.5f of white", theWorstGain);
+			CHECK(theNumLit > 1000, "the view for the Brightness has only %u bright pixels", theNumLit);
+			free(theFaint);
+			free(theBright);
+			printf("    three times the Brightness is three times the galaxies' light, within %.4f of white\n", theWorstGain);
+
+			//	The sky comes after that light, so look for it in the picture's bytes:  a Brightness of 10^0.4 draws the very
+			//	picture that an exposure one magnitude longer draws, the grain too, of an empty sky and of one with galaxies.
+			for (k = 0; k < 2; k++)
+			{
+				s.itsExposure += 1.0;
+				SetSyntheticSettings(md, &s);
+				theNumber	= 0;
+				theGalaxies	= (k == 0 ? NULL : Galaxies(md, n, n, &theNumber, &theReport));
+				DrawSyntheticGalaxies(md, n, n, theGalaxies, theNumber, false, thePictures[2], 4 * n, NULL);
+				free(theGalaxies);
+				s.itsExposure -= 1.0;
+				SetSyntheticSettings(md, &s);
+				SetBrightness(md, pow(10.0, 0.4));
+				theNumber	= 0;
+				theGalaxies	= (k == 0 ? NULL : Galaxies(md, n, n, &theNumber, &theReport));
+				DrawSyntheticGalaxies(md, n, n, theGalaxies, theNumber, false, thePictures[3], 4 * n, NULL);
+				free(theGalaxies);
+				SetBrightness(md, 1.0);
+				for (i = 0, theNumUnlike = 0, theLargest = 0; i < 4 * n * n; i++)
+				{
+					unsigned int	theDifference = (unsigned int) abs((int) thePictures[2][i] - (int) thePictures[3][i]);
+
+					theNumUnlike	+= (theDifference != 0);
+					theLargest		 = (theDifference > theLargest ? theDifference : theLargest);
+				}
+				CHECK(theLargest <= 1 && theNumUnlike < 4 * n * n / 1000,
+					"a Brightness of 2.512 and an exposure one magnitude longer differ in %u bytes of %s, by up to %u",
+					theNumUnlike, k == 0 ? "an empty sky" : "a sky with galaxies", theLargest);
+			}
+		}
 
 		//	No sky at all without the setting
 		s.itsSkyFlag = false;

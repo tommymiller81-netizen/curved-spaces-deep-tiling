@@ -2896,6 +2896,148 @@ static void AppendLegendLine(
 	memcpy(aBuffer + theLength, theLine, theLineLength + 1);
 }
 
+static void AppendSyntheticLegendLines(
+	ModelData		*md,
+	unsigned int	someItems,		//	LegendItem flags
+	char			*aBuffer,
+	size_t			aBufferSize)
+{
+	//	Added December 2026 (version 6.3.13):  what the view shows of the synthetic deep field:
+	//	its galaxies in the latest frame, R with the limits, and how the galaxies differ from those
+	//	measured nearby.
+	const SyntheticSettings	*s	= &md->itsSynthetic;
+	const SyntheticReport	*r	= &md->itsSyntheticReport;
+	double					theRadius;
+	char					theNumber[32],
+							theChanges[128];
+
+	if (someItems & LegendItemTilesVisible)
+	{
+		FormatWithSeparators(r->itsNumGalaxies, theNumber, sizeof(theNumber));
+		AppendLegendLine(aBuffer, aBufferSize, "Synthetic deep field %u: %s%s %s", s->itsFieldNumber,
+			r->itsBudgetCut ? "the brightest " : "", theNumber, r->itsNumGalaxies == 1 ? "galaxy" : "galaxies");
+	}
+	if (someItems & LegendItemDrawDepth)
+	{
+		theRadius = SyntheticRadius(md);
+		if (theRadius > 0.0)	//	0 = no memory for the model
+		{
+			SyntheticRadiusText(theRadius, theNumber, sizeof(theNumber));
+			AppendLegendLine(aBuffer, aBufferSize, "R = %s Mpc%s, z \u2264 %.3g, magnitude \u2264 %.1f", theNumber,
+				s->itsRadiusChoice == SyntheticRadiusMatched ? " (matched)" : "", s->itsRedshiftLimit,
+				r->itsBudgetCut ? r->itsMagnitudeCut : s->itsMagnitudeLimit);
+		}
+	}
+	if (someItems & LegendItemObjects)
+	{
+		theChanges[0] = 0;
+		if (s->itsNumberFactor != 1.0)
+			snprintf(theChanges, sizeof(theChanges), ", numbers \u00D7 %.3g", s->itsNumberFactor);
+		if (s->itsSizeFactor != 1.0)
+			snprintf(theChanges + strlen(theChanges), sizeof(theChanges) - strlen(theChanges), ", sizes \u00D7 %.3g", s->itsSizeFactor);
+		if (s->itsYoungShare != 0.0)
+			snprintf(theChanges + strlen(theChanges), sizeof(theChanges) - strlen(theChanges), ", %.3g%% young light", 100.0 * s->itsYoungShare);
+		AppendLegendLine(aBuffer, aBufferSize, "Galaxies as measured nearby%s%s", theChanges[0] != 0 ? ", but" : "",
+			theChanges[0] != 0 ? theChanges + 1 : "");
+	}
+}
+
+void SyntheticRadiusText(	//	added December 2026 (version 6.3.13):  "253", "9,069", "1,200,000" or "12.5"
+	double	aRadius,		//	in megaparsecs
+	char	*aBuffer,		//	at least 32 bytes
+	size_t	aBufferSize)
+{
+	if (aRadius < 99.95)
+		snprintf(aBuffer, aBufferSize, "%.3g", aRadius);
+	else
+		FormatWithSeparators((unsigned long long) llround(aRadius), aBuffer, aBufferSize);
+}
+
+void LargeNumberText(	//	added December 2026 (version 6.3.13):  a number known roughly, with two digits:
+	double	aNumber,		//		"0.23", "72", "9,100", "16 billion" or "less than 0.01"
+	char	*aBuffer,		//	at least 32 bytes
+	size_t	aBufferSize)
+{
+	static const struct
+	{
+		double		itsSize;
+		const char	*itsName;
+	}				theScales[] = {{1.0e18, "quintillion"}, {1.0e15, "quadrillion"}, {1.0e12, "trillion"}, {1.0e9, "billion"}, {1.0e6, "million"}};
+	double			theUnit;
+	unsigned int	i;
+
+	if ( ! (aNumber >= 0.01) )
+	{
+		snprintf(aBuffer, aBufferSize, "less than 0.01");
+		return;
+	}
+	theUnit = pow(10.0, floor(log10(aNumber)) - 1.0);
+	aNumber = round(aNumber / theUnit) * theUnit;
+	for (i = 0; i < sizeof(theScales) / sizeof(theScales[0]); i++)
+		if (aNumber >= theScales[i].itsSize * (1.0 - 1.0e-9))
+		{
+			snprintf(aBuffer, aBufferSize, "%.3g %s", aNumber / theScales[i].itsSize, theScales[i].itsName);
+			return;
+		}
+	if (aNumber < 100.0)
+		snprintf(aBuffer, aBufferSize, "%.3g", aNumber);
+	else
+		FormatWithSeparators((unsigned long long) llround(aNumber), aBuffer, aBufferSize);
+}
+
+void SyntheticCountText(	//	added December 2026 (version 6.3.13):  the Deep Tiling panel's line on what
+	const SyntheticReport	*aReport,	//	the latest frame of the synthetic field showed
+	char					*aBuffer,
+	size_t					aBufferSize)
+{
+	char	theNumber[32];
+
+	FormatWithSeparators(aReport->itsNumGalaxies, theNumber, sizeof(theNumber));
+	if (aReport->itsBudgetCut)
+		snprintf(aBuffer, aBufferSize, "Synthetic galaxies in this view: the brightest %s\n(down to magnitude %.1f, as many as the View tab's frame budget allows)",
+			theNumber, aReport->itsMagnitudeCut);
+	else
+		snprintf(aBuffer, aBufferSize, "Synthetic galaxies in this view: %s", theNumber);
+}
+
+void SyntheticModelText(	//	added December 2026 (version 6.3.13):  the Deep Tiling panel's lines on what
+	ModelData	*md,		//	the synthetic field's model gives with its R
+	char		*aBuffer,	//	plain ASCII;  a text that doesn't fit is cut
+	size_t		aBufferSize)
+{
+	double	theRadius	= SyntheticRadius(md),
+			theCount	= SyntheticCountInUltraDeepField(md),
+			theMedian	= SyntheticMedianRedshift(md);
+	char	theRadiusText[32],
+			theNumber[32],
+			theCatalog[32],
+			theText[640];
+	size_t	n;
+
+	if (aBuffer == NULL || aBufferSize == 0)
+		return;
+	aBuffer[0] = 0;
+	if ( ! (theRadius > 0.0) )
+		return;		//	no memory for the model
+
+	SyntheticRadiusText(theRadius, theRadiusText, sizeof(theRadiusText));
+	LargeNumberText(theCount, theNumber, sizeof(theNumber));
+	FormatWithSeparators((unsigned long long) llround(ULTRA_DEEP_FIELD_COUNT), theCatalog, sizeof(theCatalog));
+	if (md->itsSynthetic.itsRadiusChoice == SyntheticRadiusMatched && fabs(theCount / ULTRA_DEEP_FIELD_COUNT - 1.0) < 0.001)
+		snprintf(theText, sizeof(theText), "R = %s megaparsecs, which gives the Hubble Ultra Deep Field as many galaxies as its catalog, %s. ",
+			theRadiusText, theCatalog);
+	else
+		snprintf(theText, sizeof(theText), "R = %s megaparsecs, which gives the Hubble Ultra Deep Field %s%s galaxies. Its catalog has %s. ",
+			theRadiusText, theCount < 0.01 ? "" : "about ", theNumber, theCatalog);
+	n = strlen(theText);
+	n += snprintf(theText + n, sizeof(theText) - n, "%s of those down to magnitude %.1f lie nearer than z = %.2g. ",
+			theMedian < 0.001 ? "More than half" : "Half", md->itsSynthetic.itsMagnitudeLimit, fmax(theMedian, 0.001));
+	LargeNumberText(SyntheticGalaxiesPerTile(md), theNumber, sizeof(theNumber));
+	snprintf(theText + n, sizeof(theText) - n, "A tile holds about %s.", theNumber);
+
+	snprintf(aBuffer, aBufferSize, "%s", theText);
+}
+
 void LegendText(
 	ModelData		*md,
 	unsigned int	aNumTilesVisible,	//	in the frame being drawn
@@ -2904,7 +3046,8 @@ void LegendText(
 {
 	unsigned int	theItems;
 	char			theCount[32];
-	bool			theCuesFlag;
+	bool			theCuesFlag,
+					theSyntheticFlag;	//	version 6.3.13
 
 	if (aBuffer == NULL || aBufferSize == 0)
 		return;
@@ -2912,8 +3055,23 @@ void LegendText(
 	theItems	= md->itsLegendItems;
 	theCuesFlag	= md->itsDepthCuesAvailable && EffectiveDistanceLaw(md) != DistanceLawNone;	//	version 6.1.1:  was "not spherical"
 
+	//	Added December 2026 (version 6.3.13):  the synthetic deep field takes the tiling's place.  Its count of
+	//	galaxies, and R with the limits that they are drawn to, take the places of the count of tiles and
+	//	of r_max, and what tells of things that it doesn't draw is left out.
+	theSyntheticFlag = SyntheticFieldActive(md);
+	if (theSyntheticFlag)
+	{
+		theCuesFlag	= true;
+		theItems	&= ~(LegendItemBuildRadius | LegendItemDeepTiling | LegendItemDimming | LegendItemFog | LegendItemWalls);
+	}
+
 	if ((theItems & LegendItemSpace) && md->itsLegendSpaceName[0] != 0)
 		AppendLegendLine(aBuffer, aBufferSize, "%s", md->itsLegendSpaceName);
+	if (theSyntheticFlag)
+	{
+		AppendSyntheticLegendLines(md, theItems, aBuffer, aBufferSize);
+		theItems &= ~(LegendItemTilesVisible | LegendItemDrawDepth | LegendItemObjects);
+	}
 	if (theItems & LegendItemTilesVisible)
 	{
 		FormatWithSeparators(aNumTilesVisible, theCount, sizeof(theCount));
@@ -2988,7 +3146,14 @@ void LegendText(
 		else
 			AppendLegendLine(aBuffer, aBufferSize, "Walls hidden");
 	}
-	if (theItems & LegendItemDistanceLaw)	//	version 6.1.1
+	if ((theItems & LegendItemDistanceLaw) && theSyntheticFlag)	//	version 6.3.13:  de Sitter's law always, with one of its two rules
+	{
+		AppendLegendLine(aBuffer, aBufferSize, "de Sitter: z + 1 = cosh d, D_L = %s",
+			EffectiveDistanceLaw(md) == DistanceLawDeSitterMetric ? "sinh d cosh d" : "tanh d");
+		AppendLegendLine(aBuffer, aBufferSize, "Galaxies spread evenly through %s",
+			md->itsSynthetic.itsDensityRule == SyntheticThroughTiles ? "the tiles" : "space");
+	}
+	else if (theItems & LegendItemDistanceLaw)	//	version 6.1.1
 	{
 		if ( ! md->itsDepthCuesAvailable )
 			AppendLegendLine(aBuffer, aBufferSize, "No distance law");

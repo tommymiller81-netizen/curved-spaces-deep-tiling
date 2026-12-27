@@ -2499,6 +2499,7 @@ ModelData *CopyModelDataSettings(
 	theCopy->itsHornInstalled			= false;	//	added November 2026 (version 5):  the horn and the full
 	theCopy->itsFullHoneycomb			= NULL;		//	tiling it set aside stay with md
 	theCopy->itsFullVertexOwnership		= NULL;
+	theCopy->itsSyntheticModel			= NULL;		//	added December 2026 (version 6.3.13):  the synthetic field's tables
 
 	return theCopy;
 }

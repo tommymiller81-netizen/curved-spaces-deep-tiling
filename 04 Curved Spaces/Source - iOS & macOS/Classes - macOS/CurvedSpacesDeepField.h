@@ -212,6 +212,14 @@ extern NSArray<DeepFieldMark *>			*DeepFieldFarthestMarks(NSArray<DeepFieldMark 
 //	Since step C:  the main view's redshift colors, for the marks:  colors evenly spaced along its color
 //	bar, from z = 0 to z_max (t = ln(1+z) / ln(1+z_max)).
 - (NSArray<NSColor *> *)deepFieldRedshiftColors:(double *)aRedshiftRange;
+//	Since version 6.3.13:  the synthetic deep field, which the main view can show in place of its tiles
+//	(see CurvedSpacesSynthetic.c).  A host has all of these methods or none.
+- (bool)deepFieldSyntheticFieldShows;
+- (void)deepFieldShowSyntheticField:(bool)aFlag;	//	in a space that isn't hyperbolic, it asks before it opens another
+- (void)deepFieldShowSideBySide;					//	with this window, at one scale
+- (void)deepFieldNewSyntheticField;					//	other galaxies
+- (void)deepFieldShowSyntheticSettings;				//	the Deep Tiling panel's Synthetic tab
+- (void)deepFieldSetBrightness:(double)aBrightness logStretch:(double)aLogStretch;	//	as DeepFieldStretchTable() takes them
 @end
 
 //	Where the fields' files and their prepared images are.
@@ -400,6 +408,8 @@ extern bool	DeepFieldWindowIsReachable(NSWindow *aWindow);
 - (bool)isInSight;
 - (void)showOrCloseWindow;
 - (void)chooseFieldWithKey:(NSString *)aKey;
+- (void)openOnFieldWithKey:(NSString *)aKey;		//	since version 6.3.13:  for a window that isn't open yet:  the field
+													//		to open on, unless another is pinned or this one isn't on this Mac
 - (void)matchFieldOfView:(id)sender;
 - (void)followMainView;
 - (void)openImageFile:(id)sender;					//	asks for an image file, then shows it

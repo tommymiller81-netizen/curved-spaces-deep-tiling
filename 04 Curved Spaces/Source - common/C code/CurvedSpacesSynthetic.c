@@ -102,7 +102,7 @@
 //	Field's catalog of sources found in the 775 nm image, 10,040 in 11 square arcminutes.
 //	Its depth for point sources is about 29th magnitude.
 #define ULTRA_DEEP_FIELD_AREA		(11.0 * (PI/10800.0) * (PI/10800.0))	//	in steradians
-#define ULTRA_DEEP_FIELD_COUNT		10040.0
+												//	ULTRA_DEEP_FIELD_COUNT, 10040, is in CurvedSpaces-Common.h.
 #define ULTRA_DEEP_FIELD_DEPTH		29.0
 
 //	The full width at half maximum of stars in the Ultra Deep Field's images
@@ -560,6 +560,186 @@ void SetSyntheticSettings(
 	md->itsChangeCount++;
 }
 
+int SyntheticStartOf(	//	a SyntheticStart, or -1
+	const SyntheticSettings	*someSettings)
+{
+	//	Which starting values do the settings still have, if any?  The switch and the field's
+	//	number don't matter, nor does a custom R, which no starting values use.
+	SyntheticSettings	theStart;
+	unsigned int		s,
+						k;
+
+	for (s = 0; s < NUM_SYNTHETIC_STARTS; s++)
+	{
+		theStart = *someSettings;
+		StartSyntheticSettings(&theStart, (SyntheticStart) s);
+		theStart.itsCustomRadius = someSettings->itsCustomRadius;
+		for (k = 0; k < NUM_SYNTHETIC_SETTINGS; k++)
+			if (GetSyntheticSetting(&theStart, (SyntheticSetting) k) != GetSyntheticSetting(someSettings, (SyntheticSetting) k))
+				break;
+		if (k == NUM_SYNTHETIC_SETTINGS)
+			return (int) s;
+	}
+
+	return -1;
+}
+
+const char *SyntheticSettingKey(
+	SyntheticSetting	aSetting)
+{
+	//	The setting's name in the program's preferences and in the files of saved views,
+	//	which later versions will read too, so the names stay as they are.
+	static const char * const	theKeys[NUM_SYNTHETIC_SETTINGS] =
+	{
+		[SyntheticSettingOn]			= "Synthetic.On",
+		[SyntheticSettingRadius]		= "Synthetic.Radius",
+		[SyntheticSettingCustomRadius]	= "Synthetic.CustomRadius",
+		[SyntheticSettingDensity]		= "Synthetic.Density",
+		[SyntheticSettingMagnitude]		= "Synthetic.Magnitude",
+		[SyntheticSettingRedshift]		= "Synthetic.RedshiftLimit",
+		[SyntheticSettingFaintEnd]		= "Synthetic.FaintEnd",
+		[SyntheticSettingNumbers]		= "Synthetic.Numbers",
+		[SyntheticSettingSizes]			= "Synthetic.Sizes",
+		[SyntheticSettingYoungStars]	= "Synthetic.YoungStars",
+		[SyntheticSettingExposure]		= "Synthetic.Exposure",
+		[SyntheticSettingStretch]		= "Synthetic.Stretch",
+		[SyntheticSettingBlur]			= "Synthetic.Blur",
+		[SyntheticSettingSky]			= "Synthetic.Sky",
+		[SyntheticSettingFieldNumber]	= "Synthetic.FieldNumber"
+	};
+
+	return theKeys[aSetting];
+}
+
+SyntheticSettingType SyntheticSettingTypeOf(
+	SyntheticSetting	aSetting)
+{
+	switch (aSetting)
+	{
+		case SyntheticSettingOn:
+		case SyntheticSettingBlur:
+		case SyntheticSettingSky:
+			return SyntheticSettingFlag;
+
+		case SyntheticSettingRadius:
+		case SyntheticSettingDensity:
+		case SyntheticSettingFieldNumber:
+			return SyntheticSettingWhole;
+
+		default:
+			return SyntheticSettingReal;
+	}
+}
+
+double GetSyntheticSetting(
+	const SyntheticSettings	*someSettings,
+	SyntheticSetting		aSetting)
+{
+	switch (aSetting)
+	{
+		case SyntheticSettingOn:			return (someSettings->itsFlag ? 1.0 : 0.0);
+		case SyntheticSettingRadius:		return (double) someSettings->itsRadiusChoice;
+		case SyntheticSettingCustomRadius:	return someSettings->itsCustomRadius;
+		case SyntheticSettingDensity:		return (double) someSettings->itsDensityRule;
+		case SyntheticSettingMagnitude:		return someSettings->itsMagnitudeLimit;
+		case SyntheticSettingRedshift:		return someSettings->itsRedshiftLimit;
+		case SyntheticSettingFaintEnd:		return someSettings->itsFaintEnd;
+		case SyntheticSettingNumbers:		return someSettings->itsNumberFactor;
+		case SyntheticSettingSizes:			return someSettings->itsSizeFactor;
+		case SyntheticSettingYoungStars:	return someSettings->itsYoungShare;
+		case SyntheticSettingExposure:		return someSettings->itsExposure;
+		case SyntheticSettingStretch:		return someSettings->itsStretch;
+		case SyntheticSettingBlur:			return (someSettings->itsBlurFlag ? 1.0 : 0.0);
+		case SyntheticSettingSky:			return (someSettings->itsSkyFlag ? 1.0 : 0.0);
+		case SyntheticSettingFieldNumber:	return (double) someSettings->itsFieldNumber;
+		default:							return 0.0;
+	}
+}
+
+void PutSyntheticSetting(
+	SyntheticSettings	*someSettings,
+	SyntheticSetting	aSetting,
+	double				aValue)
+{
+	//	One setting, brought into its range.  A choice that doesn't exist (from a later version's
+	//	file, say) changes nothing.  A value that isn't a number counts as off, or as the setting's default.
+	bool	theFlag = (aValue == aValue && aValue != 0.0);
+
+	switch (aSetting)
+	{
+		case SyntheticSettingOn:			someSettings->itsFlag			= theFlag;	break;
+		case SyntheticSettingRadius:
+			if (aValue >= 0.0 && aValue < NUM_SYNTHETIC_RADIUS_CHOICES)
+				someSettings->itsRadiusChoice = (SyntheticRadiusChoice) aValue;
+			break;
+		case SyntheticSettingCustomRadius:	someSettings->itsCustomRadius	= aValue;	break;
+		case SyntheticSettingDensity:
+			if (aValue >= 0.0 && aValue < NUM_SYNTHETIC_DENSITY_RULES)
+				someSettings->itsDensityRule = (SyntheticDensityRule) aValue;
+			break;
+		case SyntheticSettingMagnitude:		someSettings->itsMagnitudeLimit	= aValue;	break;
+		case SyntheticSettingRedshift:		someSettings->itsRedshiftLimit	= aValue;	break;
+		case SyntheticSettingFaintEnd:		someSettings->itsFaintEnd		= aValue;	break;
+		case SyntheticSettingNumbers:		someSettings->itsNumberFactor	= aValue;	break;
+		case SyntheticSettingSizes:			someSettings->itsSizeFactor		= aValue;	break;
+		case SyntheticSettingYoungStars:	someSettings->itsYoungShare		= aValue;	break;
+		case SyntheticSettingExposure:		someSettings->itsExposure		= aValue;	break;
+		case SyntheticSettingStretch:		someSettings->itsStretch		= aValue;	break;
+		case SyntheticSettingBlur:			someSettings->itsBlurFlag		= theFlag;	break;
+		case SyntheticSettingSky:			someSettings->itsSkyFlag		= theFlag;	break;
+		case SyntheticSettingFieldNumber:	//	whole, and too large a number for its type is the largest
+			someSettings->itsFieldNumber = (aValue >= 1.0 ? (unsigned int) fmin(aValue, MAX_SYNTHETIC_FIELD_NUMBER) : 1);
+			break;
+		default:
+			break;
+	}
+	FitSyntheticSettings(someSettings);
+}
+
+double RoundSyntheticSetting(
+	SyntheticSetting	aSetting,
+	double				aValue)
+{
+	//	What a slider gives, as a number of few digits:  tenths of a magnitude, hundredths of a share,
+	//	and two digits of the others, whose sliders are logarithmic.  The result is the very number that
+	//	the digits stand for (a whole number times or divided by a power of ten that is exact itself),
+	//	so SyntheticStartOf() recognizes a starting value that a slider has come back to.
+	double	theUnit = 1.0;
+	int		theExponent;
+
+	switch (aSetting)
+	{
+		case SyntheticSettingMagnitude:
+		case SyntheticSettingFaintEnd:
+		case SyntheticSettingExposure:
+			return round(10.0 * aValue) / 10.0;
+
+		case SyntheticSettingYoungStars:
+		case SyntheticSettingStretch:
+			return round(100.0 * aValue) / 100.0;
+
+		case SyntheticSettingCustomRadius:
+		case SyntheticSettingRedshift:
+		case SyntheticSettingNumbers:
+		case SyntheticSettingSizes:
+			if ( ! (aValue > 1.0e-15 && aValue < 1.0e15) )
+				return aValue;
+			theExponent = (int) floor(log10(aValue)) - 1;
+			if (theExponent >= 0)
+			{
+				for ( ; theExponent > 0; theExponent--)
+					theUnit *= 10.0;
+				return round(aValue / theUnit) * theUnit;
+			}
+			for ( ; theExponent < 0; theExponent++)
+				theUnit *= 10.0;
+			return round(aValue * theUnit) / theUnit;
+
+		default:
+			return aValue;
+	}
+}
+
 bool SyntheticFieldActive(
 	ModelData	*md)
 {
@@ -904,6 +1084,15 @@ double SyntheticMedianRedshift(	//	of the galaxies brighter than the magnitude l
 	SyntheticModel	*theModel = SyntheticModelFor(md);
 
 	return (theModel != NULL ? theModel->itsMedianRedshift : 0.0);
+}
+
+double SyntheticGalaxiesPerTile(	//	on average, down to the least luminous, near or far
+	ModelData	*md)
+{
+	SyntheticModel	*theModel = SyntheticModelFor(md);
+
+	return (theModel != NULL ?
+		theModel->itsCumulative[NUM_SYNTHETIC_CLASSES][MODEL_NUM_STEPS] * pow(theModel->itsRadius, 3.0) * md->itsVolumeEstimate : 0.0);
 }
 
 double SyntheticMagnitude(	//	apparent, in one of the bands, for a galaxy whose color doesn't stray;  INFINITY = no light
@@ -2839,7 +3028,8 @@ static void PrepareSky(
 	double			aPixelSize,		//	in arcseconds
 	SyntheticSky	*aSky)
 {
-	//	The sky of the published picture, as pixels of another size see it, with another exposure.
+	//	The sky of the published picture, as pixels of another size see it, with another exposure and
+	//	another Brightness, both of which make the sky's light brighter just as they do the galaxies'.
 	//
 	//	There a pixel that holds the light L of galaxies shows max(L + l + s n, 0), where n is normally distributed.
 	//	l and s follow from the measured mean and scatter where there are no galaxies.  (In blue l is less
@@ -2849,7 +3039,7 @@ static void PrepareSky(
 	//	the picture's own.
 	double			thePixels		= fmax(1.0, aPixelSize / SKY_PIXEL_SIZE),	//	along a side of one of ours
 					theAveraging	= sqrt(1.0 + SKY_NEIGHBORS * (1.0 - 1.0 / thePixels)) / thePixels,
-					theExposure		= pow(10.0, 0.4 * (md->itsSynthetic.itsExposure - DEFAULT_SYNTHETIC_EXPOSURE)),
+					theExposure		= md->itsBrightness * pow(10.0, 0.4 * (md->itsSynthetic.itsExposure - DEFAULT_SYNTHETIC_EXPOSURE)),
 					theMean,
 					theScatter,
 					theStart,		//	l/s
