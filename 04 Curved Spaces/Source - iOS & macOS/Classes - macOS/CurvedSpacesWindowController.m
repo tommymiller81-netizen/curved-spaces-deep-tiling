@@ -5379,13 +5379,19 @@ CleanUpOpenSpace:
 		w2			= (size_t) [thePicture pixelsWide];
 		h2			= (size_t) [thePicture pixelsHigh];
 		theImage	= PixelsOfPicture(thePicture, kCGColorSpaceSRGB);
-		hw			= (int) (MIN(w, w2) / 4);	//	the middle, without the field's scale bar and navigator
+		hw			= (int) (MIN(w, w2) / 4);	//	the middle, without the field's scale bar
 		hh			= (int) (MIN(h, h2) / 4);
+		theFrame	= [theFieldView navigatorRect];
+		if ( ! NSIsEmptyRect(theFrame) )	//	and without its navigator, which a narrow window has near the middle;
+		{									//	the picture drawn 5% larger reaches that much farther out
+			v	= (NSMinX(theFrame) - 5.0 - NSMidX([theFieldView bounds])) * w2 / NSWidth([theFieldView bounds]);
+			hw	= MIN(hw, (int) (v / 1.06));
+		}
 		for (k = 0; k < 4; k++)
 			c[k] = PictureCorrelation([theOwn bytes], w, h, [theImage bytes], w2, h2, (k == 1 ? 0.95 : k == 2 ? 1.05 : 1.0), k == 3, hw, hh);
 		fprintf(stderr, "synthetic field:  side by side %s:  the views' middles, of %d × %d pixels, correlate by %.3f;  with one drawn 5%% smaller or larger by %.3f and %.3f, and mirrored by %.3f\n",
 			[theTitle UTF8String], 2 * hw, 2 * hh, c[0], c[1], c[2], c[3]);
-		Check(c[0] >= 0.9 && c[0] - fmax(c[1], c[2]) >= 0.1 && c[3] < 0.3,
+		Check(hw >= 60 && hh >= 60 && c[0] >= 0.9 && c[0] - fmax(c[1], c[2]) >= 0.3 && c[3] < 0.3,
 			[NSString stringWithFormat:@"side by side %@, both windows show the same galaxies at one scale (%.3f, %.3f, %.3f, %.3f)", theTitle, c[0], c[1], c[2], c[3]]);
 	}
 
@@ -5491,7 +5497,7 @@ CleanUpOpenSpace:
 	AddLabel(itsBottomView, @"Panel:", NSMakeRect(DTP_MARGIN, DTP_STATUS_HEIGHT - 60.0, 48.0, 20.0), false);
 	itsPanelModePopUp = AddPanelModePopUp(itsBottomView, NSMakeRect(DTP_MARGIN + 46.0, DTP_STATUS_HEIGHT - 64.0, 150.0, 28.0), self);
 
-	itsCountLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN, 54.0, DTP_WIDTH - 2.0*DTP_MARGIN, 34.0), true);
+	itsCountLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN, 52.0, DTP_WIDTH - 2.0*DTP_MARGIN, 30.0), true);	//	version 6.3.13:  clear of the pop-up
 	itsSpaceLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN,  6.0, DTP_WIDTH - 2.0*DTP_MARGIN, 46.0), true);
 
 	//	==== Tabs ====

@@ -11,6 +11,10 @@
 #	the short set of tests (run-tests.sh quick) on the copy.  A breakage is noticed
 #	when the tests then fail.  Nothing in the repository changes.
 #
+#	The tests must pass on the program as it is, or every breakage would seem noticed.
+#	So since version 6.3.13 the script runs them on an unbroken copy too, along with the
+#	breakages, and fails if they don't pass there.
+#
 #	Usage, in Terminal:
 #
 #		cd "<the folder Tests - de Sitter view>"
@@ -20,8 +24,9 @@
 #		python3 support/breakages.py --keep         keep the scratch copies (their place is printed)
 #		python3 support/breakages.py --part 2/3     the second third of them, as GitHub's computers share them out
 #
-#	The exit status is 0 if every breakage was noticed, and 1 if one was not, or if
-#	a text to replace was not found the stated number of times.  In that last case
+#	The exit status is 0 if every breakage was noticed, and 1 if one was not, if the
+#	tests fail without a breakage, or if a text to replace was not found the stated
+#	number of times.  In that last case
 #	the program's source has changed, and the entry must be brought up to date or
 #	dropped.
 #
@@ -416,6 +421,10 @@ def ignore_builds(aFolder, theNames):
     return [n for n in theNames if n == "Build (without Xcode)"]
 
 
+#	Since version 6.3.13:  the program as it is, whose tests must pass.  It replaces nothing.
+UNBROKEN = ("(none) the program as it is", None, None, None, 0)
+
+
 def run_one(aBreakage, aWorkFolder):
     theName, theFile, theOld, theNew, theCount = aBreakage
     theTag = theName.split()[0]
@@ -425,14 +434,15 @@ def run_one(aBreakage, aWorkFolder):
     for theFolder in ("04 Curved Spaces", "Shared"):
         shutil.copytree(os.path.join(REPOSITORY, theFolder), os.path.join(theRoot, theFolder), ignore=ignore_builds)
 
-    thePath = os.path.join(theRoot, theFile)
-    with io.open(thePath, encoding="utf-8") as f:
-        theSource = f.read()
-    if theSource.count(theOld) != theCount:
-        return (theName, False, "*** THE TEXT TO REPLACE WAS FOUND %d TIMES, NOT %d:  the source has changed"
-                                % (theSource.count(theOld), theCount), [])
-    with io.open(thePath, "w", encoding="utf-8", newline="\n") as f:
-        f.write(theSource.replace(theOld, theNew))
+    if theFile is not None:
+        thePath = os.path.join(theRoot, theFile)
+        with io.open(thePath, encoding="utf-8") as f:
+            theSource = f.read()
+        if theSource.count(theOld) != theCount:
+            return (theName, False, "*** THE TEXT TO REPLACE WAS FOUND %d TIMES, NOT %d:  the source has changed"
+                                    % (theSource.count(theOld), theCount), [])
+        with io.open(thePath, "w", encoding="utf-8", newline="\n") as f:
+            f.write(theSource.replace(theOld, theNew))
 
     theEnvironment = dict(os.environ, BUILD_DIR=os.path.join(theRoot, "build"))
     theRun = subprocess.run(
@@ -449,6 +459,10 @@ def run_one(aBreakage, aWorkFolder):
     theDetails = [theLine.strip() for theLine in theLines if re.search(r"\bFAIL\b", theLine)][:3]
     theDetails += [theLine for theLine in theLines if "failures" in theLine and "checks" in theLine][-1:]
 
+    if theFile is None:
+        if theRun.returncode == 0:
+            return (theName, True, "the tests pass, as they must", [])
+        return (theName, False, "*** THE TESTS FAIL WITHOUT A BREAKAGE (%s) ***" % (", ".join(theFailedTests) or "none ran"), theDetails)
     if theRun.returncode == 0:
         return (theName, False, "*** NOT NOTICED ***", theDetails)
     theVerdict = "noticed (tests that failed:  %s)" % (", ".join(theFailedTests) or "none ran")
@@ -496,14 +510,20 @@ def main(theArguments):
     sys.stdout.flush()
 
     theNoticed, theMissed = 0, 0
+    theUnbrokenFlag = False
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=theJobs) as theExecutor:
-            for theName, theNoticedFlag, theVerdict, theDetails in theExecutor.map(lambda b: run_one(b, theWorkFolder), theList):
+            for theName, theNoticedFlag, theVerdict, theDetails in theExecutor.map(lambda b: run_one(b, theWorkFolder), [UNBROKEN] + theList):
                 print("%-58s %s" % (theName, theVerdict))
                 for theDetail in theDetails:
                     print("        " + theDetail)
                 sys.stdout.flush()
-                if theNoticedFlag:
+                if theName == UNBROKEN[0]:
+                    theUnbrokenFlag = theNoticedFlag
+                    if not theUnbrokenFlag:    #	the rest would say nothing
+                        theExecutor.shutdown(wait=False, cancel_futures=True)
+                        break
+                elif theNoticedFlag:
                     theNoticed += 1
                 else:
                     theMissed += 1
@@ -514,6 +534,9 @@ def main(theArguments):
             shutil.rmtree(theWorkFolder, ignore_errors=True)
 
     print()
+    if not theUnbrokenFlag:
+        print("THE TESTS FAIL ON THE PROGRAM AS IT IS, so no breakage was tried to the end.  Mend that first.")
+        return 1
     if theMissed == 0:
         print("ALL %d BREAKAGES WERE NOTICED." % theNoticed)
         return 0

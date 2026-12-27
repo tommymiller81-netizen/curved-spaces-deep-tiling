@@ -6039,8 +6039,8 @@ static NSString *ZoomPercentText(double aPercent)
 									  @"Space or Stop stops it, and R reverses it.";
 	NSArray			*theTitles		= @[@"Zoom Out", @"Stop", @"Zoom In"],
 					*theTips		= @[theOutTip, theStopTip, theInTip];
-	const double	theLefts[3]		= {112.0, 186.0, 234.0},
-					theWidths[3]	= {72.0, 46.0, 66.0};
+	const double	theLefts[3]		= {112.0, 190.0, 238.0},
+					theWidths[3]	= {76.0, 46.0, 66.0};	//	version 6.3.13:  the first was 72, a point too narrow
 	NSMutableArray	*theButtons		= [NSMutableArray arrayWithCapacity:3];
 	NSTextField		*theLabel;
 	NSButton		*theButton;
@@ -6075,7 +6075,7 @@ static NSString *ZoomPercentText(double aPercent)
 	theLabel = [NSTextField labelWithString:@"Speed:"];
 	[theLabel setFont:theFont];
 	[theLabel setAlignment:NSTextAlignmentRight];
-	[theLabel setFrame:NSMakeRect(302.0, aTop - 20.0, 44.0, 16.0)];
+	[theLabel setFrame:NSMakeRect(304.0, aTop - 20.0, 42.0, 16.0)];
 	[theLabel setAutoresizingMask:NSViewMinYMargin];
 	[aView addSubview:theLabel];
 
