@@ -362,7 +362,7 @@ BREAKAGES = [
  ("P13 a galaxy beyond the edge stretched as its own place would have it", SYNTH, "\t\tif (t < 0.0)\n\t\t\tfor (j = 0; j < 3; j++)\n\t\t\t\te[j] -= t * thePlane[j];", "\t\tif (t < -2.0)\n\t\t\tfor (j = 0; j < 3; j++)\n\t\t\t\te[j] -= t * thePlane[j];", 1),
  ("P14 bright galaxies cut off 8 half-light radii out", SYNTH, "\treturn theReach;\n", "\treturn fmin(theReach, 8.0 * aSize + 4.0 * aBlur);\n", 1),
  ("P15 the budget keeps the first galaxies, not the brightest", SYNTH, "if (theGalaxies[t].itsMagnitude <= theFaintest)", "if (true)", 1),
- ("P16 the frame budget ignored", SYNTH, "theBudget = aBudget;", "theBudget = MAX_SYNTHETIC_GALAXIES;", 1),
+ ("P16 four times the frame budget", SYNTH, "theBudget = aBudget;", "theBudget = 4 * aBudget;", 1),
  ("P17 tiles left out when their centers lie outside the view", SYNTH, "if (theProduct < - theMargin)", "if (theProduct < 0.0)", 1),
  ("P18 a layer as deep as its irregulars show, not its ellipticals", SYNTH, "theBinCosh = fmax(theBinCosh, (i < MODEL_NUM_DISTANCES - 2 ? cosh(theModel->itsDistances[i + 2]) : theLimitCosh));", "theBinCosh = (i < MODEL_NUM_DISTANCES - 2 ? cosh(theModel->itsDistances[i + 2]) : theLimitCosh);", 1),
  ("P19 sizes as the circles measured them, not the galaxies' own", SYNTH, "* MedianHalfLightRadius(theClass, theMagnitude) / gShapes[theClass].itsCircleFactor", "* MedianHalfLightRadius(theClass, theMagnitude)", 1),

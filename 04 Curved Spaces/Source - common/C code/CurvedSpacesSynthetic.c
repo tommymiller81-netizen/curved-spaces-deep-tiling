@@ -2322,6 +2322,7 @@ static ErrorText MakeGalaxies(
 		if (theBins[i].itsNumGalaxies > 0)
 			memcpy(&theGalaxies[theTotal], theBins[i].itsGalaxies, theBins[i].itsNumGalaxies * sizeof(SyntheticGalaxy));
 		theTotal += theBins[i].itsNumGalaxies;
+		FREE_MEMORY_SAFELY(theBins[i].itsGalaxies);	//	so that the galaxies don't take twice their memory
 	}
 
 	//	The budget is a limit.  If chance brought more, the faintest go.

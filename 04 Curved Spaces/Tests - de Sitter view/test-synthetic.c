@@ -10,9 +10,11 @@
 //	    luminosity, for settings drawn at random;  the R that matches the Ultra Deep Field's catalog, and
 //	    that no smaller R does;  the magnitudes, against the light itself:  its spectrum shifted and
 //	    squeezed by z + 1 and spread over the sphere of the luminosity distance.
-//	2.  The settings:  each fitted to its range, the two sets of starting values, where the field applies,
-//	    the budget (never exceeded, and it keeps the brightest), the same galaxies every time, and others
-//	    for another field number;  and what the legend says of the field.
+//	2.  The settings:  each by the name under which it's saved, with nonsense in its place too, rounded as a
+//	    slider rounds it, and fitted to its range;  the two sets of starting values;  where the field applies;
+//	    a copy without the original's tables;  the budget (never exceeded, and it keeps the brightest);  the
+//	    same galaxies every time, and others for another field number;  and what the legend and the panel say
+//	    of the field.
 //	3.  The galaxies one by one.  Each image tells where in the tile its galaxy lies and which way its
 //	    three axes point there.  All images of a galaxy, from any observer and in any tile, plain or
 //	    mirrored, must give the same place, the same axes, size, luminosity, type and colors.  Then, from the

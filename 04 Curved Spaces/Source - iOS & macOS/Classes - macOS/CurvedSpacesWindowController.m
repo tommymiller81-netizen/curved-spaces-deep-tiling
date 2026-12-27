@@ -1578,7 +1578,7 @@ static const struct
 	{SyntheticSettingExposure,		false,	MIN_SYNTHETIC_EXPOSURE,			MAX_SYNTHETIC_EXPOSURE,			1.0,	"White at:",		"%.1f",
 		"The surface brightness drawn white, in magnitudes per square arcsecond.  Farther right, the picture is brighter."},
 	{SyntheticSettingStretch,		false,	0.0,							1.0,							1.0,	"Faint parts:",		"%.2f",
-		"Raises the faint parts, as the Deep Field window's Log stretch does."}
+		"Raises the faint parts of the picture, on the same curve as the Deep Field window's Faint parts (log)."}
 };
 
 static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(

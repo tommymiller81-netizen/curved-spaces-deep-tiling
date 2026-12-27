@@ -1,15 +1,19 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.11)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.13)
 =========================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
 "Read Me - Deep Tiling.txt").  They run the program's own C code and its own
 GPU (graphics processor) source on the main processor.  They open no window
-and do not use Metal, so they also run on a computer that is not a Mac.
-Since version 6.3.3 they also check the keys, the game controller and the cheat
+and do not use Metal, so they also run on a computer that is not a Mac.  Since
+version 6.3.3 they also check the keys, the game controller and the cheat
 sheet (tests 14 and 15), since version 6.3.7 GitHub's Mac runs the program
-itself to test its saved views (test 17), since version 6.3.9 they check
-the steady dots that far images become (test 18), and since version 6.3.10
-the fade of the objects you are inside and the wireframes (test 19).
+itself to test its saved views (test 17), since version 6.3.9 they check the
+steady dots that far images become (test 18), since version 6.3.10 the fade of
+the objects you are inside and the wireframes (test 19), since version 6.3.12
+the rows of up to 1,024 objects a tile and their frame budget (test 20), and
+since version 6.3.13 the synthetic deep field:  its model and its pictures
+(test 21), and, in the program itself on GitHub's Mac, its controls and what
+the view shows (test 22).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -49,12 +53,21 @@ version 6.3.5, which adds test 16 and part 10 of test 2, the full set took
 6.3.9, which adds part 8 of test 5 and test 18, the full set took 5 minutes
 16 seconds and the short set 1 minute 23 seconds, on another Linux computer
 (x86-64, four cores, clang 18.1.3), on 24 December 2026.  With version
-6.3.10, which adds test 19, the full set took 5 minutes 28 seconds, with
-other work running beside it, and the short set 1 minute 18 seconds, on the
-same kind of computer the same day.  With version 6.3.12, which adds test
-20 and part 8a's new checks, the full set took 6 minutes 38 seconds and the
-short set 1 minute 35 seconds, on the same kind of computer on 25 December
-2026.  On macOS the numbers differ a little (see "Tests on GitHub").
+6.3.10, which adds test 19, the full set took 5 minutes 28 seconds, with other
+work running beside it, and the short set 1 minute 18 seconds, on the same
+kind of computer the same day.  With version 6.3.12, which adds test 20 and
+part 8a's new checks, the full set took 6 minutes 38 seconds and the short set
+1 minute 35 seconds, on the same kind of computer on 25 December 2026.  With
+version 6.3.13, which adds test 21, the full set took 6 minutes 44 seconds and
+the short set 2 minutes 10 seconds, on the same kind of computer on 27
+December 2026.  On macOS the numbers differ a little (see "Tests on GitHub").
+
+Since version 6.3.13 run-tests.sh fills new memory with a pattern before a
+test gets it (MALLOC_PERTURB_ on Linux, MallocPreScribble on macOS).
+Otherwise new memory is mostly zeros, and a program that uses memory it hasn't
+set can pass by luck.  This showed on 27 December 2026 that the synthetic deep
+field took the table of the sky's grain for ready before it was made;
+breakage P48 puts that mistake back.
 
 
 What the tests check
@@ -938,8 +951,9 @@ What the tests check
     say when a window is in sight, and those of a minimized window need the
     Dock:  where the Mac can't do that, the test says so in a line that starts
     with "note:", which GitHub's summary shows, and doesn't count the checks
-    it couldn't make.  With all of them, test 12 has 200 checks (154 up to
-    version 6.3.10).  A window on another desktop (Space) can't be made by a
+    it couldn't make.  With all of them, test 12 has 243 checks (154 up to
+    version 6.3.10, 200 in versions 6.3.11 and 6.3.12).  A window on another
+    desktop (Space) can't be made by a
     test, so that case is left to check 19 below.  On GitHub's Mac (macOS
     26.7.3) on 24 December 2026, test 12 passed its 148 checks:  that Mac's
     window server never said that the window was in sight, as when a display
@@ -971,6 +985,31 @@ What the tests check
     front must change nothing.  On a Mac without a screen the window checks
     are left out, with a line that begins "note:".  The setting is put back
     as it was.
+
+    Since version 6.3.13 an eighth part checks the window's second row, for
+    the main view's synthetic deep field.  With a stand-in for a main window
+    that has no such field, the row's four controls must be there, dimmed, the
+    two menu commands dimmed too, and the window's sliders must change only
+    its own picture.  With a stand-in that has one, each of the four must have
+    a tooltip and type of the regular size, every control above the field must
+    lie within the window, none over another, and every button must be wide
+    enough for its title.  While no synthetic field shows, only New Field may
+    be dimmed.  The checkbox must show the field and hide it, follow the main
+    window when the field is turned on or off there, and stay empty when the
+    main window can't show it.  While the field shows, Brightness, Faint parts
+    (log) and As in the File must set the main view's brightness and stretch
+    too, and otherwise not.  New Field, Side by Side and Settings... must each
+    ask the main window for what they name, and the two menu commands must go
+    on to it, which says whether they are dimmed or checked.  The field to
+    open on beside the synthetic one must not open when its image isn't on
+    this Mac, nor in place of the field that the window always opens on, nor
+    in a window that is open already.  The part writes two more pictures of
+    the window (eight in all).
+
+    On 27 December 2026 its first run on GitHub's Mac failed 2 of test 12's
+    237 checks, both for the same fault of the window:  the button Zoom Out
+    was 1 point narrower than its title needs.  It was widened, and all 237
+    passed there the same day (again without the 6 of a covered window).
 
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
@@ -1067,14 +1106,14 @@ What the tests check
     repository, "Cheat Sheet - Deep Tiling.html", must be the page that the
     program writes with the default settings.
 
-    In all, test 14 makes 21,732 checks (21,575 in version 6.3.9, 21,261
-    before version 6.3.7), and all pass.
+    In all, test 14 makes 22,052 checks (21,732 in versions 6.3.10 to 6.3.12,
+    21,575 in version 6.3.9, 21,261 before version 6.3.7), and all pass.
 
     To write the copy in the repository again, after a change to the page or
     to the defaults:  run the tests once (bash run-tests.sh quick), then
 
         "$TMPDIR/curved-spaces-de-sitter-tests/test-controls" cheat-sheet \
-            "../Cheat Sheet - Deep Tiling.html" 6.3.7
+            "../Cheat Sheet - Deep Tiling.html" 6.3.13
 
     with the version that build-mac.sh gives the program.  (With "all" at the
     end it writes the page with every key and button set.)  Then make the PDF
@@ -1596,6 +1635,182 @@ What the tests check
     numbers in full and stops each draw at the cut:  check 23 looks at the
     rows on a Mac.
 
+21. The synthetic deep field (test-synthetic.c;  since version 6.3.13).
+
+    The main view can show galaxies that the program makes from the numbers,
+    sizes, light and colors measured nearby (see "The synthetic deep field" in
+    the main Read Me).  CurvedSpacesSynthetic.c works out their picture.  The
+    test checks its numbers, places, sizes and colors against calculations of
+    its own.  It has its own copy of the measured numbers, typed from the
+    papers, and never reads the program's.  The figures below are from the
+    full set of 27 December 2026, whose part 1 tries 300 settings.
+
+    Part 1:  the model.  The number of galaxies on the sky brighter than a
+    magnitude must be the test's own double integral over distance and
+    luminosity, to within 0.2%, and their median redshift to within 0.1%:  for
+    each choice of R and of the density rule, for both sets of starting
+    values, and then for settings drawn at random (R from 10 to 2,000,000
+    megaparsecs, both density rules, both distance laws, the limits, the
+    numbers' factor and the young stars' share).  The R that matches the Ultra
+    Deep Field's catalog must give its 10,040 galaxies to within 0.05%, and no
+    smaller R may give as many.  A galaxy's magnitude in each of the three
+    filters must be that of the light itself, to within 10^-9:  its spectrum
+    shifted and squeezed by z + 1 and spread over the sphere of the luminosity
+    distance, with nothing from below 91.2 nanometers.  1,200 counts were
+    within 0.19%, 100 median redshifts within 0.084%, 73 matched R within
+    0.025%, and the magnitudes within 3 x 10^-14.
+
+    Part 2:  the settings.  Each of the 15 must go in and out by the name that
+    the saved settings give it, change no other, be fitted to its range, and
+    take nonsense from a file as a value within its range or not at all.  A
+    slider's number must be the one its digits stand for.  Both sets of
+    starting values must be recognized as such, also once each has gone
+    through its slider, and be recognized no longer when any setting but the
+    switch and the field's number changes.  The field must show in a
+    hyperbolic space only.  A copy of the settings, as a build of the tiling
+    makes, must not share the original's tables.  The frame budget must never
+    be exceeded, must keep the brightest galaxies, and must say down to which
+    magnitude they go.  The same view must give the same galaxies every time,
+    and another field's number others.  The legend's lines and the panel's two
+    status lines are compared with their full text.
+
+    Part 3:  the galaxies one by one.  From an image's place, shape and light
+    the test works out where in the tile its galaxy lies and which way its
+    three axes point there.  All images of a galaxy, from any observer and in
+    any tile, plain or mirrored, must give the same place, axes, size,
+    luminosity, type and colors.  Then, from the galaxies of one tile, the
+    test works out every image that another observer sees through all the
+    tiles, and the program must show each of these, in its place, and no
+    others.  Six views cover the sky once, so that every image counts once.
+    An observer who crosses a wall of the tile must see the same sky.  With
+    the galaxies spread evenly through space, each must show out to a distance
+    of its own, and not beyond.  In Hyperbolic First, the Mirrored
+    Dodecahedron and the Seifert-Weber space the images of a galaxy agreed
+    within 3.2 x 10^-7 in place and 6.1 x 10^-7 in the axes' directions (the
+    drawing keeps single precision), and the 18 whole skies held as many
+    images as expected, to within 1.5 standard errors.
+
+    Part 4:  the galaxies in number.  How many a view shows, in all and by
+    redshift, magnitude, luminosity and type, must be what the test's own
+    integrals give, to within 4.5 standard errors, in seven settings:  views
+    from 0.01 to 90 degrees wide, R from 40 to 1,200,000 megaparsecs, both
+    density rules, both distance laws and three spaces, whose tiles hold from
+    a few thousand galaxies to 10^17.  Each setting is tried with 16 fields.
+    The sizes, tilts, thicknesses, colors and places must follow their
+    distributions.  In all, the counts were at worst 1.8 standard errors off,
+    and the 183 bins at worst 3.4, with a mean square of 0.98 (1 is chance
+    alone).
+
+    Part 5:  the edges.  A view must show what the middle of a larger view
+    shows, also of the galaxies that lie beyond its edge and shine into it.
+    In a view of 90 degrees every galaxy that shines into it from beyond its
+    edge must be there, and none may be drawn larger than it would be at the
+    view's corner.  In views 0.0517, 2 and 40 degrees wide no pixel differed
+    by more than 0.3 of a step of 255.
+
+    Part 6:  the drawing.  A galaxy must give the picture the light that it
+    has, whatever its type, size and tilt, with arms and clumps or without
+    (within 0.3%).  The two profiles must follow their laws, de Vaucouleurs'
+    and the exponential disk (within 5.2%), and half the light must lie within
+    the half-light radius (within 3%, and for irregulars, whose clumps reach
+    farther out, within 12%).  Galaxies turned every way and measured in
+    circles, as the Sloan survey measured the galaxies whose sizes the program
+    uses, must measure what fit-profiles.py expects.  The blur is checked, and
+    the arms and clumps, which may show only when a galaxy is large enough,
+    and the joints between the bands of rows that the cores draw.  What the
+    drawing leaves out as too faint may nowhere reach 1 step of 255.  The
+    bytes must follow the tone curve, for an sRGB and a Display P3 screen, on
+    black and on white, with the galaxies' own colors and the redshifts'.  The
+    empty sky must have the glow and the grain measured in the published
+    picture, at 0.03, 0.06 and 0.12 arcseconds a pixel (they agreed within 0.2
+    and 0.4 steps of 255), the same behind a galaxy's light as beside it, and
+    another grain in each color, pixel and view.  Three times the Brightness
+    must give three times the galaxies' light.
+
+    Part 7:  when the view needs a new picture, and how large.  Of 38 changes
+    of the view and the settings, the 28 that show in the picture must ask for
+    a new one, and the others must not.  The smaller pictures must be those of
+    a smaller view with a smaller budget.  The part that chooses among the six
+    (SyntheticPacer) is tried on 40 pretended computers, which take from 0.002
+    to 2 seconds for a whole picture:  a turning view must get new pictures,
+    as large as the computer can make in time, without changing their size
+    back and forth;  a view that has stopped must get its whole picture 0.2
+    seconds later, once;  and a slider that moves must get whole pictures only
+    after it stops.
+
+    The full set makes 25,854,631 checks in the seven parts.  The short set
+    tries 30 settings, the Mirrored Dodecahedron, 2 fields and 60 tilts.  The
+    renderer, which puts the pictures on the screen, the panel and the Deep
+    Field window are Objective-C, which this test doesn't build:  see test 22.
+
+22. The synthetic deep field in the program itself on GitHub's Mac
+    (support/ci/synthetic-field.sh;  since version 6.3.13).
+
+    GitHub's Mac starts the program that it has built with the argument
+    -SyntheticTestFolder and a new folder.  The program then tests the field
+    in its own windows (-runSyntheticFieldTest in
+    CurvedSpacesWindowController.m), prints each failed check, how long the
+    pictures take on that Mac and the number of checks, and quits.  It takes
+    half a minute.  The test changes the settings that the program keeps with
+    its spaces and moves its windows, so don't run it on a Mac where that
+    matters.
+
+    The controls.  View > Synthetic Deep Field and Window > Deep Fields Side
+    by Side must be in their menus, enabled, the first with a checkmark while
+    the field shows.  With the field off, only the Synthetic tab's checkbox
+    and Beside the Real Field may be used;  with it on, everything but the
+    slider of a custom R.  The checkboxes of the tab and of the Simple form
+    must show the field and hide it.  Each slider, at nine places, must set
+    its own setting and no other, and then show the value kept;  a
+    double-click must bring its default back.  The menus of R, of the density
+    rule and of the starting values, the checkboxes, the field's number as
+    typed (also with a comma or a space, out of range, or no number at all),
+    New Field and Ultra Deep Field's Width must each change what they name and
+    nothing else.  Restore Default is tried for each setting and for all
+    together, from settings none of which is the default.  After each of these
+    every text in the tab and in the status area must have room.
+
+    Kept settings.  A saved view must bring the field back with its 15
+    settings.  Another space must open without the field, and the first one
+    with it again.  In 3-Torus the tab must say that the space isn't
+    hyperbolic, and the checkbox and the menu command must ask first:  Cancel
+    must change nothing, and Open Hyperbolic First must open it with the
+    field.  In the flat comparison the field must bring the hyperbolic space
+    back, without a question.
+
+    What the view shows.  An image, as Export > Save Image... makes it, must
+    be the C code's own picture of the same view, right side up and not
+    mirrored:  at the view's size, at 1,201 x 801 pixels, on a light
+    background with redshift colors, and, with the legend on, above the
+    legend.  The first three were the same to the byte.  Two seconds after the
+    view has come to rest the screen must show the whole picture, with as many
+    galaxies, to the same magnitude, as the C code's, and the panel's status
+    lines must say so.  While the view turns, in 120 steps of a sixtieth of a
+    second, the screen must follow (what it showed changed 116 times).
+
+    Side by side.  The runs on GitHub don't have the real fields' images, so
+    the test makes a stand-in for the Hubble Ultra Deep Field's file:  the
+    program's own picture of the synthetic field in the main view, 6,200 x
+    6,200 pixels.  Beside the Real Field must then open the Deep Field window
+    on it, put the two windows on the left and the right half of the screen,
+    hide the panel (though not for the next launch) and make the main view as
+    wide as the field.  If the two windows are at one scale and in one
+    position, their pictures are alike.  The test takes the middle of both and
+    their correlation, which is 1 for the same picture:  it must be at least
+    0.9, at least 0.3 more than with one of them drawn 5% smaller or larger,
+    and less than 0.3 with one mirrored.  It was 0.985 at the field's width,
+    0.990 at half of it, and 0.987 with the brightness and the faint parts
+    raised in the Deep Field window, whose sliders must act on both;  with one
+    drawn 5% smaller or larger it was 0.50 at most.  The buttons of the
+    window's second row and As in the File are tried too.
+
+    It writes five pictures into the job's log, as the panel's are (see "Tests
+    on GitHub"):  the Synthetic tab, the question asked in 3-Torus, a view 10
+    degrees wide, and the two windows side by side.  Its first run, on 27
+    December 2026, failed 1 of its 407 checks by a fault of the test itself:
+    in the narrow window the Deep Field window's navigator lay within the part
+    compared.  The test now leaves it out, and all 407 passed the same day.
+
 
 What the tests cannot check
 ---------------------------
@@ -1612,8 +1827,11 @@ run them.
 
 The renderer and the Light tab's controls are written in Objective-C.  GitHub
 compiles them at every push, with the rest of the program, and runs the program
-for the panel's pictures (since version 6.3.6) and for test 17 (since version
-6.3.7), but no test there checks what the view draws.  Among what no test runs
+for the panel's pictures (since version 6.3.6), for test 17 (since version
+6.3.7) and for test 22 (since version 6.3.13).  Test 22 checks what the view
+shows of the synthetic deep field, but not how it looks to the eye, nor how
+smoothly it moves on a Mac of one's own (check 24), and no test there checks
+what the view draws of the tiling.  Among what no test runs
 are the renderer's parts of version 6.3.9:  the mark on each draw of a
 placement's objects that spares them the inverse-square factor
 (-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m), which check 18
@@ -1674,7 +1892,8 @@ one of GitHub's computers:
     "PANEL LAYOUT".  A frame can be larger than what the control draws, so a
     listed overlap needs a look at the picture.  None of this checks anything:
     a run that writes no picture gives a warning);  since version 6.3.7, test
-    17, the saved views, in the same program;  then the program's three sets of
+    17, the saved views, and since version 6.3.13, test 22, the synthetic deep
+    field, both in the same program;  then the program's three sets of
     GPU functions through Metal's own compiler, in the way the program compiles
     them when it starts.  (The small tool support/mac/compile-gpu-functions.m
     does that.  It opens no window.)
@@ -1690,15 +1909,16 @@ one of GitHub's computers:
     and the program's icon, and test 12, its viewer mode (since version 6.3.8
     with its card for a field that isn't on the Mac, whose six pictures go
     into the job's log as the panel's do, with support/ci/print-pictures.sh,
-    and since version 6.3.11 with the panel that steps aside);  since version
-    6.3.3, test 15, the
-    keys, a game controller
+    since version 6.3.11 with the panel that steps aside, and since version
+    6.3.13 with the synthetic field's row, in two more pictures);  since
+    version 6.3.3, test 15, the keys, a game controller
     and the printed cheat sheet;  then make-release-files.sh, from a second
     build with stand-ins for the 11 fields' images, and
     support/ci/check-release-files.sh, which unzips the two files:  each
     must hold the program, signed, the one with the fields' 11 images and the
     other none, with the same executable but for its signature.
--   Deliberate breakages:  support/breakages.py (see the next section).
+-   Deliberate breakages:  support/breakages.py (see the next section), since
+    version 6.3.13 in three parts, on three computers at once.
 
 The results show on the repository's Actions page, and as a green check mark
 or a red cross beside each commit.  Each job's page begins with a few lines
@@ -1721,9 +1941,10 @@ Linux:  a tile's number comes from its matrix, rounded, so two processors
 can keep slightly different objects.
 
 GitHub's computers run the program itself only for the panel's pictures (since
-version 6.3.6) and for test 17 (since version 6.3.7).  What it draws, and how
-the panel and the Saved Views window work in a person's hands, must still be
-looked at on a Mac.
+version 6.3.6), for test 17 (since version 6.3.7) and for test 22 (since
+version 6.3.13).  What it draws, and how the panel, the Saved Views window and
+the Deep Field window work in a person's hands, must still be looked at on a
+Mac.
 
 
 The deliberate breakages
@@ -1737,7 +1958,13 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
     python3 support/breakages.py
 
-The list has 212 breakages.  31 are of what version 6.2 added on 9 December
+The tests must pass on the program as it is, or every breakage would seem
+noticed.  So since version 6.3.13 the script runs them on an unbroken copy
+too, first, and fails if they don't pass there.  With --part 2/3 it takes the
+second third of the list, as GitHub's three computers share it out, and with
+the names of breakages (A07 P48) only those.
+
+The list has 279 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -1876,6 +2103,37 @@ from either (D11).  D10 went unnoticed at first for the same reason;  part
 no saved setting writes one, and notices it.  The renderer's part (the cut
 of each draw, the buffers of the numbers in full) is Objective-C again.
 
+67 (P01 to P67) are of version 6.3.13's synthetic deep field.  The model:  the
+numbers' or the sizes' factor, the young stars' share or the metric's distance
+law ignored, a band that holds no more of a redshifted galaxy's frequencies,
+the share shown through space by the square of z + 1, light from below 91.2
+nanometers, a color's scatter about another wavelength, sizes by sinh d, sizes
+not corrected for the tilts, a bulge as blue as its disk, R matched at the
+settings' own depth.  The galaxies in the view:  the same for every field's
+number, in the corners beyond the tile's faces, evenly in Klein's coordinates
+and not in volume, tiles, cells or layers left out that reach into the view,
+galaxies beyond the edges counted, a budget four times too large, one that
+keeps the first galaxies and not the brightest, and one whose cut is worked
+out as if the sky were a square.  The drawing:  shapes without the flat
+picture's stretch, or with too much of it beyond the edges, bright galaxies
+cut off too near, a profile's terms drawn as one without their width, arms
+that add light, clumps whose light isn't taken from the disk, a blur of 0.1
+arcseconds, the three colors' tone curves and weights, a Display P3 screen's
+red, the redshift colors' negative, and the sky's grain and glow (as coarse in
+larger pixels, the same in every color or view, cut off behind a galaxy, as
+bright whatever Brightness is, its table taken for ready before it's made).
+The pictures:  none for a new brightness or another space, new ones for a
+change in the placement's last bits or for a custom R that isn't in use, one
+after another while the field rests, small ones with all the galaxies, and the
+pacer's choices.  The settings and the texts:  values beyond their range or
+from a later version's file, one setting saved as another, settings of one's
+own taken for the starting values, a slider's rounding, a copy that shares the
+original's tables, the field in spaces that aren't hyperbolic, and what the
+legend and the panel say of R, the rules and the numbers.  Test 21 noticed all
+67 on 27 December 2026, two of them (P63 and P67) once it had a check that
+they fail.  The panel, the renderer and the Deep Field window are Objective-C
+again:  test 22 runs them on GitHub's Mac.
+
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
 45 minutes, with 104 of them noticed and none missed, so since version 6.3.8
@@ -1883,8 +2141,15 @@ the limit is 90 minutes.  The 116 of 24 December took 40 to 50 minutes, and
 with the steady dots' 44 the limit is 150 minutes since version 6.3.9.  It
 only ends a run that hangs.  The 160 took 54 minutes on GitHub the same
 day, and all were noticed;  version 6.3.10's 188 took 59 minutes there
-that evening, version 6.3.11's 188 took 70 minutes on 25 December, and
-version 6.3.12's 212 took 115 minutes the same day, and all were noticed.
+that evening, version 6.3.11's 188 took 70 minutes on 25 December, and version
+6.3.12's 212 took 115 minutes the same day, and all were noticed.  Since
+version 6.3.13 three computers share the list, each with a limit of 120
+minutes.  On 27 December 2026 its first 263 took 53 to 63 minutes there, and
+all 279, with the unbroken copy, 50 to 94 minutes, and all were noticed.  P16
+took over a third of the longest of these:  it left the frame budget out
+altogether, so that the tests drew every galaxy.  Now it makes the budget four
+times too large, which the same checks notice.  See that a new breakage
+doesn't make the tests much longer in that way.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
@@ -1892,6 +2157,67 @@ or dropped.
 
 The list covers those additions only.  The rest of the view's code has not
 been broken on purpose in this way.
+
+
+The synthetic deep field's numbers
+----------------------------------
+
+Three scripts in support/synthetic worked out numbers that
+CurvedSpacesSynthetic.c holds (since version 6.3.13).  They are not part of
+the tests' run.  They need python3 with numpy, the first two also Pillow, and
+the second scipy too.  The first two read the picture of the Hubble Ultra Deep
+Field that comes with the program, HUDF_2004.tif (6,200 x 6,200 pixels of 0.03
+arcseconds, in Adobe RGB, which they convert to sRGB).
+
+-   measure-picture.py <HUDF_2004.tif> measures the picture's sky, its glow
+    and its grain in ten dark parts, and the average color of the galaxies.
+    About 15 seconds.
+-   fit-picture.py <test-synthetic> <Hyperbolic First.gen> <HUDF_2004.tif>
+    2,0.05 looks for the starting values that bring the synthetic field
+    closest to the picture, for a factor on the sizes and a share of young
+    stars (here 2 and 0.05, the program's own):  how much each filter adds to
+    its color, and where each color's tone curve begins to bend.
+    "test-synthetic" is test 21's program, which run-tests.sh leaves in its
+    folder of temporary files.  It compares, in both pictures, the average
+    colors at eight brightnesses, the shares of green and of blue pixels, the
+    area brighter than each of eleven levels, and the number of patches of
+    light of each size.  Its score adds up the root mean square differences
+    (the colors' twice):  the lower, the closer, with 0.03 up or down by
+    chance.  About a minute for each pair.
+-   fit-picture.py <test-synthetic> <Hyperbolic First.gen> <HUDF_2004.tif> own
+    looks for nothing.  It measures the program's two sets of starting values
+    as they are, and the four quarters of the published picture against the
+    whole, for the numbers in "The synthetic deep field" in the main Read Me.
+    About 15 seconds.
+-   fit-profiles.py works out how an exponential disk and de Vaucouleurs' law
+    are drawn as sums of Gaussians, and how much smaller than its half-light
+    radius a tilted galaxy measures in circles.
+
+On 27 December 2026 the scores were:
+
+    factor on the sizes    young stars    with the program's    the best
+                                          other numbers         found
+                    1          0               1.24              1.09
+                    1          0.05            1.01              0.97
+                    1.5        0.05            0.72              0.64
+                    2          0.05            0.57              0.52
+                    2.5        0.05            0.55              0.52
+                    3          0.05            0.67              0.54
+                    2          0               0.74              0.58
+                    2          0.1             0.78              0.58
+                    2          0.2             1.30              0.67
+
+The first line is the set Measured nearby, unchanged, and the fourth is
+Closest to the Ultra Deep Field.  So sizes of 2 to 2.5 times those measured
+match about equally well, and the program takes the smaller.
+
+test-synthetic also draws a picture of any view, to look at, without a test:
+
+    test-synthetic picture <space.gen> <picture.ppm> R=4000 view=10 field=7
+
+with settings as name=value (R=0 is the matched R;  view is the field of view
+in degrees;  DrawPicture() in test-synthetic.c lists the names of the others,
+such as width, height, budget, size and young).
 
 
 Checks to make on a Mac
@@ -1905,8 +2231,8 @@ check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 (since version 6.3.4), check 14 (since version 6.3.5), check 15 (since
 version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
 6.3.8), checks 18 to 20 (since version 6.3.9), check 21 (since version
-6.3.10), check 22 (since version 6.3.11) and check 23 (since version
-6.3.12).
+6.3.10), check 22 (since version 6.3.11), check 23 (since version 6.3.12)
+and check 24 (since version 6.3.13).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -2194,12 +2520,13 @@ until it is fixed.
         vary) change all at once, as in every version before (see Limits in
         the main Read Me);  rows the same in every tile do not.
 
-15. The panel's five tabs (since version 6.3.6).  Show the Deep Tiling panel
+15. The panel's tabs (since version 6.3.6).  Show the Deep Tiling panel
     with tabs (its Panel menu, or View > Deep Tiling Panel Layout > Tabs).
 
-    -   The panel has five tabs, Space, View, Tiling, Objects and Light, and is
-        698 points tall below its title bar, as GitHub's Mac measured it, where
-        version 6.3.5's was 854.  Add kinds to Several per tile until there are
+    -   The panel has six tabs, Space, View, Tiling, Objects, Light and, since
+        version 6.3.13, Synthetic.  With its title bar it is 729 points tall,
+        as GitHub's Mac measured it (698 in versions 6.3.6 to 6.3.12, 854 in
+        version 6.3.5).  Add kinds to Several per tile until there are
         eight rows:  they still fit, with the line below them.
     -   Space holds the seven spaces, Change Space..., Back to the starting
         point and the flat comparison;  View holds Field of view, Draw out
@@ -2216,10 +2543,10 @@ until it is fixed.
         "("Back to full tiling" below restores the full build.)".  At 90
         degrees the telescope's own line reads "Narrow the field of view
         (View tab) to use the telescope build."
-    -   All tabs at once shows Space, View and Tiling on the left and
-        Objects and Light on the right, with the status lines below the
-        shorter column, and scrolls where the screen is too short.  The
-        Simple form is as before.
+    -   All tabs at once shows, since version 6.3.13, three columns:  Space
+        and Light, View and Tiling, and Objects and Synthetic, with the
+        status lines below the middle one, and scrolls where the screen is
+        too small.  The Simple form is as before.
 
 16. Saved views (since version 6.3.7).  Open Hyperbolic First, change a few
     settings (a kind of object, the field of view, the de Sitter view), fly
@@ -2426,6 +2753,44 @@ until it is fixed.
         the disk's free space gives it to a tenth of a GB, such as "49.8 GB
         free of 245 GB (20%)".
 
+24. The synthetic deep field (since version 6.3.13).  Open Hyperbolic First
+    and choose View > Synthetic Deep Field.
+
+    -   Galaxies take the place of the tiling, on a dark sky with a faint
+        grain.  The legend says how many the view shows and gives R.  In a
+        view of 90 degrees it says "the brightest", as the View tab's frame
+        budget leaves the fainter ones out.  Choose the command again:  the
+        tiling comes back.
+    -   Fly and turn:  the galaxies follow, coarser and fewer while the view
+        moves, and the whole picture comes a moment after it rests.  Note how
+        smoothly this Mac moves the view, at 90 degrees, at 10 and at the
+        Ultra Deep Field's width, with Frame budget at 100,000 and at
+        1,000,000, and put that in "What was tested before release".
+    -   Choose Window > Deep Fields Side by Side.  The main window takes the
+        left half of its screen and the Deep Field window the right half, on
+        the Hubble Ultra Deep Field (its image comes with the program), at one
+        scale, and the Deep Tiling panel hides until Command-D.  Compare the
+        two:  the number of galaxies, their sizes, colors and brightness, and
+        the sky between them.  Note what differs to the eye.
+    -   Zoom in either window:  the other follows.  Move Brightness and Faint
+        parts (log) in the Deep Field window:  both pictures change alike.  As
+        in the File undoes both.
+    -   Click New Field a few times:  each time other galaxies, about as many,
+        as if Hubble had looked elsewhere.
+    -   In the Synthetic tab, move each slider and try each choice of its
+        menus:  the view follows, and the status lines below say what the R
+        gives.  Choose Measured nearby, unchanged under Starting values:  the
+        galaxies get smaller and redder.  Choose the first again.
+    -   With the field on, turn on the light background and the redshift
+        colors (Light tab):  a negative, then each galaxy in the color of its
+        redshift.  Turn them off again.
+    -   Save This View..., hide the field, and open the saved view:  the field
+        comes back with its settings.  Save an image, and record a video while
+        the view turns:  both show the field.
+    -   Open 3-Torus and choose View > Synthetic Deep Field:  the program says
+        that the field needs a hyperbolic space, and offers to open Hyperbolic
+        First.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -2458,6 +2823,9 @@ test-gpu-dots.cpp               test 18 (since version 6.3.9)
 test-gpu-inside.cpp             test 19 (since version 6.3.10)
 test-dense-rows.c               test 20 (since version 6.3.12)
 test-gpu-dense.cpp              test 20's GPU part (since version 6.3.12)
+test-synthetic.c                test 21 (since version 6.3.13);  also draws a
+                                picture of any view (see "The synthetic deep
+                                field's numbers")
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
@@ -2475,6 +2843,17 @@ support/dots/dump-meshes.c      prints the program's Earth and gyroscope
 support/dots/check-dot-light.sh
                                 checks the table against the meshes and
                                 images, or writes it anew
+support/synthetic/measure-picture.py
+                                measures the sky and the colors of the
+                                published picture of the Hubble Ultra Deep
+                                Field (since version 6.3.13)
+support/synthetic/fit-picture.py
+                                finds the starting values closest to that
+                                picture, or measures the program's own (since
+                                version 6.3.13)
+support/synthetic/fit-profiles.py
+                                works out the galaxies' profiles as sums of
+                                Gaussians (since version 6.3.13)
 support/mac/compile-gpu-functions.m
                                 compiles the GPU functions with Metal's
                                 compiler, as the program does when it starts
@@ -2518,9 +2897,10 @@ support/ci/check-release-files.sh
 support/ci/panel-pictures.sh    the panel's pictures and its layout report
                                 (macOS;  since version 6.3.6)
 support/ci/saved-views.sh       test 17 (macOS;  since version 6.3.7)
+support/ci/synthetic-field.sh   test 22 (macOS;  since version 6.3.13)
 support/ci/print-pictures.sh    puts test 12's pictures of the Deep Field
-                                window's card into the job's log (macOS;
-                                since version 6.3.8)
+                                window into the job's log (macOS;  since
+                                version 6.3.8)
 .github/workflows/tests.yml     (at the top of the repository) has GitHub
                                 run all of this at every push
 

@@ -935,7 +935,7 @@ typedef enum
 #define DEFAULT_SYNTHETIC_FIELD_NUMBER	1
 #define MAX_SYNTHETIC_FIELD_NUMBER		999999
 #define ULTRA_DEEP_FIELD_COUNT			10040.0	//	the galaxies in the Hubble Ultra Deep Field's catalog (see CurvedSpacesSynthetic.c)
-#define MAX_SYNTHETIC_GALAXIES			3000000	//	in one frame, about 260 MB;  the frame budget (itsDenseBudget) is usually less
+#define MAX_SYNTHETIC_GALAXIES			3000000	//	in one frame, up to about 400 MB while it's made;  the frame budget (itsDenseBudget) is usually less
 
 //	One galaxy of the synthetic field, as one frame draws it.  Lengths are in pixels.
 #define SYNTHETIC_NUM_BANDS				3		//	red, green, blue:  775, 606 and 435 nanometers, the Ultra Deep Field's filters

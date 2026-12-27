@@ -21,8 +21,12 @@
 #	patches), the colors counting twice.  An evolution search finds the band weights and the bends with the lowest score.
 #
 #	Usage:	python3 fit-picture.py <test-synthetic> <Hyperbolic First.gen> <HUDF_2004.tif> [<size>,<young> ...]
+#		or	python3 fit-picture.py <test-synthetic> <Hyperbolic First.gen> <HUDF_2004.tif> own
 #	"test-synthetic" is test 21's program, which run-tests.sh leaves in its build folder.  Each pair is a factor
 #	on the sizes and a share of young stars to try;  without any it tries 2,0.05, the program's own.
+#	With "own" it looks for nothing:  it measures the program's two sets of starting values as they are, and the
+#	four quarters of the published picture against the whole, for the numbers in "Read Me - Deep Tiling.txt"
+#	(about 15 seconds).
 #	Needs numpy, scipy and Pillow, 200 MB of free disk space in the temporary folder, and with four processors
 #	about a minute for each pair.  The score moves by about 0.03 with the fields and the grain that chance brings.
 #	It isn't part of the tests' run:  the program has its numbers.
@@ -168,16 +172,44 @@ def show(real, ours):
 		print("        brighter than %3d " % level, np.round(a).astype(int), "|", np.round(b).astype(int))
 
 
+def compare_with_whole(real, ours):
+	#	How many times as much of each as in the published picture.
+	print("        area brighter than each level  ", ours[2] / real[2])
+	print("        patches brighter than", PATCH_LEVELS[1], "      ", ours[3][1] / real[3][1])
+
+
+def measure_own(pool, parts, real, folder, program, space):
+	#	The program's own starting values, and what chance alone changes from one quarter of the picture to another.
+	np.set_printoptions(precision=2, suppress=True, linewidth=200)
+	for name, size, young in (("Closest to the Ultra Deep Field", 2.0, 0.05), ("Measured nearby, unchanged", 1.0, 0.0)):
+		pool.map(make_light, [(program, space, folder, size, young, f) for f in FIELDS], chunksize=1)
+		ours = average(pool.map(synthetic, [(folder, size, young, f, START) for f in FIELDS], chunksize=1))
+		total, scores = score(real, ours)
+		print("%s (sizes times %g, young stars %g):  score %.3f" % (name, size, young, total))
+		print("    (colors %.3f, hues %.3f, shares %.3f, patches %.3f;" % tuple(scores), "the largest difference of a color %.3f)" % np.abs(ours[0] - real[0]).max())
+		show(real, ours)
+		print("    How many times as much as in the published picture:")
+		compare_with_whole(real, ours)
+	print("The published picture's own four quarters, each against the whole:")
+	for part in parts:
+		compare_with_whole(real, part)
+
+
 if __name__ == "__main__":
 	if len(sys.argv) < 4:
-		sys.exit("usage:  fit-picture.py <test-synthetic> <Hyperbolic First.gen> <HUDF_2004.tif> [<size>,<young> ...]")
+		sys.exit("usage:  fit-picture.py <test-synthetic> <Hyperbolic First.gen> <HUDF_2004.tif> [<size>,<young> ... | own]")
 	program, space, published = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3]
-	pairs = [tuple(float(v) for v in a.split(",")) for a in sys.argv[4:]] or [(2.0, 0.05)]
+	own = (sys.argv[4:] == ["own"])
+	pairs = [] if own else [tuple(float(v) for v in a.split(",")) for a in sys.argv[4:]] or [(2.0, 0.05)]
 	with tempfile.TemporaryDirectory() as folder, Pool() as pool:
 		picture = measure_picture.read_as_srgb(published)
 		quarters = [average_2_by_2(picture[y:y + 3100, x:x + 3100].astype(np.float32)) for y in (0, 3100) for x in (0, 3100)]
-		real = average(pool.map(measure, quarters, chunksize=1))
+		parts = pool.map(measure, quarters, chunksize=1)
+		real = average(parts)
 		del picture, quarters
+		if own:
+			measure_own(pool, parts, real, folder, program, space)
+			sys.exit()
 		found = []
 		for size, young in pairs:
 			pool.map(make_light, [(program, space, folder, size, young, f) for f in FIELDS], chunksize=1)

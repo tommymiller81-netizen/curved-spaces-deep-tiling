@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.12)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.13)
 ========================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -129,7 +129,7 @@ alone.  The Deep Field window opens the first time on Webb's First Deep Field,
 where it opened on the Hubble Ultra Deep Field of 2004 before, and the item
 Always Open on This Field in its menu of fields has it open on one field each
 time, whatever field was shown last.  Its viewer mode, a checkbox in the
-window's third row, has the field zoom on its own, apart from the main view:
+window's last row, has the field zoom on its own, apart from the main view:
 about the pointer with the scroll wheel or a pinch, and continuously, at a
 speed that can be changed or reversed as it goes (see "The Deep Field window").
 
@@ -311,13 +311,29 @@ disk's free space to a tenth of a GB below 100 GB, so that a disk with 49.8 GB
 free, just under the 50 GB below which Save disk space starts on, no longer
 shows 50 GB.
 
+Version 6.3.13 (not yet released) adds a synthetic deep field, to set beside
+the real ones:  galaxies that the program makes from the numbers, sizes, light
+and colors measured nearby, as de Sitter's static universe of a radius R that
+you choose would show them, drawn in the main view in place of the tiling.  A
+tile may hold billions of them, so the program makes only those in the view.
+View > Synthetic Deep Field shows it in a hyperbolic space, and the Deep
+Tiling panel's new Synthetic tab has its settings.  Window > Deep Fields Side
+by Side puts it beside the Hubble Ultra Deep Field, both at one scale, and the
+Deep Field window has a new row of controls for the two together.  The
+starting values bring the field close to the published picture of the Hubble
+Ultra Deep Field.  Some of them are chosen to match it, not measured:  R,
+which gives the field as many galaxies as its catalog, sizes twice those
+measured, and 5 percent of the light of spirals and irregulars from young
+stars (see "The synthetic deep field").  The panel now shows all its tabs at
+once in three columns.
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.12 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.13 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -414,17 +430,20 @@ Tiling Panel and Show Deep Tiling Panel, since version 6.3.1);  closing it
 with its close button hides it too, and the program remembers that it is
 hidden.  It comes in three forms, chosen with its Panel menu or in View > Deep
 Tiling Panel Layout:  Simple, a short panel with the controls used most
-(below); Tabs, with every control on five tabs, Space, View, Tiling, Objects
-and Light; and All tabs at once, the five tabs side by side in two columns,
-Space, View and Tiling on the left and Objects and Light on the right.  Tabs is
-the default, and the form chosen is kept; the choice Show all tabs at once of
-version 6.0 becomes All tabs at once.  With the tabs come the buttons Restore
-Defaults for This Space and Restore All Defaults... (see "Saved settings and
-views") and two status lines:  how many tiles (and, for objects at vertices,
-how many objects) the current view draws, out of the tiles of the full tiling
-or of the deep tiling (see "The deep tiling around the view"), and the volume
-estimate Vol = pi (sinh 2r - 2r) / (number of tiles), where r = b + 1 and b is
-the build radius.
+(below); Tabs, with every control on six tabs, Space, View, Tiling, Objects,
+Light and Synthetic; and All tabs at once, the six tabs side by side in three
+columns, Space and Light on the left, View and Tiling in the middle, and
+Objects and Synthetic on the right (up to version 6.3.12, five tabs in two
+columns).  Tabs is the default, and the form chosen is kept; the choice Show
+all tabs at once of version 6.0 becomes All tabs at once.  With the tabs come
+the buttons Restore Defaults for This Space and Restore All Defaults... (see
+"Saved settings and views") and two status lines:  how many tiles (and, for
+objects at vertices, how many objects) the current view draws, out of the
+tiles of the full tiling or of the deep tiling (see "The deep tiling around
+the view"), and the volume estimate Vol = pi (sinh 2r - 2r) / (number of
+tiles), where r = b + 1 and b is the build radius.  While the synthetic deep
+field shows, they say instead how many galaxies the view shows, and what the
+field's R gives (see "The synthetic deep field").
 
 Each control's menu (Control-click or right-click the control, or for a
 pop-up menu its label) has the item Restore Default, which gives that one
@@ -440,12 +459,14 @@ tab to the Space tab;  and Show walls, Wall thickness, Color coding, Show self
 and the vertex figures went from the Objects tab to the Tiling tab, which
 leaves the Objects tab its rows of objects.  With tabs, the panel is now only
 as tall as its tallest tab needs (see "Screen" under "Computer requirements").
+Version 6.3.13 added the Synthetic tab.
 
 The Simple form has the Space tab's seven buttons, Field of view, Draw out to
 (with the count of tiles in view), each placement's checkbox, kind, size and
-luminosity, Show walls, Wall thickness, Show legend in the view and
-Brightness.  These are the controls of the tabs in another place:  each shows
-what its counterpart shows, and a change to one shows in the other.
+luminosity, Show walls, Wall thickness, Show legend in the view, Brightness
+and, since version 6.3.13, Synthetic deep field.  These are the controls of
+the tabs in another place:  each shows what its counterpart shows, and a change
+to one shows in the other.
 
 Distances.  d is the distance along the line of sight in the program's own
 units, in which spherical and hyperbolic spaces have curvature radius 1.  It is
@@ -558,7 +579,10 @@ View tab
                     larger budget draws them farther, and takes longer.  When
                     the rows have 64 or fewer a tile, they are drawn in every
                     tile, and the de Sitter view of a hyperbolic space keeps
-                    its own limit of 32,768 objects of a row.  Each space
+                    its own limit of 32,768 objects of a row.  The budget
+                    limits the synthetic deep field's galaxies too:  when the
+                    view holds more, it shows the brightest (since version
+                    6.3.13;  see "The synthetic deep field").  Each space
                     keeps its own setting.
 
   Deepen automatically when the view is still
@@ -590,7 +614,12 @@ View tab
                     the distance law (its formulas for z and D_L, and a line
                     for the de Sitter view while it is on).
                     By default it lists the tiles visible, r_max and the field
-                    of view.  Saved and copied images and movies show it too.
+                    of view.  While the synthetic deep field shows (since
+                    version 6.3.13), its number and its galaxies in the view
+                    take the place of the tiles visible, R with the limits on
+                    redshift and magnitude that of r_max, and how the galaxies
+                    differ from those measured nearby that of the objects
+                    shown.  Saved and copied images and movies show it too.
                     Also View > Legend.  On by default for the Space tab's
                     spaces; each space keeps its own setting and items.
 
@@ -602,8 +631,8 @@ View tab
                     fades as you come inside its outline and is gone once you
                     are halfway in from the outline to the center, so that no
                     object fills the view (since version 6.3.10;  see
-                    "Objects you are inside").  Off, they are drawn as before.  On by default;
-                    each space keeps its own setting.
+                    "Objects you are inside").  Off, they are drawn as before.
+                    On by default;  each space keeps its own setting.
 
   Draw objects as wireframes
                     The objects are drawn as the edges of their triangles,
@@ -975,6 +1004,8 @@ Light tab
                     the redshift at the drawing depth.
 
   Brightness        1/16 to 256, like an exposure setting.  "1x" resets it.
+                    It acts on the synthetic deep field too, on its galaxies
+                    and its sky alike (since version 6.3.13).
 
   Light background  A white background, as View > Light Background.  Images
                     fade towards white instead of black; point sources are
@@ -986,6 +1017,88 @@ Light tab
   functions.  If those did not
   compile, the tab says so, these controls are dimmed, and so are those two
   objects in the Objects tab's menus.
+
+
+Synthetic tab (since version 6.3.13)
+
+  The settings of the synthetic deep field (see "The synthetic deep field").
+  Each space keeps its own.  All but the checkbox and Beside the Real Field
+  are dimmed while the field is off.
+
+  Show a synthetic deep field in place of the tiling
+                    Also View > Synthetic Deep Field, and Synthetic deep field
+                    in the Simple form.  Off by default.  In a space that
+                    isn't hyperbolic the program offers to open Hyperbolic
+                    First with the field, and in the flat comparison it goes
+                    back to the hyperbolic space.
+
+  Starting values   Closest to the Ultra Deep Field, the default, or Measured
+                    nearby, unchanged.  Choosing one sets all the settings
+                    below but the field number.  Once you change one of them,
+                    the menu shows Your own.  Restore Default in the label's
+                    menu brings back the first.
+
+  Radius R          The radius of de Sitter's universe:  Matched to the Ultra
+                    Deep Field's count (the default), 253, 4,000 or 1,200,000
+                    megaparsecs, or Custom, which takes the R of the slider
+                    Megaparsecs below, from 10 to 2,000,000.  With the other
+                    choices that slider is dimmed and shows the R in use.
+
+  Spread evenly     Through space (the default):  every cubic megaparsec of de
+                    Sitter's space holds as many galaxies, near or far, so an
+                    image of a tile at the redshift z shows only the share
+                    1/(z + 1)^3 of its galaxies.  Through the tiles:  every
+                    image of a tile shows them all.
+
+  Magnitude limit   The faintest galaxies drawn, from 14 to 32, as AB
+                    magnitudes in the near infrared (775 nanometers).  29 by
+                    default, about as deep as the Hubble Ultra Deep Field.
+
+  Redshift limit    The greatest redshift drawn, from 0.05 to 7, 6 by default.
+
+  Least luminous    The least luminous galaxies that the model has, as an
+                    absolute magnitude M, from -20 to -12, -16 by default.
+
+  Numbers           How many galaxies there are for each one measured nearby,
+                    from 0.01 to 100, 1 by default.
+
+  Sizes             How large the galaxies are, from 0.1 to 10 times the sizes
+                    measured nearby, 2 by default (chosen to match the
+                    picture, not measured).  Each keeps its light.
+
+  Young stars       The share of the light of spirals and irregulars that
+                    comes from young blue stars, in place of light of the
+                    colors measured nearby, from 0 to 100 percent, 5 by
+                    default (chosen to match the picture, not measured).
+
+  White at          The surface brightness that the picture draws white, from
+                    15 to 31 magnitudes per square arcsecond, 22 by default.
+                    Farther right, the picture is brighter.
+
+  Faint parts       Raises the faint parts of the picture, from 0 to 1, on the
+                    same curve as the Deep Field window's Faint parts (log).
+                    0 by default.
+
+  Hubble's blur     Blurs the picture as Hubble does, whose stars are 0.081
+                    arcseconds wide.  On by default.
+
+  The sky's glow and grain
+                    The glow and the grain that the empty sky has in the
+                    published picture of the Hubble Ultra Deep Field.  On by
+                    default.
+
+  Field number      From 1 to 999,999, 1 by default.  Each number is another
+                    field, with other galaxies, and the same number brings the
+                    same galaxies back.  New Field takes a number at random.
+
+  Ultra Deep Field's Width
+                    Narrows the field of view until the Hubble Ultra Deep
+                    Field, 3.1 arcminutes wide, would fill the view (0.0517
+                    degree).
+
+  Beside the Real Field
+                    The same as Window > Deep Fields Side by Side (see "Beside
+                    a real field" under "The synthetic deep field").
 
 
 Where the objects go
@@ -1920,20 +2033,20 @@ Defaults for This Space return to the starting view.
 Saved settings and views
 ------------------------
 
-Each space keeps its own settings -- everything on the View, Tiling, Objects
-and Light tabs, including each placement's settings (with each row's fill and
-variety), the color coding, the wall thickness and the legend -- and its view,
-your position and direction.  They are saved in the program's preferences as
-you go, about twice a second, and restored when the space is opened again, from
-the Space tab or with Change Space..., and at the next launch, which reopens
-the space you had last.  A restored view starts with the motion stopped.  A
-space opened for the first time gets the defaults and the starting view (see
-"The starting view").  Neither a telescope tiling, nor the flat comparison, nor
-the deep tiling around the view is restored:  the space opens with its full
-tiling.  While the flat comparison is shown, the hyperbolic space's settings
-and view are not saved, and going back restores the view it had.  To keep a
-view under a name and come back to it later, see "Saved views" (since version
-6.3.7).
+Each space keeps its own settings -- everything on the View, Tiling, Objects,
+Light and Synthetic tabs, including each placement's settings (with each row's
+fill and variety), the color coding, the wall thickness and the legend -- and
+its view, your position and direction.  They are saved in the program's
+preferences as you go, about twice a second, and restored when the space is
+opened again, from the Space tab or with Change Space..., and at the next
+launch, which reopens the space you had last.  A restored view starts with the
+motion stopped.  A space opened for the first time gets the defaults and the
+starting view (see "The starting view").  Neither a telescope tiling, nor the
+flat comparison, nor the deep tiling around the view is restored:  the space
+opens with its full tiling.  While the flat comparison is shown, the
+hyperbolic space's settings and view are not saved, and going back restores
+the view it had.  To keep a view under a name and come back to it later, see
+"Saved views" (since version 6.3.7).
 
 The spaces of the Space tab have defaults that differ from Weeks' in seven
 settings:  Show self is off, Fog is off, Inverse-square dimming is on, the wall
@@ -2182,7 +2295,8 @@ system font).
 Windows
 -------
 
-The Window menu has Minimize (Command-M), Zoom, Deep Field, Deep Field
+The Window menu has Minimize (Command-M), Zoom, Deep Field, Deep Fields Side
+by Side (since version 6.3.13;  see "The synthetic deep field"), Deep Field
 Downloads..., Open Image in Deep Field..., Sky Cutout in Deep Field... and
 Bring All to Front, and in macOS 15 and later the items that
 macOS adds for arranging windows (Fill, Center, Move & Resize).  At the first
@@ -2195,9 +2309,9 @@ where the screen has room for them:  to its right or left, or above or below
 it, How to Fly next to the panel.  When the main window, moved or resized,
 covers one of them, that one moves beside it again once the window has been
 still for 0.3 s.  Where no free place is large enough, a panel covers as little
-of the main window as it can;  the Deep Tiling panel with tabs, 698 points tall
-(854 before version 6.3.6), does not fit above or below a window that fills the
-top or bottom half of a 24-inch iMac's screen.
+of the main window as it can;  the Deep Tiling panel with tabs, 729 points tall
+(698 in versions 6.3.6 to 6.3.12, 854 before), does not fit above or below a
+window that fills the top or bottom half of a 24-inch iMac's screen.
 
 Since version 6.3.9, Window > Deep Field closes the Deep Field window only
 when you can see it, that is, when some of it shows on the desktop (Space)
@@ -2264,7 +2378,12 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
 -   Marks (since step C of the image-viewer plan) marks the objects whose
     redshifts NED gives, and lists the farthest of them (since step F;  see
     "Redshift marks" below).
--   Brightness and Faint parts (log), under the top bar (since step E of the
+-   The second row (since version 6.3.13) is for the synthetic deep field in
+    the main view (see "The synthetic deep field").  Synthetic field in the
+    main view shows it there or takes it away.  Side by Side puts the two
+    windows next to each other, New Field brings another synthetic field, and
+    Settings... brings the Deep Tiling panel with its Synthetic tab.
+-   Brightness and Faint parts (log), in the third row (since step E of the
     image-viewer plan), change how the field is shown, not its file.
     Brightness multiplies the red, green and blue values of the image's
     pixels, 0 to 255 as its file stores them, from a quarter to 16 times;
@@ -2275,7 +2394,10 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
     sets both back.  The two settings stay from field to field and from launch
     to launch, and the line below the field gives them when they are on.  They
     act on the values as stored, which in these files are not proportional to
-    the light, so they show more or less, and don't measure it.
+    the light, so they show more or less, and don't measure it.  While the
+    synthetic field shows in the main view, a change here sets its Brightness
+    and its Faint parts too (since version 6.3.13), but not the other way
+    around.
 -   Drag to move the field in the window, double-click to bring its center back
     to the middle, and scroll to zoom the main view, and the field with it (in
     the viewer mode, below, the field alone).
@@ -2284,7 +2406,7 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
     view and the field with it by a factor of 1.25, and 0 brings the field's
     center back to the middle (in the viewer mode, other keys below).
 -   The viewer mode (since version 6.2.2), the checkbox at the left of the
-    window's third row, for looking at a field on its own.  In it the field
+    window's last row, for looking at a field on its own.  In it the field
     keeps a scale of its own, which the main view no longer sets, and a field
     newly chosen fits the window.  Scrolling, or a pinch on the trackpad, zooms
     the field about the pointer.  Zoom In and Zoom Out zoom it continuously
@@ -2779,6 +2901,166 @@ the four large fields (see "Ready at once"), as NASA and ESA released them,
 unchanged (the program checks their checksums), with these credits and terms;
 the two from ESA with their license, and without ESA's logo or any claim that
 ESA endorses the program.
+
+
+The synthetic deep field
+------------------------
+
+Since version 6.3.13 the main view can show galaxies that the program makes,
+in place of the tiling, from the numbers, sizes, light and colors measured
+nearby, in de Sitter's static universe of a radius R that you choose.  Beside
+a real deep field, at one scale, they show where such a universe, filled with
+galaxies like today's, looks like the sky and where it doesn't.
+
+To see it.  View > Synthetic Deep Field turns the field on and off, as do the
+checkboxes in the panel's Synthetic tab and Simple form.  It needs a
+hyperbolic space, whose geometry is that of the paths of light in de Sitter's
+static universe.  You can look all around, fly, and zoom from 90 to 0.01
+degrees, as in the tiling.  The legend gives the number of galaxies in the
+view and R, and the panel's status lines say what that R gives.  Saved and
+copied images, movies and saved views hold the field too.
+
+Beside a real field.  Window > Deep Fields Side by Side, Beside the Real Field
+in the Synthetic tab and Side by Side in the Deep Field window do the same:
+the main window, with the synthetic field, takes the left half of its screen
+and the Deep Field window the right half (they stay as they are if either is
+in full screen), and the field of view becomes the real field's width.  The
+Deep Field window opens on the Hubble Ultra Deep Field of 2004;  one that is
+open already keeps its field.  The Deep Tiling panel hides, so that it covers
+neither window, until Command-D brings it back.  From then on the two windows
+keep one scale as you zoom in either, and the Deep Field window's Brightness
+and Faint parts act on both.  New Field, in the Synthetic tab and in the Deep
+Field window, brings other galaxies, which shows how much such fields differ
+by chance.
+
+What is measured.  These are averages over nearby galaxies, with Hubble's
+constant taken as 70 kilometers per second per megaparsec:
+
+-   How many there are of each luminosity:  the luminosity function of the
+    Sloan Digital Sky Survey (Blanton et al. 2003, 10.1086/375776), which
+    gives 0.025 galaxies per cubic megaparsec down to the absolute magnitude
+    -16.
+-   Which types they are, at each luminosity:  Nakamura et al. 2003
+    (10.1086/368135).
+-   How large they are, for their type and luminosity, with the scatter:  Shen
+    et al. 2003 (10.1046/j.1365-8711.2003.06740.x).
+-   What colors they have, for their type:  Shimasaku et al. 2001
+    (10.1086/322094), and in the ultraviolet, where a redshift takes the
+    filters, values between those of Gil de Paz et al. 2007 (10.1086/516636)
+    and of Quilley and de Lapparent 2022 (10.1051/0004-6361/202244202).
+
+Each galaxy also has a direction in space and a place in the tile, chosen at
+random, and every tile holds the same galaxies.  An image at the distance d
+has the redshift z + 1 = cosh d, the size L/(R tanh d) for a length L, and the
+brightness of the luminosity distance R tanh d (R sinh d cosh d with the
+metric's rule, the law de Sitter below the line in the Distance law menu;  the
+menu's other laws and the de Sitter view change nothing here).  The red, the
+green and the blue of the picture are the galaxies' light as it reaches us at
+775, 606 and 435 nanometers, three of the filters of the Hubble Ultra Deep
+Field.  At the redshift z that light left the galaxy at a wavelength z + 1
+times shorter.
+
+What R does.  The measured numbers are per cubic megaparsec, so R sets how
+many galaxies a tile holds, and how large and how bright they look.  In the 11
+square arcminutes of the Hubble Ultra Deep Field, whose catalog has 10,040
+galaxies (Beckwith et al. 2006, 10.1086/507302), the model has, down to
+magnitude 29 and out to z = 6:
+
+                      Spread through space    Spread through the tiles
+    R, megaparsecs     galaxies   median z         galaxies   median z
+               253          0.2       1.07              8.5       4.07
+             4,000          927       1.04           31,900       4.04
+             9,069       10,040       0.94          315,600       4.04
+         1,200,000    4,280,000      0.004        4,370,000      0.005
+
+Matched to the Ultra Deep Field's count is the R that gives the catalog's
+number:  9,069 megaparsecs with the starting values, and 2,702 with galaxies
+spread through the tiles.  A tile of Hyperbolic First then holds 17 and 0.46
+billion of them.
+
+No single R gives both the number of galaxies and their sizes in the picture.
+Half the matched R makes the galaxies at each redshift look twice as large,
+which is about what the picture asks for, but leaves 1,350 galaxies in the
+field where the catalog has 10,040.
+
+What is chosen.  So there are two sets of starting values, both with the
+matched R:
+
+-   Closest to the Ultra Deep Field, the default:  the galaxies are twice as
+    large as measured, each with its light, and 5 percent of the light of
+    spirals and irregulars comes from young blue stars.
+-   Measured nearby, unchanged:  the measured sizes and colors.  The matched R
+    is then 9,284 megaparsecs.
+
+The doubled sizes and the young stars' share are not measured:  they are
+chosen to match the picture of the field that the Space Telescope Science
+Institute published in 2004.  Sizes of 2 to 2.5 times those measured match
+about equally well, and the set takes the smaller.  Both sets also share what
+makes the picture look like the published one:  the weights of the three
+colors (1, 1.4 and 3.2 for red, green and blue), the curve that bends the
+brightest parts toward white, and the sky's glow and grain.
+
+How close it comes.  Three fields made with the first set were compared with
+the published picture, both averaged to 0.06 arcseconds a pixel
+("fit-picture.py own" in the tests' folder;  see "The synthetic deep field's
+numbers" in the tests' Read Me):
+
+-   Colors:  at eight brightnesses, the average red, green and blue differ
+    from the picture's by 0.05 (root mean square) and by 0.11 at most, where
+    white has 1 of each.
+-   Light:  the area brighter than a level is within 17 percent of the
+    picture's at ten levels from 12 to 200 of 255 above the sky, and 46
+    percent larger at 220.  The four quarters of the picture itself differ
+    from the whole by up to 47 percent at the ten levels, and by up to 74
+    percent at 220.
+-   Patches of light brighter than 40:  there are 1.3 to 1.5 times as many
+    larger than 5 to 125 pixels as in the picture, more than chance explains
+    (its quarters have 0.9 to 1.1 times as many), about as many larger than
+    500, and 0.6 times as many larger than 1,250 (0.7 to 1.4 times in the
+    quarters).
+
+With the second set the area is 0.65 to 0.86 of the picture's up to the level
+140 and 1.7 times it at 220, and there are 1.2 to 1.4 times as many patches
+larger than 5 to 50 pixels, half as many larger than 500, and a fifth as many
+larger than 1,250.
+
+What it leaves out.  Nothing evolves:  at every redshift the galaxies are like
+those nearby.  They lie at random, so there are no clusters of galaxies.
+There are no stars of our own galaxy, no dust, no gas between the galaxies and
+no bending of light by them.  A galaxy gives no light below 91.2 nanometers,
+which its own hydrogen absorbs, so beyond a redshift of 3.75 it is dark in the
+blue filter and can look green, and beyond 5.5 it is dark in the green one
+too.  In the real sky the gas between the galaxies takes part of the blue
+light from lower redshifts on.
+
+What else acts on it.  The Light tab's Brightness multiplies its light.  Its
+redshift colors give each galaxy the color of its redshift, over a gray sky,
+and Black beyond the range then leaves out the galaxies beyond the range.
+Light background shows the picture as a negative.  Fog, Inverse-square
+dimming, Draw out to and the deep tiling do nothing to it, and the walls, the
+objects and the vertex figures don't show with it.
+
+How it is made.  The program stores no galaxies.  What each small cell of the
+tile holds follows from random numbers that depend only on the cell and the
+field's number, so that it's the same in every tile and at every moment.  For
+each picture the program opens only the cells that the view can show, and adds
+up their galaxies' light, each galaxy drawn as a sum of soft spots with its
+tilt, a bulge, a disk and, when it is large enough on the screen, spiral arms
+or clumps of young stars.  It does so on the Mac's processor, on all its
+cores.
+
+When a view holds more galaxies than the View tab's Frame budget allows, it
+shows the brightest, about nine tenths of the budget, and the legend and the
+panel say so.  At the budget's 100,000 a 90-degree view then shows the
+galaxies down to magnitude 15.6, and a view of 1 degree those down to 22.2;
+the Hubble Ultra Deep Field's width holds about 8,700 in a square view, so all
+of them show.  One picture holds at most 3,000,000, whatever the budget.
+
+While the view moves, or a slider does, the program makes smaller pictures
+with fewer galaxies, as large as this Mac can make in 0.03 seconds, and once
+nothing has changed for 0.2 seconds the whole picture (see "Timings and
+memory").  A movie shows the pictures that the screen shows while the view
+moves.  Saved and copied images are always whole.
 
 
 The program's icon
@@ -3573,6 +3855,41 @@ The modifications were made on an Apple M1 Mac.
     deliberate breakages ran in 115 minutes, and every one was noticed.  No
     test runs the renderer's part (the cut of each draw and the buffers of
     the numbers in full):  the rows are still to be seen on a Mac (check 23
+    in the tests' Read Me).
+-   Version 6.3.13 (not yet released).  On 27 December 2026 the full set of
+    tests passed on Linux (6 minutes 44 seconds), and so did the quick set (2
+    minutes 10 seconds), with the new test 21 (25,854,631 checks in the full
+    set) of the synthetic deep field:  the model's counts, redshifts and
+    magnitudes against the test's own integrals, for 300 settings chosen at
+    random;  the same galaxies in every tile and for every observer, in three
+    spaces;  the number of galaxies in view by redshift, magnitude, luminosity
+    and type, in seven settings and views from 0.01 to 90 degrees wide (at
+    worst 1.8 standard errors off in all, and 3.4 in one of 183 bins);  the
+    galaxies at the edges of a view, against the middle of a wider one;  the
+    light, shapes, sizes and colors of the galaxies as drawn;  the sky's glow
+    and grain, against those measured in the published picture;  and when a
+    view needs a new picture, and how large.  The 67 new deliberate breakages,
+    P01 to P67, were all noticed.  The renderer, the panel, the Deep Field
+    code and test 12 compiled for a check of their types on Linux with no new
+    error and no new warning.  On GitHub's Mac (macOS 26.7.3) the same day the
+    program built with Apple's compiler with no new warning, test 21 passed
+    there too, and the new test 22 had the built program show the field and
+    use its controls (407 checks):  every control of the Synthetic tab, the
+    two menu commands, Restore Default, a saved view, and the question asked
+    in a space that isn't hyperbolic;  its images, the same as the C code's
+    own pictures at two sizes, with redshift colors and a light background,
+    and above the legend;  the screen at rest and while the view turns;  and
+    the field beside a stand-in for the real one, whose two pictures agree in
+    scale and place (they correlate by 0.98 to 0.99, and by 0.5 at most when
+    one is drawn 5 percent smaller or larger).  Test 12, with the Deep Field
+    window's new row, passed its 237 checks, and every other test there
+    passed.  There CDS's Sesame did not answer in time, so test 7 made only
+    its checks without the network, and GitHub's list of the program's
+    releases answered 403, so test 10's checks of it were not made (two
+    warnings).  In the panel's pictures no control covers another.  On GitHub
+    the full set passed on Linux too, and all 279 deliberate breakages ran in
+    50 to 94 minutes on three computers, and every one was noticed.  How the
+    field looks and moves on a Mac's own screen is still to be seen (check 24
     in the tests' Read Me).
 
 
@@ -4679,6 +4996,64 @@ Version 6.3.12 (not yet released):
     answers without a position);  the tests' Read Me.  They are not part of
     the program.
 
+Version 6.3.13 (not yet released):
+
+-   The synthetic deep field (see "The synthetic deep field").
+    CurvedSpacesSynthetic.c (new):  the measured numbers and the spectra;  the
+    settings by name, with their limits and their rounding, for the
+    preferences, the saved views and the panel;  the model's tables, for the
+    counts, the matched R, the median redshift and the magnitude that the
+    frame budget allows;  the galaxies in the view, found cell by cell and
+    tile by tile on all the cores;  their drawing, each a sum of Gaussians;
+    the sky's glow and grain and the tone curve;  and the pacer, which says
+    when the view needs a new picture and how large.  CurvedSpaces-Common.h:
+    its types, limits and functions, and ModelData's itsSynthetic,
+    itsSyntheticModel and itsSyntheticReport.  CurvedSpacesInit.c:  the field
+    off at first, and its tables freed with the space;  CurvedSpacesFileIO.c:
+    none in the copy that a tiling is built in.  CurvedSpacesDirichlet.c:
+    GetDirichletDomainFaces() (new), the tile's faces and the matrices across
+    them.  CurvedSpacesSimulation.c:  no new frames while the field rests.
+    CurvedSpacesOptions.c:  the legend's lines on the field, and
+    SyntheticRadiusText(), LargeNumberText(), SyntheticCountText() and
+    SyntheticModelText() (new) for the panel's.
+-   CurvedSpacesRenderer.m:  while the field shows, a frame is its picture,
+    drawn over the whole frame by the legend's GPU functions, with the legend
+    on top (-syntheticPictureForScreenWithModelData: and
+    -syntheticPictureOfWidth:height:level:reusing:modelData:, new).  Images
+    make a whole picture of their own, and a movie's frame shows the screen's
+    latest one while the view moves
+    (-renderOffscreenIntoPixelBuffer:modelData:).
+-   CurvedSpacesWindowController.m:  the Synthetic tab, and Synthetic deep
+    field in the Simple form;  the settings, whose names begin with
+    "Synthetic.", kept for each space and in saved views;  Restore Default for
+    each of them, and at Starting values for all but the switch and the
+    field's number;  -commandSyntheticField: and -commandBesideRealField:
+    (new);  the status lines;  all tabs at once in three columns;  and test 22
+    (-runSyntheticFieldTest), which runs only when the program starts with the
+    argument -SyntheticTestFolder.
+-   CurvedSpacesAppDelegate-Mac.m and CurvedSpacesControls.c:
+    View > Synthetic Deep Field and Window > Deep Fields Side by Side, without
+    keys at first (Keys and Controls can give them some).
+-   CurvedSpacesDeepField.m:  the Deep Field window's second row;  its sliders
+    and As in the File, which act on the main view's field too;
+    -openOnFieldWithKey: (new);  and Zoom Out, wide enough for its title.
+-   build-mac.sh:  version 6.3.13 (build 36), with CurvedSpacesSynthetic.c
+    among its source files.  The Xcode project has that file too, and its Mac
+    target version 6.3.13 (36).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view:  test-synthetic.c (new, test 21);
+    support/ci/synthetic-field.sh (new, test 22);  support/synthetic (new):
+    measure-picture.py, fit-picture.py and fit-profiles.py, which work out
+    some of the numbers in CurvedSpacesSynthetic.c;
+    support/mac/test-viewer-mode.m (test 12:  the window's new row);
+    run-tests.sh (test 21, and new memory filled with a pattern for every
+    test, so that one notices when the program uses memory that it hasn't
+    set);  support/breakages.py (P01 to P67, the program as it is tried first,
+    and the list shared among computers);  .github/workflows/tests.yml (test
+    22, and the breakages on three computers);  the tests' Read Me.  They are
+    not part of the program.
+
 
 Timings and memory
 ------------------
@@ -4756,6 +5131,31 @@ last four are the M1's efficiency cores.  On one core these builds are 1.6 to
 4.4 times as fast as in version 6.0.1, from the hash table that replaces Weeks'
 binary tree.
 
+The synthetic deep field's pictures (since version 6.3.13) are made on the
+processor, on all its cores;  the GPU only shows them.  On GitHub's Mac (three
+cores of an M1), with the starting values and a frame budget of 100,000, the
+whole picture and the five quicker ones take, in milliseconds:
+
+    view in pixels    field of view    whole    the quicker ones
+    642 x 642              0.0517 deg     40    33   34   33   31   27
+                               10 deg     96    51   24   17    9    5
+                               90 deg     85    53   33   21   17   10
+    2,880 x 1,800          0.0517 deg     96    44   44   44   35   33
+                               10 deg    112    50   29   19    9    6
+                               90 deg     87    35   22   23    8    6
+
+The quicker ones have a half (the last two a quarter) of the pixels each way,
+and 1/2, 1/4, 1/8, 1/16 and 1/64 of the budget.  While the view moves the
+program takes the largest of the six that it can make in about 30
+milliseconds.  In the narrow view most of the time goes into finding the
+galaxies, so the quicker pictures save less there.
+
+Making a picture of 2,880 x 1,800 pixels, the test program needed 44 MB of
+memory in all for the 90,130 galaxies of a 90-degree view with the budget of
+100,000, 143 MB for 899,742 with 1,000,000, and 393 MB for 2,698,815 with
+10,000,000 (on Linux).  The viewer keeps three more copies of each picture, 21
+MB each at that size, for the GPU.
+
 
 Computer requirements
 ---------------------
@@ -4769,7 +5169,9 @@ bytes per tile (version 6.1, measured one build per process on eight cores:
 377 for smaller ones; version 6.0.1 needed about 520).  While a telescope
 tiling is built over the tiling already there, the peak grows by about 313 to
 338 bytes per telescope tile.  The deep tiling around the view, at most
-6,000,000 tiles, adds at most about 1.7 GB.  Measured peaks:
+6,000,000 tiles, adds at most about 1.7 GB, and the synthetic deep field about
+0.1 GB at the default frame budget and 0.5 GB at the largest (see "Timings and
+memory").  Measured peaks:
 
                                                     tiles      memory
     Seifert-Weber, built to 6 (default)             170,097      56 MB
@@ -4813,17 +5215,13 @@ free, whichever is more, and a field is prepared ahead of time only if it
 needs at most 40% of the Mac's memory (see "Ready at once").
 
 Screen.  The Deep Tiling panel is 572 points tall in its Simple form.  With
-tabs it is 698 points tall since version 6.3.6, which puts the controls on five
-tabs and makes the panel only as tall as its tallest tab, the Objects tab with
-eight rows of objects (854 in versions 6.1 to 6.3.5, 724 before).  All tabs at
-once, in two columns, was measured at 986 by 1162 points on a 24-inch iMac
-(before version 6.3.2, whose checkbox Limit at z = 255 added 26 points to the
-Light tab), and at 986 by 1168 in version 6.3.6, on GitHub's Mac (see the
-tests' Read Me).  Version 6.3.7's two buttons for saved views on the Space tab
-make all tabs at once 34 points taller, 986 by 1202 on GitHub's Mac, and leave
-the panel with tabs as tall as before.  Where the screen is too short for
-the panel, as a 16-inch MacBook Pro's (1117 points) is for all tabs at once,
-the panel scrolls.
+tabs it is 729 points tall since version 6.3.13, whose Synthetic tab is the
+tallest (698 in versions 6.3.6 to 6.3.12, 854 in versions 6.1 to 6.3.5, 724
+before).  All tabs at once, in three columns since version 6.3.13, take 1,472
+by 1,016 points with the title bar, measured on GitHub's Mac (986 by 1,310 in
+version 6.3.12, in two columns).  Where the screen is too small for the panel,
+as a 14-inch MacBook Pro's (1,512 by 982 points) is for all tabs at once, the
+panel scrolls.
 
 
 Limits
@@ -4943,6 +5341,13 @@ Limits
     that lie beyond the depth too.  How smoothly a Mac draws the rows at the
     larger budgets has not been measured yet (check 23 in the tests' Read
     Me).
+-   The synthetic deep field (since version 6.3.13) shows only in a hyperbolic
+    space.  A picture has at most 3,000,000 galaxies, and no more than the
+    frame budget;  when the view holds more, the faintest are left out.  What
+    the model itself leaves out, such as the galaxies' evolution and their
+    clusters, is in "What it leaves out" under "The synthetic deep field".
+    While the view moves, the pictures are coarser and have fewer galaxies,
+    the more so the fewer cores the Mac has.
 -   The deep tiling is built only while the view is still, with the motion
     stopped, and the full tiling comes back when you move, so the deepest views
     are drawn only while you are stationary.
@@ -5062,9 +5467,10 @@ Limits
 -   The de Sitter view has no menu command, and the Simple form of the panel
     has no control for it, for the Distance law or for Black beyond the
     range.
--   Black beyond the range cuts by redshift alone.  The program has no
-    spectra:  it does not work out how much of an object's light a given
-    redshift leaves in the visible band.
+-   Black beyond the range cuts by redshift alone.  The program has spectra
+    only for the synthetic deep field's galaxies:  for the other objects it
+    does not work out how much of their light a given redshift leaves in the
+    visible band.
 -   A saved view (since version 6.3.7) keeps neither the deep tiling around the
     view, which builds again once the view is still, nor the size of the
     window:  a view saved in a larger or smaller window opens in the window as
