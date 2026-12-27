@@ -7,9 +7,10 @@
 #	cheat sheet), 16 (version 6.3.5:  the tiles in view and their order),
 #	18 (version 6.3.9:  the steady dots), 19 (version 6.3.10:  the fade of
 #	objects you are inside, and the wireframes), 20 (version 6.3.12:  rows of
-#	up to 1,024 objects a tile in every view, and the frame budget) and 21
-#	(version 6.3.13:  the synthetic deep field).
-#	Tests 6 to 12 and 15 run on a Mac only (support/mac).
+#	up to 1,024 objects a tile in every view, and the frame budget), 21
+#	(version 6.3.13:  the synthetic deep field) and 23 (version 6.3.14:  the maps).
+#	Tests 6 to 12 and 15 run on a Mac only (support/mac), and tests 17, 22 and 24
+#	run in the program itself, on GitHub's Mac (support/ci).
 #	"Read Me - Tests.txt", in this folder, says what each test checks.
 #
 #	The tests run the program's own C code and its own GPU source on the
@@ -111,9 +112,9 @@ build_everything()
 		wait "$thePID" || { echo "A file did not compile.";  exit 1; }
 	done
 
-	#	the six tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
-	#	version 6.3.12:  test-dense-rows;  version 6.3.13:  test-synthetic)
-	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows test-synthetic
+	#	the seven tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
+	#	version 6.3.12:  test-dense-rows;  version 6.3.13:  test-synthetic;  version 6.3.14:  test-maps)
+	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows test-synthetic test-maps
 	do
 		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" "$HERE/$theTest.c" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 			"${LIBRARIES[@]}" -o "$OUT/$theTest"
@@ -201,6 +202,10 @@ run_everything()
 	#	Each space comes with the depth to build its tiling to.
 	FLAT_SPACE="$COMMON/Resources/Sample Spaces/Deep Tiling/3-Torus.gen"
 	SPHERICAL_SPACE="$COMMON/Resources/Sample Spaces/Deep Tiling/Poincaré Dodecahedral Space.gen"
+	#	Version 6.3.14, test 23:  the sample spaces whose tile has no walls, and two spaces
+	#	made for that test, with mirrors as well as walls glued to each other.
+	SPACES_WITHOUT_WALLS=("$COMMON/Resources/Sample Spaces/Spherical/3-Sphere.gen" "$COMMON/Resources/Sample Spaces/Spherical/Projective 3-Space.gen")
+	TEST_SPACES=("$HERE/support/spaces/Ten mirrors and two glued walls.gen" "$HERE/support/spaces/Torus between two mirrors.gen")
 	if [ "$MODE" = "quick" ]
 	then
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 4.5)
@@ -224,6 +229,11 @@ run_everything()
 		SYNTHETIC_SETTINGS=30
 		SYNTHETIC_FIELDS=2
 		SYNTHETIC_TILTS=60
+		#	Version 6.3.14, test 23:  the windows, the spaces, and in each space the views to draw and the moves to make.
+		MAPS_WINDOWS=1000
+		MAPS_SPACES=("$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$FLAT_SPACE" "$SPHERICAL_SPACE" "${TEST_SPACES[@]}")
+		MAPS_VIEWS=10
+		MAPS_MOVES=20
 		NUM_DRAWS=600
 	else
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
@@ -245,6 +255,17 @@ run_everything()
 		SYNTHETIC_SETTINGS=300
 		SYNTHETIC_FIELDS=16
 		SYNTHETIC_TILTS=400
+		MAPS_WINDOWS=5000
+		MAPS_SPACES=("${TEST_SPACES[@]}")	#	and every sample space whose tile has walls
+		for theSpace in "$COMMON/Resources/Sample Spaces"/*/*.gen
+		do
+			case "$(basename "$theSpace" | tr 'A-Z' 'a-z')" in
+				*3-sphere.gen|*"projective 3-space.gen")	;;
+				*)											MAPS_SPACES+=("$theSpace") ;;
+			esac
+		done
+		MAPS_VIEWS=20
+		MAPS_MOVES=50
 		NUM_DRAWS=6000
 	fi
 	#	(Version 6.3.2:  the de Sitter view keeps every object of the tiles that it draws, less those
@@ -299,6 +320,11 @@ run_everything()
 	run_test "    The drawing:  light, shapes, sizes, colors and the sky"			"$OUT/test-synthetic" draw "$SPACES/Hyperbolic First.gen" "$SYNTHETIC_TILTS"
 	run_test "    When the view needs a new picture, and how large"					"$OUT/test-synthetic" pictures \
 		"$SPACES/Hyperbolic First.gen" "$SPACES/Mirrored Dodecahedron.gen" "$SPACES/Seifert Weber R.gen" "$FLAT_SPACE"
+	#	Version 6.3.14:  three cuts of the observer's tile through the observer, from above, from the front and from the side.
+	run_test "23. The maps:  their layout in windows of any size"					"$OUT/test-maps" layout "$MAPS_WINDOWS"
+	run_test "    What the maps show, against the view and the space itself"		"$OUT/test-maps" draw "$MAPS_VIEWS" "${MAPS_SPACES[@]}"
+	run_test "    Going, looking, scrolling, leveling and going back"				"$OUT/test-maps" moves "$MAPS_MOVES" "${MAPS_SPACES[@]}"
+	run_test "    What spaces without walls and the telescope tiling refuse"		"$OUT/test-maps" refusals "$SPACES/Hyperbolic First.gen" "${SPACES_WITHOUT_WALLS[@]}"
 
 	echo
 	if [ "$FAILED" = "0" ]

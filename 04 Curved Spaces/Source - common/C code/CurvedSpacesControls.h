@@ -124,6 +124,7 @@ typedef enum
 
 	CommandMinimize,
 	CommandZoomWindow,
+	CommandMaps,					//	version 6.3.14
 	CommandDeepField,
 	CommandDeepFieldsSideBySide,	//	version 6.3.13
 	CommandDeepFieldDownloads,

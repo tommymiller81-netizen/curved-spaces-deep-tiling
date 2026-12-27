@@ -104,6 +104,12 @@
 #	settings by name with the sliders' rounding, and the copies of them.  Test 21 notices them.  (P48 leaves a
 #	flag unset, which shows only when new memory isn't empty, so run-tests.sh fills it.)  What the program
 #	does with the field on the screen is Objective-C, which test 22 tests on GitHub's Mac.
+#	Version 6.3.14 (27 December 2026) adds the maps (Q01 to Q53):  their layout and the texts' room, the cuts
+#	through the tile and their walls' lines and colors, the part in your view, the objects near a cut (also when
+#	some tiles are empty, and those that tiles share on a wall or at a corner), the arrow and the dot, going,
+#	looking, scrolling, leveling and going back, and the texts beneath.  Test 23 notices them.  G25 gives the
+#	new Window > Maps command a key already taken, which test 14 notices.  What the Maps window does with a
+#	mouse and the keys is Objective-C, which test 24 tests on GitHub's Mac.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -127,6 +133,7 @@ DIRICH = "04 Curved Spaces/Source - common/C code/CurvedSpacesDirichlet.c"
 PROJ   = "04 Curved Spaces/Source - common/C code/CurvedSpacesProjection.c"
 CTRL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesControls.c"
 SYNTH  = "04 Curved Spaces/Source - common/C code/CurvedSpacesSynthetic.c"
+MAPS   = "04 Curved Spaces/Source - common/C code/CurvedSpacesMaps.c"
 FILEIO = "04 Curved Spaces/Source - common/C code/CurvedSpacesFileIO.c"
 SIMULATION = "04 Curved Spaces/Source - common/C code/CurvedSpacesSimulation.c"
 
@@ -347,6 +354,7 @@ BREAKAGES = [
  ("M26 a spherical space's parts near the antipode not faded", GPU, "\t\treturn min(atan2(length(aViewPoint.xyz),  aViewPoint.w),\n\t\t\t\t   atan2(length(aViewPoint.xyz), -aViewPoint.w));", "\t\treturn atan2(length(aViewPoint.xyz),  aViewPoint.w);", 1),
  ("G23 Wireframes with Legend's menu item", CTRL, "\"commandWireframes:\",\t\t\t-1,\tNONE\t\t\t},", "\"commandLegend:\",\t\t\t-1,\tNONE\t\t\t},", 1),
  ("G24 Wireframes with Legend's key", CTRL, "\"commandWireframes:\",\t\t\t-1,\tNONE\t\t\t},", "\"commandWireframes:\",\t\t\t-1,\t{'l', CMD}\t\t},", 1),
+ ("G25 Maps with Deep Field's key", CTRL, "\"commandMaps:\",\t\t\t\t\t-1,\t{'m', SHIFT | CMD}},", "\"commandMaps:\",\t\t\t\t\t-1,\t{'d', SHIFT | CMD}},", 1),
  ("P01 the factor on the number of galaxies ignored", SYNTH, "theNumber\t\t= theSettings.itsNumberFactor * SCHECHTER_PHI_STAR", "theNumber\t\t= SCHECHTER_PHI_STAR", 1),
  ("P02 the factor on the sizes ignored", SYNTH, "theFrame->itsSizeFactor\t\t\t= md->itsSynthetic.itsSizeFactor;", "theFrame->itsSizeFactor\t\t\t= 1.0;", 1),
  ("P03 the same galaxies whatever the field's number", SYNTH, "((uint64_t) aFrame->itsFieldNumber << 32) | (b << 8) | j;", "(b << 8) | j;", 1),
@@ -414,6 +422,59 @@ BREAKAGES = [
  ("P65 a slider's tenths that aren't the number its digits stand for", SYNTH, "return round(10.0 * aValue) / 10.0;", "return round(10.0 * aValue) * 0.1;", 1),
  ("P66 one digit of a slider's factor below 1", SYNTH, "theExponent = (int) floor(log10(aValue)) - 1;", "theExponent = (int) log10(aValue) - 1;", 1),
  ("P67 the sky as bright whatever Brightness is", SYNTH, "theExposure\t\t= md->itsBrightness * pow(10.0,", "theExposure\t\t= pow(10.0,", 1),
+ ("Q01 the maps' titles given no room", MAPS, "s = aHeight - TITLE_HEIGHT * 13.0;", "s = aHeight;", 1),
+ ("Q02 a row in every wide window, though two by two is larger", MAPS, "= (theRowSide > theSquareSide);", "= (aWidth > aHeight);", 1),
+ ("Q03 the text over the map from above", MAPS, "(i == MapFromSide || i == NUM_MAPS ? 1 : 0);", "(i == MapFromSide ? 1 : 0);", 1),
+ ("Q04 a click on a map's title taken for one on the map", MAPS, "&& aTop  >= aLayout->itsMaps[i].itsTop\n", "&& aTop  >= aLayout->itsTitles[i].itsTop\n", 1),
+ ("Q05 your place on the maps without the division by w", MAPS, "aTile->itsPoint[j] = aTile->itsPlacement.m[3][j] / w;", "aTile->itsPoint[j] = aTile->itsPlacement.m[3][j];", 1),
+ ("Q06 a spherical space's points at sin d, not tan(d/2)", MAPS, "theFactor = 1.0 / (1.0 + sqrt(1.0 + aPoint[0]*aPoint[0] + aPoint[1]*aPoint[1] + aPoint[2]*aPoint[2]));", "theFactor = 1.0 / sqrt(1.0 + aPoint[0]*aPoint[0] + aPoint[1]*aPoint[1] + aPoint[2]*aPoint[2]);", 1),
+ ("Q07 every cut through the tile's middle, not through you", MAPS, "CutTile(&theTile, (MapKind) m, theThrough, &theCut);", "CutTile(&theTile, (MapKind) m, 0.0, &theCut);", 1),
+ ("Q08 each wall in the color of the one beside it", MAPS, "(theValues[i] <= 0.0 ? aSide : aCut->itsSides[i]);", "(theValues[i] <= 0.0 ? aCut->itsSides[i] : aSide);", 1),
+ ("Q09 your view on the maps as wide at every zoom", MAPS, "CharacteristicViewSize(aViewWidth, aViewHeight) * FieldOfViewZoomFactor(md->itsFieldOfView);", "CharacteristicViewSize(aViewWidth, aViewHeight);", 1),
+ ("Q10 your view on the maps as wide as it is high", MAPS, "- (i < 2 ? theHalfWidth : theHalfHeight) * theViewMatrix.m[j][2];", "- (i < 2 ? theHalfHeight : theHalfWidth) * theViewMatrix.m[j][2];", 1),
+ ("Q11 the arrow points where the top of your head does", MAPS, "ShownDirection(aPen->itsTile, aPen->itsTile->itsPlacement.m[2], theDirection);", "ShownDirection(aPen->itsTile, aPen->itsTile->itsPlacement.m[1], theDirection);", 1),
+ ("Q12 the arrow as if you were at the tile's center", MAPS, "aDirection[j] = aVector[j] - (p[j] / w) * aVector[3];", "aDirection[j] = aVector[j];", 1),
+ ("Q13 the map from the front seen from the back", MAPS, "0, 1, 2, -1.0},", "0, 1, 2, +1.0},", 1),
+ ("Q14 front and back swapped on the map from the side", MAPS, "{\"From the side\",\t\"front\",\t\"back\",", "{\"From the side\",\t\"back\",\t\"front\",", 1),
+ ("Q15 objects of a pool in the pool's order, not the tile's", MAPS, "thePoolFlag ? ScatterPoolIndex(theTileHash, theFirst + i) : theFirst + i", "theFirst + i", 1),
+ ("Q16 objects on the maps where the tile has none", MAPS, "if (TileFillActive(md))", "if (false)", 1),
+ ("Q17 objects half again as far from the cut", MAPS, "#define SLAB_SHARE\t\t\t0.10", "#define SLAB_SHARE\t\t\t0.15", 1),
+ ("Q18 objects shown on the maps of a synthetic field", MAPS, "if (SyntheticFieldActive(md))\n\t\treturn;", "if (false)\n\t\treturn;", 1),
+ ("Q19 the other maps' lines in this map's color", MAPS, "FaintColor(aPalette->itsPlanes[i], 0.80)", "FaintColor(aPalette->itsPlanes[aPen->itsMap], 0.80)", 1),
+ ("Q20 the other maps' lines through the tile's center", MAPS, "theOther = aPen->itsTile->itsPoint[gMapInfo[i].itsThrough];", "theOther = 0.0;", 1),
+ ("Q21 a spherical space's walls straight on the maps", MAPS, "#define ARC_STEP\t\t\t(PI / 60.0)", "#define ARC_STEP\t\t\t(2.0 * PI)", 1),
+ ("Q22 an observer just past a wall not brought back", MAPS, "for (i = 0; i < 8; i++)\n\t\tStayInDirichletDomain", "for (i = 0; i < 0; i++)\n\t\tStayInDirichletDomain", 1),
+ ("Q23 the maps dark on a light background too", MAPS, "*thePalette\t= (md->itsLightBackgroundFlag ? &gLightPalette : &gDarkPalette);", "*thePalette\t= &gDarkPalette;", 1),
+ ("Q24 a view that misses the cut drawn as an area of one point", MAPS, "if (i >= aPen->itsShape.itsNumPoints)\n\t\taPen->itsGoodFlag = false;", ";", 1),
+ ("Q25 a move that turns you", MAPS, "aPlacement->m[i][j] -= theFactor * (p[j] + q[j]);", "aPlacement->m[i][j] -= theFactor * q[j];", 1),
+ ("Q26 a click outside the tile taken at its word", MAPS, "\tNearestPointOfCut(aTile, aMap, &theCut, theAcross, theUp, aPoint);\n", "", 1),
+ ("Q27 a click outside leads to the very wall", MAPS, "#define BORDER_SHARE\t\t0.998", "#define BORDER_SHARE\t\t1.0", 1),
+ ("Q28 a level view tilts when you look elsewhere", MAPS, "if (theOldSine > theSteepSine\n", "if (false\n", 1),
+ ("Q29 a tilted view leveled when you look elsewhere", MAPS, "RollPlacement(&thePlacement, theNewWayUp, theOldWayUp);", "RollPlacement(&thePlacement, theNewWayUp, (double [2]) {0.0, 1.0});", 1),
+ ("Q30 the view spins as you look straight up", MAPS, "theSteepSine\t= 0.342;", "theSteepSine\t= 0.0;", 1),
+ ("Q31 no turn to look straight behind", MAPS, "if (1.0 + MetricProduct(k, thePlacement.m[2], t) < 1.0e-6)", "if (false)", 1),
+ ("Q32 scrolling from the front goes the wrong way", MAPS, "theStep\t= theInfo->itsTowardReader * aNumPoints", "theStep\t= aNumPoints", 1),
+ ("Q33 scrolling in a spherical space by too little", MAPS, "theStep\t= s * (1.0 + sqrt(1.0 + (1.0 - s*s)*r2)) / (1.0 - s*s) - thePoint[theInfo->itsThrough];", "(void) (s + r2);", 1),
+ ("Q34 scrolling goes on through the wall", MAPS, "fmin(fabs(theStep), BORDER_SHARE * theRoom);", "fabs(theStep);", 1),
+ ("Q35 a flight goes on after a click", MAPS, "\t\tmd->itsUserSpeed\t\t\t= 0.0;\n", "", 1),
+ ("Q36 a view leveled upside down", MAPS, "theLevelWayUp[2]\t= {0.0, 1.0};", "theLevelWayUp[2]\t= {0.0, -1.0};", 1),
+ ("Q37 Back leads to where you are", MAPS, "while (theNumPlaces > 0\n", "while (false\n", 1),
+ ("Q38 the last of a hundred places overwritten, not the first", MAPS, "\t\tmemmove(&aHistory->itsPlaces[0], &aHistory->itsPlaces[1], (MAX_MAP_PLACES - 1) * sizeof(Matrix));\n", "", 1),
+ ("Q39 Back leads to a place in another space", MAPS, "if (aHistory->itsSpaceGeneration != md->itsSpaceGeneration)\t//\tanother space, or none so far", "if (aHistory->itsSpaceGeneration == 0)", 1),
+ ("Q40 moves allowed in a telescope tiling", MAPS, "(md->itsDirichletDomain != NULL && ! md->itsTelescopeFlag);", "(md->itsDirichletDomain != NULL);", 1),
+ ("Q41 a hyperbolic distance told as sinh d", MAPS, "return asinh(theLength);", "return theLength;", 1),
+ ("Q42 the wall behind you told as the one ahead", MAPS, "theRate\t\t= PlainProduct(theTile.itsWalls[i].v, theTile.itsPlacement.m[2]);", "theRate\t\t= - PlainProduct(theTile.itsWalls[i].v, theTile.itsPlacement.m[2]);", 1),
+ ("Q43 a mirror told as a wall with a partner", MAPS, "(theTile.itsMirrors[theWall] ?", "(false ?", 1),
+ ("Q44 a hyperbolic wall's distance told as tanh d", MAPS, "atanh(theNearness / theRate) : INFINITY", "theNearness / theRate : INFINITY", 1),
+ ("Q45 nothing said of being mirror-reversed", MAPS, "(theTile.itsPlacement.itsParity == ImageNegative ?", "(false ?", 1),
+ ("Q46 an object on a wall though its tile is empty", MAPS, "if (TileFillRowEmpty(theCell->itsFillWord, aSlot))\n\t\t\tcontinue;", ";", 1),
+ ("Q47 a mirror's object from the tiles on both sides", MAPS, "(md->itsFaceCenterKinds[k] == FaceCenterSelfPaired && thePlainFlag)", "md->itsFaceCenterKinds[k] == FaceCenterSelfPaired", 1),
+ ("Q48 a corner's object from every tile that meets there", MAPS, "if (md->itsVertexOwnership != NULL && (md->itsVertexOwnership[i] & ((uint64_t)1 << k)) == 0)", "if (false)", 1),
+ ("Q49 no objects of tiles that only touch at a corner", MAPS, "theReach\t= 2.0 * DirichletDomainOutradius(md->itsDirichletDomain) + 1.0e-6;", "theReach\t= 1.2 * DirichletDomainOutradius(md->itsDirichletDomain);", 1),
+ ("Q50 the maps drawn with the tiles' old fill", MAPS, "RefreshTileFill(md);\t//", ";\t//", 1),
+ ("Q51 no map for an observer on the wall that it's cut along", MAPS, "if (s*t > w)", "if (false)", 1),
+ ("Q52 the maps' walls in the next wall's hue", DIRICH, "= (double) theFace->itsColorIndex / (double) theNumColors;\n\t\t\tsomeMirrors", "= (double) (theFace->itsColorIndex + 1) / (double) theNumColors;\n\t\t\tsomeMirrors", 1),
+ ("Q53 a wall glued with left and right reversed called a mirror", DIRICH, "\t\t\t\t\tsomeMirrors[theNumFaces] = false;\n", "\t\t\t\t\t;\n", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

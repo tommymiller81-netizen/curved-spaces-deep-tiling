@@ -9,6 +9,10 @@
 //	and the game controller (-gamepadStepWithState:memory:timeStep:).
 //	Modified December 2026 (version 6.3.7):  saved views (-commandSaveView: and the rest;
 //	see CurvedSpacesSavedViews.h).
+//	Modified December 2026 (version 6.3.13):  the synthetic deep field (the Synthetic tab and
+//	-commandSyntheticField: and the rest).
+//	Modified December 2026 (version 6.3.14):  the Maps window (-commandMaps: and the rest;
+//	see CurvedSpacesMapsWindow.h).
 
 #include <stdatomic.h>	//	added November 2026 (version 5)
 #import "CurvedSpacesWindowController.h"
@@ -21,6 +25,7 @@
 #import "CurvedSpacesSettings.h"			//	version 6.3.3:  the keys and the game controller's settings
 #import "CurvedSpacesGamepad.h"			//	version 6.3.3:  the game controller
 #import "CurvedSpacesSavedViews.h"		//	version 6.3.7:  saved views
+#import "CurvedSpacesMapsWindow.h"		//	version 6.3.14:  the Maps window
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -115,6 +120,10 @@ static NSMutableData		*PixelsOfPicture(NSBitmapImageRep *aPicture, CFStringRef a
 static NSBitmapImageRep		*PictureOfPixels(NSMutableData *somePixels, size_t aWidth, size_t aHeight, CFStringRef aColorSpace);
 static double				PictureDifference(const uint8_t *aPicture, const uint8_t *anotherPicture, size_t aWidth, size_t aHeight,
 								bool aMirrorFlag, bool aFlipFlag, unsigned int *aLargest);
+static bool					YouOnMap(const MapsPicture *aPicture, MapKind aMap, NSPoint *aPlace, NSPoint *anArrowTip, unsigned int *aShape);	//	version 6.3.14
+static double				PlacementDifference(const Matrix *aPlacement, const Matrix *anotherPlacement);	//	version 6.3.14
+static NSEvent				*ScrollEvent(NSPoint aPlace, int aDelta, bool aWheelFlag, int64_t aPhase, int64_t aMomentumPhase);	//	version 6.3.14
+static NSBitmapImageRep		*LargePictureOfView(NSView *aView, double aScale);	//	version 6.3.14
 static double				PictureCorrelation(const uint8_t *aPicture, size_t aWidth, size_t aHeight,
 								const uint8_t *anotherPicture, size_t anotherWidth, size_t anotherHeight,
 								double aScale, bool aMirrorFlag, int aHalfWidth, int aHalfHeight);
@@ -1376,6 +1385,8 @@ static NSString * const	kPrefPanelHidden		= @"DeepTilingPanelHidden";	//	version
 static NSString * const	kArgPanelPictures		= @"PanelPicturesFolder";	//	version 6.3.6:  an argument only (see -writePanelPictures)
 static NSString * const	kArgSavedViewsTest		= @"SavedViewsTestFolder";	//	version 6.3.7:  an argument only (see -runSavedViewsTest)
 static NSString * const	kArgSyntheticTest		= @"SyntheticTestFolder";	//	version 6.3.13:  an argument only (see -runSyntheticFieldTest)
+static NSString * const	kPrefMapsOpen			= @"DeepTilingMapsOpen";	//	version 6.3.14:  the Maps window was open
+static NSString * const	kArgMapsTest			= @"MapsTestFolder";		//	version 6.3.14:  an argument only (see -runMapsTest)
 static NSString * const	kPrefStatesVersion		= @"DeepTilingStatesVersion";	//	version 6:  see StatesResetForVersion6()
 static NSString * const	kMainWindowFrameName	= @"DeepTilingMainWindow";		//	version 6:  the main window's saved frame
 static NSString * const	kPrefMovieSize			= @"DeepTilingMovieSize";		//	version 6:  1920 or 3840 pixels across
@@ -2016,7 +2027,7 @@ static bool HornBuildProgress(
 }
 
 
-@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget, CurvedSpacesSavedViewsOwner>
+@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget, CurvedSpacesSavedViewsOwner, CurvedSpacesMapsHost>
 																						//	version 6.1:  the Deep Field window's host;
 																						//	version 6.3.3:  the game controller's target;
 																						//	version 6.3.7:  what opens saved views
@@ -2101,6 +2112,8 @@ static bool HornBuildProgress(
 	CurvedSpacesMovieRecorder	*itsMovieRecorder;	//	version 6:  while a video is recording
 	DeepFieldWindowController	*itsDeepField;		//	version 6.1:  the Deep Field window, once opened
 	DeepFieldPanelMinder		*itsPanelMinder;	//	version 6.3.11:  the panel steps aside while the Deep Field window is in front
+	CurvedSpacesMapsWindowController	*itsMaps;	//	version 6.3.14:  the Maps window, nil until it's first asked for
+	DeepFieldPanelMinder		*itsMapsMinder;		//		which steps aside as the panel does
 
 	//	-showSpaceSelectionWindow creates a temporary tree
 	//	that represents the structure of the Sample Spaces directory,
@@ -2255,6 +2268,7 @@ static bool HornBuildProgress(
 							*itsSpaceNote;
 	NSButton				*itsChangeSpaceButton,
 							*itsBackToCenterButton,
+							*itsMapsCheckbox,		//	version 6.3.14
 							*itsSaveViewButton,			//	version 6.3.7:  Save This View...
 							*itsSavedViewsButton,		//	and Saved Views..., in the Space tab
 							*itsColorCodingCheckbox,
@@ -2366,6 +2380,13 @@ static bool HornBuildProgress(
 		//	program is started with -SyntheticTestFolder <folder> (see -runSyntheticFieldTest).
 		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgSyntheticTest] != nil)
 			[self performSelector:@selector(runSyntheticFieldTest) withObject:nil afterDelay:2.5];
+		//	Version 6.3.14:  the Maps window, if it was open when the program was last used;  and its
+		//	test, for the tests on GitHub, when the program is started with -MapsTestFolder <folder>
+		//	(see -runMapsTest).
+		if ([[NSUserDefaults standardUserDefaults] boolForKey:kPrefMapsOpen])
+			[self performSelector:@selector(showMaps) withObject:nil afterDelay:0.6];
+		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgMapsTest] != nil)
+			[self performSelector:@selector(runMapsTest) withObject:nil afterDelay:2.5];
 		[[NSNotificationCenter defaultCenter] addObserver:self	//	version 4:  save the space's state at quit
 										selector:@selector(deepTilingApplicationWillTerminate:)
 										name:NSApplicationWillTerminateNotification object:nil];
@@ -2456,6 +2477,7 @@ static bool HornBuildProgress(
 	//	Added November 2026:  stop the timer (which retains this controller)
 	//	and close the Deep Tiling panel.
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showDeepTilingPanel) object:nil];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showMaps) object:nil];	//	version 6.3.14
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(keepPanelsBesideMainWindow) object:nil];	//	version 6
 	[itsDeepTilingTimer invalidate];
 	itsDeepTilingTimer = nil;
@@ -2463,6 +2485,7 @@ static bool HornBuildProgress(
 	[itsDeepTilingPanel close];
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowWillCloseNotification object:itsDeepTilingPanel];
 	[itsDeepField closeWindow];	//	version 6.1
+	[itsMaps closeWindow];		//	version 6.3.14:  open again at the next launch if it was open
 
 	//	Added November 2026 (version 5):  stop any automatic deep build.
 	//	The build frees its own memory when it stops.
@@ -2677,6 +2700,11 @@ static bool HornBuildProgress(
 		return ( ! itsBusyFlag );
 	}
 
+	if (theAction == @selector(commandMaps:))	//	version 6.3.14:  the Maps window
+	{
+		[aMenuItem setState:([itsMaps isVisible] ? NSControlStateValueOn : NSControlStateValueOff)];
+		return YES;
+	}
 	if (theAction == @selector(commandBesideRealField:))	//	version 6.3.13
 		return ( ! itsBusyFlag );
 
@@ -3679,6 +3707,7 @@ CleanUpOpenSpace:
 	{
 		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
 		[itsPanelMinder setFieldWindow:[itsDeepField window]];
+		[itsMapsMinder setFieldWindow:[itsDeepField window]];	//	version 6.3.14
 	}
 }
 
@@ -3845,6 +3874,85 @@ CleanUpOpenSpace:
 		{ PutSyntheticSetting(someSettings, SyntheticSettingStretch, aLogStretch); }];
 }
 
+//	Added December 2026 (version 6.3.14):  the Maps window (see CurvedSpacesMapsWindow.h).
+
+- (void)makeMapsWindowIfNeeded
+{
+	if (itsMaps == nil)
+	{
+		itsMaps			= [[CurvedSpacesMapsWindowController alloc] initWithHost:self];
+		itsMapsMinder	= [[DeepFieldPanelMinder alloc] initWithPanel:(NSPanel *)[itsMaps window] mainWindow:itsWindow];
+		if (itsDeepField != nil)
+			[itsMapsMinder setFieldWindow:[itsDeepField window]];
+	}
+}
+
+- (void)showMaps
+{
+	[self makeMapsWindowIfNeeded];
+	[itsMaps showWindow];
+}
+
+- (void)commandMaps:(id)sender
+{
+	//	Window > Maps, and the panel's checkbox:  shows the window, or closes it if it shows, and
+	//	remembers which for the next launch.  One that stepped aside for the Deep Field window comes back.
+	if ([itsMaps isVisible])
+	{
+		[itsMaps closeWindow];
+		[self mapsWindowDidOpen:false];
+	}
+	else
+		[self showMaps];
+}
+
+- (bool)mapsAreReady
+{
+	return ! itsBusyFlag;
+}
+
+- (void)mapsUseModelData:(void (NS_NOESCAPE ^)(ModelData *md))aBlock
+{
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	aBlock(md);
+	[itsModel unlockModelData:&md];
+}
+
+- (NSSize)mapsMainViewSize
+{
+	return [itsCurvedSpacesView bounds].size;
+}
+
+- (NSWindow *)mapsMainWindow
+{
+	return itsWindow;
+}
+
+- (void)mapsPlaceWindow:(NSWindow *)aWindow
+{
+	[self placePanel:aWindow];
+}
+
+- (void)mapsSetColorCoding:(bool)aFlag
+{
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	SetShowColorCoding(md, aFlag);
+	[itsModel unlockModelData:&md];
+
+	[self refreshDeepTilingPanel];
+}
+
+- (void)mapsWindowDidOpen:(bool)anOpenFlag
+{
+	[itsMapsMinder panelToggledByUser];
+	[[NSUserDefaults standardUserDefaults] setBool:anOpenFlag forKey:kPrefMapsOpen];
+	[self refreshDeepTilingPanel];
+}
+
 - (BOOL)restoreSavedFrame
 {
 	//	Added November 2026 (version 6):  the main window keeps its place and size
@@ -3861,11 +3969,13 @@ CleanUpOpenSpace:
 {
 	//	Added November 2026 (version 6):  the panels that go beside the main window,
 	//	the Deep Tiling panel first.
-	NSMutableArray<NSWindow *>	*thePanels	= [NSMutableArray arrayWithCapacity:3];
+	NSMutableArray<NSWindow *>	*thePanels	= [NSMutableArray arrayWithCapacity:4];
 	NSWindow					*theHelp	= nil;
 
 	if (itsDeepTilingPanel != nil)
 		[thePanels addObject:itsDeepTilingPanel];
+	if (itsMaps != nil)			//	version 6.3.14:  the Maps window
+		[thePanels addObject:[itsMaps window]];
 	if (itsDeepField != nil)	//	version 6.1:  the Deep Field window
 		[thePanels addObject:[itsDeepField window]];
 	if ([(id)itsDelegate respondsToSelector:@selector(helpWindow)])
@@ -5319,7 +5429,9 @@ CleanUpOpenSpace:
 	}
 	theStandIn = nil;
 
+	[self showMaps];	//	version 6.3.14
 	[itsSyntheticBesideButton performClick:nil];
+	Check( ! [itsMaps isVisible] && [theDefaults boolForKey:kPrefMapsOpen], @"side by side, the Maps window closes, but not for the next launch");
 	Check(itsDeepField != nil && [[itsDeepField window] isVisible] && [itsDeepField field] == theHubble, @"Beside the Real Field opens the Deep Field window on the Ultra Deep Field");
 	Check( ! [itsDeepTilingPanel isVisible] && ! [theDefaults boolForKey:kPrefPanelHidden], @"and the panel hides, but not for the next launch");
 	theVisible				= [[itsWindow screen] visibleFrame];
@@ -5437,6 +5549,845 @@ CleanUpOpenSpace:
 	(void) [self showSyntheticField:false asking:false];
 
 	fprintf(stderr, "synthetic field:  %u checks, %u failed\n", theChecks, theFailures);
+	[NSApp terminate:nil];
+}
+
+- (void)runMapsTest
+{
+	//	Added December 2026 (version 6.3.14):  test 24 of "Read Me - Tests.txt", on GitHub's Mac
+	//	(support/ci/maps-window.sh), when the program is started with the argument
+	//	-MapsTestFolder <folder>, which no saved setting can give.  Test 23 tests the C code that makes the
+	//	maps and moves you;  this one, the window that shows them.  It opens and closes the window in every
+	//	way there is, looks whether the window shows the maps' shapes where the C code puts them, sends it the
+	//	mouse's events (clicks, drags, the Option key, a trackpad's scrolls and a mouse wheel's), uses its
+	//	buttons, gives it other sizes, and opens other spaces, a telescope tiling and the Deep Field window.
+	//	The script starts the program with -DeepTilingMapsOpen YES too, as if the window had been open when the
+	//	program was last used.  The test writes pictures into <folder>, prints how long the maps take on this
+	//	Mac and "maps window:  N checks, M failed", and quits.
+	NSUserDefaults			*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSString				*theSpaces		= [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"];
+	ModelData				*md				= NULL;
+	id						theArgument;
+	NSString				*theFolder,
+							*theTitle,
+							*theText;
+	NSMenuItem				*theItem;
+	NSView					*theView,
+							*theContent;
+	NSWindow				*theWindow,
+							*theOtherWindow;
+	NSButton				*theCopy,
+							*theBack,
+							*theLevel,
+							*theColors,
+							*theHelp;
+	NSRect					theFrame,
+							theVisible;
+	NSPoint					thePlaces[NUM_MAPS],
+							theNewPlaces[NUM_MAPS],
+							thePlace,
+							theTip,
+							q;
+	NSSize					theSize;
+	Matrix					theStart,
+							theOld,
+							theNew,
+							theLater,
+							theIncrement,
+							thePath[6];
+	const MapsLayout		*theLayout;
+	NSEvent					*theEvent;
+	NSTimeInterval			theStartTime,
+							theMakingTime,
+							theDrawingTime;
+	NSInteger				theTag;
+	MapKind					m,
+							o;
+	unsigned int			i,
+							j;
+	double					dx,
+							dy,
+							N,
+							theError,
+							theSpeed;
+	bool					theFlag;
+	char					theBuffer[512];
+	__block unsigned int	theChecks		= 0,
+							theFailures		= 0;
+	__block NSView			*theTarget		= nil;
+	void					(^Check)(bool aPassed, NSString *aWhat);
+	void					(^Spin)(double aSeconds);
+	bool					(^RememberedOpen)(void);
+	bool					(^ColorCodingNow)(void);
+	Matrix					(^PlacementNow)(void);
+	void					(^SetPlacement)(Matrix aPlacement);
+	double					(^DistanceFrom)(Matrix aPlacement);
+	NSPoint					(^PlaceOnMap)(MapKind aMap, double anAcross, double anUp);
+	void					(^Send)(NSEventType aType, NSPoint aPlace, NSEventModifierFlags someFlags);
+	void					(^Click)(NSPoint aPlace, NSEventModifierFlags someFlags);
+	void					(^Scroll)(NSPoint aPlace, int aDelta, bool aWheelFlag, int64_t aPhase, int64_t aMomentumPhase);
+	NSString				*(^TextStarting)(NSString *aStart);
+	void					(^CheckWindow)(NSString *aWhen);
+	void					(^WriteJPEG)(NSView *aView, NSString *aName);
+
+	static NSString * const	theMapNames[NUM_MAPS]	= {@"from above", @"from the front", @"from the side"};
+	static const double		theSizes[][2]			= {{720.0, 770.0}, {500.0, 540.0}, {1100.0, 540.0}, {520.0, 1000.0}, {1440.0, 900.0}, {640.0, 580.0}},
+							theDeeds[][2]			= {{0.10, 0.05}, {-0.12, 0.03}, {0.02, -0.11}};
+
+	theArgument = [[theDefaults volatileDomainForName:NSArgumentDomain] objectForKey:kArgMapsTest];
+	if ( ! [theArgument isKindOfClass:[NSString class]] )
+		return;
+	if (itsBusyFlag)	//	the first space is still being built
+	{
+		[self performSelector:@selector(runMapsTest) withObject:nil afterDelay:1.0];
+		return;
+	}
+	theFolder = [(NSString *) theArgument stringByStandardizingPath];
+
+	Check = ^(bool aPassed, NSString *aWhat)
+	{
+		theChecks++;
+		if ( ! aPassed )
+		{
+			theFailures++;
+			fprintf(stderr, "maps window:  FAILED:  %s\n", [aWhat UTF8String]);
+		}
+	};
+	Spin = ^(double aSeconds)
+	{
+		[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:aSeconds]];
+	};
+	RememberedOpen = ^bool(void)
+	{
+		//	(as saved:  the argument -DeepTilingMapsOpen would hide it from -boolForKey:)
+		return [[[theDefaults persistentDomainForName:[[NSBundle mainBundle] bundleIdentifier]] objectForKey:kPrefMapsOpen] boolValue];
+	};
+	ColorCodingNow = ^bool(void)
+	{
+		ModelData	*md2	= NULL;
+		bool		theColorsFlag;
+
+		[self->itsModel lockModelData:&md2];
+		theColorsFlag = md2->itsShowColorCoding;
+		[self->itsModel unlockModelData:&md2];
+		return theColorsFlag;
+	};
+	PlacementNow = ^Matrix(void)
+	{
+		ModelData	*md2	= NULL;
+		Matrix		thePlacement;
+
+		[self->itsModel lockModelData:&md2];
+		thePlacement = md2->itsUserBodyPlacement;
+		[self->itsModel unlockModelData:&md2];
+		return thePlacement;
+	};
+	SetPlacement = ^(Matrix aPlacement)
+	{
+		ModelData	*md2	= NULL;
+
+		[self->itsModel lockModelData:&md2];
+		md2->itsUserBodyPlacement	= aPlacement;
+		md2->itsUserSpeed			= 0.0;
+		md2->itsChangeCount++;
+		[self->itsModel unlockModelData:&md2];
+		[self->itsMaps refresh];
+	};
+	DistanceFrom = ^double(Matrix aPlacement)
+	{
+		//	(A view on display isn't kept to the last digit:  each frame squares its matrix up again.)
+		Matrix	theNow	= PlacementNow();
+
+		return PlacementDifference(&theNow, &aPlacement);
+	};
+	PlaceOnMap = ^NSPoint(MapKind aMap, double anAcross, double anUp)	//	from the map's center, in widths of the map
+	{
+		MapRect	theRect	= [self->itsMaps layout]->itsMaps[aMap];
+
+		return NSMakePoint(theRect.itsLeft + (0.5 + anAcross) * theRect.itsWidth, theRect.itsTop + (0.5 - anUp) * theRect.itsHeight);
+	};
+	Send = ^(NSEventType aType, NSPoint aPlace, NSEventModifierFlags someFlags)
+	{
+		//	The view under the mouse gets the press, and what follows until the release, as in AppKit.
+		NSView	*theMapsView	= [self->itsMaps mapsView],
+				*theContentView	= [[self->itsMaps window] contentView];
+		NSEvent	*theMouseEvent	= [NSEvent mouseEventWithType:aType location:[theMapsView convertPoint:aPlace toView:nil] modifierFlags:someFlags
+										timestamp:[[NSProcessInfo processInfo] systemUptime] windowNumber:[[self->itsMaps window] windowNumber]
+										context:nil eventNumber:0 clickCount:1 pressure:(aType == NSEventTypeLeftMouseUp ? 0.0 : 1.0)];
+
+		if (aType == NSEventTypeLeftMouseDown)
+		{
+			theTarget = [theContentView hitTest:[[theContentView superview] convertPoint:aPlace fromView:theMapsView]];
+			[theTarget mouseDown:theMouseEvent];
+		}
+		else if (aType == NSEventTypeLeftMouseDragged)
+			[theTarget mouseDragged:theMouseEvent];
+		else
+			[theTarget mouseUp:theMouseEvent];
+	};
+	Click = ^(NSPoint aPlace, NSEventModifierFlags someFlags)
+	{
+		Send(NSEventTypeLeftMouseDown,	aPlace, someFlags);
+		Send(NSEventTypeLeftMouseUp,	aPlace, someFlags);
+	};
+	Scroll = ^(NSPoint aPlace, int aDelta, bool aWheelFlag, int64_t aPhase, int64_t aMomentumPhase)
+	{
+		[[self->itsMaps mapsView] scrollWheel:
+			ScrollEvent([[self->itsMaps mapsView] convertPoint:aPlace toView:nil], aDelta, aWheelFlag, aPhase, aMomentumPhase)];
+	};
+	TextStarting = ^NSString *(NSString *aStart)	//	of the texts that show beside the maps, or nil
+	{
+		return [(NSTextField *) FindSubview([self->itsMaps mapsView], ^BOOL(NSView *aSubview)
+		{
+			return [aSubview isKindOfClass:[NSTextField class]] && ! [aSubview isHidden] && [[(NSTextField *) aSubview stringValue] hasPrefix:aStart];
+		}) stringValue];
+	};
+	CheckWindow = ^(NSString *aWhen)
+	{
+		//	Whether the window, drawn into a picture, shows the maps' shapes where the C code puts them,
+		//	in their colors:  the page, each map's square, you, and the walls;  and whether every
+		//	text has room, apart from the maps and from the others.
+		NSView				*theMapsView	= [self->itsMaps mapsView];
+		const MapsPicture	*thePicture		= [self->itsMaps picture];
+		const MapsLayout	*theRects		= [self->itsMaps layout];
+		const MapShape		*theShape;
+		NSBitmapImageRep	*theBitmap		= [theMapsView bitmapImageRepForCachingDisplayInRect:[theMapsView bounds]];
+		NSMutableData		*thePixels;
+		const uint8_t		*thePixel;
+		double				theScale;
+		size_t				w,
+							h,
+							x,
+							y;
+		NSPoint				thePoint;
+		NSRect				theTextRect;
+		MapColor			theColor;
+		unsigned int		theNumWalls		= 0,
+							theNumShown		= 0,
+							theNumOthers	= 0,
+							theRing			= 0,
+							k,
+							n;
+		bool				theSameFlag;
+
+		[theMapsView cacheDisplayInRect:[theMapsView bounds] toBitmapImageRep:theBitmap];
+		w			= (size_t) [theBitmap pixelsWide];
+		h			= (size_t) [theBitmap pixelsHigh];
+		theScale	= w / NSWidth([theMapsView bounds]);
+		thePixels	= PixelsOfPicture(theBitmap, kCGColorSpaceSRGB);
+
+		for (k = 0; k < thePicture->itsNumShapes + 2*NUM_MAPS; k++)
+		{
+			if (k < thePicture->itsNumShapes)	//	the walls, each in the middle of its line
+			{
+				theShape = &thePicture->itsShapes[k];
+				if (theShape->itsKind != MapShapeLine || theShape->itsMap < 0 || theShape->itsNumPoints < 2
+				 || theShape->itsSize < 3.9 * theRects->itsMaps[theShape->itsMap].itsWidth / 300.0)
+				{
+					continue;
+				}
+				n			= theShape->itsFirstPoint + theShape->itsNumPoints / 2;
+				thePoint	= NSMakePoint(0.5 * (thePicture->itsPoints[n - 1][0] + thePicture->itsPoints[n][0]),
+										  0.5 * (thePicture->itsPoints[n - 1][1] + thePicture->itsPoints[n][1]));
+				theColor	= theShape->itsColor;
+				theNumWalls++;
+			}
+			else if (k < thePicture->itsNumShapes + NUM_MAPS)	//	the page, beside each map
+			{
+				n			= k - thePicture->itsNumShapes;
+				thePoint	= NSMakePoint(theRects->itsMaps[n].itsLeft - 3.0, theRects->itsMaps[n].itsTop + 5.0);
+				theColor	= thePicture->itsPageColor;
+			}
+			else	//	you, clear of the point or the cross in your dot;  the shape after the ring is the dot itself
+			{
+				n = k - thePicture->itsNumShapes - NUM_MAPS;
+				if ( ! YouOnMap(thePicture, (MapKind) n, &thePoint, NULL, &theRing) || theRing + 1 >= thePicture->itsNumShapes)
+				{
+					theNumOthers += (thePicture->itsState == MapsDrawn);
+					continue;
+				}
+				thePoint.y	+= 4.6 * theRects->itsMaps[n].itsWidth / 300.0;
+				theColor	= thePicture->itsShapes[theRing + 1].itsColor;
+			}
+			x			= (size_t) fmin(fmax(floor(theScale * thePoint.x), 0.0), w - 1.0);
+			y			= (size_t) fmin(fmax(floor(theScale * thePoint.y), 0.0), h - 1.0);
+			thePixel	= (const uint8_t *) [thePixels bytes] + 4 * (y * w + x);
+			theSameFlag	= (fabs(thePixel[0] - 255.0 * theColor.itsRed) < 14.0 && fabs(thePixel[1] - 255.0 * theColor.itsGreen) < 14.0
+						&& fabs(thePixel[2] - 255.0 * theColor.itsBlue) < 14.0);
+			if (k < thePicture->itsNumShapes)
+				theNumShown += theSameFlag;
+			else if ( ! theSameFlag )
+			{
+				theNumOthers++;
+				fprintf(stderr, "maps window:  %s, the pixel at (%.1f, %.1f) is (%d, %d, %d), not (%.0f, %.0f, %.0f)\n", [aWhen UTF8String], thePoint.x, thePoint.y,
+					thePixel[0], thePixel[1], thePixel[2], 255.0 * theColor.itsRed, 255.0 * theColor.itsGreen, 255.0 * theColor.itsBlue);
+			}
+		}
+		//	(You or an arrow may stand before the middle of a wall.)
+		Check((theNumWalls > 0) == (thePicture->itsState == MapsDrawn) && 10 * theNumShown >= 8 * theNumWalls && theNumOthers == 0,
+			[NSString stringWithFormat:@"%@, the window shows the maps:  %u of %u walls in their places and colors, and %u other places wrong",
+				aWhen, theNumShown, theNumWalls, theNumOthers]);
+
+		Check([TextsThatDontFit(theMapsView) length] == 0, [NSString stringWithFormat:@"%@, every text has room:  %@", aWhen, TextsThatDontFit(theMapsView)]);
+		theTextRect		= NSInsetRect(NSMakeRect(theRects->itsTextRect.itsLeft, theRects->itsTextRect.itsTop,
+												 theRects->itsTextRect.itsWidth, theRects->itsTextRect.itsHeight), -0.5, -0.5);
+		theNumOthers	= 0;
+		for (NSView *theSubview in [theMapsView subviews])
+			if ( ! [theSubview isHidden] )
+			{
+				if ( ! NSContainsRect(theTextRect, [theSubview frame]) )
+					theNumOthers++;
+				for (NSView *theOther in [theMapsView subviews])
+					if (theOther != theSubview && ! [theOther isHidden]
+					 && NSIntersectsRect(NSInsetRect([theOther frame], 0.5, 0.5), NSInsetRect([theSubview frame], 0.5, 0.5))
+					 && ! ([theOther isKindOfClass:[NSButton class]] && [theSubview isKindOfClass:[NSButton class]]))	//	(buttons' frames have a wide rim)
+					{
+						theNumOthers++;
+					}
+			}
+		Check(theNumOthers == 0, [NSString stringWithFormat:@"%@, the texts and the buttons keep to their own part of the window, and none covers another (%u wrong)", aWhen, theNumOthers]);
+	};
+	WriteJPEG = ^(NSView *aView, NSString *aName)
+	{
+		[[LargePictureOfView(aView, 2.0) representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @(0.8)}]
+			writeToFile:[theFolder stringByAppendingPathComponent:aName] atomically:YES];
+	};
+
+	//	---- At launch ----
+
+	Check([itsMaps isVisible], @"the window was open when the program was last used, so it opens at launch");
+	if (itsMaps == nil)
+		[self showMaps];
+	theWindow	= [itsMaps window];
+	theVisible	= [([itsWindow screen] != nil ? [itsWindow screen] : [NSScreen mainScreen]) visibleFrame];
+	theFrame	= [theWindow frame];
+	theSize		= [[itsMaps mapsView] bounds].size;
+	fprintf(stderr, "maps window:  first at %s, with %g by %g points for the maps;  the main window at %s;  the panel %s at %s;  the screen's free part %s\n",
+		[NSStringFromRect(theFrame) UTF8String], theSize.width, theSize.height, [NSStringFromRect([itsWindow frame]) UTF8String],
+		([itsDeepTilingPanel isVisible] ? "shown" : "hidden"), [NSStringFromRect([itsDeepTilingPanel frame]) UTF8String], [NSStringFromRect(theVisible) UTF8String]);
+	Check(NSContainsRect(NSInsetRect(theVisible, -1.0, -1.0), theFrame), @"it is all on the screen");
+	Check([[theWindow title] isEqualToString:@"Maps"] && [theWindow isKindOfClass:[NSPanel class]] && [(NSPanel *) theWindow isFloatingPanel]
+		&& [itsDeepTilingPanel isFloatingPanel] && [theWindow hidesOnDeactivate] && ! [theWindow isKeyWindow],
+		@"it's a panel called Maps, in front of the main window as the Deep Tiling panel is, and the main window keeps the keys");
+	Check([theWindow contentMinSize].width == MAPS_MIN_WIDTH && [theWindow contentMinSize].height == MAPS_MIN_HEIGHT, @"with a smallest size");
+
+	//	---- Opening and closing ----
+
+	theItem = MenuItemForCommand([NSApp mainMenu], CommandMaps);
+	Check(theItem != nil && [[theItem title] isEqualToString:@"Maps"] && [[[theItem menu] title] isEqualToString:@"Window"],
+		[NSString stringWithFormat:@"Window > Maps (it is in the menu %@)", [[theItem menu] title]]);
+	Check([[[theItem keyEquivalent] lowercaseString] isEqualToString:@"m"]
+		&& ([theItem keyEquivalentModifierMask] & NSEventModifierFlagCommand) && ! ([theItem keyEquivalentModifierMask] & (NSEventModifierFlagOption | NSEventModifierFlagControl))
+		&& (([theItem keyEquivalentModifierMask] & NSEventModifierFlagShift) || [[theItem keyEquivalent] isEqualToString:@"M"]),
+		[NSString stringWithFormat:@"its key is Shift-Command-M (%@ with %#lx)", [theItem keyEquivalent], (unsigned long) [theItem keyEquivalentModifierMask]]);
+	theCopy = nil;	//	the Simple form's checkbox
+	for (NSArray *theMirror in itsSimpleMirrors)
+		if (theMirror[1] == itsMapsCheckbox)
+			theCopy = theMirror[0];
+	Check(theCopy != nil, @"the Simple form has a checkbox for the maps");
+	itsPanelMode = DTP_PANEL_TABS;
+	[self layOutDeepTilingPanel];
+	[itsTabView selectTabViewItemAtIndex:DTP_TAB_VIEW];
+	[itsDeepTilingPanel orderFront:nil];
+	[self refreshDeepTilingPanel];
+	WritePictureOfView([itsDeepTilingPanel contentView], [theFolder stringByAppendingPathComponent:@"maps-window-0-view-tab.png"]);
+	for (i = 0; i < 9; i++)
+	{
+		//	Each step opens the window if it's closed, and closes it if it's open.
+		switch (i)
+		{
+			case 0:	theTitle = @"the menu command";				[self commandMaps:theItem];														break;
+			case 1:	theTitle = @"the menu command again";		(void) [NSApp sendAction:[theItem action] to:self from:theItem];				break;
+			case 2:	theTitle = @"the window's close button";	[theWindow performClose:nil];													break;
+			case 3:	theTitle = @"the View tab's checkbox";		[itsMapsCheckbox performClick:nil];												break;
+			case 4:	theTitle = @"that checkbox again";			[itsMapsCheckbox performClick:nil];												break;
+			case 5:	theTitle = @"the Simple form's checkbox";	[theCopy setState:NSControlStateValueOn];	[self simpleControlChanged:theCopy];	break;
+			case 6:	theTitle = @"that one again";				[theCopy setState:NSControlStateValueOff];	[self simpleControlChanged:theCopy];	break;
+			case 7:	theTitle = @"the Deep Field window's command, passed on";
+					[self makeDeepFieldWindowIfNeeded];
+					if ([itsDeepField respondsToSelector:@selector(commandMaps:)])
+						[(id) itsDeepField commandMaps:theItem];
+					break;
+			default:theTitle = @"the main window's closing";	[itsMaps closeWindow];															break;
+		}
+		Spin(0.1);
+		theFlag = (i == 1 || i == 3 || i == 5 || i == 7);
+		Check([itsMaps isVisible] == theFlag && [itsMaps isOpen] == theFlag && [theWindow isVisible] == theFlag,
+			[NSString stringWithFormat:@"%@ %@ the window", theTitle, (theFlag ? @"opens" : @"closes")]);
+		if (i < 8)
+			Check(RememberedOpen() == theFlag && [itsMapsCheckbox state] == (theFlag ? NSControlStateValueOn : NSControlStateValueOff) && [theCopy state] == [itsMapsCheckbox state],
+				[NSString stringWithFormat:@"after %@, the checkboxes show it and the next launch will know", theTitle]);
+		else
+			Check(RememberedOpen(), @"and closing the main window leaves the maps open for the next launch");
+		Check([self validateMenuItem:theItem] && [theItem state] == (theFlag ? NSControlStateValueOn : NSControlStateValueOff),
+			[NSString stringWithFormat:@"after %@, so does the menu's checkmark", theTitle]);
+	}
+
+	//	---- What the window shows ----
+
+	[self openSpaceWithSavedState:[theSpaces stringByAppendingPathComponent:@"Deep Tiling/Hyperbolic First.gen"]];
+	[self showMaps];
+	Spin(0.3);
+	theView		= [itsMaps mapsView];
+	theContent	= [theWindow contentView];
+	theBack		= FindButtonTitled(theView, @"Back");
+	theLevel	= FindButtonTitled(theView, @"Level View");
+	theColors	= FindButtonTitled(theView, @"Same wall colors in the view");
+	theHelp		= (NSButton *) FindSubview(theView, ^BOOL(NSView *aSubview)
+	{
+		return [aSubview isKindOfClass:[NSButton class]] && [(NSButton *) aSubview action] == NSSelectorFromString(@"showHelp:");
+	});
+	Check(theBack != nil && theLevel != nil && theHelp != nil && theColors != nil, @"the window has its three buttons and its checkbox");
+	Check(NSEqualRects([theView frame], [theContent bounds]), @"the maps take the whole window");
+	Check([itsMaps picture]->itsState == MapsDrawn && ! [theBack isEnabled] && [theLevel isEnabled],
+		@"Hyperbolic First has maps;  Back has nowhere to go yet");
+	Check([[[theWindow appearance] name] isEqualToString:NSAppearanceNameDarkAqua], @"the window is dark, as the view is");
+	CheckWindow(@"in Hyperbolic First");
+	theStart = PlacementNow();
+	SetPlacement(theStart);		//	(and no flight)
+	WriteJPEG(theView, @"maps-window-1-hyperbolic.jpg");
+
+	//	---- The walls' colors in the main view ----
+
+	[self applySettingInPlace:kSettingShowWalls value:@YES];	//	(whatever an earlier test left)
+	[self applySettingInPlace:kSettingColorCoding value:@NO];
+	[itsMaps refresh];
+	Check([theColors isEnabled] && [theColors state] == NSControlStateValueOff && [itsColorCodingCheckbox state] == NSControlStateValueOff,
+		@"while the walls in the view are of wood, the checkbox for their colors is off");
+	for (i = 0; i < 4; i++)
+	{
+		switch (i)
+		{
+			case 0:	theTitle = @"the checkbox";						[theColors performClick:nil];				break;
+			case 1:	theTitle = @"View > Color Coding";				[self commandColorCoding:nil];				break;
+			case 2:	theTitle = @"the Tiling tab's Color coding";	[itsColorCodingCheckbox performClick:nil];	break;
+			default:theTitle = @"the checkbox again";				[theColors performClick:nil];				break;
+		}
+		[itsMaps refresh];
+		theFlag = (i % 2 == 0);
+		Check(ColorCodingNow() == theFlag && [theColors state] == (theFlag ? NSControlStateValueOn : NSControlStateValueOff) && [itsColorCodingCheckbox state] == [theColors state],
+			[NSString stringWithFormat:@"%@ turns the walls' colors %@, and both checkboxes show it", theTitle, (theFlag ? @"on" : @"off")]);
+	}
+	[self applySettingInPlace:kSettingShowWalls value:@NO];
+	[itsMaps refresh];
+	Check( ! [theColors isEnabled] && [theLevel isEnabled], @"while the view shows no walls, the checkbox is dimmed");
+	[self applySettingInPlace:kSettingShowWalls value:@YES];
+	[self showSyntheticField:true asking:false];
+	[itsMaps refresh];
+	Check( ! [theColors isEnabled] && [theLevel isEnabled], @"as it is while the synthetic deep field shows");
+	[self showSyntheticField:false asking:false];
+	[itsMaps refresh];
+	Check([theColors isEnabled], @"and then it can be used again");
+	SetPlacement(theStart);
+
+	//	---- Going there:  a click and a drag on each map ----
+
+	for (m = 0; m < NUM_MAPS; m++)
+	{
+		theOld		= PlacementNow();
+		thePlace	= PlaceOnMap(m, theDeeds[m][0], theDeeds[m][1]);
+		Click(thePlace, 0);
+		theFlag = YouOnMap([itsMaps picture], m, &q, NULL, NULL);
+		Check(theTarget == theView && theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01,
+			[NSString stringWithFormat:@"%@, a click takes you there (to (%.2f, %.2f), asked for (%.2f, %.2f))", theMapNames[m], q.x, q.y, thePlace.x, thePlace.y]);
+		Check([theBack isEnabled], @"and Back can take you back");
+		[itsModel lockModelData:&md];
+		MapsPlaceText(md, theBuffer, sizeof(theBuffer));
+		[itsModel unlockModelData:&md];
+		Check([TextStarting(@"You are ") isEqualToString:@(theBuffer)], [NSString stringWithFormat:@"the text says where:  %@", TextStarting(@"You are ")]);
+		[itsModel lockModelData:&md];
+		theFlag = MapsWallText(md, theBuffer, sizeof(theBuffer), NULL);
+		[itsModel unlockModelData:&md];
+		Check(theFlag && [TextStarting(@"Straight ahead, ") isEqualToString:@(theBuffer)], [NSString stringWithFormat:@"and what's ahead:  %@", TextStarting(@"Straight ahead, ")]);
+		CheckWindow([NSString stringWithFormat:@"after a click %@", theMapNames[m]]);
+
+		theNew = PlacementNow();
+		Send(NSEventTypeLeftMouseDown,		PlaceOnMap(m, 0.0, 0.0), 0);
+		Send(NSEventTypeLeftMouseDragged,	PlaceOnMap(m, 0.05, 0.05), 0);
+		thePlace = PlaceOnMap(m, -0.08, 0.06);
+		Send(NSEventTypeLeftMouseDragged,	thePlace, 0);
+		theFlag = YouOnMap([itsMaps picture], m, &q, NULL, NULL);
+		Check(theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01, [NSString stringWithFormat:@"%@, you follow a drag", theMapNames[m]]);
+		theLayout	= [itsMaps layout];
+		theFrame	= NSMakeRect(theLayout->itsMaps[m].itsLeft, theLayout->itsMaps[m].itsTop, theLayout->itsMaps[m].itsWidth, theLayout->itsMaps[m].itsHeight);
+		Send(NSEventTypeLeftMouseDragged,	PlaceOnMap(m, 0.4, 3.0), 0);	//	over the map's edge, perhaps onto another map
+		theFlag = YouOnMap([itsMaps picture], m, &q, NULL, NULL);
+		Check(theFlag && NSPointInRect(q, theFrame) && q.y < thePlace.y,
+			[NSString stringWithFormat:@"%@, a drag over the edge of the map leads along the tile's border ((%.1f, %.1f) in %@)", theMapNames[m], q.x, q.y, NSStringFromRect(theFrame)]);
+		Send(NSEventTypeLeftMouseUp,		PlaceOnMap(m, 0.4, 3.0), 0);
+		theLater = PlacementNow();
+		Send(NSEventTypeLeftMouseDragged,	PlaceOnMap(m, 0.0, 0.0), 0);
+		Check(DistanceFrom(theLater) < 1.0e-9, @"once the button is up, nothing follows the mouse");
+		[theBack performClick:nil];
+		Check(DistanceFrom(theNew) < 1.0e-9, @"Back takes a whole drag back");
+		[theBack performClick:nil];
+		Check(DistanceFrom(theOld) < 1.0e-9, @"and then the click");
+	}
+	Check(DistanceFrom(theStart) < 1.0e-9 && ! [theBack isEnabled], @"so you are where you started, with nowhere further back to go");
+
+	theLayout = [itsMaps layout];	//	between the maps, where a click does nothing
+	Click(NSMakePoint(theLayout->itsMaps[MapFromAbove].itsLeft + 5.0, theLayout->itsMaps[MapFromAbove].itsTop - 3.0), 0);
+	Check(DistanceFrom(theStart) < 1.0e-9 && ! [theBack isEnabled], @"a click beside the maps does nothing");
+
+	//	One click through the window itself, as the program gets it from the mouse
+	thePlace = PlaceOnMap(MapFromFront, 0.07, -0.06);
+	for (i = 0; i < 2; i++)
+		[theWindow sendEvent:[NSEvent mouseEventWithType:(i == 0 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp)
+								location:[theView convertPoint:thePlace toView:nil] modifierFlags:0 timestamp:[[NSProcessInfo processInfo] systemUptime]
+								windowNumber:[theWindow windowNumber] context:nil eventNumber:0 clickCount:1 pressure:(i == 0 ? 1.0 : 0.0)]];
+	theFlag = YouOnMap([itsMaps picture], MapFromFront, &q, NULL, NULL);
+	Check(theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01 && ! [theWindow isKeyWindow], @"a click sent to the window takes you there, and the main window keeps the keys");
+	SetPlacement(theStart);
+
+	//	---- Looking there:  with the Option key ----
+
+	for (m = 0; m < NUM_MAPS; m++)
+	{
+		(void) YouOnMap([itsMaps picture], m, &thePlaces[m], NULL, NULL);
+		for (i = 0; i < 4; i++)
+		{
+			dx			= (i & 1 ? -0.10 : 0.12);
+			dy			= (i & 2 ? -0.09 : 0.07);
+			thePlace	= PlaceOnMap(m, dx, dy);
+			theOld		= PlacementNow();
+			Click(thePlace, NSEventModifierFlagOption);
+			theFlag		= YouOnMap([itsMaps picture], m, &q, &theTip, NULL);
+			theError	= fabs(sin(atan2(theTip.y - q.y, theTip.x - q.x) - atan2(thePlace.y - q.y, thePlace.x - q.x)));
+			Check(theFlag && hypot(q.x - thePlaces[m].x, q.y - thePlaces[m].y) < 0.01 && theError < 1.0e-3
+				&& (theTip.x - q.x) * (thePlace.x - q.x) + (theTip.y - q.y) * (thePlace.y - q.y) > 0.0,
+				[NSString stringWithFormat:@"%@, an Option-click turns you to look there, where you are (off by %.2g)", theMapNames[m], theError]);
+			[theBack performClick:nil];
+			Check(DistanceFrom(theOld) < 1.0e-9, @"and Back turns you back");
+		}
+	}
+	Send(NSEventTypeLeftMouseDown,		PlaceOnMap(MapFromAbove, 0.05, 0.05), 0);
+	thePlace = PlaceOnMap(MapFromAbove, -0.15, -0.02);
+	Send(NSEventTypeLeftMouseDragged,	thePlace, NSEventModifierFlagOption);
+	Send(NSEventTypeLeftMouseUp,		thePlace, NSEventModifierFlagOption);
+	theFlag = YouOnMap([itsMaps picture], MapFromAbove, &q, &theTip, NULL);
+	Check(theFlag && hypot(q.x - PlaceOnMap(MapFromAbove, 0.05, 0.05).x, q.y - PlaceOnMap(MapFromAbove, 0.05, 0.05).y) < 0.01
+		&& fabs(sin(atan2(theTip.y - q.y, theTip.x - q.x) - atan2(thePlace.y - q.y, thePlace.x - q.x))) < 1.0e-3,
+		@"with the Option key pressed during a drag, you stay there and look");
+	WriteJPEG(theView, @"maps-window-2-looking.jpg");
+	[theBack performClick:nil];
+	Check(DistanceFrom(theStart) < 1.0e-9, @"and Back takes both back");
+
+	//	---- Scrolling:  a trackpad's two fingers, and a mouse wheel ----
+
+	theEvent = ScrollEvent(NSMakePoint(123.0, 45.0), 7, false, kCGScrollPhaseChanged, 0);
+	Check(theEvent != nil && [theEvent scrollingDeltaY] == 7.0 && [theEvent hasPreciseScrollingDeltas] && [theEvent phase] == NSEventPhaseChanged && [theEvent momentumPhase] == NSEventPhaseNone
+		&& hypot([theEvent locationInWindow].x - 123.0, [theEvent locationInWindow].y - 45.0) < 0.01,
+		[NSString stringWithFormat:@"(the test makes a trackpad's events as it means to:  %@)", theEvent]);
+	theEvent = ScrollEvent(NSMakePoint(123.0, 45.0), -3, true, 0, 0);
+	Check(theEvent != nil && [theEvent scrollingDeltaY] < 0.0 && ! [theEvent hasPreciseScrollingDeltas] && [theEvent phase] == NSEventPhaseNone && [theEvent momentumPhase] == NSEventPhaseNone,
+		[NSString stringWithFormat:@"(and a mouse wheel's:  %@)", theEvent]);
+	fprintf(stderr, "maps window:  a mouse wheel's event of 3 lines says %g\n", [theEvent scrollingDeltaY]);
+	for (m = 0; m < NUM_MAPS; m++)
+		for (i = 0; i < 4; i++)	//	forward and back with a trackpad, then with a mouse wheel
+		{
+			for (o = 0; o < NUM_MAPS; o++)
+				(void) YouOnMap([itsMaps picture], o, &thePlaces[o], NULL, NULL);
+			theOld		= PlacementNow();
+			thePlace	= PlaceOnMap(m, 0.1, 0.1);
+			N			= (i & 1 ? -1.0 : +1.0);
+			if (i < 2)
+			{
+				Scroll(thePlace,									0,					false,	kCGScrollPhaseMayBegin,	0);
+				Scroll(thePlace,									(int) (6 * N),		false,	kCGScrollPhaseBegan,	0);
+				Scroll(thePlace,									(int) (9 * N),		false,	kCGScrollPhaseChanged,	0);
+				Scroll(PlaceOnMap((MapKind) ((m + 1) % NUM_MAPS), 0.0, 0.0),	(int) (5 * N),	false,	kCGScrollPhaseChanged,	0);	//	the map where it began keeps it
+				Scroll(thePlace,									0,					false,	kCGScrollPhaseEnded,	0);
+				Scroll(thePlace,									(int) (30 * N),		false,	0,						kCGMomentumScrollPhaseBegin);	//	what a page would do by itself
+				Scroll(thePlace,									(int) (20 * N),		false,	0,						kCGMomentumScrollPhaseContinue);
+				N *= 20.0;
+			}
+			else
+			{
+				theError = 0.0;
+				for (j = 0; j < 3; j++)
+				{
+					theError += 8.0 * [ScrollEvent(NSZeroPoint, (int) N, true, 0, 0) scrollingDeltaY];
+					Scroll((j < 2 ? thePlace : PlaceOnMap((MapKind) ((m + 1) % NUM_MAPS), 0.0, 0.0)), (int) N, true, 0, 0);
+				}
+				N = theError;
+			}
+			theError = 0.0;
+			for (o = 0; o < NUM_MAPS; o++)
+			{
+				theFlag		= YouOnMap([itsMaps picture], o, &theNewPlaces[o], NULL, NULL);
+				dx			= (gMapInfo[o].itsAcross == gMapInfo[m].itsThrough ? +gMapInfo[m].itsTowardReader * N : 0.0);
+				dy			= (gMapInfo[o].itsUp     == gMapInfo[m].itsThrough ? -gMapInfo[m].itsTowardReader * N : 0.0);
+				theError	= (theFlag ? fmax(theError, hypot(theNewPlaces[o].x - thePlaces[o].x - dx, theNewPlaces[o].y - thePlaces[o].y - dy)) : INFINITY);
+			}
+			Check(theError < 0.01 && N != 0.0, [NSString stringWithFormat:@"%@, a scroll of %g points with a %@ moves you as far through the tile, as the other two maps show (off by %.2g)",
+				theMapNames[m], N, (i < 2 ? @"trackpad" : @"mouse wheel"), theError]);
+			[theBack performClick:nil];
+			Check(DistanceFrom(theOld) < 1.0e-9, @"and Back takes the whole scroll back");
+			if (i >= 2)
+				Spin(0.6);	//	a pause ends a mouse wheel's scroll
+		}
+	thePlace = NSMakePoint(theLayout->itsMaps[MapFromAbove].itsLeft + 5.0, theLayout->itsMaps[MapFromAbove].itsTop - 3.0);
+	Scroll(thePlace,							10,	false,	kCGScrollPhaseBegan,	0);
+	Scroll(PlaceOnMap(MapFromAbove, 0.0, 0.0),	10,	false,	kCGScrollPhaseChanged,	0);
+	Scroll(PlaceOnMap(MapFromAbove, 0.0, 0.0),	0,	false,	kCGScrollPhaseEnded,	0);
+	Check(DistanceFrom(theStart) < 1.0e-9 && ! [theBack isEnabled], @"a scroll that begins beside the maps does nothing");
+
+	//	---- Level View, and Back through all of it ----
+
+	thePath[0] = theStart;
+	Click(PlaceOnMap(MapFromAbove, 0.12, 0.04), 0);
+	thePath[1] = PlacementNow();
+	Click(PlaceOnMap(MapFromSide, 0.02, 0.10), NSEventModifierFlagOption);
+	thePath[2] = PlacementNow();
+	MatrixRotation(&theIncrement, 0.0, 0.0, 0.7);	//	a roll in the main view, which isn't a step of the maps
+	[itsModel lockModelData:&md];
+	MatrixProduct(&theIncrement, &md->itsUserBodyPlacement, &md->itsUserBodyPlacement);
+	md->itsChangeCount++;
+	[itsModel unlockModelData:&md];
+	thePath[3] = PlacementNow();
+	[itsMaps refresh];
+	[theLevel performClick:nil];
+	theNew = PlacementNow();
+	theError = 0.0;
+	for (i = 0; i < 4; i++)	//	forward, and where you are
+		theError = fmax(theError, fmax(fabs(theNew.m[2][i] - thePath[3].m[2][i]), fabs(theNew.m[3][i] - thePath[3].m[3][i])));
+	Check(theError < 1.0e-9 && DistanceFrom(thePath[3]) > 0.1 && theNew.m[1][1] > 0.0,
+		[NSString stringWithFormat:@"Level View rolls you upright, where you are and look (off by %.2g)", theError]);
+	[theLevel performClick:nil];
+	Check(DistanceFrom(theNew) < 1.0e-9, @"once level, it changes nothing");
+	for (i = 4; i-- > 0; )
+	{
+		if (i == 2)	//	Back leads from the rolled view, where Level View was used, to where the last deed on the maps began.
+			continue;
+		Check([theBack isEnabled], @"Back leads farther back");
+		[theBack performClick:nil];
+		Check(DistanceFrom(thePath[i]) < 1.0e-9, [NSString stringWithFormat:@"Back takes you to place %u of the way here (off by %.2g)", i, DistanceFrom(thePath[i])]);
+	}
+	Check( ! [theBack isEnabled], @"and no farther than the start");
+
+	//	---- The keys, and a flight ----
+
+	Check([itsWindow firstResponder] != nil && [itsWindow firstResponder] != itsWindow, @"(the main view has the keys)");
+	theEvent = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:(NSEventModifierFlagFunction | NSEventModifierFlagNumericPad) timestamp:0.0
+					windowNumber:0 context:nil characters:@"\uF700" charactersIgnoringModifiers:@"\uF700" isARepeat:NO keyCode:126];
+	[theWindow keyDown:theEvent];
+	[itsModel lockModelData:&md];
+	theSpeed = md->itsUserSpeed;
+	[itsModel unlockModelData:&md];
+	Check(theSpeed > 0.0, [NSString stringWithFormat:@"a key pressed in the maps' window flies the view (a speed of %g after the up arrow)", theSpeed]);
+	(void) YouOnMap([itsMaps picture], MapFromAbove, &thePlace, NULL, NULL);
+	Spin(0.5);
+	(void) YouOnMap([itsMaps picture], MapFromAbove, &q, NULL, NULL);
+	fprintf(stderr, "maps window:  in half a second of flight you moved by %.2f points on the map from above\n", hypot(q.x - thePlace.x, q.y - thePlace.y));
+	Check(DistanceFrom(theStart) > 1.0e-6, @"and you fly");
+	for (o = 0; o < NUM_MAPS; o++)
+		(void) YouOnMap([itsMaps picture], o, &thePlaces[o], NULL, NULL);
+	thePlace = PlaceOnMap(MapFromAbove, 0.05, 0.02);
+	Click(thePlace, 0);
+	[itsModel lockModelData:&md];
+	theError = md->itsUserSpeed;
+	[itsModel unlockModelData:&md];
+	Spin(0.3);
+	theFlag = YouOnMap([itsMaps picture], MapFromAbove, &q, NULL, NULL);
+	Check(theError == 0.0 && theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01, @"a click on a map takes you there and stops the flight");
+	SetPlacement(theStart);
+
+	//	---- Help ----
+
+	Check([itsMaps help] == nil, @"no help until it's asked for");
+	[theHelp performClick:nil];
+	Spin(0.6);
+	theOtherWindow	= [[[[itsMaps help] contentViewController] view] window];
+	theFlag			= [[itsMaps help] isShown];
+	Check(theFlag && theOtherWindow != nil, @"the round button shows the help");
+	if (theOtherWindow != nil)
+	{
+		theFrame = [theWindow convertRectToScreen:[theHelp convertRect:[theHelp bounds] toView:nil]];
+		fprintf(stderr, "maps window:  the help, of %g by %g points, opens at %s, with its button at %s on a screen of %s\n",
+			[[itsMaps help] contentSize].width, [[itsMaps help] contentSize].height, [NSStringFromRect([theOtherWindow frame]) UTF8String],
+			[NSStringFromRect(theFrame) UTF8String], [NSStringFromRect([[theWindow screen] frame]) UTF8String]);
+		Check( ! NSIntersectsRect(NSInsetRect([theOtherWindow frame], 14.0, 14.0), theFrame), @"beside its button, not over it");
+		Check([TextsThatDontFit([[[itsMaps help] contentViewController] view]) length] == 0,
+			[NSString stringWithFormat:@"the help's text has room:  %@", TextsThatDontFit([[[itsMaps help] contentViewController] view])]);
+		WriteJPEG([[[itsMaps help] contentViewController] view], @"maps-window-3-help.jpg");
+	}
+	[theHelp performClick:nil];
+	Spin(0.6);
+	Check( ! [[itsMaps help] isShown], @"and a second click closes it");
+
+	//	---- Other sizes ----
+
+	theSize = [theView frame].size;
+	for (i = 0; i < sizeof(theSizes) / sizeof(theSizes[0]); i++)
+	{
+		[theView setFrameSize:NSMakeSize(theSizes[i][0], theSizes[i][1])];
+		theLayout	= [itsMaps layout];
+		theTitle	= [NSString stringWithFormat:@"at %g by %g points", theSizes[i][0], theSizes[i][1]];
+		theText		= TextStarting(@"Drag on a map");
+		fprintf(stderr, "maps window:  %s the maps are %.0f points wide, %s, and what the mouse does %s\n", [theTitle UTF8String], theLayout->itsMaps[0].itsWidth,
+			(theLayout->itsRowFlag ? "in a row" : "above and beside each other"), (theText != nil ? "is told beside them" : "has no room, and is in the help"));
+		if (i == 0)
+			Check(theText != nil, @"at the size that the window has at first, it says what the mouse does");
+		CheckWindow(theTitle);
+		thePlace = PlaceOnMap(MapFromSide, 0.06, -0.08);
+		Click(thePlace, 0);
+		theFlag = YouOnMap([itsMaps picture], MapFromSide, &q, NULL, NULL);
+		Check(theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01, [theTitle stringByAppendingString:@", a click takes you there too"]);
+		[theBack performClick:nil];
+		if (i == 1)
+			WriteJPEG(theView, @"maps-window-4-smallest.jpg");
+		if (i == 2)
+			WriteJPEG(theView, @"maps-window-5-in-a-row.jpg");
+	}
+	[theView setFrameSize:theSize];
+	[theWindow setContentSize:NSMakeSize(MAPS_MIN_WIDTH, MAPS_MIN_HEIGHT)];
+	Check(NSEqualSizes([theView frame].size, NSMakeSize(MAPS_MIN_WIDTH, MAPS_MIN_HEIGHT)) && NSEqualRects([theView frame], [theContent bounds]), @"the maps follow the window's size");
+	CheckWindow(@"in the smallest window");
+	[theWindow setContentSize:theSize];
+
+	//	---- A light background ----
+
+	[self applySettingInPlace:kSettingLightBackground value:@YES];
+	[itsMaps refresh];
+	Check([[[theWindow appearance] name] isEqualToString:NSAppearanceNameAqua], @"with a light background the window is light");
+	CheckWindow(@"with a light background");
+	WriteJPEG(theView, @"maps-window-6-light.jpg");
+	[self applySettingInPlace:kSettingLightBackground value:@NO];
+	[itsMaps refresh];
+	Check([[[theWindow appearance] name] isEqualToString:NSAppearanceNameDarkAqua], @"and dark again without");
+
+	//	---- While a long computation runs ----
+
+	itsBusyFlag = true;
+	Click(PlaceOnMap(MapFromAbove, 0.1, 0.1), 0);
+	Scroll(PlaceOnMap(MapFromAbove, 0.1, 0.1), 10, false, kCGScrollPhaseBegan, 0);
+	[theLevel performClick:nil];
+	[theColors performClick:nil];
+	theFlag = ([theColors state] == NSControlStateValueOff);
+	itsBusyFlag = false;
+	Check(DistanceFrom(theStart) < 1.0e-9 && theFlag && ! ColorCodingNow(), @"while the program is busy, the maps leave everything as it is");
+
+	//	---- How long the maps take on this Mac ----
+
+	theMakingTime	= 0.0;
+	theDrawingTime	= 0.0;
+	for (i = 0; i < 100; i++)
+	{
+		MatrixRotation(&theIncrement, 0.0, 0.01, 0.0);
+		theNew = PlacementNow();
+		MatrixProduct(&theIncrement, &theNew, &theNew);
+		[itsModel lockModelData:&md];
+		md->itsUserBodyPlacement = theNew;
+		md->itsChangeCount++;
+		[itsModel unlockModelData:&md];
+		theStartTime	= [NSDate timeIntervalSinceReferenceDate];
+		[itsMaps refresh];
+		theMakingTime	+= [NSDate timeIntervalSinceReferenceDate] - theStartTime;
+		theStartTime	= [NSDate timeIntervalSinceReferenceDate];
+		[theView displayIfNeeded];
+		theDrawingTime	+= [NSDate timeIntervalSinceReferenceDate] - theStartTime;
+	}
+	fprintf(stderr, "maps window:  making the maps takes %.2f thousandths of a second, and drawing them %.2f, 30 times a second at most\n",
+		1000.0 * theMakingTime / 100.0, 1000.0 * theDrawingTime / 100.0);
+	SetPlacement(theStart);
+
+	//	---- A telescope tiling ----
+
+	[itsModel lockModelData:&md];
+	SetFieldOfView(md, 10.0);
+	[itsModel unlockModelData:&md];
+	[self refreshDeepTilingPanel];
+	theTag = -1;
+	for (NSMenuItem *theDepth in [itsTelescopeDepthPopUp itemArray])
+		if ([theDepth isEnabled])
+		{
+			theTag = [theDepth tag];
+			break;
+		}
+	Check(theTag > 0, @"a telescope tiling can be built at 10\u00B0");
+	if (theTag > 0)
+	{
+		itsTelescopeDepthChoice = 0.1 * (double) theTag;
+		[self refreshDeepTilingPanel];
+		[self telescopeBuild:self];
+		[itsMaps refresh];
+		theOld = PlacementNow();
+		Check(TextStarting(@"Option-drag on a map to look there.") != nil, @"in a telescope tiling, the window says that you can only look");
+		Click(PlaceOnMap(MapFromAbove, 0.1, 0.1), 0);
+		Scroll(PlaceOnMap(MapFromAbove, 0.1, 0.1), 10, false, kCGScrollPhaseBegan, 0);
+		Check(DistanceFrom(theOld) < 1.0e-9, @"a click and a scroll then leave you where you are");
+		thePlace = PlaceOnMap(MapFromAbove, 0.1, 0.1);
+		Click(thePlace, NSEventModifierFlagOption);
+		theFlag = YouOnMap([itsMaps picture], MapFromAbove, &q, &theTip, NULL);
+		Check(theFlag && fabs(sin(atan2(theTip.y - q.y, theTip.x - q.x) - atan2(thePlace.y - q.y, thePlace.x - q.x))) < 1.0e-3, @"and an Option-click turns you");
+		CheckWindow(@"in a telescope tiling");
+		[self telescopeBack:self];
+		[itsMaps refresh];
+		Check(TextStarting(@"Drag on a map to go there.") != nil, @"back in the full tiling, you can move again");
+	}
+	[self deepFieldSetMainFieldOfView:90.0];
+
+	//	---- Other spaces ----
+
+	for (theText in @[@"Deep Tiling/3-Torus.gen", @"Deep Tiling/Poincar\u00E9 Dodecahedral Space.gen", @"Deep Tiling/Mirrored Dodecahedron.gen",
+					  @"Flat/Klein Plain.gen", @"Spherical/Lens(5,1) L.gen", @"Spherical/3-Sphere.gen"])
+	{
+		theTitle = [[theText lastPathComponent] stringByDeletingPathExtension];
+		[self openSpaceWithSavedState:[theSpaces stringByAppendingPathComponent:theText]];
+		[itsMaps refresh];
+		Check([SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath([theSpaces stringByAppendingPathComponent:theText])] && [itsMaps isVisible],
+			[NSString stringWithFormat:@"%@ opens, with the maps", theTitle]);
+		Check( ! [theBack isEnabled], [NSString stringWithFormat:@"Back doesn't lead from %@ to a place in another space", theTitle]);
+		if ([theTitle isEqualToString:@"3-Sphere"])	//	which has no walls
+		{
+			theOld = PlacementNow();
+			Check([itsMaps picture]->itsState == MapsNoTile && TextStarting(@"This space has no walls") != nil && ! [theLevel isEnabled] && ! [theColors isEnabled] && TextStarting(@"Drag on a map") == nil,
+				[NSString stringWithFormat:@"for a 3-sphere the window says that there's no tile to map:  %@", TextStarting(@"This space")]);
+			Click(PlaceOnMap(MapFromAbove, 0.1, 0.1), 0);
+			Click(PlaceOnMap(MapFromAbove, 0.1, 0.1), NSEventModifierFlagOption);
+			Scroll(PlaceOnMap(MapFromAbove, 0.1, 0.1), 10, false, kCGScrollPhaseBegan, 0);
+			Check(DistanceFrom(theOld) < 1.0e-9, @"and the mouse does nothing there");
+			CheckWindow(@"in a 3-sphere");
+			WriteJPEG(theView, @"maps-window-9-3-sphere.jpg");
+			continue;
+		}
+		Check([itsMaps picture]->itsState == MapsDrawn, [NSString stringWithFormat:@"%@ has maps", theTitle]);
+		CheckWindow([NSString stringWithFormat:@"in %@", theTitle]);
+		for (m = 0; m < NUM_MAPS; m++)
+		{
+			theOld		= PlacementNow();
+			thePlace	= PlaceOnMap(m, 0.5 * theDeeds[m][0], 0.5 * theDeeds[m][1]);
+			Click(thePlace, 0);
+			theFlag = YouOnMap([itsMaps picture], m, &q, NULL, NULL);
+			Check(theFlag && hypot(q.x - thePlace.x, q.y - thePlace.y) < 0.01,
+				[NSString stringWithFormat:@"in %@, a click on the map %@ takes you there (to (%.2f, %.2f), asked for (%.2f, %.2f))", theTitle, theMapNames[m], q.x, q.y, thePlace.x, thePlace.y]);
+			[theBack performClick:nil];
+			Check(DistanceFrom(theOld) < 1.0e-9, @"and Back takes you back");
+		}
+		if ([theTitle hasPrefix:@"3-Torus"])
+			WriteJPEG(theView, @"maps-window-7-flat.jpg");
+		if ([theTitle hasPrefix:@"Poincar"])
+			WriteJPEG(theView, @"maps-window-8-spherical.jpg");
+	}
+	[self openSpaceWithSavedState:[theSpaces stringByAppendingPathComponent:@"Deep Tiling/Hyperbolic First.gen"]];
+
+	//	---- With the Deep Field window in front, and side by side ----
+
+	[self makeDeepFieldWindowIfNeeded];
+	[[itsDeepField window] orderFront:nil];
+	Check(DeepFieldPanelChoiceSetting() == DeepFieldPanelHides, @"(the panels hide while the Deep Field window is in front)");
+	[[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidBecomeKeyNotification object:[itsDeepField window]];
+	Check( ! [itsMaps isVisible] && [itsMaps isOpen] && RememberedOpen(), @"with the Deep Field window in front the maps step aside, and still count as open");
+	[[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidBecomeKeyNotification object:itsWindow];
+	Check([itsMaps isVisible], @"and come back with the main window");
+	[[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidBecomeKeyNotification object:[itsDeepField window]];
+	[self commandMaps:theItem];
+	Check([itsMaps isVisible] && RememberedOpen(), @"Window > Maps brings them back over the Deep Field window");
+	[[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidBecomeKeyNotification object:itsWindow];
+	Check([itsMaps isVisible], @"and they stay");
+	[[itsDeepField window] orderOut:nil];
+
+	fprintf(stderr, "maps window:  %u checks, %u failed\n", theChecks, theFailures);
 	[NSApp terminate:nil];
 }
 
@@ -5680,6 +6631,16 @@ CleanUpOpenSpace:
 								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingWireframeChanged:));
 	[itsWireframeCheckbox setToolTip:@"Objects are drawn as the edges of their triangles, so that what lies behind them shows through.  The lines take an object's color at full brightness, or white where its picture gives its colors, as a galaxy's does, and black on a light background.  Objects too small to be drawn larger than a dot stay dots.  View \u203A Wireframes does the same."];
 	AttachRestoreDefaultMenu(itsWireframeCheckbox, kSettingWireframe, self);
+
+	//	Added December 2026 (version 6.3.14):  the Maps window.  (It isn't one of the space's own settings,
+	//	so it has no default to restore.)
+	y -= 38.0;
+	itsMapsCheckbox = AddCheckbox(theTab, @"Maps, in a window of their own",
+								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandMaps:));
+	[itsMapsCheckbox setToolTip:@"The tile that you are in, cut three times through the place where you are:  from above, from the front and from the side.  Drag on a map to go there, Option-drag to look there, and scroll to move through the cuts.  Window \u203A Maps does the same."];
+	y -= 18.0;
+	AddLabel(theTab, @"Your tile from above, from the front and from the side.",
+				NSMakeRect(DTP_TAB_MARGIN + 18.0, y + 4.0, W - 2.0*DTP_TAB_MARGIN - 18.0, 18.0), true);
 
 	//	==== Tiling ====
 	theTab							= AddTab(itsTabView, @"Tiling");
@@ -6456,8 +7417,8 @@ CleanUpOpenSpace:
 {
 	//	One column of the controls used most:  the Space tab's spaces and Back to the starting point;
 	//	Field of view and Draw out to, with one status line;  the four rows of objects (shown, kind,
-	//	size, luminosity);  Show walls and Wall thickness;  Brightness;  Show legend and (since version
-	//	6.3.13) the synthetic deep field;  the panel's form.
+	//	size, luminosity);  Show walls and Wall thickness, and (since version 6.3.14) the Maps window;
+	//	Brightness;  Show legend and (since version 6.3.13) the synthetic deep field;  the panel's form.
 	//	Each control mirrors one in the tabs:  it shows what the original shows (MirrorControl()),
 	//	and a change goes to the original, whose own action then runs (-simpleControlChanged:).
 	//	The space buttons are their own, with the Space tab's action.
@@ -6553,8 +7514,10 @@ CleanUpOpenSpace:
 
 	//	Walls, brightness and the legend
 	y -= 34.0;
-	theButton = AddCheckbox(v, [itsShowWallsCheckbox title], NSMakeRect(DTP_MARGIN, y, 0.5 * W, 20.0), self, @selector(simpleControlChanged:));
+	theButton = AddCheckbox(v, [itsShowWallsCheckbox title], NSMakeRect(DTP_MARGIN, y, 0.5 * W - DTP_MARGIN, 20.0), self, @selector(simpleControlChanged:));
 	[itsSimpleMirrors addObject:@[theButton, itsShowWallsCheckbox, @NO]];
+	theButton = AddCheckbox(v, @"Maps", NSMakeRect(0.5 * W, y, 0.5 * W - DTP_MARGIN, 20.0), self, @selector(simpleControlChanged:));	//	version 6.3.14
+	[itsSimpleMirrors addObject:@[theButton, itsMapsCheckbox, @NO]];
 	y -= 28.0;
 	AddLabel(v, @"Wall thickness:", NSMakeRect(DTP_MARGIN + 20.0, y + 2.0, DTP_LABEL_WIDTH - 20.0, 20.0), false);
 	[self simpleSliderFor:itsWallThicknessSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
@@ -6845,6 +7808,7 @@ CleanUpOpenSpace:
 	[itsCurrentSpaceLabel setStringValue:theText];
 	[itsBackToCenterButton setEnabled:(itsGeneratorFilePath != nil && ! theTelescopeFlag)];
 	[itsSaveViewButton setEnabled:(itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil)];	//	version 6.3.7
+	[itsMapsCheckbox setState:([itsMaps isOpen] ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 6.3.14
 
 	//	Version 6.0.1:  the legend's controls (in the View tab since version 6.3.6), and the space's name for the legend.
 	//	Version 6.3.10:  and the View tab's two checkboxes below them.
@@ -9183,8 +10147,8 @@ static double NarrowestFieldForDepth(
 	//	Window > Deep Fields Side by Side, and the buttons of the Synthetic tab and of the Deep Field window:
 	//	the synthetic field in the main window, on the left half of its screen, and a real one in the Deep Field
 	//	window, on the right half, both at the real one's width, and with that window's brightness and stretch.
-	//	The Deep Tiling panel would cover one of them, so it hides until the user brings it back (Command-D).
-	//	A window that fills the screen stays as it is.
+	//	The Deep Tiling panel would cover one of them, so it hides until the user brings it back (Command-D),
+	//	and so does the Maps window (since version 6.3.14).  A window that fills the screen stays as it is.
 	NSScreen	*theScreen;
 	NSRect		theHalf;
 
@@ -9193,6 +10157,8 @@ static double NarrowestFieldForDepth(
 
 	[itsPanelMinder panelToggledByUser];
 	[itsDeepTilingPanel orderOut:nil];
+	[itsMapsMinder panelToggledByUser];
+	[itsMaps closeWindow];	//	(not remembered as closed)
 	if ([itsWindow isMiniaturized])
 		[itsWindow deminiaturize:nil];
 	[itsWindow orderFront:nil];
@@ -11370,6 +12336,105 @@ static double PictureCorrelation(
 	sbb -= sb * sb / n;
 	sab -= sa * sb / n;
 	return (saa > 0.0 && sbb > 0.0 ? sab / sqrt(saa * sbb) : 0.0);
+}
+
+static bool YouOnMap(
+	const MapsPicture	*aPicture,
+	MapKind				aMap,
+	NSPoint				*aPlace,		//	output:  where the map shows you
+	NSPoint				*anArrowTip,	//	output, or NULL:  the tip of your arrow, or aPlace when the map shows none
+	unsigned int		*aShape)		//	output, or NULL:  the index of the ring around your dot
+{
+	//	Added December 2026 (version 6.3.14):  for -runMapsTest.  Among the maps' shapes, the ring is the largest
+	//	dot of one point on the map, and the arrow's head, if there is one, comes just before it.
+	const MapShape	*theShape;
+	unsigned int	i,
+					theRing		= UINT_MAX;
+	double			theLargest	= 4.0;	//	in points;  the objects' dots are smaller
+
+	for (i = 0; i < aPicture->itsNumShapes; i++)
+	{
+		theShape = &aPicture->itsShapes[i];
+		if (theShape->itsKind == MapShapeDots && theShape->itsMap == (int) aMap && theShape->itsNumPoints == 1 && theShape->itsSize > theLargest)
+		{
+			theLargest	= theShape->itsSize;
+			theRing		= i;
+		}
+	}
+	if (theRing == UINT_MAX)
+		return false;
+	theShape	= &aPicture->itsShapes[theRing];
+	*aPlace		= NSMakePoint(aPicture->itsPoints[theShape->itsFirstPoint][0], aPicture->itsPoints[theShape->itsFirstPoint][1]);
+	if (anArrowTip != NULL)
+	{
+		*anArrowTip = *aPlace;
+		if (theRing > 0 && theShape[-1].itsKind == MapShapeArea && theShape[-1].itsNumPoints == 3 && theShape[-1].itsMap == (int) aMap)
+			*anArrowTip = NSMakePoint(aPicture->itsPoints[theShape[-1].itsFirstPoint][0], aPicture->itsPoints[theShape[-1].itsFirstPoint][1]);
+	}
+	if (aShape != NULL)
+		*aShape = theRing;
+	return true;
+}
+
+static double PlacementDifference(
+	const Matrix	*aPlacement,
+	const Matrix	*anotherPlacement)
+{
+	//	Added December 2026 (version 6.3.14):  for -runMapsTest, the largest difference between two
+	//	placements' numbers, or infinity if their parities differ.
+	double			theDifference	= 0.0;
+	unsigned int	i,
+					j;
+
+	if (aPlacement->itsParity != anotherPlacement->itsParity)
+		return INFINITY;
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+			theDifference = fmax(theDifference, fabs(aPlacement->m[i][j] - anotherPlacement->m[i][j]));
+	return theDifference;
+}
+
+static NSEvent *ScrollEvent(
+	NSPoint	aPlace,			//	in the window
+	int		aDelta,			//	in points, or in lines for a mouse wheel
+	bool	aWheelFlag,		//	a mouse wheel's?  Otherwise a trackpad's.
+	int64_t	aPhase,			//	one of Core Graphics' kCGScrollPhase...;  0 for a mouse wheel
+	int64_t	aMomentumPhase)	//	one of its kCGMomentumScrollPhase...
+{
+	//	Added December 2026 (version 6.3.14):  for -runMapsTest.  AppKit makes a scroll event only from one of
+	//	Core Graphics'.  Such an event belongs to no window, and then gives its place on the screen
+	//	as its place in the window;  so that is where it's put.
+	CGEventRef	theCGEvent;
+	NSEvent		*theEvent	= nil;
+
+	theCGEvent = CGEventCreateScrollWheelEvent(NULL, (aWheelFlag ? kCGScrollEventUnitLine : kCGScrollEventUnitPixel), 1, (int32_t) aDelta);
+	if (theCGEvent != NULL)
+	{
+		CGEventSetIntegerValueField(theCGEvent, kCGScrollWheelEventScrollPhase, aPhase);
+		CGEventSetIntegerValueField(theCGEvent, kCGScrollWheelEventMomentumPhase, aMomentumPhase);
+		CGEventSetFlags(theCGEvent, (CGEventFlags) 0);
+		CGEventSetLocation(theCGEvent, CGPointMake(aPlace.x, NSMaxY([[[NSScreen screens] firstObject] frame]) - aPlace.y));
+		theEvent = [NSEvent eventWithCGEvent:theCGEvent];
+		CFRelease(theCGEvent);
+	}
+	return theEvent;
+}
+
+static NSBitmapImageRep *LargePictureOfView(
+	NSView	*aView,
+	double	aScale)		//	pixels to a point
+{
+	//	Added December 2026 (version 6.3.14):  for -runMapsTest, a view as a screen with more
+	//	pixels than GitHub's Mac has would show it.
+	NSSize				theSize		= [aView bounds].size;
+	NSBitmapImageRep	*theBitmap;
+
+	theBitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+		pixelsWide:(NSInteger) floor(aScale * theSize.width) pixelsHigh:(NSInteger) floor(aScale * theSize.height)
+		bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+	[theBitmap setSize:theSize];
+	[aView cacheDisplayInRect:[aView bounds] toBitmapImageRep:theBitmap];
+	return theBitmap;
 }
 
 static NSString *DescriptionOfView(

@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.13)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.14)
 ========================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -327,13 +327,22 @@ measured, and 5 percent of the light of spirals and irregulars from young
 stars (see "The synthetic deep field").  The panel now shows all its tabs at
 once in three columns.
 
+Version 6.3.14 (not yet released) adds the Maps window, for finding your way
+in three dimensions:  three cuts through the tile that you are in, from above,
+from the front and from the side, each through the place where you are.  They
+show you and the way you look, the part of each cut that is in your view, the
+tile's walls, each pair in one color, and the objects near the cut.  Drag on a
+map to go there, Option-drag to look there, and scroll to move through the
+cuts, as through the slices of a CT scan (Window > Maps, Shift-Command-M;  see
+"The maps").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.13 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.14 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -463,10 +472,10 @@ Version 6.3.13 added the Synthetic tab.
 
 The Simple form has the Space tab's seven buttons, Field of view, Draw out to
 (with the count of tiles in view), each placement's checkbox, kind, size and
-luminosity, Show walls, Wall thickness, Show legend in the view, Brightness
-and, since version 6.3.13, Synthetic deep field.  These are the controls of
-the tabs in another place:  each shows what its counterpart shows, and a change
-to one shows in the other.
+luminosity, Show walls, Wall thickness, Show legend in the view, Brightness,
+since version 6.3.13 Synthetic deep field, and since version 6.3.14 Maps.
+These are the controls of the tabs in another place:  each shows what its
+counterpart shows, and a change to one shows in the other.
 
 Distances.  d is the distance along the line of sight in the program's own
 units, in which spherical and hyperbolic spaces have curvature radius 1.  It is
@@ -641,6 +650,11 @@ View tab
                     "Objects you are inside").  Also View > Wireframes.  Off
                     by default;  each space keeps its own setting.
 
+  Maps, in a window of their own
+                    Your tile from above, from the front and from the side
+                    (since version 6.3.14;  see "The maps").  Also Window >
+                    Maps.
+
 
 Tiling tab
 
@@ -671,7 +685,10 @@ Tiling tab
                     trackpad, change it too (see "Keys, the game controller
                     and the cheat sheet").
 
-  Color coding      As View > Color Coding.
+  Color coding      As View > Color Coding.  Each pair of walls has a color of
+                    its own, in place of the wood.  The Maps window's checkbox
+                    Same wall colors in the view does the same (since version
+                    6.3.14).
 
   Show self         Shows or hides the observer's own images (as View > Self).
 
@@ -2196,6 +2213,7 @@ the keyboard (click it first):
   Command-S         Export > Save Image...
   Command-R         Export > Record Video... (Stop Recording while recording)
   Command-M         Window > Minimize
+  Shift-Command-M   Window > Maps
   Shift-Command-D   Window > Deep Field
   Shift-Command-O   Window > Open Image in Deep Field...
   Command-/         Help > Cheat Sheet
@@ -2203,12 +2221,12 @@ the keyboard (click it first):
 Command-H, Option-Command-H, Command-Q, Command-O, Command-F, Command-D,
 Command-C, Command-S, Command-R and Command-M are the keys of earlier versions;
 the others are new in version 6.3.3, but for Shift-Command-S and
-Option-Command-S, new in version 6.3.7.  The other menu items have no key until
-one is set.  A held flying key repeats at the rate set in macOS (System
-Settings > Keyboard), but for Stop, which acts once each time its key goes
-down.  A flying key set without Shift, Option or Control works with them held
-too, as the arrow keys always have, unless that combination is set for another
-command.
+Option-Command-S, new in version 6.3.7, and Shift-Command-M, new in version
+6.3.14.  The other menu items have no key until one is set.  A held flying key
+repeats at the rate set in macOS (System Settings > Keyboard), but for Stop,
+which acts once each time its key goes down.  A flying key set without Shift,
+Option or Control works with them held too, as the arrow keys always have,
+unless that combination is set for another command.
 
 The game controller.  An Xbox controller, or another that macOS knows (a
 PlayStation controller, for one), flies while Curved Spaces Deep Tiling is the
@@ -2295,23 +2313,25 @@ system font).
 Windows
 -------
 
-The Window menu has Minimize (Command-M), Zoom, Deep Field, Deep Fields Side
-by Side (since version 6.3.13;  see "The synthetic deep field"), Deep Field
-Downloads..., Open Image in Deep Field..., Sky Cutout in Deep Field... and
-Bring All to Front, and in macOS 15 and later the items that
-macOS adds for arranging windows (Fill, Center, Move & Resize).  At the first
-launch the main window takes Weeks' size and place, a square at the left of the
-screen; after that it keeps the size and place you give it.
+The Window menu has Minimize (Command-M), Zoom, Maps (since version 6.3.14;
+see "The maps"), Deep Field, Deep Fields Side by Side (since version 6.3.13;
+see "The synthetic deep field"), Deep Field Downloads..., Open Image in Deep
+Field..., Sky Cutout in Deep Field... and Bring All to Front, and in macOS 15
+and later the items that macOS adds for arranging windows (Fill, Center, Move
+& Resize).  At the first launch the main window takes Weeks' size and place, a
+square at the left of the screen; after that it keeps the size and place you
+give it.
 
-The Deep Tiling panel, the How to Fly window, which opens at every launch, and
-the Deep Field window (see "The Deep Field window") go beside the main window
-where the screen has room for them:  to its right or left, or above or below
-it, How to Fly next to the panel.  When the main window, moved or resized,
-covers one of them, that one moves beside it again once the window has been
-still for 0.3 s.  Where no free place is large enough, a panel covers as little
-of the main window as it can;  the Deep Tiling panel with tabs, 729 points tall
-(698 in versions 6.3.6 to 6.3.12, 854 before), does not fit above or below a
-window that fills the top or bottom half of a 24-inch iMac's screen.
+The Deep Tiling panel, the How to Fly window, which opens at every launch, the
+Maps window and the Deep Field window (see "The Deep Field window") go beside
+the main window where the screen has room for them:  to its right or left, or
+above or below it, How to Fly next to the panel.  When the main window, moved
+or resized, covers one of them, that one moves beside it again once the window
+has been still for 0.3 s.  Where no free place is large enough, a panel covers
+as little of the main window as it can;  the Deep Tiling panel with tabs, 729
+points tall (698 in versions 6.3.6 to 6.3.12, 854 before), does not fit above
+or below a window that fills the top or bottom half of a 24-inch iMac's
+screen.
 
 Since version 6.3.9, Window > Deep Field closes the Deep Field window only
 when you can see it, that is, when some of it shows on the desktop (Space)
@@ -2344,10 +2364,88 @@ Command-D works while the Deep Field window is in front too (since version
 6.3.11).  Command-D, or the panel's close button, while the panel is aside is
 your own say:  the panel then shows or hides as you ask, and doesn't come back
 by itself.  A panel that stepped aside is not remembered as hidden at the next
-launch.  The choice is kept from launch to launch.  Since version 6.3.11 the
-Deep Field Downloads window is a window like the program's others:  it no
-longer floats over them, and no longer hides while another program is
-active.
+launch.  The choice is kept from launch to launch.  The Maps window (since
+version 6.3.14) does as the panel does.  Since version 6.3.11 the Deep Field
+Downloads window is a window like the program's others:  it no longer floats
+over them, and no longer hides while another program is active.
+
+
+The maps
+--------
+
+Window > Maps (Shift-Command-M, since version 6.3.14) opens a window with
+three maps, for finding your way.  Each is a cut through the tile that you are
+in, as a CT scan shows a body in slices:  from above, from the front and from
+the side.  All three run through the place where you are, so together they show
+where you are in three dimensions, which one map can't.  The View tab and the
+Simple form have checkboxes for the window, and when it was open as you quit,
+it opens again at the next launch.
+
+From above stands over From the front, so that you are at the same place
+across on both, and From the side beside that, so that you are at the same
+height on both, as in a technical drawing;  in a wide window the three stand in
+a row.  The names at a map's edges are those of the tile's sides, as of a house
+seen from the street:  the program starts with you looking from the tile's
+front to its back, with its left on your left.
+
+What the maps show:
+
+-   You, a round dot, and the way you look, an arrow, shorter the more you
+    look into the page or out of it.  A point in the dot means that you look
+    out of the page, and a cross that you look into it.
+-   The cut through you, and in pale yellow the part of it that your view
+    takes in.
+-   The tile's walls, the thick lines.  The two walls of a pair have the same
+    color:  leave through one, and you come back in through the other.  A
+    mirror has a color of its own.  These are the hues that Color Coding gives
+    the walls in the view, in stronger tones.  As the program comes, the walls
+    in the view are of plain wood;  the checkbox Same wall colors in the view
+    turns Color Coding on, and off again.
+-   The cut through the tile's center, as a thin gray outline with a + at the
+    center.  It stays put as you move.
+-   Where the other two maps cut the tile:  two thin lines through you, each in
+    the color of its map's title.
+-   The tile's objects whose centers lie near the cut, as small dots:  within a
+    twentieth of the tile's width, those in the farther half of that smaller
+    and dimmer.  An object on a wall or at a corner of the tile shows if one
+    of the tiles there holds it.
+
+To move with them:
+
+-   Click on a map, or drag, to go there, in the map's own cut.  You keep
+    looking the same way, and a flight stops until you go on (the space bar).
+    A place outside the tile stands for the nearest one on its border, so the
+    maps never take you through a wall;  fly through it as before.
+-   Hold the Option key with the click or the drag to look there instead.  A
+    level view stays level, unless you look nearly straight up or down.
+-   Scroll on a map to go through its cuts, out of the page or into it (which
+    way is which follows Natural scrolling in System Settings).
+-   Back takes you to where you were before that, up to 100 places back while
+    you stay in the same space.  A whole drag or scroll counts as one.  Level
+    View rolls the view, so that the tile's top is up again.
+
+Beside the maps you read how far you are from the tile's center, and how far
+its farthest point is from there;  whether you are mirror-reversed, after a
+mirror or a wall that turns left into right;  and how far ahead the next wall
+is, with a bar in its color.  Distances are in units of the radius of
+curvature R, and in a flat space in its own units.  The button with the
+question mark explains the maps in the window itself.
+
+The spaces.  In a flat space the maps are drawn to scale.  In a hyperbolic
+space they are Klein's model, in which every wall is a straight line and
+straight ahead is straight ahead, and the scale shrinks toward the tile's
+edges.  In a spherical space they are stereographic projections, in which the
+walls curve and the scale grows toward the edges.  A 3-sphere and a projective
+3-space have no walls, and so no maps, and nor has a tile with more than 256
+walls.  A telescope tiling can be seen from one place only, so there you can
+look around with the maps but not go anywhere.  While the synthetic deep field
+shows, the maps show the tile without its objects.
+
+The window can be made larger, and the maps and their type grow with it, or
+smaller, down to 500 by 540 points, where the lines on what the mouse does may
+have no room.  Its size and place are kept from launch to launch.  It leaves
+the keys to the main view, and hides while another program is in front, as the
+Deep Tiling panel does.
 
 
 The Deep Field window
@@ -2927,11 +3025,11 @@ and the Deep Field window the right half (they stay as they are if either is
 in full screen), and the field of view becomes the real field's width.  The
 Deep Field window opens on the Hubble Ultra Deep Field of 2004;  one that is
 open already keeps its field.  The Deep Tiling panel hides, so that it covers
-neither window, until Command-D brings it back.  From then on the two windows
-keep one scale as you zoom in either, and the Deep Field window's Brightness
-and Faint parts act on both.  New Field, in the Synthetic tab and in the Deep
-Field window, brings other galaxies, which shows how much such fields differ
-by chance.
+neither window, until Command-D brings it back, and so does the Maps window,
+until Shift-Command-M does.  From then on the two windows keep one scale as you
+zoom in either, and the Deep Field window's Brightness and Faint parts act on
+both.  New Field, in the Synthetic tab and in the Deep Field window, brings
+other galaxies, which shows how much such fields differ by chance.
 
 What is measured.  These are averages over nearby galaxies, with Hubble's
 constant taken as 70 kilometers per second per megaparsec:
@@ -3891,6 +3989,21 @@ The modifications were made on an Apple M1 Mac.
     50 to 94 minutes on three computers, and every one was noticed.  How the
     field looks and moves on a Mac's own screen is still to be seen (check 24
     in the tests' Read Me).
+-   Version 6.3.14 (not yet released).  On 27 December 2026 the full set of
+    tests passed on Linux (7 minutes 52 seconds), and so did the quick set (2
+    minutes 4 seconds), with the new test 23 (3,290,865 checks in the full
+    set) of the maps, in the 79 sample spaces whose tile has walls and two
+    more:  the layout in 5,000 windows;  the tile, your view, the walls and
+    their colors, the objects, your dot and arrow, against the program's own
+    drawing of the space;  where a click, a drag, a scroll, Level View and
+    Back lead;  the texts' distances, against flying there;  and what is
+    refused.  The 54 new deliberate breakages, Q01 to Q53 and G25, were all
+    noticed.  The maps' code ran without a complaint from valgrind, which
+    watches a program's use of its memory, and with traps on undefined
+    behavior.  The window, the Mac's menus, the Deep Field code and the
+    program's main window compiled for a check of their types on Linux with no
+    new error and no new warning.  How well one finds the way with the maps on
+    a Mac's own screen is still to be seen (check 25 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -5054,6 +5167,43 @@ Version 6.3.13 (not yet released):
     22, and the breakages on three computers);  the tests' Read Me.  They are
     not part of the program.
 
+Version 6.3.14 (not yet released):
+
+-   The maps (see "The maps").  CurvedSpacesMaps.c and CurvedSpacesMaps.h
+    (new):  where the maps and the texts go in a window of any size;  each
+    map's shapes, worked out from the tile's walls, its objects and your
+    place;  what a click, the Option key and a scroll do to your place and
+    direction;  the places to go back to;  and the texts.
+    CurvedSpacesDirichlet.c and CurvedSpaces-Common.h:
+    GetDirichletDomainFaceHues() (new), the walls' hues, and which walls are
+    mirrors.
+-   CurvedSpacesMapsWindow.m and CurvedSpacesMapsWindow.h (new):  the window,
+    which looks 30 times a second whether the shapes have changed, draws them,
+    and passes the mouse on.  The preferences keep its size and place under
+    "NSWindow Frame DeepTilingMaps", and whether it is open under
+    "DeepTilingMapsOpen".
+-   CurvedSpacesWindowController.m:  -commandMaps: (new), and what the window
+    asks of the program (-mapsUseModelData: and the rest, new);  the
+    checkboxes in the View tab and in the Simple form;  Side by Side, which
+    closes the window;  and test 24 (-runMapsTest), which runs only when the
+    program starts with the argument -MapsTestFolder.
+    CurvedSpacesDeepField.m:  -commandMaps:, for the menu item while the Deep
+    Field window is in front;  and the tool tips of the menu When the Deep
+    Field Window Is in Front.
+-   CurvedSpacesAppDelegate-Mac.m and CurvedSpacesControls.c:  Window > Maps,
+    with the key Shift-Command-M, and a line on it in the cheat sheet, where
+    some of the other lines are shorter now.
+-   build-mac.sh:  version 6.3.14 (build 37), with CurvedSpacesMaps.c and
+    CurvedSpacesMapsWindow.m among its source files.  The Xcode project has
+    those files too, and its Mac target version 6.3.14 (37).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version and the line on the maps.
+-   Tests - de Sitter view:  test-maps.c (new, test 23);
+    support/ci/maps-window.sh (new, test 24);  support/spaces (new), two
+    spaces for test 23;  run-tests.sh (test 23);  support/breakages.py (Q01 to
+    Q53, and G25);  .github/workflows/tests.yml (test 24, and the breakages on
+    four computers);  the tests' Read Me.  They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -5348,6 +5498,10 @@ Limits
     clusters, is in "What it leaves out" under "The synthetic deep field".
     While the view moves, the pictures are coarser and have fewer galaxies,
     the more so the fewer cores the Mac has.
+-   The maps (since version 6.3.14) show the one tile that you are in, not its
+    neighbors.  Each object is a dot of one size, however large it is, and each
+    wall a whole line, however large its opening in the view.  A tile with more
+    than 256 walls has no maps.
 -   The deep tiling is built only while the view is still, with the motion
     stopped, and the full tiling comes back when you move, so the deepest views
     are drawn only while you are stationary.
@@ -5355,8 +5509,8 @@ Limits
     at 340 bytes per tile, from builds measured in this program; it does not
     count the memory that other programs or the drawing use.
 -   Where the screen has no free place large enough, the Deep Tiling panel, the
-    How to Fly window and the Deep Field window cover part of the main window
-    (see "Windows").
+    How to Fly window, the Maps window and the Deep Field window cover part of
+    the main window (see "Windows").
 -   A movie records at most 30 frames a second and leaves out the frames that
     come while the encoder is busy, so a view that is slow to draw makes a
     jerky movie.

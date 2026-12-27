@@ -78,6 +78,7 @@ const CommandInfo	gCommandInfo[NumCommands] =
 	//	Window
 	{"window.minimize",				"Minimize",								MenuWindow,	NULL,	"performMiniaturize:",			-1,	{'m', CMD}		},
 	{"window.zoom",					"Zoom",									MenuWindow,	NULL,	"performZoom:",					-1,	NONE			},
+	{"window.maps",					"Maps",									MenuWindow,	NULL,	"commandMaps:",					-1,	{'m', SHIFT | CMD}},	//	version 6.3.14
 	{"window.deep-field",			"Deep Field",							MenuWindow,	NULL,	"commandDeepField:",			-1,	{'d', SHIFT | CMD}},
 	{"window.deep-fields-side-by-side",	"Deep Fields Side by Side",			MenuWindow,	NULL,	"commandBesideRealField:",		-1,	NONE			},	//	version 6.3.13
 	{"window.deep-field-downloads",	"Deep Field Downloads\u2026",			MenuWindow,	NULL,	"commandDeepFieldDownloads:",	-1,	NONE			},
@@ -1455,14 +1456,16 @@ unsigned int ReadSettingsText(
 //	wouldn't fit on one page at that size.  CheatSheetScale() writes the page's two columns once
 //	only to estimate how many lines each takes;  WriteCheatSheet() then writes the page at a size
 //	that fits.  Every other size on the page is in em, so the body's font size alone sets the scale.
-//	The estimate errs on the long side:  with the default settings it comes to 50.4 lines, where
-//	Chromium lays out 48.8 (December 2026, Liberation Sans, a letter page with half-inch margins,
-//	the page then 86% full).  On a Mac, test 15 prints the page with WebKit, as the program does,
-//	and checks that it takes one sheet, with the default settings and with every key and button set.
+//	The estimate errs on the long side:  with the default settings it comes to 52.1 lines, where
+//	Chromium lays out 49.8 (December 2026, version 6.3.14, Liberation Sans, a letter page with
+//	half-inch margins, the page then 87% full).  WebKit's type on a Mac is wider:  there the page of
+//	version 6.3.13, 50.7 lines as estimated, left room for 3.8 more.  On a Mac, test 15 prints the
+//	page with WebKit, as the program does, and checks that it takes one sheet, with the default
+//	settings and with every key and button set.
 #define SHEET_FONT_SIZE			9.5		//	points
 #define SHEET_MIN_SCALE			0.6
 #define SHEET_SCALE_STEP		0.05
-#define SHEET_LINES				51.0	//	the lines of body text that a column may take at SHEET_FONT_SIZE, as estimated
+#define SHEET_LINES				52.5	//	the lines of body text that a column may take at SHEET_FONT_SIZE, as estimated
 #define SHEET_ROW_CHARACTERS	36.0	//	about the characters in a line of a table's second column, fewer than fit
 #define SHEET_LINE_CHARACTERS	50.0	//	about the characters in a line of a paragraph, fewer than fit
 
@@ -1712,26 +1715,30 @@ static void WriteSheetColumns(
 	SheetStartParagraph(aSheet, NULL);
 	Append(&aSheet->itsText, "Settings\u2026");
 	SheetKeyInText(aSheet, aKeys, CommandSettings);
-	Append(&aSheet->itsText, ", in the Curved Spaces Deep Tiling menu, changes any key or controller button."
-							 " Restore Defaults there puts them back.");
+	Append(&aSheet->itsText, " changes any key or controller button.  Restore Defaults there puts them back.");
 	SheetEndParagraph(aSheet);
 	SheetStartParagraph(aSheet, NULL);
 	Append(&aSheet->itsText, "The Deep Tiling panel");
 	SheetKeyInText(aSheet, aKeys, CommandDeepTilingPanel);
-	Append(&aSheet->itsText, " holds the space\u2019s settings:  how deep to draw, the objects, their light,"
-							 " and the de Sitter view.");
+	Append(&aSheet->itsText, " holds the space\u2019s settings:  depth, objects, light, the de Sitter view.");
+	SheetEndParagraph(aSheet);
+	SheetStartParagraph(aSheet, NULL);	//	version 6.3.14
+	Append(&aSheet->itsText, "Window \u203A Maps");
+	SheetKeyInText(aSheet, aKeys, CommandMaps);
+	Append(&aSheet->itsText, " shows your tile from above, the front and the side.  Drag to go there, Option-drag"
+							 " to look there, scroll to move the cut.");
 	SheetEndParagraph(aSheet);
 	SheetStartParagraph(aSheet, NULL);
 	Append(&aSheet->itsText, "Window \u203A Deep Field");
 	SheetKeyInText(aSheet, aKeys, CommandDeepField);
-	Append(&aSheet->itsText, " shows a telescope\u2019s deep field beside the view, at the view\u2019s scale.");
+	Append(&aSheet->itsText, " shows a telescope\u2019s field at the view\u2019s scale.");
 	SheetEndParagraph(aSheet);
 	SheetStartParagraph(aSheet, NULL);
 	Append(&aSheet->itsText, "Help \u203A How to Fly");
 	SheetKeyInText(aSheet, aKeys, CommandHowToFly);
-	Append(&aSheet->itsText, " says more about flying.  Help \u203A Cheat Sheet");
+	Append(&aSheet->itsText, " says more.  Help \u203A Cheat Sheet");
 	SheetKeyInText(aSheet, aKeys, CommandCheatSheet);
-	Append(&aSheet->itsText, " shows this page, with the keys and buttons as they are set, to print.");
+	Append(&aSheet->itsText, " prints this page with your keys.");
 	SheetEndParagraph(aSheet);
 
 	Append(&aSheet->itsText, "</div>\n</div>\n");

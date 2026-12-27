@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.13)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.14)
 =========================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -10,10 +10,11 @@ sheet (tests 14 and 15), since version 6.3.7 GitHub's Mac runs the program
 itself to test its saved views (test 17), since version 6.3.9 they check the
 steady dots that far images become (test 18), since version 6.3.10 the fade of
 the objects you are inside and the wireframes (test 19), since version 6.3.12
-the rows of up to 1,024 objects a tile and their frame budget (test 20), and
-since version 6.3.13 the synthetic deep field:  its model and its pictures
+the rows of up to 1,024 objects a tile and their frame budget (test 20), since
+version 6.3.13 the synthetic deep field:  its model and its pictures
 (test 21), and, in the program itself on GitHub's Mac, its controls and what
-the view shows (test 22).
+the view shows (test 22), and since version 6.3.14 the maps (test 23) and, in
+the program itself on GitHub's Mac, their window (test 24).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -60,7 +61,10 @@ part 8a's new checks, the full set took 6 minutes 38 seconds and the short set
 1 minute 35 seconds, on the same kind of computer on 25 December 2026.  With
 version 6.3.13, which adds test 21, the full set took 6 minutes 44 seconds and
 the short set 2 minutes 10 seconds, on the same kind of computer on 27
-December 2026.  On macOS the numbers differ a little (see "Tests on GitHub").
+December 2026.  With version 6.3.14, which adds test 23, the full set took
+7 minutes 52 seconds and the short set 2 minutes 4 seconds, on the same
+computer the same day.  On macOS the numbers differ a little (see "Tests on
+GitHub").
 
 Since version 6.3.13 run-tests.sh fills new memory with a pattern before a
 test gets it (MALLOC_PERTURB_ on Linux, MallocPreScribble on macOS).
@@ -1106,14 +1110,15 @@ What the tests check
     repository, "Cheat Sheet - Deep Tiling.html", must be the page that the
     program writes with the default settings.
 
-    In all, test 14 makes 22,052 checks (21,732 in versions 6.3.10 to 6.3.12,
-    21,575 in version 6.3.9, 21,261 before version 6.3.7), and all pass.
+    In all, test 14 makes 22,216 checks (22,052 in version 6.3.13, 21,732 in
+    versions 6.3.10 to 6.3.12, 21,575 in version 6.3.9, 21,261 before version
+    6.3.7), and all pass.
 
     To write the copy in the repository again, after a change to the page or
     to the defaults:  run the tests once (bash run-tests.sh quick), then
 
         "$TMPDIR/curved-spaces-de-sitter-tests/test-controls" cheat-sheet \
-            "../Cheat Sheet - Deep Tiling.html" 6.3.13
+            "../Cheat Sheet - Deep Tiling.html" 6.3.14
 
     with the version that build-mac.sh gives the program.  (With "all" at the
     end it writes the page with every key and button set.)  Then make the PDF
@@ -1810,6 +1815,131 @@ What the tests check
     December 2026, failed 1 of its 407 checks by a fault of the test itself:
     in the narrow window the Deep Field window's navigator lay within the part
     compared.  The test now leaves it out, and all 407 passed the same day.
+    Since version 6.3.14 one more check sees that Beside the Real Field closes
+    the Maps window, though not for the next launch.
+
+23. The maps (test-maps.c;  since version 6.3.14).
+
+    The Maps window shows three cuts of the tile through the observer, from
+    above, from the front and from the side (see "The maps" in the main Read
+    Me).  CurvedSpacesMaps.c works out what they show, and where a click, a
+    drag or a scroll leads.  The test finds both with calculations of its own
+    and with the parts of the program that draw the space itself:  its walls'
+    mesh with its colors, its view's projection, its objects and its way of
+    flying.  The full set uses the 79 sample spaces whose tile has walls and
+    two spaces made for this test (support/spaces), in which several of the
+    tile's corners carry the same object;  the short set uses six spaces.  The
+    figures below are from the full set of 27 December 2026.
+
+    The layout, in 5,000 windows 500 to 3,000 points wide and 260 to 2,080
+    high.  The maps must be equal squares, each with its title right above it:
+    from above right over from the front, so that a place is as far across on
+    both, and from the side beside the front, so that it is as high on both;
+    or, in a wide window, all three in a row.  Nothing may lie over anything
+    else, or closer than 11 points to the window's edge.  The squares must be
+    as large as the better of the two arrangements allows, which the test
+    finds by trying every whole size.  The titles' type must be 13 to 26
+    points, and the sides' names' at least 12.  A point of the window must be
+    found on the map that lies under it.
+
+    What the maps show, for 20 observers in each space:  anywhere in the tile,
+    looking any way, plain or mirror-reversed, with fields of view from 0.01
+    to 90 degrees, on a dark and on a light background, with rows of objects
+    of every kind of place, up to 300 a tile, and some tiles empty.  Sixty
+    places on each map must be drawn inside or outside the tile as they lie,
+    and inside or outside your view as the view's own projection says;  only
+    those within 0.3 of a point of an edge may go either way.  Each wall's
+    line must lie on a wall of the space's mesh, in that wall's own hue, and
+    no wall may be missing.  The outline through the tile's center, the lines
+    of the other two maps, the dot at your place and the names must be where
+    they belong, and the arrow must point where flying a hair ahead leads
+    (within 3 x 10^-6 radians).  Each object near the cut must have its dot,
+    and there may be no other dots;  an object on the tile's border must show
+    when the tile that carries it shows it, and only then.  An observer
+    exactly on a wall must have maps too.  The same maps made twice must be
+    the same, and any change must show in them.
+
+    Finding your way, with 50 moves in each space.  A click in the tile must
+    lead to that very point (within 6 x 10^-14 of a point on the map), and one
+    outside it to the nearest point of the tile's border (within 0.1% of the
+    map's width).  You must stay in the tile and in the map's cut, must not
+    turn on the way, and must stop flying as with Stop or Go.  Looking must
+    bring the point to the middle of the view (within 10^-13 radians) by the
+    smallest turn, without rolling the view unless it is near straight up or
+    down.  A scroll must move the cut by as many points as asked, up to the
+    wall.  Level View must turn the tile's top up and nothing else.  Back must
+    retrace all of it, 100 places at most, and never lead into another space.
+    When you have just flown through a wall, the maps must show the place where
+    you come back in.  The texts' distances must be right, and the wall that
+    they say is straight ahead, its color, and whether it is a mirror, must be
+    what flying there finds.
+
+    What is refused.  A telescope tiling must let you look but not go.  A
+    point off the maps must do nothing, and a view without a size must have
+    maps all the same.  The synthetic deep field hides the tiling's objects,
+    so the maps must not show them either.  Without a space, and in 3-Sphere
+    and Projective 3-Space, whose tiles have no walls, there must be no maps.
+
+    The full set makes 295,000 checks of the layout, 2,829,589 of what the
+    maps show, 166,259 of finding your way and 17 of what is refused, and all
+    passed.  The window itself is Objective-C, which this test doesn't build:
+    see test 24.
+
+    test-maps also draws the maps of any space, to look at, without a test:
+
+        test-maps picture <space.gen> <picture.svg> 720 770  0.1 0 -0.2 \
+            30 10 0  90  0  8
+
+    with the window's width and height, your place in the tile (x, y and z),
+    your turns to the right, up and over in degrees, the field of view, 1 for
+    a light background, and how many galaxies a tile has.
+
+24. The Maps window in the program itself on GitHub's Mac
+    (support/ci/maps-window.sh;  since version 6.3.14).
+
+    GitHub's Mac starts the program that it has built with the argument
+    -MapsTestFolder and a new folder, as if the Maps window had been open when
+    the program was last used.  The program then tests the window
+    (-runMapsTest in CurvedSpacesWindowController.m), prints each failed
+    check, how long the maps take on that Mac and the number of checks, and
+    quits.  The test changes the settings that the program keeps with its
+    spaces and moves its windows, so don't run it on a Mac where that matters.
+
+    Opening and closing.  The window must open at launch, as a panel in front
+    of the main window, which keeps the keys, and lie wholly on the screen.
+    Window > Maps (Shift-Command-M), its close button, the checkboxes in the
+    View tab and in the Simple form and the Deep Field window's menu command
+    must each open or close it.  The checkboxes and the menu's checkmark must
+    show which it is, and the next launch must know.  The window must step
+    aside while the Deep Field window is in front, come back with the main
+    window, and come up over the Deep Field window if it is opened there.
+
+    The mouse, the buttons and the keys.  On each map a click, a drag (also
+    over the map's edge), an Option-click, and a scroll with a trackpad or a
+    mouse wheel must each lead where it should, to 0.01 of a point, and Back
+    must take each back, a whole drag or scroll at once.  A trackpad's glide
+    after the fingers lift must do nothing, and so must a click beside the
+    maps.  Level View must roll you upright and change nothing else.  A key
+    pressed in the window must fly the main view, and a click on a map must
+    stop the flight.  The checkbox Same wall colors in the view, View > Color
+    Coding and the Tiling tab's Color coding must switch the walls' colors as
+    one, and the checkbox must be dimmed while the view shows no walls.  While
+    the program is busy with a long computation, nothing in the window may
+    change anything.
+
+    How it looks.  The window is drawn into a picture, whose pixels must have
+    the walls, your dot and the page in their places and colors, and every
+    text must have room, with nothing over another.  The test does this at six
+    sizes from 500 x 540 to 1,440 x 900 points, on a dark and on a light
+    background, in two hyperbolic, two flat and two spherical spaces, in a
+    telescope tiling, and in 3-Sphere, where the window must say that the
+    space has no walls.  The help must open beside its button and have room
+    for its text.
+
+    It writes ten pictures into the job's log, as the panel's are (see "Tests
+    on GitHub"):  the panel's View tab, the maps in Hyperbolic First, while
+    looking, at the smallest size, in a row, on a light background, in a flat
+    and in a spherical space and in 3-Sphere, and the help.
 
 
 What the tests cannot check
@@ -1828,10 +1958,12 @@ run them.
 The renderer and the Light tab's controls are written in Objective-C.  GitHub
 compiles them at every push, with the rest of the program, and runs the program
 for the panel's pictures (since version 6.3.6), for test 17 (since version
-6.3.7) and for test 22 (since version 6.3.13).  Test 22 checks what the view
-shows of the synthetic deep field, but not how it looks to the eye, nor how
-smoothly it moves on a Mac of one's own (check 24), and no test there checks
-what the view draws of the tiling.  Among what no test runs
+6.3.7), for test 22 (since version 6.3.13) and for test 24 (since version
+6.3.14).  Test 22 checks what the view shows of the synthetic deep field, but
+not how it looks to the eye, nor how smoothly it moves on a Mac of one's own
+(check 24).  Test 24 gives the Maps window the mouse's and the trackpad's
+events, but can't say how well a person finds the way with it (check 25).  No
+test there checks what the view draws of the tiling.  Among what no test runs
 are the renderer's parts of version 6.3.9:  the mark on each draw of a
 placement's objects that spares them the inverse-square factor
 (-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m), which check 18
@@ -1892,8 +2024,9 @@ one of GitHub's computers:
     "PANEL LAYOUT".  A frame can be larger than what the control draws, so a
     listed overlap needs a look at the picture.  None of this checks anything:
     a run that writes no picture gives a warning);  since version 6.3.7, test
-    17, the saved views, and since version 6.3.13, test 22, the synthetic deep
-    field, both in the same program;  then the program's three sets of
+    17, the saved views, since version 6.3.13 test 22, the synthetic deep
+    field, and since version 6.3.14 test 24, the Maps window, all in the same
+    program;  then the program's three sets of
     GPU functions through Metal's own compiler, in the way the program compiles
     them when it starts.  (The small tool support/mac/compile-gpu-functions.m
     does that.  It opens no window.)
@@ -1918,7 +2051,8 @@ one of GitHub's computers:
     must hold the program, signed, the one with the fields' 11 images and the
     other none, with the same executable but for its signature.
 -   Deliberate breakages:  support/breakages.py (see the next section), since
-    version 6.3.13 in three parts, on three computers at once.
+    version 6.3.13 in three parts, on three computers at once, and since
+    version 6.3.14 in four, on four.
 
 The results show on the repository's Actions page, and as a green check mark
 or a red cross beside each commit.  Each job's page begins with a few lines
@@ -1941,10 +2075,10 @@ Linux:  a tile's number comes from its matrix, rounded, so two processors
 can keep slightly different objects.
 
 GitHub's computers run the program itself only for the panel's pictures (since
-version 6.3.6), for test 17 (since version 6.3.7) and for test 22 (since
-version 6.3.13).  What it draws, and how the panel, the Saved Views window and
-the Deep Field window work in a person's hands, must still be looked at on a
-Mac.
+version 6.3.6), for test 17 (since version 6.3.7), for test 22 (since version
+6.3.13) and for test 24 (since version 6.3.14).  What it draws, and how the
+panel, the Saved Views window, the Deep Field window and the Maps window work
+in a person's hands, must still be looked at on a Mac.
 
 
 The deliberate breakages
@@ -1960,11 +2094,11 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
 The tests must pass on the program as it is, or every breakage would seem
 noticed.  So since version 6.3.13 the script runs them on an unbroken copy
-too, first, and fails if they don't pass there.  With --part 2/3 it takes the
-second third of the list, as GitHub's three computers share it out, and with
-the names of breakages (A07 P48) only those.
+too, first, and fails if they don't pass there.  With --part 2/4 it takes the
+second quarter of the list, as GitHub's four computers share it out (three in
+version 6.3.13), and with the names of breakages (A07 P48) only those.
 
-The list has 279 breakages.  31 are of what version 6.2 added on 9 December
+The list has 333 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -2134,6 +2268,33 @@ legend and the panel say of R, the rules and the numbers.  Test 21 noticed all
 they fail.  The panel, the renderer and the Deep Field window are Objective-C
 again:  test 22 runs them on GitHub's Mac.
 
+53 (Q01 to Q53) are of version 6.3.14's maps.  The layout:  no room for the
+titles, a row in every wide window, the texts over a map, a click on a title
+taken for one on the map.  What the maps show:  your place without its
+division by w, a spherical space's places at sin d and not tan(d/2), its walls
+drawn straight, every cut through the tile's center, a wall in the color of
+the one beside it or of the next, your view as wide at every zoom, as wide as
+it is high, or a mere point where it misses the cut, the arrow where the top
+of your head points, or as if you were at the center, a map seen from behind,
+or with front and back swapped, the other maps' lines in the wrong color or
+place, dark maps on a light background, no maps for an observer exactly on a
+wall, and one just past a wall not brought back.  The objects:  those of
+another tile, of a tile that shows none, from half again as far away, of a
+synthetic field, of tiles filled as they were a frame before, and four ways to
+get wrong which tile holds an object on a wall or at a corner.  Finding your
+way:  a move that turns you, a click outside the tile that leads out of it or
+to the very wall, a look that tilts a level view, levels a tilted one, spins
+you as you look straight up or can't turn you straight around, a scroll the
+wrong way, by too little or through the wall, a flight that goes on, a view
+leveled upside down, moves in a telescope tiling, and Back to where you are,
+into another space, or without the last of its hundred places.  The texts:  a
+distance as sinh d or as tanh d, the wall behind you for the one ahead, a
+mirror told as a wall with a partner, such a wall as a mirror, and not a word
+on being mirror-reversed.  Test 23 noticed all 53 on 27 December 2026, four of
+them (Q16, Q22, Q31 and Q48) once it had checks that they fail.  1 (G25) gives
+Window > Maps the Deep Field window's key, which test 14 noticed.  The Maps
+window is Objective-C:  test 24 runs it on GitHub's Mac.
+
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
 45 minutes, with 104 of them noticed and none missed, so since version 6.3.8
@@ -2149,7 +2310,8 @@ all 279, with the unbroken copy, 50 to 94 minutes, and all were noticed.  P16
 took over a third of the longest of these:  it left the frame budget out
 altogether, so that the tests drew every galaxy.  Now it makes the budget four
 times too large, which the same checks notice.  See that a new breakage
-doesn't make the tests much longer in that way.
+doesn't make the tests much longer in that way.  Since version 6.3.14 four
+computers share the list.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
@@ -2231,8 +2393,8 @@ check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 (since version 6.3.4), check 14 (since version 6.3.5), check 15 (since
 version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
 6.3.8), checks 18 to 20 (since version 6.3.9), check 21 (since version
-6.3.10), check 22 (since version 6.3.11), check 23 (since version 6.3.12)
-and check 24 (since version 6.3.13).
+6.3.10), check 22 (since version 6.3.11), check 23 (since version 6.3.12),
+check 24 (since version 6.3.13) and check 25 (since version 6.3.14).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -2530,8 +2692,9 @@ until it is fixed.
         eight rows:  they still fit, with the line below them.
     -   Space holds the seven spaces, Change Space..., Back to the starting
         point and the flat comparison;  View holds Field of view, Draw out
-        to, Draw deeper as the view narrows, Deepen automatically and the
-        legend;  Tiling holds Build tiling to, the telescope, Show walls,
+        to, Draw deeper as the view narrows, Deepen automatically, the
+        legend and, since version 6.3.14, the checkbox for the Maps window;
+        Tiling holds Build tiling to, the telescope, Show walls,
         Wall thickness, Color coding, Show self and the vertex figures;
         Objects holds the rows of objects, Tiles filled and the line below
         them;  Light is as before.  Each control does what it did, and its
@@ -2791,6 +2954,38 @@ until it is fixed.
         that the field needs a hyperbolic space, and offers to open Hyperbolic
         First.
 
+25. The maps (since version 6.3.14).  Open Hyperbolic First, with a row of
+    Several per tile, and choose Window > Maps.
+
+    -   A window opens with the tile from above, from the front and from the
+        side.  Its type is easy to read.  Each map shows you as a dot with an
+        arrow, the part of the cut in your view in pale yellow, the tile's
+        walls in colors, and some of the objects as small dots.
+    -   Fly, turn and roll in the main view:  the maps follow without a lag,
+        and the view moves as smoothly as with the window closed.  Fly through
+        a wall:  your dot comes back in through the wall of the same color.
+    -   Drag on each map:  the view follows the mouse and doesn't turn.  With
+        the Option key it turns to the place under the mouse.  Scroll on each
+        map, with a trackpad and with a mouse:  the maps go through the tile
+        slice by slice.  Note whether each does what you expect of it.
+    -   Click Back several times:  it retraces your way.  Roll the view, and
+        click Level View:  the tile's top is up again.
+    -   Check Same wall colors in the view:  the walls in the view take the
+        colors that they have on the maps, and the wall straight ahead has the
+        color of the bar beside the texts.  Uncheck it.
+    -   Click the question mark:  the help is easy to read.
+    -   Make the window smaller, larger and wide:  the maps stay square, and
+        no text is cut off.  Turn on the light background (Light tab):  the
+        window turns light.
+    -   Open 3-Torus:  the maps show a box.  Open Poincare Dodecahedral Space:
+        the walls curve.  Open 3-Sphere (Spherical folder):  the window says
+        that the space has no walls.
+    -   Open the Deep Field window:  the maps step aside, and they come back
+        with the main window.  Choose Window > Deep Fields Side by Side:  they
+        close.
+    -   Quit with the Maps window open, and open the program:  the window is
+        back, where it was.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -2826,6 +3021,8 @@ test-gpu-dense.cpp              test 20's GPU part (since version 6.3.12)
 test-synthetic.c                test 21 (since version 6.3.13);  also draws a
                                 picture of any view (see "The synthetic deep
                                 field's numbers")
+test-maps.c                     test 23 (since version 6.3.14);  also draws the
+                                maps of any space
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
@@ -2834,6 +3031,7 @@ support/gpu/gpu_bridge.c, .h    what the GPU tests need from the C code
 support/gpu/before-the-view/    the GPU source of 7 December 2026, just before
                                 the view (commit 548e61a), for test 4
 support/linux/                  the stand-ins for Linux
+support/spaces/                 two spaces for test 23 (since version 6.3.14)
 support/breakages.py            the deliberate breakages
 support/dots/make-dot-light.py  works out the steady dots' light table,
                                 CurvedSpacesDotLight.h (since version 6.3.9;
@@ -2898,6 +3096,7 @@ support/ci/panel-pictures.sh    the panel's pictures and its layout report
                                 (macOS;  since version 6.3.6)
 support/ci/saved-views.sh       test 17 (macOS;  since version 6.3.7)
 support/ci/synthetic-field.sh   test 22 (macOS;  since version 6.3.13)
+support/ci/maps-window.sh       test 24 (macOS;  since version 6.3.14)
 support/ci/print-pictures.sh    puts test 12's pictures of the Deep Field
                                 window into the job's log (macOS;  since
                                 version 6.3.8)

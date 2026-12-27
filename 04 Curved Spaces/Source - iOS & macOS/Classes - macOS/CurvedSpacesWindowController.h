@@ -7,6 +7,7 @@
 //	Modified December 2026 (version 6.3.3):  added the field-of-view commands of the View menu.
 //	Modified December 2026 (version 6.3.7):  added the saved views' commands of the Space menu.
 //	Modified December 2026 (version 6.3.13):  added the synthetic deep field's commands.
+//	Modified December 2026 (version 6.3.14):  added the Maps window's command.
 
 #import "GeometryGamesWindowController.h"
 #import "CurvedSpaces-Common.h"	//	for #defined symbols
@@ -58,6 +59,7 @@
 - (void)commandOpenSavedView:(id)sender;		//	added December 2026 (version 6.3.7):  an item of Open Saved View
 - (void)commandSyntheticField:(id)sender;		//	added December 2026 (version 6.3.13)
 - (void)commandBesideRealField:(id)sender;		//	added December 2026 (version 6.3.13)
+- (void)commandMaps:(id)sender;					//	added December 2026 (version 6.3.14)
 
 - (void)languageDidChange;
 

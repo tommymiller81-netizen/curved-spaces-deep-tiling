@@ -662,7 +662,8 @@ extern NSURL	*DeepFieldReleaseAssetURL(NSData *aReleases, const char *aFileName)
 //	the panel steps aside, and when the main window becomes key again the panel comes back as it was (shown,
 //	not made key).  Command-D or the panel's close button, while the panel is aside, is the user's own say:
 //	the panel then shows or hides as asked, and doesn't come back by itself (-panelToggledByUser).  The panel
-//	that steps aside isn't remembered as hidden for the next launch.
+//	that steps aside isn't remembered as hidden for the next launch.  Since version 6.3.14 the Maps window
+//	has a minder too, and does as the panel does.
 typedef NS_ENUM(NSInteger, DeepFieldPanelChoice)
 {
 	DeepFieldPanelHides = 0,

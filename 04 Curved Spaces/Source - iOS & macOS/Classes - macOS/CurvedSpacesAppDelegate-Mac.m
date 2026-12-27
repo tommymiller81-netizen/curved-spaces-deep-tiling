@@ -7,6 +7,7 @@
 //	Modified December 2026 (version 6.3.3):  added Settings…, the field-of-view items and Help > Cheat Sheet;
 //	every menu key now comes from the settings (CurvedSpacesSettings.m), and a game controller flies too.
 //	Modified December 2026 (version 6.3.7):  added the Space menu's saved views (CurvedSpacesSavedViews.m).
+//	Modified December 2026 (version 6.3.14):  added Window > Maps (CurvedSpacesMapsWindow.m).
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
@@ -488,6 +489,9 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		[theMenu addItemWithTitle:@"Zoom"
 			action:@selector(performZoom:) keyEquivalent:@""];
 		[theMenu addItem:[NSMenuItem separatorItem]];
+		//	Added December 2026 (version 6.3.14):  the tile from above, from the front and from the side.
+		[theMenu addItemWithTitle:@"Maps"
+			action:@selector(commandMaps:) keyEquivalent:@""];
 		//	Added December 2026 (version 6.1):  a real deep field beside the main view, at its scale.
 		[theMenu addItemWithTitle:@"Deep Field"
 			action:@selector(commandDeepField:) keyEquivalent:@""];

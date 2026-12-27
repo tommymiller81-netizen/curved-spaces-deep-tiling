@@ -5332,6 +5332,15 @@ bool DeepFieldWindowIsReachable(
 		[theHost commandBesideRealField:sender];
 }
 
+- (void)commandMaps:(id)sender
+{
+	//	Since version 6.3.14:  Window > Maps
+	id	theHost	= itsHost;
+
+	if ([theHost respondsToSelector:@selector(commandMaps:)])
+		[theHost commandMaps:sender];
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)aMenuItem
 {
 	//	Every item that comes here is enabled, as it was before this method was written;
@@ -5340,7 +5349,8 @@ bool DeepFieldWindowIsReachable(
 
 	if ([aMenuItem action] == @selector(commandDeepTilingPanel:)	//	since version 6.3.11:  as the main window says
 	 || [aMenuItem action] == @selector(commandSyntheticField:)		//	since version 6.3.13
-	 || [aMenuItem action] == @selector(commandBesideRealField:))
+	 || [aMenuItem action] == @selector(commandBesideRealField:)
+	 || [aMenuItem action] == @selector(commandMaps:))				//	since version 6.3.14
 		return ([theHost respondsToSelector:@selector(validateMenuItem:)] ? [theHost validateMenuItem:aMenuItem] : NO);
 	if ([aMenuItem action] == @selector(commandDeepField:))
 		[aMenuItem setState:NSControlStateValueOn];
@@ -8625,11 +8635,11 @@ void DeepFieldSetPanelChoice(
 	NSArray<NSArray *>	*theChoices	=
 	@[
 		@[@(DeepFieldPanelHides),		@"Hide the Deep Tiling Panel",
-			@"The panel hides while the Deep Field window is in front, and comes back when you click the main window."],
+			@"The panel hides while the Deep Field window is in front, and comes back when you click the main window.  The Maps window does as the panel does."],
 		@[@(DeepFieldPanelGoesBehind),	@"Put the Deep Tiling Panel Behind It",
-			@"The panel goes behind the Deep Field window while that is in front, and comes back in front when you click the main window."],
+			@"The panel goes behind the Deep Field window while that is in front, and comes back in front when you click the main window.  The Maps window does as the panel does."],
 		@[@(DeepFieldPanelStays),		@"Keep the Deep Tiling Panel in Front",
-			@"The panel stays in front of every window of the program, as up to version 6.3.10."]
+			@"The panel stays in front of every window of the program, as up to version 6.3.10.  The Maps window does as the panel does."]
 	];
 	NSMenuItem	*theItem;
 

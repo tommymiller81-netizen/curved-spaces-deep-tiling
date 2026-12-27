@@ -1702,6 +1702,45 @@ unsigned int GetDirichletDomainFaces(
 	return theNumFaces;
 }
 
+unsigned int GetDirichletDomainFaceHues(
+	DirichletDomain	*aDirichletDomain,
+	unsigned int	aMaxNumFaces,	//	how many the array has room for
+	double			someHues[],		//	output:  0 = red, 1/3 = green, 2/3 = blue
+	bool			someMirrors[])	//	output:  is the face its own partner, a mirror?
+{
+	//	Added December 2026 (version 6.3.14), for the maps:  the hues that AssignFaceColors() gave the
+	//	faces, in the order of GetDirichletDomainFaces().  The two faces of a pair have the same one.
+	//	Returns the number of faces, 0 for a 3-sphere, whatever the arrays' room.
+	HEFace			*theFace,
+					*theMate;
+	unsigned int	theNumFaces,
+					theNumColors;
+
+	if (aDirichletDomain == NULL)
+		return 0;
+
+	theNumColors = 0;
+	for (theFace = aDirichletDomain->itsFaceList; theFace != NULL; theFace = theFace->itsNext)
+		if (theNumColors <= theFace->itsColorIndex)
+			theNumColors = theFace->itsColorIndex + 1;
+
+	theNumFaces = 0;
+	for (theFace = aDirichletDomain->itsFaceList; theFace != NULL; theFace = theFace->itsNext)
+	{
+		if (theNumFaces < aMaxNumFaces)
+		{
+			someHues[theNumFaces]		= (double) theFace->itsColorIndex / (double) theNumColors;
+			someMirrors[theNumFaces]	= (theFace->itsMatrix.itsParity == ImageNegative);
+			for (theMate = aDirichletDomain->itsFaceList; theMate != NULL; theMate = theMate->itsNext)
+				if (theMate != theFace && theMate->itsColorIndex == theFace->itsColorIndex)
+					someMirrors[theNumFaces] = false;
+		}
+		theNumFaces++;
+	}
+
+	return theNumFaces;
+}
+
 static void ComputeOutradius(
 	DirichletDomain	*aDirichletDomain)
 {

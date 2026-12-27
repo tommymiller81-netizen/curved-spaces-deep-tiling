@@ -1,0 +1,27 @@
+#	A flat torus between two mirrors
+#
+#	For the tests (see "Read Me - Tests.txt").  Made in December 2026 (version 6.3.14).
+#	A box 1.0 by 0.8 by 0.6:  its left and right walls are glued to each other, and so are
+#	the bottom and the top;  the front and the back are mirrors.  So several of the tile's
+#	corners carry the same object, and several tiles share it, as in "Ten mirrors and
+#	two glued walls.gen".
+
+   1.0   0.0   0.0   0.0
+   0.0   1.0   0.0   0.0
+   0.0   0.0   1.0   0.0
+   1.0   0.0   0.0   1.0
+
+   1.0   0.0   0.0   0.0
+   0.0   1.0   0.0   0.0
+   0.0   0.0   1.0   0.0
+   0.0   0.8   0.0   1.0
+
+   1.0   0.0   0.0   0.0
+   0.0   1.0   0.0   0.0
+   0.0   0.0  -1.0   0.0
+   0.0   0.0   0.6   1.0
+
+   1.0   0.0   0.0   0.0
+   0.0   1.0   0.0   0.0
+   0.0   0.0  -1.0   0.0
+   0.0   0.0  -0.6   1.0

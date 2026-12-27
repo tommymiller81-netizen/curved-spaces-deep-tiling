@@ -1837,6 +1837,8 @@ extern double		TileReach(ModelData *md, const double someKleinRadii[NUM_OBJECT_S
 extern MatrixList	*GetDirichletDomainFacePairings(DirichletDomain *aDirichletDomain);	//	added November 2026 (version 3)
 extern unsigned int	GetDirichletDomainFaces(DirichletDomain *aDirichletDomain, unsigned int aMaxNumFaces,
 						Vector someHalfspaces[], Matrix someMatrices[]);				//	added December 2026 (version 6.3.13)
+extern unsigned int	GetDirichletDomainFaceHues(DirichletDomain *aDirichletDomain, unsigned int aMaxNumFaces,
+						double someHues[], bool someMirrors[]);							//	added December 2026 (version 6.3.14)
 extern double		VertexFigureScaleLimit(DirichletDomain *aDirichletDomain);				//	added November 2026 (version 3)
 extern ErrorText	RescaleVertexFigures(DirichletDomain *aDirichletDomain, double aScale);	//	added November 2026 (version 3)
 #ifdef START_OUTSIDE
