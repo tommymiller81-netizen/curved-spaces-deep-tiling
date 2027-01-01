@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        change: [as-it-was, guard, settings-and-sizes, digits, card, rows, corner]
+        change: [digits, guard, card, rows, corner]
     timeout-minutes: 45
     steps:
       - name: Get the source

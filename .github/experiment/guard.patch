@@ -1,8 +1,8 @@
 diff --git a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m
-index d6e38a4..28658ac 100644
+index d6e38a4..0b43e8a 100644
 --- a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m	
 +++ b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m	
-@@ -4646,6 +4646,201 @@ static void WatchForHang(void)
+@@ -4646,6 +4646,202 @@ static void WatchForHang(void)
  	});
  }
  
@@ -198,13 +198,14 @@ index d6e38a4..28658ac 100644
 +	for (i = 1; i < 64; i++)
 +		if (gHist[i] > 0)
 +			fprintf(stderr, "  %u: %u", i, gHist[i]);
++	fprintf(stderr, ";  one part was moved %u times in a row at most, and the program has given in %u times", MostMovesInARow(), NumTimesGivenIn());
 +	fprintf(stderr, "\n");
 +}
 +
  @implementation CurvedSpacesWindowController (ExplanationsTest)
  
  - (void)runExplanationsTest
-@@ -4703,6 +4898,7 @@ static void WatchForHang(void)
+@@ -4703,6 +4899,7 @@ static void WatchForHang(void)
  	gVisitedKinds	= [NSMutableSet set];
  	gLastSign		= theStart;
  	WatchForHang();
@@ -212,7 +213,16 @@ index d6e38a4..28658ac 100644
  	WatchForQuestions();
  	StayOffline();
  	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] lockModelData:&md];
-@@ -4728,6 +4924,9 @@ static void WatchForHang(void)
+@@ -4716,6 +4913,8 @@ static void WatchForHang(void)
+ 	{
+ 		if ((theParts[i].itsLaunches & (1 << (theLaunch - 1))) == 0)
+ 			continue;
++		if (theParts[i].itsPart != TestStart && theParts[i].itsPart != MakeStandInField && theParts[i].itsPart != OpenEachOnce && theParts[i].itsPart != TestSettings && theParts[i].itsPart != TestSizes)
++			continue;
+ 		thePartStart = Now();
+ 		@try	//	(a part that fails doesn't keep the others from being tested)
+ 		{
+@@ -4728,6 +4927,9 @@ static void WatchForHang(void)
  		gQuestionExpected	= false;
  		gSheetExpected		= false;
  		fprintf(stderr, "explanations:  %s:  %.0f seconds;  so far %u checks, %u failed\n", theParts[i].itsName, Now() - thePartStart, gNumChecks, gNumFailures);
@@ -222,31 +232,77 @@ index d6e38a4..28658ac 100644
  	}
  
  	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "
+diff --git a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesRoundControls.h b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesRoundControls.h
+index 55ffb7a..8113a2e 100644
+--- a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesRoundControls.h	
++++ b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesRoundControls.h	
+@@ -208,6 +208,11 @@ extern NSString	*TextCutOff(NSView *aControl);
+ //	all is well.  Of a list that scrolls, the rows in sight.  (For the tests, of every window.)
+ extern NSArray<NSString *>	*LayoutProblems(NSView *aView);
+ 
++//	How often the Mac has moved one part of a window at most before the run loop went round, and how often the program has
++//	given in and left a part where the Mac wants it.  (For the tests:  it should never have to, see MAX_MOVES_IN_A_ROW.)
++extern unsigned int	MostMovesInARow(void);
++extern unsigned int	NumTimesGivenIn(void);
++
+ //	A view for a window or a popover that has aRoom for it:  in the size that the user chose, or the largest one
+ //	below it for which there is room.  Without room for the smallest it scrolls.
+ extern NSView	*ViewInLookSize(NSView *aView, NSSize aRoom);
 diff --git a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesRoundControls.m b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesRoundControls.m
-index 5a3a912..06b8823 100644
+index 5a3a912..edaa1e0 100644
 --- a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesRoundControls.m	
 +++ b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesRoundControls.m	
-@@ -964,6 +964,7 @@ static void FillPressed(
+@@ -964,6 +964,8 @@ static void FillPressed(
  
  @interface CurvedSpacesScaledView ()
  - (void)putPartsOnPixelsOf:(NSView *)aView;	//	unless the program is laying them out now
-+- (bool)hasGivenIn;							//	to the Mac, see MAX_MOVES_IN_A_ROW
++- (void)countMoveOf:(NSView *)aView;		//	by the Mac, see MAX_MOVES_IN_A_ROW
++- (bool)hasGivenIn;
  @end
  
  static void	LetPartsFollow(NSView *aView, NSSize anOldSize);	//	see "parts that follow another size" below
-@@ -1649,7 +1650,7 @@ void SetFrameExactly(
- 	if (theDocument == nil || IsMacsOwnView(theDocument))
- 	{
- 		[super resizeSubviewsWithOldSize:anOldSize];
--		if ([theDocument isKindOfClass:[NSTableView class]])
-+		if ([theDocument isKindOfClass:[NSTableView class]] && (gPlacing > 0 || ! [[self scaledViewAround] hasGivenIn]))
- 			KeepColumnFitted((NSTableView *) theDocument);
- 		return;
- 	}
-@@ -1663,17 +1664,20 @@ void SetFrameExactly(
- 	[self putPartsOnPixels];
+@@ -1619,6 +1621,20 @@ void SetFrameExactly(
+ #pragma mark what scrolls by whole pixels
+ 
+ @implementation CurvedSpacesClipView
++{
++	NSPoint	itsLastPlace;	//	how far its contents were scrolled last
++}
++
++- (instancetype)initWithFrame:(NSRect)aFrame
++{
++	self = [super initWithFrame:aFrame];
++	if (self != nil)
++	{
++		[self setPostsBoundsChangedNotifications:YES];
++		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(boundsDidChange:) name:NSViewBoundsDidChangeNotification object:self];
++	}
++	return self;
++}
+ 
+ - (void)dealloc
+ {
+@@ -1630,6 +1646,32 @@ void SetFrameExactly(
+ 	[self putOnPixels];	//	(in case the Mac has scrolled in a way of its own)
  }
  
++- (void)boundsDidChange:(NSNotification *)aNotification
++{
++	//	Nobody scrolls by less than a pixel.  That was the Mac, which puts the contents right when it lays out the window.
++	const NSPoint	theOldPlace	= itsLastPlace;
++
++	itsLastPlace = [self bounds].origin;
++	if (gPlacing == 0 && [self window] != nil && ! NSEqualPoints(itsLastPlace, theOldPlace) && [self isWithinPixel:itsLastPlace of:theOldPlace])
++		[[self scaledViewAround] countMoveOf:self];
++}
++
++- (bool)isWithinPixel:(NSPoint)aPoint of:(NSPoint)anotherPoint
++{
++	const CGFloat	thePixels	= [[self window] backingScaleFactor] * ScaleOfView(self);	//	for a point of this view
++
++	return (thePixels * fabs(aPoint.x - anotherPoint.x) < 0.999 && thePixels * fabs(aPoint.y - anotherPoint.y) < 0.999);
++}
++
 +- (CurvedSpacesScaledView *)scaledViewAround
 +{
 +	NSView	*theView	= [self superview];
@@ -256,6 +312,19 @@ index 5a3a912..06b8823 100644
 +	return (CurvedSpacesScaledView *) theView;
 +}
 +
+ - (CGFloat)widthOfPage
+ {
+ 	//	The scroll view's own width, less the scroll bar's where that has a place beside the page.  The Mac puts this view's
+@@ -1649,7 +1691,7 @@ void SetFrameExactly(
+ 	if (theDocument == nil || IsMacsOwnView(theDocument))
+ 	{
+ 		[super resizeSubviewsWithOldSize:anOldSize];
+-		if ([theDocument isKindOfClass:[NSTableView class]])
++		if ([theDocument isKindOfClass:[NSTableView class]] && (gPlacing > 0 || ! [[self scaledViewAround] hasGivenIn]))
+ 			KeepColumnFitted((NSTableView *) theDocument);
+ 		return;
+ 	}
+@@ -1666,14 +1708,8 @@ void SetFrameExactly(
  - (void)putPartsOnPixels
  {
  	//	The Mac has given this view another place or size by itself, for a scroll bar that no longer shows, say.
@@ -272,15 +341,24 @@ index 5a3a912..06b8823 100644
  }
  
  - (void)setFrame:(NSRect)aFrame
-@@ -1761,9 +1765,34 @@ void ScrollByWholePixels(
+@@ -1707,6 +1743,8 @@ void SetFrameExactly(
+ 
+ 	if ([self window] == nil || [self documentView] == nil || thePixels * theScale <= 0.0)
+ 		return aPoint;
++	if (gPlacing == 0 && [[self scaledViewAround] hasGivenIn] && [self isWithinPixel:aPoint of:theOld])
++		return theOld;
+ 	thePlace = [self convertPoint:NSMakePoint(theCorner.x - aPoint.x + theOld.x, theCorner.y - aPoint.y + theOld.y) toView:nil];
+ 	return NSMakePoint(	aPoint.x - (WholePixel(thePixels * thePlace.x) / thePixels - thePlace.x) / theScale,
+ 						aPoint.y + (WholePixel(thePixels * thePlace.y) / thePixels - thePlace.y) / ([self isFlipped] ? theScale : -theScale));
+@@ -1761,9 +1799,34 @@ void ScrollByWholePixels(
  #pragma mark -
  #pragma mark a view shown larger
  
-+//	The Mac lays out a window once more after each layout in which something has moved.  If it ever wanted one of the parts
-+//	where this program doesn't, the two would move it to and fro, and the Mac ends a program whose window it has laid out
-+//	more often in a row than that has views.  So the program gives in first.  It puts right what the Mac has moved only so
-+//	often, and tries it once more when the run loop has gone round.  A part that stays where the Mac wants it may look a
-+//	little soft there, and that's all.
++//	The Mac lays out a window once more after each layout in which something has moved.  If it ever wanted a part where this
++//	program doesn't, the two would move that to and fro, and the Mac ends a program whose window it has laid out more often
++//	in a row than that has views.  So the program gives in first.  It puts right what the Mac has moved only so often, and
++//	tries it once more when the run loop has gone round.  What then stays where the Mac wants it may look a little soft
++//	there, and that's all.
 +
 +#define MAX_MOVES_IN_A_ROW	12
 +#define RETRY_PAUSE			1.0		//	seconds
@@ -308,7 +386,7 @@ index 5a3a912..06b8823 100644
  }
  
  - (instancetype)initWithView:(NSView *)aView factor:(CGFloat)aFactor
-@@ -1820,10 +1849,46 @@ void ScrollByWholePixels(
+@@ -1820,10 +1883,46 @@ void ScrollByWholePixels(
  
  - (void)putPartsOnPixelsOf:(NSView *)aView
  {
@@ -328,8 +406,8 @@ index 5a3a912..06b8823 100644
 +
 +	if (itsMoves == nil)
 +		itsMoves = [NSMapTable strongToStrongObjectsMapTable];
-+	if ([itsMoves count] == 0)	//	(the Mac has done with the window before this comes)
-+		dispatch_async(dispatch_get_main_queue(), ^{ [self forgetMoves]; });
++	if ([itsMoves count] == 0)
++		dispatch_async(dispatch_get_main_queue(), ^{ [self forgetMoves]; });	//	(when the Mac has done with the window)
 +	[itsMoves setObject:@(theCount) forKey:aView];
 +	gMostMovesInARow = MAX(gMostMovesInARow, theCount);
 +	if (theCount > MAX_MOVES_IN_A_ROW && ! itsGivenInFlag)
@@ -356,7 +434,7 @@ index 5a3a912..06b8823 100644
  - (void)frameDidChange:(NSNotification *)aNotification
  {
  	//	The program, or the Mac for it, has given a view another place or size.
-@@ -1831,6 +1896,9 @@ void ScrollByWholePixels(
+@@ -1831,6 +1930,9 @@ void ScrollByWholePixels(
  
  	if (gPlacing > 0 || itsPartsAreOff || [self window] == nil || [theView window] != [self window] || ! IsPartOfView(theView, self))
  		return;

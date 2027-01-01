@@ -1,5 +1,5 @@
 diff --git a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m
-index d6e38a4..28658ac 100644
+index d6e38a4..7b2c948 100644
 --- a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m	
 +++ b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m	
 @@ -4646,6 +4646,201 @@ static void WatchForHang(void)
@@ -212,7 +212,16 @@ index d6e38a4..28658ac 100644
  	WatchForQuestions();
  	StayOffline();
  	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] lockModelData:&md];
-@@ -4728,6 +4924,9 @@ static void WatchForHang(void)
+@@ -4716,6 +4912,8 @@ static void WatchForHang(void)
+ 	{
+ 		if ((theParts[i].itsLaunches & (1 << (theLaunch - 1))) == 0)
+ 			continue;
++		if (theParts[i].itsPart != TestStart && theParts[i].itsPart != MakeStandInField && theParts[i].itsPart != OpenEachOnce && theParts[i].itsPart != TestSettings && theParts[i].itsPart != TestSizes)
++			continue;
+ 		thePartStart = Now();
+ 		@try	//	(a part that fails doesn't keep the others from being tested)
+ 		{
+@@ -4728,6 +4926,9 @@ static void WatchForHang(void)
  		gQuestionExpected	= false;
  		gSheetExpected		= false;
  		fprintf(stderr, "explanations:  %s:  %.0f seconds;  so far %u checks, %u failed\n", theParts[i].itsName, Now() - thePartStart, gNumChecks, gNumFailures);
