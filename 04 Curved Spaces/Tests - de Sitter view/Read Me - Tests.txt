@@ -2577,20 +2577,20 @@ What the tests check
 
     In a list one column takes what the others leave.  The program works out
     all the widths anew each time, in whole points.  The Mac gives each column,
-    with the room beside it, whole pixels of the screen, and rounds them up, so
-    the program reckons with that.  The test does so in another way, a point at
-    a time, for random columns and lists in each size of the letters, on a
-    screen with one pixel to a point and on one with four, and in every second
-    one with an edge that the user has just drawn:  both ways must agree, and
-    the columns must fill the list to a point and never be wider.  After five
-    other widths of the list, some of them far too small, each column must be
-    as wide as before.
+    with the room beside it, whole pixels of the screen, the nearest number of
+    them, and a half one rounded up, so the program reckons with that.  The
+    test does so in another way, a point at a time, for random columns and
+    lists in each size of the letters, on a screen with one pixel to a point
+    and on one with four, and in every second one with an edge that the user
+    has just drawn:  both ways must agree, and the columns must fill the list
+    to a point and never be wider.  After five other widths of the list, some
+    of them far too small, each column must be as wide as before.
 
     The pages of Help and the thanks must have the same colors, a dark one
     wherever there is a light one, letters of 12 to 24 points in the system's
     own typeface, and no texture.
 
-    The full set makes 1,995,089 checks and the short set 133,219, and all
+    The full set makes 1,995,085 checks and the short set 133,221, and all
     pass.  The least contrast of a text on its ground is 5.94, and 3.04 while
     it's dimmed.
 
@@ -2639,18 +2639,18 @@ What the tests check
     chosen, and a page must be as wide as its window leaves it, with scroll
     bars that always show too.
     (10) In a list one column takes what the others leave.  The Mac must round
-    the place of each one up to whole pixels, since the program reckons with
-    that.  (At first it didn't, and at 150 percent a list could be up to two
-    thirds of a point wider than its place.)  The mouse draws the column's edge
-    and that of another one to both sides, and one far too wide:  each time
-    what one column gets the other must give, the columns must fill the list,
-    and none may be smaller than its least width.  (The Mac holds the edge of a
-    column that it may resize itself, where the list has no room for a wider
-    one.  So at first some edges could be drawn only to the left.)  Then the
-    list takes 40 other widths, some of them far too small for its columns,
-    after which each column must be as wide as the mouse has left it.  A width
-    that anything else than the mouse has changed must go back by itself.  And
-    a list whose columns can't fit must be noticed.
+    the place of each one to the nearest whole pixel, and a half one up, since
+    the program reckons with that.  (At first it didn't, and at 150 percent a
+    list could be up to two thirds of a point wider than its place.)  The mouse
+    draws the column's edge and that of another one to both sides, and one far
+    too wide:  each time what one column gets the other must give, the columns
+    must fill the list, and none may be smaller than its least width.  (The Mac
+    holds the edge of a column that it may resize itself, where the list has no
+    room for a wider one.  So at first some edges could be drawn only to the
+    left.)  Then the list takes 40 other widths, some of them far too small for
+    its columns, after which each column must be as wide as the mouse has left
+    it.  A width that anything else than the mouse has changed must go back by
+    itself.  And a list whose columns can't fit must be noticed.
     (11) The Mac's layouts of a window must come to rest (see test 27).  A
     window like Settings, with a page on one tab and a list with headings on
     another, takes 150 sizes, tabs and scrolled places at random in each size
@@ -2865,7 +2865,7 @@ every sixth one, beginning with the second, as GitHub's six computers share
 the list out (three in version 6.3.13, and four from version 6.3.14 to version
 6.3.17), and with the names of breakages (A07 P48) only those.
 
-The list has 479 breakages.  31 are of what version 6.2 added on 9 December
+The list has 480 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -3126,27 +3126,28 @@ had characters that are cut off and settings that are on by several numbers.
 The windows, the files and the copying are Objective-C:  tests 31 and 27 run
 them on GitHub's Mac.
 
-38 (U01 to U38) are of version 6.3.18's look.  The colors:  a light one a shade
-off the table, a dark page in light windows, quiet text too quiet, the text on
-the main button in the wrong color, the main color a red, and marks that hardly
-show.  What is held down:  tinted too much for its name, or not at all.  What
-is dimmed:  too faint to read, or as strong as the rest.  The sizes:  the
-starting one too small or changed, two in the wrong order, one never found, a
-saved number that makes no sense taken as it is, a size larger than the one
-chosen or than the room, the first one with room in place of the largest, a
-room that is exactly large enough refused, and the size that fits rounded up,
-not in whole percents, or beyond its limits.  The pages:  a light color among
-the dark ones of How to Fly, letters of 10 points there, a page that stays
-light in dark windows, a texture behind the thanks, and another typeface for
-the translators.  The explanation of the new choice in three sentences.  The
-cheat sheet light in dark windows, and its colors for a screen on paper too.
-And the columns of a list:  narrow ever after once the list was too narrow, an
-edge that forgets where the user has drawn it, columns up to a point too wide
-in all, the first one giving way in place of the last, the fitted one's own
-edge springing back, and the columns' places without the Mac's rounding or
-without the room between them.  Tests 32, 25 and 14 noticed all 38 on 1 January
-2027, U10 once test 32 looked at dimmed names too.  The windows themselves are
-Objective-C:  tests 33 and 27 run them on GitHub's Mac.
+    39 (U01 to U39) are of version 6.3.18's look.  The colors:  a light one a
+    shade off the table, a dark page in light windows, quiet text too quiet,
+    the text on the main button in the wrong color, the main color a red, and
+    marks that hardly show.  What is held down:  tinted too much for its name,
+    or not at all.  What is dimmed:  too faint to read, or as strong as the
+    rest.  The sizes:  the starting one too small or changed, two in the wrong
+    order, one never found, a saved number that makes no sense taken as it is,
+    a size larger than the one chosen or than the room, the first one with room
+    in place of the largest, a room that is exactly large enough refused, and
+    the size that fits rounded up, not in whole percents, or beyond its limits.
+    The pages:  a light color among the dark ones of How to Fly, letters of 10
+    points there, a page that stays light in dark windows, a texture behind the
+    thanks, and another typeface for the translators.  The explanation of the
+    new choice in three sentences.  The cheat sheet light in dark windows, and
+    its colors for a screen on paper too.  And the columns of a list:  narrow
+    ever after once the list was too narrow, an edge that forgets where the
+    user has drawn it, columns up to a point too wide in all, the first one
+    giving way in place of the last, the fitted one's own edge springing back,
+    and the columns' places without the Mac's rounding, always rounded up, or
+    without the room between them.  Tests 32, 25 and 14 noticed all 39 on 1
+    January 2027, U10 once test 32 looked at dimmed names too.  The windows
+    themselves are Objective-C:  tests 33 and 27 run them on GitHub's Mac.
 
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of

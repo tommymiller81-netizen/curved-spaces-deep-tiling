@@ -692,35 +692,37 @@ static double Brightness(NSBitmapImageRep *aPicture, NSInteger anX, NSInteger aY
 	return (double) MAX(theSamples[0], MAX(theSamples[1], theSamples[2])) / 255.0;
 }
 
-static double InkOnScreen(WKWebView *aPage, NSString *aName)
+static double InkIn(NSBitmapImageRep *aPicture, NSString *aName)	//	how much of a page's picture stands out from the page's ground
 {
-	//	How much of a page's place on the screen stands out from the page's ground.  (Less than 0.0 if nobody takes the
-	//	picture.)
-	NSRect				thePlace		= ScreenFrame(aPage, [aPage visibleRect]);
-	NSBitmapImageRep	*thePicture;
-	double				theGround;
-	unsigned int		theNumPixels	= 0,
-						theNumOthers	= 0;
-	NSInteger			x,
-						y;
+	double			theGround;
+	unsigned int	theNumPixels	= 0,
+					theNumOthers	= 0;
+	NSInteger		x,
+					y;
+
+	CHECK([aPicture bitsPerSample] == 8 && [aPicture samplesPerPixel] >= 3, @"the picture %@ has three colors of 8 bits", aName);
+	if ([aPicture bitsPerSample] != 8 || [aPicture samplesPerPixel] < 3)
+		return 0.0;
+	theGround = Brightness(aPicture, 3, 3);
+	for (y = 0; y < [aPicture pixelsHigh]; y += 2)
+		for (x = 0; x < [aPicture pixelsWide]; x += 2)
+		{
+			theNumPixels++;
+			if (fabs(Brightness(aPicture, x, y) - theGround) > 0.35)
+				theNumOthers++;
+		}
+	return (double) theNumOthers / MAX(theNumPixels, 1);
+}
+
+static double InkOnScreen(WKWebView *aPage, NSString *aName)	//	less than 0.0 if nobody takes the picture
+{
+	NSRect	thePlace	= ScreenFrame(aPage, [aPage visibleRect]);
 
 	thePlace.size.width -= 24.0;	//	(there may be a scroll bar)
 	thePlace = NSIntegralRect(NSInsetRect(NSIntersectionRect(thePlace, ScreenRoom()), 2.0, 2.0));
 	if ( ! TakeScreenPicture(aName, thePlace) )
 		return -1.0;
-	thePicture	= [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:[gFolder stringByAppendingPathComponent:aName]]];
-	CHECK([thePicture bitsPerSample] == 8 && [thePicture samplesPerPixel] >= 3, @"the picture %@ has three colors of 8 bits", aName);
-	if ([thePicture bitsPerSample] != 8 || [thePicture samplesPerPixel] < 3)
-		return 0.0;
-	theGround	= Brightness(thePicture, 3, 3);
-	for (y = 0; y < [thePicture pixelsHigh]; y += 2)
-		for (x = 0; x < [thePicture pixelsWide]; x += 2)
-		{
-			theNumPixels++;
-			if (fabs(Brightness(thePicture, x, y) - theGround) > 0.35)
-				theNumOthers++;
-		}
-	return (double) theNumOthers / MAX(theNumPixels, 1);
+	return InkIn([NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:[gFolder stringByAppendingPathComponent:aName]]], aName);
 }
 
 static bool PlainPageShows(void)	//	whether the screen shows the text of any web page at all
@@ -4120,37 +4122,45 @@ static void TestPanelLooks(void)
 	RunFor(0.3);
 }
 
+static NSBitmapImageRep *OwnPictureOf(WKWebView *aPage)	//	as WebKit draws it for us, whatever the screen shows, or nil
+{
+	WKSnapshotConfiguration	*theWish		= [[WKSnapshotConfiguration alloc] init];
+	__block NSImage			*thePicture		= nil;
+	__block bool			theDoneFlag		= false;
+
+	[theWish setSnapshotWidth:@(2.0 * NSWidth([aPage bounds]))];
+	[aPage takeSnapshotWithConfiguration:theWish completionHandler:^(NSImage *anImage, NSError *anError)
+	{
+		(void) anError;
+		thePicture	= anImage;
+		theDoneFlag	= true;
+	}];
+	(void) WaitUntil(15.0, ^bool(void) { return theDoneFlag; });
+	return (thePicture != nil ? [NSBitmapImageRep imageRepWithData:[thePicture TIFFRepresentation]] : nil);
+}
+
 static void WritePageLooks(WKWebView *aPage, NSString *aName)	//	a page, which WritePicture() leaves empty
 {
 	const ColorsChoice		theOldChoice	= ColorsChoiceSetting();
-	WKSnapshotConfiguration	*theWish		= [[WKSnapshotConfiguration alloc] init];
-	__block NSImage			*thePicture;
-	__block bool			theDoneFlag;
 	NSBitmapImageRep		*thePixels;
 	NSString				*theFile;
+	double					theInk;
 	CGFloat					theBrightness;
 	int						i;
 
 	CHECK(WaitUntil(10.0, ^bool(void) { return PageShows(aPage); }), @"the page %@ shows once it has loaded", aName);
-	[theWish setSnapshotWidth:@(2.0 * NSWidth([aPage bounds]))];
 	for (i = 0; i < 2; i++)
 	{
 		SetColorsChoice(i == 0 ? ColorsDark : ColorsLight);
 		RunFor(0.5);
 		CheckPageOnScreen(aPage, [NSString stringWithFormat:@"%@-%s", aName, (i == 0 ? "dark" : "light")]);
-		thePicture	= nil;
-		theDoneFlag	= false;
-		[aPage takeSnapshotWithConfiguration:theWish completionHandler:^(NSImage *anImage, NSError *anError)
-		{
-			(void) anError;
-			thePicture	= anImage;
-			theDoneFlag	= true;
-		}];
-		CHECK(WaitUntil(15.0, ^bool(void) { return theDoneFlag; }) && thePicture != nil, @"a picture of the page %@ is made", aName);
-		thePixels	= (thePicture != nil ? [NSBitmapImageRep imageRepWithData:[thePicture TIFFRepresentation]] : nil);
+		thePixels	= OwnPictureOf(aPage);
+		CHECK(thePixels != nil, @"a picture of the page %@ is made", aName);
 		theFile		= [NSString stringWithFormat:@"look-%@-%s.jpg", aName, (i == 0 ? "dark" : "light")];
 		CHECK([[thePixels representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.75}]
 					writeToFile:[gFolder stringByAppendingPathComponent:theFile] atomically:YES], @"and written");
+		theInk = InkIn([NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:[gFolder stringByAppendingPathComponent:theFile]]], theFile);
+		CHECK(theInk >= PAGE_INK, @"the page %@ has its text in %s colors (%.1f percent of its own picture)", aName, (i == 0 ? "dark" : "light"), 100.0*theInk);
 		theBrightness = [[[thePixels colorAtX:3 y:3] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]] brightnessComponent];
 		CHECK(i == 0 ? theBrightness > 0.0 && theBrightness < 0.25 : theBrightness > 0.93, @"its ground is %s, as its window is (%g)", (i == 0 ? "dark" : "light"), theBrightness);
 	}
@@ -5136,6 +5146,14 @@ static void TryPage(WKWebView *aPage, NSString *aName)
 		RunFor(1.0);
 		fprintf(stderr, "pages:  %s, %s:  %.2f percent of ink\n", [aName UTF8String], theActions[i],
 			100.0*InkOnScreen(aPage, [NSString stringWithFormat:@"look-page-%@-way-%zu.jpg", aName, i]));
+	}
+	{
+		NSString	*theFile	= [NSString stringWithFormat:@"look-page-%@-own.jpg", aName];
+
+		[[OwnPictureOf(aPage) representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.75}]
+			writeToFile:[gFolder stringByAppendingPathComponent:theFile] atomically:YES];
+		fprintf(stderr, "pages:  %s, WebKit's own picture:  %.2f percent of ink\n", [aName UTF8String],
+			100.0*InkIn([NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:[gFolder stringByAppendingPathComponent:theFile]]], theFile));
 	}
 	[theWindow setLevel:NSNormalWindowLevel];
 }

@@ -773,13 +773,13 @@ static CGFloat PlaceOfWidth(NSTableView *aTable, CGFloat aWidth)	//	what a colum
 {
 	const CGFloat	thePixel	= 1.0 / (ScaleOfView(aTable) * [[aTable window] backingScaleFactor]);
 
-	return thePixel * ceil((aWidth + [aTable intercellSpacing].width) / thePixel - 1.0e-6);
+	return thePixel * floor((aWidth + [aTable intercellSpacing].width) / thePixel + 0.5 + 1.0e-6);
 }
 
 static void CheckRoundingOfColumns(NSTableView *aTable, NSString *aWhen)
 {
-	//	The Mac rounds the place of each column by itself up to whole pixels.  FitColumnsInRoom() reckons with that, or a list
-	//	would be up to a pixel wider for each of its columns than there is room.
+	//	The Mac rounds the place of each column by itself to the nearest whole pixel, and a half one up.  FitColumnsInRoom()
+	//	reckons with that, or a list would be up to half a pixel wider for each of its columns than there is room.
 	NSTableColumn	*theColumn	= [[aTable tableColumns] objectAtIndex:1];
 	const CGFloat	theOldWidth	= [theColumn width];
 	CGFloat			theWidth,
@@ -794,7 +794,7 @@ static void CheckRoundingOfColumns(NSTableView *aTable, NSString *aWhen)
 	}
 	[theColumn setWidth:theOldWidth];
 	printf("    %s:  columns of 100 to 111 points, with %g beside them, take %s\n", [aWhen UTF8String], [aTable intercellSpacing].width, [[thePlaces componentsJoinedByString:@", "] UTF8String]);
-	CHECK(theWorst < 1.0e-6, @"%@:  the Mac rounds the place of each column up to whole pixels (%g points off)", aWhen, theWorst);
+	CHECK(theWorst < 1.0e-6, @"%@:  the Mac rounds the place of each column to the nearest whole pixel, and a half one up (%g points off)", aWhen, theWorst);
 }
 
 static void CheckColumnsFill(SecondSheet *aSheet, CGFloat aFirst, CGFloat aSecond, NSString *aWhen)	//	the columns' widths, or 0.0 for what the other leaves

@@ -234,12 +234,12 @@ static void TestSizes(unsigned int aNumCases)
 
 #define MOST_COLUMNS	6
 
-static int PixelsFor(	//	what a column of a whole number of points takes, with its gap, rounded up
+static int PixelsFor(	//	what a column of a whole number of points takes, with its gap, rounded to the nearest (and a half up)
 	double			aWidth,
 	unsigned int	aGap,
 	unsigned int	aDensity)	//	pixels in four points
 {
-	return (((int) aWidth + (int) aGap) * (int) aDensity + 3) / 4;
+	return (((int) aWidth + (int) aGap) * (int) aDensity + 2) / 4;
 }
 
 static void FitColumnsByPoints(ListColumn *someColumns, unsigned int aNumColumns, unsigned int aFittedOne, unsigned int aDrawnOne,
@@ -363,13 +363,19 @@ static void TestSavedViewsColumns(void)
 	//	five pixels for two points, so 157 points, with the list's 17 for each column, take 393 pixels, which are 157.2 points.
 	memcpy(theColumns, theFirstOnes, sizeof(theColumns));
 	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, 755.0, 17.0, 0.4);
-	CHECK_WIDTHS(140.0, 246.0, 140.0, 160.0, "the Mac rounds each column up to whole pixels");
+	CHECK_WIDTHS(140.0, 246.0, 140.0, 160.0, "the Mac rounds the half pixels of three columns up");
 	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, 755.0, 17.0, 0.5);
 	CHECK_WIDTHS(140.0, 247.0, 140.0, 160.0, "where whole points are whole pixels it has nothing to round");
 	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, 568.8, 17.0, 0.4);
 	CHECK_WIDTHS(140.0, 100.0, 140.0, 120.0, "the last one gives way for the pixels too");
 	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, 568.4, 17.0, 0.4);
 	CHECK_WIDTHS(140.0, 101.0, 140.0, 119.0, "and a pixel less costs it a point, which the names have the pixels for");
+
+	//	On a plain screen there are five pixels for four points, so 157 points take 196 pixels (not 196.25, and not 197),
+	//	177 take 221, and 264 take 330:  943 in all, which is all that 755 points have.
+	memcpy(theColumns, theFirstOnes, sizeof(theColumns));
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, 755.0, 17.0, 0.8);
+	CHECK_WIDTHS(140.0, 247.0, 140.0, 160.0, "and a quarter of a pixel down");
 
 	#undef CHECK_WIDTHS
 }
@@ -413,7 +419,7 @@ static void TestColumns(unsigned int aNumCases)
 		CHECK(SameWidths(theColumns, theOthers, theCount), "%u columns, %u fitted, %u drawn, in %g, %g pixels a point and %u points beside each:  %s (%s by points)", theCount,
 			theFittedOne, theDrawnOne, theRoom, 1.0 / thePixel, theGap, WidthsInWords(theColumns, theCount), WidthsInWords(theOthers, theCount));
 
-		//	With what the Mac rounds up they are never wider than the room, and fill its whole pixels to within a point,
+		//	With what the Mac rounds they are never wider than the room, and fill its whole pixels to within a point,
 		//	unless they are all as narrow as they may be.
 		for (theSum = 0.0, j = 0; j < theCount; j++)
 			theSum += thePixel * PixelsFor(theColumns[j].itsWidth, theGap, theDensity);

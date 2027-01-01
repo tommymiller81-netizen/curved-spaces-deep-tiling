@@ -96,7 +96,8 @@ typedef struct
 #define NO_COLUMN	0xFFFFFFFFu
 
 //	Gives the columns their widths in a place aRoom points wide.  Each of them takes its width and aGap points more, which
-//	the Mac rounds up to whole pixels of aPixel points.  (A column that is hidden has the width 0 and takes nothing.)
+//	the Mac rounds to the nearest whole pixel, of aPixel points, and a half one up.  (A column that is hidden has the width 0
+//	and takes nothing.)
 //	aDrawnOne is the one whose edge the user has just drawn, or NO_COLUMN.  Each of the others has its own width wherever
 //	that leaves the fitted one its least.  If not even the least widths have the room, the columns are wider than that.
 extern void	FitColumnsInRoom(ListColumn *someColumns, unsigned int aNumColumns, unsigned int aFittedOne, unsigned int aDrawnOne,

@@ -128,12 +128,12 @@ double LookFactorToFit(
 	return aSmallestFactor;
 }
 
-static double PlaceOfColumn(	//	what it takes of the list, which the Mac rounds up to whole pixels
+static double PlaceOfColumn(	//	what it takes of the list, which the Mac rounds to the nearest whole pixel (and a half one up)
 	double	aWidth,
 	double	aGap,
 	double	aPixel)
 {
-	return (aWidth > 0.0 ? aPixel * ceil((aWidth + aGap - 2.0e-6) / aPixel) : 0.0);
+	return (aWidth > 0.0 ? aPixel * floor((aWidth + aGap) / aPixel + 0.5 + 1.0e-6) : 0.0);
 }
 
 static double WidthForPlace(	//	the largest in whole points that takes no more than that
@@ -141,7 +141,8 @@ static double WidthForPlace(	//	the largest in whole points that takes no more t
 	double	aGap,
 	double	aPixel)
 {
-	return floor(aPixel * floor((aPlace + 1.0e-6) / aPixel) - aGap + 1.0e-6);
+	//	(Half a pixel more than that place would already be rounded up to the next one.)
+	return ceil(aPixel * (floor((aPlace + 1.0e-6) / aPixel) + 0.5) - aGap - 1.0e-6) - 1.0;
 }
 
 static double GiveWay(	//	returns how much of its place it has given
