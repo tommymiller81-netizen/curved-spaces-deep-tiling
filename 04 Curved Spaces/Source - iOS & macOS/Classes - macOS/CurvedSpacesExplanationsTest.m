@@ -1192,6 +1192,8 @@ static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhic
 		CHECK(false, @"%@:  the pointer can't touch it for the %@ click (%@)", aName, aWhich, WhatLiesAt(aButton));
 		return;
 	}
+	if (hypot([NSEvent mouseLocation].x - thePoint.x, [NSEvent mouseLocation].y - thePoint.y) < 1.0)
+		PutPointerAway();	//	(the pointer has to come to it:  a button that came to a resting pointer doesn't explain itself)
 	PutPointer(thePoint);
 	theOnFlag = [Explainer() isOn];
 	if (theOnFlag)
@@ -3344,8 +3346,9 @@ static void TestNothingLeftOut(void)
 			continue;
 		theControls = [NSMutableArray array];
 		AddControls([theWindow contentView], true, theControls);
-		for (NSTitlebarAccessoryViewController *theAccessory in [theWindow titlebarAccessoryViewControllers])
-			AddControls([theAccessory view], true, theControls);
+		if ([theWindow styleMask] & NSWindowStyleMaskTitled)	//	(any other window throws an exception when asked)
+			for (NSTitlebarAccessoryViewController *theAccessory in [theWindow titlebarAccessoryViewControllers])
+				AddControls([theAccessory view], true, theControls);
 		for (NSView *theControl in theControls)
 		{
 			if ( ! IsOfThisProgram(theControl) )

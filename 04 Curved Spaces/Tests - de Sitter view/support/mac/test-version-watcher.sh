@@ -39,15 +39,24 @@ TARGET="-mmacosx-version-min=${MIN_MACOS:-11.0}"
 INCLUDES=(
 	-I "$COMMON"
 	-I "$COMMON/C code"
+	-I "$APPLE/Classes - iOS-macOS"
 	-I "$APPLE/Classes - macOS"
 	-I "$SHARED"
+	-I "$SHARED/Geometry Games Classes - iOS-macOS"
+	-I "$SHARED/Geometry Games Classes - macOS"
 	-I "$SHARED/Geometry Games Utilities"
 )
 
-#	The program's own code for the newer version, the About window and the explanations, and the test.
+#	The program's C code, as run-tests.sh compiles it for the other tests, with the tests' harness;  its own
+#	macOS code for the newer version, the About window and the explanations;  and the test.
 SOURCES=(
-	"$COMMON/C code/CurvedSpacesVersions.c"
-	"$COMMON/C code/CurvedSpacesExplanations.c"
+	"$COMMON/C code"/CurvedSpaces*.c
+	"$SHARED/Geometry Games Utilities/GeometryGamesColorSpaces.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesLocalization.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesMatrix44.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-Common.c"
+	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-SIMD.c"
+	"$TESTS/support/harness.c"
 	"$APPLE/Classes - macOS/CurvedSpacesExplained.m"
 	"$APPLE/Classes - macOS/CurvedSpacesVersionWatcher.m"
 	"$APPLE/Classes - macOS/CurvedSpacesAbout.m"

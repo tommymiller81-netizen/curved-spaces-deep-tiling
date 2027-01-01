@@ -203,6 +203,8 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	[theBox setUsesFontPanel:NO];
 	[theBox setAutomaticDataDetectionEnabled:NO];
 	[theBox setAutomaticLinkDetectionEnabled:NO];
+	[theBox setAutomaticQuoteSubstitutionEnabled:NO];	//	a note keeps the characters that you type, the names of keys among them
+	[theBox setAutomaticDashSubstitutionEnabled:NO];
 	[theBox setFont:[NSFont systemFontOfSize:aFontSize]];
 	[theBox setTextColor:[NSColor textColor]];
 	[theBox setTextContainerInset:NSMakeSize(4.0, 8.0)];
@@ -469,9 +471,14 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	}
 	itsCache = theCache;
 
+	//	The newest first.  Of two notes of the same second, the later one's file has a number after the time
+	//	("2027-01-01 04.41.12 2.csnote"), so the names are compared without their extension.
 	return [theList sortedArrayUsingDescriptors:@[
 				[NSSortDescriptor sortDescriptorWithKey:kNoteWritten ascending:NO],
-				[NSSortDescriptor sortDescriptorWithKey:kNotePath ascending:NO selector:@selector(localizedStandardCompare:)]]];
+				[NSSortDescriptor sortDescriptorWithKey:kNotePath ascending:NO comparator:^NSComparisonResult(id aPath, id anotherPath)
+				{
+					return [[aPath stringByDeletingPathExtension] localizedStandardCompare:[anotherPath stringByDeletingPathExtension]];
+				}]]];
 }
 
 - (unsigned int)numberWaiting
@@ -1022,6 +1029,11 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 
 - (BOOL)control:(NSControl *)aControl textView:(NSTextView *)aTextView doCommandBySelector:(SEL)aSelector
 {
+	if (aControl == itsGuest && aSelector == @selector(insertNewline:))	//	Return copies the note from here too
+	{
+		[self copyNote:aControl];
+		return YES;
+	}
 	if (aSelector == @selector(cancelOperation:) || aSelector == @selector(complete:))	//	(the box itself does the rest)
 		return [self doCommand:aSelector inWindow:[aControl window]];
 	return NO;

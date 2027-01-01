@@ -357,6 +357,10 @@ bool EditWithShortcut(
 		return true;
 	}
 
+	//	With nothing selected, -cut: and -copy: would empty the clipboard.
+	if ((theKey == EditCut || theKey == EditCopy) && [theText selectedRange].length == 0)
+		return true;
+
 	switch (theKey)
 	{
 		case EditCut:		[theText cut:nil];			break;

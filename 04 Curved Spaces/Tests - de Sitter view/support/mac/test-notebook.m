@@ -103,6 +103,26 @@ static void PressKey(NSString *aCharacter, unsigned short aKeyCode, NSEventModif
 	RunFor(0.1);
 }
 
+//	A key press as the system makes it from the key's code, as test 15 has it.  The Delete key needs this one:  for a
+//	button whose key equivalent is the backspace character, as for a menu's, an event of NSEvent's own making with
+//	the key's character "\177" is another key.
+static void PressSystemKey(unsigned short aKeyCode, NSEventModifierFlags someFlags)
+{
+	CGEventRef	theSystemEvent	= CGEventCreateKeyboardEvent(NULL, (CGKeyCode) aKeyCode, true);
+	NSEvent		*theEvent		= nil;
+
+	if (theSystemEvent != NULL)
+	{
+		CGEventSetFlags(theSystemEvent, (CGEventFlags) someFlags);	//	the same bits as AppKit's flags
+		theEvent = [NSEvent eventWithCGEvent:theSystemEvent];
+		CFRelease(theSystemEvent);
+	}
+	CHECK(theEvent != nil, @"(the system makes a press of key %u)", aKeyCode);
+	if (theEvent != nil)
+		[NSApp postEvent:theEvent atStart:NO];
+	RunFor(0.1);
+}
+
 #define PRESS_RETURN()			PressKey(@"\r", 36, 0)
 #define PRESS_SHIFT_RETURN()	PressKey(@"\r", 36, NSEventModifierFlagShift)
 #define PRESS_ESC()				PressKey(@"\033", 53, 0)
@@ -267,8 +287,12 @@ static void Launch(NSString *aFolder)
 	{
 		[[NSNotificationCenter defaultCenter] removeObserver:gNotebook];
 		[NSObject cancelPreviousPerformRequestsWithTarget:gNotebook];
-		[[gNotebook noteWindow] orderOut:nil];
-		[[gNotebook listWindow] orderOut:nil];
+		for (NSWindow *theWindow in @[[gNotebook noteWindow] ?: (id) [NSNull null], [gNotebook listWindow] ?: (id) [NSNull null]])
+			if ([theWindow isKindOfClass:[NSWindow class]])
+			{
+				[theWindow orderOut:nil];
+				[theWindow setFrameAutosaveName:@""];	//	only one window of a program may have the name
+			}
 	}
 	gOwner->itsHeldFlag = false;
 	gNotebook = [[CurvedSpacesNotebook alloc] init];
@@ -849,7 +873,7 @@ static void TestFailures(void)
 #pragma mark -
 #pragma mark 6 and 7.  My Notes
 
-static NSDate *TestDate(NSString *aDate)	//	"2027-01-03T12:00:00Z"
+static NSDate *TestDate(NSString *aDate)	//	"2026-12-13T12:00:00Z"
 {
 	return [[[NSISO8601DateFormatter alloc] init] dateFromString:aDate];
 }
@@ -917,12 +941,12 @@ static void TestList(NSString *aPictures)
 	CHECK( ! [theWindow isVisible], @"the command closes it again");
 
 	//	some notes of other days
-	theOld		= PutNote(@"2027-01-01 12.00.00.csnote", @"2027-01-01T12:00:00Z", @"An old one, copied long ago", @{@"Copied": TestDate(@"2027-01-01T12:05:00Z")});
-	theGuests	= PutNote(@"2027-01-02 12.00.00.csnote", @"2027-01-02T12:00:00Z", @"Could the ships be larger?", @{@"Guest": @"Ada"});
-	theWithView	= PutNote(@"2027-01-03 12.00.00.csnote", @"2027-01-03T12:00:00Z", @"Here the far galaxies fade too early.\nLook toward the corner.",
+	theOld		= PutNote(@"2026-12-11 12.00.00.csnote", @"2026-12-11T12:00:00Z", @"An old one, copied long ago", @{@"Copied": TestDate(@"2026-12-11T12:05:00Z")});
+	theGuests	= PutNote(@"2026-12-12 12.00.00.csnote", @"2026-12-12T12:00:00Z", @"Could the ships be larger?", @{@"Guest": @"Ada"});
+	theWithView	= PutNote(@"2026-12-13 12.00.00.csnote", @"2026-12-13T12:00:00Z", @"Here the far galaxies fade too early.\nLook toward the corner.",
 					@{@"SpaceName": @"3-Torus", @"View": TestView(0.25), @"Picture": TestPicture(0.6)});
-	theTwin		= PutNote(@"2027-01-03 12.00.00 2.csnote", @"2027-01-03T12:00:00Z", @"Another one of the same second", @{});
-	theForTrash	= PutNote(@"Note of test 31, for the Trash.csnote", @"2027-01-04T12:00:00Z", @"Test 31 puts this note into the Trash", @{});
+	theTwin		= PutNote(@"2026-12-13 12.00.00 2.csnote", @"2026-12-13T12:00:00Z", @"Another one of the same second", @{});
+	theForTrash	= PutNote(@"Note of test 31, for the Trash.csnote", @"2026-12-14T12:00:00Z", @"Test 31 puts this note into the Trash", @{});
 	OpenList();
 	CHECK([Table() numberOfRows] == 5 && [(NSView *) Part(@"itsEmptyText") isHidden], @"the list has all five (%ld)", (long) [Table() numberOfRows]);
 	CHECK([RowWords(0) hasPrefix:@"Test 31 puts"] && [RowWords(1) isEqualToString:@"Another one of the same second"] && [RowWords(2) isEqualToString:@"Here the far galaxies fade too early. Look toward the corner."]
@@ -935,7 +959,7 @@ static void TestList(NSString *aPictures)
 	//	what one shows
 	SelectRows(2, 1);
 	CHECK([[ListWords() string] isEqualToString:@"Here the far galaxies fade too early.\nLook toward the corner."] && [ListWords() isEditable], @"the whole note stands below the list, and can be changed (“%@”)", [ListWords() string]);
-	CHECK([[ListMoment() string] isEqualToString:@"Curved Spaces Deep Tiling 6.3.17 (build 40)\nWritten: 2027-01-03T12:00:00Z\nSpace: 3-Torus (flat)"] && ! [ListMoment() isEditable],
+	CHECK([[ListMoment() string] isEqualToString:@"Curved Spaces Deep Tiling 6.3.17 (build 40)\nWritten: 2026-12-13T12:00:00Z\nSpace: 3-Torus (flat)"] && ! [ListMoment() isEditable],
 		@"with what the program added (“%@”)", [ListMoment() string]);
 	CheckWindow(theWindow, @"My Notes");
 	WritePicture(aPictures, @"note-list-light.png", theWindow);
@@ -977,7 +1001,7 @@ static void TestList(NSString *aPictures)
 	//	Command-Delete while words are being changed erases words
 	[theWindow makeFirstResponder:ListWords()];
 	[ListWords() setSelectedRange:NSMakeRange(8, 0)];
-	PressKey(@"\177", 51, NSEventModifierFlagCommand);
+	PressSystemKey(51, NSEventModifierFlagCommand);
 	CHECK([[NSFileManager defaultManager] fileExistsAtPath:theTwin] && [[ListWords() string] isEqualToString:@"one of the same second"], @"in the words Command-Delete erases the line up to there, and not the note (“%@”)", [ListWords() string]);
 	PRESS_COMMAND(@"z", KEY_CODE_Z);
 	CHECK([[ListWords() string] isEqualToString:@"Another one of the same second"], @"which Command-Z undoes (“%@”)", [ListWords() string]);
@@ -987,7 +1011,7 @@ static void TestList(NSString *aPictures)
 	SelectRows(2, 1);
 	gOwner->itsOpenedView = nil;
 	PressButton(theWindow, @"Show This View");
-	CHECK([gOwner->itsOpenedView isEqual:TestView(0.25)] && [gOwner->itsOpenedName hasPrefix:@"Note of January 3, 2027 at "], @"Show This View opens the note's view (“%@”)", gOwner->itsOpenedName);
+	CHECK([gOwner->itsOpenedView isEqual:TestView(0.25)] && [gOwner->itsOpenedName hasPrefix:@"Note of December 13, 2026 at "], @"Show This View opens the note's view (“%@”)", gOwner->itsOpenedName);
 	gOwner->itsOpenedView	= nil;
 	gOwner->itsBusyFlag		= true;
 	PressButton(theWindow, @"Show This View");
@@ -1013,7 +1037,7 @@ static void TestList(NSString *aPictures)
 		@"the oldest first");
 	CHECK(Said(@"3 notes copied. Paste them into Claude."), @"the program says %@", SaidNow());
 	CHECK(IsRecent(Contents(theGuests)[@"Copied"]) && IsRecent(Contents(theWithView)[@"Copied"]) && IsRecent(Contents(theTwin)[@"Copied"]) && Contents(theForTrash)[@"Copied"] == nil
-		&& [Contents(theOld)[@"Copied"] isEqual:TestDate(@"2027-01-01T12:05:00Z")], @"those three are marked as copied, and no other");
+		&& [Contents(theOld)[@"Copied"] isEqual:TestDate(@"2026-12-11T12:05:00Z")], @"those three are marked as copied, and no other");
 	CHECK([Contents(theWithView)[@"Picture"] isEqual:theBefore[@"Picture"]] && [Contents(theWithView)[@"View"] isEqual:theBefore[@"View"]], @"with the picture and the view still there");
 	CHECK([gNotebook numberWaiting] == 1 && [[Table() selectedRowIndexes] count] == 3, @"one still waits, and the three stay selected (%u, %lu)", [gNotebook numberWaiting], (unsigned long) [[Table() selectedRowIndexes] count]);
 	gClipboard->itsFailsFlag = true;
@@ -1052,7 +1076,7 @@ static void TestList(NSString *aPictures)
 	theBefore = @{theOld: [NSData dataWithContentsOfFile:theOld], theGuests: [NSData dataWithContentsOfFile:theGuests], theWithView: [NSData dataWithContentsOfFile:theWithView], theTwin: [NSData dataWithContentsOfFile:theTwin]};
 	SelectRows(0, 1);
 	[theWindow makeFirstResponder:Table()];
-	PressKey(@"\177", 51, NSEventModifierFlagCommand);
+	PressSystemKey(51, NSEventModifierFlagCommand);
 	(void) WaitFor(^bool{ return ! [[NSFileManager defaultManager] fileExistsAtPath:theForTrash]; }, 2.0);
 	CHECK( ! [[NSFileManager defaultManager] fileExistsAtPath:theForTrash] && [Table() numberOfRows] == 4, @"Command-Delete puts the selected note into the Trash (%ld rows)", (long) [Table() numberOfRows]);
 	CHECK([[Table() selectedRowIndexes] count] == 0 && [[ListWords() string] length] == 0 && [theWindow attachedSheet] == nil, @"then no note is selected (“%@”)", [ListWords() string]);
@@ -1084,13 +1108,13 @@ static void TestOtherFiles(void)
 
 	Begin("7.  Other files in the folder");
 	Start(@"Notes 7");
-	(void) PutNote(@"A note.csnote", @"2027-01-03T12:00:00Z", @"The only one", @{});
-	(void) PutNote(@"A later version's.csnote", @"2027-01-03T12:00:00Z", @"Not for this version", @{@"FormatVersion": @2});
-	(void) PutNote(@"Words that aren't.csnote", @"2027-01-03T12:00:00Z", @"", @{@"Words": @42});
-	(void) PutNote(@"Another program's.csnote", @"2027-01-03T12:00:00Z", @"Not ours", @{@"Format": @"Something else"});
-	(void) PutNote(@".hidden.csnote", @"2027-01-03T12:00:00Z", @"Hidden", @{});
+	(void) PutNote(@"A note.csnote", @"2026-12-13T12:00:00Z", @"The only one", @{});
+	(void) PutNote(@"A later version's.csnote", @"2026-12-13T12:00:00Z", @"Not for this version", @{@"FormatVersion": @2});
+	(void) PutNote(@"Words that aren't.csnote", @"2026-12-13T12:00:00Z", @"", @{@"Words": @42});
+	(void) PutNote(@"Another program's.csnote", @"2026-12-13T12:00:00Z", @"Not ours", @{@"Format": @"Something else"});
+	(void) PutNote(@".hidden.csnote", @"2026-12-13T12:00:00Z", @"Hidden", @{});
 	(void) PutFile(@"A list.csnote", @[@"no", @"dictionary"]);
-	theLaterDraft = PutNote(@"Unfinished.csnotedraft", @"2027-01-03T12:00:00Z", @"Begun in a later version", @{@"FormatVersion": @2});
+	theLaterDraft = PutNote(@"Unfinished.csnotedraft", @"2026-12-13T12:00:00Z", @"Begun in a later version", @{@"FormatVersion": @2});
 	[[@"no property list at all" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:[[gNotebook folder] stringByAppendingPathComponent:@"Garbage.csnote"] atomically:YES];
 	[[@"a text" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:[[gNotebook folder] stringByAppendingPathComponent:@"Text.txt"] atomically:YES];
 	[[NSData data] writeToFile:[[gNotebook folder] stringByAppendingPathComponent:@"Empty.csnote"] atomically:YES];
@@ -1217,7 +1241,7 @@ static void TestKeys(void)
 	CHECK([Contents([DraftFiles() firstObject])[@"Guest"] isEqual:@"Ada"] && [Contents([DraftFiles() firstObject])[@"Words"] isEqual:@"large red"], @"with the name kept (%@)", Contents([DraftFiles() firstObject])[@"Guest"]);
 
 	//	in the list:  the words, and text that can only be read
-	(void) PutNote(@"A note.csnote", @"2027-01-03T12:00:00Z", @"Some words", @{});
+	(void) PutNote(@"A note.csnote", @"2026-12-13T12:00:00Z", @"Some words", @{});
 	OpenList();
 	theWindow = [gNotebook listWindow];
 	[theWindow makeFirstResponder:ListMoment()];
@@ -1324,7 +1348,7 @@ static void TestForAnyone(NSString *aPictures)
 	[[NSUserDefaults standardUserDefaults] setVolatileDomain:@{} forName:NSArgumentDomain];
 
 	Start(@"Notes 10");
-	(void) PutNote(@"A note.csnote", @"2027-01-03T12:00:00Z", @"Some words", @{@"Picture": TestPicture(0.3)});
+	(void) PutNote(@"A note.csnote", @"2026-12-13T12:00:00Z", @"Some words", @{@"Picture": TestPicture(0.3)});
 	OpenList();
 	OpenNoteWindow();
 	CHECK([AllWords([gNotebook noteWindow]) containsString:@"Claude"] && [AllWords([gNotebook listWindow]) containsString:@"Claude"], @"the owner's copy names Claude in both windows");
@@ -1362,7 +1386,7 @@ static void TestSizes(NSString *aPictures)
 	WritePicture(aPictures, @"note-list-small-empty.png", [gNotebook listWindow]);
 	CloseWindows();
 	for (i = 0; i < 3; i++)
-		(void) PutNote([NSString stringWithFormat:@"Note %lu.csnote", (unsigned long) i], @"2027-01-03T12:00:00Z",
+		(void) PutNote([NSString stringWithFormat:@"Note %lu.csnote", (unsigned long) i], @"2026-12-13T12:00:00Z",
 			@"A long note, which takes more than the three lines that the list has for it, so that it must end with an ellipsis there. It goes on and on, about the seams between the tiles, "
 			"the colors of the walls, the ships that turn, the far galaxies, and whatever else one may want to write down about a closed universe while one flies through it.", @{@"Picture": TestPicture(0.25 * (double) i)});
 	OpenList();

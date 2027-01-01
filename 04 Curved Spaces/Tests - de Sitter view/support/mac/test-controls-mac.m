@@ -754,13 +754,15 @@ static void TestMenuKeys(void)
 
 	//	With another key for Narrower, Command-+ does nothing;  and with Command-+ itself,
 	//	the hidden item has no key.
-	theKeys.itsKeys[CommandNarrowerFieldOfView] = Key('n', CMD);
+	theKeys.itsKeys[CommandNarrowerFieldOfView] = Key('y', CMD);	//	no command's (Command-N was none's before version 6.3.17)
+	for (j = 0; j < NumCommands; j++)
+		CHECK(j == CommandNarrowerFieldOfView || ! ShortcutsAreEqual(theKeys.itsKeys[j], Key('y', CMD)), @"Command-Y isn't “%@”'s already", Title((Command) j));
 	ApplyKeysToMenu(theMenuBar, &theKeys);
-	CHECK([[theHiddenItem keyEquivalent] length] == 0, @"with Command-N for Narrower, the hidden item has no key");
+	CHECK([[theHiddenItem keyEquivalent] length] == 0, @"with Command-Y for Narrower, the hidden item has no key");
 	(void) PressKey(theMenuBar, Key('+', CMD), &theHandled);
-	CHECK( ! theHandled && gNumActions == 0, @"with Command-N for Narrower, Command-+ does nothing");
-	theItem = PressKey(theMenuBar, Key('n', CMD), &theHandled);
-	CHECK(theHandled && theItem == theItems[CommandNarrowerFieldOfView], @"Command-N narrows the field of view");
+	CHECK( ! theHandled && gNumActions == 0, @"with Command-Y for Narrower, Command-+ does nothing");
+	theItem = PressKey(theMenuBar, Key('y', CMD), &theHandled);
+	CHECK(theHandled && theItem == theItems[CommandNarrowerFieldOfView], @"Command-Y narrows the field of view");
 
 	theKeys.itsKeys[CommandNarrowerFieldOfView] = Key('+', CMD);
 	ApplyKeysToMenu(theMenuBar, &theKeys);
