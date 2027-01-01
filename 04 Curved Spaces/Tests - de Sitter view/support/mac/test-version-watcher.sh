@@ -58,6 +58,7 @@ SOURCES=(
 	"$SHARED/Geometry Games Utilities/GeometryGamesUtilities-SIMD.c"
 	"$TESTS/support/harness.c"
 	"$APPLE/Classes - macOS/CurvedSpacesExplained.m"
+	"$APPLE/Classes - macOS/CurvedSpacesRoundControls.m"
 	"$APPLE/Classes - macOS/CurvedSpacesVersionWatcher.m"
 	"$APPLE/Classes - macOS/CurvedSpacesAbout.m"
 	"$HERE/test-version-watcher.m"

@@ -28,6 +28,7 @@
 //			-I ../Shared -I "../Shared/Geometry Games Classes - iOS-macOS" -I "../Shared/Geometry Games Classes - macOS" \
 //			-I "../Shared/Geometry Games Utilities" \
 //			"$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+//			"$S/Classes - macOS/CurvedSpacesRoundControls.m" "Source - common/C code/CurvedSpacesLook.c" \
 //			"Tests - de Sitter view/support/mac/test-program-icon.m" \
 //			-o /tmp/test-program-icon
 //		/tmp/test-program-icon "Read Me - Deep Tiling.txt"

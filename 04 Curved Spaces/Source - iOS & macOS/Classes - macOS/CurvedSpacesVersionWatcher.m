@@ -5,6 +5,7 @@
 
 #import "CurvedSpacesVersionWatcher.h"
 #import "CurvedSpacesExplained.h"
+#import "CurvedSpacesRoundControls.h"	//	version 6.3.18
 
 
 NSNotificationName const	CurvedSpacesVersionNoticeDidChangeNotification	= @"CurvedSpacesVersionNoticeDidChange";
@@ -17,6 +18,7 @@ NSNotificationName const	CurvedSpacesVersionNoticeDidChangeNotification	= @"Curv
 #define VERSION_TIME_LIMIT		15.0	//	seconds without an answer
 #define VERSION_SIZE_LIMIT		4096	//	bytes;  the file has about twenty
 #define VERSION_TIMER_STEP		30.0	//	seconds;  how often it asks itself whether it's time to look
+#define NOTICE_HEIGHT			22.0	//	the button in the title bar, which has no room for a larger one
 
 static NSString * const	kPrefLooksByItself	= @"LookForNewerVersion";
 
@@ -357,10 +359,9 @@ NSString *NewerVersionExplanation(NSString *aVersion)	//	nil while both are hidd
 	{
 		itsWatcher	= aWatcher;
 		itsWindow	= aWindow;
-		_button		= [NSButton buttonWithTitle:@"Newer version available" target:self action:@selector(show:)];
-		[_button setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
-		[_button setContentTintColor:[NSColor controlAccentColor]];
-		[_button sizeToFit];
+		_button		= [CurvedSpacesButton buttonWithTitle:@"Newer version available" target:self action:@selector(show:)];	//	version 6.3.18
+		[(CurvedSpacesButton *) _button setTinted:YES];
+		[_button setFrameSize:NSMakeSize(NSWidth([_button frame]), NOTICE_HEIGHT)];
 
 		//	in the middle of the title bar's height, a little way from the window's corner
 		theView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, NSWidth([_button frame]) + 16.0, NSHeight([_button frame]))];

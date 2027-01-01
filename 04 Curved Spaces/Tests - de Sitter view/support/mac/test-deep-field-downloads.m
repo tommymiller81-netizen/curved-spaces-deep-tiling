@@ -38,6 +38,9 @@
 //	-	since version 6.3.15, that Get Everything Ready is an on/off button, which brings the two switches back
 //		as they were when it's pressed again (set or not), with a stand-in for every field's file, so that
 //		nothing is downloaded or prepared;
+//	-	since version 6.3.15, the Downloads window on screens of eight heights, and since version 6.3.18 in each of
+//		the three sizes for buttons and letters:  it never takes more room than there is, nothing in it is cut short or
+//		covered, and every button and text can be scrolled into sight;
 //	-	with --live, a request for the first byte of each file that the program downloads from
 //		NASA:  each must be there, of the size in the table, and served in parts (for resuming);
 //		since version 6.3.11 the same for ESA's two files (with warnings, not failures, since ESA's
@@ -57,6 +60,7 @@
 //			-I "../Shared/Geometry Games Utilities" \
 //			-Wl,-sectcreate,__TEXT,__info_plist,"$T/test-deep-field-downloads-Info.plist" \
 //			"$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+//			"$S/Classes - macOS/CurvedSpacesRoundControls.m" "Source - common/C code/CurvedSpacesLook.c" \
 //			"$T/test-deep-field-downloads.m" \
 //			-o /tmp/test-deep-field-downloads
 //		/tmp/test-deep-field-downloads --server "$T/download-test-server.py" [--live]
@@ -70,6 +74,7 @@
 
 #import "CurvedSpacesDeepField.h"
 #import "CurvedSpacesExplained.h"	//	since version 6.3.15
+#import "CurvedSpacesRoundControls.h"	//	since version 6.3.18
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <stdio.h>
@@ -1916,25 +1921,33 @@ static void AddParts(NSView *aView, NSMutableArray<NSView *> *someParts, NSMutab
 			AddParts(theView, someParts, someScrolls);
 }
 
-static void TestDownloadsHeights(NSString *aFolder)
+static CGFloat PanelFactor(DeepFieldDownloadsController *c)	//	the size that the window shows in, since version 6.3.18
 {
-	//	As if the screen had room for windows of these heights:  the whole window scrolls on a small screen, its
-	//	rows alone on a larger one, and nothing on one with room for it all.  Each button and text can be scrolled
-	//	into sight, whole, the button Clear Prepared Images at the very end too.
-	const CGFloat					theRooms[]	= {560.0, 640.0, 677.0, 900.0, 1100.0, 2400.0};
-	DeepFieldLibrary				*theLibrary	= [DeepFieldLibrary sharedLibrary];
-	DeepFieldDownloadsController	*c			= [DeepFieldDownloadsController sharedController];
-	NSArray<NSString *>				*theFolders	= @[[theLibrary bundleFolder], [theLibrary downloadFolder], [theLibrary cacheFolder]];
-	NSString						*theOwn		= [aFolder stringByAppendingPathComponent:@"heights"],
-									*theWhat;
-	NSMutableString					*theModes	= [NSMutableString string];
+	return [(CurvedSpacesScaledView *) [[c panel] contentView] factor];
+}
+
+static NSView *PanelContents(DeepFieldDownloadsController *c)	//	what it holds, in its own measures
+{
+	return [(CurvedSpacesScaledView *) [[c panel] contentView] scaledView];
+}
+
+static void CheckDownloadsHeights(DeepFieldDownloadsController *c, double aChosenFactor)
+{
+	//	The window in one of the sizes for buttons and letters, as if the screen had room for windows of these heights
+	const CGFloat					theRooms[]	= {560.0, 640.0, 677.0, 900.0, 1100.0, 1400.0, 2400.0, 3600.0};
+	const CGFloat					theScreenWidth	= ([NSScreen mainScreen] != nil ? NSWidth([[NSScreen mainScreen] visibleFrame]) : 1440.0);
+	NSString						*theWhat;
+	NSMutableString					*theModes	= [NSMutableString string],
+									*theFactors	= [NSMutableString string];
 	NSMutableArray<NSView *>		*theParts;
 	NSMutableArray<NSScrollView *>	*theScrolls;
 	NSMutableArray<NSString *>		*theProblems;
 	NSScrollView					*theScroll;
 	NSRect							thePart;
 	CGFloat							theDown		= 0.0,
-									theEnd;
+									theEnd,
+									theFactor,
+									theLastFactor	= 0.0;
 	char							theMode,
 									theLastMode	= 0;
 	NSUInteger						theNumParts	= 0,
@@ -1942,11 +1955,7 @@ static void TestDownloadsHeights(NSString *aFolder)
 									j,
 									k;
 
-	printf("12.  The Downloads window on large and small screens (since version 6.3.15)\n");
-	[NSApplication sharedApplication];
-	[theLibrary setBundleFolder:[theOwn stringByAppendingPathComponent:@"Bundle"]];	//	(no field is here, so that each row has its buttons)
-	[theLibrary setDownloadFolder:[theOwn stringByAppendingPathComponent:@"Downloads"]];
-	[theLibrary setCacheFolder:[theOwn stringByAppendingPathComponent:@"Prepared"]];
+	ChooseLookFactor(aChosenFactor);
 	for (i = 0; i < sizeof(theRooms) / sizeof(theRooms[0]); i++)
 	{
 		[c setRoomHeight:theRooms[i]];
@@ -1954,14 +1963,23 @@ static void TestDownloadsHeights(NSString *aFolder)
 		theParts	= [NSMutableArray array];
 		theScrolls	= [NSMutableArray array];
 		theProblems	= [NSMutableArray array];
-		AddParts([[c panel] contentView], theParts, theScrolls);
+		AddParts(PanelContents(c), theParts, theScrolls);
+		theFactor	= PanelFactor(c);
 		theScroll	= [theScrolls firstObject];
 		theMode		= (theScroll == nil || NSHeight([[theScroll documentView] frame]) <= NSHeight([[theScroll contentView] bounds]) + 0.5 ? '-' :
-					   theScroll == [[c panel] contentView] ? 'w' : 'r');	//	nothing, the window or the rows
-		theWhat		= [NSString stringWithFormat:@"with room for %g points", theRooms[i]];
+					   theScroll == PanelContents(c) ? 'w' : 'r');	//	nothing, the window or the rows
+		theWhat		= [NSString stringWithFormat:@"%.0f percent chosen, with room for %g points", 100.0 * aChosenFactor, theRooms[i]];
 		[theModes appendFormat:@"%c", theMode];
+		[theFactors appendFormat:@" %.0f", 100.0 * theFactor];
 
 		Check(NSHeight([[c panel] frame]) <= theRooms[i], [NSString stringWithFormat:@"%@ the window is %g points high", theWhat, NSHeight([[c panel] frame])]);
+		Check(NSWidth([[c panel] frame]) <= theScreenWidth && fabs(NSWidth([[[c panel] contentView] frame]) - ceil(theFactor * NSWidth([PanelContents(c) frame]) - 1.0e-6)) < 1.0
+		   && fabs(NSHeight([[[c panel] contentView] frame]) - ceil(theFactor * NSHeight([PanelContents(c) frame]) - 1.0e-6)) < 1.0,
+			[NSString stringWithFormat:@"%@ it shows at %.0f percent, as large as its contents need (%@ for %@)", theWhat, 100.0 * theFactor,
+				NSStringFromSize([[[c panel] contentView] frame].size), NSStringFromSize([PanelContents(c) frame].size)]);
+		Check(theFactor >= theLastFactor && theFactor <= aChosenFactor + 1.0e-9 && (theMode != 'w' || theFactor == 1.0),
+			[NSString stringWithFormat:@"%@ it's no larger than that, no smaller than with less room, and only the smallest size scrolls as a whole (%g after %g)",
+				theWhat, theFactor, theLastFactor]);
 		Check([theScrolls count] <= 1, [NSString stringWithFormat:@"%@ only one part of it scrolls (%lu)", theWhat, (unsigned long) [theScrolls count]]);
 		if (i == 0)
 			theNumParts = [theParts count];
@@ -1977,12 +1995,14 @@ static void TestDownloadsHeights(NSString *aFolder)
 					NSMinY([[theScroll contentView] bounds])]);
 		}
 
+		//	Nothing sticks out of its place, covers another or is cut short, and each part can be scrolled into sight whole.
+		[theProblems addObjectsFromArray:LayoutProblems([[c panel] contentView])];
 		for (j = 0; j < [theParts count]; j++)
 		{
 			(void) [theParts[j] scrollRectToVisible:[theParts[j] bounds]];
 			thePart = NSIntersectionRect([theParts[j] visibleRect], [theParts[j] bounds]);
 			if (NSWidth(thePart) < NSWidth([theParts[j] bounds]) - 0.5 || NSHeight(thePart) < NSHeight([theParts[j] bounds]) - 0.5)
-				[theProblems addObject:[NSString stringWithFormat:@"“%@” shows %@ of %@", [(NSControl *) theParts[j] stringValue],
+				[theProblems addObject:[NSString stringWithFormat:@"\u201C%@\u201D shows %@ of %@", [(NSControl *) theParts[j] stringValue],
 										NSStringFromRect(thePart), NSStringFromRect([theParts[j] bounds])]];
 			for (k = j + 1; k < [theParts count]; k++)
 				if ([theParts[k] superview] == [theParts[j] superview]
@@ -2000,7 +2020,7 @@ static void TestDownloadsHeights(NSString *aFolder)
 			[c refresh];
 			theParts	= [NSMutableArray array];
 			theScrolls	= [NSMutableArray array];
-			AddParts([[c panel] contentView], theParts, theScrolls);
+			AddParts(PanelContents(c), theParts, theScrolls);
 			theScroll	= [theScrolls firstObject];
 			Check(theEnd > 1.0 && theScroll != nil && fabs(NSMinY([[theScroll contentView] bounds]) - theEnd) < 1.0,
 				[NSString stringWithFormat:@"%@, scrolled to its end, it stays there when it's refreshed (%g of %g)", theWhat,
@@ -2008,11 +2028,41 @@ static void TestDownloadsHeights(NSString *aFolder)
 			theDown = 40.0;	//	where the next screen finds it
 			[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, theDown)];
 		}
-		theLastMode = theMode;
+		theLastMode		= theMode;
+		theLastFactor	= theFactor;
 	}
-	Check([theModes rangeOfString:@"^w+r+-$" options:NSRegularExpressionSearch].location != NSNotFound,
+	Check([theModes rangeOfString:@"^w+r+-+$" options:NSRegularExpressionSearch].location != NSNotFound,
 		[NSString stringWithFormat:@"small screens scroll the window (w), larger ones its rows (r), and the largest nothing (%@)", theModes]);
+	Check(theLastFactor == LookFactorInSteps(NSWidth([PanelContents(c) frame]), 1.0, theScreenWidth, 3600.0, aChosenFactor),
+		[NSString stringWithFormat:@"the largest screen shows it at %.0f percent, the chosen size or the largest as wide as the screen is (%g points)",
+			100.0 * theLastFactor, theScreenWidth]);
+	printf("    %.0f percent chosen:  shown at%s percent, %s\n", 100.0 * aChosenFactor, [theFactors UTF8String], [theModes UTF8String]);
+}
 
+static void TestDownloadsHeights(NSString *aFolder)
+{
+	//	The whole window scrolls on a small screen, its rows alone on a larger one, and nothing on one with room for
+	//	it all.  Each button and text can be scrolled into sight, whole, the button Clear Prepared Images at the very
+	//	end too.  Since version 6.3.18 in each of the sizes for buttons and letters, which a small screen makes smaller.
+	const double					theChosen	= ChosenLookFactor();
+	DeepFieldLibrary				*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	DeepFieldDownloadsController	*c			= [DeepFieldDownloadsController sharedController];
+	NSArray<NSString *>				*theFolders	= @[[theLibrary bundleFolder], [theLibrary downloadFolder], [theLibrary cacheFolder]];
+	NSString						*theOwn		= [aFolder stringByAppendingPathComponent:@"heights"];
+	unsigned int					i;
+	const bool						theSetFlag	= ([[NSUserDefaults standardUserDefaults] objectForKey:@"ButtonSize"] != nil);
+
+	printf("12.  The Downloads window on large and small screens (since version 6.3.15)\n");
+	[NSApplication sharedApplication];
+	[theLibrary setBundleFolder:[theOwn stringByAppendingPathComponent:@"Bundle"]];	//	(no field is here, so that each row has its buttons)
+	[theLibrary setDownloadFolder:[theOwn stringByAppendingPathComponent:@"Downloads"]];
+	[theLibrary setCacheFolder:[theOwn stringByAppendingPathComponent:@"Prepared"]];
+	for (i = 0; i < NUM_LOOK_SIZES; i++)
+		CheckDownloadsHeights(c, gLookSizes[i].itsFactor);
+
+	ChooseLookFactor(theChosen);
+	if ( ! theSetFlag )
+		[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"ButtonSize"];
 	[c setRoomHeight:0.0];
 	[theLibrary setBundleFolder:theFolders[0]];
 	[theLibrary setDownloadFolder:theFolders[1]];

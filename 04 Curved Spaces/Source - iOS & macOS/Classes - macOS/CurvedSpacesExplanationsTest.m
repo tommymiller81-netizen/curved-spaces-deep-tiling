@@ -20,7 +20,12 @@
 //		-	writes notes, while the view stands still, keeps one for later and copies another, and goes back
 //			to the view of the first (version 6.3.17);
 //		-	lays the Deep Tiling panel out for screens too low for it, where its contents scroll;
-//		-	makes every choice on the Preferences page, and looks for it in the program.
+//		-	makes every choice on the Preferences page, and looks for it in the program;
+//		-	gives every window each size of buttons and letters that this page offers, while it's open and
+//			before it opens, and writes a picture of it in dark and in light (version 6.3.18).
+//
+//	In every window, tab, form and popover, as it comes and with each on/off button pressed once, it looks
+//	for what sticks out of its place, covers something else, is cut off or blurred (LayoutProblems()).
 //
 //	Meanwhile every request that the program makes of the internet stays in the test, which never answers
 //	it:  so a download, a question to NED or a sky map's picture starts, shows itself and can be stopped.
@@ -40,6 +45,7 @@
 #import "CurvedSpacesMapsWindow.h"
 #import "CurvedSpacesNotebook.h"
 #import "CurvedSpacesPreferences.h"
+#import "CurvedSpacesRoundControls.h"
 #import "CurvedSpacesSavedViews.h"
 #import "CurvedSpacesSettings.h"
 #import "CurvedSpacesVersions.h"
@@ -64,6 +70,7 @@
 - (double)deepFieldMainFieldOfView;
 - (void)deepFieldSetMainFieldOfView:(double)aFieldOfView;
 - (void)layOutDeepTilingPanel;
+- (CGFloat)panelFactor;
 - (void)openSpaceWithSavedState:(NSString *)aFilePath;
 - (void)applySettingInPlace:(NSString *)aKey value:(id)aValue;
 - (NSDictionary *)contentsForSavedView;
@@ -90,7 +97,8 @@ static unsigned int					gNumChecks		= 0,
 									gNumRests		= 0,	//	on how many controls the pointer has rested
 									gNumDimmed		= 0,	//		of them dimmed
 									gNumItems		= 0,	//	how many menu items have explained themselves
-									gNumPressed		= 0;	//	how many on/off buttons were pressed twice
+									gNumPressed		= 0,	//	how many on/off buttons were pressed twice
+									gNumLayouts		= 0;	//	how often a window's layout was looked through
 static NSHashTable<NSView *>		*gVisited		= nil;	//	the controls that the pointer has rested on
 static NSMutableSet<NSString *>		*gVisitedKinds	= nil;	//		and what they were (see KindOf()), for a window that makes its controls anew
 static volatile double				gLastSign		= 0.0;	//	when the test last showed a sign of life
@@ -508,50 +516,106 @@ static void CheckOnScreen(NSWindow *aWindow)	//	as it has just opened, before th
 
 
 #pragma mark -
+#pragma mark the plain round look (version 6.3.18)
+
+static NSString *FirstOf(NSArray<NSString *> *someDifferences);	//	see below
+
+static CGFloat FactorIn(NSView *aView)	//	how much larger than their own measures the controls in it show, or 0.0 if it has none in the round look
+{
+	CGFloat	theFactor;
+
+	if ([aView isKindOfClass:[CurvedSpacesScaledView class]])
+		return [(CurvedSpacesScaledView *) aView factor];
+	for (NSView *theSubview in [aView subviews])
+	{
+		theFactor = FactorIn(theSubview);
+		if (theFactor > 0.0)
+			return theFactor;
+	}
+	return 0.0;
+}
+
+static bool HasRoundLook(NSView *aView)	//	as against the Mac's own questions and save panels
+{
+	for (NSView *theView = [aView superview]; theView != nil; theView = [theView superview])
+		if ([theView isKindOfClass:[CurvedSpacesScaledView class]])
+			return true;
+	return FactorIn(aView) > 0.0;
+}
+
+static void CheckLayoutOf(NSView *aView, NSString *aWhen)	//	aWhen:  what has been done to it, or @""
+{
+	//	Nothing sticks out of its place, covers something else, is cut off or blurred.
+	NSArray<NSString *>	*theProblems;
+
+	if ( ! HasRoundLook(aView) )
+		return;
+	gNumLayouts++;
+	theProblems = LayoutProblems(aView);
+	CHECK([theProblems count] == 0, @"%@%lu things are out of place:  %@", aWhen, (unsigned long) [theProblems count], FirstOf(theProblems));
+}
+
+
+#pragma mark -
 #pragma mark pictures
 
 //	The program's windows at their places, each drawn by its own views, with a gray surround.
-//	(The views that the graphics processor draws stay empty.)
+//	(The views that the graphics processor draws stay empty, and so do the web pages.)
 static void WritePicture(NSString *aName, NSWindow *aWindow)	//	the part of the screen around a window, or all of it (nil)
 {
+	//	(Two pixels to a point, as on a Mac with a Retina screen, whatever this one has.)
 	NSRect				theRoom		= ScreenRoom(),
 						thePlace;
-	NSBitmapImageRep	*theCanvas,
-						*thePart;
+	NSBitmapImageRep	*thePart,
+						*thePicture	= nil;
 	NSView				*theView;
 	NSWindow			*theWindow;
+	NSSize				theSize;
+	CGColorSpaceRef		theSpace;
+	CGContextRef		theContext;
+	CGImageRef			theImage;
 
 	if (aWindow != nil)
 		theRoom = NSIntersectionRect(theRoom, NSInsetRect(NSUnionRect([aWindow frame], [Explainer() shownFrame]), -16.0, -16.0));
 	theRoom = NSIntegralRect(theRoom);
 	if (NSWidth(theRoom) < 40.0 || NSHeight(theRoom) < 40.0)
 		return;
-	theCanvas = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)(2.0 * NSWidth(theRoom))
-					pixelsHigh:(NSInteger)(2.0 * NSHeight(theRoom)) bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
-					isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-	[theCanvas setSize:theRoom.size];
-	[NSGraphicsContext saveGraphicsState];
-	[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:theCanvas]];
-	[[NSColor colorWithSRGBRed:0.45 green:0.50 blue:0.55 alpha:1.0] set];
-	NSRectFill(NSMakeRect(0.0, 0.0, NSWidth(theRoom), NSHeight(theRoom)));
-	for (NSNumber *theNumber in [[NSWindow windowNumbersWithOptions:0] reverseObjectEnumerator])	//	from back to front
+	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	theContext	= CGBitmapContextCreate(NULL, (size_t) (2.0 * NSWidth(theRoom)), (size_t) (2.0 * NSHeight(theRoom)), 8, 0, theSpace,
+										(CGBitmapInfo) kCGImageAlphaNoneSkipLast);
+	CGColorSpaceRelease(theSpace);
+	if (theContext != NULL)
 	{
-		theWindow = [NSApp windowWithWindowNumber:[theNumber integerValue]];
-		if ( ! [theWindow isVisible] || [theWindow alphaValue] <= 0.0 || [theWindow contentView] == nil
-		 || ! NSIntersectsRect([theWindow frame], theRoom))
+		CGContextScaleCTM(theContext, 2.0, 2.0);
+		CGContextSetRGBFillColor(theContext, 0.45, 0.50, 0.55, 1.0);
+		CGContextFillRect(theContext, CGRectMake(0.0, 0.0, NSWidth(theRoom), NSHeight(theRoom)));
+		for (NSNumber *theNumber in [[NSWindow windowNumbersWithOptions:0] reverseObjectEnumerator])	//	from back to front
 		{
-			continue;
+			theWindow = [NSApp windowWithWindowNumber:[theNumber integerValue]];
+			if ( ! [theWindow isVisible] || [theWindow alphaValue] <= 0.0 || [theWindow contentView] == nil
+			 || ! NSIntersectsRect([theWindow frame], theRoom))
+			{
+				continue;
+			}
+			theView		= FrameViewOf(theWindow);
+			theSize		= [theView bounds].size;
+			thePlace	= NSOffsetRect([theWindow frame], -theRoom.origin.x, -theRoom.origin.y);
+			thePart		= [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger) ceil(2.0 * theSize.width)
+							pixelsHigh:(NSInteger) ceil(2.0 * theSize.height) bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+							isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+			if (thePart == nil)
+				continue;
+			[thePart setSize:theSize];
+			[theView cacheDisplayInRect:[theView bounds] toBitmapImageRep:thePart];
+			CGContextDrawImage(theContext, CGRectMake(NSMinX(thePlace), NSMinY(thePlace), NSWidth(thePlace), NSHeight(thePlace)), [thePart CGImage]);
 		}
-		theView		= FrameViewOf(theWindow);
-		thePlace	= NSOffsetRect([theWindow frame], -theRoom.origin.x, -theRoom.origin.y);
-		thePart		= [theView bitmapImageRepForCachingDisplayInRect:[theView bounds]];
-		if (thePart == nil)
-			continue;
-		[theView cacheDisplayInRect:[theView bounds] toBitmapImageRep:thePart];
-		[thePart drawInRect:thePlace fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:NO hints:nil];
+		theImage = CGBitmapContextCreateImage(theContext);
+		if (theImage != NULL)
+			thePicture = [[NSBitmapImageRep alloc] initWithCGImage:theImage];
+		CGImageRelease(theImage);
+		CGContextRelease(theContext);
 	}
-	[NSGraphicsContext restoreGraphicsState];
-	CHECK([[theCanvas representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.8}]
+	CHECK([[thePicture representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.75}]
 				writeToFile:[gFolder stringByAppendingPathComponent:aName] atomically:YES], @"the picture %@ is written", aName);
 }
 
@@ -761,64 +825,58 @@ static bool RestOn(NSView *aView)	//	false if the control has gone, because its 
 	return true;
 }
 
-static NSArray<NSValue *> *PointsOnTab(NSTabView *aTabView, NSTabViewItem *anItem)	//	where a click would choose it, from left to right;  nil for any tab
-{
-	const NSRect				theBounds	= [aTabView bounds],
-								theContent	= [aTabView contentRect];
-	NSMutableArray<NSValue *>	*thePoints	= [NSMutableArray array];
-	NSTabViewItem				*theItem;
-	CGFloat						x,
-								y;
+static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhich);	//	see below
 
-	for (x = NSMinX(theBounds) + 2.0; x < NSMaxX(theBounds); x += 4.0)
-		for (y = NSMinY(theBounds) + 2.0; y < NSMaxY(theBounds); y += 4.0)
-		{
-			theItem = (NSPointInRect(NSMakePoint(x, y), theContent) ? nil : [aTabView tabViewItemAtPoint:NSMakePoint(x, y)]);
-			if (theItem != nil && (anItem == nil || theItem == anItem))
-				[thePoints addObject:[NSValue valueWithPoint:NSMakePoint(x, y)]];
-		}
-	return thePoints;
+static NSButton *TriangleIn(NSView *aView)	//	in a row of the list of spaces, the button that shows a folder's spaces and hides them
+{
+	NSButton	*theTriangle;
+
+	if ([aView isKindOfClass:[NSButton class]] && [[aView identifier] isEqualToString:NSOutlineViewDisclosureButtonKey])
+		return (NSButton *) aView;
+	for (NSView *theSubview in [aView subviews])
+	{
+		theTriangle = TriangleIn(theSubview);
+		if (theTriangle != nil)
+			return theTriangle;
+	}
+	return nil;
 }
 
-static void RestOnTabs(NSTabView *aTabView)
+static void RestOnTriangles(NSOutlineView *aList)
 {
-	//	The tabs themselves, each in the middle of the part of the strip where a click would choose it.  In a window
-	//	that is too low for all of its contents the strip may be scrolled out of sight, and comes back first.
-	NSArray<NSValue *>	*thePoints;
-	NSRect				theStrip	= NSZeroRect;
-	NSPoint				thePoint;
-	NSString			*theName,
-						*theText;
+	//	The pointer rests on the first three, while the texts of all are checked.  The first one shows its folder's
+	//	spaces, or hides them, and pressed again it takes that back.
+	NSInteger		theRow,
+					theNumRows,
+					theNumRowsOnce;
+	unsigned int	theNumTriangles	= 0;
+	NSButton		*theTriangle;
+	const char		*theFault;
 
-	for (NSValue *theValue in PointsOnTab(aTabView, nil))
-		theStrip = NSUnionRect(theStrip, NSMakeRect([theValue pointValue].x - 2.0, [theValue pointValue].y - 2.0, 4.0, 4.0));
-	ScrollRectIntoSight(aTabView, theStrip);
-	RunFor(0.1);
-	CHECK( ! NSIsEmptyRect(theStrip) && NSContainsRect(NSInsetRect([aTabView visibleRect], -1.0, -1.0), theStrip), @"the tabs are in sight (%@ of %@)",
-		NSStringFromRect(theStrip), NSStringFromRect([aTabView visibleRect]));
-
-	for (NSTabViewItem *theItem in [aTabView tabViewItems])
+	for (theRow = 0; theRow < [aList numberOfRows]; theRow++)
 	{
-		theName		= [NSString stringWithFormat:@"the tab “%@”", [theItem label]];
-		thePoints	= PointsOnTab(aTabView, theItem);
-		CHECK([thePoints count] > 0, @"%@ has a place", theName);
-		if ([thePoints count] == 0)
+		[aList scrollRowToVisible:theRow];
+		theTriangle = TriangleIn([aList rowViewAtRow:theRow makeIfNecessary:YES]);
+		if (theTriangle == nil || [theTriangle isHidden])
 			continue;
-		thePoint	= [thePoints[[thePoints count] / 2] pointValue];
-		thePoint	= [[aTabView window] convertPointToScreen:[aTabView convertPoint:thePoint toView:nil]];
-		thePoint	= NSMakePoint(round(thePoint.x), round(thePoint.y));
-		gNumRests++;
-		PutPointer(thePoint);
-		theText		= [TabExplanations(aTabView) objectForKey:(NSString *) [theItem identifier]];
-		CHECK(theText != nil, @"%@ has no explanation", theName);
-		if ( ! ExplanationShows(thePoint) )
-			CHECK(false, @"%@:  its explanation doesn't show (“%@” shows)", theName, [Explainer() shownExplanation]);
-		else
+		theNumTriangles++;
+		theFault = WhatIsWrongWithExplanation([[theTriangle explanation] UTF8String]);
+		CHECK(theFault == NULL, @"the triangle in row %ld:  %s:  “%@”", (long) theRow, theFault, [theTriangle explanation]);
+		if (theNumTriangles <= 3)
+			(void) RestOn(theTriangle);
+		if (theNumTriangles == 1)
 		{
-			CHECK([[Explainer() shownExplanation] isEqualToString:theText], @"%@:  another text shows (“%@”)", theName, [Explainer() shownExplanation]);
-			CheckShownExplanation(theName, thePoint, false, false);
+			theNumRows = [aList numberOfRows];
+			ClickWithPointer(theTriangle, @"the first folder's triangle", @"first");
+			theNumRowsOnce = [aList numberOfRows];
+			theTriangle = TriangleIn([aList rowViewAtRow:theRow makeIfNecessary:YES]);
+			if (theTriangle != nil)
+				ClickWithPointer(theTriangle, @"the first folder's triangle", @"second");
+			CHECK(theNumRowsOnce != theNumRows && [aList numberOfRows] == theNumRows, @"the first folder's triangle %s its spaces, and pressed again it takes that back (%ld rows, %ld, %ld)",
+				(theNumRowsOnce > theNumRows ? "shows" : "hides"), (long) theNumRows, (long) theNumRowsOnce, (long) [aList numberOfRows]);
 		}
 	}
+	CHECK(theNumTriangles > 2, @"its folders have a triangle each (%u)", theNumTriangles);
 }
 
 static void RestOnRowsOf(NSTableView *aTable)
@@ -845,6 +903,8 @@ static void RestOnRowsOf(NSTableView *aTable)
 				CHECK(theFault == NULL, @"%@:  %s:  “%@”", NameOf(theCell), theFault, [theCell explanation]);
 			}
 		}
+	if ([aTable isKindOfClass:[NSOutlineView class]])
+		RestOnTriangles((NSOutlineView *) aTable);
 }
 
 static void RestOnAllIn(NSView *aView, NSString *aWhere)	//	on those that the pointer hasn't rested on yet
@@ -862,6 +922,7 @@ static void RestOnAllIn(NSView *aView, NSString *aWhere)	//	on those that the po
 
 	gWhere = aWhere;
 	PutPointerAway();
+	CheckLayoutOf(aView, @"");
 	for (theRound = 0; theRound < 100 && (theAnewFlag || theRestFlag); theRound++)
 	{
 		theAnewFlag	= false;
@@ -938,6 +999,7 @@ static void CheckSmallest(NSWindow *aWindow, NSTabView *aTabView)	//	aTabView:  
 			RunFor(0.2);
 		}
 		CheckAllInReach([aWindow contentView]);
+		CheckLayoutOf([aWindow contentView], @"");
 	}
 	if (aTabView != nil)
 		[aTabView selectTabViewItemAtIndex:theTab];
@@ -1109,10 +1171,15 @@ static NSString *FirstOf(NSArray<NSString *> *someDifferences)	//	for messages
 #pragma mark -
 #pragma mark on/off buttons, pressed twice
 
+static bool HasRoundKind(NSView *aView, RoundButtonKind aKind)
+{
+	return [aView isKindOfClass:[CurvedSpacesButton class]] && [(CurvedSpacesButton *) aView roundKind] == aKind;
+}
+
 static bool IsRadioButton(NSView *aView)	//	one of several choices, such as the spaces:  pressed again, it stays chosen
 {
 	return [aView isKindOfClass:[NSButton class]]
-		&& ([(NSButton *) aView action] == @selector(deepTilingSpaceChosen:)
+		&& (HasRoundKind(aView, RoundButtonRadio)
 		 || [[[(NSButton *) aView cell] accessibilityRole] isEqualToString:NSAccessibilityRadioButtonRole]);
 }
 
@@ -1120,6 +1187,7 @@ static bool IsOnOffButton(NSView *aView)
 {
 	//	A checkbox, or a button that is colored while it's on
 	return [aView isKindOfClass:[NSButton class]] && ! [aView isKindOfClass:[NSPopUpButton class]] && ! IsRadioButton(aView)
+		&& ! HasRoundKind(aView, RoundButtonTab)	//	(one of several too)
 		&& [(NSButtonCell *) [(NSButton *) aView cell] showsStateBy] != NSNoCellMask;
 }
 
@@ -1164,7 +1232,8 @@ static bool FindPlaceToClick(NSButton *aButton, NSPoint *aPoint)
 
 	if ( ! FindPlaceOn(aButton, aPoint) )
 		return false;
-	if ([aButton isBordered] || NSIsEmptyRect(theBox) || NSWidth(theBox) > 40.0)
+	if ([aButton isKindOfClass:[CurvedSpacesButton class]] ? ! HasRoundKind(aButton, RoundButtonBox) && ! HasRoundKind(aButton, RoundButtonRadio)
+														   : [aButton isBordered] || NSIsEmptyRect(theBox) || NSWidth(theBox) > 40.0)
 		return true;
 	for (i = 0; i < 2; i++)
 	{
@@ -1267,6 +1336,8 @@ static void PressTwice(NSButton *aButton, bool aSameViewFlag)
 	CHECK([theButton state] != theState || ! [[theButton title] isEqualToString:theTitle], @"%@:  it doesn't show that it has been turned %s (“%@”)", theName,
 		(theState == NSControlStateValueOn ? "off" : "on"), [theButton title]);
 	CHECK([theButton isEnabled], @"%@:  it can't be pressed again", theName);
+	if ([[theButton window] isVisible])	//	(its name may be longer now, and the window may show more)
+		CheckLayoutOf([[theButton window] contentView], [NSString stringWithFormat:@"with %@ pressed once, ", theName]);
 
 	ClickWithPointer(theButton, theName, @"second");
 	PutPointerAway();
@@ -1349,6 +1420,41 @@ static void TestSpaces(NSView *aView, NSString *aWhere)
 	PutPointerAway();
 	theDifferences = Differences(theBefore, Snapshot());
 	CHECK([theDifferences count] == 0, @"%@, opened again, isn't as it was:  %@", NameOf(theFirst), FirstOf(theDifferences));
+}
+
+static void RestOnTabs(CurvedSpacesTabBar *aBar)
+{
+	//	The tabs themselves:  the pointer rests on each, a click on it shows its page, and it alone has the color of the
+	//	current one.  In a window that is too low for all of its contents the bar may be scrolled out of sight, and comes back first.
+	NSTabView		*theTabView	= [aBar tabView];
+	NSTabViewItem	*theFirst	= [theTabView selectedTabViewItem],
+					*theItem;
+	NSString		*theName,
+					*theText;
+	unsigned int	theNumOn;
+
+	CHECK([[aBar tabs] count] > 1 && (NSInteger) [[aBar tabs] count] == [theTabView numberOfTabViewItems], @"the bar has a tab for each page (%lu tabs, %ld pages)",
+		(unsigned long) [[aBar tabs] count], (long) [theTabView numberOfTabViewItems]);
+	for (CurvedSpacesButton *theTab in [aBar tabs])
+	{
+		theItem	= [theTabView tabViewItemAtIndex:[theTab tag]];
+		theName	= [NSString stringWithFormat:@"the tab “%@”", [theTab title]];
+		theText	= [TabExplanations(theTabView) objectForKey:(NSString *) [theItem identifier]];
+		CHECK([[theTab title] isEqualToString:[theItem label]], @"%@ has its page's name (“%@”)", theName, [theItem label]);
+		CHECK([theText length] > 0 && [[theTab explanation] isEqualToString:theText], @"%@ has its own explanation (“%@”)", theName, [theTab explanation]);
+		(void) RestOn(theTab);
+		ClickWithPointer(theTab, theName, @"only");
+		theNumOn = 0;
+		for (CurvedSpacesButton *theOther in [aBar tabs])
+			if ([theOther state] == NSControlStateValueOn)
+				theNumOn++;
+		CHECK([theTabView selectedTabViewItem] == theItem, @"%@:  a click shows its page (not “%@”)", theName, [[theTabView selectedTabViewItem] label]);
+		CHECK([theTab state] == NSControlStateValueOn && theNumOn == 1, @"%@:  it alone has the color of the current one (%u have it)", theName, theNumOn);
+	}
+	[theTabView selectTabViewItem:theFirst];
+	[aBar refresh];
+	PutPointerAway();
+	RunFor(0.3);
 }
 
 static void PressPopoverTwice(NSButton *aButton, NSPopover *(^aPopover)(void))
@@ -1876,6 +1982,8 @@ static void OpenEachOnce(void)
 				theNumOpened++;
 				CheckOnScreen(theWindow);
 				FitOnScreen(theWindow);
+				CHECK(HasRoundLook([theWindow contentView]), @"“%@” has the plain round look", [theWindow title]);
+				CheckLayoutOf([theWindow contentView], [NSString stringWithFormat:@"“%@”:  ", [theWindow title]]);
 				[theWindow close];
 			}
 		RunFor(0.3);
@@ -1912,6 +2020,7 @@ static void TestObjectRows(NSView *aTab)
 	}
 	CHECK(theNumAdded > 0 && theNumAdded < MAX_SEVERAL_KINDS, @"%u rows have come, and then the button is dimmed", theNumAdded);
 	RestOnAllIn(aTab, gWhere);
+	CheckLayoutOf([PanelNow() contentView], @"");
 	for (NSButton *theBox in OnOffButtonsIn(aTab))
 		if ( ! [theFirstBoxes containsObject:theBox] && [theBox isEnabled] )
 			PressTwice(theBox, true);
@@ -1966,7 +2075,7 @@ static void TestPanel(void)
 	//	The tabs, each with its on/off buttons
 	gWhere = @"the panel's tabs";
 	PutPointerAway();
-	RestOnTabs(theTabs);
+	RestOnTabs([gController valueForKey:@"itsTabBar"]);
 	for (i = 0; i < [theTabs numberOfTabViewItems]; i++)
 	{
 		[theTabs selectTabViewItemAtIndex:i];
@@ -1974,6 +2083,7 @@ static void TestPanel(void)
 		theTab	= [[theTabs selectedTabViewItem] view];
 		theText	= [NSString stringWithFormat:@"the %@ tab", [[theTabs selectedTabViewItem] label]];
 		RestOnAllIn(theTab, theText);
+		CheckLayoutOf([PanelNow() contentView], @"");	//	(with the bar of tabs and what stands below them)
 		if (i == 3)
 			WritePicture(@"explanation-objects-tab.jpg", nil);
 		for (NSView *theControl in ControlsIn(theTab))	//	the menu that a Control-click on a slider opens, once
@@ -2062,6 +2172,7 @@ static void TestPanel(void)
 	FitOnScreen(PanelNow());
 	gWhere		= @"all tabs at once";
 	theContent	= [PanelNow() contentView];
+	CheckLayoutOf(theContent, @"");
 	for (NSView *theControl in ControlsIn(theContent))	//	the tabs' own controls, which the pointer has been on
 	{
 		theNumChecked++;
@@ -2183,6 +2294,62 @@ static void TestPanelOnLowScreens(void)
 	RunFor(0.2);
 }
 
+static void TestPanelSizes(void)
+{
+	//	The panel with each size of the buttons and letters that the Preferences page offers, on a screen as high as that of a
+	//	24-inch iMac, of a 16-inch MacBook Pro, and of GitHub's Mac, each without its menu bar.  All tabs have one size, the one
+	//	that was chosen if every tab but the tallest has room for it, and else the largest smaller one.
+	static const struct { CGFloat itsRoom, itsFactors[NUM_LOOK_SIZES]; }	theScreens[]	=
+	{
+		{1230.0, {1.00, 1.25, 1.50}},
+		{1080.0, {1.00, 1.25, 1.25}},
+		{ 677.0, {1.00, 1.00, 1.00}}
+	};
+	static const char	*theForms[]	= {"Simple", "Tabs", "All"};
+	NSTabView			*theTabs	= [gController valueForKey:@"itsTabView"];
+	const CGFloat		theUsual	= ChosenLookFactor();
+	CGFloat				theFactor;
+	unsigned int		theScreen,
+						theSize;
+	int					theForm;
+	NSInteger			i;
+
+	for (theScreen = 0; theScreen < sizeof(theScreens) / sizeof(theScreens[0]); theScreen++)
+		for (theSize = 0; theSize < NUM_LOOK_SIZES; theSize++)
+		{
+			[gController setValue:@(theScreens[theScreen].itsRoom) forKey:@"itsPanelTestHeight"];
+			ChooseLookFactor(gLookSizes[theSize].itsFactor);
+			for (theForm = 0; theForm < 3; theForm++)
+			{
+				gWhere = [NSString stringWithFormat:@"the panel's form %s, %s, with a room of %g points", theForms[theForm], gLookSizes[theSize].itsName, theScreens[theScreen].itsRoom];
+				[gController setDeepTilingPanelForm:theForm];
+				[gController layOutDeepTilingPanel];
+				RunFor(0.2);
+				theFactor = FactorIn([PanelNow() contentView]);
+				CHECK(fabs(theFactor - [gController panelFactor]) < 1.0e-6 && theFactor <= gLookSizes[theSize].itsFactor + 1.0e-6,
+					@"it shows at %g percent, where there is room for %g", 100.0 * theFactor, 100.0 * [gController panelFactor]);
+				if (theForm == 1)
+					CHECK(fabs(theFactor - theScreens[theScreen].itsFactors[theSize]) < 1.0e-6, @"it shows at %g percent, not at %g", 100.0 * theFactor,
+						100.0 * theScreens[theScreen].itsFactors[theSize]);
+				for (i = 0; i < (theForm == 1 ? [theTabs numberOfTabViewItems] : 1); i++)
+				{
+					if (theForm == 1)
+					{
+						[theTabs selectTabViewItemAtIndex:i];
+						RunFor(0.2);
+					}
+					CheckPanelPlace(theForm == 1 ? [NSString stringWithFormat:@"with the tab %@", [[theTabs selectedTabViewItem] label]] : @"here");
+					CheckLayoutOf([PanelNow() contentView], (theForm == 1 ? [NSString stringWithFormat:@"the tab %@:  ", [[theTabs selectedTabViewItem] label]] : @""));
+				}
+			}
+		}
+	[gController setValue:@0.0 forKey:@"itsPanelTestHeight"];
+	ChooseLookFactor(theUsual);
+	[gController setDeepTilingPanelForm:1];
+	[theTabs selectTabViewItemAtIndex:0];
+	RunFor(0.3);
+}
+
 static void TypeBeside(NSView *aView, NSString *aLabel, NSString *aText)	//	in the box that the label names
 {
 	for (NSView *theControl in ControlsIn(aView))
@@ -2207,26 +2374,29 @@ static void SetRefused(NSString *aKey, bool aRefusedFlag)	//	as if every source 
 	RunFor(0.3);
 }
 
-static void TestMissingFields(NSWindow *aWindow)
+static NSString *MissingField(bool aManualFlag)	//	one of the list's that isn't on this Mac:  one that a web browser must download, or one that the program does
 {
-	//	The card that offers a field that isn't on this Mac:  one that the program downloads, and one that a web browser must
-	NSString			*theMissing	= nil,
-						*theManual	= nil;
 	const DeepFieldInfo	*theField;
-	NSButton			*theButton;
-	unsigned int		theRequests;
 
-	gWhere = @"the card of a missing field";
 	for (NSMenuItem *theItem in [[Field() fieldPopUp] itemArray])
 	{
 		theField = ([[theItem representedObject] isKindOfClass:[NSString class]] ? DeepFieldWithKey([theItem representedObject]) : NULL);
-		if (theField == NULL || [[DeepFieldLibrary sharedLibrary] pathForField:theField] != nil)
-			continue;
-		if (theField->itsSource == DeepFieldManual && theManual == nil)
-			theManual = [theItem representedObject];
-		if (theField->itsSource != DeepFieldManual && theField->itsPage[0] != 0 && theMissing == nil)
-			theMissing = [theItem representedObject];
+		if (theField != NULL && [[DeepFieldLibrary sharedLibrary] pathForField:theField] == nil
+		 && (aManualFlag ? theField->itsSource == DeepFieldManual : theField->itsSource != DeepFieldManual && theField->itsPage[0] != 0))
+			return [theItem representedObject];
 	}
+	return nil;
+}
+
+static void TestMissingFields(NSWindow *aWindow)
+{
+	//	The card that offers a field that isn't on this Mac:  one that the program downloads, and one that a web browser must
+	NSString		*theMissing	= MissingField(false),
+					*theManual	= MissingField(true);
+	NSButton		*theButton;
+	unsigned int	theRequests;
+
+	gWhere = @"the card of a missing field";
 	CHECK(theMissing != nil, @"one of the list's fields isn't on this Mac");
 	if (theMissing != nil)
 	{
@@ -2460,10 +2630,6 @@ static void TestMaps(void)
 	RestOnAllIn([theWindow contentView], @"the Maps window");
 	PressAllTwice([theWindow contentView], @"the Maps window");
 	theButton = ButtonTitled([theWindow contentView], @"?");
-	if (theButton == nil)	//	(a help button has no title)
-		for (NSView *theControl in ControlsIn([theWindow contentView]))
-			if ([theControl isKindOfClass:[NSButton class]] && [(NSButton *) theControl bezelStyle] == NSBezelStyleHelpButton)
-				theButton = (NSButton *) theControl;
 	CHECK(theButton != nil, @"it has a help button");
 	PressPopoverTwice(theButton, ^NSPopover *(void) { return [Maps() help]; });
 	CheckSmallest(theWindow, nil);
@@ -2946,7 +3112,7 @@ static void TestSettings(void)
 	CheckOnScreen(theWindow);
 	FitOnScreen(theWindow);
 	PutPointerAway();
-	RestOnTabs(theTabs);
+	RestOnTabs([[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsTabBar"]);
 	for (i = 0; i < [theTabs numberOfTabViewItems]; i++)
 	{
 		[theTabs selectTabViewItemAtIndex:i];
@@ -3083,6 +3249,8 @@ static void TestProgressWindow(NSPopUpButton *aList)
 		{
 			theDelay = Now() - theStart;
 			CheckShownExplanation(NameOf(theButton), thePoint, false, false);
+			CHECK(HasRoundLook([[theButton window] contentView]), @"it has the plain round look");
+			CheckLayoutOf([[theButton window] contentView], @"");
 		}
 		else
 		if (Now() - theStart < 2.0 * REST_LIMIT)
@@ -3216,6 +3384,350 @@ static void TestAbout(void)
 	CHECK( ! [theNotice isShown] && [[theNotice button] window] == nil && [theItem isHidden], @"and nothing tells of a newer version");
 	SetLatestVersion(nil);
 	HidePanels(false);
+}
+
+static NSWindow *WindowOpenedBy(NSMenuItem *anItem)	//	nil if none came
+{
+	NSMutableSet<NSWindow *>	*theOpenOnes	= [NSMutableSet set];
+
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	for (NSWindow *theWindow in [NSApp windows])
+		if ([theWindow isVisible])
+			[theOpenOnes addObject:theWindow];
+	ChooseItem(anItem);
+	for (NSWindow *theWindow in [NSApp windows])
+		if ([theWindow isVisible] && ! [theWindow ignoresMouseEvents] && ! [theOpenOnes containsObject:theWindow])
+			return theWindow;
+	return nil;
+}
+
+static void CheckFactorOf(NSWindow *aWindow)
+{
+	//	Its controls have the size that the user chose, or the largest smaller one with which the window, made as small as
+	//	it can be, still fits the screen.  (The Deep Field window's depends on the window's own size too, and can be smaller
+	//	than any on the Preferences page.)
+	const CGFloat	theFactor		= FactorIn([aWindow contentView]);
+	const NSSize	theRoom			= ScreenRoom().size,
+					theBorder		= [aWindow frameRectForContentRect:NSZeroRect].size,
+					theSmallest		= [aWindow contentMinSize];
+	bool			theKnownFlag	= (aWindow == [Field() window] && theFactor >= 0.85);
+	CGFloat			theRatio;
+	unsigned int	i;
+
+	for (i = 0; i < NUM_LOOK_SIZES; i++)
+	{
+		if (fabs(theFactor - gLookSizes[i].itsFactor) < 1.0e-6)
+			theKnownFlag = true;
+		if ( ! [[aWindow contentView] isKindOfClass:[CurvedSpacesWindowView class]]
+		 || gLookSizes[i].itsFactor < theFactor + 1.0e-6 || gLookSizes[i].itsFactor > ChosenLookFactor() + 1.0e-6)
+			continue;
+		theRatio = gLookSizes[i].itsFactor / theFactor;
+		CHECK(theRatio * theSmallest.width + theBorder.width > theRoom.width - 2.0 || theRatio * theSmallest.height + theBorder.height > theRoom.height - 2.0,
+			@"it shows at %g percent, and there would be room for %g", 100.0 * theFactor, 100.0 * gLookSizes[i].itsFactor);
+	}
+	CHECK(theKnownFlag && theFactor <= ChosenLookFactor() + 1.0e-6, @"it shows at one of the sizes up to the chosen one (%g of %g percent)", 100.0 * theFactor, 100.0 * ChosenLookFactor());
+	if ([aWindow sheetParent] == nil)
+		CHECK(NSContainsRect(NSInsetRect(ScreenRoom(), -0.5, -0.5), [aWindow frame]), @"it's wholly on the screen (%@ of %@)", NSStringFromRect([aWindow frame]),
+			NSStringFromRect(ScreenRoom()));
+}
+
+static const unsigned int	gOrderOfSizes[NUM_LOOK_SIZES]	= {2, 0, 1};	//	the usual one last
+
+static void CheckSizesOf(NSWindow *aWindow, NSString *aName, NSTabView *aTabView)	//	aTabView:  its tabs, or nil
+{
+	//	The window takes each size while it's open.  Its contents are in order in each, and the pointer finds a button.
+	const NSInteger	theTab	= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0);
+	NSButton		*theButton;
+	unsigned int	s;
+	NSInteger		i;
+
+	for (s = 0; s < NUM_LOOK_SIZES; s++)
+	{
+		gWhere = [NSString stringWithFormat:@"%@, %s", aName, gLookSizes[gOrderOfSizes[s]].itsName];
+		ChooseLookFactor(gLookSizes[gOrderOfSizes[s]].itsFactor);
+		RunFor(0.3);
+		CheckFactorOf(aWindow);
+		for (i = 0; i < (aTabView != nil ? [aTabView numberOfTabViewItems] : 1); i++)
+		{
+			if (aTabView != nil)
+			{
+				[aTabView selectTabViewItemAtIndex:i];
+				RunFor(0.2);
+			}
+			CheckLayoutOf([aWindow contentView], @"");
+		}
+		PutPointerAway();
+		theButton = PlainButtonAt(aWindow, 0);
+		if (theButton != nil)
+			(void) RestOn(theButton);
+	}
+	if (aTabView != nil)
+		[aTabView selectTabViewItemAtIndex:theTab];
+	PutPointerAway();
+}
+
+static void WriteLooks(NSWindow *aWindow, NSString *aName)	//	in dark and in light, with the explanation of its last button
+{
+	const ColorsChoice	theOldChoice	= ColorsChoiceSetting();
+	NSButton			*theButton		= nil;
+	NSPoint				thePoint;
+	int					i;
+
+	for (NSView *theControl in ControlsIn([aWindow contentView]))
+		if ([theControl isKindOfClass:[NSButton class]] && ! [theControl isKindOfClass:[NSPopUpButton class]])
+			theButton = (NSButton *) theControl;
+	for (i = 0; i < 2; i++)
+	{
+		SetColorsChoice(i == 0 ? ColorsDark : ColorsLight);
+		PutPointerAway();
+		if (theButton != nil && FindPlaceOn(theButton, &thePoint))
+		{
+			PutPointer(thePoint);
+			(void) ExplanationShows(thePoint);
+		}
+		RunFor(0.3);
+		WritePicture([NSString stringWithFormat:@"look-%@-%s.jpg", aName, (i == 0 ? "dark" : "light")], aWindow);
+	}
+	SetColorsChoice(theOldChoice);
+	PutPointerAway();
+}
+
+static void WritePageLooks(WKWebView *aPage, NSString *aName)	//	a page, which WritePicture() leaves empty
+{
+	const ColorsChoice		theOldChoice	= ColorsChoiceSetting();
+	WKSnapshotConfiguration	*theWish		= [[WKSnapshotConfiguration alloc] init];
+	__block NSImage			*thePicture;
+	__block bool			theDoneFlag;
+	NSBitmapImageRep		*thePixels;
+	NSString				*theFile;
+	int						i;
+
+	[theWish setSnapshotWidth:@(2.0 * NSWidth([aPage bounds]))];
+	for (i = 0; i < 2; i++)
+	{
+		SetColorsChoice(i == 0 ? ColorsDark : ColorsLight);
+		RunFor(0.5);
+		thePicture	= nil;
+		theDoneFlag	= false;
+		[aPage takeSnapshotWithConfiguration:theWish completionHandler:^(NSImage *anImage, NSError *anError)
+		{
+			(void) anError;
+			thePicture	= anImage;
+			theDoneFlag	= true;
+		}];
+		CHECK(WaitUntil(15.0, ^bool(void) { return theDoneFlag; }) && thePicture != nil, @"a picture of the page %@ is made", aName);
+		thePixels	= (thePicture != nil ? [NSBitmapImageRep imageRepWithData:[thePicture TIFFRepresentation]] : nil);
+		theFile		= [NSString stringWithFormat:@"look-%@-%s.jpg", aName, (i == 0 ? "dark" : "light")];
+		CHECK([[thePixels representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.75}]
+					writeToFile:[gFolder stringByAppendingPathComponent:theFile] atomically:YES], @"and written");
+	}
+	SetColorsChoice(theOldChoice);
+}
+
+static void TestHelpSizes(void)
+{
+	//	The help window's page shows in the size that was chosen, and the window is as wide as that makes it.
+	NSMenuItem		*theItem	= ItemWithAction([NSApp mainMenu], @selector(commandHelp:), -1);
+	NSWindow		*theWindow;
+	WKWebView		*thePage	= nil;
+	CGFloat			theZoom,
+					theWidth	= 0.0;
+	unsigned int	s,
+					i;
+	bool			theKnownFlag;
+
+	gWhere		= @"How to Fly";
+	theWindow	= WindowOpenedBy(theItem);
+	CHECK(theWindow != nil, @"it opens");
+	for (NSView *theView in [[theWindow contentView] subviews])
+		if ([theView isKindOfClass:[WKWebView class]])
+			thePage = (WKWebView *) theView;
+	CHECK(thePage != nil, @"it has a page");
+	if (thePage == nil)
+		return;
+	CheckOnScreen(theWindow);
+	RunFor(1.0);	//	(the page loads)
+	for (s = 0; s < NUM_LOOK_SIZES; s++)
+	{
+		gWhere = [NSString stringWithFormat:@"How to Fly, %s", gLookSizes[gOrderOfSizes[s]].itsName];
+		ChooseLookFactor(gLookSizes[gOrderOfSizes[s]].itsFactor);
+		RunFor(0.3);
+		theZoom			= [thePage pageZoom];
+		theKnownFlag	= false;
+		for (i = 0; i < NUM_LOOK_SIZES; i++)
+			if (fabs(theZoom - gLookSizes[i].itsFactor) < 1.0e-6)
+				theKnownFlag = true;
+		CHECK(theKnownFlag && theZoom <= ChosenLookFactor() + 1.0e-6, @"its page shows at one of the sizes up to the chosen one (%g of %g percent)", 100.0 * theZoom, 100.0 * ChosenLookFactor());
+		if (s == 0)
+			theWidth = NSWidth([thePage bounds]) / theZoom;
+		CHECK(fabs(NSWidth([thePage bounds]) / theZoom - theWidth) < 1.0, @"its lines break at the same words in every size (%g and %g points)", NSWidth([thePage bounds]) / theZoom, theWidth);
+		CHECK(NSContainsRect(NSInsetRect(ScreenRoom(), -0.5, -0.5), [theWindow frame]), @"it's wholly on the screen (%@ of %@)", NSStringFromRect([theWindow frame]),
+			NSStringFromRect(ScreenRoom()));
+	}
+	WritePageLooks(thePage, @"how-to-fly");
+	[theWindow close];
+	RunFor(0.3);
+}
+
+static void TestPopoverSizes(void)
+{
+	//	The Fill popover beside the panel, which is made anew each time
+	NSTabView		*theTabs		= [gController valueForKey:@"itsTabView"];
+	NSButton		*theButton		= nil;
+	NSPopover		*thePopover;
+	unsigned int	s;
+
+	gWhere = @"the Fill popover";
+	[gController setDeepTilingPanelForm:1];
+	[theTabs selectTabViewItemAtIndex:3];
+	RunFor(0.3);
+	for (NSView *theControl in ControlsIn([[theTabs selectedTabViewItem] view]))
+		if ([theControl isKindOfClass:[NSButton class]] && [[(NSButton *) theControl title] hasPrefix:@"Fill…"])
+			theButton = (NSButton *) theControl;
+	CHECK(theButton != nil, @"the Objects tab has the button Fill…");
+	for (s = 0; s < NUM_LOOK_SIZES && theButton != nil; s++)
+	{
+		gWhere = [NSString stringWithFormat:@"the Fill popover, %s", gLookSizes[gOrderOfSizes[s]].itsName];
+		ChooseLookFactor(gLookSizes[gOrderOfSizes[s]].itsFactor);
+		RunFor(0.3);
+		ScrollIntoSight(theButton);
+		[gController showFillPopoverForSlot:ObjectSlotSeveral relativeToView:theButton];	//	(the row with the most to set)
+		RunFor(0.7);	//	(its animation)
+		thePopover = [gController valueForKey:@"itsFillPopover"];
+		CHECK([thePopover isShown], @"it opens");
+		if ( ! [thePopover isShown] )
+			continue;
+		CHECK(HasRoundLook([[thePopover contentViewController] view]), @"it has the plain round look");
+		CheckLayoutOf([[thePopover contentViewController] view], @"");
+		if (s == NUM_LOOK_SIZES - 1)
+			WriteLooks([[[thePopover contentViewController] view] window], @"fill-popover");
+		[thePopover close];
+		RunFor(0.3);
+	}
+	[theTabs selectTabViewItemAtIndex:0];
+	RunFor(0.2);
+}
+
+static void TestSizes(void)
+{
+	//	Every window takes each size of the buttons and letters that the Preferences page offers, while it's open, and opens
+	//	in the largest.  A picture of each in the usual size, in dark and in light, is for a person to look at.
+	const struct { SEL itsAction; const char *itsName, *itsPicture; }	theWindows[]	=
+	{
+		{@selector(commandDeepField:),			"the Deep Field window",	"deep-field"},
+		{@selector(commandDeepFieldDownloads:),	"the Downloads window",		"downloads"},
+		{@selector(commandSavedViews:),			"Saved Views",				"saved-views"},
+		{@selector(commandMaps:),				"the Maps window",			"maps"},
+		{@selector(commandSettings:),			"the Settings window",		"settings"},
+		{@selector(commandCheatSheet:),			"the cheat sheet",			"cheat-sheet"},
+		{@selector(commandAboutDeepTiling:),	"the About window",			"about"},
+		{@selector(commandWriteNote:),			"Write a Note",				"note"},
+		{@selector(commandMyNotes:),			"My Notes",					"my-notes"}
+	};
+	const CGFloat	theUsual	= ChosenLookFactor();
+	NSMenuItem		*theItem;
+	NSWindow		*theWindow;
+	NSTabView		*theTabs;
+	NSString		*theName,
+					*thePicture,
+					*theMissing;
+	NSButton		*theButton;
+	size_t			w;
+	NSInteger		i;
+
+	HidePanels(true);
+	for (w = 0; w < sizeof(theWindows) / sizeof(theWindows[0]); w++)
+	{
+		theName		= @(theWindows[w].itsName);
+		thePicture	= @(theWindows[w].itsPicture);
+		gWhere		= theName;
+		theItem		= ItemWithAction([NSApp mainMenu], theWindows[w].itsAction, -1);
+		theWindow	= WindowOpenedBy(theItem);
+		CHECK(theWindow != nil, @"it opens");
+		if (theWindow == nil)
+			continue;
+		theTabs = (theWindows[w].itsAction == @selector(commandSettings:) ? [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsTabView"] : nil);
+		if (theWindows[w].itsAction == @selector(commandDeepField:))
+			ShowField(@"HUDF_2004");
+		if (theWindows[w].itsAction == @selector(commandWriteNote:))
+			WriteNote(@"Some words, so that every button can be pressed");
+		FitOnScreen(theWindow);
+		CheckSizesOf(theWindow, theName, theTabs);
+		for (i = 0; i < [theTabs numberOfTabViewItems]; i++)
+		{
+			[theTabs selectTabViewItemAtIndex:i];
+			RunFor(0.2);
+			WriteLooks(theWindow, [NSString stringWithFormat:@"%@-%@", thePicture, [[theTabs selectedTabViewItem] identifier]]);
+		}
+		if (theTabs == nil)
+			WriteLooks(theWindow, thePicture);
+		else
+			[theTabs selectTabViewItemAtIndex:0];
+		if (theWindows[w].itsAction == @selector(commandDeepField:))
+		{
+			theMissing = MissingField(false);
+			if (theMissing != nil)
+			{
+				[Field() chooseFieldWithKey:theMissing];
+				RunFor(0.6);
+				CheckSizesOf(theWindow, @"the card of a missing field", nil);
+				WriteLooks(theWindow, @"deep-field-card");
+			}
+			ShowField(@"HUDF_2004");
+		}
+		if (theWindows[w].itsAction == @selector(commandWriteNote:))	//	(no words are kept for the next note)
+		{
+			[NoteWords() insertText:@"" replacementRange:NSMakeRange(0, [[NoteWords() string] length])];
+			RunFor(0.2);
+			CHECK([[NoteWords() string] length] == 0, @"its words are taken out again");
+		}
+		[theWindow close];
+		RunFor(0.3);
+
+		gWhere = [NSString stringWithFormat:@"%@, opened again in the size %s", theName, gLookSizes[gOrderOfSizes[0]].itsName];
+		ChooseLookFactor(gLookSizes[gOrderOfSizes[0]].itsFactor);
+		RunFor(0.2);
+		theWindow = WindowOpenedBy(theItem);
+		CHECK(theWindow != nil, @"it opens");
+		if (theWindow != nil)
+		{
+			CheckFactorOf(theWindow);
+			CheckLayoutOf([theWindow contentView], @"");
+			[theWindow close];
+		}
+		ChooseLookFactor(theUsual);
+		RunFor(0.3);
+	}
+
+	//	The list of spaces is a sheet of the main window.
+	gWhere			= @"the list of spaces";
+	gSheetExpected	= true;
+	FitOnScreen(MainWindow());
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	ChooseCommand(@selector(commandChooseSpace:));
+	CHECK(WaitUntil(5.0, ^bool(void) { return [MainWindow() attachedSheet] != nil; }), @"it comes");
+	RunFor(0.8);
+	theWindow = [MainWindow() attachedSheet];
+	if (theWindow != nil)
+	{
+		CHECK(HasRoundLook([theWindow contentView]), @"it has the plain round look");
+		CheckSizesOf(theWindow, @"the list of spaces", nil);
+		WriteLooks(theWindow, @"spaces");
+		theButton = ButtonTitled([theWindow contentView], @"Cancel");
+		CHECK(theButton != nil, @"it has the button Cancel");
+		if (theButton != nil)
+			Press(theButton);
+		CHECK(WaitUntil(5.0, ^bool(void) { return [MainWindow() attachedSheet] == nil; }), @"Cancel closes it");
+	}
+	gSheetExpected = false;
+
+	TestHelpSizes();
+	HidePanels(false);
+	TestPopoverSizes();
+	ChooseLookFactor(theUsual);
+	RunFor(0.3);
 }
 
 static void TestSyntheticField(void)
@@ -3440,6 +3952,7 @@ static void TestPreferences(void)
 										*theDelay,
 										*theSize,
 										*theColors,
+										*theButtons,
 										*theForm;
 	NSPopUpButton						*theList;
 	NSArray<NSNumber *>					*theChoices;
@@ -3449,13 +3962,13 @@ static void TestPreferences(void)
 	NSInteger							theFirst,
 										i;
 	NSUInteger							p;
-	NSSize								theNeed;
+	NSString							*theCutOff;
 
 	gWhere = @"the Preferences page";
 	HidePanels(true);
 	OpenPreferences();
 	thePreferences = [[CurvedSpacesPreferencesPage sharedPage] preferences];
-	CHECK([thePreferences count] == 9, @"it has nine choices (%lu)", (unsigned long) [thePreferences count]);
+	CHECK([thePreferences count] == 10, @"it has ten choices (%lu)", (unsigned long) [thePreferences count]);
 
 	//	Every choice that can be made is made, shows, and is saved.
 	for (CurvedSpacesPreference *thePreference in thePreferences)
@@ -3472,9 +3985,8 @@ static void TestPreferences(void)
 				(long) [thePreference value], (long) ControlShows(thePreference));
 			if (theList != nil)
 			{
-				theNeed = [theList sizeThatFits:NSZeroSize];
-				CHECK(theNeed.width <= NSWidth([theList frame]) + 0.5, @"“%@”:  there's room for “%@” (%.0f of %.0f points)", [thePreference title],
-					[[theList itemAtIndex:i] title], theNeed.width, NSWidth([theList frame]));
+				theCutOff = TextCutOff(theList);
+				CHECK(theCutOff == nil, @"“%@”:  there's no room for “%@”", [thePreference title], theCutOff);
 			}
 			if (theList != nil)
 				for (NSInteger j = 0; j < [theList numberOfItems]; j++)
@@ -3488,7 +4000,8 @@ static void TestPreferences(void)
 	theSwitch	= PreferenceTitled(@"Show explanations");
 	theDelay	= PreferenceTitled(@"How soon");
 	theSize		= PreferenceTitled(@"Size of their letters");
-	theColors	= PreferenceTitled(@"Windows and panels");
+	theColors	= PreferenceTitled(@"Light or dark windows");
+	theButtons	= PreferenceTitled(@"Size of buttons and letters");
 	theForm		= PreferenceTitled(@"How much it shows");
 	PutPointerAway();
 	MakeChoice(theSwitch, 0);
@@ -3547,6 +4060,16 @@ static void TestPreferences(void)
 	PutPointerAway();
 	MakeChoice(theColors, ColorsFollowMac);
 	CHECK([NSApp appearance] == nil, @"Follow This Mac leaves the choice to the Mac");
+
+	//	the size of the buttons and letters, which the page itself takes at once
+	for (i = 0; i < NUM_LOOK_SIZES; i++)
+	{
+		MakeChoice(theButtons, i);
+		CHECK(fabs(ChosenLookFactor() - gLookSizes[i].itsFactor) < 1.0e-6, @"%s is %g percent (not %g)", gLookSizes[i].itsName, 100.0 * gLookSizes[i].itsFactor, 100.0 * ChosenLookFactor());
+		CheckFactorOf([[theButtons control] window]);
+		CheckLayoutOf([[[theButtons control] window] contentView], [NSString stringWithFormat:@"%s:  ", gLookSizes[i].itsName]);
+	}
+	MakeChoice(theButtons, [theButtons usualValue]);
 
 	//	the panel's form, here and in the panel's own list
 	for (i = 0; i < 3; i++)
@@ -3630,9 +4153,12 @@ static void TestSecondLaunch(void)
 	CHECK( ! [Explainer() isOn], @"the explanations are still off");
 	CHECK( ! [[(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow] isVisible], @"How to Fly doesn't show at the start now");
 	CHECK([PlainAppearance() isEqualToString:NSAppearanceNameDarkAqua] == (ColorsChoiceSetting() == ColorsDark), @"the windows have the chosen colors (%@)", PlainAppearance());
+	CHECK(fabs(ChosenLookFactor() - gLookSizes[DEFAULT_LOOK_SIZE].itsFactor) > 0.1, @"and the buttons and letters the chosen size (%g percent)", 100.0 * ChosenLookFactor());
 
 	HidePanels(true);
 	OpenPreferences();
+	CheckFactorOf([[thePreferences[0] control] window]);
+	CheckLayoutOf([[[thePreferences[0] control] window] contentView], @"");
 	for (p = 0; p < [thePreferences count]; p++)
 		CHECK(ControlShows(thePreferences[p]) == [theChoices[p] integerValue], @"“%@” shows it", [thePreferences[p] title]);
 	theBefore	= Snapshot();
@@ -3644,6 +4170,9 @@ static void TestSecondLaunch(void)
 		CHECK([thePreferences[p] value] == [thePreferences[p] usualValue] && ControlShows(thePreferences[p]) == [thePreferences[p] usualValue],
 			@"“%@” is back to usual (%ld, %ld)", [thePreferences[p] title], (long) [thePreferences[p] value], (long) ControlShows(thePreferences[p]));
 	CHECK([Explainer() isOn] && [NSApp appearance] == nil, @"the explanations are on, and the colors the Mac's");
+	CHECK(fabs(ChosenLookFactor() - gLookSizes[DEFAULT_LOOK_SIZE].itsFactor) < 1.0e-6, @"and the buttons and letters have the usual size (%g percent)", 100.0 * ChosenLookFactor());
+	CheckFactorOf([[thePreferences[0] control] window]);
+	CheckLayoutOf([[[thePreferences[0] control] window] contentView], @"");
 	theAfter		= Snapshot();
 	theDifferences	= Differences(theBefore, theAfter);
 	for (NSString *theDifference in theDifferences)	//	the page's own choices aside:  the keys, the spaces and the views stay
@@ -3859,6 +4388,7 @@ static void WatchForHang(void)
 		{1, "the windows, once",		OpenEachOnce},
 		{1, "the panel",				TestPanel},
 		{1, "the panel on low screens",	TestPanelOnLowScreens},
+		{1, "the panel's sizes",		TestPanelSizes},
 		{1, "the Deep Field window",	TestDeepField},
 		{1, "the downloads",			TestDownloads},
 		{1, "the saved views",			TestSavedViews},
@@ -3867,6 +4397,7 @@ static void WatchForHang(void)
 		{1, "the settings",				TestSettings},
 		{1, "the sheets",				TestSheets},
 		{1, "the About window",			TestAbout},
+		{1, "the sizes and the looks",	TestSizes},
 		{1, "the synthetic field",		TestSyntheticField},
 		{1, "the menus",				TestMenus},
 		{1, "what was left out",		TestNothingLeftOut},
@@ -3924,7 +4455,8 @@ static void WatchForHang(void)
 	}
 
 	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "
-		"%u requests of the internet, none of them sent;  %.0f seconds\n", gNumRests, gNumDimmed, gNumItems, gNumPressed, atomic_load(&gNumRequests), Now() - theStart);
+		"%u layouts of windows;  %u requests of the internet, none of them sent;  %.0f seconds\n", gNumRests, gNumDimmed, gNumItems, gNumPressed, gNumLayouts,
+		atomic_load(&gNumRequests), Now() - theStart);
 	fprintf(stderr, "explanations:  %u checks, %u failed\n", gNumChecks, gNumFailures);
 	[NSApp terminate:nil];
 }

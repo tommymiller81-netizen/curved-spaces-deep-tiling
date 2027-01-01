@@ -5,6 +5,7 @@
 
 #import "CurvedSpacesSavedViews.h"
 #import "CurvedSpacesExplained.h"	//	version 6.3.15
+#import "CurvedSpacesRoundControls.h"	//	version 6.3.18
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -34,13 +35,19 @@ static NSString * const	kEntryImage		= @"Image";		//	an NSImage, or NSNull
 static NSString * const	kEntryModDate	= @"ModDate";	//	the file's, to know when to read it again
 static NSString * const	kEntrySize		= @"Size";
 
-#define SV_WIDTH			860.0
-#define SV_HEIGHT			620.0
-#define SV_BAR_HEIGHT		60.0
-#define SV_MARGIN			12.0
-#define SV_ROW_HEIGHT		104.0
-#define SV_PICTURE_WIDTH	160.0
-#define SV_PICTURE_HEIGHT	90.0
+//	(Version 6.3.18:  the window shows them larger, in the size that the user chose.)
+#define SV_WIDTH			720.0
+#define SV_HEIGHT			520.0
+#define SV_MIN_WIDTH		688.0
+#define SV_MIN_HEIGHT		290.0
+#define SV_BAR_HEIGHT		56.0	//	the buttons along the bottom, under a thin line
+#define SV_MARGIN			16.0
+#define SV_BUTTON_GAP		 8.0
+#define SV_TOP				 6.0
+#define SV_ROW_HEIGHT		84.0
+#define SV_PICTURE_WIDTH	128.0
+#define SV_PICTURE_HEIGHT	72.0
+//	in the Mac's own alerts, which ask for a name:
 #define SV_NAME_FONT_SIZE	([NSFont systemFontSize] + 2.0)	//	15 points:  easier to read
 #define SV_TEXT_FONT_SIZE	([NSFont systemFontSize] + 1.0)	//	14 points, as the Settings window's rows
 #define SV_LONGEST_NAME		150		//	characters of a file's name, before its extension
@@ -608,20 +615,19 @@ static NSButton *AddBarButton(NSView *aView, NSString *aTitle, CGFloat *x, CGFlo
 {
 	NSButton	*theButton;
 
-	theButton = [NSButton buttonWithTitle:aTitle target:aTarget action:anAction];
-	[theButton setFont:[NSFont systemFontOfSize:SV_TEXT_FONT_SIZE]];
+	theButton = [CurvedSpacesButton buttonWithTitle:aTitle target:aTarget action:anAction];	//	version 6.3.18
 	if (aRightFlag)
 	{
 		*x -= aWidth;
-		[theButton setFrame:NSMakeRect(*x, 0.5*(SV_BAR_HEIGHT - 32.0), aWidth, 32.0)];
+		[theButton setFrame:NSMakeRect(*x, 0.5*(SV_BAR_HEIGHT - LOOK_PILL_HEIGHT), aWidth, LOOK_PILL_HEIGHT)];
 		[theButton setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin];
-		*x -= 8.0;
+		*x -= SV_BUTTON_GAP;
 	}
 	else
 	{
-		[theButton setFrame:NSMakeRect(*x, 0.5*(SV_BAR_HEIGHT - 32.0), aWidth, 32.0)];
+		[theButton setFrame:NSMakeRect(*x, 0.5*(SV_BAR_HEIGHT - LOOK_PILL_HEIGHT), aWidth, LOOK_PILL_HEIGHT)];
 		[theButton setAutoresizingMask:NSViewMaxXMargin | NSViewMaxYMargin];
-		*x += aWidth + 8.0;
+		*x += aWidth + SV_BUTTON_GAP;
 	}
 	[theButton setExplanation:anExplanation];	//	version 6.3.15
 	[aView addSubview:theButton];
@@ -642,17 +648,18 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 			selector:([aSortKey isEqualToString:kSavedViewEntryDate] ? @selector(compare:) : @selector(localizedStandardCompare:))]];
 	else
 		[theColumn setResizingMask:NSTableColumnNoResizing];
-	[[theColumn headerCell] setFont:[NSFont systemFontOfSize:SV_TEXT_FONT_SIZE]];
 	[aTable addTableColumn:theColumn];
 	return theColumn;
 }
 
 - (void)makeWindow
 {
-	NSView			*theContent,
-					*theBar;
-	NSScrollView	*theScrollView;
-	CGFloat			x;
+	NSView					*theContent,
+							*theBar;
+	CurvedSpacesThinLine	*theLine;
+	CurvedSpacesScrollCard	*theCard;
+	NSScrollView			*theScrollView;
+	CGFloat					x;
 
 	itsWindow = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, SV_WIDTH, SV_HEIGHT)
 					styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
@@ -663,72 +670,72 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	[itsWindow setHidesOnDeactivate:NO];
 	[itsWindow setFloatingPanel:NO];
 	[itsWindow setBecomesKeyOnlyIfNeeded:NO];
-	[itsWindow setContentMinSize:NSMakeSize(680.0, 360.0)];
 	[itsWindow setDelegate:self];
-	theContent = [itsWindow contentView];
+	theContent = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, SV_WIDTH, SV_HEIGHT)];
 
 	//	The buttons, along the bottom.
-	theBar = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, SV_WIDTH, SV_BAR_HEIGHT)];
+	theBar = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, SV_WIDTH, SV_BAR_HEIGHT - 1.0)];
 	[theBar setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
 	[theContent addSubview:theBar];
+	theLine = [[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(0.0, SV_BAR_HEIGHT - 1.0, SV_WIDTH, 1.0)];
+	[theLine setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
+	[theContent addSubview:theLine];
 	x = SV_MARGIN;
-	itsOpenButton	= AddBarButton(theBar, @"Open",			&x, 100.0, false, self, @selector(openSelectedView:),
+	itsOpenButton	= AddBarButton(theBar, @"Open",			&x,  72.0, false, self, @selector(openSelectedView:),
 		@"Opens the selected view: its space, with the settings, the place and the direction that were saved. Use it to come back to a view; "
 		@"double-clicking the view does the same.");
-	itsRenameButton	= AddBarButton(theBar, @"Rename\u2026",	&x, 110.0, false, self, @selector(renameSelectedView:),
+	itsRenameButton	= AddBarButton(theBar, @"Rename\u2026",	&x, 100.0, false, self, @selector(renameSelectedView:),
 		@"Gives the selected view another name. Its file in the Saved Views folder gets that name too.");
-	itsTrashButton	= AddBarButton(theBar, @"Move to Trash",	&x, 140.0, false, self, @selector(trashSelectedViews:),
+	itsTrashButton	= AddBarButton(theBar, @"Move to Trash",	&x, 126.0, false, self, @selector(trashSelectedViews:),
 		@"Puts the selected views into the Trash, for views that you no longer need. The Finder can put them back from there.");
 	x = SV_WIDTH - SV_MARGIN;
-	(void) AddBarButton(theBar, @"Show in Finder",			&x, 140.0, true, self, @selector(showSelectedViewsInFinder:),
+	(void) AddBarButton(theBar, @"Show in Finder",			&x, 130.0, true, self, @selector(showSelectedViewsInFinder:),
 		@"Shows the selected views' files in the Finder, or the folder that holds them all. Use it to copy or back up the files themselves.");
-	(void) AddBarButton(theBar, @"Import\u2026",			&x, 104.0, true, self, @selector(importViews:),
+	(void) AddBarButton(theBar, @"Import\u2026",			&x,  90.0, true, self, @selector(importViews:),
 		@"Adds view files (.csview) from elsewhere to this list. Use it for views that someone gave you or that come from another Mac.");
-	itsExportButton	= AddBarButton(theBar, @"Export\u2026",	&x, 104.0, true, self, @selector(exportSelectedViews:),
+	itsExportButton	= AddBarButton(theBar, @"Export\u2026",	&x,  90.0, true, self, @selector(exportSelectedViews:),
 		@"Saves copies of the selected views wherever you choose, to keep them elsewhere or to give them to someone who has this program.");
 	[itsOpenButton setKeyEquivalent:@"\r"];	//	Return opens the selected view
 	[itsTrashButton setKeyEquivalent:@"\b"];	//	Command-Delete, as in the Finder
 	[itsTrashButton setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
 
 	//	The list of views, above them.
-	theScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, SV_BAR_HEIGHT, SV_WIDTH, SV_HEIGHT - SV_BAR_HEIGHT)];
-	[theScrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+	theScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, SV_WIDTH - 2.0*SV_MARGIN, 100.0)];
 	[theScrollView setHasVerticalScroller:YES];
-	[theScrollView setBorderType:NSNoBorder];
+	theCard = [[CurvedSpacesScrollCard alloc] initWithFrame:NSMakeRect(SV_MARGIN, SV_BAR_HEIGHT + 10.0, SV_WIDTH - 2.0*SV_MARGIN, SV_HEIGHT - SV_TOP - SV_BAR_HEIGHT - 10.0)
+				scrollView:theScrollView corner:LOOK_CARD_CORNER];	//	version 6.3.18
+	[theCard setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
 	[theScrollView setExplanation:@"Lists the views you have saved, with their pictures. Click one to select it, double-click it to open it, "
 		@"or click a heading to sort by it."];	//	version 6.3.15
 	itsTable = [[NSTableView alloc] initWithFrame:[[theScrollView contentView] bounds]];
-	[itsTable setStyle:NSTableViewStyleFullWidth];
 	[itsTable setRowHeight:SV_ROW_HEIGHT];
-	[itsTable setUsesAlternatingRowBackgroundColors:YES];
 	[itsTable setAllowsMultipleSelection:YES];
 	[itsTable setAllowsEmptySelection:YES];
 	[itsTable setColumnAutoresizingStyle:NSTableViewUniformColumnAutoresizingStyle];
-	(void) AddColumn(itsTable, @"Picture",	@"",		SV_PICTURE_WIDTH + 16.0,	nil);
-	(void) AddColumn(itsTable, @"Name",		@"Name",	300.0,	kSavedViewEntryName);
-	(void) AddColumn(itsTable, @"Space",	@"Space",	190.0,	kSavedViewEntrySpaceName);
-	(void) AddColumn(itsTable, @"Saved",	@"Saved",	190.0,	kSavedViewEntryDate);
+	(void) AddColumn(itsTable, @"Picture",	@"",		SV_PICTURE_WIDTH + 12.0,	nil);
+	(void) AddColumn(itsTable, @"Name",		@"Name",	200.0,	kSavedViewEntryName);
+	(void) AddColumn(itsTable, @"Space",	@"Space",	140.0,	kSavedViewEntrySpaceName);
+	(void) AddColumn(itsTable, @"Saved",	@"Saved",	160.0,	kSavedViewEntryDate);
 	[itsTable setSortDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:kSavedViewEntryDate ascending:NO selector:@selector(compare:)]]];
 	[itsTable setDataSource:self];
 	[itsTable setDelegate:self];
 	[itsTable setTarget:self];
 	[itsTable setDoubleAction:@selector(openSelectedView:)];
 	[theScrollView setDocumentView:itsTable];
-	[theContent addSubview:theScrollView];
+	SetPlainList(itsTable);
+	[theContent addSubview:theCard];
 
 	//	A note in place of the list when there is nothing in it.
-	itsEmptyNote = [NSTextField wrappingLabelWithString:
+	itsEmptyNote = LookLabel(
 		@"No saved views yet.\n\nSpace \u203A Save This View\u2026 saves the view you have, with its space and all its settings,"
-		@" so that you can come back to it."];
-	[itsEmptyNote setFont:[NSFont systemFontOfSize:SV_NAME_FONT_SIZE]];
+		@" so that you can come back to it.", LOOK_TEXT_SIZE, LookQuietText, true);
 	[itsEmptyNote setAlignment:NSTextAlignmentCenter];
-	[itsEmptyNote setTextColor:[NSColor secondaryLabelColor]];
-	[itsEmptyNote setFrame:NSMakeRect(0.5*(SV_WIDTH - 480.0), SV_BAR_HEIGHT + 0.5*(SV_HEIGHT - SV_BAR_HEIGHT) - 50.0, 480.0, 100.0)];
+	[itsEmptyNote setFrame:NSMakeRect(0.5*(SV_WIDTH - 420.0), SV_BAR_HEIGHT + 0.5*(SV_HEIGHT - SV_BAR_HEIGHT) - 40.0, 420.0, 80.0)];
 	[itsEmptyNote setAutoresizingMask:NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin];
 	[theContent addSubview:itsEmptyNote];
 
-	[itsWindow center];
-	[itsWindow setFrameAutosaveName:@"DeepTilingSavedViewsWindow"];
+	[CurvedSpacesWindowView putView:theContent inWindow:itsWindow smallestSize:NSMakeSize(SV_MIN_WIDTH, SV_MIN_HEIGHT)];	//	version 6.3.18
+	PutWhereItWas(itsWindow, @"DeepTilingSavedViewsWindow");
 }
 
 - (void)showWindowForOwner:(id<CurvedSpacesSavedViewsOwner>)anOwner
@@ -821,6 +828,11 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	return (NSInteger) [itsRows count];
 }
 
+- (NSTableRowView *)tableView:(NSTableView *)aTableView rowViewForRow:(NSInteger)aRow
+{
+	return [[CurvedSpacesRowView alloc] initWithFrame:NSZeroRect];	//	added January 2027 (version 6.3.18)
+}
+
 - (NSView *)tableView:(NSTableView *)aTableView viewForTableColumn:(NSTableColumn *)aColumn row:(NSInteger)aRow
 {
 	NSString		*theIdentifier;
@@ -829,7 +841,6 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	NSTextField		*theText;
 	NSDictionary	*theEntry;
 	id				theImage;
-	CGFloat			theFontSize;
 
 	if (aRow < 0 || (NSUInteger) aRow >= [itsRows count])
 		return nil;
@@ -843,7 +854,7 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 		[theCell setIdentifier:theIdentifier];
 		if ([theIdentifier isEqualToString:@"Picture"])
 		{
-			thePicture = [[NSImageView alloc] initWithFrame:NSMakeRect(8.0, 0.5*(SV_ROW_HEIGHT - SV_PICTURE_HEIGHT),
+			thePicture = [[NSImageView alloc] initWithFrame:NSMakeRect(6.0, 0.5*(SV_ROW_HEIGHT - SV_PICTURE_HEIGHT),
 							SV_PICTURE_WIDTH, SV_PICTURE_HEIGHT)];
 			[thePicture setImageScaling:NSImageScaleProportionallyUpOrDown];
 			[thePicture setAutoresizingMask:NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin];
@@ -854,15 +865,12 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 		{
 			//	One line, centered in the row;  a long name ends with "…", and while the pointer rests on it
 			//	the Mac shows all of it in its place.  (Up to version 6.3.14 a tip did.)
-			theFontSize = ([theIdentifier isEqualToString:@"Name"] ? SV_NAME_FONT_SIZE : SV_TEXT_FONT_SIZE);
-			theText = [NSTextField labelWithString:@""];
-			[theText setFont:([theIdentifier isEqualToString:@"Name"] ?
-								[NSFont systemFontOfSize:theFontSize weight:NSFontWeightMedium] :
-								[NSFont systemFontOfSize:theFontSize])];
-			[theText setLineBreakMode:NSLineBreakByTruncatingTail];
+			theText = LookRowLabel(@"", ([theIdentifier isEqualToString:@"Name"] ? LookText : LookQuietText));	//	version 6.3.18
+			if ([theIdentifier isEqualToString:@"Name"])
+				[theText setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightMedium]];
 			[theText setAllowsExpansionToolTips:YES];
-			[theText setFrame:NSMakeRect(2.0, 0.5*(SV_ROW_HEIGHT - (theFontSize + 8.0)), [aColumn width] - 4.0, theFontSize + 8.0)];
-			[theText setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin | NSViewMaxYMargin];
+			[theText setFrame:[theCell bounds]];
+			[theText setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
 			[theCell addSubview:theText];
 			[theCell setTextField:theText];
 		}

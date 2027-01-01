@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.17)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.18)
 =========================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -19,8 +19,11 @@ the program itself on GitHub's Mac, their window (test 24), and since version
 GitHub's Mac, every button, list and box, with the Mac's real pointer (test
 27), since version 6.3.16 whether a newer version is out:  the comparison
 (test 28) and, on GitHub's Mac, the look for one and what the program shows of
-it (test 29), and since version 6.3.17 the notes:  their words (test 30) and,
-on GitHub's Mac, their windows, their files and the copying (test 31).
+it (test 29), since version 6.3.17 the notes:  their words (test 30) and, on
+GitHub's Mac, their windows, their files and the copying (test 31), and since
+version 6.3.18 the plain, round look:  its colors and its sizes (test 32) and,
+on GitHub's Mac, the buttons, lists, boxes and sliders that draw themselves
+(test 33).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -74,9 +77,12 @@ minutes 27 seconds, on the same kind of computer on 1 January 2027.  With
 version 6.3.16, which adds test 28, the full set took 9 minutes 18 seconds and
 the short set 2 minutes 29 seconds, on the same computer the same day.  With
 version 6.3.17, which adds test 30, the full set took 9 minutes 48 seconds and
-the short set 2 minutes 39 seconds, on the same computer the same day.  Tests
-17, 22, 24, 26, 27, 29 and 31 run on GitHub's Mac only, and give their own
-dates too.  On macOS the numbers differ a little (see "Tests on GitHub").
+the short set 2 minutes 39 seconds, on the same computer the same day.  With
+version 6.3.18, which adds test 32, the full set took 11 minutes and the short
+set 3 minutes, with other work running beside them, on the same computer the
+same day.  Tests 17, 22, 24, 26, 27, 29, 31 and 33 run on GitHub's Mac only,
+and give their own dates too.  On macOS the numbers differ a little (see
+"Tests on GitHub").
 
 Since version 6.3.13 run-tests.sh fills new memory with a pattern before a
 test gets it (MALLOC_PERTURB_ on Linux, MallocPreScribble on macOS).
@@ -843,14 +849,18 @@ What the tests check
     off and leave the other switch as it is:  they are your own choice then.
 
     Since version 6.3.15 a twelfth part makes the Downloads window as for
-    screens with room for a window of 560, 640, 677, 900, 1,100 and 2,400
-    points, since a small screen used to cut its lowest rows and its last
-    button off.  The window must be no higher than that.  On a small screen
-    all of it must scroll, on a larger one the rows of its fields alone, and
-    where there is room for everything nothing;  and never sideways.  It must
-    have the same buttons and texts on each, every one of which can be
-    scrolled into sight, whole, with none over another.  When it's refreshed,
-    as it is while a field downloads, it must stay as far down as it was.
+    screens with room for a window of 560, 640, 677, 900, 1,100, 1,400, 2,400
+    and 3,600 points, since a small screen used to cut its lowest rows and its
+    last button off.  The window must be no higher than that.  On a small
+    screen all of it must scroll, on a larger one the rows of its fields
+    alone, and where there is room for everything nothing;  and never
+    sideways.  It must have the same buttons and texts on each, every one of
+    which can be scrolled into sight, whole, with none over another.  When
+    it's refreshed, as it is while a field downloads, it must stay as far down
+    as it was.  Since version 6.3.18 all of this is done in each of the three
+    sizes of buttons and letters:  the window must show in the size chosen or
+    in the largest smaller one that the screen has room for, and only in the
+    smallest may all of it have to scroll.
 
 11. The Deep Field window's opening field and the program's icon
     (support/mac/test-program-icon.m;  since version 6.2.2, and on a Mac only).
@@ -938,30 +948,35 @@ What the tests check
     Since version 6.3.8 a second window, made in the same way, checks its card
     for a field that isn't there.  The card must cover the field's whole view,
     with no message of the view's own under it, and offer Download and Add
-    File..., large and in 15-point type, each going to the window.  In a view
-    of 1000 by 600 points the card must lie in the middle of the height, each
-    of its parts within it, none overlapping, no type under 14 points, and the
-    title first, in bold 18-point type.  A click on Download must go to it,
-    and a click on the card's edge to the field's view.  A change of the
-    field's download must make the card again, but only once the notice of
-    the change is over (so never while one of its buttons is still sending its
-    action), and a change of another field's download must not.  CEERS's full
-    mosaic, the same during a download (Cancel), and COSMOS-Web are checked
-    in the same way.  Since version 6.3.11 COSMOS-Web's card must offer
-    Download and Add File..., its file coming from the program's releases on
-    GitHub, or else from ESA's website (up to version 6.3.10 it offered Open
-    Page and Add File...), and its card after every source refused its
-    download must offer Open Page, Add File... and Try Again.  In the
-    smallest window (420 by 480 points, where the field's view is 420 points
-    wide and at most 136 high, less when the field's credit, in the line below
-    it, needs more lines;  up to version 6.3.14 the window could be less high)
-    that card must scroll, from its top, with the steps' text below their
-    buttons, and a click on its edge must go to the card, so that the scroll
-    wheel scrolls it;  back in a larger window it must not scroll.  A field's
-    image must hide the card.  With --pictures <folder> it writes these six
-    pictures of the window (five up to version 6.3.10), which GitHub's Mac
-    puts into the job's log (support/ci/print-pictures.sh;  see "Tests on
-    GitHub").
+    File..., each going to the window, as buttons 45 points high with letters
+    of 16 points in the size that the program comes with (in 15-point type up
+    to version 6.3.17).  In a view of 1000 by 600 points the card must lie in
+    the middle of the height, each of its parts within it, with room for its
+    text, none overlapping, no letters smaller than its note's (12 points,
+    before they're shown larger), and the title first, in semibold and in the
+    largest letters.  Since version 6.3.18 the card must show in the size
+    chosen for buttons and letters, or in the largest smaller one in which it
+    needn't scroll;  the three sizes are checked in turn.  A click on Download
+    must go to it, and a click on the card's edge to the field's view.  A
+    change of the field's download must make the card again, but only once the
+    notice of the change is over (so never while one of its buttons is still
+    sending its action), and a change of another field's download must not.
+    CEERS's full mosaic, the same during a download (Cancel), and COSMOS-Web
+    are checked in the same way.  Since version 6.3.11 COSMOS-Web's card must
+    offer Download and Add File..., its file coming from the program's
+    releases on GitHub, or else from ESA's website (up to version 6.3.10 it
+    offered Open Page and Add File...), and its card after every source
+    refused its download must offer Open Page, Add File... and Try Again.  In
+    the smallest window (480 by 480 points, where the field's view is at most
+    140 points high, less when the field's credit, in the line below it, needs
+    more lines;  up to version 6.3.17 it was 420 points wide) that card must
+    scroll, from its top, and a click on its edge must go to the card, so that
+    the scroll wheel scrolls it.  In a narrow and tall window the steps' text
+    must be below their buttons, and back in a larger one the card must not
+    scroll.  A field's image must hide the card.  With --pictures <folder> it
+    writes these six pictures of the window (five up to version 6.3.10), which
+    GitHub's Mac puts into the job's log (support/ci/print-pictures.sh;  see
+    "Tests on GitHub").
 
     The first run on GitHub, of version 6.3.8 on 21 December 2026, failed 1 of
     its 128 checks, by a fault of the test itself:  it asked for a field's view
@@ -1076,14 +1091,18 @@ What the tests check
     Side found it:  its field, place, size and mode, or closed.  On 1 January
     2027 test 12 passed its 323 checks on GitHub's Mac.
 
-    The ninth part also makes the window 420 to 1,000 points wide, in steps of
-    5.  In each width every control above the field must be there, whole, over
-    no other and in the same order, with each label beside its slider:  what
-    has no room in its row goes on in another line.  (Up to version 6.3.14 a
-    window narrower than 720 points, as beside the main view on a small
-    screen, cut the ends of its rows off.)  The rows must be 298 points high
-    in the narrowest window, never higher in a wider one, and 124 from 720
-    points on, as before.  The part writes four more pictures (twelve in all).
+    The ninth part also makes the window 480 to 1,200 points wide (420 to
+    1,000 up to version 6.3.17), in steps of 5.  In each width every control
+    above the field must be there, whole, over no other and in the same order,
+    with each label beside its slider:  what has no room in its row goes on in
+    another line.  (Up to version 6.3.14 a window narrower than 720 points, as
+    beside the main view on a small screen, cut the ends of its rows off.)
+    Since version 6.3.18 the controls must show in the size chosen for buttons
+    and letters, or smaller where they would take more than 45 percent of the
+    window's height:  the wider the window, the larger, and at the same size
+    never in more lines.  (Up to version 6.3.17 the rows were 298 points high
+    in the narrowest window, and 124 from 720 points on.)  The part writes
+    four more pictures (twelve in all).
 
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
@@ -1199,7 +1218,7 @@ What the tests check
     to the defaults:  run the tests once (bash run-tests.sh quick), then
 
         "$TMPDIR/curved-spaces-de-sitter-tests/test-controls" cheat-sheet \
-            "../Cheat Sheet - Deep Tiling.html" 6.3.17
+            "../Cheat Sheet - Deep Tiling.html" 6.3.18
 
     with the version that build-mac.sh gives the program.  (With "all" at the
     end it writes the page with every key and button set.)  Then make the PDF
@@ -1262,18 +1281,20 @@ What the tests check
     the page to fit.  The page must take the paper from the print settings.
     (6) The Preferences page (since version 6.3.15).  On a Mac that has never
     made a choice the explanations must be on, come after half a second and
-    have letters of 16 points, the windows' colors must follow the Mac, and
-    How to Fly must open with the program;  and to read the choices must save
-    nothing.  Nothing on the page may cover anything else, and everything on
-    it must explain itself.  In a window too low for it the page must scroll,
-    from its top to each of its choices, and never sideways;  in a large one
-    it must stand at the top.  Each choice, made with its box or its list,
-    must be saved and hold at once, and the chosen item, and no other, must
-    have the check mark.  A choice made elsewhere must show on the page, a
-    saved number that makes no sense must give the usual choice, and the line
-    under the box must name the key as it is set, or say that there is none.
-    Back to the Usual Settings must bring back the page's choices, and leave
-    the keys and what other parts of the program have saved as they are.
+    have letters of 16 points, the windows' colors must follow the Mac, since
+    version 6.3.18 buttons and letters must show a quarter larger than the
+    Mac's usual ones, and How to Fly must open with the program;  and to read
+    the choices must save nothing.  Nothing on the page may cover anything
+    else, and everything on it must explain itself.  In a window too low for
+    it the page must scroll, from its top to each of its choices, and never
+    sideways;  in a large one it must stand at the top.  Each choice, made
+    with its box or its list, must be saved and hold at once, and the chosen
+    item, and no other, must have the check mark.  A choice made elsewhere
+    must show on the page, a saved number that makes no sense must give the
+    usual choice, and the line under the box must name the key as it is set,
+    or say that there is none.  Back to the Usual Settings must bring back the
+    page's choices, and leave the keys and what other parts of the program
+    have saved as they are.
     (7) A key set in the Settings window (since version 6.3.15).  The list of
     keys and the controller's must have all their rows before the window
     shows.  For a command chosen in the list, Set Key... must wait for a key,
@@ -1285,7 +1306,8 @@ What the tests check
     Escape must leave the key, Delete and No Key must take it away, and
     Default Key must bring it back.  All the while the command must stay
     chosen.  Another command chosen, another tab or a closed window must end
-    the waiting.
+    the waiting.  Since version 6.3.18 the tabs' names are in a bar of their
+    own, in which the tab in sight, and no other, must show as chosen.
 
     It needs no network and no game controller.
 
@@ -2142,7 +2164,7 @@ What the tests check
     the usual one.
 
     Last, every explanation in the program's source is read and must be such a
-    text.  (support/explanations.py finds 481, counting each side of a choice
+    text.  (support/explanations.py finds 483, counting each side of a choice
     between two.)  No control may have one of macOS's own tips, which the key
     couldn't turn off, no question's button may be without an explanation, and
     the page How to Fly must name the key.  A control that has none at all
@@ -2214,11 +2236,12 @@ What the tests check
     -ExplanationsTestFolder and a new folder.  The program then tests itself
     as a user would (CurvedSpacesExplanationsTest.m), with the Mac's real
     pointer, prints each failed check and the number of checks, and quits.
-    This takes about 14 minutes.  The script sets the program's preferences
-    aside before it and puts them back after it.  Every request that the
-    program makes of the internet stays in the test, which answers none but
-    the question for the latest version (since version 6.3.16):  so a download
-    starts, shows itself and can be stopped, and nothing leaves the Mac.
+    This takes about 20 minutes (15 in version 6.3.17).  The script sets the
+    program's preferences aside before it and puts them back after it.  Every
+    request that the program makes of the internet stays in the test, which
+    answers none but the question for the latest version (since version
+    6.3.16):  so a download starts, shows itself and can be stopped, and
+    nothing leaves the Mac.
 
     Every explanation.  The test opens every window, tab, form, sheet,
     popover, question and message of the program's own, and rests the pointer
@@ -2248,7 +2271,16 @@ What the tests check
     points, in each of its three forms:  it must be as high as the room and no
     higher, show its top first, scroll down to every control and never
     sideways with tabs or in the Simple form, stay as far down as it was when
-    it's laid out again, and follow when the screen changes.
+    it's laid out again, and follow when the screen changes.  Since version
+    6.3.18 nothing in a window may lack the room for its name, cover something
+    else, stick out of its place or be drawn in too few pixels.
+
+    The sizes of buttons and letters (since version 6.3.18).  Each of the
+    three is chosen in turn, with every window open:  each window, the panel
+    in each of its forms and tabs, the panels of Fill and Color and the pages
+    of Help must show in the size chosen, or in the largest smaller one that
+    the screen has room for, with everything whole, and keep its place.  Of
+    each the test writes one picture in dark and one in light colors.
 
     The list of keys.  It must show every command as soon as the Settings
     window opens, and the controller's list every button.  The real pointer
@@ -2295,25 +2327,28 @@ What the tests check
     views, notes and unfinished words;  the key must work, and the saved view
     must open from another space.
 
-    It writes 13 pictures into the job's log, as the panel's are (see "Tests
-    on GitHub").  Its first run, on 1 January 2027, failed 207 of 4,911
-    checks, all but one by faults of the test itself.  The second failed 19 of
-    6,699 and found four small mistakes of the program:  the OK button of a
-    message and the label Name: of a saved view had no explanation, and Saved
-    Views... and Settings... had no check mark in the menus while their
-    windows were open.  The third failed 32 of 7,595 and found two more:  two
-    spaces in a text that is put together as the program runs, and the
-    Downloads window, whose lowest rows and last button lay below the edge of
-    a small screen.  The fourth failed 5 of 7,957.  One was the Deep Tiling
-    panel, which reached below the edge of a small screen too.  In the other
-    four no command stayed chosen in the list of keys.  The fifth failed 7 of
-    8,406 and showed why:  the list was empty until a key changed.  Two more
-    of its failures were the test's own, whose pointer looked for tabs that
-    were scrolled half out of sight, and the rest followed from the empty
-    list.  The sixth failed 1 of 8,975, a small fault of the program's:  right
-    after a press of a key, a name in the list of keys showed the list's
-    explanation in place of its own.  The seventh, with that mended, passed
-    all 8,975.
+    Besides the pictures in dark and in light it writes 13 into the job's log,
+    as the panel's are (see "Tests on GitHub").  Its first run, on 1 January
+    2027, failed 207 of 4,911 checks, all but one by faults of the test
+    itself.  The second failed 19 of 6,699 and found four small mistakes of
+    the program:  the OK button of a message and the label Name: of a saved
+    view had no explanation, and Saved Views... and Settings... had no check
+    mark in the menus while their windows were open.  The third failed 32 of
+    7,595 and found two more:  two spaces in a text that is put together as
+    the program runs, and the Downloads window, whose lowest rows and last
+    button lay below the edge of a small screen.  The fourth failed 5 of
+    7,957.  One was the Deep Tiling panel, which reached below the edge of a
+    small screen too.  In the other four no command stayed chosen in the list
+    of keys.  The fifth failed 7 of 8,406 and showed why:  the list was empty
+    until a key changed.  Two more of its failures were the test's own, whose
+    pointer looked for tabs that were scrolled half out of sight, and the rest
+    followed from the empty list.  The sixth failed 1 of 8,975, a small fault
+    of the program's:  right after a press of a key, a name in the list of
+    keys showed the list's explanation in place of its own.  The seventh, with
+    that mended, passed all 8,975.  With version 6.3.17's notes the first run
+    there failed 2 of 9,515, both of one fault of the program's:  Return,
+    pressed in the box From of a note, left the note as it was.  The second
+    passed all 9,518.
 
 28. Whether a newer version is out (test-versions.c;  since version 6.3.16).
 
@@ -2377,8 +2412,8 @@ What the tests check
     (5) The About window must say what the program is, whose work it rests on,
     and its license;  answer in words, and show Get It when there is something
     to get;  have everything in it whole and nothing over anything else, also
-    with the longest answer;  and close with Esc.  Its two links must open
-    their pages.
+    with the longest answer and, since version 6.3.18, in each size of buttons
+    and letters;  and close with Esc.  Its two links must open their pages.
     (6) Once the test asks the real GitHub, which must name version 6.2.2 or a
     later one.  If GitHub doesn't answer, the test only says so.
 
@@ -2447,13 +2482,73 @@ What the tests check
     stand still again when the note window has it back.
     (10) A copy of the program for anyone must not mention Claude anywhere in
     the two windows or in what it says.
-    (11) At several sizes, the smallest among them, both windows must show
-    everything whole, nothing over anything else, and an explanation for every
-    control, and they must have the size that you gave them at the next
-    launch.
+    (11) At several sizes, the smallest among them, and since version 6.3.18
+    in each size of buttons and letters, both windows must show everything
+    whole, nothing over anything else, and an explanation for every control,
+    and they must have the size that you gave them at the next launch.
 
     It writes ten pictures of the two windows into the job's log (see "Tests
     on GitHub").
+
+32. The plain, round look:  its colors and its sizes (test-look.c;  since
+    version 6.3.18).
+
+    The program's own C code for them (CurvedSpacesLook.c), which draws
+    nothing.  The colors must be those of the look's table, in light and in
+    dark.  Each text must read well on every ground that it stands on, a
+    button that is held down among them:  its contrast, as the Web Content
+    Accessibility Guidelines work it out, must be at least 4.5, and that of
+    each mark that one has to see at least 3.  The test works the contrast out
+    in its own way.  A dimmed name must still have 3, and no more than 0.7 of
+    what it has when it isn't dimmed.  And no color may be a red.
+
+    The size with which the program starts must make a button at least 44
+    points high and its letters at least 16.  For random windows and screens
+    the program must take the largest of the three sizes that has the room,
+    and never a larger one than was chosen;  the test finds it by rules of its
+    own.  A saved number that makes no sense must give the usual size.
+
+    The pages of Help and the thanks must have the same colors, a dark one
+    wherever there is a light one, letters of 12 to 24 points in the system's
+    own typeface, and no texture.
+
+    The full set makes 1,200,240 checks and the short set 80,240, and all
+    pass.  The least contrast of a text on its ground is 5.94, and 3.04 while
+    it's dimmed.
+
+33. The round look's controls on a Mac (support/mac/test-round-controls.m,
+    built and run by test-round-controls.sh;  since version 6.3.18).
+
+    The program's own macOS code for them (CurvedSpacesRoundControls.m), in
+    windows of the test's own, in dark and in light and in the three sizes.
+
+    (1) Each control is drawn into a picture:  a button, one that is on, the
+    main one, a list, a box, a radio button, a slider, a box to type in and a
+    bar of tabs.  Nothing of the Mac's own may show through, each color must
+    be the look's, and no name may be cut short.
+    (2) A click must do what it does with the Mac's own control, in the larger
+    sizes too:  press the button, tick the box, move the knob under the
+    pointer, open the list with its items, and choose the tab.
+    (3) Return must press the main button, the space bar the one that has the
+    keyboard, Tab must go to the next one, and a box must take what is typed.
+    (4) In the larger sizes each must be drawn sharp, in as many pixels as the
+    screen has for it.
+    (5) A list in its panel, with its chosen row and one of bold headings;  a
+    link;  a part with a title of its own;  and the bar that shows how far
+    some work has come, also when that isn't known.
+    (6) The check that the other tests make of every window (LayoutProblems())
+    must notice a name without room, a control that lies over another one, and
+    one that sticks out of its window, and nothing where all is well.
+    (7) A window must show in the size chosen, or in the largest smaller one
+    that the screen has room for, keep its place on the screen when another
+    size is chosen, and open again where it was.
+
+    It writes six pictures of all the controls into the job's log, in dark and
+    in light and in each size (see "Tests on GitHub").  Its first run there,
+    on 1 January 2027, failed 59 of 635 checks, and found two faults of the
+    program's:  a button that springs back looked as if it were on after every
+    other press, and the letters of plain labels weren't drawn sharp in the
+    larger sizes.  The rest were the test's own.  The second passed all 650.
 
 
 What the tests cannot check
@@ -2481,9 +2576,11 @@ way with it (check 25).  Test 27 rests the pointer on every control, but can't
 say whether a person finds the explanations clear (check 26).  Test 29 sees
 which page the program asks for, but opens none (check 27).  Tests 27 and 31
 see what a press copies, but not how it reads in the program where it's pasted
-(check 28).  No test there checks what the view draws of the tiling.  Among
-what no test runs are the renderer's parts of version 6.3.9:  the mark on each
-draw of a placement's objects that spares them the inverse-square factor
+(check 28).  Tests 27 and 33 find a name that is cut short or covered, but
+can't say whether the round look is easy on the eye (check 29).  No test there
+checks what the view draws of the tiling.  Among what no test runs are the
+renderer's parts of version 6.3.9:  the mark on each draw of a placement's
+objects that spares them the inverse-square factor
 (-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m), which check 18
 looks at, and the steady dots' pipelines, their light table's buffer, each
 mesh's light model, the objects' frames and radii, the faintest dot that the
@@ -2566,19 +2663,20 @@ computers:
     second time with the Mac's Keyboard navigation on;  since version 6.3.16,
     test 29, the look for a newer version, which asks GitHub itself once for
     the version of the program's latest release;  since version 6.3.17, test
-    31, the notes;  then make-release-files.sh, from a second build with
-    stand-ins for the 11 fields' images, and
-    support/ci/check-release-files.sh, which unzips the two files:  each must
-    hold the program, signed, the one with the fields' 11 images and the other
-    none, with the same executable but for its signature, and since version
-    6.3.16 the release's third file, version.json, must name the version that
-    both have, and since version 6.3.17 neither may be a copy for Claude.
+    31, the notes;  since version 6.3.18, test 33, the round look's controls;
+    then make-release-files.sh, from a second build with stand-ins for the 11
+    fields' images, and support/ci/check-release-files.sh, which unzips the
+    two files:  each must hold the program, signed, the one with the fields'
+    11 images and the other none, with the same executable but for its
+    signature, and since version 6.3.16 the release's third file,
+    version.json, must name the version that both have, and since version
+    6.3.17 neither may be a copy for Claude.
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
     own because it takes long and moves the pointer.
 -   Deliberate breakages:  support/breakages.py (see the next section), since
     version 6.3.13 in three parts, on three computers at once, and since
-    version 6.3.14 in four, on four.
+    version 6.3.14 in four, on four, and since version 6.3.18 in six, on six.
 
 The results show on the repository's Actions page, and as a green check mark
 or a red cross beside each commit.  Each job's page begins with a few lines
@@ -2621,11 +2719,12 @@ program.  The short set of tests then runs on the copy, and it must fail.
 
 The tests must pass on the program as it is, or every breakage would seem
 noticed.  So since version 6.3.13 the script runs them on an unbroken copy
-too, first, and fails if they don't pass there.  With --part 2/4 it takes the
-second quarter of the list, as GitHub's four computers share it out (three in
-version 6.3.13), and with the names of breakages (A07 P48) only those.
+too, first, and fails if they don't pass there.  With --part 2/6 it takes
+every sixth one, beginning with the second, as GitHub's six computers share
+the list out (three in version 6.3.13, and four from version 6.3.14 to version
+6.3.17), and with the names of breakages (A07 P48) only those.
 
-The list has 441 breakages.  31 are of what version 6.2 added on 9 December
+The list has 470 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -2886,6 +2985,23 @@ had characters that are cut off and settings that are on by several numbers.
 The windows, the files and the copying are Objective-C:  tests 31 and 27 run
 them on GitHub's Mac.
 
+29 (U01 to U29) are of version 6.3.18's look.  The colors:  a light one a
+shade off the table, a dark page in light windows, quiet text too quiet, the
+text on the main button in the wrong color, the main color a red, and marks
+that hardly show.  What is held down:  tinted too much for its name, or not at
+all.  What is dimmed:  too faint to read, or as strong as the rest.  The
+sizes:  the starting one too small or changed, two in the wrong order, one
+never found, a saved number that makes no sense taken as it is, a size larger
+than the one chosen or than the room, the first one with room in place of the
+largest, a room that is exactly large enough refused, and the size that fits
+rounded up, not in whole percents, or beyond its limits.  The pages:  a light
+color among the dark ones of How to Fly, letters of 10 points there, a page
+that stays light in dark windows, a texture behind the thanks, and another
+typeface for the translators.  And the explanation of the new choice in three
+sentences.  Tests 32 and 25 noticed all 29 on 1 January 2027, U10 once test 32
+looked at dimmed names too.  The windows themselves are Objective-C:  tests 33
+and 27 run them on GitHub's Mac.
+
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
 45 minutes, with 104 of them noticed and none missed, so since version 6.3.8
@@ -2904,7 +3020,10 @@ times too large, which the same checks notice.  See that a new breakage
 doesn't make the tests much longer in that way.  Since version 6.3.14 four
 computers share the list.  On 27 December 2026 the 335 that it had then took
 47 to 76 minutes there, and on 1 January 2027 the 385 of version 6.3.15 54 to
-81.  All were noticed.
+81.  All were noticed.  Later that day two of the four computers noticed all
+of their share of version 6.3.17's 441, in 73 and 74 minutes;  on another the
+script stopped at T03, whose broken copy prints half a character, which the
+script takes now.  Since version 6.3.18 six computers share the list.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
@@ -2988,8 +3107,8 @@ version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
 6.3.8), checks 18 to 20 (since version 6.3.9), check 21 (since version
 6.3.10), check 22 (since version 6.3.11), check 23 (since version 6.3.12),
 check 24 (since version 6.3.13), check 25 (since version 6.3.14), check 26
-(since version 6.3.15), check 27 (since version 6.3.16) and check 28 (since
-version 6.3.17).
+(since version 6.3.15), check 27 (since version 6.3.16), check 28 (since
+version 6.3.17) and check 29 (since version 6.3.18).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -3280,12 +3399,14 @@ until it is fixed.
     with tabs (its Panel menu, or View > Deep Tiling Panel Layout > Tabs).
 
     -   The panel has six tabs, Space, View, Tiling, Objects, Light and, since
-        version 6.3.13, Synthetic.  With its title bar it is 729 points tall,
-        as GitHub's Mac measured it in version 6.3.14 (698 in versions 6.3.6
-        to 6.3.12, 854 in version 6.3.5).  On a screen without room for that,
-        such as GitHub's own, it is as tall as the room, since version 6.3.15,
-        and scrolls.  Add kinds to Several per tile until there are eight
-        rows:  they still fit, with the line below them.
+        version 6.3.13, Synthetic.  Since version 6.3.18 it is as tall as the
+        tab that shows needs, its top stays where it is when you go to another
+        tab, and it goes up only where there is no room below.  (Up to version
+        6.3.17 it was as tall as its tallest tab, 729 points with its title
+        bar.)  On a screen without room for a tab, such as GitHub's own, it is
+        as tall as the room, since version 6.3.15, and scrolls.  Add kinds to
+        Several per tile until there are eight rows:  they still fit, with the
+        line below them.
     -   Space holds the seven spaces, Change Space..., Back to the starting
         point and the flat comparison;  View holds Field of view, Draw out
         to, Draw deeper as the view narrows, Deepen automatically, the
@@ -3632,6 +3753,25 @@ until it is fixed.
     -   Read what the program added to a note.  Say what you miss there, and
         what is too much.
 
+29. The plain, round look (since version 6.3.18).
+
+    -   Open every window and go through the panel's tabs, in dark and in
+        light.  Everything is easy to read, nothing is cut off, and nothing
+        lies over anything else.  You see at once what you can press, what is
+        on or chosen, and what is dimmed.
+    -   Settings... (Command-comma), Preferences, Size of buttons and letters:
+        try the three.  Every window follows at once and stays where it is.
+        Say whether Large, with which the program starts, is comfortable to
+        read and to press, and whether the panel takes too much of the screen
+        with it.
+    -   Scroll in the panel (All tabs at once), in My Notes, in Saved Views,
+        in the Downloads window and in the list of keys:  nothing blurs, jumps
+        or leaves traces behind.  Drag a slider while you fly:  the knob stays
+        under the pointer, and the view follows.
+    -   Go through a window with the Tab key, with Keyboard navigation on in
+        the Mac's own settings (Keyboard):  a ring shows where you are, and
+        the space bar presses the button that has it.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -3672,6 +3812,7 @@ test-maps.c                     test 23 (since version 6.3.14);  also draws the
 test-explanations.c             test 25 (since version 6.3.15)
 test-versions.c                 test 28 (since version 6.3.16)
 test-notes.c                    test 30 (since version 6.3.17)
+test-look.c                     test 32 (since version 6.3.18)
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
@@ -3743,6 +3884,10 @@ support/mac/test-version-watcher.sh
                                 builds and runs test 29
 support/mac/test-notebook.m     test 31 (macOS;  since version 6.3.17)
 support/mac/test-notebook.sh    builds and runs test 31
+support/mac/test-round-controls.m
+                                test 33 (macOS;  since version 6.3.18)
+support/mac/test-round-controls.sh
+                                builds and runs test 33
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;
@@ -3758,8 +3903,8 @@ support/ci/saved-views.sh       test 17 (macOS;  since version 6.3.7)
 support/ci/synthetic-field.sh   test 22 (macOS;  since version 6.3.13)
 support/ci/maps-window.sh       test 24 (macOS;  since version 6.3.14)
 support/ci/explanations.sh      test 27 (macOS;  since version 6.3.15)
-support/ci/print-pictures.sh    puts the pictures of tests 12, 26, 29 and 31
-                                into the job's log (macOS;  since version
+support/ci/print-pictures.sh    puts the pictures of tests 12, 26, 29, 31 and
+                                33 into the job's log (macOS;  since version
                                 6.3.8)
 .github/workflows/tests.yml     (at the top of the repository) has GitHub
                                 run all of this at every push

@@ -46,8 +46,9 @@ extern double	LookContrast(LookRGB aColor, LookRGB anotherColor);
 
 //	How much a button that is held down differs from its color:  this much of its text's color over it.
 #define LOOK_PRESSED_SHARE	0.14
-//	How much of a control shows while it's dimmed
-#define LOOK_DIMMED_SHARE	0.55
+//	How much of a control shows while it's dimmed:  one sees that it can't be used, and can still read its name
+//	(the contrast is at least LOOK_MARK_CONTRAST, and above LOOK_TEXT_CONTRAST on a button or the page)
+#define LOOK_DIMMED_SHARE	0.70
 
 
 //	The measures, in points at 100 percent

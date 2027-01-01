@@ -410,6 +410,8 @@ extern bool	DeepFieldWindowIsReachable(NSWindow *aWindow);
 @property (nonatomic, readonly)	const DeepFieldInfo	*field;
 @property (nonatomic, readonly)	NSPopUpButton		*fieldPopUp;
 @property (nonatomic, readonly)	NSTextField			*infoText;
+@property (nonatomic, readonly)	NSView				*bar;	//	since version 6.3.18:  the controls above the field, in their own measures
+															//		(the window shows them larger, see CurvedSpacesScaledView)
 @property (nonatomic)			bool				synchronousPreparation;	//	for tests
 //	Since version 6.2.2:  the viewer mode (see DeepFieldView), with its checkbox and controls in the
 //	window's third row, kept in the settings.  In it the field doesn't follow the main view's scale, and
@@ -774,17 +776,20 @@ typedef NS_ENUM(NSInteger, DeepFieldCardAction)
 extern DeepFieldCard	*DeepFieldMissingCard(const DeepFieldInfo *aField, DeepFieldCardState *aState);
 extern NSString			*DeepFieldPageLink(const DeepFieldInfo *aField, NSString **aFileName);	//	for ESA's two fields:  the name of
 																						//	the page's link to the file, and the file's name;  nil for the others
-#define DEEP_FIELD_CARD_TITLE_SIZE	18.0	//	points:  the card's title,
-#define DEEP_FIELD_CARD_TEXT_SIZE	15.0	//		its paragraphs, steps and buttons,
-#define DEEP_FIELD_CARD_NOTE_SIZE	14.0	//		and its note
+#define DEEP_FIELD_CARD_TITLE_SIZE	15.0	//	points, in the card's own measures (18, 15 and 14 up to version 6.3.17):  the card's title,
+#define DEEP_FIELD_CARD_TEXT_SIZE	13.0	//		its paragraphs, steps and buttons,
+#define DEEP_FIELD_CARD_NOTE_SIZE	12.0	//		and its note
 
-//	The card's view lies over the field's view and fills it.  The card is in the middle, at most 600 points
+//	The card's view lies over the field's view and fills it.  The card is in the middle, at most 568 points
 //	wide, or from the top when the view is too short for it, when the card scrolls.  Outside the card's
-//	controls the field's view gets the clicks and the scroll wheel, unless the card scrolls.
+//	controls the field's view gets the clicks and the scroll wheel, unless the card scrolls.  Since version
+//	6.3.18 the card shows in the size that the user chose for buttons and letters, 125 percent at first, or in
+//	the largest smaller one in which all of it has room.
 @interface DeepFieldMissingView : NSView
 @property (nonatomic, readonly)	DeepFieldCard	*card;
 @property (nonatomic, readonly)	NSView			*cardView;	//	the card's parts, laid out from the top (in a scroll view)
 @property (nonatomic, readonly)	NSRect			cardRect;	//	the card's rounded rectangle, in cardView
+@property (nonatomic, readonly)	CGFloat			factor;		//	since version 6.3.18:  how much larger than its own measures it shows
 @property (nonatomic, readonly)	bool			scrolls;	//	the card is taller than the view
 - (void)showCard:(DeepFieldCard *)aCard target:(id)aTarget action:(SEL)anAction;	//	each button sends anAction with its
 																					//	DeepFieldCardAction as its tag

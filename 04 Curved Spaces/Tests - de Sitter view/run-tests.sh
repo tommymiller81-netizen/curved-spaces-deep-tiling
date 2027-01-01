@@ -365,7 +365,9 @@ run_everything()
 																				"$OUT/test-notes" "$NOTE_CASES"
 	#	Version 6.3.18:  the plain round look's colors and sizes.
 	run_test "32. The plain round look:  its colors, that every text reads on them, and its sizes" \
-																				"$OUT/test-look" "$LOOK_CASES"
+																				"$OUT/test-look" "$LOOK_CASES" \
+		"$COMMON/Resources/Help - legacy format/HowToFly.css" "$COMMON/Resources/Help - legacy format/Contact.css" \
+		"$COMMON/Resources/Thanks/NSF.html" "$COMMON/Resources/Thanks/Translators.html"
 
 	echo
 	if [ "$FAILED" = "0" ]

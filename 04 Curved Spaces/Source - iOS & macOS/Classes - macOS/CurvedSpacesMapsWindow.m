@@ -5,6 +5,7 @@
 
 #import "CurvedSpacesMapsWindow.h"
 #import "CurvedSpacesExplained.h"
+#import "CurvedSpacesRoundControls.h"	//	version 6.3.18:  the plain round look
 
 
 #define MAPS_REFRESH_INTERVAL	(1.0 / 30.0)	//	seconds
@@ -12,8 +13,13 @@
 #define MAPS_WHEEL_PAUSE		0.5		//	seconds without an event that end a mouse wheel's scroll
 #define MAPS_TEXT_MARGIN		8.0
 #define MAPS_TEXT_GAP			12.0	//	between the texts
+#define MAPS_BUTTON_GAP			 6.0
+#define MAPS_BACK_WIDTH			72.0
+#define MAPS_LEVEL_WIDTH		100.0
+#define MAPS_BUTTONS_WIDTH		(MAPS_BACK_WIDTH + MAPS_BUTTON_GAP + MAPS_LEVEL_WIDTH + MAPS_BUTTON_GAP + LOOK_PILL_HEIGHT)
+#define MAPS_MAP_CORNER			(LOOK_CARD_CORNER / 300.0)	//	of a map 300 points across
 #define MAPS_WALL_BAR_WIDTH		5.0		//	the bar in the color of the wall ahead
-#define MAPS_HELP_WIDTH			460.0
+#define MAPS_HELP_WIDTH			440.0
 
 static NSString * const	kMapsFrameName	= @"DeepTilingMaps";	//	AppKit keeps the window's place and size under this name
 
@@ -70,6 +76,7 @@ static bool SetText(	//	returns true if the text has changed
 
 @interface CurvedSpacesMapsWindowController ()
 - (void)viewDidResize;
+- (void)sizeMayHaveChanged:(NSNotification *)aNotification;
 - (void)pointAtMap:(MapKind)aMap place:(NSPoint)aPoint look:(bool)aLookFlag start:(bool)aStartFlag;
 - (void)moveThroughMap:(MapKind)aMap points:(double)aNumPoints start:(bool)aStartFlag;
 @end
@@ -99,8 +106,22 @@ static bool SetText(	//	returns true if the text has changed
 
 #pragma mark -
 
+//	The texts and the buttons, from the top down (version 6.3.18).
+@interface CurvedSpacesMapsTextPart : NSView
+@end
+
+@implementation CurvedSpacesMapsTextPart
+
+- (BOOL)isFlipped
+{
+	return YES;
+}
+
+@end
+
+
 //	The whole of the window's content:  the maps, drawn from their list of shapes,
-//	with the texts and the buttons as subviews.
+//	with the texts and the buttons in a part of their own.
 @interface CurvedSpacesMapsView : NSView
 - (instancetype)initWithFrame:(NSRect)aFrame owner:(CurvedSpacesMapsWindowController *)anOwner;
 @end
@@ -152,6 +173,8 @@ static bool SetText(	//	returns true if the text has changed
 	CGContextRef		theContext	= [[NSGraphicsContext currentContext] CGContext];
 	NSAttributedString	*theText;
 	NSSize				theTextSize;
+	NSRect				theMap;
+	CGFloat				theCorner;
 	unsigned int		i,
 						j;
 
@@ -167,10 +190,13 @@ static bool SetText(	//	returns true if the text has changed
 		thePoints	= &thePicture->itsPoints[theShape->itsFirstPoint];
 
 		CGContextSaveGState(theContext);
-		if (theShape->itsMap >= 0 && theShape->itsMap < NUM_MAPS)
-			CGContextClipToRect(theContext, CGRectMake(
-				theLayout->itsMaps[theShape->itsMap].itsLeft,	theLayout->itsMaps[theShape->itsMap].itsTop,
-				theLayout->itsMaps[theShape->itsMap].itsWidth,	theLayout->itsMaps[theShape->itsMap].itsHeight));
+		if (theShape->itsMap >= 0 && theShape->itsMap < NUM_MAPS)	//	with round corners since version 6.3.18
+		{
+			theMap		= NSMakeRect(theLayout->itsMaps[theShape->itsMap].itsLeft,	theLayout->itsMaps[theShape->itsMap].itsTop,
+									 theLayout->itsMaps[theShape->itsMap].itsWidth,	theLayout->itsMaps[theShape->itsMap].itsHeight);
+			theCorner	= MAPS_MAP_CORNER * NSWidth(theMap);
+			[[NSBezierPath bezierPathWithRoundedRect:theMap xRadius:theCorner yRadius:theCorner] addClip];
+		}
 		[ColorOfMaps(theShape->itsColor) set];
 
 		switch (theShape->itsKind)
@@ -321,6 +347,8 @@ static bool SetText(	//	returns true if the text has changed
 	__weak id<CurvedSpacesMapsHost>	itsHost;
 	CurvedSpacesMapsPanel			*itsWindow;
 	CurvedSpacesMapsView			*itsView;
+	CurvedSpacesScaledView			*itsTextFrame;	//	version 6.3.18:  the texts and the buttons in the size that the user chose,
+	CurvedSpacesMapsTextPart		*itsTextPart;	//		which lie in this view in their own measures
 	NSTextField						*itsPlaceText,
 									*itsWallText,
 									*itsHowToText;
@@ -361,6 +389,7 @@ static bool SetText(	//	returns true if the text has changed
 
 - (void)dealloc
 {
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	[itsTimer invalidate];
 	free(itsPicture);
 	free(itsNextPicture);
@@ -399,21 +428,20 @@ static bool SetText(	//	returns true if the text has changed
 	return itsWindow;
 }
 
-- (NSTextField *)addText:(NSString *)aText
+- (NSTextField *)addTextInColor:(LookColor)aColor
 {
-	NSTextField	*theText	= [NSTextField wrappingLabelWithString:aText];
+	NSTextField	*theText	= LookLabel(@"", LOOK_TEXT_SIZE, aColor, true);	//	(not selectable, so that a click never takes the keys from the main view)
 
-	[theText setSelectable:NO];	//	so that a click never takes the keys from the main view
-	[itsView addSubview:theText];
+	[itsTextPart addSubview:theText];
 	return theText;
 }
 
 - (NSButton *)addButton:(NSString *)aTitle action:(SEL)anAction explanation:(NSString *)anExplanation
 {
-	NSButton	*theButton	= [NSButton buttonWithTitle:aTitle target:self action:anAction];
+	NSButton	*theButton	= [CurvedSpacesButton buttonWithTitle:aTitle target:self action:anAction];
 
 	[theButton setExplanation:anExplanation];	//	version 6.3.15 (a tool tip in version 6.3.14)
-	[itsView addSubview:theButton];
+	[itsTextPart addSubview:theButton];
 	return theButton;
 }
 
@@ -447,24 +475,31 @@ static bool SetText(	//	returns true if the text has changed
 	[itsView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 	[[itsWindow contentView] addSubview:itsView];
 
-	itsPlaceText	= [self addText:@""];
-	itsWallText		= [self addText:@""];
-	itsHowToText	= [self addText:@""];
+	//	Modified January 2027 (version 6.3.18):  in the plain round look.
+	SetPlainLook(itsWindow);
+	itsTextPart		= [[CurvedSpacesMapsTextPart alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 100.0)];	//	(see -layOutText)
+	itsTextFrame	= [[CurvedSpacesScaledView alloc] initWithView:itsTextPart factor:1.0];
+	[itsView addSubview:itsTextFrame];
+	itsPlaceText	= [self addTextInColor:LookText];
+	itsWallText		= [self addTextInColor:LookText];
+	itsHowToText	= [self addTextInColor:LookQuietText];
 	itsWallBar		= [[NSBox alloc] initWithFrame:NSMakeRect(0.0, 0.0, MAPS_WALL_BAR_WIDTH, 20.0)];
 	[itsWallBar setBoxType:NSBoxCustom];
 	[itsWallBar setBorderWidth:0.0];
 	[itsWallBar setCornerRadius:0.5*MAPS_WALL_BAR_WIDTH];
-	[itsView addSubview:itsWallBar];
-	itsColorsCheckbox	= [NSButton checkboxWithTitle:@"Same wall colors in the view" target:self action:@selector(changeColors:)];
+	[itsTextPart addSubview:itsWallBar];
+	itsColorsCheckbox	= [CurvedSpacesButton checkboxWithTitle:@"Same wall colors in the view" target:self action:@selector(changeColors:)];
 	[itsColorsCheckbox setExplanation:@"Gives the walls in the main view the colors that they have on the maps. Use it to find in the view a wall that you see on a map."];
-	[itsView addSubview:itsColorsCheckbox];
+	[itsTextPart addSubview:itsColorsCheckbox];
 	itsBackButton	= [self addButton:@"Back" action:@selector(goBack:)
 							explanation:@"Takes you back to where you were before the last click, drag or scroll on the maps. Press it again to go back farther."];
 	itsLevelButton	= [self addButton:@"Level View" action:@selector(levelView:)
 							explanation:@"Rolls the view, so that the tile's top is up again. Use it when you have lost track of which way is up."];
-	itsHelpButton	= [self addButton:@"" action:@selector(showHelp:)
+	itsHelpButton	= [self addButton:@"?" action:@selector(showHelp:)
 							explanation:@"Tells what the maps show and how to move with them. Press it again to close the text."];
-	[itsHelpButton setBezelStyle:NSBezelStyleHelpButton];
+	[itsHelpButton setAccessibilityLabel:@"Help"];
+	for (NSNotificationName theName in @[LookFactorDidChangeNotification, NSApplicationDidChangeScreenParametersNotification])
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(sizeMayHaveChanged:) name:theName object:nil];
 
 	itsPlacedFlag = [itsWindow setFrameUsingName:kMapsFrameName];
 	[itsWindow setFrameAutosaveName:kMapsFrameName];
@@ -537,53 +572,60 @@ static bool SetText(	//	returns true if the text has changed
 	[itsView setNeedsDisplay:YES];
 }
 
+- (void)sizeMayHaveChanged:(NSNotification *)aNotification	//	added January 2027 (version 6.3.18)
+{
+	[self layOutText];
+}
+
 - (void)layOutText
 {
-	//	In the free part of the window, from the top down:  where you are, the wall ahead, the walls'
-	//	colors in the view, the buttons, and, if there's room, what the mouse does.  Each text has the
-	//	room that its longest wording takes, so that nothing moves as you fly.
+	//	In the free part of the window (since version 6.3.18 in the size that the user chose for buttons and letters,
+	//	or the largest smaller one in which all of it has room).
+	const double	theWidth	= itsLayout.itsTextRect.itsWidth - MAPS_TEXT_MARGIN,
+					theHeight	= itsLayout.itsTextRect.itsHeight;
+	unsigned int	i			= LookSizeIndex(ChosenLookFactor());
+
+	while ( ! [self layOutTextInWidth:theWidth/gLookSizes[i].itsFactor height:theHeight/gLookSizes[i].itsFactor] && i > 0)
+		i--;
+	[itsTextFrame setFrame:NSMakeRect(itsLayout.itsTextRect.itsLeft + MAPS_TEXT_MARGIN, itsLayout.itsTextRect.itsTop, theWidth, theHeight)];
+	[itsTextFrame setFactor:gLookSizes[i].itsFactor];
+}
+
+- (bool)layOutTextInWidth:(CGFloat)aWidth height:(CGFloat)aHeight	//	returns whether all of it has room
+{
+	//	From the top down:  where you are, the wall ahead, the walls' colors in the view, the buttons,
+	//	and, if there's room, what the mouse does.  Each text has the room that its longest wording takes,
+	//	so that nothing moves as you fly.
 	static NSString * const	theLongestPlace	= @"You are 0.00 from the tile's center. Its farthest point is 0.00 from there. You are mirror-reversed.",
 					* const	theLongestWall	= @"Straight ahead, 0.00 away: a wall. You come back in through the other wall of this color.";
-	NSFont			*theFont	= [NSFont systemFontOfSize:fmax(13.0, fmin(17.0, itsLayout.itsLabelSize))];
-	CGFloat			x			= itsLayout.itsTextRect.itsLeft + MAPS_TEXT_MARGIN,
-					y			= itsLayout.itsTextRect.itsTop,
-					W			= itsLayout.itsTextRect.itsWidth - MAPS_TEXT_MARGIN,
-					theBottom	= itsLayout.itsTextRect.itsTop + itsLayout.itsTextRect.itsHeight,
-					theHeight,
-					theButtonWidth;
+	NSFont			*theFont		= [NSFont systemFontOfSize:LOOK_TEXT_SIZE];
+	const CGFloat	theWallLeft		= MAPS_WALL_BAR_WIDTH + 8.0;
+	CGFloat			y				= 0.0,
+					theHeight;
 
-	[itsPlaceText	setFont:theFont];
-	[itsWallText	setFont:theFont];
-	[itsHowToText	setFont:theFont];
-	[itsColorsCheckbox setFont:theFont];
-
-	theHeight = HeightOfText(theLongestPlace, theFont, W);
-	[itsPlaceText setFrame:NSMakeRect(x, y, W, theHeight)];
+	theHeight = HeightOfText(theLongestPlace, theFont, aWidth);
+	[itsPlaceText setFrame:NSMakeRect(0.0, y, aWidth, theHeight)];
 	y += theHeight + MAPS_TEXT_GAP;
 
-	theHeight = HeightOfText(theLongestWall, theFont, W - MAPS_WALL_BAR_WIDTH - 8.0);
-	[itsWallBar		setFrame:NSMakeRect(x + 2.0, y + 1.0, MAPS_WALL_BAR_WIDTH, theHeight - 2.0)];
-	[itsWallText	setFrame:NSMakeRect(x + MAPS_WALL_BAR_WIDTH + 8.0, y, W - MAPS_WALL_BAR_WIDTH - 8.0, theHeight)];
+	theHeight = HeightOfText(theLongestWall, theFont, aWidth - theWallLeft);
+	[itsWallBar		setFrame:NSMakeRect(2.0, y + 1.0, MAPS_WALL_BAR_WIDTH, theHeight - 2.0)];
+	[itsWallText	setFrame:NSMakeRect(theWallLeft, y, aWidth - theWallLeft, theHeight)];
 	y += theHeight + 0.5*MAPS_TEXT_GAP;
 
-	[itsColorsCheckbox sizeToFit];
-	[itsColorsCheckbox setFrameOrigin:NSMakePoint(x, y)];
-	y += NSHeight([itsColorsCheckbox frame]) + MAPS_TEXT_GAP;
+	[itsColorsCheckbox setFrame:NSMakeRect(2.0, y, aWidth - 2.0, LOOK_LINE_HEIGHT)];
+	y += LOOK_LINE_HEIGHT + MAPS_TEXT_GAP;
 
-	[itsBackButton	sizeToFit];
-	[itsLevelButton	sizeToFit];
-	[itsHelpButton	sizeToFit];
-	theButtonWidth = fmax(72.0, NSWidth([itsBackButton frame]));
-	[itsBackButton	setFrame:NSMakeRect(x - 4.0, y, theButtonWidth, NSHeight([itsBackButton frame]))];
-	[itsLevelButton	setFrame:NSMakeRect(NSMaxX([itsBackButton frame]) + 2.0, y, NSWidth([itsLevelButton frame]), NSHeight([itsLevelButton frame]))];
-	[itsHelpButton	setFrame:NSMakeRect(NSMaxX([itsLevelButton frame]) + 6.0,
-								y + 0.5*(NSHeight([itsBackButton frame]) - NSHeight([itsHelpButton frame])),
-								NSWidth([itsHelpButton frame]), NSHeight([itsHelpButton frame]))];
-	y += NSHeight([itsBackButton frame]) + MAPS_TEXT_GAP;
+	[itsBackButton	setFrame:NSMakeRect(0.0, y, MAPS_BACK_WIDTH, LOOK_PILL_HEIGHT)];
+	[itsLevelButton	setFrame:NSMakeRect(MAPS_BACK_WIDTH + MAPS_BUTTON_GAP, y, MAPS_LEVEL_WIDTH, LOOK_PILL_HEIGHT)];
+	[itsHelpButton	setFrame:NSMakeRect(MAPS_BUTTONS_WIDTH - LOOK_PILL_HEIGHT, y, LOOK_PILL_HEIGHT, LOOK_PILL_HEIGHT)];
+	y += LOOK_PILL_HEIGHT + MAPS_TEXT_GAP;
 
-	theHeight = HeightOfText([itsHowToText stringValue], theFont, W);
-	[itsHowToText setFrame:NSMakeRect(x, y, W, theHeight)];
-	[itsHowToText setHidden:(y + theHeight > theBottom)];
+	theHeight = HeightOfText([itsHowToText stringValue], theFont, aWidth);
+	[itsHowToText setFrame:NSMakeRect(0.0, y, aWidth, theHeight)];
+	y += theHeight;
+	[itsHowToText setHidden:(y > aHeight)];
+
+	return (y <= aHeight && MAPS_BUTTONS_WIDTH <= aWidth);
 }
 
 
@@ -737,9 +779,10 @@ static bool SetText(	//	returns true if the text has changed
 	NSTextField					*theLabel;
 	NSView						*theContent;
 	NSViewController			*theController;
-	NSFont						*theFont	= [NSFont systemFontOfSize:14.0],
-								*theBoldFont	= [NSFont boldSystemFontOfSize:14.0];
-	NSSize						theSize;
+	NSFont						*theFont		= [NSFont systemFontOfSize:LOOK_TEXT_SIZE],
+								*theBoldFont	= [NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightSemibold];
+	NSScreen					*theScreen		= ([itsWindow screen] != nil ? [itsWindow screen] : [NSScreen mainScreen]);
+	CGFloat						theHeight;
 	unsigned int				i;
 	const unsigned int			theNumParagraphs	= sizeof(theParagraphs) / sizeof(theParagraphs[0]);
 
@@ -748,31 +791,30 @@ static bool SetText(	//	returns true if the text has changed
 		[itsHelp close];
 		return;
 	}
-	if (itsHelp == nil)
+	//	Modified January 2027 (version 6.3.18):  in the plain round look.  It's made anew each time, in the size that
+	//	the user has chosen by then and for the screen that the window is on.
+	[theStyle setParagraphSpacing:8.0];
+	for (i = 0; i < theNumParagraphs; i++)
 	{
-		[theStyle setParagraphSpacing:8.0];
-		for (i = 0; i < theNumParagraphs; i++)
-		{
-			[theText appendAttributedString:[[NSAttributedString alloc] initWithString:theParagraphs[i][0]
-				attributes:@{NSFontAttributeName: theBoldFont, NSParagraphStyleAttributeName: theStyle, NSForegroundColorAttributeName: [NSColor labelColor]}]];
-			[theText appendAttributedString:[[NSAttributedString alloc]
-				initWithString:(i + 1 < theNumParagraphs ? [theParagraphs[i][1] stringByAppendingString:@"\n"] : theParagraphs[i][1])
-				attributes:@{NSFontAttributeName: theFont, NSParagraphStyleAttributeName: theStyle, NSForegroundColorAttributeName: [NSColor labelColor]}]];
-		}
-		theLabel = [NSTextField wrappingLabelWithString:@""];
-		[theLabel setSelectable:NO];
-		[theLabel setAttributedStringValue:theText];
-		theSize = [[theLabel cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, MAPS_HELP_WIDTH, 10000.0)];
-		[theLabel setFrame:NSMakeRect(16.0, 14.0, MAPS_HELP_WIDTH, ceil(theSize.height))];
-		theContent = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, MAPS_HELP_WIDTH + 32.0, ceil(theSize.height) + 28.0)];
-		[theContent addSubview:theLabel];
-		theController = [[NSViewController alloc] init];
-		[theController setView:theContent];
-		itsHelp = [[NSPopover alloc] init];
-		[itsHelp setBehavior:NSPopoverBehaviorTransient];
-		[itsHelp setContentViewController:theController];
-		[itsHelp setContentSize:[theContent frame].size];
+		[theText appendAttributedString:[[NSAttributedString alloc] initWithString:theParagraphs[i][0]
+			attributes:@{NSFontAttributeName: theBoldFont, NSParagraphStyleAttributeName: theStyle, NSForegroundColorAttributeName: LookNSColor(LookText)}]];
+		[theText appendAttributedString:[[NSAttributedString alloc]
+			initWithString:(i + 1 < theNumParagraphs ? [theParagraphs[i][1] stringByAppendingString:@"\n"] : theParagraphs[i][1])
+			attributes:@{NSFontAttributeName: theFont, NSParagraphStyleAttributeName: theStyle, NSForegroundColorAttributeName: LookNSColor(LookText)}]];
 	}
+	theLabel = LookLabel(@"", LOOK_TEXT_SIZE, LookText, true);
+	[theLabel setAttributedStringValue:theText];
+	theHeight = ceil([[theLabel cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, MAPS_HELP_WIDTH, 10000.0)].height);
+	[theLabel setFrame:NSMakeRect(LOOK_CARD_CORNER, LOOK_CARD_CORNER, MAPS_HELP_WIDTH, theHeight)];
+	theContent = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, MAPS_HELP_WIDTH + 2.0*LOOK_CARD_CORNER, theHeight + 2.0*LOOK_CARD_CORNER)];
+	[theContent addSubview:theLabel];
+	theContent = PopoverContents(theContent, [theScreen visibleFrame].size);
+	theController = [[NSViewController alloc] init];
+	[theController setView:theContent];
+	itsHelp = [[NSPopover alloc] init];
+	[itsHelp setBehavior:NSPopoverBehaviorTransient];
+	[itsHelp setContentViewController:theController];
+	[itsHelp setContentSize:[theContent frame].size];
 	[itsHelp showRelativeToRect:[itsHelpButton bounds] ofView:itsHelpButton preferredEdge:NSRectEdgeMaxY];
 }
 

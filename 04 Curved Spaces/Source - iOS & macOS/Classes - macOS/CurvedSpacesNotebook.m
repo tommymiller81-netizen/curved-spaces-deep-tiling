@@ -7,6 +7,7 @@
 #import "CurvedSpacesExplained.h"
 #import "CurvedSpacesExplainer.h"
 #import "CurvedSpacesNotes.h"
+#import "CurvedSpacesRoundControls.h"	//	version 6.3.18
 #import "CurvedSpacesSettings.h"
 #import <ImageIO/ImageIO.h>
 
@@ -35,25 +36,33 @@ static NSString * const	kListImage		= @"Image";		//	the picture at the size of a
 static NSString * const	kListModDate	= @"ModDate";	//	the file's, to know when to read it again
 static NSString * const	kListSize		= @"Size";
 
+//	(Version 6.3.18:  the windows show them larger, in the size that the user chose.)
 #define NB_MARGIN			16.0
-#define NB_BAR_HEIGHT		60.0
-#define NB_BUTTON_HEIGHT	32.0
-#define NB_WORDS_SIZE		([NSFont systemFontSize] + 3.0)	//	16 points:  what you write
-#define NB_TEXT_SIZE		([NSFont systemFontSize] + 1.0)	//	14 points, as in the other windows
+#define NB_BAR_HEIGHT		56.0	//	the buttons along the bottom, under a thin line
+#define NB_BUTTON_Y			(0.5 * (NB_BAR_HEIGHT - LOOK_PILL_HEIGHT))
+#define NB_BUTTON_GAP		 8.0
+#define NB_TOP				 6.0
+#define NB_BOX_INSET		 4.0	//	between a text box's sides and its words, besides the card's own margin
+#define NB_BOX_TOP			 6.0
 
 //	Write a Note
-#define WN_WIDTH			660.0
-#define WN_HEIGHT			520.0
-#define WN_PICTURE_WIDTH	144.0
-#define WN_PICTURE_HEIGHT	90.0
+#define WN_WIDTH			580.0
+#define WN_HEIGHT			460.0
+#define WN_MIN_WIDTH		540.0
+#define WN_MIN_HEIGHT		330.0
+#define WN_PICTURE_WIDTH	120.0
+#define WN_PICTURE_HEIGHT	76.0	//	as tall as the five lines beside it
 
 //	My Notes
-#define MN_WIDTH			900.0
-#define MN_HEIGHT			660.0
-#define MN_DETAILS_HEIGHT	230.0		//	of the words and the moment of the note that is selected
-#define MN_ROW_HEIGHT		76.0
-#define MN_PICTURE_WIDTH	104.0
-#define MN_PICTURE_HEIGHT	65.0
+#define MN_WIDTH			740.0
+#define MN_HEIGHT			560.0
+#define MN_MIN_WIDTH		712.0
+#define MN_MIN_HEIGHT		400.0
+#define MN_DETAILS_HEIGHT	196.0		//	of the words and the moment of the note that is selected
+#define MN_ROW_HEIGHT		64.0
+#define MN_PICTURE_WIDTH	84.0
+#define MN_PICTURE_HEIGHT	52.0
+#define MN_WRITTEN_WIDTH	200.0
 #define MN_LINE_CHARACTERS	240			//	of a note in the list, on up to three lines
 
 #define NB_DRAFT_DELAY		0.5			//	seconds after the last key that words still being written are kept
@@ -145,7 +154,7 @@ static NSImage *RowPicture(NSData *aPicture)	//	or nil
 #pragma mark the windows' own parts
 
 //	Words that stand in an empty box.  The pointer goes through them to the box.
-@interface CurvedSpacesNoteHint : NSTextField
+@interface CurvedSpacesNoteHint : CurvedSpacesLabel
 @end
 
 @implementation CurvedSpacesNoteHint
@@ -157,15 +166,21 @@ static NSImage *RowPicture(NSData *aPicture)	//	or nil
 
 @end
 
+static void AddBarLine(NSView *aView)	//	above the buttons along a window's bottom;  added January 2027 (version 6.3.18)
+{
+	CurvedSpacesThinLine	*theLine	= [[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(0.0, NB_BAR_HEIGHT - 1.0, NSWidth([aView bounds]), 1.0)];
+
+	[theLine setAutoresizingMask:(NSViewWidthSizable | NSViewMaxYMargin)];
+	[aView addSubview:theLine];
+}
 
 static NSButton *AddButton(NSView *aView, NSString *aTitle, CGFloat x, CGFloat y, CGFloat aWidth, NSAutoresizingMaskOptions aMask,
 							id aTarget, SEL anAction, NSString *anExplanation)
 {
 	NSButton	*theButton;
 
-	theButton = [NSButton buttonWithTitle:aTitle target:aTarget action:anAction];
-	[theButton setFont:[NSFont systemFontOfSize:NB_TEXT_SIZE]];
-	[theButton setFrame:NSMakeRect(x, y, aWidth, NB_BUTTON_HEIGHT)];
+	theButton = [CurvedSpacesButton buttonWithTitle:aTitle target:aTarget action:anAction];	//	version 6.3.18
+	[theButton setFrame:NSMakeRect(x, y, aWidth, LOOK_PILL_HEIGHT)];
 	[theButton setAutoresizingMask:aMask];
 	[theButton setExplanation:anExplanation];
 	[aView addSubview:theButton];
@@ -176,26 +191,24 @@ static NSTextField *AddText(NSView *aView, NSString *aText, NSRect aFrame, NSAut
 {
 	NSTextField	*theText;
 
-	theText = [NSTextField wrappingLabelWithString:aText];
-	[theText setSelectable:NO];
-	[theText setFont:[NSFont systemFontOfSize:NB_TEXT_SIZE]];
+	theText = LookLabel(aText, LOOK_TEXT_SIZE, LookText, true);	//	version 6.3.18
 	[theText setFrame:aFrame];
 	[theText setAutoresizingMask:aMask];
 	[aView addSubview:theText];
 	return theText;
 }
 
-static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOptions aMask, CGFloat aFontSize, id<NSTextViewDelegate> aDelegate,
+static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOptions aMask, id<NSTextViewDelegate> aDelegate,
 								NSString *anExplanation)
 {
-	//	A box for plain text, which scrolls.
-	NSScrollView	*theScrollView;
-	NSTextView		*theBox;
+	//	A box for plain text, which scrolls.  (Since version 6.3.18 in a rounded panel.)
+	NSScrollView			*theScrollView;
+	CurvedSpacesScrollCard	*theCard;
+	NSTextView				*theBox;
 
-	theScrollView = [NSTextView scrollableTextView];
-	[theScrollView setFrame:aFrame];
-	[theScrollView setAutoresizingMask:aMask];
-	[theScrollView setBorderType:NSBezelBorder];
+	theScrollView	= [NSTextView scrollableTextView];
+	theCard			= [[CurvedSpacesScrollCard alloc] initWithFrame:aFrame scrollView:theScrollView corner:LOOK_TEXT_CORNER];
+	[theCard setAutoresizingMask:aMask];
 	[theScrollView setExplanation:anExplanation];
 	theBox = [theScrollView documentView];
 	[theBox setRichText:NO];
@@ -205,12 +218,14 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	[theBox setAutomaticLinkDetectionEnabled:NO];
 	[theBox setAutomaticQuoteSubstitutionEnabled:NO];	//	a note keeps the characters that you type, the names of keys among them
 	[theBox setAutomaticDashSubstitutionEnabled:NO];
-	[theBox setFont:[NSFont systemFontOfSize:aFontSize]];
-	[theBox setTextColor:[NSColor textColor]];
-	[theBox setTextContainerInset:NSMakeSize(4.0, 8.0)];
+	[theBox setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE]];
+	[theBox setTextColor:LookNSColor(LookText)];
+	[theBox setInsertionPointColor:LookNSColor(LookText)];
+	[theBox setDrawsBackground:NO];
+	[theBox setTextContainerInset:NSMakeSize(NB_BOX_INSET, NB_BOX_TOP)];
 	[theBox setAllowsUndo:YES];
 	[theBox setDelegate:aDelegate];
-	[aView addSubview:theScrollView];
+	[aView addSubview:theCard];
 	return theBox;
 }
 
@@ -575,12 +590,16 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 - (void)makeNoteWindow
 {
 	NSView					*theContent;
-	NSScrollView			*theBox;
-	NSTextField				*theLabel;
+	NSView					*theBox;
 	NSButton				*theLeaveButton;
 	CGFloat					y;
-	const CGFloat			W			= WN_WIDTH;
-	const CGFloat			theButtonY	= 0.5 * (NB_BAR_HEIGHT - NB_BUTTON_HEIGHT);
+	const CGFloat			W				= WN_WIDTH,
+							theCopyWidth	= 136.0,
+							theAnewWidth	= 114.0,
+							theNotesWidth	= 192.0,
+							theLabelWidth	= 124.0,
+							theMomentX		= NB_MARGIN + WN_PICTURE_WIDTH + 12.0,
+							theGuestX		= NB_MARGIN + theLabelWidth + 4.0;
 
 	itsNoteWindow = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, W, WN_HEIGHT)
 						styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable)
@@ -591,22 +610,22 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	[itsNoteWindow setHidesOnDeactivate:NO];
 	[itsNoteWindow setBecomesKeyOnlyIfNeeded:NO];
 	[itsNoteWindow setCollectionBehavior:(NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary)];
-	[itsNoteWindow setContentMinSize:NSMakeSize(600.0, 380.0)];
 	[itsNoteWindow setDelegate:self];
-	theContent = [itsNoteWindow contentView];
+	theContent = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, W, WN_HEIGHT)];
+	AddBarLine(theContent);
 
 	//	The buttons, along the bottom
-	theLeaveButton	= AddButton(theContent, @"Leave without a Note", NB_MARGIN, theButtonY, 180.0, NSViewMaxXMargin | NSViewMaxYMargin,
+	theLeaveButton	= AddButton(theContent, @"Leave without a Note", NB_MARGIN, NB_BUTTON_Y, 166.0, NSViewMaxXMargin | NSViewMaxYMargin,
 		itsNoteWindow, @selector(performClose:),
 		@"Closes this window and copies nothing, as the Esc key does. Words that you have written are here again when you come back.");
-	itsCopyButton	= AddButton(theContent, @"Copy for Claude", W - NB_MARGIN - 150.0, theButtonY, 150.0, NSViewMinXMargin | NSViewMaxYMargin,
+	itsCopyButton	= AddButton(theContent, @"Copy for Claude", W - NB_MARGIN - theCopyWidth, NB_BUTTON_Y, theCopyWidth, NSViewMinXMargin | NSViewMaxYMargin,
 		self, @selector(copyNote:), @"");
-	itsDeferButton	= AddButton(theContent, @"Defer", W - NB_MARGIN - 150.0 - 8.0 - 100.0, theButtonY, 100.0, NSViewMinXMargin | NSViewMaxYMargin,
+	itsDeferButton	= AddButton(theContent, @"Defer", W - NB_MARGIN - theCopyWidth - NB_BUTTON_GAP - 76.0, NB_BUTTON_Y, 76.0, NSViewMinXMargin | NSViewMaxYMargin,
 		self, @selector(deferNote:),
 		@"Keeps the note in My Notes, marked as waiting, and copies nothing. Use it for a note that you want to hand on later.");
 	[itsCopyButton	setKeyEquivalent:@"\r"];
 	[theLeaveButton	setKeyEquivalent:@"\033"];	//	Esc
-	y = NB_BAR_HEIGHT;
+	y = NB_BAR_HEIGHT + 10.0;
 
 	//	The moment that goes with the note
 	itsPicture = [[NSImageView alloc] initWithFrame:NSMakeRect(NB_MARGIN, y, WN_PICTURE_WIDTH, WN_PICTURE_HEIGHT)];
@@ -615,49 +634,50 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	[itsPicture setAccessibilityLabel:@"The main view"];
 	[itsPicture setExplanation:@"The main view at the moment that goes with your note. My Notes keeps the picture, and can show the view itself again."];
 	[theContent addSubview:itsPicture];
-	(void) AddButton(theContent, @"Take It Anew", W - NB_MARGIN - 130.0, y + 0.5 * (WN_PICTURE_HEIGHT - NB_BUTTON_HEIGHT), 130.0,
+	(void) AddButton(theContent, @"Take It Anew", W - NB_MARGIN - theAnewWidth, y + 0.5 * (WN_PICTURE_HEIGHT - LOOK_PILL_HEIGHT), theAnewWidth,
 		NSViewMinXMargin | NSViewMaxYMargin, self, @selector(takeMomentAnew:),
 		@"Takes the picture, your place and the settings again, as they are now. A note keeps the moment when you began to write it.");
-	itsMomentText = AddText(theContent, @"", NSMakeRect(NB_MARGIN + WN_PICTURE_WIDTH + 12.0, y,
-		W - 2.0 * NB_MARGIN - WN_PICTURE_WIDTH - 130.0 - 24.0, WN_PICTURE_HEIGHT), NSViewWidthSizable | NSViewMaxYMargin);
-	y += WN_PICTURE_HEIGHT + 10.0;
+	itsMomentText = AddText(theContent, @"", NSMakeRect(theMomentX, y, W - NB_MARGIN - theAnewWidth - 12.0 - theMomentX, WN_PICTURE_HEIGHT),
+		NSViewWidthSizable | NSViewMaxYMargin);
+	[itsMomentText setFont:[NSFont systemFontOfSize:LOOK_NOTE_SIZE]];
+	y += WN_PICTURE_HEIGHT + 8.0;
 
 	//	The guest's name, and the way to the other notes
-	theLabel = AddText(theContent, @"From (guests only):", NSMakeRect(NB_MARGIN, y + 6.0, 140.0, 20.0), NSViewMaxXMargin | NSViewMaxYMargin);
-	itsGuest = [NSTextField textFieldWithString:@""];
-	[itsGuest setFont:[NSFont systemFontOfSize:NB_TEXT_SIZE]];
-	[itsGuest setFrame:NSMakeRect(NSMaxX([theLabel frame]) + 6.0, y + 3.0, 200.0, 26.0)];
+	(void) AddText(theContent, @"From (guests only):", LabelInRow(NB_MARGIN, y, theLabelWidth, LOOK_PILL_ROW), NSViewMaxXMargin | NSViewMaxYMargin);
+	itsGuest = [CurvedSpacesTextField textFieldWithString:@""];
+	[itsGuest setFrame:InRow(theGuestX, y, W - NB_MARGIN - theNotesWidth - 12.0 - theGuestX, LOOK_PILL_HEIGHT - 6.0, LOOK_PILL_ROW)];
 	[itsGuest setAutoresizingMask:(NSViewWidthSizable | NSViewMaxYMargin)];
 	[itsGuest setDelegate:self];
 	[itsGuest setExplanation:@"A guest writes a name here, so that nobody takes the note for yours; it's emptied after each note. Leave it empty if the note is your own."];
 	[theContent addSubview:itsGuest];
-	itsNotesButton = AddButton(theContent, @"My Notes\u2026", W - NB_MARGIN - 240.0, y, 240.0, NSViewMinXMargin | NSViewMaxYMargin,
+	itsNotesButton = AddButton(theContent, @"My Notes\u2026", W - NB_MARGIN - theNotesWidth, y + 0.5 * (LOOK_PILL_ROW - LOOK_PILL_HEIGHT), theNotesWidth, NSViewMinXMargin | NSViewMaxYMargin,
 		self, @selector(showOrCloseList:),
 		@"Opens the list of all your notes, and closes it when pressed again. The number counts the notes that wait to be copied.");
-	y += NB_BUTTON_HEIGHT + 10.0;
+	y += LOOK_PILL_ROW + 6.0;
 
 	//	What you write
-	itsWords = AddTextBox(theContent, NSMakeRect(NB_MARGIN, y, W - 2.0 * NB_MARGIN, WN_HEIGHT - NB_MARGIN - y),
-		NSViewWidthSizable | NSViewHeightSizable, NB_WORDS_SIZE, self,
+	itsWords = AddTextBox(theContent, NSMakeRect(NB_MARGIN, y, W - 2.0 * NB_MARGIN, WN_HEIGHT - NB_TOP - y),
+		NSViewWidthSizable | NSViewHeightSizable, self,
 		@"Write here what you noticed, or what should be different. Return copies the note, and Shift-Return starts a new line.");
-	theBox = [itsWords enclosingScrollView];
+	theBox = [[itsWords enclosingScrollView] superview];	//	the card
 	itsHint = [CurvedSpacesNoteHint wrappingLabelWithString:
 		@"What did you notice, or what should be different?\nReturn copies the note, and Shift-Return starts a new line."];
-	[itsHint setFont:[NSFont systemFontOfSize:NB_WORDS_SIZE]];
-	[itsHint setTextColor:[NSColor placeholderTextColor]];
+	[itsHint setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE]];
+	[itsHint setTextColor:LookNSColor(LookQuietText)];
 	[itsHint setSelectable:NO];
-	[itsHint setFrame:NSMakeRect(NB_MARGIN + 8.0, NSMaxY([theBox frame]) - 9.0 - 66.0, W - 2.0 * NB_MARGIN - 32.0, 66.0)];
+	//	(where the first words will stand:  the box's own margins, and the 5 points that the Mac keeps free beside them)
+	[itsHint setFrame:NSMakeRect(NB_MARGIN + SCROLL_CARD_MARGIN + NB_BOX_INSET + 3.0, NSMaxY([theBox frame]) - SCROLL_CARD_MARGIN - NB_BOX_TOP - 52.0,
+						W - 2.0 * NB_MARGIN - 32.0, 52.0)];
 	[itsHint setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
 	[theContent addSubview:itsHint positioned:NSWindowAbove relativeTo:theBox];
 
+	[CurvedSpacesWindowView putView:theContent inWindow:itsNoteWindow smallestSize:NSMakeSize(WN_MIN_WIDTH, WN_MIN_HEIGHT)];
 	[itsNoteWindow setAutorecalculatesKeyViewLoop:YES];
 	[itsNoteWindow recalculateKeyViewLoop];
 	[itsNoteWindow setInitialFirstResponder:itsWords];
 	[self nameCopyButtons];
 	ExplainLabels(theContent);
-
-	[itsNoteWindow center];
-	[itsNoteWindow setFrameAutosaveName:@"DeepTilingNoteWindow"];
+	PutWhereItWas(itsNoteWindow, @"DeepTilingNoteWindow");
 }
 
 - (void)nameCopyButtons
@@ -751,7 +771,8 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 				( ! itsHoldFlag ? @"" : [itsOwner motionIsHeld] ? @" The view stands still while you write." : @" The view goes on moving, for the movie.")]);
 	if ( ! [[itsMomentText stringValue] isEqualToString:theText] )
 		[itsMomentText setStringValue:theText];
-	[itsMomentText setTextColor:(itsFailure != nil ? [NSColor systemRedColor] : [NSColor secondaryLabelColor])];
+	[itsMomentText setTextColor:LookNSColor(itsFailure != nil ? LookText : LookQuietText)];	//	(version 6.3.18;  was red)
+	[itsMomentText setFont:[NSFont systemFontOfSize:LOOK_NOTE_SIZE weight:(itsFailure != nil ? NSFontWeightSemibold : NSFontWeightRegular)]];
 	[itsMomentText setExplanation:(itsFailure != nil ? itsFailure :
 		@"What the program adds to your note by itself. My Notes shows all of it, in the words that are copied.")];
 	if (itsShownPicture != thePicture)
@@ -1196,13 +1217,15 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	NSView			*theContent,
 					*theBar,
 					*theDetails;
-	NSScrollView	*theScrollView;
-	NSTableColumn	*theColumn;
+	NSScrollView			*theScrollView;
+	CurvedSpacesScrollCard	*theCard;	//	version 6.3.18
+	NSTableColumn			*theColumn;
 	CGFloat			x;
 	const CGFloat	W				= MN_WIDTH,
 					theBoxWidth		= 0.5 * (MN_WIDTH - 3.0 * NB_MARGIN),
-					theBoxHeight	= MN_DETAILS_HEIGHT - 34.0,
-					y				= 0.5 * (NB_BAR_HEIGHT - NB_BUTTON_HEIGHT);
+					theBoxHeight	= MN_DETAILS_HEIGHT - 42.0,
+					theTitleY		= 10.0 + theBoxHeight + 4.0,	//	the lines above the two boxes
+					y				= NB_BUTTON_Y;
 
 	itsListWindow = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, W, MN_HEIGHT)
 						styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
@@ -1212,25 +1235,25 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	[itsListWindow setHidesOnDeactivate:NO];
 	[itsListWindow setFloatingPanel:NO];
 	[itsListWindow setBecomesKeyOnlyIfNeeded:NO];
-	[itsListWindow setContentMinSize:NSMakeSize(800.0, 480.0)];
 	[itsListWindow setDelegate:self];
-	theContent = [itsListWindow contentView];
+	theContent = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, W, MN_HEIGHT)];
+	AddBarLine(theContent);
 
 	//	The buttons, along the bottom
-	theBar = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, W, NB_BAR_HEIGHT)];
+	theBar = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, W, NB_BAR_HEIGHT - 1.0)];
 	[theBar setAutoresizingMask:(NSViewWidthSizable | NSViewMaxYMargin)];
 	[theContent addSubview:theBar];
 	x = NB_MARGIN;
-	itsCopyAgainButton		= AddButton(theBar, @"Copy for Claude", x, y, 150.0, NSViewMaxXMargin | NSViewMaxYMargin, self, @selector(copySelectedNotes:), @"");
-	x += 150.0 + 8.0;
-	itsCopyWaitingButton	= AddButton(theBar, @"Copy All Waiting", x, y, 150.0, NSViewMaxXMargin | NSViewMaxYMargin, self, @selector(copyWaitingNotes:), @"");
-	x += 150.0 + 8.0;
-	itsShowViewButton		= AddButton(theBar, @"Show This View", x, y, 150.0, NSViewMaxXMargin | NSViewMaxYMargin, self, @selector(showSelectedView:),
+	itsCopyAgainButton		= AddButton(theBar, @"Copy for Claude", x, y, 136.0, NSViewMaxXMargin | NSViewMaxYMargin, self, @selector(copySelectedNotes:), @"");
+	x += 136.0 + NB_BUTTON_GAP;
+	itsCopyWaitingButton	= AddButton(theBar, @"Copy All Waiting", x, y, 138.0, NSViewMaxXMargin | NSViewMaxYMargin, self, @selector(copyWaitingNotes:), @"");
+	x += 138.0 + NB_BUTTON_GAP;
+	itsShowViewButton		= AddButton(theBar, @"Show This View", x, y, 134.0, NSViewMaxXMargin | NSViewMaxYMargin, self, @selector(showSelectedView:),
 		@"Takes you back to the note's view: its space, with the settings, the place and the direction of that moment. Use it to look again at what the note is about.");
-	x += 150.0 + 8.0;
-	itsCopyPictureButton	= AddButton(theBar, @"Copy Picture", x, y, 130.0, NSViewMaxXMargin | NSViewMaxYMargin, self, @selector(copySelectedPicture:),
+	x += 134.0 + NB_BUTTON_GAP;
+	itsCopyPictureButton	= AddButton(theBar, @"Copy Picture", x, y, 116.0, NSViewMaxXMargin | NSViewMaxYMargin, self, @selector(copySelectedPicture:),
 		@"Copies the picture of the note's view, so that you can paste it beside the note. The words of a note are copied without it.");
-	itsTrashButton			= AddButton(theBar, @"Move to Trash", W - NB_MARGIN - 140.0, y, 140.0, NSViewMinXMargin | NSViewMaxYMargin, self, @selector(trashSelectedNotes:),
+	itsTrashButton			= AddButton(theBar, @"Move to Trash", W - NB_MARGIN - 124.0, y, 124.0, NSViewMinXMargin | NSViewMaxYMargin, self, @selector(trashSelectedNotes:),
 		@"Puts the selected notes into the Trash, for notes that you no longer need. The Finder can put them back from there.");
 	[self nameCopyButtons];
 	[itsCopyAgainButton	setKeyEquivalent:@"\r"];
@@ -1241,33 +1264,32 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	theDetails = [[NSView alloc] initWithFrame:NSMakeRect(0.0, NB_BAR_HEIGHT, W, MN_DETAILS_HEIGHT)];
 	[theDetails setAutoresizingMask:(NSViewWidthSizable | NSViewMaxYMargin)];
 	[theContent addSubview:theDetails];
-	itsListWordsTitle	= AddText(theDetails, @"", NSMakeRect(NB_MARGIN, theBoxHeight + 6.0, theBoxWidth, 20.0), NSViewWidthSizable | NSViewMaxXMargin | NSViewMaxYMargin);
-	itsListMomentTitle	= AddText(theDetails, @"What the program added:", NSMakeRect(2.0 * NB_MARGIN + theBoxWidth, theBoxHeight + 6.0, theBoxWidth, 20.0),
+	itsListWordsTitle	= AddText(theDetails, @"", NSMakeRect(NB_MARGIN, theTitleY, theBoxWidth, 18.0), NSViewWidthSizable | NSViewMaxXMargin | NSViewMaxYMargin);
+	itsListMomentTitle	= AddText(theDetails, @"What the program added:", NSMakeRect(2.0 * NB_MARGIN + theBoxWidth, theTitleY, theBoxWidth, 18.0),
 							NSViewWidthSizable | NSViewMinXMargin | NSViewMaxYMargin);
-	itsListWords		= AddTextBox(theDetails, NSMakeRect(NB_MARGIN, 0.0, theBoxWidth, theBoxHeight), NSViewWidthSizable | NSViewMaxXMargin | NSViewMaxYMargin,
-							NB_TEXT_SIZE, self, @"The words of the selected note. While it waits you can still change them here, and the change is kept by itself.");
-	itsListMoment		= AddTextBox(theDetails, NSMakeRect(2.0 * NB_MARGIN + theBoxWidth, 0.0, theBoxWidth, theBoxHeight), NSViewWidthSizable | NSViewMinXMargin | NSViewMaxYMargin,
-							NB_TEXT_SIZE, self, @"What the program added to the note by itself: the version, the date, the space, your place and the settings that weren't the usual ones. It's copied with the words.");
+	itsListWords		= AddTextBox(theDetails, NSMakeRect(NB_MARGIN, 10.0, theBoxWidth, theBoxHeight), NSViewWidthSizable | NSViewMaxXMargin | NSViewMaxYMargin,
+							self, @"The words of the selected note. While it waits you can still change them here, and the change is kept by itself.");
+	itsListMoment		= AddTextBox(theDetails, NSMakeRect(2.0 * NB_MARGIN + theBoxWidth, 10.0, theBoxWidth, theBoxHeight), NSViewWidthSizable | NSViewMinXMargin | NSViewMaxYMargin,
+							self, @"What the program added to the note by itself: the version, the date, the space, your place and the settings that weren't the usual ones. It's copied with the words.");
 	[itsListMoment setEditable:NO];
 	[itsListMoment setSelectable:YES];
 	CopyExplanation(itsListWordsTitle,	[itsListWords enclosingScrollView]);	//	the lines above the boxes explain them too
 	CopyExplanation(itsListMomentTitle,	[itsListMoment enclosingScrollView]);
 
 	//	The list, above both
-	theScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, NB_BAR_HEIGHT + MN_DETAILS_HEIGHT, W, MN_HEIGHT - NB_BAR_HEIGHT - MN_DETAILS_HEIGHT)];
-	[theScrollView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+	theScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, W - 2.0 * NB_MARGIN, 100.0)];
 	[theScrollView setHasVerticalScroller:YES];
-	[theScrollView setBorderType:NSNoBorder];
+	theCard = [[CurvedSpacesScrollCard alloc] initWithFrame:NSMakeRect(NB_MARGIN, NB_BAR_HEIGHT + MN_DETAILS_HEIGHT, W - 2.0 * NB_MARGIN, MN_HEIGHT - NB_TOP - NB_BAR_HEIGHT - MN_DETAILS_HEIGHT)
+						scrollView:theScrollView corner:LOOK_CARD_CORNER];
+	[theCard setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 	[theScrollView setExplanation:@"Lists all your notes, the newest first, and says which ones wait to be copied. Click one to read it below, or several with the Command key held down."];
 	itsTable = [[NSTableView alloc] initWithFrame:[[theScrollView contentView] bounds]];
-	[itsTable setStyle:NSTableViewStyleFullWidth];
 	[itsTable setRowHeight:MN_ROW_HEIGHT];
-	[itsTable setUsesAlternatingRowBackgroundColors:YES];
 	[itsTable setAllowsMultipleSelection:YES];
 	[itsTable setAllowsEmptySelection:YES];
 	[itsTable setAllowsColumnReordering:NO];
 	[itsTable setColumnAutoresizingStyle:NSTableViewUniformColumnAutoresizingStyle];
-	for (NSArray *theParts in @[@[@"Picture", @"", @(MN_PICTURE_WIDTH + 16.0)], @[@"Note", @"Note", @500.0], @[@"Written", @"Written", @220.0]])
+	for (NSArray *theParts in @[@[@"Picture", @"", @(MN_PICTURE_WIDTH + 12.0)], @[@"Note", @"Note", @320.0], @[@"Written", @"Written", @(MN_WRITTEN_WIDTH)]])
 	{
 		theColumn = [[NSTableColumn alloc] initWithIdentifier:[theParts objectAtIndex:0]];
 		[theColumn setTitle:[theParts objectAtIndex:1]];
@@ -1275,26 +1297,25 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 		[theColumn setMinWidth:([[theParts objectAtIndex:0] isEqualToString:@"Note"] ? 200.0 : [theColumn width])];
 		if ( ! [[theParts objectAtIndex:0] isEqualToString:@"Note"] )
 			[theColumn setResizingMask:NSTableColumnNoResizing];
-		[[theColumn headerCell] setFont:[NSFont systemFontOfSize:NB_TEXT_SIZE]];
 		[itsTable addTableColumn:theColumn];
 	}
 	[itsTable setDataSource:self];
 	[itsTable setDelegate:self];
 	[theScrollView setDocumentView:itsTable];
-	[theContent addSubview:theScrollView];
+	SetPlainList(itsTable);
+	[theContent addSubview:theCard];
 
 	//	Words in place of the list when there is nothing in it, high enough to stay clear of the note below
-	itsEmptyText = AddText(theContent, @"", NSMakeRect(0.5 * (W - 520.0), MN_HEIGHT - 50.0 - 110.0, 520.0, 110.0), NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin);
-	[itsEmptyText setFont:[NSFont systemFontOfSize:NB_WORDS_SIZE]];
+	itsEmptyText = AddText(theContent, @"", NSMakeRect(0.5 * (W - 440.0), MN_HEIGHT - 50.0 - 84.0, 440.0, 84.0), NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin);
 	[itsEmptyText setAlignment:NSTextAlignmentCenter];
-	[itsEmptyText setTextColor:[NSColor secondaryLabelColor]];
+	[itsEmptyText setTextColor:LookNSColor(LookQuietText)];
 
+	[CurvedSpacesWindowView putView:theContent inWindow:itsListWindow smallestSize:NSMakeSize(MN_MIN_WIDTH, MN_MIN_HEIGHT)];
 	[itsListWindow setAutorecalculatesKeyViewLoop:YES];
 	[itsListWindow recalculateKeyViewLoop];
 	[itsListWindow setInitialFirstResponder:itsTable];
 	[self nameCopyButtons];
-	[itsListWindow center];
-	[itsListWindow setFrameAutosaveName:@"DeepTilingMyNotesWindow"];
+	PutWhereItWas(itsListWindow, @"DeepTilingMyNotesWindow");
 }
 
 - (NSArray<NSDictionary *> *)selectedNotes	//	the newest first
@@ -1411,6 +1432,11 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	return (NSInteger) [itsRows count];
 }
 
+- (NSTableRowView *)tableView:(NSTableView *)aTableView rowViewForRow:(NSInteger)aRow
+{
+	return [[CurvedSpacesRowView alloc] initWithFrame:NSZeroRect];	//	added January 2027 (version 6.3.18)
+}
+
 - (NSView *)tableView:(NSTableView *)aTableView viewForTableColumn:(NSTableColumn *)aColumn row:(NSInteger)aRow
 {
 	NSString		*theIdentifier	= [aColumn identifier],
@@ -1431,7 +1457,7 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 		[theCell setIdentifier:theIdentifier];
 		if ([theIdentifier isEqualToString:@"Picture"])
 		{
-			thePicture = [[NSImageView alloc] initWithFrame:NSMakeRect(8.0, 0.5 * (MN_ROW_HEIGHT - MN_PICTURE_HEIGHT), MN_PICTURE_WIDTH, MN_PICTURE_HEIGHT)];
+			thePicture = [[NSImageView alloc] initWithFrame:NSMakeRect(6.0, 0.5 * (MN_ROW_HEIGHT - MN_PICTURE_HEIGHT), MN_PICTURE_WIDTH, MN_PICTURE_HEIGHT)];
 			[thePicture setImageScaling:NSImageScaleProportionallyUpOrDown];
 			[thePicture setAutoresizingMask:(NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin)];
 			[theCell addSubview:thePicture];
@@ -1440,9 +1466,7 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 		else
 		{
 			//	Up to three lines, from the top;  a longer note ends with "…".
-			theLines = [NSTextField wrappingLabelWithString:@""];
-			[theLines setSelectable:NO];
-			[theLines setFont:[NSFont systemFontOfSize:NB_TEXT_SIZE]];
+			theLines = LookLabel(@"", LOOK_TEXT_SIZE, ([theIdentifier isEqualToString:@"Note"] ? LookText : LookQuietText), true);	//	version 6.3.18
 			[theLines setMaximumNumberOfLines:3];
 			[[theLines cell] setTruncatesLastVisibleLine:YES];
 			[theLines setFrame:NSMakeRect(2.0, 6.0, [aColumn width] - 4.0, MN_ROW_HEIGHT - 12.0)];

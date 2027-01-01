@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.17)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.18)
 ========================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -368,13 +368,20 @@ which can also take you back to where you wrote it.  The program sends no note
 anywhere (see "Notes").  And text can now be cut, copied and pasted in every
 box where you write.
 
+Version 6.3.18 (not yet released) gives the program's own windows a plain,
+round look, in light and in dark, with larger buttons and letters.  A button is
+45 points tall to start with, and its letters 16 (24 and 13 before), and the
+Preferences page has a smaller and a larger size.  Where the screen has no room
+for the size you chose, a window takes a smaller one.  The controls are the
+same as before, and do the same (see "The look").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.17 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.18 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -469,8 +476,8 @@ offers:  in a program built with Xcode, Webb's and Roman's items there are
 dimmed.
 
 In either version, Space > Change Space... (Command-O) opens the list of
-spaces; the hyperbolic ones are in the Hyperbolic folder and in
-"Shape of Space, 3rd edition".
+spaces; the hyperbolic ones are in the Hyperbolic folder and in "Shape of
+Space, 3rd edition".  Esc closes it without a change (since version 6.3.18).
 
 
 The Deep Tiling panel
@@ -510,8 +517,9 @@ Legend Contents from the Space tab;  the flat comparison went from the Tiling
 tab to the Space tab;  and Show walls, Wall thickness, Color coding, Show
 yourself and the vertex figures went from the Objects tab to the Tiling tab,
 which leaves the Objects tab its rows of objects.  With tabs, the panel is now
-only as tall as its tallest tab needs (see "Screen" under "Computer
-requirements").  Version 6.3.13 added the Synthetic tab.
+only as tall as its tallest tab needs, and since version 6.3.18 as the tab that
+shows needs (see "Screen" under "Computer requirements").  Version 6.3.13 added
+the Synthetic tab.
 
 The Simple form has the Space tab's seven buttons, Field of view, Draw out to
 (with the count of tiles in view), each placement's checkbox, kind, size and
@@ -2223,7 +2231,8 @@ preferences keep them, the view's size in points, a JPEG picture at most 800
 pixels across, the program's version, the date, and the format's name and
 version ("Curved Spaces Deep Tiling saved view", 1).  So a view can go to
 another Mac as a file.  The Saved Views window's size and place are kept in the
-preferences, under "NSWindow Frame DeepTilingSavedViewsWindow".
+preferences, under "NSWindow Frame DeepTilingSavedViewsWindow in the round
+look" (without the last four words up to version 6.3.17).
 
 
 Keys, the game controller and the cheat sheet
@@ -2406,8 +2415,8 @@ Keys tab can give the command another key, or none.
 
 On/off buttons.  Since version 6.3.15 a button that turns something on turns
 it off when it's pressed again, and what it changed goes back to what it was.
-It's colored while it's on, in the Mac's accent color, and where its name says
-what a press will do, the name changes too:
+It's colored while it's on, and where its name says what a press will do, the
+name changes too:
 
     while it's off                     while it's on
     Show the flat comparison           Back to the hyperbolic space
@@ -2440,9 +2449,12 @@ once, and the program remembers them:
     start), one second or two.
 -   Size of their letters:  Regular, Large (to start), Larger or Largest, which
     are 13, 16, 20 and 24 points.
--   Windows and panels:  Follow This Mac (to start), Light or Dark.  The view
-    keeps its own background, black, or white with View > Light Background.
-    The Maps window follows the view, and the Deep Field window stays dark.
+-   Light or dark windows:  Follow This Mac (to start), Light or Dark.  The
+    view keeps its own background, black, or white with View > Light
+    Background.  The Maps window follows the view, and the Deep Field window
+    stays dark.
+-   Size of buttons and letters (since version 6.3.18):  Medium, Large (to
+    start) or Largest (see "The look").
 -   How much the Deep Tiling panel shows:  Simple, Tabs (to start) or All Tabs
     at Once, as in View > Deep Tiling Panel Layout.
 -   With the Deep Field window in front:  what the panel does, as in Window >
@@ -2474,6 +2486,52 @@ New names.  Version 6.3.15 gave clearer names to some controls:
     Save downloads                     Download only when I ask
     Export Settings..., Import
       Settings...                      Export Keys..., Import Keys...
+
+
+The look
+--------
+
+Since version 6.3.18 the program's own windows have one plain, round look.
+Buttons and lists are round and of a soft gray, and only a window's main
+button, the one that the Return key presses, has a strong color, a blue, with
+the marks of boxes and the sliders.  A button that has turned something on, the
+tab that shows, the row selected in a list and the notice of a newer version
+are in a paler blue.  A control that can't be used now is dimmed, and its
+explanation says why.  The windows are light or dark as the Mac is, or as you
+choose on the Preferences page.  The menus, and the Mac's own questions and
+panels (to open, save and print), look as macOS draws them.
+
+Only the look has changed:  each control does what it did, under the name that
+it had, and a few are in another place.
+
+Size.  The Preferences page has three sizes of buttons and letters:
+
+    Medium     buttons 36 points tall, letters of 13 points
+    Large      buttons 45 points tall, letters of 16 points (to start)
+    Largest    buttons 54 points tall, letters of 20 points
+
+Up to version 6.3.17 the buttons were 24 points tall, with letters of 13.
+Where the screen has no room for a window in the size that you chose, the
+window takes the largest smaller one for which there is room;  where there's
+none even for the smallest, it scrolls.  The Deep Tiling panel with all tabs at
+once and the controls of the Deep Field window may also take a size between two
+of them, down to 85 percent of Medium.  The pictures keep their size whatever
+you choose:  the view, the maps, the deep fields and the page of the cheat
+sheet.  How to Fly and the other Help pages grow with the letters.  The
+explanations have a size of their own (see "Explanations and Preferences").
+
+The Deep Tiling panel is as tall as the tab that shows needs.  All its tabs
+have letters of one size, the size in which every tab but the tallest has room
+on the screen;  the tallest then scrolls.  If a tall tab has no room below it,
+the panel moves up, and it goes back with a shorter one, unless you have moved
+it meanwhile.
+
+Five windows need more room than before:  Settings, Cheat Sheet, Saved Views,
+Write a Note and My Notes.  Each opens the first time in the middle of the
+screen, in a size of its own.  Its size and place are then kept under a new
+name in the preferences, the old one with "in the round look" after it, such as
+"NSWindow Frame Settings in the round look".  What earlier versions saved is
+left alone.
 
 
 Newer versions
@@ -2583,7 +2641,8 @@ saved view keeps it, a JPEG picture at most 800 pixels across, and when the
 note was last copied.  Words that you are still writing are kept in the same
 folder, half a second after each change, in Unfinished.csnotedraft.  The two
 windows' sizes and places are kept in the preferences, under "NSWindow Frame
-DeepTilingNoteWindow" and "NSWindow Frame DeepTilingMyNotesWindow".
+DeepTilingNoteWindow in the round look" and "NSWindow Frame
+DeepTilingMyNotesWindow in the round look".
 
 
 Windows
@@ -2605,10 +2664,9 @@ window where the screen has room for them:  to its right or left, or above or
 below it, How to Fly next to the panel.  When the main window, moved or
 resized, covers one of them, that one moves beside it again once the window
 has been still for 0.3 s.  Where no free place is large enough, a panel covers
-as little of the main window as it can;  the Deep Tiling panel with tabs, 729
-points tall (698 in versions 6.3.6 to 6.3.12, 854 before), does not fit above
-or below a window that fills the top or bottom half of a 24-inch iMac's
-screen.
+as little of the main window as it can;  the Deep Tiling panel with tabs does
+not fit above or below a window that fills the top or bottom half of a 24-inch
+iMac's screen.
 
 Since version 6.3.9, Window > Deep Field closes the Deep Field window only
 when you can see it, that is, when some of it shows on the desktop (Space)
@@ -2655,10 +2713,11 @@ made smaller for it if it must be.  The Deep Tiling panel is then as tall as
 the screen allows, and its contents scroll in each of its three forms (up to
 version 6.3.14 only with all tabs at once).  In a Settings window too low for
 the Preferences page the page scrolls, and the Downloads window scrolls as a
-whole where the screen has no room for three of its rows.  In a Deep Field
-window narrower than 720 points, as in Side by Side on a small screen, each
-row of controls above the field goes on in another line below it.  (Up to
-version 6.3.14 the controls at the right were cut off there, the lowest
+whole where the screen has no room for three of its rows.  In a narrow Deep
+Field window, as in Side by Side on a small screen, the rows of controls above
+the field go on in more lines, and since version 6.3.18 they are smaller there
+if they must be, so that they leave the field more than half of the window.
+(Up to version 6.3.14 the controls at the right were cut off there, the lowest
 buttons of the panel with tabs lay behind the Dock, and the Downloads window's
 last rows and its last button could lie below the screen's edge.)
 
@@ -3250,9 +3309,10 @@ bottom), and says what to do:
     space the disk has free.  Add File... is on every card, for a file
     downloaded before, in a web browser or on another Mac.
 
-The card lies in the middle of the field's view, at most 600 points wide.  In
-a window too short for it, it starts at the top and scrolls, and on a narrow
-card each step's text goes below its button.
+The card lies in the middle of the field's view, its text at most 520 points
+wide in the size Medium and 650 in Large (600 up to version 6.3.17).  In a
+window too short for it, it starts at the top and scrolls, and on a narrow card
+each step's text goes below its button.
 
 Credits and terms.  The fields released by NASA and STScI are in the public
 domain unless stated otherwise (https://www.stsci.edu/copyright), and their
@@ -4371,6 +4431,37 @@ The modifications were made on an Apple M1 Mac.
     one was noticed.  Whether the explanations are clear to a person, and how
     the on/off buttons and the dark windows look on a Mac's own screen, is
     still to be seen (check 26 in the tests' Read Me).
+-   Version 6.3.16 (not yet released).  On 1 January 2027 the full set of tests
+    passed on Linux (9 minutes 18 seconds), and so did the quick set (2 minutes
+    29 seconds), with the new test 28 (8,224,306 checks in the full set) of
+    which texts are versions, which of two is the newer one, and when the
+    program looks.  The 25 new deliberate breakages, S01 to S25, were all
+    noticed.  GitHub's Mac tested it the same day together with version 6.3.17.
+-   Version 6.3.17 (not yet released).  On 1 January 2027 the full set of tests
+    passed on Linux (9 minutes 48 seconds), and so did the quick set (2 minutes
+    39 seconds), with the new test 30 (8,075,220 checks in the full set) of a
+    note in words:  what is copied, how the settings and the place are told,
+    and which bytes are characters.  The 31 new deliberate breakages, T01 to
+    T31, were all noticed.  On GitHub's Mac (macOS 26.7.3) the same day the
+    program built with Apple's compiler with no new warning.  The new test 29
+    gave the look for a newer version 23 answers in place of GitHub's, and
+    asked the real GitHub once, which named version 6.2.2 (373 checks).  The
+    new test 31 wrote, deferred, copied, changed and threw away notes in the
+    two windows (877 checks).  Test 27 went on to them in the program itself:
+    the real pointer rested on 1,087 places, 221 of them dimmed, and 97 on/off
+    buttons and items were used twice (9,518 checks, and 62 at the next start
+    of a program that had been moved and says that it is version 99.0, as after
+    an update).  The first two runs there found these faults of the program,
+    which are mended:  Return, pressed in a note's box From, left the note as
+    it was;  a straight quotation mark typed in a note became a curly one;  two
+    notes of one second could change places;  Command-C with nothing selected
+    emptied the clipboard;  and on macOS 26 the button Newer version available
+    stayed in the title bar when there was none.  The third run passed all of
+    its tests.  CDS's Sesame did not answer, so test 7 made only its checks
+    without the network, and GitHub did not give the list of the program's
+    releases, so test 10 left out its look at them (two warnings).  How the
+    notes read where they are pasted is still to be seen (check 28 in the
+    tests' Read Me).
 
 
 Changes from Weeks' code
@@ -5715,6 +5806,40 @@ Version 6.3.17 (not yet released):
     support/breakages.py (T01 to T31);  .github/workflows/tests.yml (test 31);
     the tests' Read Me.  They are not part of the program.
 
+Version 6.3.18 (not yet released):
+
+-   The plain, round look (see "The look").  CurvedSpacesLook.c and
+    CurvedSpacesLook.h (new):  its colors, light and dark, its measures, the
+    three sizes, and which size a window takes in the room that it has.
+    CurvedSpacesRoundControls.m and CurvedSpacesRoundControls.h (new):  the
+    buttons, lists, boxes, sliders, boxes to type in, bars of tabs, cards and
+    labels, drawn in those colors, and the views that show a window's contents
+    larger.
+-   CurvedSpacesWindowController.m (the Deep Tiling panel, its popovers, the
+    list of spaces and the progress window), CurvedSpacesPreferences.m (and
+    .h), CurvedSpacesSettings.m (with the Cheat Sheet window),
+    CurvedSpacesAbout.m, CurvedSpacesVersionWatcher.m, CurvedSpacesNotebook.m,
+    CurvedSpacesSavedViews.m, CurvedSpacesMapsWindow.m, CurvedSpacesDeepField.m
+    (and .h) and CurvedSpacesExplainer.m:  the windows laid out anew with these
+    controls.  CurvedSpacesMaps.c:  the grounds of the maps in the same colors.
+    CurvedSpacesAppDelegate-Mac.m:  the Help window in the size chosen.
+-   HowToFly.css and Contact.css (Help - legacy format), NSF.html and
+    Translators.html (Thanks):  the pages in the same colors, light or dark,
+    and in the Mac's own typeface.
+-   build-mac.sh:  version 6.3.18 (build 41), with CurvedSpacesLook.c and
+    CurvedSpacesRoundControls.m among its source files.  The Xcode project has
+    those files too, and its Mac target version 6.3.18 (41).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view:  test-look.c (new, test 32);
+    support/mac/test-round-controls.m and test-round-controls.sh (new, test
+    33);  CurvedSpacesExplanationsTest.m (test 27), which looks at the layout
+    of every window in each size, and takes a picture of each in light and in
+    dark;  tests 10, 12, 15, 29 and 31, which try their windows in each size;
+    support/ci/explanations.sh;  run-tests.sh (test 32);  support/breakages.py
+    (U01 to U29);  .github/workflows/tests.yml (test 33);  the tests' Read Me.
+    They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -5885,14 +6010,15 @@ this it does ahead of time:  work ahead of time leaves 10 GB or 5% of the disk
 free, whichever is more, and a field is prepared ahead of time only if it
 needs at most 40% of the Mac's memory (see "Ready at once").
 
-Screen.  The Deep Tiling panel is 572 points tall in its Simple form.  With
-tabs it is 729 points tall since version 6.3.13, whose Synthetic tab is the
-tallest (698 in versions 6.3.6 to 6.3.12, 854 in versions 6.1 to 6.3.5, 724
-before).  All tabs at once, in three columns since version 6.3.13, take 1,472
-by 1,016 points with the title bar, measured on GitHub's Mac (986 by 1,310 in
-version 6.3.12, in two columns).  Where the screen is too small for the panel,
-as a 14-inch MacBook Pro's (1,512 by 982 points) is for all tabs at once, the
-panel scrolls.
+Screen.  Since version 6.3.18 the Deep Tiling panel is as tall as the tab that
+shows needs, and it takes a smaller size of buttons and letters where the
+screen has no room for the one chosen (see "The look").  Up to version 6.3.17
+it was 572 points tall in its Simple form and 729 with tabs, whose Synthetic
+tab was the tallest (698 in versions 6.3.6 to 6.3.12, 854 in versions 6.1 to
+6.3.5, 724 before), and all tabs at once, in three columns since version
+6.3.13, took 1,472 by 1,016 points with the title bar (986 by 1,310 in version
+6.3.12, in two columns), measured on GitHub's Mac.  Where the screen is too
+small for the panel, the panel scrolls.
 
 
 Limits

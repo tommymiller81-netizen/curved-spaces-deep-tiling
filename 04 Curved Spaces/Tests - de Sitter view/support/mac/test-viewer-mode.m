@@ -60,6 +60,7 @@
 //			-I ../Shared -I "../Shared/Geometry Games Classes - iOS-macOS" -I "../Shared/Geometry Games Classes - macOS" \
 //			-I "../Shared/Geometry Games Utilities" \
 //			"$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+//			"$S/Classes - macOS/CurvedSpacesRoundControls.m" "Source - common/C code/CurvedSpacesLook.c" \
 //			"Tests - de Sitter view/support/mac/test-viewer-mode.m" \
 //			-o /tmp/test-viewer-mode
 //		/tmp/test-viewer-mode [--pictures <folder>]
@@ -69,6 +70,7 @@
 
 #import "CurvedSpacesDeepField.h"
 #import "CurvedSpacesExplained.h"	//	since version 6.3.15
+#import "CurvedSpacesRoundControls.h"	//	since version 6.3.18
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -431,58 +433,68 @@ static NSString *TitlesOf(NSArray<NSButton *> *aButtons)
 	return [theTitles componentsJoinedByString:@", "];
 }
 
+static double WeightOf(NSFont *aFont)	//	0 for regular letters, 0.3 for semibold ones
+{
+	return [[[[aFont fontDescriptor] objectForKey:NSFontTraitsAttribute] objectForKey:NSFontWeightTrait] doubleValue];
+}
+
 static void CheckCardLayout(DeepFieldMissingView *v, NSString *aWhat)
 {
-	//	Each part of the card within its rounded rectangle and the card's view, no two overlapping, no
-	//	type smaller than 14 points, the title in bold 18-point type;  the card within the view's width,
-	//	and in the middle of the view's height, or from its top when it scrolls.
-	NSArray<NSView *>	*theParts	= [[v cardView] subviews];
-	NSRect				theCard		= [v cardRect],
-						theContent	= [[v cardView] bounds],
-						r;
-	NSMutableArray		*theOutside	= [NSMutableArray array],
-						*theOverlaps	= [NSMutableArray array],
-						*theSmall	= [NSMutableArray array];
-	NSUInteger			i,
-						j;
-	NSFont				*theFont;
+	//	Each part of the card within its rounded rectangle and the card's view, no two overlapping, each with
+	//	room for its text, no letters smaller than a note's, and the title in the largest and in semibold;  the
+	//	card within the view's width, and in the middle of the view's height, or from its top when it scrolls.
+	//	Since version 6.3.18 the card shows in the size that the user chose for buttons and letters, or in the
+	//	largest smaller one in which it needn't scroll, and all of these measures are its own.
+	NSArray<NSView *>	*theParts		= [[v cardView] subviews];
+	NSRect				theCard			= [v cardRect],
+						theContent		= [[v cardView] bounds];
+	const double		theViewWidth	= NSWidth([v bounds]) / [v factor],
+						theViewHeight	= NSHeight([v bounds]) / [v factor];
+	NSMutableArray		*theOutside		= [NSMutableArray array],
+						*theSmall		= [NSMutableArray array];
+	NSArray				*theProblems	= LayoutProblems(v);
 	NSTextField			*theTitle;
 
-	for (i = 0; i < [theParts count]; i++)
+	for (NSView *thePart in theParts)
 	{
-		r = [theParts[i] frame];
-		if ( ! NSContainsRect(theCard, r) || ! NSContainsRect(theContent, r) )
-			[theOutside addObject:[NSString stringWithFormat:@"%@ %@", NSStringFromClass([theParts[i] class]), NSStringFromRect(r)]];
-		for (j = i + 1; j < [theParts count]; j++)
-			if (NSIntersectsRect(r, [theParts[j] frame]))
-				[theOverlaps addObject:[NSString stringWithFormat:@"%@ %@ and %@ %@", NSStringFromClass([theParts[i] class]), NSStringFromRect(r),
-										NSStringFromClass([theParts[j] class]), NSStringFromRect([theParts[j] frame])]];
-		if ([theParts[i] isKindOfClass:[NSTextField class]] || [theParts[i] isKindOfClass:[NSButton class]])
-		{
-			theFont = [(NSControl *) theParts[i] font];
-			if ([theFont pointSize] < 14.0)
-				[theSmall addObject:[NSString stringWithFormat:@"%@ in %.1f-point type", NSStringFromClass([theParts[i] class]), [theFont pointSize]]];
-		}
+		if ( ! NSContainsRect(theCard, [thePart frame]) )
+			[theOutside addObject:[NSString stringWithFormat:@"%@ %@", NSStringFromClass([thePart class]), NSStringFromRect([thePart frame])]];
+		if (([thePart isKindOfClass:[NSTextField class]] || [thePart isKindOfClass:[NSButton class]])
+		 && [[(NSControl *) thePart font] pointSize] < DEEP_FIELD_CARD_NOTE_SIZE)
+			[theSmall addObject:[NSString stringWithFormat:@"%@ in %.1f-point letters", NSStringFromClass([thePart class]), [[(NSControl *) thePart font] pointSize]]];
 	}
 	Check([theParts count] >= 3 && ! NSIsEmptyRect(theCard), [NSString stringWithFormat:@"%@:  a card of %lu parts", aWhat, (unsigned long) [theParts count]]);
 	Check([theOutside count] == 0, [NSString stringWithFormat:@"%@:  every part within the card (%@)", aWhat, [theOutside componentsJoinedByString:@";  "]]);
-	Check([theOverlaps count] == 0, [NSString stringWithFormat:@"%@:  no two parts overlap (%@)", aWhat, [theOverlaps componentsJoinedByString:@";  "]]);
-	Check([theSmall count] == 0, [NSString stringWithFormat:@"%@:  no type under 14 points (%@)", aWhat, [theSmall componentsJoinedByString:@";  "]]);
+	Check([theProblems count] == 0, [NSString stringWithFormat:@"%@:  each part has its room, and covers no other (%@)", aWhat, [theProblems componentsJoinedByString:@";  "]]);
+	Check([theSmall count] == 0, [NSString stringWithFormat:@"%@:  no letters under %.0f points (%@)", aWhat, DEEP_FIELD_CARD_NOTE_SIZE, [theSmall componentsJoinedByString:@";  "]]);
 	theTitle = ([theParts count] > 0 && [theParts[0] isKindOfClass:[NSTextField class]] ? (NSTextField *) theParts[0] : nil);
 	Check(theTitle != nil && [[theTitle stringValue] isEqualToString:[[v card] title]] && [[theTitle font] pointSize] == DEEP_FIELD_CARD_TITLE_SIZE
-	   && ([[[theTitle font] fontDescriptor] symbolicTraits] & NSFontDescriptorTraitBold) != 0,
-		[NSString stringWithFormat:@"%@:  the title first, in bold %.0f-point type", aWhat, DEEP_FIELD_CARD_TITLE_SIZE]);
-	Check(NSMinX(theCard) >= 0.0 && NSMaxX(theCard) <= NSWidth(theContent) && NSWidth(theContent) <= NSWidth([v bounds]),
-		[NSString stringWithFormat:@"%@:  the card (%@) within the view's width (%.0f)", aWhat, NSStringFromRect(theCard), NSWidth([v bounds])]);
+	   && WeightOf([theTitle font]) >= 0.25,
+		[NSString stringWithFormat:@"%@:  the title first, in semibold %.0f-point letters (weight %g)", aWhat, DEEP_FIELD_CARD_TITLE_SIZE, WeightOf([theTitle font])]);
+	Check([v factor] <= ChosenLookFactor() && ([v factor] == 1.0 || ! [v scrolls]),
+		[NSString stringWithFormat:@"%@:  in the size chosen, or in a smaller one before it scrolls (%g percent of %g%s)", aWhat, 100.0*[v factor],
+			100.0*ChosenLookFactor(), [v scrolls] ? ", scrolling" : ""]);
+	Check(NSMinX(theCard) >= 0.0 && NSMaxX(theCard) <= NSWidth(theContent) && NSWidth(theContent) <= theViewWidth + 0.01,
+		[NSString stringWithFormat:@"%@:  the card (%@) within the view's width (%.0f)", aWhat, NSStringFromRect(theCard), theViewWidth]);
 	if ([v scrolls])
-		Check(NSMinY(theCard) == 16.0 && NSHeight(theContent) == NSMaxY(theCard) + 16.0 && NSHeight(theContent) > NSHeight([v bounds]),
+		Check(NSMinY(theCard) == 16.0 && fabs(NSHeight(theContent) - NSMaxY(theCard) - 16.0) < 0.01 && NSHeight(theContent) > theViewHeight,
 			[NSString stringWithFormat:@"%@:  a card taller than the view (%.0f) starts at its top and scrolls (%@ in %@)", aWhat,
-				NSHeight([v bounds]), NSStringFromRect(theCard), NSStringFromRect(theContent)]);
+				theViewHeight, NSStringFromRect(theCard), NSStringFromRect(theContent)]);
 	else
-		Check(fabs(NSMinY(theCard) - (NSHeight([v bounds]) - NSMaxY(theCard))) <= 1.0 && NSHeight(theContent) == NSHeight([v bounds]),
-			[NSString stringWithFormat:@"%@:  the card in the middle of the view's height (%@ in %.0f)", aWhat, NSStringFromRect(theCard), NSHeight([v bounds])]);
-	printf("    %s:  the card %.0f x %.0f in a view of %.0f x %.0f%s, %lu parts\n", [aWhat UTF8String], NSWidth(theCard), NSHeight(theCard),
-			NSWidth([v bounds]), NSHeight([v bounds]), [v scrolls] ? ", scrolling" : "", (unsigned long) [theParts count]);
+		Check(fabs(NSMinY(theCard) - (theViewHeight - NSMaxY(theCard))) <= 1.0 && fabs(NSHeight(theContent) - theViewHeight) < 0.01,
+			[NSString stringWithFormat:@"%@:  the card in the middle of the view's height (%@ in %.0f)", aWhat, NSStringFromRect(theCard), theViewHeight]);
+	printf("    %s:  the card %.0f x %.0f in a view of %.0f x %.0f, at %g percent%s, %lu parts\n", [aWhat UTF8String], NSWidth(theCard), NSHeight(theCard),
+			NSWidth([v bounds]), NSHeight([v bounds]), 100.0*[v factor], [v scrolls] ? ", scrolling" : "", (unsigned long) [theParts count]);
+}
+
+static void GiveFieldView(DeepFieldWindowController *c, double aWidth, double aHeight)
+{
+	//	Makes the window so large that the field's view has this size.  (What the bars take of its height depends
+	//	on its width and, since version 6.3.18, on its height too.)
+	unsigned int	i;
+
+	for (i = 0; i < 6 && ! NSEqualSizes([[c fieldView] bounds].size, NSMakeSize(aWidth, aHeight)); i++)
+		[[c window] setContentSize:NSMakeSize(aWidth, NSHeight([[[c window] contentView] bounds]) + aHeight - NSHeight([[c fieldView] bounds]))];
 }
 
 static NSView *HitInField(DeepFieldWindowController *c, DeepFieldMissingView *v, NSPoint aPoint)
@@ -508,6 +520,25 @@ static void WritePicture(DeepFieldWindowController *c, NSString *aFolder, NSStri
 		[NSString stringWithFormat:@"the picture %@ is written", aName]);
 }
 
+static double BarHeight(DeepFieldWindowController *c)	//	on the screen, of the controls above the field
+{
+	return NSHeight([[[c bar] superview] frame]);
+}
+
+static double BarFactor(DeepFieldWindowController *c)	//	how much larger they show than in their own measures
+{
+	return [(CurvedSpacesScaledView *) [[c bar] superview] factor];
+}
+
+static void CheckWindowLayout(DeepFieldWindowController *c, NSString *aWhat)	//	since version 6.3.18
+{
+	//	The controls, the field's view with what it shows, and the line below them
+	NSArray<NSString *>	*theProblems	= LayoutProblems([[c window] contentView]);
+
+	Check([theProblems count] == 0, [NSString stringWithFormat:@"%@:  everything in the window has its room, and covers nothing else (%@)", aWhat,
+		[theProblems componentsJoinedByString:@";  "]]);
+}
+
 static void TestCard(NSString *aPictures)
 {
 	NSUserDefaults				*theDefaults	= [NSUserDefaults standardUserDefaults];
@@ -530,6 +561,8 @@ static void TestCard(NSString *aPictures)
 	const DeepFieldInfo			*theCEERS		= DeepFieldWithKey(@"CEERS_2023_full");
 	const DeepFieldInfo			*theCOSMOSWeb	= DeepFieldWithKey(@"COSMOS-Web_2025");	//	since version 6.3.11
 	bool						theTargets;
+	static const double			theFactors[3]	= {1.0, 1.5, 1.25};
+	unsigned int				i;
 
 	printf("5.  The card for a field that isn't on this Mac (since version 6.3.8)\n");
 	for (NSString *k in theKeys)
@@ -543,8 +576,9 @@ static void TestCard(NSString *aPictures)
 	[h setFieldOfView:0.5];
 	[h setViewSize:NSMakeSize(1000.0, 600.0)];
 
+	ChooseLookFactor(1.25);
 	c = [[DeepFieldWindowController alloc] initWithHost:h];
-	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 124.0 + 46.0)];	//	(the field's view:  1000 x 600)
+	GiveFieldView(c, 1000.0, 600.0);
 	v = CardViewOf(c);
 	Check(v != nil && ! [v isHidden] && NSEqualRects([v frame], [[c fieldView] bounds]),
 		@"the window opens on a field that isn't here, with its card over the whole field's view");
@@ -563,8 +597,10 @@ static void TestCard(NSString *aPictures)
 	   && [[theButtons[1] title] isEqualToString:@"Add File\u2026"] && [theButtons[1] tag] == DeepFieldCardAddFile,
 		[NSString stringWithFormat:@"its buttons:  Download and Add File\u2026 (%@)", TitlesOf(theButtons)]);
 	Check(theTargets && [c respondsToSelector:theAction], @"each goes to the window's controller");
-	Check([theButtons count] > 0 && [[theButtons[0] font] pointSize] == DEEP_FIELD_CARD_TEXT_SIZE && [theButtons[0] controlSize] == NSControlSizeLarge,
-		@"the buttons are large, in 15-point type");
+	Check([theButtons count] > 0 && [[theButtons[0] font] pointSize] == DEEP_FIELD_CARD_TEXT_SIZE && NSHeight([theButtons[0] frame]) == LOOK_PILL_HEIGHT
+	   && [v factor] == ChosenLookFactor() && [v factor] * LOOK_PILL_HEIGHT >= 44.0,
+		[NSString stringWithFormat:@"the buttons are %.0f points high, in %.1f-point letters", [v factor] * NSHeight([[theButtons firstObject] frame]),
+			[v factor] * [[[theButtons firstObject] font] pointSize]]);
 	CheckCardLayout(v, @"Webb's First Deep Field");
 	WritePicture(c, aPictures, @"deep-field-card-1-in-the-program.png");
 
@@ -642,23 +678,31 @@ static void TestCard(NSString *aPictures)
 	CheckCardLayout(v, @"COSMOS-Web, refused");
 	WritePicture(c, aPictures, @"deep-field-card-4-refused.png");
 
-	//	in the smallest window:  the steps' text below their buttons, and the card scrolls.  The field's view
-	//	is then at most 136 points high:  the window's 480 less the bars, 298 above (since version 6.3.15 the
-	//	rows of controls go on in further lines there;  124 before it) and at least 46 below.  The line below,
-	//	with the field's credit, takes as many lines as the credit needs at the window's width (layOutBars),
-	//	so the view is less high for a long credit such as COSMOS-Web's.  (Version 6.3.8's first run on GitHub
-	//	asked for 160 exactly, in a window 330 points high.)
-	Check(NSEqualSizes([[c window] contentMinSize], NSMakeSize(420.0, 480.0)),
-		[NSString stringWithFormat:@"the smallest window is 420 by 480 points (%@)", NSStringFromSize([[c window] contentMinSize])]);
+	//	in the smallest window the card scrolls.  The field's view is then at most 140 points high:  the window's
+	//	480 less the controls, which take eight lines there, and at least 46 points below.  The line below, with
+	//	the field's credit, takes as many lines as the credit needs at the window's width (layOutBars), so the
+	//	view is less high for a long credit such as COSMOS-Web's.
+	Check(NSEqualSizes([[c window] contentMinSize], NSMakeSize(480.0, 480.0)),
+		[NSString stringWithFormat:@"the smallest window is 480 by 480 points (%@)", NSStringFromSize([[c window] contentMinSize])]);
 	[[c window] setContentSize:[[c window] contentMinSize]];
-	Check(NSEqualRects([v frame], [[c fieldView] bounds]) && NSWidth([v bounds]) == 420.0
-	   && NSHeight([v bounds]) > 0.0 && NSHeight([v bounds]) <= 136.0,
+	Check(NSEqualRects([v frame], [[c fieldView] bounds]) && NSWidth([v bounds]) == 480.0
+	   && NSHeight([v bounds]) >= 60.0 && NSHeight([v bounds]) <= 140.0,
 		[NSString stringWithFormat:@"the smallest window:  the card's view still fills the field's view (%@, the field's view %@)",
 			NSStringFromRect([v frame]), NSStringFromRect([[c fieldView] frame])]);
-	Check(NSMaxY([[c fieldView] frame]) == 480.0 - 298.0
-	   && NSMinY([[c fieldView] frame]) >= 46.0,
+	Check(NSMaxY([[c fieldView] frame]) == 480.0 - BarHeight(c) && NSMinY([[c fieldView] frame]) >= 46.0,
 		[NSString stringWithFormat:@"there the field's view lies between the bars (%@)", NSStringFromRect([[c fieldView] frame])]);
 	Check([v scrolls], @"there the card scrolls");
+	theTitle = ([[[v cardView] subviews] count] > 0 ? (NSTextField *) [[v cardView] subviews][0] : nil);
+	Check(theTitle != nil && NSWidth([theTitle frame]) >= 380.0 && NSWidth([theTitle frame]) <= 400.0,
+		[NSString stringWithFormat:@"the text is 400 points wide, or less a scroll bar (%.0f)", NSWidth([theTitle frame])]);
+	CheckCardLayout(v, @"COSMOS-Web, refused, in the smallest window");
+	CheckWindowLayout(c, @"the smallest window");
+	theHit = HitInField(c, v, NSMakePoint(NSMinX([v cardRect]) + 6.0, NSMinY([v cardRect]) + 6.0));
+	Check([theHit isDescendantOf:v], [NSString stringWithFormat:@"there the card's edge takes the scroll wheel (%@)", NSStringFromClass([theHit class])]);
+	WritePicture(c, aPictures, @"deep-field-card-5-smallest-window.png");
+
+	//	in a narrow and tall one the steps' texts are below their buttons
+	GiveFieldView(c, 480.0, 900.0);
 	theStep		= nil;
 	theButton	= nil;
 	for (NSView *theView in [[v cardView] subviews])
@@ -669,20 +713,21 @@ static void TestCard(NSString *aPictures)
 		if (theButton != nil && theStep == nil && [theView isKindOfClass:[NSTextField class]])
 			theStep = (NSTextField *) theView;
 	}
-	Check(theButton != nil && theStep != nil && NSMinY([theStep frame]) >= NSMaxY([theButton frame])
+	Check( ! [v scrolls] && [v factor] > 1.0 && theButton != nil && theStep != nil && NSMinY([theStep frame]) >= NSMaxY([theButton frame])
 	   && NSMinX([theStep frame]) == NSMinX([theButton frame]),
-		@"the first step's text is below its button");
-	theTitle = ([[[v cardView] subviews] count] > 0 ? (NSTextField *) [[v cardView] subviews][0] : nil);
-	Check(theTitle != nil && NSWidth([theTitle frame]) >= 300.0 && NSWidth([theTitle frame]) <= 340.0,
-		[NSString stringWithFormat:@"the text is 340 points wide, or less a scroll bar (%.0f)", NSWidth([theTitle frame])]);
-	CheckCardLayout(v, @"COSMOS-Web, refused, in the smallest window");
-	theHit = HitInField(c, v, NSMakePoint(NSMinX([v cardRect]) + 6.0, NSMinY([v cardRect]) + 6.0));
-	Check([theHit isDescendantOf:v], [NSString stringWithFormat:@"there the card's edge takes the scroll wheel (%@)", NSStringFromClass([theHit class])]);
-	WritePicture(c, aPictures, @"deep-field-card-5-smallest-window.png");
+		[NSString stringWithFormat:@"in a narrow and tall window the first step's text is below its button (at %g percent)", 100.0*[v factor]]);
+	CheckCardLayout(v, @"COSMOS-Web, refused, in a narrow and tall window");
 
-	[[c window] setContentSize:NSMakeSize(1000.0, 600.0 + 124.0 + 46.0)];
+	//	back in the larger one, in each size of buttons and letters
+	GiveFieldView(c, 1000.0, 600.0);
 	Check( ! [v scrolls], @"back in the larger window it doesn't scroll");
 	CheckCardLayout(v, @"COSMOS-Web, refused, again");
+	for (i = 0; i < 3; i++)
+	{
+		ChooseLookFactor(theFactors[i]);
+		CheckCardLayout(v, [NSString stringWithFormat:@"COSMOS-Web, refused, %g percent chosen", 100.0*theFactors[i]]);
+		CheckWindowLayout(c, [NSString stringWithFormat:@"with %g percent chosen", 100.0*theFactors[i]]);
+	}
 
 	//	a field's image hides the card
 	[[c fieldView] setPyramid:[[DeepFieldPyramid alloc] initWithField:theCEERS imagePath:@"/nonexistent/CEERS_2023_full.png"
@@ -1100,7 +1145,7 @@ static void TestPanelStepsAside(void)
 
 static NSButton *ButtonTitled(DeepFieldWindowController *c, NSString *aTitle)
 {
-	for (NSView *theView in [[[c window] contentView] subviews])
+	for (NSView *theView in [[c bar] subviews])
 		if ([theView isKindOfClass:[NSButton class]] && [[(NSButton *) theView title] isEqualToString:aTitle])
 			return (NSButton *) theView;
 	return nil;
@@ -1109,7 +1154,7 @@ static NSButton *ButtonTitled(DeepFieldWindowController *c, NSString *aTitle)
 static NSSlider *StretchSlider(DeepFieldWindowController *c, double aLeast)
 {
 	//	The brightness slider, whose least value is DEEP_FIELD_MIN_BRIGHTNESS, or the stretch's, 0
-	for (NSView *theView in [[[c window] contentView] subviews])
+	for (NSView *theView in [[c bar] subviews])
 		if ([theView isKindOfClass:[NSSlider class]] && [(NSSlider *) theView action] == NSSelectorFromString(@"stretchChanged:")
 		 && [(NSSlider *) theView minValue] == aLeast)
 			return (NSSlider *) theView;
@@ -1126,61 +1171,29 @@ static NSMutableArray<NSView *> *TopBarViews(DeepFieldWindowController *c)	//	th
 {
 	NSMutableArray<NSView *>	*theViews	= [NSMutableArray array];
 
-	for (NSView *theView in [[[c window] contentView] subviews])
-		if (theView != [c fieldView] && NSMinY([theView frame]) > NSMidY([[c fieldView] frame]) && ! [theView isHidden])
+	for (NSView *theView in [[c bar] subviews])
+		if ( ! [theView isHidden] )
 			[theViews addObject:theView];
 	return theViews;
 }
 
-static NSMutableArray<NSString *> *TopBarProblems(DeepFieldWindowController *c, NSArray<NSView *> *theViews)
-{
-	//	They lie within the window and above the field's view, and no two overlap.
-	NSView						*theContent		= [[c window] contentView];
-	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array];
-	NSRect						theFieldFrame	= [[c fieldView] frame],
-								r;
-	NSUInteger					i,
-								j;
-
-	for (i = 0; i < [theViews count]; i++)
-	{
-		r = [theViews[i] frame];
-		if (NSMinY(r) < NSMaxY(theFieldFrame) || ! NSContainsRect([theContent bounds], r))
-			[theProblems addObject:[NSString stringWithFormat:@"%@ %@ outside", NSStringFromClass([theViews[i] class]), NSStringFromRect(r)]];
-		for (j = i + 1; j < [theViews count]; j++)
-			if (NSIntersectsRect(r, [theViews[j] frame]))
-				[theProblems addObject:[NSString stringWithFormat:@"%@ %@ over %@ %@", NSStringFromClass([theViews[i] class]), NSStringFromRect(r),
-										NSStringFromClass([theViews[j] class]), NSStringFromRect([theViews[j] frame])]];
-	}
-	return theProblems;
-}
-
 static void CheckTopBar(DeepFieldWindowController *c)
 {
-	//	The controls above the field:  within the window, above the field's view, no two overlapping, and
-	//	each button wide enough for its title.
-	NSMutableArray<NSView *>	*theViews		= TopBarViews(c);
-	NSMutableArray<NSString *>	*theProblems	= TopBarProblems(c, theViews),
-								*theNarrow		= [NSMutableArray array];
-	double						theNeed;
+	//	The controls above the field:  each has room for its name, none covers another, and the bar lies within
+	//	the window and above the field's view.
+	NSMutableArray<NSView *>	*theViews	= TopBarViews(c);
 
-	for (NSView *theView in theViews)
-		if ([theView isKindOfClass:[NSButton class]] && ! [theView isKindOfClass:[NSPopUpButton class]])
-		{
-			theNeed = [[(NSButton *) theView cell] cellSize].width;
-			if (theNeed > NSWidth([theView frame]))
-				[theNarrow addObject:[NSString stringWithFormat:@"\"%@\" needs %.1f of %.1f points", [(NSButton *) theView title], theNeed, NSWidth([theView frame])]];
-		}
 	Check([theViews count] >= 20, [NSString stringWithFormat:@"%lu controls and labels above the field", (unsigned long) [theViews count]]);
-	Check([theProblems count] == 0, [NSString stringWithFormat:@"each lies above the field and none overlaps another (%@)", [theProblems componentsJoinedByString:@";  "]]);
-	Check([theNarrow count] == 0, [NSString stringWithFormat:@"each button has room for its title (%@)", [theNarrow componentsJoinedByString:@";  "]]);
+	CheckWindowLayout(c, [NSString stringWithFormat:@"a window of %@", NSStringFromSize([[[c window] contentView] bounds].size)]);
 }
 
 static void CheckNarrowWindows(DeepFieldWindowController *c, NSString *aPictures)
 {
 	//	Since version 6.3.15:  from the narrowest window to a wide one, each control is there and whole.  What
 	//	has no room in its row goes on in another line, and the order in which they're read stays the same.  A
-	//	label stays just left of its slider.  From 720 points on each row is one line, as in earlier versions.
+	//	label stays just left of its slider.  Since version 6.3.18 they show as large as the user chose, or smaller
+	//	where they would take more than 45 percent of the window's height:  the wider the window, the larger, and
+	//	at the same size the lines never get more.
 	NSArray<NSString *>			*theWideOnes;
 	NSMutableArray<NSView *>	*theViews;
 	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array],
@@ -1188,8 +1201,10 @@ static void CheckNarrowWindows(DeepFieldWindowController *c, NSString *aPictures
 	NSMutableString				*theHeights		= [NSMutableString string];
 	const NSSize				theOldSize		= [[[c window] contentView] bounds].size;
 	double						theWidth,
-								theTopBar,
-								theLastTopBar	= 1.0e9;
+								theBarHeight,
+								theFactor,
+								theLastHeight	= 0.0,
+								theLastFactor	= 0.0;
 	NSUInteger					theNumViews,
 								i;
 	bool						theLabelFlag	= true;
@@ -1215,25 +1230,30 @@ static void CheckNarrowWindows(DeepFieldWindowController *c, NSString *aPictures
 		return theNames;
 	};
 
-	[[c window] setContentSize:NSMakeSize(1000.0, 700.0)];
+	[[c window] setContentSize:NSMakeSize(1200.0, 700.0)];
 	theViews	= TopBarViews(c);
 	theNumViews	= [theViews count];
 	theWideOnes	= NamesOf(InReadingOrder(theViews));
-	for (theWidth = 420.0; theWidth <= 1000.0; theWidth += 5.0)
+	for (theWidth = 480.0; theWidth <= 1200.0; theWidth += 5.0)
 	{
 		[[c window] setContentSize:NSMakeSize(theWidth, 700.0)];
-		theViews	= TopBarViews(c);
-		theTopBar	= 700.0 - NSMaxY([[c fieldView] frame]);
-		theOnes		= TopBarProblems(c, theViews);
+		theViews		= TopBarViews(c);
+		theBarHeight	= BarHeight(c);
+		theFactor		= BarFactor(c);
+		theOnes			= [LayoutProblems([[c window] contentView]) mutableCopy];
 		if ([theViews count] != theNumViews)
 			[theOnes addObject:[NSString stringWithFormat:@"%lu of %lu controls", (unsigned long) [theViews count], (unsigned long) theNumViews]];
 		if ( ! [NamesOf(InReadingOrder(theViews)) isEqualToArray:theWideOnes])
 			[theOnes addObject:@"another order"];
-		if (theTopBar > theLastTopBar || (theWidth >= 720.0 && theTopBar != 124.0) || (theWidth < 720.0 && theTopBar <= 124.0))
-			[theOnes addObject:[NSString stringWithFormat:@"the rows are %g points high, after %g", theTopBar, theLastTopBar]];
-		if (theTopBar != theLastTopBar)
-			[theHeights appendFormat:@"%s%g from %g on", ([theHeights length] > 0 ? ", " : ""), theTopBar, theWidth];
-		theLastTopBar = theTopBar;
+		if (theBarHeight != 700.0 - NSMaxY([[c fieldView] frame]))
+			[theOnes addObject:[NSString stringWithFormat:@"the bar is %g points high, and the field's view begins at %g", theBarHeight, 700.0 - NSMaxY([[c fieldView] frame])]];
+		if (theFactor < theLastFactor || (theFactor == theLastFactor && theBarHeight > theLastHeight) || theFactor > ChosenLookFactor()
+		 || (theFactor >= 1.0 && theBarHeight > 0.45 * 700.0))
+			[theOnes addObject:[NSString stringWithFormat:@"%g points high at %g percent, after %g at %g", theBarHeight, 100.0*theFactor, theLastHeight, 100.0*theLastFactor]];
+		if (theBarHeight != theLastHeight || theFactor != theLastFactor)
+			[theHeights appendFormat:@"%s%g at %g percent from %g on", ([theHeights length] > 0 ? ", " : ""), theBarHeight, 100.0*theFactor, theWidth];
+		theLastHeight	= theBarHeight;
+		theLastFactor	= theFactor;
 		for (NSView *theView in theViews)
 			if ([theView isKindOfClass:[NSTextField class]] && [[(NSTextField *) theView stringValue] hasSuffix:@":"])
 			{
@@ -1248,9 +1268,10 @@ static void CheckNarrowWindows(DeepFieldWindowController *c, NSString *aPictures
 		for (i = 0; i < [theOnes count] && [theProblems count] < 8; i++)
 			[theProblems addObject:[NSString stringWithFormat:@"%g wide:  %@", theWidth, theOnes[i]]];
 	}
-	Check([theProblems count] == 0, [NSString stringWithFormat:@"in windows 420 to 1000 points wide each control is whole, in the same order "
+	Check([theProblems count] == 0, [NSString stringWithFormat:@"in windows 480 to 1200 points wide each control is whole, in the same order "
 		@"and with its label (%@)", [theProblems componentsJoinedByString:@";  "]]);
-	Check([theHeights hasPrefix:@"298 from 420 on, "], [NSString stringWithFormat:@"the rows of controls are %@", theHeights]);
+	Check(theLastFactor == ChosenLookFactor(), [NSString stringWithFormat:@"and in the widest they show in the size chosen;  the controls are %@", theHeights]);
+	printf("    in a window 700 points high the controls are %s\n", [theHeights UTF8String]);
 	[[c window] setContentSize:NSMakeSize(512.0, 600.0)];	//	(half of a small screen)
 	CheckTopBar(c);
 	WritePicture(c, aPictures, @"deep-field-narrow.png");
@@ -1596,7 +1617,7 @@ static void TestOnOffButtons(NSString *aPictures)
 	theFirst	= @(f->itsKey);
 
 	//	Each button, menu and slider of the window explains itself.
-	for (NSView *theView in [[[c window] contentView] subviews])
+	for (NSView *theView in [[c bar] subviews])
 		if (([theView isKindOfClass:[NSButton class]] || [theView isKindOfClass:[NSSlider class]])
 		 && ([[theView explanation] length] == 0 || [theView toolTip] != nil))
 			[theSilent addObject:([theView isKindOfClass:[NSButton class]] ? [(NSButton *) theView title] : NSStringFromClass([theView class]))];

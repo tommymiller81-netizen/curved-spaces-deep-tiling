@@ -47,6 +47,7 @@
 #import "CurvedSpacesGamepad.h"
 #import "CurvedSpacesExplainer.h"
 #import "CurvedSpacesPreferences.h"
+#import "CurvedSpacesRoundControls.h"
 #import <WebKit/WebKit.h>
 #import <GameController/GameController.h>
 #import <CoreText/CoreText.h>
@@ -1502,6 +1503,7 @@ static NSString	* const kSavedOn		= @"HoverExplanations",
 				* const kSavedDelay		= @"HoverExplanations.Delay",
 				* const kSavedSize		= @"HoverExplanations.TextSize",
 				* const kSavedColors	= @"WindowColors",
+				* const kSavedButtons	= @"ButtonSize",	//	version 6.3.18
 				* const kSavedHowToFly	= @"HowToFlyAtLaunch",
 				* const kSavedOther		= @"SomethingElseOfTheProgram";
 
@@ -1546,7 +1548,7 @@ static void TestPreferencesPage(void)
 	CurvedSpacesControlSettings			*theSettings	= [CurvedSpacesControlSettings sharedSettings];
 	CurvedSpacesExplainer				*theExplainer	= [CurvedSpacesExplainer sharedExplainer];
 	CurvedSpacesPreferencesPage			*thePage		= [CurvedSpacesPreferencesPage sharedPage];
-	NSArray<NSString *>					*theNames		= @[kSavedOn, kSavedDelay, kSavedSize, kSavedColors, kSavedHowToFly, kSavedOther];
+	NSArray<NSString *>					*theNames		= @[kSavedOn, kSavedDelay, kSavedSize, kSavedColors, kSavedButtons, kSavedHowToFly, kSavedOther];
 	NSArray<CurvedSpacesPreference *>	*thePreferences;
 	CurvedSpacesPreference				*theOwn;
 	NSMenu								*theMenu;
@@ -1554,7 +1556,7 @@ static void TestPreferencesPage(void)
 	NSView								*theView;
 	NSButton							*theButton		= nil;
 	__block NSInteger					theOwnValue		= 2;
-	NSInteger							theValues[5]	= {1, 1, 1, ColorsFollowMac, 2},
+	NSInteger							theValues[6]	= {1, 1, 1, ColorsFollowMac, DEFAULT_LOOK_SIZE, 2},
 										theNumMarks,
 										i,
 										j;
@@ -1577,6 +1579,7 @@ static void TestPreferencesPage(void)
 	CHECK(ColorsChoiceSetting() == ColorsFollowMac, @"the colors follow the Mac");
 	ApplyColorsChoice();
 	CHECK([NSApp appearance] == nil, @"and so the program has none of its own");
+	CHECK(ChosenLookFactor() == 1.25 && gLookSizes[DEFAULT_LOOK_SIZE].itsFactor == 1.25, @"buttons and letters are a quarter larger than the Mac's (%g)", ChosenLookFactor());
 	CHECK(HowToFlyOpensAtLaunch(), @"How to Fly opens with the program");
 	for (NSString *theName in theNames)
 		CHECK(SavedNumber(theName) == nil, @"reading the choices saves nothing (%@)", theName);
@@ -1593,9 +1596,9 @@ static void TestPreferencesPage(void)
 	[theOwn setNote:^NSString * { return [NSString stringWithFormat:@"Number %ld.", (long) theOwnValue]; }];
 	[thePage addSection:@"The test" preferences:@[theOwn]];
 	thePreferences = [thePage preferences];
-	CHECK([thePreferences count] == 5 && [thePreferences lastObject] == theOwn, @"the page has the four choices made here, and the added one (%lu)",
+	CHECK([thePreferences count] == 6 && [thePreferences lastObject] == theOwn, @"the page has the five choices made here, and the added one (%lu)",
 		(unsigned long) [thePreferences count]);
-	if ([thePreferences count] != 5)
+	if ([thePreferences count] != 6)
 		return;
 
 	//	The page
@@ -1628,17 +1631,17 @@ static void TestPreferencesPage(void)
 		CHECK(theSubview == [theOwn control] || theFault == NULL || [[theSubview explanation] isEqualToString:[[theOwn control] explanation]],
 			@"%@ explains itself (%s:  “%@”)", [theSubview className], theFault, [theSubview explanation]);
 	}
-	CHECK(theNumBoxes == 1 && theNumLists == 4 && theNumLabels == 4 && theButton != nil, @"it has a box, four lists with their names, and the button (%u, %u, %u)",
+	CHECK(theNumBoxes == 1 && theNumLists == 5 && theNumLabels == 5 && theButton != nil, @"it has a box, five lists with their names, and the button (%u, %u, %u)",
 		theNumBoxes, theNumLists, theNumLabels);
 	CheckChoices(thePreferences, theValues, @"at first");
-	for (p = 0; p < 4; p++)
+	for (p = 0; p < 5; p++)
 		CHECK([thePreferences[p] usualValue] == theValues[p], @"“%@” is as the program comes", [thePreferences[p] title]);
 
 	//	Each choice, made with its box or its list.  The chosen item, and no other, has the check mark.
-	for (p = 0; p < 5; p++)
+	for (p = 0; p < 6; p++)
 		for (i = 0; i < (p == 0 ? 2 : [(NSPopUpButton *) [thePreferences[p] control] numberOfItems]); i++)
 		{
-			if (p == 4 && (i == 1 || i == 3))	//	the one that can't be chosen, and the line
+			if (p == 5 && (i == 1 || i == 3))	//	the one that can't be chosen, and the line
 				continue;
 			Choose(thePreferences[p], i);
 			theValues[p] = i;
@@ -1661,6 +1664,9 @@ static void TestPreferencesPage(void)
 				CHECK([SavedNumber(kSavedColors) integerValue] == i && (i == ColorsFollowMac ? [NSApp appearance] == nil :
 						[[[NSApp appearance] name] isEqualToString:(i == ColorsLight ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua)]),
 					@"the colors are saved (%@), and the windows have them (%@)", SavedNumber(kSavedColors), [[NSApp appearance] name]);
+			if (p == 4)
+				CHECK(ChosenLookFactor() == gLookSizes[i].itsFactor && [SavedNumber(kSavedButtons) doubleValue] == gLookSizes[i].itsFactor,
+					@"the size of buttons and letters is saved (%@)", SavedNumber(kSavedButtons));
 		}
 	CHECK(theOwnValue == 4, @"the added choice is made where it belongs (%ld)", (long) theOwnValue);
 
@@ -1678,12 +1684,14 @@ static void TestPreferencesPage(void)
 	[theDefaults setDouble:0.7 forKey:kSavedDelay];
 	[theDefaults setDouble:100.0 forKey:kSavedSize];
 	[theDefaults setInteger:9 forKey:kSavedColors];
+	[theDefaults setDouble:1.4 forKey:kSavedButtons];
 	ApplyColorsChoice();	//	as the program does when it opens
 	CHECK([NSApp appearance] == nil, @"colors that make no sense follow the Mac (%@)", [[NSApp appearance] name]);
 	[thePage refresh];
 	theValues[1] = 1;
 	theValues[2] = NUM_EXPLANATION_SIZES - 1;
 	theValues[3] = ColorsFollowMac;
+	theValues[4] = NUM_LOOK_SIZES - 1;
 	CheckChoices(thePreferences, theValues, @"saved by another version");
 
 	//	The line under the box names the key as it's set.
@@ -1700,11 +1708,11 @@ static void TestPreferencesPage(void)
 	[theDefaults setInteger:7 forKey:kSavedOther];
 	SetHowToFlyOpensAtLaunch(false);	//	(not on this page here:  the program's other parts add it)
 	(void) [NSApp sendAction:[theButton action] to:[theButton target] from:theButton];
-	for (p = 0; p < 5; p++)
+	for (p = 0; p < 6; p++)
 		theValues[p] = [thePreferences[p] usualValue];
 	CheckChoices(thePreferences, theValues, @"back to usual");
 	CHECK([theExplainer isOn] && [theExplainer delay] == 0.5 && [theExplainer textSize] == 16.0 && ColorsChoiceSetting() == ColorsFollowMac && [NSApp appearance] == nil
-		&& theOwnValue == 2, @"everything on the page is as the program comes");
+		&& ChosenLookFactor() == 1.25 && theOwnValue == 2, @"everything on the page is as the program comes");
 	CHECK([theSettings keys]->itsKeys[CommandHoverExplanations].itsKey == 0, @"the keys stay as they are");
 	CHECK([SavedNumber(kSavedOther) integerValue] == 7, @"and so does what other parts have saved");
 	CHECK( ! HowToFlyOpensAtLaunch() && SavedNumber(kSavedHowToFly) != nil && [SavedNumber(kSavedHowToFly) integerValue] == 0, @"How to Fly stays away once it's turned off");
@@ -1852,9 +1860,24 @@ static void AnswerKeyQuestion(NSString *aTitle)	//	that comes before a key goes 
 	CHECK(WaitFor(^bool(void) { return [gKeysPanel attachedSheet] == nil; }, 5.0), @"which closes it");
 }
 
+static void ChooseInBar(CurvedSpacesTabBar *aBar, NSTabView *aTabView, NSString *aTab)	//	as a click on its name does
+{
+	NSMutableArray<NSString *>	*theChosen	= [NSMutableArray array];
+
+	for (CurvedSpacesButton *theTab in [aBar tabs])
+		if ([[theTab identifier] isEqualToString:aTab])
+			[theTab performClick:nil];
+	for (CurvedSpacesButton *theTab in [aBar tabs])
+		if ([theTab state] == NSControlStateValueOn)
+			[theChosen addObject:[theTab identifier]];
+	CHECK([theChosen count] == 1 && [theChosen[0] isEqualToString:aTab] && [[[aTabView selectedTabViewItem] identifier] isEqual:aTab],
+		@"the tab “%@” is in sight, and the bar shows it alone in its color (%@)", aTab, [theChosen componentsJoinedByString:@", "]);
+}
+
 static void TestKeysWindow(void)
 {
 	CurvedSpacesControlSettings	*theSettings	= [CurvedSpacesControlSettings sharedSettings];
+	CurvedSpacesTabBar			*theBar;		//	since version 6.3.18 the tabs' names are in a bar of their own
 	NSTabView					*theTabs;
 	NSTableView					*thePadTable;
 	const Command				theCommand		= CommandWireframes,		//	has no key as the program comes
@@ -1875,11 +1898,18 @@ static void TestKeysWindow(void)
 	gNoKeyButton	= [gKeysWindow valueForKey:@"itsNoKeyButton"];
 	gDefaultButton	= [gKeysWindow valueForKey:@"itsDefaultKeyButton"];
 	theTabs			= [gKeysWindow valueForKey:@"itsTabView"];
+	theBar			= [gKeysWindow valueForKey:@"itsTabBar"];
 	thePadTable		= [gKeysWindow valueForKey:@"itsPadTable"];
 	CHECK([gKeyTable numberOfRows] == NumCommands + NumMenus && [thePadTable numberOfRows] == NumPadButtons,
 		@"the two lists have their rows before the window shows (%ld and %ld rows)", (long) [gKeyTable numberOfRows], (long) [thePadTable numberOfRows]);
 	[gKeysWindow showSettings];
+	CHECK([[theBar tabs] count] == 3 && [theTabs numberOfTabViewItems] == 3, @"the bar has the three tabs (%lu)", (unsigned long) [[theBar tabs] count]);
+	ChooseInBar(theBar, theTabs, @"pad");
+	ChooseInBar(theBar, theTabs, @"pad");	//	(a second click changes nothing)
+	ChooseInBar(theBar, theTabs, @"preferences");
 	[theTabs selectTabViewItemWithIdentifier:@"keys"];
+	CHECK([[[theBar tabs] objectAtIndex:1] state] == NSControlStateValueOn && [[[theBar tabs] objectAtIndex:0] state] == NSControlStateValueOff,
+		@"and follows a tab that the program chooses");
 	(void) WaitFor(^bool(void) { return false; }, 0.3);
 	CHECK([gKeyTable numberOfRows] == NumCommands + NumMenus && RowOf(theCommand) >= 0 && RowOf(theOther) >= 0, @"the list has every command and the menus' names (%ld rows)",
 		(long) [gKeyTable numberOfRows]);
@@ -1970,8 +2000,8 @@ static void TestKeysWindow(void)
 
 	//	Another tab, or a closed window, stops the waiting.
 	[gSetKeyButton performClick:nil];
-	[theTabs selectTabViewItemWithIdentifier:@"pad"];
-	[theTabs selectTabViewItemWithIdentifier:@"keys"];
+	ChooseInBar(theBar, theTabs, @"pad");
+	ChooseInBar(theBar, theTabs, @"keys");
 	(void) WaitFor(^bool(void) { return false; }, 0.2);
 	CheckKeysWindow(theOther, false, @"—", nil, @"after a look at another tab");
 	[gSetKeyButton performClick:nil];

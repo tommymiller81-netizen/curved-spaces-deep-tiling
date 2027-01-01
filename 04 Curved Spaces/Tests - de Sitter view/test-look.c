@@ -6,9 +6,10 @@
 //	Every text must read well on its ground, in light and in dark, also on a button that is held down,
 //	and every mark that one has to see must stand out.  The colors are those of the look's table, and no
 //	red is among them.  Of the three sizes the program must take the largest that has the room, and never
-//	a larger one than the user has chosen;  the test finds it by rules of its own.
+//	a larger one than the user has chosen;  the test finds it by rules of its own.  The Help pages and the
+//	thanks must have the same colors, light and dark, and letters of a fair size in the system's typeface.
 //
-//	test-look <number of random cases>
+//	test-look <number of random cases> [<page or style sheet> ...]
 
 #include "CurvedSpacesLook.h"
 #include <math.h>
@@ -108,7 +109,9 @@ static void TestColors(unsigned int aNumCases)
 	unsigned int			theDark,
 							i;
 	double					c,
-							theLeast		= 100.0;
+							theDimmed,
+							theLeast		= 100.0,
+							theLeastDimmed	= 100.0;
 
 	CHECK(TABLE_LENGTH == NumLookColors, "the table has all %d colors", (int) NumLookColors);
 	for (theDark = 0; theDark < 2; theDark++)
@@ -133,6 +136,12 @@ static void TestColors(unsigned int aNumCases)
 			c = LookContrast(a, Over(b, a, LOOK_PRESSED_SHARE));
 			CHECK(c >= LOOK_MARK_CONTRAST, "text color %d still reads on color %d in %s while it's held down (%.2f)", (int) theTexts[i][0], (int) theTexts[i][1], (theDark ? "dark" : "light"), c);
 			CHECK(LookContrast(b, Over(b, a, LOOK_PRESSED_SHARE)) >= 1.1, "and one sees that color %d is held down", (int) theTexts[i][1]);
+			//	dimmed, both show through to the page beneath, and one can still read what can't be used
+			theDimmed = LookContrast(Over(LookColorRGB(LookPage, theDark), a, LOOK_DIMMED_SHARE), Over(LookColorRGB(LookPage, theDark), b, LOOK_DIMMED_SHARE));
+			c = LookContrast(a, b);
+			CHECK(theDimmed >= LOOK_MARK_CONTRAST && theDimmed < 0.7 * c, "text color %d on color %d in %s, dimmed, reads, and looks dimmed (%.2f of %.2f)",
+				(int) theTexts[i][0], (int) theTexts[i][1], (theDark ? "dark" : "light"), theDimmed, c);
+			theLeastDimmed = fmin(theLeastDimmed, theDimmed);
 		}
 		for (i = 0; i < sizeof(theMarks)/sizeof(theMarks[0]); i++)
 		{
@@ -144,7 +153,7 @@ static void TestColors(unsigned int aNumCases)
 			&& LookContrast(LookColorRGB(LookButton, theDark), LookColorRGB(LookChosen, theDark)) >= 1.1, "a button that is on differs from one that is off");
 		CHECK(LookContrast(LookColorRGB(LookButton, theDark), LookColorRGB(LookPage, theDark)) >= 1.1, "a button differs from its ground");
 	}
-	printf("    the least contrast of a text on its ground:  %.2f\n", theLeast);
+	printf("    the least contrast of a text on its ground:  %.2f (%.2f while it's dimmed)\n", theLeast, theLeastDimmed);
 
 	//	the contrast itself
 	for (i = 0; i < aNumCases; i++)
@@ -221,18 +230,101 @@ static void TestSizes(unsigned int aNumCases)
 	}
 }
 
+static void TestPage(const char *aPath)
+{
+	//	Each color code of the page is one of the look's:  a dark one in its block for dark windows, a light one
+	//	elsewhere, and the page, its text, the quiet text and the links have both.
+	static const LookColor	theNeeded[4]	= {LookPage, LookText, LookQuietText, LookMain};
+	const char	*theName	= (strrchr(aPath, '/') != NULL ? strrchr(aPath, '/') + 1 : aPath),
+				*theBlock,
+				*theBlockEnd,
+				*p;
+	char		*theText;
+	size_t		theLength;
+	bool		theFound[2][NumLookColors];
+	int			i,
+				theDepth,
+				theNumSizes	= 0;
+	FILE		*theFile	= fopen(aPath, "rb");
+
+	CHECK(theFile != NULL, "%s can't be read", theName);
+	if (theFile == NULL)
+		return;
+	theText = malloc(1 << 20);
+	theLength = (theText != NULL ? fread(theText, 1, (1 << 20) - 1, theFile) : 0);
+	fclose(theFile);
+	CHECK(theLength > 0, "%s is empty", theName);
+	if (theText == NULL || theLength == 0)
+	{
+		free(theText);
+		return;
+	}
+	theText[theLength] = 0;
+
+	theBlock	= strstr(theText, "@media (prefers-color-scheme: dark)");
+	CHECK(theBlock != NULL, "%s has no colors for dark windows", theName);
+	theBlockEnd	= theBlock;
+	if (theBlock != NULL)
+	{
+		theDepth	= 0;
+		for (theBlockEnd = strchr(theBlock, '{'); theBlockEnd != NULL && *theBlockEnd != 0; theBlockEnd++)
+		{
+			theDepth += (*theBlockEnd == '{' ? 1 : *theBlockEnd == '}' ? -1 : 0);
+			if (theDepth == 0)
+				break;
+		}
+	}
+	memset(theFound, 0, sizeof(theFound));
+	for (p = strchr(theText, '#'); p != NULL; p = strchr(p + 1, '#'))
+	{
+		const bool		theDarkFlag	= (theBlock != NULL && p > theBlock && p < theBlockEnd);
+		char			*theEnd;
+		const long		theCode		= strtol(p + 1, &theEnd, 16);
+		int				theColor	= -1;
+
+		for (i = 0; i < NumLookColors; i++)
+		{
+			const LookRGB	c	= LookColorRGB((LookColor) i, theDarkFlag);
+
+			if (theColor < 0 && theCode == (((long) c.r << 16) | ((long) c.g << 8) | (long) c.b))
+				theColor = i;
+		}
+		CHECK(theEnd - p == 7 && theColor >= 0, "%s:  %.7s is none of the look's %s colors", theName, p, (theDarkFlag ? "dark" : "light"));
+		if (theColor >= 0)
+			theFound[theDarkFlag ? 1 : 0][theColor] = true;
+	}
+	for (i = 0; i < 8; i++)
+		CHECK(theFound[i/4][theNeeded[i%4]], "%s lacks the look's %s color %d", theName, (i < 4 ? "light" : "dark"), (int) theNeeded[i%4]);
+
+	for (p = strstr(theText, "font-size:"); p != NULL; p = strstr(p + 1, "font-size:"))
+	{
+		char			*theEnd;
+		const double	theSize	= strtod(p + 10, &theEnd);
+
+		theNumSizes++;
+		CHECK(theSize >= 12.0 && theSize <= 24.0 && strncmp(theEnd, "px", 2) == 0, "%s:  letters of %g %.2s", theName, theSize, theEnd);
+	}
+	CHECK(theNumSizes > 0, "%s names no size of letters", theName);
+	CHECK(strstr(theText, "system-ui") != NULL && strstr(theText, "italic") == NULL && strstr(theText, "Times") == NULL
+		&& strstr(theText, "background-image") == NULL, "%s has other letters or a texture", theName);
+	free(theText);
+}
+
 int main(int argc, char **argv)
 {
 	unsigned int	theNumCases;
+	int				i;
 
 	if (argc < 2 || (theNumCases = (unsigned int) atoi(argv[1])) == 0)
 	{
-		fprintf(stderr, "usage:  test-look <number of random cases>\n");
+		fprintf(stderr, "usage:  test-look <number of random cases> [<page or style sheet> ...]\n");
 		return 2;
 	}
 
 	TestColors(theNumCases);
 	TestSizes(theNumCases);
+	for (i = 2; i < argc; i++)
+		TestPage(argv[i]);
 
 	printf("%u checks, %u failed\n", gChecks, gFailures);
 	return (gFailures == 0 ? 0 : 1);

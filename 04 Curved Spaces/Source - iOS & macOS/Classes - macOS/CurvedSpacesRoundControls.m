@@ -8,6 +8,7 @@
 
 #import "CurvedSpacesRoundControls.h"
 #import "CurvedSpacesExplained.h"
+#import <QuartzCore/QuartzCore.h>
 
 #define PILL_TEXT_MARGIN	16.0	//	a button's name keeps this far from its ends,
 #define PILL_TIGHT_MARGIN	 8.0	//	or at least this far where the room is short
@@ -83,13 +84,22 @@ CGFloat ScaleOfView(
 	return (theWidth > 1.0 ? 0.01 * theWidth : 1.0);
 }
 
-static NSRect OnPixels(
+NSRect RectOnPixels(
 	NSRect	aRect,
 	NSView	*aView)
 {
 	//	At 125 percent an edge may fall between two rows of pixels, and would look soft there.
-	return ([aView window] == nil ? aRect :
-		[aView backingAlignedRect:aRect options:(NSAlignMinXNearest | NSAlignMinYNearest | NSAlignWidthNearest | NSAlignHeightNearest)]);
+	const CGFloat	thePixels	= [[aView window] backingScaleFactor];	//	for a point of the window
+	NSRect			thePlace;
+
+	if ([aView window] == nil || thePixels <= 0.0 || NSIsEmptyRect(aRect))
+		return aRect;
+	thePlace				= [aView convertRect:aRect toView:nil];
+	thePlace.origin.x		= round(thePixels * NSMinX(thePlace)) / thePixels;
+	thePlace.origin.y		= round(thePixels * NSMinY(thePlace)) / thePixels;
+	thePlace.size.width		= fmax(1.0, round(thePixels * NSWidth(thePlace))) / thePixels;
+	thePlace.size.height	= fmax(1.0, round(thePixels * NSHeight(thePlace))) / thePixels;
+	return [aView convertRect:thePlace fromView:nil];
 }
 
 static NSBezierPath *Pill(
@@ -225,7 +235,7 @@ static void FillPressed(
 
 - (NSRect)markRectForFrame:(NSRect)aFrame
 {
-	return OnPixels(CenteredInHeight(NSMakeRect(NSMinX(aFrame) + 1.0, NSMinY(aFrame), LOOK_MARK_SIZE, NSHeight(aFrame)), LOOK_MARK_SIZE),
+	return RectOnPixels(CenteredInHeight(NSMakeRect(NSMinX(aFrame) + 1.0, NSMinY(aFrame), LOOK_MARK_SIZE, NSHeight(aFrame)), LOOK_MARK_SIZE),
 				[self controlView]);
 }
 
@@ -305,8 +315,8 @@ static void FillPressed(
 		default:
 			//	A tall button, with several lines, is a card rather than a pill.
 			if (NSHeight(aFrame) > 1.5*LOOK_PILL_HEIGHT && NSWidth(aFrame) > 1.5*LOOK_PILL_HEIGHT)
-				return [NSBezierPath bezierPathWithRoundedRect:OnPixels(aFrame, [self controlView]) xRadius:LOOK_CARD_CORNER yRadius:LOOK_CARD_CORNER];
-			return Pill(OnPixels(aFrame, [self controlView]));
+				return [NSBezierPath bezierPathWithRoundedRect:RectOnPixels(aFrame, [self controlView]) xRadius:LOOK_CARD_CORNER yRadius:LOOK_CARD_CORNER];
+			return Pill(RectOnPixels(aFrame, [self controlView]));
 	}
 }
 
@@ -391,7 +401,7 @@ static void FillPressed(
 				FillPressed([self outlineInFrame:aFrame], [NSColor clearColor], LookNSColor(LookText), true);
 			DrawText([self title], [self nameFont], LookNSColor(LookMain), NSTextAlignmentCenter, theName);
 			[LookNSColor(LookMain) setFill];
-			NSRectFill(OnPixels(NSMakeRect(NSMidX(theName) - 0.5*theLength, NSMidY(theName) + ([aView isFlipped] ? theLower : -theLower - 1.0), theLength, 1.0), aView));
+			NSRectFill(RectOnPixels(NSMakeRect(NSMidX(theName) - 0.5*theLength, NSMidY(theName) + ([aView isFlipped] ? theLower : -theLower - 1.0), theLength, 1.0), aView));
 			return;
 		}
 
@@ -577,7 +587,8 @@ static void FillPressed(
 
 	if ( ! [self pullsDown] )
 		for (NSMenuItem *theItem in [self itemArray])
-			theWidest = fmax(theWidest, TextSize([theItem title], [self font], 0.0).width);
+			if ([theItem tag] != LIST_COMMAND_TAG)
+				theWidest = fmax(theWidest, TextSize([theItem title], [self font], 0.0).width);
 	//	(The narrowest at which nothing is cut off, as the pages and the tests ask;  a list may be wider.)
 	theWidest += PILL_TIGHT_MARGIN + 2.0 + LIST_TEXT_GAP + LIST_ARROW_WIDTH + LIST_ARROW_MARGIN;
 	if (theWidest - (PILL_TIGHT_MARGIN + 2.0 - LIST_NARROW_MARGIN) - (LIST_TEXT_GAP - LIST_NARROW_GAP) - (LIST_ARROW_MARGIN - LIST_NARROW_MARGIN) < LIST_NARROW)
@@ -600,7 +611,7 @@ static void FillPressed(
 						theDepth	= 3.5;
 		NSBezierPath	*theArrows	= [NSBezierPath bezierPath];
 
-		FillPressed(Pill(OnPixels(aFrame, aView)), LookNSColor(LookButton), LookNSColor(LookText), [self isHighlighted]);
+		FillPressed(Pill(RectOnPixels(aFrame, aView)), LookNSColor(LookButton), LookNSColor(LookText), [self isHighlighted]);
 		DrawText([self shownText], [self font], LookNSColor(LookText), NSTextAlignmentLeft, [self textRectForFrame:aFrame]);
 		if ([self pullsDown])	//	one arrow down for a menu, two for a list
 		{
@@ -717,7 +728,7 @@ static void FillPressed(
 {
 	DrawDimmed( ! [self isEnabled], ^{
 		const NSRect	theKnob	= [self roundKnob],
-						theBar	= OnPixels(CenteredInHeight(NSInsetRect([aView bounds], 1.0, 0.0), LOOK_BAR_HEIGHT), aView);
+						theBar	= RectOnPixels(CenteredInHeight(NSInsetRect([aView bounds], 1.0, 0.0), LOOK_BAR_HEIGHT), aView);
 		NSRect			theFilled	= theBar;
 
 		[LookNSColor(LookThinLine) setFill];
@@ -943,6 +954,11 @@ static void FillPressed(
 	return self;
 }
 
+- (NSTabView *)tabView
+{
+	return itsTabView;
+}
+
 - (void)layOutTabs
 {
 	//	Each tab is as wide as its name, and they share the room that is left alike.
@@ -1099,7 +1115,7 @@ static void FillPressed(
 - (void)drawRect:(NSRect)aDirtyRect
 {
 	[LookNSColor(LookThinLine) setFill];
-	NSRectFill([self bounds]);
+	NSRectFill(RectOnPixels([self bounds], self));
 }
 
 @end
@@ -1144,6 +1160,16 @@ static void FillPressed(
 @end
 
 
+static void PlaceWhatScrolls(	//	when aView, which holds it, shows in another size
+	NSView	*aView)
+{
+	if ([aView isKindOfClass:[CurvedSpacesScrollCard class]])
+		[(CurvedSpacesScrollCard *) aView placeWhatScrolls];
+	else
+		for (NSView *theView in [aView subviews])
+			PlaceWhatScrolls(theView);
+}
+
 @implementation CurvedSpacesScaledView
 
 - (instancetype)initWithView:(NSView *)aView factor:(CGFloat)aFactor
@@ -1155,6 +1181,10 @@ static void FillPressed(
 	{
 		_scaledView	= aView;
 		_factor		= aFactor;
+		//	All that is in it is drawn in one picture.  The Mac gives each control a picture of its own otherwise, and
+		//	at 125 percent many of their places fall between two of the screen's pixels, which would make them look soft.
+		[self setWantsLayer:YES];
+		[self setCanDrawSubviewsIntoLayer:YES];
 		[self addSubview:aView];
 		[self fit];
 	}
@@ -1172,6 +1202,7 @@ static void FillPressed(
 		[_scaledView setFrameOrigin:NSMakePoint(0.0, NSHeight([self bounds]) - NSHeight([_scaledView frame]))];
 	else
 		[_scaledView setFrame:[self bounds]];
+	PlaceWhatScrolls(_scaledView);
 }
 
 - (void)setKeepsSize:(BOOL)aKeepsFlag
@@ -1542,7 +1573,8 @@ CGFloat HeightOfLabel(
 
 @implementation CurvedSpacesScrollCard
 {
-	CGFloat	itsCorner;
+	NSScrollView	*itsScrollView;
+	CGFloat			itsCorner;
 }
 
 - (instancetype)initWithFrame:(NSRect)aFrame scrollView:(NSScrollView *)aScrollView corner:(CGFloat)aCorner
@@ -1550,14 +1582,50 @@ CGFloat HeightOfLabel(
 	self = [super initWithFrame:aFrame];
 	if (self != nil)
 	{
-		itsCorner = aCorner;
+		itsCorner		= aCorner;
+		itsScrollView	= aScrollView;
 		[aScrollView setBorderType:NSNoBorder];
 		[aScrollView setDrawsBackground:NO];
-		[aScrollView setFrame:NSInsetRect([self bounds], SCROLL_CARD_MARGIN, SCROLL_CARD_MARGIN)];
-		[aScrollView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 		[self addSubview:aScrollView];
+		[self placeWhatScrolls];
 	}
 	return self;
+}
+
+- (void)placeWhatScrolls
+{
+	//	The Mac gives what scrolls a picture of its own.  At 125 percent, too, it has to lie on the screen's pixels,
+	//	not between them, or its letters would look soft.
+	[itsScrollView setFrame:RectOnPixels(NSInsetRect([self bounds], SCROLL_CARD_MARGIN, SCROLL_CARD_MARGIN), self)];
+}
+
+- (void)setFrameOrigin:(NSPoint)anOrigin
+{
+	[super setFrameOrigin:anOrigin];
+	[self placeWhatScrolls];
+}
+
+- (void)setFrameSize:(NSSize)aSize
+{
+	[super setFrameSize:aSize];
+	[self placeWhatScrolls];
+}
+
+- (void)resizeSubviewsWithOldSize:(NSSize)anOldSize
+{
+	[self placeWhatScrolls];
+}
+
+- (void)viewDidMoveToWindow
+{
+	[super viewDidMoveToWindow];
+	[self placeWhatScrolls];
+}
+
+- (void)viewDidChangeBackingProperties
+{
+	[super viewDidChangeBackingProperties];
+	[self placeWhatScrolls];
 }
 
 - (void)drawRect:(NSRect)aDirtyRect
@@ -1587,6 +1655,7 @@ CGFloat HeightOfLabel(
 	NSSortDescriptor	*theOrder	= [[theTable sortDescriptors] firstObject];
 	NSFont				*theFont	= [NSFont systemFontOfSize:LOOK_NOTE_SIZE weight:NSFontWeightMedium];
 	const CGFloat		theDown		= ([self isFlipped] ? 1.0 : -1.0);	//	where the page's lower end is
+	NSRect				theLine		= NSMakeRect(NSMinX([self bounds]), ([self isFlipped] ? NSMaxY([self bounds]) - 1.0 : NSMinY([self bounds])), NSWidth([self bounds]), 1.0);
 	NSInteger			i;
 
 	[LookNSColor(LookPanel) setFill];
@@ -1617,8 +1686,10 @@ CGFloat HeightOfLabel(
 			[theArrow stroke];
 		}
 	}
+	if ([self window] != nil)	//	on whole pixels, above the edge where the rows begin
+		theLine = RectOnPixels(theLine, self);
 	[LookNSColor(LookThinLine) setFill];
-	NSRectFill(NSMakeRect(NSMinX([self bounds]), ([self isFlipped] ? NSMaxY([self bounds]) - 1.0 : NSMinY([self bounds])), NSWidth([self bounds]), 1.0));
+	NSRectFill(theLine);
 }
 
 @end
@@ -1685,7 +1756,8 @@ NSString *TextCutOff(
 			return nil;
 		if ( ! [theList pullsDown] )
 			for (NSMenuItem *theItem in [theList itemArray])
-				if (TextSize([theItem title], [theList font], 0.0).width > TextSize(theLongest, [theList font], 0.0).width)
+				if ([theItem tag] != LIST_COMMAND_TAG
+				 && TextSize([theItem title], [theList font], 0.0).width > TextSize(theLongest, [theList font], 0.0).width)
 					theLongest = [theItem title];
 		return theLongest;
 	}
@@ -1713,6 +1785,181 @@ NSString *TextCutOff(
 		return ([[theLabel explanation] rangeOfString:[theLabel stringValue]].length > 0 ? nil : [theLabel stringValue]);
 	}
 	return nil;
+}
+
+static NSString *ViewInWords(
+	NSView	*aView)
+{
+	NSString	*theText	= @"";
+
+	if ([aView isKindOfClass:[NSButton class]])	//	(a list too)
+		theText = [(NSButton *) aView title];
+	else if ([aView isKindOfClass:[NSTextField class]])
+		theText = [(NSTextField *) aView stringValue];
+	else if ([aView isKindOfClass:[CurvedSpacesCard class]])
+		theText = [(CurvedSpacesCard *) aView title];
+	if ([theText length] > 50)
+		theText = [[theText substringToIndex:50] stringByAppendingString:@"\u2026"];
+	return [NSString stringWithFormat:@"%@ \u201C%@\u201D %@", [aView className], (theText != nil ? theText : @""), NSStringFromRect([aView frame])];
+}
+
+static bool IsEmptyPanel(
+	NSView	*aView)
+{
+	//	Where a list or a box for text is empty, a label in its panel may say so.
+	NSView	*theDocument	= nil;
+
+	for (NSView *theView in ([aView isKindOfClass:[CurvedSpacesScrollCard class]] ? [aView subviews] : @[]))
+		if ([theView isKindOfClass:[NSScrollView class]])
+			theDocument = [(NSScrollView *) theView documentView];
+	return (([theDocument isKindOfClass:[NSTableView class]] && [(NSTableView *) theDocument numberOfRows] == 0)
+		 || ([theDocument isKindOfClass:[NSTextView class]] && [[(NSTextView *) theDocument string] length] == 0));
+}
+
+static bool IsMacsOwnView(
+	NSView	*aView)
+{
+	//	A web page, a text or another view whose parts are the Mac's business.
+	NSString	*theClass	= [aView className];
+
+	for (NSString *thePrefix in @[@"NS", @"_NS", @"WK", @"_WK", @"_Tt", @"MTK"])
+		if ([theClass hasPrefix:thePrefix])
+			return ! [theClass isEqualToString:@"NSView"];
+	return false;
+}
+
+static void CheckTextOfView(
+	NSView						*aView,
+	NSMutableArray<NSString *>	*someProblems)
+{
+	NSString	*theText	= TextCutOff(aView);
+
+	if (theText != nil)
+		[someProblems addObject:[NSString stringWithFormat:@"%@ has no room for \u201C%@\u201D", ViewInWords(aView), theText]];
+}
+
+static void CheckPictureOfView(
+	NSView						*aView,
+	NSMutableArray<NSString *>	*someProblems)
+{
+	//	A view that the Mac has given a picture of its own:  the picture has all of the screen's pixels that the view
+	//	covers, and lies on them, not between them.
+	CALayer			*theLayer	= [aView layer];
+	const CGFloat	thePixels	= [[aView window] backingScaleFactor];	//	for a point of the window
+	NSRect			thePlace;
+	CGFloat			theWidth,
+					x,
+					y;
+
+	if ([aView window] == nil || [theLayer contents] == nil)
+		return;
+	thePlace	= [aView convertRect:[aView bounds] toView:nil];
+	theWidth	= NSWidth([theLayer bounds]) * [theLayer contentsScale];
+	x			= thePixels * NSMinX(thePlace);
+	y			= thePixels * NSMinY(thePlace);
+	if (theWidth < 0.99 * thePixels * NSWidth(thePlace))
+		[someProblems addObject:[NSString stringWithFormat:@"%@ is drawn in %.0f pixels, on %.0f of the screen's", ViewInWords(aView), theWidth, thePixels * NSWidth(thePlace)]];
+	if (fabs(x - round(x)) > 0.02 || fabs(y - round(y)) > 0.02)
+		[someProblems addObject:[NSString stringWithFormat:@"%@ lies between the screen's pixels, at %g, %g", ViewInWords(aView), x, y]];
+}
+
+static void CheckRowsOfList(
+	NSTableView					*aTable,
+	NSMutableArray<NSString *>	*someProblems)
+{
+	const NSRange	theRows	= [aTable rowsInRect:[aTable visibleRect]];
+	NSUInteger		theRow;
+	NSInteger		theColumn;
+	NSView			*theView;
+
+	for (NSTableColumn *theTableColumn in ([aTable headerView] != nil ? [aTable tableColumns] : @[]))
+	{
+		//	(as CurvedSpacesListHeader draws a heading, and the arrow beside the one that the list is sorted by)
+		const CGFloat	theNeed	= TextSize([theTableColumn title], [NSFont systemFontOfSize:LOOK_NOTE_SIZE weight:NSFontWeightMedium], 0.0).width + 2.0*ROW_MARGIN
+								+ ([theTableColumn sortDescriptorPrototype] != nil ? 14.0 : 0.0);
+
+		if ( ! [theTableColumn isHidden] && theNeed > [theTableColumn width] + 0.5)
+			[someProblems addObject:[NSString stringWithFormat:@"the column \u201C%@\u201D is narrower than its heading (%g, %g needed)", [theTableColumn title],
+				[theTableColumn width], theNeed]];
+	}
+	for (theRow = theRows.location; theRow < NSMaxRange(theRows); theRow++)
+		for (theColumn = 0; theColumn < [aTable numberOfColumns]; theColumn++)
+		{
+			theView = [aTable viewAtColumn:theColumn row:(NSInteger) theRow makeIfNecessary:NO];
+			if (theView == nil)
+				continue;
+			CheckTextOfView(theView, someProblems);
+			CheckPictureOfView(theView, someProblems);
+		}
+}
+
+static void CheckLayout(
+	NSView						*aView,
+	NSMutableArray<NSString *>	*someProblems)
+{
+	NSArray<NSView *>	*theViews	= [aView subviews];
+	NSUInteger			i,
+						j;
+
+	CheckPictureOfView(aView, someProblems);
+
+	//	what scrolls, or shows one of several pages, and what draws all of itself
+	if ([aView isKindOfClass:[NSTableView class]])
+	{
+		CheckRowsOfList((NSTableView *) aView, someProblems);
+		return;
+	}
+	if ([aView isKindOfClass:[NSScrollView class]])
+	{
+		if ([(NSScrollView *) aView documentView] != nil)
+			CheckLayout([(NSScrollView *) aView documentView], someProblems);
+		return;
+	}
+	if ([aView isKindOfClass:[NSTabView class]])
+	{
+		if ([[(NSTabView *) aView selectedTabViewItem] view] != nil)
+			CheckLayout([[(NSTabView *) aView selectedTabViewItem] view], someProblems);
+		return;
+	}
+	if ([aView isKindOfClass:[NSControl class]])
+	{
+		CheckTextOfView(aView, someProblems);
+		return;
+	}
+	if (IsMacsOwnView(aView))
+		return;
+
+	for (i = 0; i < [theViews count]; i++)
+	{
+		NSView			*a		= [theViews objectAtIndex:i];
+		const NSRect	theFrame	= [a frame];
+
+		if ([a isHidden] || NSIsEmptyRect(theFrame))
+			continue;
+		if ( ! NSContainsRect(NSInsetRect([aView bounds], -0.5, -0.5), theFrame))
+			[someProblems addObject:[NSString stringWithFormat:@"%@ sticks out of %@", ViewInWords(a), ViewInWords(aView)]];
+		for (j = i + 1; j < [theViews count]; j++)
+		{
+			NSView			*b			= [theViews objectAtIndex:j];
+			const NSRect	theOther	= [b frame];
+
+			if ([b isHidden] || ! NSIntersectsRect(NSInsetRect(theFrame, 1.0, 0.5), NSInsetRect(theOther, 1.0, 0.5)))
+				continue;
+			if ((IsEmptyPanel(a) && NSContainsRect(theFrame, theOther)) || (IsEmptyPanel(b) && NSContainsRect(theOther, theFrame)))
+				continue;
+			[someProblems addObject:[NSString stringWithFormat:@"%@ and %@ cover each other", ViewInWords(a), ViewInWords(b)]];
+		}
+		CheckLayout(a, someProblems);
+	}
+}
+
+NSArray<NSString *> *LayoutProblems(
+	NSView	*aView)
+{
+	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array];
+
+	CheckLayout(aView, theProblems);
+	return theProblems;
 }
 
 NSView *ViewInLookSize(

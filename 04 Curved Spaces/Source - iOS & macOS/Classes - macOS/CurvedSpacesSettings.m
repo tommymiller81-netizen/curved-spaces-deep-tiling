@@ -6,6 +6,7 @@
 #import "CurvedSpacesExplainer.h"		//	version 6.3.15
 #import "CurvedSpacesGamepad.h"
 #import "CurvedSpacesPreferences.h"		//	version 6.3.15
+#import "CurvedSpacesRoundControls.h"	//	version 6.3.18
 #import <WebKit/WebKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <math.h>
@@ -539,13 +540,21 @@ NSPrintOperation *CheatSheetPrintOperation(
 #pragma mark -
 #pragma mark the Settings window
 
+//	The window's measures, in points.  (Version 6.3.18:  the window shows them larger, in the size that the user chose.)
 #define SW_WIDTH			640.0
-#define SW_HEIGHT			700.0
+#define SW_HEIGHT			762.0	//	the whole Preferences page has room in it
 #define SW_MIN_HEIGHT		480.0	//	for a small screen, such as a MacBook's with larger text:  the lists and the Preferences page scroll
-#define SW_MARGIN			12.0
-#define SW_KEY_ROW_HEIGHT	24.0
-#define SW_PAD_ROW_HEIGHT	30.0
-#define SW_ROW_FONT_SIZE	([NSFont systemFontSize] + 1.0)	//	14 points:  easier to read
+#define SW_MARGIN			16.0
+#define SW_TAB_BAR_HEIGHT	36.0
+#define SW_TAB_BAR_ROOM		48.0	//	with 4 points above it and 8 below
+#define SW_FOOT_ROOM		56.0	//	a thin line, and the two buttons under all of the tabs
+#define SW_PAGE_BOTTOM		 6.0	//	between a tab's last row and that line
+#define SW_BUTTON_GAP		 8.0
+#define SW_KEY_ROW_HEIGHT	28.0
+#define SW_PAD_ROW_HEIGHT	LOOK_PILL_HEIGHT
+#define SW_LABEL_WIDTH		120.0	//	then a list, or a slider and its value
+#define SW_CONTROL_X		(SW_MARGIN + 124.0)
+#define SW_CONTROL_WIDTH	300.0
 #define POPUP_HEADING_TAG	(-1000)	//	the popups' disabled headings are POPUP_HEADING_TAG - menu
 
 //	The menus' order in the Settings window and in the controller's popups.
@@ -577,7 +586,7 @@ static NSTextField *Label(
 {
 	NSTextField	*theLabel;
 
-	theLabel = [NSTextField labelWithString:aText];
+	theLabel = LookLabel(aText, LOOK_TEXT_SIZE, LookText, false);	//	version 6.3.18
 	[theLabel setFrame:aFrame];
 	[theLabel setAutoresizingMask:anAutoresizingMask];
 	return theLabel;
@@ -590,10 +599,9 @@ static NSTextField *WrappingLabel(
 {
 	NSTextField	*theLabel;
 
-	theLabel = [NSTextField wrappingLabelWithString:aText];
+	theLabel = LookLabel(aText, LOOK_NOTE_SIZE, LookQuietText, true);	//	version 6.3.18
 	[theLabel setFrame:aFrame];
 	[theLabel setAutoresizingMask:anAutoresizingMask];
-	[theLabel setSelectable:NO];
 	return theLabel;
 }
 
@@ -606,7 +614,7 @@ static NSButton *Button(
 {
 	NSButton	*theButton;
 
-	theButton = [NSButton buttonWithTitle:aTitle target:aTarget action:anAction];
+	theButton = [CurvedSpacesButton buttonWithTitle:aTitle target:aTarget action:anAction];	//	version 6.3.18
 	[theButton setFrame:aFrame];
 	[theButton setAutoresizingMask:anAutoresizingMask];
 	return theButton;
@@ -635,6 +643,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 {
 	NSPanel						*itsPanel;
 	NSTabView					*itsTabView;
+	CurvedSpacesTabBar			*itsTabBar;		//	version 6.3.18
 
 	//	the Keys tab
 	NSTableView					*itsKeyTable;
@@ -768,19 +777,19 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		inScrollViewWithFrame:(NSRect)aFrame
 		of:(NSView *)aSuperview
 {
-	NSScrollView	*theScrollView;
-	NSTableView		*theTable;
-	NSTableColumn	*theColumn;
+	//	Since version 6.3.18 in a rounded panel, without stripes.
+	NSScrollView			*theScrollView;
+	CurvedSpacesScrollCard	*theCard;
+	NSTableView				*theTable;
+	NSTableColumn			*theColumn;
 
-	theScrollView = [[NSScrollView alloc] initWithFrame:aFrame];
-	[theScrollView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+	theScrollView	= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, aFrame.size.width, aFrame.size.height)];
 	[theScrollView setHasVerticalScroller:YES];
-	[theScrollView setBorderType:NSBezelBorder];
+	theCard			= [[CurvedSpacesScrollCard alloc] initWithFrame:aFrame scrollView:theScrollView corner:LOOK_CARD_CORNER];
+	[theCard setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 
 	theTable = [[NSTableView alloc] initWithFrame:[[theScrollView contentView] bounds]];
-	[theTable setStyle:NSTableViewStyleFullWidth];
 	[theTable setRowHeight:aRowHeight];
-	[theTable setUsesAlternatingRowBackgroundColors:YES];
 	[theTable setAllowsMultipleSelection:NO];
 	[theTable setAllowsEmptySelection:YES];
 	[theTable setColumnAutoresizingStyle:NSTableViewFirstColumnOnlyAutoresizingStyle];
@@ -794,7 +803,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	}
 
 	[theScrollView setDocumentView:theTable];
-	[aSuperview addSubview:theScrollView];
+	SetPlainList(theTable);
+	[aSuperview addSubview:theCard];
 
 	return theTable;
 }
@@ -812,15 +822,13 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 
 - (void)makePanel
 {
+	//	Rewritten January 2027 (version 6.3.18) for the plain round look.
+	const CGFloat	theBottom		= SW_FOOT_ROOM,							//	the tabs' pages stand on the foot's thin line
+					thePageHeight	= SW_HEIGHT - SW_TAB_BAR_ROOM - theBottom;
 	NSView			*theContent,
-					*theKeysView,
-					*thePadView;
+					*theLine;
 	NSButton		*theButton;
 	NSTabViewItem	*theTab;
-	NSRect			theBounds;
-	CGFloat			w,
-					h;
-	unsigned int	i;
 
 	itsPanel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, SW_WIDTH, SW_HEIGHT)
 						styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable)
@@ -829,93 +837,167 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	[itsPanel setReleasedWhenClosed:NO];
 	[itsPanel setHidesOnDeactivate:NO];
 	[itsPanel setDelegate:self];
-	[itsPanel setContentMinSize:NSMakeSize(SW_WIDTH, SW_MIN_HEIGHT)];
-	theContent = [itsPanel contentView];
+	theContent = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, SW_WIDTH, SW_HEIGHT)];
 
-	itsTabView = [[NSTabView alloc] initWithFrame:NSMakeRect(SW_MARGIN, 48.0, SW_WIDTH - 2.0*SW_MARGIN, SW_HEIGHT - 48.0 - SW_MARGIN)];
+	itsTabView = [[NSTabView alloc] initWithFrame:NSMakeRect(0.0, theBottom, SW_WIDTH, thePageHeight)];
+	[itsTabView setTabViewType:NSNoTabsNoBorder];	//	the bar above it has them
+	[itsTabView setDrawsBackground:NO];
 	[itsTabView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 	[theContent addSubview:itsTabView];
 
 	//	(Version 6.3.15:  were "Export Settings…" and "Import Settings…", but the choices on the Preferences
 	//	page, the first tab, aren't in the file.)
+	theLine = [[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(0.0, theBottom - 1.0, SW_WIDTH, 1.0)];
+	[theLine setAutoresizingMask:(NSViewWidthSizable | NSViewMaxYMargin)];
+	[theContent addSubview:theLine];
 	theButton = Button(@"Export Keys\u2026", self, @selector(exportSettings:),
-							NSMakeRect(SW_MARGIN, 10.0, 170.0, 32.0), NSViewMaxXMargin | NSViewMaxYMargin);
+							InRow(SW_MARGIN, 0.0, 124.0, LOOK_PILL_HEIGHT, theBottom), NSViewMaxXMargin | NSViewMaxYMargin);
 	[theButton setExplanation:@"Saves your keys and the game controller's settings in a text file. Use it to take them to another Mac, or to keep a copy before you "
 							  @"change them."];
 	[theContent addSubview:theButton];
 	theButton = Button(@"Import Keys\u2026", self, @selector(importSettings:),
-							NSMakeRect(SW_MARGIN + 176.0, 10.0, 170.0, 32.0), NSViewMaxXMargin | NSViewMaxYMargin);
+							InRow(SW_MARGIN + 124.0 + SW_BUTTON_GAP, 0.0, 124.0, LOOK_PILL_HEIGHT, theBottom), NSViewMaxXMargin | NSViewMaxYMargin);
 	[theButton setExplanation:@"Reads keys and controller settings from a file that Export Keys wrote. They take the place of the ones that you have now."];
 	[theContent addSubview:theButton];
 
 	//	the Preferences tab, added January 2027 (version 6.3.15)
 	theTab = [[NSTabViewItem alloc] initWithIdentifier:@"preferences"];
 	[theTab setLabel:@"Preferences"];
-	[theTab setView:[[CurvedSpacesPreferencesPage sharedPage] scrollViewWithSize:NSMakeSize(SW_WIDTH - 2.0*SW_MARGIN - 20.0, SW_HEIGHT - 120.0)]];
+	[theTab setView:[[CurvedSpacesPreferencesPage sharedPage] scrollViewWithSize:NSMakeSize(SW_WIDTH, thePageHeight)]];
 	[itsTabView addTabViewItem:theTab];
 
-	//	the Keys tab
-	theKeysView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, SW_WIDTH - 2.0*SW_MARGIN - 20.0, SW_HEIGHT - 120.0)];
-	theBounds	= [theKeysView bounds];
-	w			= theBounds.size.width;
-	h			= theBounds.size.height;
-	[theKeysView addSubview:WrappingLabel(
-		@"Double-click a command, or pick it and click Set Key, then press its new key, "
-		 "with \u2318, \u2325, \u2303 or \u21E7 if you like.  Delete takes the key away;  Escape stops.  "
-		 "Keys for flying work while the main view has the keyboard (click it first).",
-		NSMakeRect(SW_MARGIN, h - 58.0, w - 2.0*SW_MARGIN, 52.0), NSViewWidthSizable | NSViewMinYMargin)];
-	itsKeyTable = [self makeTableWithColumns:@[	@[@"command",	@"Command",	@(w - 2.0*SW_MARGIN - 170.0)],
+	theTab = [[NSTabViewItem alloc] initWithIdentifier:@"keys"];
+	[theTab setLabel:@"Keys"];
+	[theTab setView:[self makeKeysViewWithSize:NSMakeSize(SW_WIDTH, thePageHeight)]];
+	[itsTabView addTabViewItem:theTab];
+
+	theTab = [[NSTabViewItem alloc] initWithIdentifier:@"pad"];
+	[theTab setLabel:@"Xbox Controller"];
+	[theTab setView:[self makePadViewWithSize:NSMakeSize(SW_WIDTH, thePageHeight)]];
+	[itsTabView addTabViewItem:theTab];
+
+	SetTabExplanations(itsTabView,
+	@{
+		@"preferences"	: @"Has the hover explanations, colors, sizes, and what the program does when it opens.",
+		@"keys"			: @"Lists every command with its key. Use it to look a key up, or to choose another one.",
+		@"pad"			: @"Says what each button and stick of a game controller does. Use it to fly with an Xbox controller the way you like."
+	});
+	itsTabBar = [[CurvedSpacesTabBar alloc] initWithFrame:NSMakeRect(SW_MARGIN, SW_HEIGHT - SW_TAB_BAR_ROOM + 8.0, SW_WIDTH - 2.0*SW_MARGIN, SW_TAB_BAR_HEIGHT)
+										tabView:itsTabView];
+	[itsTabBar setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
+	[theContent addSubview:itsTabBar];
+	[itsTabView setDelegate:self];
+
+	[self refreshKeyButtons];
+	[self refreshPadControls];
+	[self refreshPadStatus];
+
+	[CurvedSpacesWindowView putView:theContent inWindow:itsPanel smallestSize:NSMakeSize(SW_WIDTH, SW_MIN_HEIGHT)];
+	PutWhereItWas(itsPanel, @"Settings");
+}
+
+- (NSView *)makeKeysViewWithSize:(NSSize)aSize
+{
+	const CGFloat	w			= aSize.width - 2.0*SW_MARGIN,
+					theNoteTop	= aSize.height - HeightOfNote(3);
+	NSView			*theView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, aSize.width, aSize.height)];
+	NSButton		*theButton;
+	CGFloat			x			= SW_MARGIN,
+					y			= SW_PAGE_BOTTOM;
+
+	//	from the bottom up:  the buttons, the message above them, the list, and above it what to do with it
+	itsSetKeyButton		= Button(@"Set Key\u2026",	self, @selector(setKey:),		InPillRow(x, y, 96.0), NSViewMaxXMargin | NSViewMaxYMargin);
+	x += 96.0 + SW_BUTTON_GAP;
+	itsNoKeyButton		= Button(@"No Key",			self, @selector(clearKey:),		InPillRow(x, y, 84.0), NSViewMaxXMargin | NSViewMaxYMargin);
+	x += 84.0 + SW_BUTTON_GAP;
+	itsDefaultKeyButton	= Button(@"Default Key",	self, @selector(defaultKey:),	InPillRow(x, y, 112.0), NSViewMaxXMargin | NSViewMaxYMargin);
+	[itsNoKeyButton setExplanation:@"Takes the key away from the selected command. Use it when you keep pressing that key by accident."];
+	[itsDefaultKeyButton setExplanation:@"Gives the selected command the key that it came with."];
+	[theView addSubview:itsSetKeyButton];
+	[theView addSubview:itsNoKeyButton];
+	[theView addSubview:itsDefaultKeyButton];
+	theButton = Button(@"Restore Defaults\u2026", self, @selector(restoreDefaultKeys:),
+							InPillRow(SW_MARGIN + w - 154.0, y, 154.0), NSViewMinXMargin | NSViewMaxYMargin);
+	[theButton setExplanation:@"Gives every command the key that it came with, after asking you. Use it to start over with the keys."];
+	[theView addSubview:theButton];
+	y += LOOK_PILL_ROW + 2.0;
+
+	itsKeyMessage = WrappingLabel(@"", NSMakeRect(SW_MARGIN, y, w, HeightOfNote(2)), NSViewWidthSizable | NSViewMaxYMargin);
+	[theView addSubview:itsKeyMessage];
+	y += HeightOfNote(2) + 6.0;
+
+	itsKeyTable = [self makeTableWithColumns:@[	@[@"command",	@"Command",	@(w - 182.0)],
 												@[@"key",		@"Key",		@(140.0)]]
 						rowHeight:SW_KEY_ROW_HEIGHT
-						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, 88.0, w - 2.0*SW_MARGIN, h - 58.0 - 88.0 - 6.0)
-						of:theKeysView];
+						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, y, w, theNoteTop - 8.0 - y)
+						of:theView];
 	[itsKeyTable setTarget:self];
 	[itsKeyTable setDoubleAction:@selector(setKey:)];
 	[self fillTable:itsKeyTable];	//	version 6.3.15
 	[[itsKeyTable enclosingScrollView] setExplanation:@"Lists every command with its key, menu by menu. Double-click a command to give it another key."];
-	itsKeyMessage = WrappingLabel(@"", NSMakeRect(SW_MARGIN, 46.0, w - 2.0*SW_MARGIN, 38.0), NSViewWidthSizable | NSViewMaxYMargin);
-	[itsKeyMessage setTextColor:[NSColor systemRedColor]];
-	[theKeysView addSubview:itsKeyMessage];
-	itsSetKeyButton		= Button(@"Set Key\u2026",	self, @selector(setKey:),
-							NSMakeRect(SW_MARGIN, 8.0, 110.0, 32.0), NSViewMaxXMargin | NSViewMaxYMargin);
-	itsNoKeyButton		= Button(@"No Key",			self, @selector(clearKey:),
-							NSMakeRect(SW_MARGIN + 114.0, 8.0, 100.0, 32.0), NSViewMaxXMargin | NSViewMaxYMargin);
-	itsDefaultKeyButton	= Button(@"Default Key",	self, @selector(defaultKey:),
-							NSMakeRect(SW_MARGIN + 218.0, 8.0, 120.0, 32.0), NSViewMaxXMargin | NSViewMaxYMargin);
-	[itsNoKeyButton setExplanation:@"Takes the key away from the selected command. Use it when you keep pressing that key by accident."];
-	[itsDefaultKeyButton setExplanation:@"Gives the selected command the key that it came with."];
-	[theKeysView addSubview:itsSetKeyButton];
-	[theKeysView addSubview:itsNoKeyButton];
-	[theKeysView addSubview:itsDefaultKeyButton];
-	theButton = Button(@"Restore Defaults\u2026", self, @selector(restoreDefaultKeys:),
-							NSMakeRect(w - SW_MARGIN - 170.0, 8.0, 170.0, 32.0), NSViewMinXMargin | NSViewMaxYMargin);
-	[theButton setExplanation:@"Gives every command the key that it came with, after asking you. Use it to start over with the keys."];
-	[theKeysView addSubview:theButton];
-	theTab = [[NSTabViewItem alloc] initWithIdentifier:@"keys"];
-	[theTab setLabel:@"Keys"];
-	[theTab setView:theKeysView];
-	[itsTabView addTabViewItem:theTab];
 
-	//	the Xbox Controller tab
-	thePadView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, SW_WIDTH - 2.0*SW_MARGIN - 20.0, SW_HEIGHT - 120.0)];
-	theBounds	= [thePadView bounds];
-	w			= theBounds.size.width;
-	h			= theBounds.size.height;
-	itsPadStatus = WrappingLabel(@"", NSMakeRect(SW_MARGIN, h - 74.0, w - 2.0*SW_MARGIN, 68.0), NSViewWidthSizable | NSViewMinYMargin);
-	[thePadView addSubview:itsPadStatus];
-	itsPadTable = [self makeTableWithColumns:@[	@[@"button",	@"Button",		@(210.0)],
-												@[@"command",	@"Command",		@(w - 2.0*SW_MARGIN - 240.0)]]
-						rowHeight:SW_PAD_ROW_HEIGHT
-						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, 200.0, w - 2.0*SW_MARGIN, h - 74.0 - 200.0 - 6.0)
-						of:thePadView];
-	[itsPadTable setColumnAutoresizingStyle:NSTableViewLastColumnOnlyAutoresizingStyle];
-	[self fillTable:itsPadTable];	//	version 6.3.15
-	[[itsPadTable enclosingScrollView] setExplanation:@"Lists the game controller's buttons and what each one does. Press a button on the controller to find its row."];
+	[theView addSubview:WrappingLabel(
+		@"Double-click a command, or pick it and click Set Key, then press its new key, "
+		 "with \u2318, \u2325, \u2303 or \u21E7 if you like.  Delete takes the key away;  Escape stops.  "
+		 "Keys for flying work while the main view has the keyboard (click it first).",
+		NSMakeRect(SW_MARGIN, theNoteTop, w, HeightOfNote(3)), NSViewWidthSizable | NSViewMinYMargin)];
 
-	[thePadView addSubview:Label(@"Left stick:",	NSMakeRect(SW_MARGIN, 164.0, 120.0, 20.0), NSViewMaxXMargin | NSViewMaxYMargin)];
-	[thePadView addSubview:Label(@"Right stick:",	NSMakeRect(SW_MARGIN, 132.0, 120.0, 20.0), NSViewMaxXMargin | NSViewMaxYMargin)];
-	itsLeftStickPopUp	= [[NSPopUpButton alloc] initWithFrame:NSMakeRect(SW_MARGIN + 124.0, 158.0, 300.0, 28.0) pullsDown:NO];
-	itsRightStickPopUp	= [[NSPopUpButton alloc] initWithFrame:NSMakeRect(SW_MARGIN + 124.0, 126.0, 300.0, 28.0) pullsDown:NO];
+	return theView;
+}
+
+- (NSView *)makePadViewWithSize:(NSSize)aSize
+{
+	const CGFloat	w				= aSize.width - 2.0*SW_MARGIN,
+					theValueX		= SW_CONTROL_X + SW_CONTROL_WIDTH + 12.0,
+					theStatusTop	= aSize.height - HeightOfNote(3);
+	NSView			*theView		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, aSize.width, aSize.height)];
+	NSButton		*theButton;
+	CGFloat			y				= SW_PAGE_BOTTOM;
+	unsigned int	i;
+
+	//	from the bottom up:  the speeds, from a quarter to four times the usual, on a scale of powers of 2
+	itsMoveSpeedSlider	= [CurvedSpacesRoundSlider sliderWithValue:0.0 minValue:log2(PAD_MIN_SPEED) maxValue:log2(PAD_MAX_SPEED)
+							target:self action:@selector(speedChanged:)];
+	itsTurnSpeedSlider	= [CurvedSpacesRoundSlider sliderWithValue:0.0 minValue:log2(PAD_MIN_SPEED) maxValue:log2(PAD_MAX_SPEED)
+							target:self action:@selector(speedChanged:)];
+	itsMoveSpeedValue	= Label(@"", LabelInRow(theValueX, y, 90.0, LOOK_LINE_ROW), NSViewMaxXMargin | NSViewMaxYMargin);
+	[itsMoveSpeedSlider setFrame:InLineRow(SW_CONTROL_X, y, SW_CONTROL_WIDTH)];
+	[theView addSubview:Label(@"Moving speed:",		LabelInRow(SW_MARGIN, y, SW_LABEL_WIDTH, LOOK_LINE_ROW), NSViewMaxXMargin | NSViewMaxYMargin)];
+	y += LOOK_LINE_ROW;
+	itsTurnSpeedValue	= Label(@"", LabelInRow(theValueX, y, 90.0, LOOK_LINE_ROW), NSViewMaxXMargin | NSViewMaxYMargin);
+	[itsTurnSpeedSlider setFrame:InLineRow(SW_CONTROL_X, y, SW_CONTROL_WIDTH)];
+	[theView addSubview:Label(@"Turning speed:",	LabelInRow(SW_MARGIN, y, SW_LABEL_WIDTH, LOOK_LINE_ROW), NSViewMaxXMargin | NSViewMaxYMargin)];
+	y += LOOK_LINE_ROW;
+	[itsTurnSpeedSlider setExplanation:@"Sets how fast the controller turns and rolls you, from a quarter to four times the usual. Choose slower to aim more finely."];
+	[itsMoveSpeedSlider setExplanation:@"Sets how fast the controller moves you, from a quarter to four times the usual. Choose slower in small tiles."];
+	for (NSSlider *theSlider in @[itsTurnSpeedSlider, itsMoveSpeedSlider])
+	{
+		[theSlider setAutoresizingMask:(NSViewMaxXMargin | NSViewMaxYMargin)];
+		[theSlider setContinuous:YES];
+		[theView addSubview:theSlider];
+	}
+	[theView addSubview:itsTurnSpeedValue];
+	[theView addSubview:itsMoveSpeedValue];
+
+	itsInvertedLookBox = [CurvedSpacesButton checkboxWithTitle:@"Inverted look:  push up to look down, as in a plane"
+							target:self action:@selector(invertedLookChanged:)];
+	[itsInvertedLookBox setFrame:InRow(SW_MARGIN, y, [[itsInvertedLookBox cell] cellSize].width, LOOK_LINE_HEIGHT, LOOK_PILL_ROW)];
+	[itsInvertedLookBox setAutoresizingMask:(NSViewMaxXMargin | NSViewMaxYMargin)];
+	[itsInvertedLookBox setExplanation:@"Turns the view down when you push the stick up, as in a plane. Without it, pushing up looks up."];
+	[theView addSubview:itsInvertedLookBox];
+	theButton = Button(@"Restore Defaults\u2026", self, @selector(restoreDefaultController:),
+							InPillRow(SW_MARGIN + w - 154.0, y, 154.0), NSViewMinXMargin | NSViewMaxYMargin);
+	[theButton setExplanation:@"Puts every button, both sticks and the speeds back to how they came, after asking you. The keys stay as they are."];
+	[theView addSubview:theButton];
+	y += LOOK_PILL_ROW;
+
+	//	the sticks
+	itsRightStickPopUp	= [[CurvedSpacesPopUpButton alloc] initWithFrame:InPillRow(SW_CONTROL_X, y, SW_CONTROL_WIDTH) pullsDown:NO];
+	[theView addSubview:Label(@"Right stick:",	LabelInRow(SW_MARGIN, y, SW_LABEL_WIDTH, LOOK_PILL_ROW), NSViewMaxXMargin | NSViewMaxYMargin)];
+	y += LOOK_PILL_ROW;
+	itsLeftStickPopUp	= [[CurvedSpacesPopUpButton alloc] initWithFrame:InPillRow(SW_CONTROL_X, y, SW_CONTROL_WIDTH) pullsDown:NO];
+	[theView addSubview:Label(@"Left stick:",	LabelInRow(SW_MARGIN, y, SW_LABEL_WIDTH, LOOK_PILL_ROW), NSViewMaxXMargin | NSViewMaxYMargin)];
+	y += LOOK_PILL_ROW + 6.0;
 	for (NSPopUpButton *thePopUp in @[itsLeftStickPopUp, itsRightStickPopUp])
 	{
 		for (i = 0; i < NumStickModes; i++)
@@ -926,67 +1008,26 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		[thePopUp setTarget:self];
 		[thePopUp setAction:@selector(stickModeChosen:)];
 		[thePopUp setAutoresizingMask:(NSViewMaxXMargin | NSViewMaxYMargin)];
-		[thePadView addSubview:thePopUp];
+		[theView addSubview:thePopUp];
 	}
 	[itsLeftStickPopUp setExplanation:@"Chooses what the controller's left stick does when you push it. Choose Nothing if you don't want to use it."];
 	[itsRightStickPopUp setExplanation:@"Chooses what the controller's right stick does when you push it. Choose Nothing if you don't want to use it."];
-	itsInvertedLookBox = [NSButton checkboxWithTitle:@"Inverted look:  push up to look down, as in a plane"
-							target:self action:@selector(invertedLookChanged:)];
-	[itsInvertedLookBox setFrame:NSMakeRect(SW_MARGIN, 98.0, 420.0, 22.0)];
-	[itsInvertedLookBox setAutoresizingMask:(NSViewMaxXMargin | NSViewMaxYMargin)];
-	[itsInvertedLookBox setExplanation:@"Turns the view down when you push the stick up, as in a plane. Without it, pushing up looks up."];
-	[thePadView addSubview:itsInvertedLookBox];
-	theButton = Button(@"Restore Defaults\u2026", self, @selector(restoreDefaultController:),
-							NSMakeRect(w - SW_MARGIN - 170.0, 92.0, 170.0, 32.0), NSViewMinXMargin | NSViewMaxYMargin);
-	[theButton setExplanation:@"Puts every button, both sticks and the speeds back to how they came, after asking you. The keys stay as they are."];
-	[thePadView addSubview:theButton];
 
-	//	The speeds go from a quarter to four times the usual, on a scale of powers of 2.
-	[thePadView addSubview:Label(@"Turning speed:",	NSMakeRect(SW_MARGIN, 64.0, 120.0, 20.0), NSViewMaxXMargin | NSViewMaxYMargin)];
-	[thePadView addSubview:Label(@"Moving speed:",	NSMakeRect(SW_MARGIN, 32.0, 120.0, 20.0), NSViewMaxXMargin | NSViewMaxYMargin)];
-	itsTurnSpeedSlider	= [NSSlider sliderWithValue:0.0 minValue:log2(PAD_MIN_SPEED) maxValue:log2(PAD_MAX_SPEED)
-							target:self action:@selector(speedChanged:)];
-	itsMoveSpeedSlider	= [NSSlider sliderWithValue:0.0 minValue:log2(PAD_MIN_SPEED) maxValue:log2(PAD_MAX_SPEED)
-							target:self action:@selector(speedChanged:)];
-	[itsTurnSpeedSlider setFrame:NSMakeRect(SW_MARGIN + 124.0, 60.0, 300.0, 26.0)];
-	[itsMoveSpeedSlider setFrame:NSMakeRect(SW_MARGIN + 124.0, 28.0, 300.0, 26.0)];
-	[itsTurnSpeedSlider setExplanation:@"Sets how fast the controller turns and rolls you, from a quarter to four times the usual. Choose slower to aim more finely."];
-	[itsMoveSpeedSlider setExplanation:@"Sets how fast the controller moves you, from a quarter to four times the usual. Choose slower in small tiles."];
-	itsTurnSpeedValue	= Label(@"", NSMakeRect(SW_MARGIN + 432.0, 64.0, 90.0, 20.0), NSViewMaxXMargin | NSViewMaxYMargin);
-	itsMoveSpeedValue	= Label(@"", NSMakeRect(SW_MARGIN + 432.0, 32.0, 90.0, 20.0), NSViewMaxXMargin | NSViewMaxYMargin);
-	for (NSSlider *theSlider in @[itsTurnSpeedSlider, itsMoveSpeedSlider])
-	{
-		[theSlider setAutoresizingMask:(NSViewMaxXMargin | NSViewMaxYMargin)];
-		[theSlider setContinuous:YES];
-		[thePadView addSubview:theSlider];
-	}
-	[thePadView addSubview:itsTurnSpeedValue];
-	[thePadView addSubview:itsMoveSpeedValue];
-	ExplainLabels(thePadView);	//	version 6.3.15:  a label explains the control beside it
-	theTab = [[NSTabViewItem alloc] initWithIdentifier:@"pad"];
-	[theTab setLabel:@"Xbox Controller"];
-	[theTab setView:thePadView];
-	[itsTabView addTabViewItem:theTab];
-	SetTabExplanations(itsTabView,
-	@{
-		@"preferences"	: @"Has the hover explanations, light or dark windows, and what the program does when it opens.",
-		@"keys"			: @"Lists every command with its key. Use it to look a key up, or to choose another one.",
-		@"pad"			: @"Says what each button and stick of a game controller does. Use it to fly with an Xbox controller the way you like."
-	});
-	[itsTabView setDelegate:self];
+	//	the buttons, and above them whether a controller is connected
+	itsPadTable = [self makeTableWithColumns:@[	@[@"button",	@"Button",		@(200.0)],
+												@[@"command",	@"Command",		@(w - 242.0)]]
+						rowHeight:SW_PAD_ROW_HEIGHT
+						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, y, w, theStatusTop - 8.0 - y)
+						of:theView];
+	[itsPadTable setColumnAutoresizingStyle:NSTableViewLastColumnOnlyAutoresizingStyle];
+	[itsPadTable setIntercellSpacing:NSMakeSize([itsPadTable intercellSpacing].width, LOOK_PILL_ROW - LOOK_PILL_HEIGHT)];
+	[self fillTable:itsPadTable];	//	version 6.3.15
+	[[itsPadTable enclosingScrollView] setExplanation:@"Lists the game controller's buttons and what each one does. Press a button on the controller to find its row."];
+	itsPadStatus = WrappingLabel(@"", NSMakeRect(SW_MARGIN, theStatusTop, w, HeightOfNote(3)), NSViewWidthSizable | NSViewMinYMargin);
+	[theView addSubview:itsPadStatus];
 
-	[self refreshKeyButtons];
-	[self refreshPadControls];
-	[self refreshPadStatus];
-
-	if ( ! [itsPanel setFrameUsingName:@"Settings"] )
-		[itsPanel center];
-	else
-	if ([[itsPanel contentView] frame].size.width < SW_WIDTH || [[itsPanel contentView] frame].size.height < SW_MIN_HEIGHT)
-		//	version 6.3.15:  an earlier version's window could be narrower than the Preferences page
-		[itsPanel setContentSize:NSMakeSize(fmax(SW_WIDTH, [[itsPanel contentView] frame].size.width),
-											fmax(SW_MIN_HEIGHT, [[itsPanel contentView] frame].size.height))];
-	[itsPanel setFrameAutosaveName:@"Settings"];
+	ExplainLabels(theView);	//	version 6.3.15:  a label explains the control beside it
+	return theView;
 }
 
 #pragma mark the tables
@@ -1025,6 +1066,11 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	return ! [self tableView:aTableView isGroupRow:aRow];
 }
 
+- (NSTableRowView *)tableView:(NSTableView *)aTableView rowViewForRow:(NSInteger)aRow
+{
+	return [[CurvedSpacesRowView alloc] initWithFrame:NSZeroRect];	//	added January 2027 (version 6.3.18)
+}
+
 - (NSView *)tableView:(NSTableView *)aTableView viewForTableColumn:(NSTableColumn *)aColumn row:(NSInteger)aRow
 {
 	NSInteger			theValue;
@@ -1038,23 +1084,21 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		theValue = [self keyRowValue:aRow];
 		if (theValue < 0)	//	a menu's heading, across the table
 		{
-			theLabel = [NSTextField labelWithString:MenuTitle((CommandMenu)(-1 - theValue))];
-			[theLabel setFont:[NSFont boldSystemFontOfSize:SW_ROW_FONT_SIZE]];
+			theLabel = LookRowLabel(MenuTitle((CommandMenu)(-1 - theValue)), LookText);
+			[theLabel setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightSemibold]];
 			return theLabel;
 		}
 		theCommand = (Command) theValue;
 
 		if ([[aColumn identifier] isEqualToString:@"command"])
 		{
-			theLabel = [NSTextField labelWithString:CommandTitle(theCommand)];
-			[theLabel setFont:[NSFont systemFontOfSize:SW_ROW_FONT_SIZE]];
-			[theLabel setLineBreakMode:NSLineBreakByTruncatingTail];
+			theLabel = LookRowLabel(CommandTitle(theCommand), LookText);
 			[theLabel setExplanation:@(gCommandExplanation[theCommand])];	//	version 6.3.15:  what the command does
 			return theLabel;
 		}
 
-		theLabel = [NSTextField labelWithString:@""];
-		[theLabel setFont:[NSFont systemFontOfSize:SW_ROW_FONT_SIZE weight:NSFontWeightMedium]];
+		theLabel = LookRowLabel(@"", LookText);
+		[theLabel setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightMedium]];
 		[self showKeyOfCommand:theCommand in:theLabel];
 		return theLabel;
 	}
@@ -1063,14 +1107,11 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	{
 		if ([[aColumn identifier] isEqualToString:@"button"])
 		{
-			theLabel = [NSTextField labelWithString:[NSString stringWithUTF8String:gPadButtonInfo[aRow].itsTitle]];
-			[theLabel setFont:[NSFont systemFontOfSize:SW_ROW_FONT_SIZE]];
-			[theLabel setLineBreakMode:NSLineBreakByTruncatingTail];
-			return theLabel;
+			return LookRowLabel([NSString stringWithUTF8String:gPadButtonInfo[aRow].itsTitle], LookText);
 		}
 
 		thePad		= [[CurvedSpacesControlSettings sharedSettings] pad];
-		thePopUp	= [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0.0, 0.0, [aColumn width], SW_PAD_ROW_HEIGHT) pullsDown:NO];
+		thePopUp	= [[CurvedSpacesPopUpButton alloc] initWithFrame:NSMakeRect(0.0, 0.0, [aColumn width], SW_PAD_ROW_HEIGHT) pullsDown:NO];
 		[thePopUp setMenu:CopyMenuWithExplanations(itsCommandMenu)];
 		[thePopUp setExplanation:@"Chooses what this button of the controller does when you press it. Choose Nothing if you don't want to use it."];
 		[thePopUp setTag:aRow];
@@ -1115,7 +1156,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		if (itsRecordingModifiers & NSEventModifierFlagCommand)
 			[theModifiers appendString:@"\u2318"];
 		[aLabel setStringValue:([theModifiers length] > 0 ? [theModifiers stringByAppendingString:@"\u2026"] : @"Type a key\u2026")];
-		[aLabel setTextColor:[NSColor controlAccentColor]];
+		[aLabel setTextColor:LookNSColor(LookMain)];
 		[aLabel setExplanation:@"Waits for this command's new key. Press the key, or Escape to keep the one that it has."];
 		return;
 	}
@@ -1123,13 +1164,13 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	if (theShortcut.itsKey != 0)
 	{
 		[aLabel setStringValue:ShortcutDisplayString(theShortcut)];
-		[aLabel setTextColor:[NSColor labelColor]];
+		[aLabel setTextColor:LookNSColor(LookText)];
 		[aLabel setExplanation:@"The key that gives the command at the left. Double-click it to choose another one."];
 	}
 	else
 	{
 		[aLabel setStringValue:@"\u2014"];	//	no key
-		[aLabel setTextColor:[NSColor tertiaryLabelColor]];
+		[aLabel setTextColor:LookNSColor(LookQuietText)];
 		[aLabel setExplanation:@"The command at the left has no key. Double-click here to give it one."];
 	}
 }
@@ -1180,6 +1221,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 - (void)tabView:(NSTabView *)aTabView didSelectTabViewItem:(NSTabViewItem *)aTabViewItem
 {
 	//	Added January 2027 (version 6.3.15):  the Keys tab doesn't wait for a key while it's out of sight.
+	[itsTabBar refresh];	//	version 6.3.18
 	[self stopRecording];
 	[itsKeyMessage setStringValue:@""];
 }
@@ -1213,7 +1255,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 
 	itsRecordingCommand		= aCommand;
 	itsRecordingModifiers	= 0;
-	[itsKeyMessage setTextColor:[NSColor secondaryLabelColor]];
+	[itsKeyMessage setFont:[NSFont systemFontOfSize:LOOK_NOTE_SIZE]];
+	[itsKeyMessage setTextColor:LookNSColor(LookQuietText)];
 	[itsKeyMessage setStringValue:[NSString stringWithFormat:
 		@"Press the new key for \u201C%@\u201D.  Escape or Stop leaves the key as it is;  Delete takes it away.", CommandTitle(aCommand)]];
 
@@ -1298,7 +1341,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	if (theCheck != ShortcutOK)
 	{
 		NSBeep();
-		[itsKeyMessage setTextColor:[NSColor systemRedColor]];
+		[itsKeyMessage setFont:[NSFont systemFontOfSize:LOOK_NOTE_SIZE weight:NSFontWeightSemibold]];	//	(version 6.3.18;  was red)
+		[itsKeyMessage setTextColor:LookNSColor(LookText)];
 		[itsKeyMessage setStringValue:[NSString stringWithFormat:@"%@%@%@  Press another key, or Escape to stop.",
 			ShortcutDisplayString(theShortcut), (theShortcut.itsKey != 0 ? @":  " : @""), @(ShortcutCheckText(theCheck))]];
 		return nil;
@@ -1577,7 +1621,11 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 
 #define CS_WIDTH		900.0
 #define CS_HEIGHT		860.0
-#define CS_BAR_HEIGHT	52.0
+#define CS_MIN_WIDTH	500.0	//	of the page, which keeps its own size, whatever the buttons' is
+#define CS_MIN_HEIGHT	340.0
+#define CS_BAR_HEIGHT	56.0
+#define CS_BAR_WIDTH	480.0	//	the narrowest, in the bar's own measures
+#define CS_PRINT_WIDTH	 88.0
 
 @interface CurvedSpacesCheatSheetController () <WKNavigationDelegate>
 @end
@@ -1624,7 +1672,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 
 - (void)makePanel
 {
-	NSView					*theContent;
+	NSView					*theBar,
+							*theLine;
 	WKWebViewConfiguration	*theConfiguration;
 
 	itsPanel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, CS_WIDTH, CS_HEIGHT)
@@ -1634,28 +1683,29 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	[itsPanel setReleasedWhenClosed:NO];
 	[itsPanel setHidesOnDeactivate:NO];
 	[itsPanel setDelegate:self];
-	[itsPanel setContentMinSize:NSMakeSize(500.0, 400.0)];
-	theContent = [itsPanel contentView];
 
 	theConfiguration = [[WKWebViewConfiguration alloc] init];
 	itsWebView = [[WKWebView alloc] initWithFrame:NSMakeRect(0.0, CS_BAR_HEIGHT, CS_WIDTH, CS_HEIGHT - CS_BAR_HEIGHT)
 								   configuration:theConfiguration];
-	[itsWebView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 	[itsWebView setNavigationDelegate:self];
-	[theContent addSubview:itsWebView];
 
-	[theContent addSubview:WrappingLabel(
+	//	Since version 6.3.18 the bar below the page is in the plain round look.
+	theBar	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, CS_WIDTH, CS_BAR_HEIGHT)];
+	theLine	= [[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(0.0, CS_BAR_HEIGHT - 1.0, CS_WIDTH, 1.0)];
+	[theLine setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
+	[theBar addSubview:theLine];
+	[theBar addSubview:WrappingLabel(
 		@"The keys and buttons as they are set now.  Settings\u2026 changes them, and this page with them.",
-		NSMakeRect(16.0, 8.0, CS_WIDTH - 16.0 - 150.0 - 24.0, 36.0), NSViewWidthSizable | NSViewMaxYMargin)];
+		InRow(SW_MARGIN, 0.0, CS_WIDTH - 2.0*SW_MARGIN - CS_PRINT_WIDTH - 12.0, HeightOfNote(2), CS_BAR_HEIGHT), NSViewWidthSizable | NSViewMaxYMargin)];
 	itsPrintButton = Button(@"Print\u2026", self, @selector(printCheatSheet:),
-						NSMakeRect(CS_WIDTH - 16.0 - 150.0, 10.0, 150.0, 32.0), NSViewMinXMargin | NSViewMaxYMargin);
+						InRow(CS_WIDTH - SW_MARGIN - CS_PRINT_WIDTH, 0.0, CS_PRINT_WIDTH, LOOK_PILL_HEIGHT, CS_BAR_HEIGHT), NSViewMinXMargin | NSViewMaxYMargin);
 	[itsPrintButton setKeyEquivalent:@"\r"];
 	[itsPrintButton setExplanation:@"Prints this page, or saves it as a PDF. The window that opens next lets you choose the printer and the paper."];
-	[theContent addSubview:itsPrintButton];
+	[theBar addSubview:itsPrintButton];
 
-	if ( ! [itsPanel setFrameUsingName:@"Cheat Sheet"] )
-		[itsPanel center];
-	[itsPanel setFrameAutosaveName:@"Cheat Sheet"];
+	[CurvedSpacesBarView putView:itsWebView withBar:theBar inWindow:itsPanel
+		smallestViewSize:NSMakeSize(CS_MIN_WIDTH, CS_MIN_HEIGHT) smallestBarWidth:CS_BAR_WIDTH];
+	PutWhereItWas(itsPanel, @"Cheat Sheet");
 
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(controlsDidChange:)
 		name:CurvedSpacesControlsDidChangeNotification object:nil];

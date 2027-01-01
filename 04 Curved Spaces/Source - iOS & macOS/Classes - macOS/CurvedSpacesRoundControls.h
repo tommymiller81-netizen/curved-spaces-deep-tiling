@@ -46,7 +46,10 @@ typedef NS_ENUM(NSInteger, RoundButtonKind)
 @property (nonatomic) BOOL						tinted;		//	the chosen color, for a button that brings news
 @end
 
-//	A list, or with pullsDown a button with a menu
+//	A list, or with pullsDown a button with a menu.  An item that does something, and is never the one chosen
+//	("Open Image File…" among the Deep Field window's fields), has LIST_COMMAND_TAG:  the list needs no room for
+//	its name.
+#define LIST_COMMAND_TAG	(-1000)
 @interface CurvedSpacesPopUpButton : NSPopUpButton
 @end
 
@@ -64,6 +67,7 @@ typedef NS_ENUM(NSInteger, RoundButtonKind)
 @interface CurvedSpacesTabBar : NSView
 - (instancetype)initWithFrame:(NSRect)aFrame tabView:(NSTabView *)aTabView;
 - (void)refresh;
+@property (nonatomic, readonly) NSTabView						*tabView;
 @property (nonatomic, readonly) NSArray<CurvedSpacesButton *>	*tabs;
 @property (nonatomic, copy) void								(^tabChosen)(void);	//	after the user has chosen one
 @end
@@ -97,8 +101,10 @@ typedef NS_ENUM(NSInteger, RoundButtonKind)
 @property (nonatomic, readonly) NSView		*scaledView;
 @end
 
-//	How much larger than its own measures a view shows
+//	How much larger than its own measures a view shows, and the rectangle that lies on the screen's pixels, not
+//	between them, closest to one of the view's
 extern CGFloat	ScaleOfView(NSView *aView);
+extern NSRect	RectOnPixels(NSRect aRect, NSView *aView);
 
 //	All of a window's contents in the plain round look.  They keep their own measures, and show in the size that
 //	the user chose, or the largest smaller one with which the window's smallest size, in the same measures, still
@@ -151,6 +157,7 @@ extern CGFloat	HeightOfLabel(NSTextField *aLabel, CGFloat aWidth);
 #define SCROLL_CARD_MARGIN	6.0		//	between the panel's edge and what scrolls in it
 @interface CurvedSpacesScrollCard : NSView
 - (instancetype)initWithFrame:(NSRect)aFrame scrollView:(NSScrollView *)aScrollView corner:(CGFloat)aCorner;
+- (void)placeWhatScrolls;	//	(a CurvedSpacesScaledView around it calls this when its size changes)
 @end
 
 //	Takes the stripes, the lines and the Mac's own colors off a list in such a panel.  Its delegate returns a
@@ -162,6 +169,12 @@ extern void	SetPlainList(NSTableView *aTable);
 //	What a button, a list or a label has no room to show:  its name, the list's longest item or the label's
 //	text.  Nil if it shows all of it.  (For the tests:  nothing may be cut off.)
 extern NSString	*TextCutOff(NSView *aControl);
+
+//	What is wrong with the places of the views in aView, and of those in them:  one that sticks out of the view that
+//	it's in, two that cover each other, one with no room for its text, and one that is drawn in fewer pixels than the
+//	screen has for it or lies between them, so that its letters are blurred.  A sentence for each, and an empty list if
+//	all is well.  Of a list that scrolls, the rows in sight.  (For the tests, of every window.)
+extern NSArray<NSString *>	*LayoutProblems(NSView *aView);
 
 //	A view for a window or a popover that has aRoom for it:  in the size that the user chose, or the largest one
 //	below it for which there is room.  Without room for the smallest it scrolls.

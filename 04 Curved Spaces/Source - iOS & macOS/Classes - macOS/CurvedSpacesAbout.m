@@ -5,6 +5,7 @@
 
 #import "CurvedSpacesAbout.h"
 #import "CurvedSpacesExplained.h"
+#import "CurvedSpacesRoundControls.h"	//	version 6.3.18
 #import "CurvedSpacesVersionWatcher.h"
 
 
@@ -12,14 +13,12 @@
 #define WEEKS_PAGE		@"https://www.geometrygames.org/CurvedSpaces/"
 #define RECORD_PAGE		@"https://doi.org/10.5281/zenodo.24637027"
 
-//	The window's measures, in points
-#define AB_WIDTH			460.0
-#define AB_MARGIN			24.0
-#define AB_ICON_SIZE		96.0
-#define AB_TEXT_SIZE		([NSFont systemFontSize] + 1.0)		//	14, as in the program's other windows
-#define AB_NAME_SIZE		([NSFont systemFontSize] + 7.0)		//	20
-#define AB_ANSWER_HEIGHT	40.0	//	two lines
-#define AB_BUTTON_HEIGHT	32.0
+//	The window's measures, in points.  (Version 6.3.18:  the window shows them larger, in the size that the user chose.)
+#define AB_WIDTH			400.0
+#define AB_MARGIN			20.0
+#define AB_ICON_SIZE		84.0
+#define AB_NAME_SIZE		18.0
+#define AB_ANSWER_HEIGHT	34.0	//	two lines
 
 
 //	The Esc key closes the window.
@@ -72,89 +71,70 @@
 
 #pragma mark the window
 
-//	A line of text in the middle, or a button that looks like a link.  Both give the top of what comes next.
-static CGFloat AddLine(NSView *aView, NSString *aText, NSFont *aFont, NSColor *aColor, CGFloat aTop)
+//	A line of text in the middle, or a link.  Both give the top of what comes next.
+static CGFloat AddLine(NSView *aView, NSTextField *aLine, CGFloat aTop)
 {
-	NSTextField	*theLine	= [NSTextField labelWithString:aText];
-	CGFloat		theHeight;
+	const CGFloat	theHeight	= ceil([[aLine cell] cellSize].height);
 
-	[theLine setFont:aFont];
-	[theLine setTextColor:aColor];
-	[theLine setAlignment:NSTextAlignmentCenter];
-	theHeight = ceil([[theLine cell] cellSize].height);
-	[theLine setFrame:NSMakeRect(AB_MARGIN, aTop, AB_WIDTH - 2.0 * AB_MARGIN, theHeight)];
-	[aView addSubview:theLine];
+	[aLine setAlignment:NSTextAlignmentCenter];
+	[aLine setFrame:NSMakeRect(AB_MARGIN, aTop, AB_WIDTH - 2.0 * AB_MARGIN, theHeight)];
+	[aView addSubview:aLine];
 	return aTop + theHeight + 2.0;
 }
 
 static CGFloat AddLink(NSView *aView, NSString *aText, id aTarget, SEL anAction, NSString *anExplanation, CGFloat aTop)
 {
-	NSButton	*theLink	= [NSButton buttonWithTitle:aText target:aTarget action:anAction];
+	NSButton	*theLink	= [CurvedSpacesButton linkWithTitle:aText target:aTarget action:anAction];
 
-	[theLink setBordered:NO];
-	[theLink setAttributedTitle:[[NSAttributedString alloc] initWithString:aText attributes:
-		@{	NSFontAttributeName:			[NSFont systemFontOfSize:AB_TEXT_SIZE],
-			NSForegroundColorAttributeName:	[NSColor linkColor],
-			NSUnderlineStyleAttributeName:	@(NSUnderlineStyleSingle)}]];
-	[theLink sizeToFit];
-	[theLink setFrameOrigin:NSMakePoint(round(0.5 * (AB_WIDTH - NSWidth([theLink frame]))), aTop)];
+	[theLink setFrameOrigin:NSMakePoint(round(0.5 * (AB_WIDTH - NSWidth([theLink frame]))), aTop - 3.0)];
 	[theLink setExplanation:anExplanation];
 	[aView addSubview:theLink];
-	return NSMaxY([theLink frame]) + 2.0;
+	return NSMaxY([theLink frame]) - 1.0;
 }
 
 - (void)makePanel
 {
-	NSFont			*theTextFont	= [NSFont systemFontOfSize:AB_TEXT_SIZE];
 	NSString		*theVersion		= [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
 	NSView			*v				= [[CurvedSpacesAboutView alloc] initWithFrame:NSMakeRect(0.0, 0.0, AB_WIDTH, 600.0)];
-	NSBox			*theRule;
-	CGFloat			y				= AB_MARGIN - 8.0;
+	CGFloat			y				= 8.0;
 
 	itsIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(0.5 * (AB_WIDTH - AB_ICON_SIZE), y, AB_ICON_SIZE, AB_ICON_SIZE)];
 	[itsIcon setImageScaling:NSImageScaleProportionallyUpOrDown];
 	[v addSubview:itsIcon];
 	y += AB_ICON_SIZE + 6.0;
 
-	y = AddLine(v, @"Curved Spaces Deep Tiling", [NSFont boldSystemFontOfSize:AB_NAME_SIZE], [NSColor labelColor], y);
+	y = AddLine(v, LookHeading(@"Curved Spaces Deep Tiling", AB_NAME_SIZE), y);
 	if (theVersion != nil)
-		y = AddLine(v, [NSString stringWithFormat:@"Version %@", theVersion], theTextFont, [NSColor labelColor], y);
-	y = AddLine(v, @"deep-field views of tiled universes", theTextFont, [NSColor secondaryLabelColor], y) + 10.0;
+		y = AddLine(v, LookLabel([NSString stringWithFormat:@"Version %@", theVersion], LOOK_TEXT_SIZE, LookText, false), y);
+	y = AddLine(v, LookLabel(@"deep-field views of tiled universes", LOOK_TEXT_SIZE, LookQuietText, false), y) + 10.0;
 
-	y = AddLine(v, @"Based on Curved Spaces 4.2.2 by Jeff Weeks", theTextFont, [NSColor labelColor], y);
+	y = AddLine(v, LookLabel(@"Based on Curved Spaces 4.2.2 by Jeff Weeks", LOOK_TEXT_SIZE, LookText, false), y);
 	y = AddLink(v, @"www.geometrygames.org/CurvedSpaces", self, @selector(openWeeksPage:),
 			@"Opens Jeff Weeks' page on Curved Spaces in your web browser. He wrote the program that this one grew out of.", y) + 10.0;
-	y = AddLine(v, @"Deep tiling version by Thomas E. Miller, 2026", theTextFont, [NSColor labelColor], y);
+	y = AddLine(v, LookLabel(@"Deep tiling version by Thomas E. Miller, 2026", LOOK_TEXT_SIZE, LookText, false), y);
 	y = AddLink(v, @"doi:10.5281/zenodo.24637027", self, @selector(openRecordPage:),
 			@"Opens this program's record at Zenodo, an archive for research, in your web browser. Use the number to cite the program.", y) + 10.0;
-	y = AddLine(v, @"GNU General Public License, version 2 or later", theTextFont, [NSColor labelColor], y) + 12.0;
+	y = AddLine(v, LookLabel(@"GNU General Public License, version 2 or later", LOOK_TEXT_SIZE, LookText, false), y) + 12.0;
 
-	theRule = [[NSBox alloc] initWithFrame:NSMakeRect(AB_MARGIN, y, AB_WIDTH - 2.0 * AB_MARGIN, 1.0)];
-	[theRule setBoxType:NSBoxSeparator];
-	[v addSubview:theRule];
+	[v addSubview:[[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(AB_MARGIN, y, AB_WIDTH - 2.0 * AB_MARGIN, 1.0)]];
 	y += 1.0 + 12.0;
 
-	itsCheckButton = [NSButton buttonWithTitle:@"Check for a Newer Version" target:self action:@selector(check:)];
-	[itsCheckButton setFont:theTextFont];
+	itsCheckButton = [CurvedSpacesButton buttonWithTitle:@"Check for a Newer Version" target:self action:@selector(check:)];
 	[itsCheckButton setExplanation:@"Asks the program's page on the web whether a newer version is out, and answers here in words. Nothing about you is sent."];
-	[itsCheckButton sizeToFit];
-	[itsCheckButton setFrame:NSMakeRect(0.0, y, NSWidth([itsCheckButton frame]) + 12.0, AB_BUTTON_HEIGHT)];
+	[itsCheckButton setFrameOrigin:NSMakePoint(0.0, y)];
 	[v addSubview:itsCheckButton];
-	itsGetButton = [NSButton buttonWithTitle:@"Get It" target:self action:@selector(get:)];
-	[itsGetButton setFont:theTextFont];
+	itsGetButton = [CurvedSpacesButton buttonWithTitle:@"Get It" target:self action:@selector(get:)];
+	[(CurvedSpacesButton *) itsGetButton setMainButton:YES];
 	[itsGetButton setExplanation:@"Opens the web page where you can download the newer version."];
-	[itsGetButton sizeToFit];
-	[itsGetButton setFrame:NSMakeRect(0.0, y, NSWidth([itsGetButton frame]) + 12.0, AB_BUTTON_HEIGHT)];
+	[itsGetButton setFrameOrigin:NSMakePoint(0.0, y)];
 	[v addSubview:itsGetButton];
-	y += AB_BUTTON_HEIGHT + 6.0;
+	y += LOOK_PILL_HEIGHT + 8.0;
 
-	itsAnswer = [NSTextField wrappingLabelWithString:@""];
-	[itsAnswer setSelectable:NO];
-	[itsAnswer setFont:theTextFont];
+	itsAnswer = LookLabel(@"", LOOK_TEXT_SIZE, LookText, true);
 	[itsAnswer setAlignment:NSTextAlignmentCenter];
 	[itsAnswer setFrame:NSMakeRect(AB_MARGIN, y, AB_WIDTH - 2.0 * AB_MARGIN, AB_ANSWER_HEIGHT)];
 	[v addSubview:itsAnswer];
-	y += AB_ANSWER_HEIGHT + 12.0;
+	y += AB_ANSWER_HEIGHT + 14.0;
 
 	_panel = [[CurvedSpacesAboutPanel alloc] initWithContentRect:NSMakeRect(0.0, 0.0, AB_WIDTH, y)
 						styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable) backing:NSBackingStoreBuffered defer:YES];
@@ -162,7 +142,7 @@ static CGFloat AddLink(NSView *aView, NSString *aText, id aTarget, SEL anAction,
 	[_panel setReleasedWhenClosed:NO];
 	[_panel setHidesOnDeactivate:NO];
 	[v setFrameSize:NSMakeSize(AB_WIDTH, y)];
-	[_panel setContentView:v];
+	[CurvedSpacesWindowView putView:v inWindow:_panel smallestSize:[v frame].size];
 	[_panel setInitialFirstResponder:itsCheckButton];
 }
 

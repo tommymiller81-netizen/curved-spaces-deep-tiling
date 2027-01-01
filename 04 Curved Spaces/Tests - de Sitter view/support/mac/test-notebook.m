@@ -36,6 +36,7 @@
 
 #import "CurvedSpacesNotebook.h"
 #import "CurvedSpacesExplainer.h"
+#import "CurvedSpacesRoundControls.h"
 #import "CurvedSpacesSettings.h"
 #import <Cocoa/Cocoa.h>
 #include <math.h>
@@ -44,6 +45,12 @@
 #include <unistd.h>
 
 #define HANG_TIME	240.0	//	seconds
+
+//	The smallest sizes of the two windows' contents, in their own measures (WN_MIN_WIDTH and the others in the notebook)
+#define NOTE_SMALLEST_WIDTH		540.0
+#define NOTE_SMALLEST_HEIGHT	330.0
+#define LIST_SMALLEST_WIDTH		712.0
+#define LIST_SMALLEST_HEIGHT	400.0
 
 static unsigned int	gChecks		= 0,
 					gFailures	= 0;
@@ -468,46 +475,23 @@ static void CheckWindow(NSWindow *aWindow, NSString *aWhen)
 {
 	//	Everything that shows is in the window and whole, nothing covers anything else, and each control says
 	//	what it does.
-	NSView						*theContent		= [aWindow contentView];
-	NSMutableArray<NSView *>	*theParts		= [NSMutableArray array];
-	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array];
-	NSRect						a,
-								b;
-	NSSize						theNeed;
+	NSMutableArray<NSString *>	*theProblems	= [LayoutProblems([aWindow contentView]) mutableCopy];
+	unsigned int				theNumParts		= 0;
 	NSString					*theText;
 	const char					*theFault;
-	NSUInteger					i,
-								j;
 
-	for (NSView *theView in AllViews(theContent))
+	for (NSView *theView in AllViews([aWindow contentView]))
 	{
-		if (theView == theContent || [theView isHiddenOrHasHiddenAncestor] || NSIsEmptyRect([theView frame]))
+		if ([theView isHiddenOrHasHiddenAncestor] || NSIsEmptyRect([theView frame]))
 			continue;
 		if ( ! [theView isKindOfClass:[NSControl class]] && ! IsTextBox(theView) )
 			continue;
 		if ([theView enclosingScrollView] != nil || [[theView superview] isKindOfClass:[NSScrollView class]])
 			continue;	//	the list's own parts, and the scroll bars
-		[theParts addObject:theView];
-	}
-	CHECK([theParts count] >= 8, @"%@:  the window has its parts (%lu)", aWhen, (unsigned long) [theParts count]);
+		theNumParts++;
 
-	for (i = 0; i < [theParts count]; i++)
-	{
-		NSView	*theView	= [theParts objectAtIndex:i];
-
-		a		= [theView convertRect:[theView bounds] toView:theContent];
 		theText	= ([theView isKindOfClass:[NSButton class]] ? [(NSButton *) theView title] :
 					[theView isKindOfClass:[NSTextField class]] ? [(NSTextField *) theView stringValue] : NSStringFromClass([theView class]));
-		if ( ! NSContainsRect(NSInsetRect([theContent bounds], -0.5, -0.5), a) )
-			[theProblems addObject:[NSString stringWithFormat:@"“%@” sticks out (%@)", theText, NSStringFromRect(a)]];
-		if ([theView isKindOfClass:[NSButton class]] || [theView isKindOfClass:[NSTextField class]])
-		{
-			theNeed = ([theView isKindOfClass:[NSButton class]] ? NSMakeSize([[(NSButton *) theView cell] cellSize].width, 0.0) :
-						[[(NSTextField *) theView cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, NSWidth(a), 1.0e4)]);
-			if (theNeed.width > NSWidth(a) + 0.5 || theNeed.height > NSHeight(a) + 0.5)
-				[theProblems addObject:[NSString stringWithFormat:@"“%@” is cut short (it needs %g by %g of %g by %g points)", theText,
-					theNeed.width, theNeed.height, NSWidth(a), NSHeight(a)]];
-		}
 		if ([theView isKindOfClass:[NSButton class]] || IsTextBox(theView) || [theView isKindOfClass:[NSImageView class]]
 		 || ([theView isKindOfClass:[NSTextField class]] && ([(NSTextField *) theView isEditable] || [theText hasSuffix:@":"])))	//	(also a label)
 		{
@@ -515,19 +499,53 @@ static void CheckWindow(NSWindow *aWindow, NSString *aWhen)
 			if (theFault != NULL)
 				[theProblems addObject:[NSString stringWithFormat:@"the explanation of “%@” %s (“%@”)", theText, theFault, [theView explanation]]];
 		}
-		for (j = 0; j < i; j++)
-		{
-			b = [[theParts objectAtIndex:j] convertRect:[[theParts objectAtIndex:j] bounds] toView:theContent];
-			if ((theView == Part(@"itsHint") && IsTextBox([theParts objectAtIndex:j]))
-			 || (theView == Part(@"itsEmptyText") && IsTextBox([theParts objectAtIndex:j])))
-				continue;	//	words that stand in an empty box or list
-			if (NSIntersectsRect(NSInsetRect(a, 1.0, 1.0), NSInsetRect(b, 1.0, 1.0)))
-				[theProblems addObject:[NSString stringWithFormat:@"“%@” (%@) lies over another part (%@)", theText, NSStringFromRect(a), NSStringFromRect(b)]];
-		}
 	}
+	CHECK(theNumParts >= 8, @"%@:  the window has its parts (%u)", aWhen, theNumParts);
 	CHECK([theProblems count] == 0, @"%@:  everything in the window shows whole (%@)", aWhen, [theProblems componentsJoinedByString:@";  "]);
 	CHECK(NSContainsRect([[aWindow screen] visibleFrame], [aWindow frame]), @"%@:  the window is wholly on the screen (%@ on %@)", aWhen,
 		NSStringFromRect([aWindow frame]), NSStringFromRect([[aWindow screen] visibleFrame]));
+}
+
+static CGFloat Factor(NSWindow *aWindow)	//	how much larger than in its own measures the window shows its contents
+{
+	return [(CurvedSpacesScaledView *) [aWindow contentView] factor];
+}
+
+static void SetSize(NSWindow *aWindow, CGFloat aWidth, CGFloat aHeight)	//	in the contents' own measures
+{
+	[aWindow setContentSize:NSMakeSize(ceil(Factor(aWindow) * aWidth), ceil(Factor(aWindow) * aHeight))];
+	RunFor(0.05);
+}
+
+static void CheckSizes(NSWindow *aWindow, NSSize aSmallest, NSString *aWhat)
+{
+	//	In each size of buttons and letters:  as small as the window goes, and larger, as far as the screen has room
+	static const CGFloat	theFactors[]	= {1.0, 1.5, 1.25};
+	static const CGFloat	theMore[][2]	= {{0.0, 0.0}, {70.0, 40.0}, {230.0, 20.0}, {40.0, 200.0}};
+	const NSSize			theRoom			= [[aWindow screen] visibleFrame].size;
+	unsigned int			i,
+							j;
+
+	for (i = 0; i < sizeof(theFactors)/sizeof(theFactors[0]); i++)
+	{
+		ChooseLookFactor(theFactors[i]);
+		RunFor(0.05);
+		CHECK(Factor(aWindow) <= theFactors[i] && fabs([aWindow contentMinSize].width - Factor(aWindow) * aSmallest.width) < 1.01
+			&& fabs([aWindow contentMinSize].height - Factor(aWindow) * aSmallest.height) < 1.01,
+			@"%@ with %g percent chosen is shown at %g, and no smaller than %@", aWhat, 100.0*theFactors[i], 100.0*Factor(aWindow), NSStringFromSize([aWindow contentMinSize]));
+		for (j = 0; j < sizeof(theMore)/sizeof(theMore[0]); j++)
+		{
+			const NSSize	theOwnSize	= NSMakeSize(aSmallest.width + theMore[j][0], aSmallest.height + theMore[j][1]),
+							theWhole	= [aWindow frameRectForContentRect:NSMakeRect(0.0, 0.0, Factor(aWindow) * theOwnSize.width, Factor(aWindow) * theOwnSize.height)].size;
+
+			if (theWhole.width > theRoom.width || theWhole.height > theRoom.height)
+				continue;
+			SetSize(aWindow, theOwnSize.width, theOwnSize.height);
+			[aWindow center];
+			RunFor(0.05);
+			CheckWindow(aWindow, [NSString stringWithFormat:@"%@ at %@, %g percent", aWhat, NSStringFromSize(theOwnSize), 100.0*Factor(aWindow)]);
+		}
+	}
 }
 
 
@@ -1380,8 +1398,7 @@ static void TestSizes(NSString *aPictures)
 	Begin("11.  Both windows at each size");
 	Start(@"Notes 11");
 	OpenList();
-	[[gNotebook listWindow] setContentSize:NSMakeSize(800.0, 480.0)];
-	RunFor(0.05);
+	SetSize([gNotebook listWindow], LIST_SMALLEST_WIDTH, LIST_SMALLEST_HEIGHT);
 	CheckWindow([gNotebook listWindow], @"My Notes at its smallest, empty");
 	WritePicture(aPictures, @"note-list-small-empty.png", [gNotebook listWindow]);
 	CloseWindows();
@@ -1391,15 +1408,8 @@ static void TestSizes(NSString *aPictures)
 			"the colors of the walls, the ships that turn, the far galaxies, and whatever else one may want to write down about a closed universe while one flies through it.", @{@"Picture": TestPicture(0.25 * (double) i)});
 	OpenList();
 	theWindow = [gNotebook listWindow];
-	for (NSValue *theSize in @[[NSValue valueWithSize:NSMakeSize(800.0, 480.0)], [NSValue valueWithSize:NSMakeSize(900.0, 620.0)], [NSValue valueWithSize:NSMakeSize(1000.0, 560.0)]])
-	{
-		[theWindow setContentSize:[theSize sizeValue]];
-		[theWindow center];
-		RunFor(0.05);
-		CheckWindow(theWindow, [NSString stringWithFormat:@"My Notes at %@", NSStringFromSize([theSize sizeValue])]);
-	}
-	[theWindow setContentSize:NSMakeSize(800.0, 480.0)];
-	RunFor(0.05);
+	CheckSizes(theWindow, NSMakeSize(LIST_SMALLEST_WIDTH, LIST_SMALLEST_HEIGHT), @"My Notes");
+	SetSize(theWindow, LIST_SMALLEST_WIDTH, LIST_SMALLEST_HEIGHT);
 	WritePicture(aPictures, @"note-list-small.png", theWindow);
 	CHECK([RowWords(0) hasSuffix:@"…"] && [RowWords(0) length] <= 240, @"a long note ends with an ellipsis in the list (“%@”)", RowWords(0));
 	CloseWindows();
@@ -1411,14 +1421,8 @@ static void TestSizes(NSString *aPictures)
 	RunFor(0.1);
 	WritePicture(aPictures, @"note-window-dark.png", theWindow);
 	[theWindow setAppearance:nil];
-	for (NSValue *theSize in @[[NSValue valueWithSize:NSMakeSize(600.0, 380.0)], [NSValue valueWithSize:NSMakeSize(900.0, 600.0)]])
-	{
-		[theWindow setContentSize:[theSize sizeValue]];
-		[theWindow center];
-		RunFor(0.05);
-		CheckWindow(theWindow, [NSString stringWithFormat:@"Write a Note at %@", NSStringFromSize([theSize sizeValue])]);
-	}
-	[theWindow setContentSize:NSMakeSize(600.0, 380.0)];
+	CheckSizes(theWindow, NSMakeSize(NOTE_SMALLEST_WIDTH, NOTE_SMALLEST_HEIGHT), @"Write a Note");
+	SetSize(theWindow, NOTE_SMALLEST_WIDTH, NOTE_SMALLEST_HEIGHT);
 	gClipboard->itsFailsFlag = true;
 	PRESS_RETURN();
 	CheckWindow(theWindow, @"Write a Note at its smallest, with what went wrong");

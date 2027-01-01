@@ -124,7 +124,23 @@ fi
 #	Started as the Finder starts a program, since one that is started by its path may not come to the
 #	front, and the keys go to the program in front.
 rm -f "$OUT/output.txt"
-open -W -n --stdout "$OUT/output.txt" --stderr "$OUT/output.txt" "$APP" --args ${ARGUMENTS[@]+"${ARGUMENTS[@]}"}
+open -W -n --stdout "$OUT/output.txt" --stderr "$OUT/output.txt" "$APP" --args ${ARGUMENTS[@]+"${ARGUMENTS[@]}"} &
+theTest=$!
+
+#	The pictures of the screen itself, which the test asks for by files "<name>.take" that hold their
+#	places.  A Mac that doesn't allow this script to take them says so, and the test goes on.
+while [ -n "$PICTURES" ] && kill -0 "$theTest" 2> /dev/null
+do
+	for theAsk in "$PICTURES"/*.take
+	do
+		[ -s "$theAsk" ] || continue
+		screencapture -x -R"$(head -n 1 "$theAsk")" "${theAsk%.take}.png" \
+			|| echo "No picture of the screen for $(basename "${theAsk%.take}")."
+		rm -f "$theAsk"
+	done
+	sleep 0.1
+done
+wait "$theTest"
 cat "$OUT/output.txt"
 grep -q '^ALL OF THE CHECKS PASSED\.$' "$OUT/output.txt"
 exit "$?"

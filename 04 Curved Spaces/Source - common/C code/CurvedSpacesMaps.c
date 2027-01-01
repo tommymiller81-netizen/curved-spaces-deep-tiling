@@ -108,10 +108,11 @@ typedef struct
 				itsWallLightness;
 } MapPalette;
 
+//	The first two are the page's and the panel's color of the plain round look (CurvedSpacesLook.c) since version 6.3.18.
 static const MapPalette	gDarkPalette =
 {
-	{0.13f, 0.13f, 0.15f, 1.0f},
-	{0.06f, 0.06f, 0.08f, 1.0f},
+	{0.0902f, 0.0980f, 0.1098f, 1.0f},
+	{0.1176f, 0.1294f, 0.1412f, 1.0f},
 	{0.19f, 0.20f, 0.24f, 1.0f},
 	{0.42f, 0.41f, 0.30f, 1.0f},
 	{0.42f, 0.43f, 0.48f, 1.0f},
@@ -125,8 +126,8 @@ static const MapPalette	gDarkPalette =
 };
 static const MapPalette	gLightPalette =
 {
-	{0.90f, 0.90f, 0.91f, 1.0f},
-	{0.98f, 0.98f, 0.98f, 1.0f},
+	{1.0000f, 1.0000f, 1.0000f, 1.0f},
+	{0.9569f, 0.9686f, 0.9765f, 1.0f},
 	{0.86f, 0.87f, 0.90f, 1.0f},
 	{1.00f, 0.94f, 0.66f, 1.0f},
 	{0.55f, 0.56f, 0.60f, 1.0f},

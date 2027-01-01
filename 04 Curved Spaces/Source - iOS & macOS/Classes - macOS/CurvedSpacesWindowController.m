@@ -21,6 +21,9 @@
 //	Modified January 2027 (version 6.3.17):  what the program adds to a note, and a view that
 //	stands still while one is being written (-displayForNote and the rest;  see
 //	CurvedSpacesNotebook.h).
+//	Modified January 2027 (version 6.3.18):  the Deep Tiling panel in the plain round look (see
+//	CurvedSpacesRoundControls.h), as tall as the tab that it shows and in the size of letters that the
+//	Preferences page gives.
 
 #include <stdatomic.h>	//	added November 2026 (version 5)
 #import "CurvedSpacesWindowController.h"
@@ -38,6 +41,7 @@
 #import "CurvedSpacesVersionWatcher.h"	//	version 6.3.16:  whether a newer version is out
 #import "CurvedSpacesNotebook.h"		//	version 6.3.17:  notes
 #include "CurvedSpacesNotes.h"
+#import "CurvedSpacesRoundControls.h"	//	version 6.3.18:  the plain round look
 #include <sys/sysctl.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
@@ -46,19 +50,17 @@
 
 
 //	Space Selection Sheet layout
-#define SSS_TITLE_HEIGHT		 36	//	includes space between title and body
-#define SSS_TITLE_MARGIN_V		 12	//	space above title
-#define SSS_HEADER_HEIGHT		(SSS_TITLE_HEIGHT + SSS_TITLE_MARGIN_V)
-#define SSS_BODY_HEIGHT			288
-#define SSS_FOOTER_HEIGHT		 60
-#define SSS_TOTAL_HEIGHT		(SSS_HEADER_HEIGHT  + SSS_BODY_HEIGHT + SSS_FOOTER_HEIGHT)
-#define SSS_BODY_WIDTH			288
-#define SSS_MARGIN_H			 14
-#define SSS_TOTAL_WIDTH			(SSS_BODY_WIDTH + 2*SSS_MARGIN_H)
-#define SSS_BUTTON_WIDTH		 96
-#define SSS_BUTTON_HEIGHT		 32
-#define SSS_BUTTON_TO_FRAME_V	 12
-#define SSS_BUTTON_TO_BUTTON_H	  0	//	Visually there's still a space.
+//	Modified January 2027 (version 6.3.18):  in the plain round look, with room for the longest name.
+#define SSS_MARGIN				16.0
+#define SSS_TITLE_SIZE			17.0	//	the title's letters
+#define SSS_TITLE_HEIGHT		24.0
+#define SSS_FOOTER_HEIGHT		(SSS_MARGIN + LOOK_PILL_HEIGHT + 14.0)	//	the buttons
+#define SSS_LIST_HEIGHT			330.0
+#define SSS_ROW_HEIGHT			26.0
+#define SSS_INDENTATION			16.0
+#define SSS_BUTTON_WIDTH		104.0
+#define SSS_TOTAL_WIDTH			424.0
+#define SSS_TOTAL_HEIGHT		(SSS_FOOTER_HEIGHT + SSS_LIST_HEIGHT + 10.0 + SSS_TITLE_HEIGHT + SSS_MARGIN)
 
 
 static NSArray<NSObject *>	*CreateFileTree(NSString *aDirectoryPath);
@@ -66,12 +68,19 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 
 //	Added November 2026:  Deep Tiling panel layout and helpers
 //	(Modified in version 4:  a Space tab, the restore buttons, and all tabs at once.)
-#define DTP_WIDTH			512		//	version 6.0.1:  448 + 64 for the Objects tab's luminosity column
-#define DTP_HEIGHT			830		//	version 5:  590 + 30 for the Objects tab;  version 6.0.1:  + 80 for its rows;
-									//	version 6.1:  + 130 for its Tiles filled row and eight rows of several per tile;
-									//	version 6.3.6:  the height in which the tabs are built, before -makeDeepTilingPanel
-									//	trims them to the tallest (itsTabsFormHeight)
-#define OBJECT_ROW_PITCH	26.0	//	version 6.0.1:  the Objects tab's rows
+//	Modified January 2027 (version 6.3.18):  the plain round look.  A button and a list are LOOK_PILL_HEIGHT
+//	(36 points) tall, in rows of 42, and a slider and a box 24, in rows of 30;  the letters are 13 points, or
+//	12 in the notes.  These are the panel's own measures.  On the screen it is larger, by the size that the
+//	Preferences page gives, if the screen has the room (see -panelFactorForSize:).
+#define DTP_WIDTH			512.0	//	of the Simple form, of each tab, and of each tab's card in the All view
+#define DTP_BUILD_HEIGHT	1000.0	//	in which the tabs are built, from the top down;  then each keeps the height that it needs
+#define DTP_PILL_ROW		LOOK_PILL_ROW	//	the rows' heights:  with a button or a list,
+#define DTP_LINE_ROW		LOOK_LINE_ROW	//	with a slider or a box,
+#define DTP_RADIO_ROW		25.0	//	with a radio button,
+#define DTP_HEADING_ROW		21.0	//	with the name of a group of them,
+#define DTP_NOTE_LINE		LOOK_NOTE_LINE	//	and a note's lines,
+#define DTP_NOTE_GAP		LOOK_NOTE_GAP	//	with this below them
+#define OBJECT_ROW_PITCH	40.0	//	the Objects tab's rows
 
 //	Added November 2026 (version 6.0.1):  the memory a build needs, for the Tiling tab's menus.
 //	Measured again for version 6.1 (tests6/harness/build_hash_test.c, Seifert-Weber space and
@@ -87,8 +96,12 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define BYTES_PER_TILE_FULL			340.0
 #define BYTES_PER_TILE_TELESCOPE	340.0
 #define MEMORY_FRACTION_LIMIT		0.5
-#define DTP_MARGIN			 16
-#define DTP_STATUS_HEIGHT	146		//	room below the tabs for the status lines and the buttons
+#define DTP_MARGIN			 18.0
+#define DTP_TAB_BAR_HEIGHT	 36.0	//	version 6.3.18:  the bar of tabs,
+#define DTP_TAB_BAR_ROOM	 48.0	//	with 4 points above it and 8 below,
+#define DTP_TAB_BAR_MARGIN	 14.0	//	and its distance from the sides
+#define DTP_FOOT_MIN_HEIGHT	103.0	//	below the tabs:  the restore buttons, the panel's form and the count of tiles;
+#define DTP_FOOT_ROOM		152.0	//	with three lines about the space
 #define DTP_NUM_TABS		  6		//	version 6.0.1:  Space, Tiling (with the telescope), Objects, Light;
 									//	version 6.3.6:  Space, View, Tiling, Objects, Light;
 									//	version 6.3.13:  and Synthetic
@@ -102,15 +115,23 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define DTP_PANEL_SIMPLE	  0		//	version 6.0.1:  the panel's three forms
 #define DTP_PANEL_TABS		  1
 #define DTP_PANEL_ALL		  2
-#define DTP_GRID_GAP		 10
-#define DTP_GRID_MARGIN		 12		//	version 6.0.1:  the All view's outer margin, so it fits a 16-inch MacBook Pro's screen
-#define DTP_TAB_MARGIN		 12
-#define DTP_LABEL_WIDTH		124
-#define DTP_BLACK_BEYOND_ROW_HEIGHT	26	//	version 6.2:  the Light tab's row "Black beyond the range (Olbers)"
-#define DTP_VALUE_WIDTH		 72
+#define DTP_GRID_GAP		 10.0
+#define DTP_GRID_MARGIN		 12.0	//	version 6.0.1:  the All view's outer margin, so it fits a 16-inch MacBook Pro's screen
+#define DTP_GRID_SMALLEST	  0.85	//	version 6.3.18:  the All view may shrink to this to fit the screen
+#define DTP_LABEL_WIDTH		130.0	//	version 6.3.18:  a row's label, then its list, or its slider and value
+#define DTP_CONTROL_X		150.0
+#define DTP_LIST_WIDTH		344.0
+#define DTP_SLIDER_WIDTH	262.0
+#define DTP_VALUE_X			420.0
+#define DTP_VALUE_WIDTH		 74.0
+#define DTP_LINE_HEIGHT		LOOK_LINE_HEIGHT	//	a slider, a box or a radio button, in a row of DTP_LINE_ROW
+#define DTP_BOX_INDENT		 27.0	//	where a box's name begins (LOOK_MARK_SIZE and LOOK_MARK_GAP), and what's said about it
+#define DTP_TAB_BOTTOM		  6.0	//	below the last row of a tab
+#define DTP_HALF_WIDTH		234.0	//	two buttons side by side, the second one from here:
+#define DTP_HALF_X			260.0
 #define MAX_TELESCOPE_DEPTHS 16
 #define NUM_SYNTHETIC_SLIDERS 9		//	version 6.3.13:  the Synthetic tab's
-#define SYNTHETIC_ROW_PITCH	 25.0
+#define SYNTHETIC_ROW_PITCH	 27.0
 #define TILING_PADDING		1.0			//	HYPERBOLIC_TILING_RADIUS_PADDING in CurvedSpacesFileIO.c
 static NSTextField			*AddLabel(NSView *aParentView, NSString *aString, NSRect aFrame, bool aSmallFontFlag);
 static NSString				*DescribeTileCount(double aNumTiles);
@@ -118,6 +139,7 @@ static NSString				*DescribeMemory(double aBytes);		//	version 6.0.1
 static bool					FitsInMemory(double aBytes);		//	version 6.0.1
 static NSString				*FormatCount(unsigned long aCount);
 static NSString				*FormatLargeCount(double aCount);	//	added November 2026 (version 4)
+static void					KeepSubviewsAtTop(NSView *aView);	//	version 6.3.18
 //	Added November 2026 (version 3)
 static NSView				*AddTab(NSTabView *aTabView, NSString *aLabel);
 static void					WritePictureOfView(NSView *aView, NSString *aPath);	//	version 6.3.6
@@ -236,8 +258,8 @@ static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
 			theTicks[theNumTicks++] = theRoundValues[k];
 	theTicks[theNumTicks++] = theRange;
 
-	theAttributes = @{	NSFontAttributeName:			[NSFont systemFontOfSize:[NSFont smallSystemFontSize] - 1.0],
-						NSForegroundColorAttributeName:	[NSColor secondaryLabelColor]	};
+	theAttributes = @{	NSFontAttributeName:			[NSFont systemFontOfSize:LOOK_NOTE_SIZE - 1.0],	//	version 6.3.18 (was 10)
+						NSForegroundColorAttributeName:	LookNSColor(LookQuietText)	};
 
 	//	z_max's label sits at the right end;  the others go left to right
 	//	where they leave room for their neighbors and for z_max's.
@@ -258,7 +280,7 @@ static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
 		else
 		if (x < theLastRight + 6.0 || x + theLabelSize.width > theMaxLeft - 6.0)
 			continue;	//	no room for this round value
-		[[NSColor secondaryLabelColor] set];
+		[LookNSColor(LookQuietText) set];
 		NSRectFill(NSMakeRect(theBar.origin.x + t * theBar.size.width - 0.5, theBar.origin.y - 3.0, 1.0, 3.0));
 		[theLabel drawAtPoint:NSMakePoint(x, theBar.origin.y - 3.0 - theLabelSize.height) withAttributes:theAttributes];
 		theLastRight = x + theLabelSize.width;
@@ -276,7 +298,7 @@ static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
 - (void)deepTilingRestoreDefault:(id)sender;
 @end
 
-@interface CurvedSpacesSlider : NSSlider
+@interface CurvedSpacesSlider : CurvedSpacesRoundSlider	//	version 6.3.18:  in the plain round look
 @end
 
 @implementation CurvedSpacesSlider
@@ -312,8 +334,9 @@ static NSString				*FormatRedshift(double z);	//	added November 2026 (version 6)
 #define PROGRESS_LABEL_INTERVAL		0.25
 #define PROGRESS_RATE_WINDOW		4.0		//	the rate of progress is measured over the last few seconds
 #define PROGRESS_NUM_SAMPLES		64
-#define PROGRESS_WIDTH				440.0
-#define PROGRESS_HEIGHT				156.0
+#define PROGRESS_WIDTH				540.0
+#define PROGRESS_HEIGHT				176.0
+#define PROGRESS_MARGIN				 20.0
 
 static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 
@@ -340,7 +363,7 @@ static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 	NSTextField			*itsTitleLabel,
 						*itsDetailLabel,
 						*itsTimeLabel;
-	NSProgressIndicator	*itsBar;
+	CurvedSpacesProgressBar	*itsBar;
 	NSButton			*itsCancelButton;
 	NSModalSession		itsSession;
 
@@ -436,8 +459,10 @@ static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 
 - (void)showPanel
 {
-	NSView	*theContent;
-	NSRect	theParentFrame;
+	//	Modified January 2027 (version 6.3.18):  in the plain round look.
+	const CGFloat	theWidth	= PROGRESS_WIDTH - 2.0*PROGRESS_MARGIN;
+	NSView			*theContent	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, PROGRESS_WIDTH, PROGRESS_HEIGHT)];
+	NSRect			theParentFrame;
 
 	itsPanel = [[NSPanel alloc]
 		initWithContentRect:	NSMakeRect(0.0, 0.0, PROGRESS_WIDTH, PROGRESS_HEIGHT)
@@ -448,37 +473,31 @@ static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 	[itsPanel setReleasedWhenClosed:NO];
 	[itsPanel setHidesOnDeactivate:NO];
 	[itsPanel setCollectionBehavior:(NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorMoveToActiveSpace)];
-	theContent = [itsPanel contentView];
 
-	itsTitleLabel = [NSTextField labelWithString:itsTitle];
-	[itsTitleLabel setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
-	[itsTitleLabel setFrame:NSMakeRect(20.0, PROGRESS_HEIGHT - 40.0, PROGRESS_WIDTH - 40.0, 20.0)];
+	itsTitleLabel = LookHeading(itsTitle, LOOK_HEADING_SIZE);
+	[itsTitleLabel setFrame:NSMakeRect(PROGRESS_MARGIN, PROGRESS_HEIGHT - 40.0, theWidth, 20.0)];
 	[itsTitleLabel setLineBreakMode:NSLineBreakByTruncatingTail];
 	[theContent addSubview:itsTitleLabel];
 
-	itsBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20.0, PROGRESS_HEIGHT - 66.0, PROGRESS_WIDTH - 40.0, 20.0)];
-	[itsBar setStyle:NSProgressIndicatorStyleBar];
-	[itsBar setMinValue:0.0];
-	[itsBar setMaxValue:1.0];
-	[itsBar setIndeterminate:YES];
-	[itsBar startAnimation:nil];
+	itsBar = [[CurvedSpacesProgressBar alloc] initWithFrame:NSMakeRect(PROGRESS_MARGIN, PROGRESS_HEIGHT - 62.0, theWidth, 12.0)];
+	[itsBar setAccessibilityLabel:itsTitle];
 	[theContent addSubview:itsBar];
 
-	itsDetailLabel = [NSTextField labelWithString:@""];
-	[itsDetailLabel setFrame:NSMakeRect(20.0, PROGRESS_HEIGHT - 90.0, PROGRESS_WIDTH - 40.0, 18.0)];
-	[itsDetailLabel setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+	itsDetailLabel = LookLabel(@"", LOOK_NOTE_SIZE, LookText, false);
+	[itsDetailLabel setFrame:NSMakeRect(PROGRESS_MARGIN, PROGRESS_HEIGHT - 90.0, theWidth, 18.0)];
 	[theContent addSubview:itsDetailLabel];
 
-	itsTimeLabel = [NSTextField labelWithString:@""];
-	[itsTimeLabel setFrame:NSMakeRect(20.0, PROGRESS_HEIGHT - 110.0, PROGRESS_WIDTH - 40.0, 18.0)];
-	[itsTimeLabel setFont:[NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize] weight:NSFontWeightRegular]];
+	itsTimeLabel = LookLabel(@"", LOOK_NOTE_SIZE, LookQuietText, false);
+	[itsTimeLabel setFrame:NSMakeRect(PROGRESS_MARGIN, PROGRESS_HEIGHT - 110.0, theWidth, 18.0)];
+	[itsTimeLabel setFont:[NSFont monospacedDigitSystemFontOfSize:LOOK_NOTE_SIZE weight:NSFontWeightRegular]];
 	[theContent addSubview:itsTimeLabel];
 
-	itsCancelButton = [NSButton buttonWithTitle:@"Cancel (Esc)" target:self action:@selector(cancel:)];
+	itsCancelButton = [CurvedSpacesButton buttonWithTitle:@"Cancel (Esc)" target:self action:@selector(cancel:)];
 	[itsCancelButton setKeyEquivalent:@"\033"];	//	the Esc key
-	[itsCancelButton setFrame:NSMakeRect(PROGRESS_WIDTH - 20.0 - 130.0, 12.0, 130.0, 32.0)];
+	[itsCancelButton setFrame:NSMakeRect(PROGRESS_WIDTH - PROGRESS_MARGIN - 124.0, 16.0, 124.0, LOOK_PILL_HEIGHT)];
 	[itsCancelButton setExplanation:@"Stops the work and keeps what was on the screen before. Use it if this takes too long."];	//	version 6.3.15
 	[theContent addSubview:itsCancelButton];
+	[CurvedSpacesWindowView putView:theContent inWindow:itsPanel smallestSize:[theContent frame].size];
 
 	//	Center the window over the main window (or the screen).
 	if (itsParentWindow != nil && [itsParentWindow isVisible])
@@ -510,14 +529,7 @@ static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 
 	//	The bar
 	if (itsReport.itsFraction >= 0.0)
-	{
-		if ([itsBar isIndeterminate])
-		{
-			[itsBar stopAnimation:nil];
-			[itsBar setIndeterminate:NO];
-		}
 		[itsBar setDoubleValue:itsReport.itsFraction];
-	}
 
 	//	What is being done
 	if (itsCancelled)
@@ -2064,14 +2076,32 @@ static bool HornBuildProgress(
 }
 
 
-@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget, CurvedSpacesNotesOwner, CurvedSpacesMapsHost>
+//	Added January 2027 (version 6.3.18):  the list of spaces.  The triangle at each folder explains itself.
+@interface CurvedSpacesListOfSpaces : NSOutlineView
+@end
+
+@implementation CurvedSpacesListOfSpaces
+
+- (NSView *)makeViewWithIdentifier:(NSUserInterfaceItemIdentifier)anIdentifier owner:(id)anOwner
+{
+	NSView	*theView	= [super makeViewWithIdentifier:anIdentifier owner:anOwner];
+
+	if ([anIdentifier isEqualToString:NSOutlineViewDisclosureButtonKey])
+		[theView setExplanation:@"Shows the spaces in this folder, or hides them again."];
+
+	return theView;
+}
+
+@end
+
+
+@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget, CurvedSpacesNotesOwner, CurvedSpacesMapsHost, NSTabViewDelegate, NSOutlineViewDelegate>
 																						//	version 6.1:  the Deep Field window's host;
 																						//	version 6.3.3:  the game controller's target;
 																						//	version 6.3.7:  what opens saved views
 																						//	(version 6.3.17:  and what notes are about)
 
 - (void)showSpaceSelectionWindow;
-- (NSFont *)spaceSelectionTitleFont;
 - (void)refreshSpaceSelectionLanguage;
 - (void)spaceSelectionWindowOK:(id)sender;
 - (void)spaceSelectionWindowCancel:(id)sender;
@@ -2120,8 +2150,15 @@ static bool HornBuildProgress(
 - (void)restoreDefaultsForCurrentSpace;
 - (void)layOutDeepTilingPanel;
 - (NSRect)panelScreenRoom;						//	version 6.3.15
+- (NSSize)panelRoom;							//	version 6.3.18
+- (CGFloat)panelFactor;							//	version 6.3.18
 - (NSSize)panelSize;							//	version 6.3.15
-- (void)showInPanel:(NSView *)aRoot;			//	version 6.3.15
+- (void)showInPanel:(NSView *)aRoot factor:(CGFloat)aFactor;	//	version 6.3.15
+- (void)setPanelContentSize:(NSSize)aSize;		//	version 6.3.18 from here on
+- (CGFloat)heightOfTab:(unsigned int)aTab;
+- (CGFloat)layOutBottomView;
+- (void)layOutTabsView;
+- (void)panelTextsDidChange;
 - (void)panelRoomDidChange:(NSNotification *)aNotification;	//	version 6.3.15
 - (NSView *)panelContents;						//	version 6.3.15
 - (void)makeSimplePanel;						//	version 6.0.1
@@ -2171,6 +2208,9 @@ static bool HornBuildProgress(
 	NSArray<NSObject *>	*itsFileTree;
 	NSOutlineView		*itsOutlineView;
 	NSWindow			*itsSpaceSelectionWindow;
+	NSTextField			*itsSpaceSelectionTitle;	//	version 6.3.18
+	NSButton			*itsSpaceSelectionOK,
+						*itsSpaceSelectionCancel;
 
 	//	Full path to matrix file for current space.
 	//	(Similar to NSWindow's representedFilename, 
@@ -2284,7 +2324,7 @@ static bool HornBuildProgress(
 	NSTextField		*itsVarietyValues[NUM_VARIETY_SLIDERS];
 	NSButton		*itsVarietyNewDrawsButton;
 	NSArray<NSView *>		*itsObjectsLowerViews;		//	version 6.0.1:  see -layOutObjectRows
-	NSArray<NSNumber *>		*itsObjectsLowerBaseYs;
+	NSArray<NSNumber *>		*itsObjectsLowerDepths;		//	version 6.3.18:  how far below the tab's top each is, with all the rows
 	unsigned int	itsObjectRowsLaidOut;
 	CurvedSpacesRedshiftColorBar	*itsRedshiftColorBar;
 	double			itsLastFieldOfView,			//	to notice scroll-wheel zooming
@@ -2309,10 +2349,14 @@ static bool HornBuildProgress(
 	//	Added November 2026 (version 4):  the Space tab, the restore buttons,
 	//	all tabs at once, and the progress window's guard.
 	NSTabView				*itsTabView;
+	CurvedSpacesTabBar		*itsTabBar;				//	version 6.3.18:  which shows its tabs
 	NSView					*itsTabContents[DTP_NUM_TABS],
+							*itsTabsView,			//	version 6.3.18:  the form with tabs:  the bar, the tab view and the status area
 							*itsBottomView,
 							*itsAllTabsView;
-	NSBox					*itsTabBoxes[DTP_NUM_TABS];
+	CurvedSpacesCard		*itsTabBoxes[DTP_NUM_TABS];
+	CurvedSpacesThinLine	*itsBottomLine;			//	version 6.3.18:  above the status area
+	NSTextField				*itsPanelModeLabel;
 	NSArray<NSButton *>		*itsSpaceButtons;
 	NSTextField				*itsCurrentSpaceLabel,
 							*itsSpaceNote;
@@ -2327,10 +2371,16 @@ static bool HornBuildProgress(
 	NSPopUpButton			*itsPanelModePopUp,		//	version 6.0.1:  Simple, Tabs or All (was "Show all tabs at once")
 							*itsSimpleModePopUp;	//	the same, in the Simple panel
 	NSInteger				itsPanelMode;			//	DTP_PANEL_SIMPLE, DTP_PANEL_TABS or DTP_PANEL_ALL
-	CGFloat					itsTabsFormHeight;		//	version 6.3.6:  the panel's content height with tabs (see -makeDeepTilingPanel)
-	NSInteger				itsPanelModeLaidOut;	//	version 6.3.15:  the form that the panel has now,
-	NSSize					itsPanelWholeSize;		//		and its contents' whole size (see -showInPanel:)
-	CGFloat					itsPanelTestHeight;		//	0.0, or in test 27 a screen's height, without the menu bar and the Dock, to lay the panel out for
+	NSInteger				itsPanelModeLaidOut,	//	version 6.3.15:  the form that the panel has now,
+							itsPanelTabLaidOut;		//	version 6.3.18:  the tab that it shows, or NSNotFound in another form,
+	NSSize					itsPanelWholeSize;		//		and its contents' whole size on the screen (see -showInPanel:factor:)
+	CurvedSpacesScaledView	*itsPanelScale;			//	version 6.3.18:  which shows the contents in the size that the user wants
+	bool					itsPanelIsBeingLaidOut;
+	NSPoint					itsPanelHome,			//	version 6.3.18:  the top left corner that the user gave the panel, while
+							itsPanelPushedTo;		//		it stands here instead, because it's too tall for that place
+	bool					itsPanelIsPushed;
+	CGFloat					itsPanelTestHeight,		//	0.0, or in test 27 a screen's height, without the menu bar and the Dock, to lay the panel out for
+							itsPanelTestFactor;		//	0.0, or in a test the size to show the panel in, whether or not the screen has the room
 	NSMutableArray<NSString *>	*itsSavedViewsTestMessages;	//	version 6.3.7:  while -runSavedViewsTest runs, the messages
 															//	that would have been shown (see -showSavedViewProblem:text:)
 	bool					itsBusyFlag;		//	a long computation is running
@@ -2462,6 +2512,9 @@ static bool HornBuildProgress(
 										name:NSApplicationDidChangeScreenParametersNotification object:nil];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(panelRoomDidChange:)
 										name:NSPreferredScrollerStyleDidChangeNotification object:nil];
+		//	Version 6.3.18:  or another size of the buttons and letters, chosen on the Preferences page
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(panelRoomDidChange:)
+										name:LookFactorDidChangeNotification object:nil];
 
 #if (defined(CENTERPIECE_DISPLACEMENT)	\
   || defined(START_OUTSIDE))
@@ -3091,11 +3144,11 @@ static bool HornBuildProgress(
 
 - (void)showSpaceSelectionWindow
 {
+	//	Modified January 2027 (version 6.3.18):  in the plain round look.
+	const CGFloat	theWidth			= SSS_TOTAL_WIDTH - 2.0*SSS_MARGIN;
+	NSView			*theContent			= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, SSS_TOTAL_WIDTH, SSS_TOTAL_HEIGHT)];
 	NSScrollView	*theScrollView		= nil;
 	NSTableColumn	*theOutlineColumn	= nil;
-	NSButton		*theOKButton		= nil,
-					*theCancelButton	= nil;
-	NSTextField		*theTitle			= nil;
 	
 	//	Parse the Sample Spaces directory, building a tree
 	//	containing an NSArray for each subdirectory
@@ -3105,7 +3158,7 @@ static bool HornBuildProgress(
 
 	//	Create itsSpaceSelectionWindow.
 	itsSpaceSelectionWindow = [[NSWindow alloc]
-		initWithContentRect:	(NSRect){{0, 0}, {SSS_TOTAL_WIDTH, SSS_TOTAL_HEIGHT}}
+		initWithContentRect:	[theContent frame]
 		styleMask:				NSWindowStyleMaskTitled
 		backing:				NSBackingStoreBuffered
 		defer:					NO];
@@ -3114,21 +3167,28 @@ static bool HornBuildProgress(
 	[itsSpaceSelectionWindow setPreventsApplicationTerminationWhenModal:NO];
 
 	//	Add an NSTableColumn within an NSOutlineView within an NSScrollView.
-	theScrollView = [[NSScrollView alloc] initWithFrame:
-						(NSRect){{SSS_MARGIN_H, SSS_FOOTER_HEIGHT}, {SSS_BODY_WIDTH, SSS_BODY_HEIGHT}}];
-	[[itsSpaceSelectionWindow contentView] addSubview:theScrollView];
+	theScrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+	[theContent addSubview:[[CurvedSpacesScrollCard alloc]
+		initWithFrame:	NSMakeRect(SSS_MARGIN, SSS_FOOTER_HEIGHT, theWidth, SSS_LIST_HEIGHT)
+		scrollView:		theScrollView
+		corner:			LOOK_CARD_CORNER]];
 	[theScrollView setHasHorizontalScroller:NO];
 	[theScrollView setHasVerticalScroller:YES];
-	itsOutlineView = [[NSOutlineView alloc] initWithFrame:NSZeroRect];
+	itsOutlineView = [[CurvedSpacesListOfSpaces alloc] initWithFrame:[[theScrollView contentView] bounds]];
 	[theScrollView setDocumentView:itsOutlineView];
-	[itsOutlineView setDataSource:self];
 	[itsOutlineView setTarget:self];
 	[itsOutlineView setDoubleAction:@selector(spaceSelectionWindowDoubleClick:)];
 	[itsOutlineView setHeaderView:nil];
+	[itsOutlineView setRowHeight:SSS_ROW_HEIGHT];
+	[itsOutlineView setIntercellSpacing:NSMakeSize(4.0, 2.0)];
+	[itsOutlineView setIndentationPerLevel:SSS_INDENTATION];
+	SetPlainList(itsOutlineView);
 	theOutlineColumn = [[NSTableColumn alloc] initWithIdentifier:@"only column"];
 	[itsOutlineView addTableColumn:theOutlineColumn];
 	[theOutlineColumn setEditable:NO];	//	NO ⇒ double-click sends double-click action to target
 	[itsOutlineView setOutlineTableColumn:theOutlineColumn];
+	[itsOutlineView setDelegate:self];
+	[itsOutlineView setDataSource:self];
 	[theScrollView setExplanation:@"Lists the spaces that come with the program, in folders. Click a triangle to open a folder, and double-click a space to go there."];	//	version 6.3.15
 	[itsOutlineView sizeLastColumnToFit];
 	if (itsGeneratorFilePath == nil)
@@ -3167,65 +3227,29 @@ static bool HornBuildProgress(
 	
 	//	Add OK and Cancel buttons.
 
-	theOKButton = [[NSButton alloc] initWithFrame:(NSRect)
-	{
-		{
-			SSS_TOTAL_WIDTH - SSS_BUTTON_WIDTH - SSS_MARGIN_H,
-			SSS_BUTTON_TO_FRAME_V
-		},
-		{
-			SSS_BUTTON_WIDTH,
-			SSS_BUTTON_HEIGHT
-		}
-	}];
-	[[itsSpaceSelectionWindow contentView] addSubview:theOKButton];
-	[theOKButton setButtonType:NSButtonTypeMomentaryPushIn];
-	[theOKButton setTarget:self];
-	[theOKButton setAction:@selector(spaceSelectionWindowOK:)];
-	[theOKButton setTitle:GetLocalizedTextAsNSString(u"OK")];
-	[theOKButton setBordered:YES];
-	[theOKButton setBezelStyle:NSBezelStyleRounded];
-	[itsSpaceSelectionWindow setDefaultButtonCell:[theOKButton cell]];
-	[theOKButton setExplanation:@"Opens the space chosen in the list, with the settings and the view that you last had in it."];	//	version 6.3.15
+	itsSpaceSelectionOK = [CurvedSpacesButton buttonWithTitle:GetLocalizedTextAsNSString(u"OK") target:self action:@selector(spaceSelectionWindowOK:)];
+	[itsSpaceSelectionOK setFrame:NSMakeRect(SSS_TOTAL_WIDTH - SSS_MARGIN - SSS_BUTTON_WIDTH, SSS_MARGIN, SSS_BUTTON_WIDTH, LOOK_PILL_HEIGHT)];
+	[itsSpaceSelectionOK setKeyEquivalent:@"\r"];
+	[itsSpaceSelectionOK setExplanation:@"Opens the space chosen in the list, with the settings and the view that you last had in it."];	//	version 6.3.15
+	[theContent addSubview:itsSpaceSelectionOK];
 
-	theCancelButton = [[NSButton alloc] initWithFrame:(NSRect)
-	{
-		{
-			SSS_TOTAL_WIDTH - 2*SSS_BUTTON_WIDTH - SSS_MARGIN_H - SSS_BUTTON_TO_BUTTON_H,
-			SSS_BUTTON_TO_FRAME_V
-		},
-		{
-			SSS_BUTTON_WIDTH,
-			SSS_BUTTON_HEIGHT
-		}
-	}];
-	[[itsSpaceSelectionWindow contentView] addSubview:theCancelButton];
-	[theCancelButton setButtonType:NSButtonTypeMomentaryPushIn];
-	[theCancelButton setTarget:self];
-	[theCancelButton setAction:@selector(spaceSelectionWindowCancel:)];
-	[theCancelButton setTitle:GetLocalizedTextAsNSString(u"Cancel")];
-	[theCancelButton setExplanation:@"Closes the list and leaves the space on display as it is."];	//	version 6.3.15
-	[theCancelButton setBordered:YES];
-	[theCancelButton setBezelStyle:NSBezelStyleRounded];
-	
-	theTitle = [[NSTextField alloc] initWithFrame:(NSRect)
-	{
-		{
-			SSS_MARGIN_H,
-			SSS_FOOTER_HEIGHT + SSS_BODY_HEIGHT
-		},
-		{
-			SSS_BODY_WIDTH,
-			SSS_TITLE_HEIGHT
-		}
-	}];
-	[[itsSpaceSelectionWindow contentView] addSubview:theTitle];
-	[theTitle setBezeled:NO];
-	[theTitle setDrawsBackground:NO];
-	[theTitle setSelectable:NO];
-	[theTitle setFont:[self spaceSelectionTitleFont]];
-	[theTitle setAlignment:NSTextAlignmentCenter];
-	[theTitle setStringValue:GetLocalizedTextAsNSString(u"Choose a Space")];
+	itsSpaceSelectionCancel = [CurvedSpacesButton buttonWithTitle:GetLocalizedTextAsNSString(u"Cancel") target:self action:@selector(spaceSelectionWindowCancel:)];
+	[itsSpaceSelectionCancel setFrame:NSMakeRect(SSS_TOTAL_WIDTH - SSS_MARGIN - 2.0*SSS_BUTTON_WIDTH - 8.0, SSS_MARGIN, SSS_BUTTON_WIDTH, LOOK_PILL_HEIGHT)];
+	[itsSpaceSelectionCancel setKeyEquivalent:@"\033"];	//	the Esc key, since version 6.3.18
+	[itsSpaceSelectionCancel setExplanation:@"Closes the list and leaves the space on display as it is."];	//	version 6.3.15
+	[theContent addSubview:itsSpaceSelectionCancel];
+
+	itsSpaceSelectionTitle = LookHeading(GetLocalizedTextAsNSString(u"Choose a Space"), SSS_TITLE_SIZE);
+	[itsSpaceSelectionTitle setFrame:NSMakeRect(SSS_MARGIN, SSS_TOTAL_HEIGHT - SSS_MARGIN - SSS_TITLE_HEIGHT, theWidth, SSS_TITLE_HEIGHT)];
+	[itsSpaceSelectionTitle setAlignment:NSTextAlignmentCenter];
+	[theContent addSubview:itsSpaceSelectionTitle];
+
+	//	The sheet takes its size on the main window's screen, and shows the chosen row.
+	[itsSpaceSelectionWindow setFrameOrigin:[itsWindow frame].origin];
+	[CurvedSpacesWindowView putView:theContent inWindow:itsSpaceSelectionWindow smallestSize:[theContent frame].size];
+	[itsOutlineView sizeLastColumnToFit];
+	if ([itsOutlineView selectedRow] >= 0)
+		[itsOutlineView scrollRowToVisible:[itsOutlineView selectedRow]];
 
 	//	Display itsSpaceSelectionWindow as a sheet.  
 	//	-beginSheet:completionHandler: returns immediately.
@@ -3234,59 +3258,12 @@ static bool HornBuildProgress(
 	[itsWindow beginSheet:itsSpaceSelectionWindow completionHandler:^(NSModalResponse returnCode){}];
 }
 
-- (NSFont *)spaceSelectionTitleFont
-{
-	NSString	*theFontName	= nil;
-
-	if (IsCurrentLanguage(u"ja"))
-		theFontName = @"Hiragino Kaku Gothic Pro W3";
-	else
-	if (IsCurrentLanguage(u"ko"))
-		theFontName = @"AppleGothic Regular";
-	else
-		theFontName = @"Helvetica";
-
-	return [NSFont fontWithName:theFontName size:18.0];
-}
-
 - (void)refreshSpaceSelectionLanguage
 {
-	NSView				*theContentView;
-	NSArray<NSView *>	*theSubviews;
-	NSView				*theSubview;
-	NSButton			*theButton;
-	SEL					theAction;
-	NSTextField			*theTitle;
-
-	if (itsSpaceSelectionWindow != nil)
-	{
-		theContentView	= [itsSpaceSelectionWindow contentView];
-		theSubviews		= [[theContentView subviews] copy];	//	NSView documentation says to copy before using.
-
-		for (theSubview in theSubviews)
-		{
-			//	Re-localize the OK and Cancel buttons using the new language.
-			if ([theSubview isKindOfClass:[NSButton class]])
-			{
-				theButton = (NSButton *)theSubview;
-				theAction = [theButton action];
-				
-				if (theAction == @selector(spaceSelectionWindowOK:))
-					[theButton setTitle:GetLocalizedTextAsNSString(u"OK")];
-
-				if (theAction == @selector(spaceSelectionWindowCancel:))
-					[theButton setTitle:GetLocalizedTextAsNSString(u"Cancel")];
-			}
-
-			//	Re-localize the title using the new language.
-			if ([theSubview isKindOfClass:[NSTextField class]])
-			{
-				theTitle = (NSTextField *)theSubview;
-				[theTitle setFont:[self spaceSelectionTitleFont]];
-				[theTitle setStringValue:GetLocalizedTextAsNSString(u"Choose a Space")];
-			}
-		}
-	}
+	//	(Modified January 2027, version 6.3.18:  the system's own letters have all the languages' characters.)
+	[itsSpaceSelectionOK setTitle:GetLocalizedTextAsNSString(u"OK")];
+	[itsSpaceSelectionCancel setTitle:GetLocalizedTextAsNSString(u"Cancel")];
+	[itsSpaceSelectionTitle setStringValue:GetLocalizedTextAsNSString(u"Choose a Space")];
 }
 
 static NSArray<NSObject *> *CreateFileTree(
@@ -3451,6 +3428,23 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	return @"internal error";
 }
 
+//	Added January 2027 (version 6.3.18):  the list's rows in the plain round look,
+//	with the folders' names a little heavier than the spaces'.
+- (NSView *)outlineView:(NSOutlineView *)outlineView viewForTableColumn:(NSTableColumn *)tableColumn item:(id)item
+{
+	NSTextField	*theName	= LookRowLabel([self outlineView:outlineView objectValueForTableColumn:tableColumn byItem:item], LookText);
+
+	if ([item isKindOfClass:[NSArray class]])
+		[theName setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightMedium]];
+
+	return theName;
+}
+
+- (NSTableRowView *)outlineView:(NSOutlineView *)outlineView rowViewForItem:(id)item
+{
+	return [[CurvedSpacesRowView alloc] initWithFrame:NSZeroRect];
+}
+
 - (void)spaceSelectionWindowOK:(id)sender
 {
 	NSButton	*theOKButton	= nil;
@@ -3517,6 +3511,7 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	//	Disconnect itsOutlineView's data source
 	//	and clear our strong reference to it.
 	[itsOutlineView setDataSource:nil];
+	[itsOutlineView setDelegate:nil];
 	itsOutlineView = nil;
 
 	//	Clear our strong reference to the data.
@@ -3526,6 +3521,9 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	//	Dismiss the sheet.
 	[itsWindow endSheet:itsSpaceSelectionWindow];
 	itsSpaceSelectionWindow	= nil;
+	itsSpaceSelectionTitle	= nil;
+	itsSpaceSelectionOK		= nil;
+	itsSpaceSelectionCancel	= nil;
 }
 
 - (void)openGeneratorFile:(NSString *)aFilePath	//	full pathname
@@ -4258,9 +4256,13 @@ CleanUpOpenSpace:
 	//	panel-simple.png, a picture of each tab (panel-tab-1-Space.png and so on) and
 	//	panel-all.png into the folder, prints each form's size and a report of its layout
 	//	(ReportLayoutOfView()), and quits.  The panel's form isn't saved.
+	//	Modified January 2027 (version 6.3.18):  in light at 100 percent, and then the Simple form and the tabs
+	//	in dark at 125 percent too (panel-dark-125-simple.png and so on), whatever room the screen has.
 	id				theFolder;
 	NSInteger		theTab;
-	unsigned int	theCount	= 0;
+	unsigned int	theCount	= 0,
+					theLook;
+	NSString		*thePath;
 
 	theFolder = [[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgPanelPictures];
 	if ( ! [theFolder isKindOfClass:[NSString class]] || itsDeepTilingPanel == nil )
@@ -4270,40 +4272,48 @@ CleanUpOpenSpace:
 		NSWidth([[itsDeepTilingPanel screen] frame]), NSHeight([[itsDeepTilingPanel screen] frame]),
 		NSWidth([[itsDeepTilingPanel screen] visibleFrame]), NSHeight([[itsDeepTilingPanel screen] visibleFrame]));
 
-	itsPanelMode = DTP_PANEL_SIMPLE;
-	[self layOutDeepTilingPanel];
-	[self refreshDeepTilingPanel];
-	WritePictureOfView([self panelContents], [theFolder stringByAppendingPathComponent:@"panel-simple.png"]);
-	fprintf(stderr, "PANEL LAYOUT the Simple form:  the panel %.0f by %.0f points\n",
-		NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]));
-	theCount += ReportLayoutOfView(itsSimpleView, @"the Simple form's view");
-
-	itsPanelMode = DTP_PANEL_TABS;
-	[self layOutDeepTilingPanel];
-	fprintf(stderr, "PANEL LAYOUT the tabs:  the panel %.0f by %.0f points;  the tab view %.1f by %.1f, its tabs' contents %.1f by %.1f\n",
-		NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]),
-		NSWidth([itsTabView frame]), NSHeight([itsTabView frame]),
-		NSWidth([itsTabView contentRect]), NSHeight([itsTabView contentRect]));
-	for (theTab = 0; theTab < [itsTabView numberOfTabViewItems]; theTab++)
+	for (theLook = 0; theLook < 2; theLook++)
 	{
-		[itsTabView selectTabViewItemAtIndex:theTab];
-		[self refreshDeepTilingPanel];
-		WritePictureOfView([self panelContents], [theFolder stringByAppendingPathComponent:
-			[NSString stringWithFormat:@"panel-tab-%ld-%@.png", (long) theTab + 1, [[itsTabView tabViewItemAtIndex:theTab] label]]]);
-		theCount += ReportLayoutOfView([[itsTabView tabViewItemAtIndex:theTab] view],
-			[NSString stringWithFormat:@"tab %ld, %@", (long) theTab + 1, [[itsTabView tabViewItemAtIndex:theTab] label]]);
-	}
-	theCount += ReportLayoutOfView(itsBottomView, @"the status area below the tabs");
+		itsPanelTestFactor	= (theLook == 0 ? 1.0 : 1.25);
+		thePath				= [theFolder stringByAppendingPathComponent:(theLook == 0 ? @"panel-" : @"panel-dark-125-")];
+		[itsDeepTilingPanel setAppearance:[NSAppearance appearanceNamed:(theLook == 0 ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua)]];
+		fprintf(stderr, "PANEL LAYOUT at %.0f percent, in %s\n", 100.0 * itsPanelTestFactor, (theLook == 0 ? "light" : "dark"));
 
-	itsPanelMode = DTP_PANEL_ALL;
+		itsPanelMode = DTP_PANEL_SIMPLE;
+		[self layOutDeepTilingPanel];
+		[self refreshDeepTilingPanel];
+		WritePictureOfView(itsPanelScale, [thePath stringByAppendingString:@"simple.png"]);
+		fprintf(stderr, "PANEL LAYOUT the Simple form:  %.0f by %.0f points;  the panel %.0f by %.0f\n", itsPanelWholeSize.width, itsPanelWholeSize.height,
+			NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]));
+		theCount += ReportLayoutOfView(itsSimpleView, @"the Simple form's view");
+
+		itsPanelMode = DTP_PANEL_TABS;
+		for (theTab = 0; theTab < [itsTabView numberOfTabViewItems]; theTab++)
+		{
+			[itsTabView selectTabViewItemAtIndex:theTab];
+			[self layOutDeepTilingPanel];
+			[self refreshDeepTilingPanel];
+			WritePictureOfView(itsPanelScale, [thePath stringByAppendingFormat:@"tab-%ld-%@.png", (long) theTab + 1, [[itsTabView tabViewItemAtIndex:theTab] label]]);
+			fprintf(stderr, "PANEL LAYOUT tab %ld:  %.0f by %.0f points;  the panel %.0f by %.0f\n", (long) theTab + 1, itsPanelWholeSize.width, itsPanelWholeSize.height,
+				NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]));
+			theCount += ReportLayoutOfView([[itsTabView tabViewItemAtIndex:theTab] view],
+				[NSString stringWithFormat:@"tab %ld, %@", (long) theTab + 1, [[itsTabView tabViewItemAtIndex:theTab] label]]);
+		}
+		theCount += ReportLayoutOfView(itsTabBar, @"the bar of tabs");
+		theCount += ReportLayoutOfView(itsBottomView, @"the status area below the tabs");
+	}
+
+	itsPanelTestFactor	= 1.0;
+	itsPanelMode		= DTP_PANEL_ALL;
+	[itsDeepTilingPanel setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameAqua]];
 	[self layOutDeepTilingPanel];
 	[self refreshDeepTilingPanel];
 	WritePictureOfView(itsAllTabsView, [theFolder stringByAppendingPathComponent:@"panel-all.png"]);
-	fprintf(stderr, "PANEL LAYOUT all the tabs at once:  the panel %.0f by %.0f points\n",
+	fprintf(stderr, "PANEL LAYOUT all the tabs at once:  %.0f by %.0f points;  the panel %.0f by %.0f\n", itsPanelWholeSize.width, itsPanelWholeSize.height,
 		NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]));
-	theCount += ReportLayoutOfView(itsAllTabsView, @"all the tabs at once (their boxes and the status area)");
+	theCount += ReportLayoutOfView(itsAllTabsView, @"all the tabs at once (their cards and the status area)");
 
-	fprintf(stderr, "panel pictures:  the layout report lists %u overlaps or views outside their part (see PANEL LAYOUT above)\n", theCount);
+	fprintf(stderr, "panel pictures:  the layout report lists %u overlaps, texts cut off or views outside their part (see PANEL LAYOUT above)\n", theCount);
 	[NSApp terminate:nil];
 }
 
@@ -6264,15 +6274,14 @@ CleanUpOpenSpace:
 		theTextRect		= NSInsetRect(NSMakeRect(theRects->itsTextRect.itsLeft, theRects->itsTextRect.itsTop,
 												 theRects->itsTextRect.itsWidth, theRects->itsTextRect.itsHeight), -0.5, -0.5);
 		theNumOthers	= 0;
-		for (NSView *theSubview in [theMapsView subviews])
+		for (NSView *theSubview in [[FindButtonTitled(theMapsView, @"Back") superview] subviews])
 			if ( ! [theSubview isHidden] )
 			{
-				if ( ! NSContainsRect(theTextRect, [theSubview frame]) )
+				if ( ! NSContainsRect(theTextRect, [theSubview convertRect:[theSubview bounds] toView:theMapsView]) )
 					theNumOthers++;
-				for (NSView *theOther in [theMapsView subviews])
+				for (NSView *theOther in [[theSubview superview] subviews])
 					if (theOther != theSubview && ! [theOther isHidden]
-					 && NSIntersectsRect(NSInsetRect([theOther frame], 0.5, 0.5), NSInsetRect([theSubview frame], 0.5, 0.5))
-					 && ! ([theOther isKindOfClass:[NSButton class]] && [theSubview isKindOfClass:[NSButton class]]))	//	(buttons' frames have a wide rim)
+					 && NSIntersectsRect(NSInsetRect([theOther frame], 0.5, 0.5), NSInsetRect([theSubview frame], 0.5, 0.5)))
 					{
 						theNumOthers++;
 					}
@@ -6867,13 +6876,10 @@ CleanUpOpenSpace:
 	NSMutableArray<NSButton *>	*theSpaceButtons;
 	NSDictionary				*theSpace;
 	NSString					*theGroup	= nil;
-	CGFloat						y,
-								W,		//	width of a tab's content
-								H,		//	height of a tab's content
-								theControlX,
-								theControlWidth,
-								theValueX,
-								theLowerTop	= 0.0;	//	version 6.0.1:  see -layOutObjectRows
+	const CGFloat				W	= DTP_WIDTH,			//	the width of a tab's content
+								H	= DTP_BUILD_HEIGHT;		//	and the height in which it's built
+	CGFloat						y,						//	version 6.3.18:  a row's lower edge
+								theLowerTop	= 0.0;		//	version 6.0.1:  see -layOutObjectRows
 	unsigned int				i,
 								k,
 								s;	//	version 6:  an ObjectSlot
@@ -6881,7 +6887,7 @@ CleanUpOpenSpace:
 	static const double	theBuildRadii[] = {0.0, 3.0, 4.0, 5.0, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5};	//	0.0 = the space's default
 
 	itsDeepTilingPanel = [[NSPanel alloc]
-		initWithContentRect:	NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_HEIGHT)
+		initWithContentRect:	NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_WIDTH)	//	(for now)
 		styleMask:				(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskUtilityWindow)
 		backing:				NSBackingStoreBuffered
 		defer:					YES];
@@ -6891,40 +6897,42 @@ CleanUpOpenSpace:
 		name:NSWindowWillCloseNotification object:itsDeepTilingPanel];	//	version 6.3.1
 	[itsDeepTilingPanel setHidesOnDeactivate:YES];
 	[itsDeepTilingPanel setBecomesKeyOnlyIfNeeded:YES];	//	leave keyboard input with the main window
+	SetPlainLook(itsDeepTilingPanel);	//	version 6.3.18
 
 	//	Modified November 2026 (version 4):  the tabs and the status area below them
 	//	are separate views, which -layOutDeepTilingPanel shows either as tabs
 	//	or, with "Show all tabs at once", side by side.
 
 	//	==== Below the tabs:  the restore buttons, the layout choice and the status lines ====
-	itsBottomView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_STATUS_HEIGHT)];
+	//	(-layOutBottomView gives each its place, since version 6.3.18.)
+	itsBottomView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_FOOT_ROOM)];
+	itsBottomLine = [[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(0.0, 0.0, 1.0, 1.0)];
+	[itsBottomView addSubview:itsBottomLine];
 
-	itsRestoreSpaceDefaultsButton = [NSButton buttonWithTitle:@"Restore Defaults for This Space"
+	itsRestoreSpaceDefaultsButton = [CurvedSpacesButton buttonWithTitle:@"Restore Defaults for This Space"
 								target:self action:@selector(commandRestoreSpaceDefaults:)];
-	[itsRestoreSpaceDefaultsButton setFrame:NSMakeRect(DTP_MARGIN - 6.0, DTP_STATUS_HEIGHT - 36.0, 242.0, 32.0)];
 	[itsRestoreSpaceDefaultsButton setExplanation:@"Puts all of this space's settings and its view back to their defaults. Use it to start over "
 		@"here; the other spaces keep theirs."];	//	version 6.3.15:  explanations in place of the tool tips, here and below
 	[itsBottomView addSubview:itsRestoreSpaceDefaultsButton];
 
-	itsRestoreAllDefaultsButton = [NSButton buttonWithTitle:@"Restore All Defaults…"
+	itsRestoreAllDefaultsButton = [CurvedSpacesButton buttonWithTitle:@"Restore All Defaults…"
 								target:self action:@selector(commandRestoreAllDefaults:)];
-	[itsRestoreAllDefaultsButton setFrame:NSMakeRect(DTP_MARGIN + 242.0, DTP_STATUS_HEIGHT - 36.0,
-								DTP_WIDTH - 2.0*DTP_MARGIN - 236.0, 32.0)];
 	[itsRestoreAllDefaultsButton setExplanation:@"Puts the settings and views of every space back to their defaults, after asking you. Use it "
 		@"to start over everywhere."];
 	[itsBottomView addSubview:itsRestoreAllDefaultsButton];
 
 	//	Version 6.0.1:  the panel's form (was "Show all tabs at once").
-	AddLabel(itsBottomView, @"Panel:", NSMakeRect(DTP_MARGIN, DTP_STATUS_HEIGHT - 60.0, 48.0, 20.0), false);
-	itsPanelModePopUp = AddPanelModePopUp(itsBottomView, NSMakeRect(DTP_MARGIN + 46.0, DTP_STATUS_HEIGHT - 64.0, 150.0, 28.0), self);
+	itsPanelModeLabel	= AddLabel(itsBottomView, @"Panel:", NSZeroRect, false);
+	itsPanelModePopUp	= AddPanelModePopUp(itsBottomView, NSZeroRect, self);
 
-	itsCountLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN, 52.0, DTP_WIDTH - 2.0*DTP_MARGIN, 30.0), true);	//	version 6.3.13:  clear of the pop-up
-	itsSpaceLabel = AddLabel(itsBottomView, @"", NSMakeRect(DTP_MARGIN,  6.0, DTP_WIDTH - 2.0*DTP_MARGIN, 46.0), true);
+	itsCountLabel = AddLabel(itsBottomView, @"", NSZeroRect, true);
+	itsSpaceLabel = AddLabel(itsBottomView, @"", NSZeroRect, true);
 
 	//	==== Tabs ====
-	itsTabView = [[NSTabView alloc] initWithFrame:NSMakeRect(
-					DTP_MARGIN - 8.0, DTP_STATUS_HEIGHT,
-					DTP_WIDTH - 2.0*DTP_MARGIN + 16.0, DTP_HEIGHT - DTP_STATUS_HEIGHT - 6.0)];
+	//	Modified January 2027 (version 6.3.18):  the tab view shows no tabs of its own.  A bar above it has them
+	//	(see the end of this method).
+	itsTabView = [[NSTabView alloc] initWithFrame:NSMakeRect(0.0, 0.0, W, H)];
+	[itsTabView setTabViewType:NSNoTabsNoBorder];
 
 	SetTabExplanations(itsTabView, @{	//	version 6.3.15
 		@"Space":		@"Has the spaces to choose from, the flat comparison and your saved views. Start here.",
@@ -6936,59 +6944,52 @@ CleanUpOpenSpace:
 		@"Synthetic":	@"Has the synthetic deep field: made-up galaxies, at the numbers measured nearby. Use it to compare de Sitter's universe with "
 						@"a real deep field."});
 
-	W				= [itsTabView contentRect].size.width;
-	H				= [itsTabView contentRect].size.height;
-	theControlX		= DTP_TAB_MARGIN + DTP_LABEL_WIDTH + 6.0;
-	theValueX		= W - DTP_TAB_MARGIN - DTP_VALUE_WIDTH;
-	theControlWidth	= theValueX - 6.0 - theControlX;
-
 	//	==== Space (version 4) ====
 	theTab							= AddTab(itsTabView, @"Space");
 	itsTabContents[DTP_TAB_SPACE]	= theTab;
-	y								= H - DTP_TAB_MARGIN - 22.0;
-	itsCurrentSpaceLabel = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), false);
-	y -= 6.0;
+	y								= H - 28.0;
+	itsCurrentSpaceLabel = AddLabel(theTab, @"", LabelInRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN, 28.0), false);
 	theSpaceButtons = [NSMutableArray arrayWithCapacity:8];
 	for (theSpace in ListedSpaces())
 	{
 		if ( ! [[theSpace objectForKey:@"Group"] isEqualToString:theGroup] )
 		{
 			theGroup = [theSpace objectForKey:@"Group"];
-			y -= 22.0;
-			AddLabel(theTab, theGroup, NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 18.0), true);
+			y -= DTP_HEADING_ROW;
+			AddLabel(theTab, theGroup, NoteInRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN, DTP_HEADING_ROW), true);
 		}
-		y -= 22.0;
-		theButton = [NSButton radioButtonWithTitle:[theSpace objectForKey:@"Title"]
+		y -= DTP_RADIO_ROW;
+		theButton = [CurvedSpacesButton radioButtonWithTitle:[theSpace objectForKey:@"Title"]
 						target:self action:@selector(deepTilingSpaceChosen:)];
-		[theButton setFrame:NSMakeRect(DTP_TAB_MARGIN + 8.0, y, W - 2.0*DTP_TAB_MARGIN - 8.0, 20.0)];
+		[theButton setFrame:NSMakeRect(DTP_MARGIN + 8.0, y, W - 2.0*DTP_MARGIN - 8.0, DTP_LINE_HEIGHT)];
 		[theButton setIdentifier:[theSpace objectForKey:@"Path"]];
 		[theButton setExplanation:@"Opens this space with the settings and the view that you last had in it. Use it to change to another space with one click."];
 		[theTab addSubview:theButton];
 		[theSpaceButtons addObject:theButton];
 	}
 	itsSpaceButtons = theSpaceButtons;
-	y -= 50.0;
+	y -= 6.0;
 	itsSpaceNote = AddLabel(theTab, @"Each space keeps its own settings and view, and opens with them again. Change Space… lists every space.",
-						NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 44.0), true);
-	y -= 42.0;
-	itsChangeSpaceButton = [NSButton buttonWithTitle:@"Change Space…"
+						NoteBelow(DTP_MARGIN, &y, W - 2.0*DTP_MARGIN, 2), true);
+	y -= DTP_PILL_ROW;
+	itsChangeSpaceButton = [CurvedSpacesButton buttonWithTitle:@"Change Space…"
 								target:self action:@selector(commandChooseSpace:)];
-	[itsChangeSpaceButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsChangeSpaceButton setFrame:InPillRow(DTP_MARGIN, y, DTP_HALF_WIDTH)];
 	[itsChangeSpaceButton setExplanation:@"Opens the list of all the spaces that come with the program, flat, spherical and hyperbolic. Use it for a "
 		@"space that isn't named above."];
 	[theTab addSubview:itsChangeSpaceButton];
-	itsBackToCenterButton = [NSButton buttonWithTitle:@"Back to the starting point"	//	version 6
+	itsBackToCenterButton = [CurvedSpacesButton buttonWithTitle:@"Back to the starting point"	//	version 6
 								target:self action:@selector(deepTilingBackToCenter:)];
-	[itsBackToCenterButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsBackToCenterButton setFrame:InPillRow(DTP_HALF_X, y, DTP_HALF_WIDTH)];
 	[itsBackToCenterButton setExplanation:@"Takes you back to where you started in this space and stops you there. Use it when you are lost or too close "
 		@"to something."];
 	[theTab addSubview:itsBackToCenterButton];
 
 	//	Flat comparison.  Version 6.3.6:  here in the Space tab (it was in the Tiling tab).
-	y -= 40.0;
-	theLabel = AddLabel(theTab, @"Flat comparison:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_PILL_ROW;
+	theLabel = AddLabel(theTab, @"Flat comparison:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingFlatComparisonSameTiles, self);
-	itsFlatModePopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+	itsFlatModePopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(deepTilingFlatModeChanged:));
 	[itsFlatModePopUp addItemWithTitle:@"Same number of tiles"];
 	[[itsFlatModePopUp lastItem] setTag:1];
@@ -6998,25 +6999,23 @@ CleanUpOpenSpace:
 	[[itsFlatModePopUp lastItem] setExplanation:@"Draws the flat space out to the same distance as the hyperbolic space, where it holds far fewer tiles."];
 	[itsFlatModePopUp setExplanation:@"Chooses how much of the flat space the comparison below draws: as many tiles as the hyperbolic space has, or out to the "
 		@"same distance. Choose before or during the comparison."];
-	y -= 38.0;
-	itsFlatComparisonButton = [NSButton buttonWithTitle:@"Flat comparison"
+	y -= DTP_PILL_ROW;
+	itsFlatComparisonButton = [CurvedSpacesButton buttonWithTitle:@"Flat comparison"
 								target:self action:@selector(commandFlatComparison:)];
-	[itsFlatComparisonButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, W - 2.0*DTP_TAB_MARGIN + 12.0, 32.0)];
+	[itsFlatComparisonButton setFrame:InPillRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN)];
 	[theTab addSubview:itsFlatComparisonButton];
 
-	//	Added December 2026 (version 6.3.7):  saved views, as in the Space menu.  The row fits in the
-	//	height that the Objects tab gives every tab (see the end of this method), so the panel
-	//	is no taller for it.
-	y -= 34.0;
-	itsSaveViewButton = [NSButton buttonWithTitle:@"Save This View…"
+	//	Added December 2026 (version 6.3.7):  saved views, as in the Space menu.
+	y -= DTP_PILL_ROW;
+	itsSaveViewButton = [CurvedSpacesButton buttonWithTitle:@"Save This View…"
 								target:self action:@selector(commandSaveView:)];
-	[itsSaveViewButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsSaveViewButton setFrame:InPillRow(DTP_MARGIN, y, DTP_HALF_WIDTH)];
 	[itsSaveViewButton setExplanation:@"Keeps this view, with its space and all its settings, under a name that you choose. Use it to come back to exactly "
 		@"this place later."];
 	[theTab addSubview:itsSaveViewButton];
-	itsSavedViewsButton = [NSButton buttonWithTitle:@"Saved Views…"
+	itsSavedViewsButton = [CurvedSpacesButton buttonWithTitle:@"Saved Views…"
 								target:self action:@selector(commandSavedViews:)];
-	[itsSavedViewsButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsSavedViewsButton setFrame:InPillRow(DTP_HALF_X, y, DTP_HALF_WIDTH)];
 	[theTab addSubview:itsSavedViewsButton];
 
 	//	==== View (version 6.3.6) ====
@@ -7024,46 +7023,45 @@ CleanUpOpenSpace:
 	//	the deep tiling around the view were in the Tiling tab, and the legend in the Space tab.
 	theTab							= AddTab(itsTabView, @"View");
 	itsTabContents[DTP_TAB_VIEW]	= theTab;
-	y								= H - DTP_TAB_MARGIN - 26.0;
+	y								= H - DTP_LINE_ROW;
 
 	//	Field of view, on a log scale from MIN_FIELD_OF_VIEW (0.01°) to 90°
-	theLabel = AddLabel(theTab, @"Field of view:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Field of view:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingFieldOfView, self);
-	itsFieldOfViewSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+	itsFieldOfViewSlider = AddSlider(theTab, InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH),
 							log10(MIN_FIELD_OF_VIEW), log10(DEFAULT_FIELD_OF_VIEW),
 							self, @selector(deepTilingFieldOfViewChanged:), kSettingFieldOfView);
 	[itsFieldOfViewSlider setExplanation:@"Sets how wide the view is, from 90° down to 0.01°. Narrow it to zoom in, as a telescope does; scrolling in the view "
 		@"does the same, and a double-click here brings back 90°."];
-	itsFieldOfViewValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	itsFieldOfViewValue	= AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW), false);
 
 	//	Drawing depth (no rebuild)
-	y -= 32.0;
-	theLabel = AddLabel(theTab, @"Draw out to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_LINE_ROW;
+	theLabel = AddLabel(theTab, @"Draw out to:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingDepthTrim, self);	//	version 6.0.1:  follows the limit again
-	itsDepthSlider	= AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), MIN_DEPTH_TRIM, 1.0,
+	itsDepthSlider	= AddSlider(theTab, InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH), MIN_DEPTH_TRIM, 1.0,
 							self, @selector(deepTilingDepthChanged:), kSettingDepthTrim);
 	[itsDepthSlider setExplanation:@"Sets how far away the farthest tiles are drawn; the right end is the farthest that this field of view allows. Drag it left "
 		@"to see fewer tiles, or double-click it for the distance drawn at 90°."];
-	itsDepthValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	itsDepthValue	= AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW), false);
 
-	y -= 26.0;
+	y -= DTP_LINE_ROW;
 	itsAutoDepthCheckbox = AddCheckbox(theTab, @"Draw deeper as the view narrows (same number of tiles)",
-							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDepthChanged:));
+							InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(deepTilingAutoDepthChanged:));
 	[itsAutoDepthCheckbox setExplanation:@"Draws farther out as you zoom in, so that about the same number of tiles stays in view. Turn it off to keep the same "
 		@"distance at every zoom."];
 	AttachRestoreDefaultMenu(itsAutoDepthCheckbox, kSettingAutoDepth, self);
-	y -= 32.0;
-	itsDepthNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
+	itsDepthNote = AddLabel(theTab, @"", NoteBelow(DTP_MARGIN + DTP_BOX_INDENT, &y, W - 2.0*DTP_MARGIN - DTP_BOX_INDENT, 2), true);
 
 	//	Added December 2026 (version 6.3.12):  the frame budget.  When the rows of several per tile have more
 	//	than 64 a tile, one row or the rows that share the points together (see DenseRowsDrawn()), every row
 	//	of several per tile is drawn in the nearest tiles only, out to the depth at which the tiles in view
 	//	hold about nine tenths of this many of their objects, all the rows together, and never more than
 	//	this many in a frame (see CutDenseRows());  the legend's r_max item gives that depth.
-	y -= 34.0;
-	theLabel = AddLabel(theTab, @"Frame budget:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_PILL_ROW;
+	theLabel = AddLabel(theTab, @"Frame budget:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingDenseBudget, self);
-	itsDenseBudgetPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+	itsDenseBudgetPopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(deepTilingDenseBudgetChanged:));
 	for (i = 0; i < BUFFER_LENGTH(gDenseBudgets); i++)
 	{
@@ -7076,27 +7074,26 @@ CleanUpOpenSpace:
 
 	//	Added November 2026 (version 5):  the automatic deep build (see -checkAutomaticDeepBuild);
 	//	version 6:  moved here from the Telescope tab;  version 6.3.6:  to the View tab.
-	y -= 26.0;
+	y -= DTP_LINE_ROW;
 	itsAutoDeepenCheckbox = AddCheckbox(theTab, @"Deepen automatically when the view is still",
-							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDeepenChanged:));
+							InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(deepTilingAutoDeepenChanged:));
 	[itsAutoDeepenCheckbox setExplanation:@"Builds more distant tiles along a narrow view once you have held still for a second. Use it to look deep with little "
 		@"waiting; moving brings back the usual tiles."];
 	AttachRestoreDefaultMenu(itsAutoDeepenCheckbox, kSettingAutoDeepen, self);
-	y -= 20.0;
+	y -= DTP_NOTE_LINE;
 	AddLabel(theTab, @"The deepest views are drawn only while you are stationary.",
-				NSMakeRect(DTP_TAB_MARGIN + 18.0, y, W - 2.0*DTP_TAB_MARGIN - 18.0, 18.0), true);
-	y -= 46.0;
-	itsAutoDeepenStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 18.0, y, W - 2.0*DTP_TAB_MARGIN - 18.0, 44.0), true);
+				NSMakeRect(DTP_MARGIN + DTP_BOX_INDENT, y, W - 2.0*DTP_MARGIN - DTP_BOX_INDENT, DTP_NOTE_LINE + 1.0), true);
+	itsAutoDeepenStatus = AddLabel(theTab, @"", NoteBelow(DTP_MARGIN + DTP_BOX_INDENT, &y, W - 2.0*DTP_MARGIN - DTP_BOX_INDENT, 3), true);
 
 	//	Added November 2026 (version 6.0.1):  the legend in the view's bottom-left corner
 	//	(version 6.3.6:  here in the View tab;  it was in the Space tab).
-	y -= 40.0;
+	y -= DTP_PILL_ROW;
 	itsLegendCheckbox = AddCheckbox(theTab, @"Show legend in the view",
-								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, 0.5*W - DTP_TAB_MARGIN - 4.0, 20.0), self, @selector(deepTilingLegendChanged:));
+								InRow(DTP_MARGIN, y, DTP_HALF_WIDTH, DTP_LINE_HEIGHT, DTP_PILL_ROW), self, @selector(deepTilingLegendChanged:));
 	[itsLegendCheckbox setExplanation:@"Shows a box in the view's bottom left corner with facts such as the number of tiles, how far they are drawn and the field of "
 		@"view. Saved pictures and videos show it too."];
 	AttachRestoreDefaultMenu(itsLegendCheckbox, kSettingLegend, self);
-	itsLegendContentsPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0.5*W - 3.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 28.0) pullsDown:YES];
+	itsLegendContentsPopUp = [[CurvedSpacesPopUpButton alloc] initWithFrame:InPillRow(DTP_HALF_X, y, DTP_HALF_WIDTH) pullsDown:YES];
 	[itsLegendContentsPopUp addItemWithTitle:@"Legend Contents"];	//	a pull-down's first item is its title
 	for (i = 0; i < NUM_LEGEND_ITEMS; i++)
 	{
@@ -7119,38 +7116,37 @@ CleanUpOpenSpace:
 	//	Added December 2026 (version 6.3.10):  objects you are inside fade away, and objects drawn
 	//	as wireframes, so that no object fills the view (see InsideFade() and WireframeColor() in
 	//	CurvedSpacesGPUFunctions.metal).
-	y -= 28.0;
+	y -= DTP_LINE_ROW;
 	itsInsideFadeCheckbox = AddCheckbox(theTab, @"Fade objects as you enter them",
-								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingInsideFadeChanged:));
+								InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(deepTilingInsideFadeChanged:));
 	[itsInsideFadeCheckbox setExplanation:@"Fades each galaxy, quasar and glow as you fly into it, so that nothing fills your view. Turn it off to see them from inside."];
 	AttachRestoreDefaultMenu(itsInsideFadeCheckbox, kSettingInsideFade, self);
-	y -= 26.0;
+	y -= DTP_LINE_ROW;
 	itsWireframeCheckbox = AddCheckbox(theTab, @"Draw objects as wireframes",
-								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingWireframeChanged:));
+								InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(deepTilingWireframeChanged:));
 	[itsWireframeCheckbox setExplanation:@"Draws each object as the edges of its triangles, so that you can see what lies behind it. Use it when large objects hide "
 		@"the rest."];
 	AttachRestoreDefaultMenu(itsWireframeCheckbox, kSettingWireframe, self);
 
 	//	Added December 2026 (version 6.3.14):  the Maps window.  (It isn't one of the space's own settings,
 	//	so it has no default to restore.)
-	y -= 38.0;
+	y -= DTP_LINE_ROW;
 	itsMapsCheckbox = AddCheckbox(theTab, @"Maps, in a window of their own",
-								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandMaps:));
+								InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(commandMaps:));
 	[itsMapsCheckbox setExplanation:@"Opens a window with three maps of your tile: from above, from the front and from the side. Use it to find your way; drag on a "
 		@"map to go there."];
-	y -= 18.0;
 	AddLabel(theTab, @"Your tile from above, from the front and from the side.",
-				NSMakeRect(DTP_TAB_MARGIN + 18.0, y + 4.0, W - 2.0*DTP_TAB_MARGIN - 18.0, 18.0), true);
+				NoteBelow(DTP_MARGIN + DTP_BOX_INDENT, &y, W - 2.0*DTP_MARGIN - DTP_BOX_INDENT, 1), true);
 
 	//	==== Tiling ====
 	theTab							= AddTab(itsTabView, @"Tiling");
 	itsTabContents[DTP_TAB_TILING]	= theTab;
-	y								= H - DTP_TAB_MARGIN - 26.0;
+	y								= H - DTP_PILL_ROW;
 
 	//	Build radius (rebuilds the honeycomb)
-	theLabel = AddLabel(theTab, @"Build tiling to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Build tiling to:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingBuildRadius, self);
-	itsBuildRadiusPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+	itsBuildRadiusPopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(deepTilingBuildRadiusChanged:));
 	[itsBuildRadiusPopUp setExplanation:@"Sets how far out the program builds the tiles ahead of time. Choose a larger radius to see deeper in wide views; each choice "
 		@"gives its number of tiles and the memory it takes."];	//	version 6.3.15
@@ -7160,123 +7156,125 @@ CleanUpOpenSpace:
 			@"Default" : [NSString stringWithFormat:@"%.1f", theBuildRadii[i]])];
 		[[itsBuildRadiusPopUp lastItem] setTag:(NSInteger) lround(10.0 * theBuildRadii[i])];
 	}
-	y -= 36.0;
-	itsBuildRadiusNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 32.0), true);
+	itsBuildRadiusNote = AddLabel(theTab, @"", NoteBelow(DTP_MARGIN, &y, W - 2.0*DTP_MARGIN, 2), true);
 
 	//	Telescope.  Modified November 2026 (version 6.0.1):  here in the Tiling tab (it was a tab
 	//	of its own).
 	{
-		y -= 40.0;
-		theLabel = AddLabel(theTab, @"Telescope depth:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+		y -= DTP_PILL_ROW;
+		theLabel = AddLabel(theTab, @"Telescope depth:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 		AttachRestoreDefaultMenu(theLabel, kSettingTelescopeDepth, self);
-		itsTelescopeDepthPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+		itsTelescopeDepthPopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 								self, @selector(deepTilingTelescopeDepthChanged:));
 		[itsTelescopeDepthPopUp setExplanation:@"Sets how far out “Build along this view” builds its tiles. Choose a larger depth to see farther; each choice gives its "
 			@"number of tiles and the memory it takes."];	//	version 6.3.15
-		y -= 38.0;
+		y -= DTP_PILL_ROW;
 		//	(Since version 6.3.15 the first button turns the telescope tiling on and off, and the second one
 		//	builds it again along another view.  Before, they built it and took it away.)
-		itsTelescopeBuildButton = [NSButton buttonWithTitle:@"Build along this view"
+		itsTelescopeBuildButton = [CurvedSpacesButton buttonWithTitle:@"Build along this view"
 									target:self action:@selector(telescopeOnOrOff:)];
-		[itsTelescopeBuildButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+		[itsTelescopeBuildButton setFrame:InPillRow(DTP_MARGIN, y, DTP_HALF_WIDTH)];
 		[theTab addSubview:itsTelescopeBuildButton];
-		itsTelescopeRebuildButton = [NSButton buttonWithTitle:@"Rebuild along this view"
+		itsTelescopeRebuildButton = [CurvedSpacesButton buttonWithTitle:@"Rebuild along this view"
 									target:self action:@selector(telescopeBuild:)];
-		[itsTelescopeRebuildButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+		[itsTelescopeRebuildButton setFrame:InPillRow(DTP_HALF_X, y, DTP_HALF_WIDTH)];
 		[itsTelescopeRebuildButton setExplanation:@"Builds the deep tiles again along the direction you are looking now. Use it after you have "
 			@"turned away from the first direction."];
 		[theTab addSubview:itsTelescopeRebuildButton];
-		y -= 50.0;
-		itsTelescopeStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 48.0), true);
+		itsTelescopeStatus = AddLabel(theTab, @"", NoteBelow(DTP_MARGIN, &y, W - 2.0*DTP_MARGIN, 3), true);
 	}
 
 	//	The walls, the colors of the faces, the observer's own images and the vertex figures.
 	//	Version 6.3.6:  here in the Tiling tab (they were in the Objects tab).
-	y -= 28.0;
+	y -= DTP_LINE_ROW;
 	itsShowWallsCheckbox = AddCheckbox(theTab, @"Show walls",
-								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingShowWallsChanged:));
+								InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(deepTilingShowWallsChanged:));
 	[itsShowWallsCheckbox setExplanation:@"Shows the walls between the tiles, with openings to look through. Turn them off to see only the objects."];
 	AttachRestoreDefaultMenu(itsShowWallsCheckbox, kSettingShowWalls, self);
 
 	//	Added November 2026 (version 6):  the walls' thickness, 1 - Weeks' aperture.
-	y -= 28.0;
-	theLabel = AddLabel(theTab, @"Wall thickness:", NSMakeRect(DTP_TAB_MARGIN + 20.0, y + 2.0, DTP_LABEL_WIDTH - 20.0, 20.0), false);
+	y -= DTP_LINE_ROW;
+	theLabel = AddLabel(theTab, @"Wall thickness:",
+				LabelInRow(DTP_MARGIN + DTP_BOX_INDENT, y, DTP_LABEL_WIDTH - DTP_BOX_INDENT, DTP_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingAperture, self);
-	itsWallThicknessSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), 0.0, 1.0,
+	itsWallThicknessSlider = AddSlider(theTab, InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH), 0.0, 1.0,
 							self, @selector(deepTilingWallThicknessChanged:), kSettingAperture);
 	[itsWallThicknessSlider setExplanation:@"Sets how far each wall reaches in from its edges; at 100% the walls are closed. Make it smaller to see more of what lies "
 		@"behind; the left and right arrow keys change it too."];
-	itsWallThicknessValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
-	y -= 26.0;
+	itsWallThicknessValue = AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW), false);
+	y -= DTP_LINE_ROW;
 	itsColorCodingCheckbox = AddCheckbox(theTab, @"Color coding",	//	version 4
-								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingColorCodingChanged:));
+								InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(deepTilingColorCodingChanged:));
 	[itsColorCodingCheckbox setExplanation:@"Paints each pair of matching walls in a color of its own. Use it to see which walls belong together: a flight out through "
 		@"one comes in through the other."];
 	AttachRestoreDefaultMenu(itsColorCodingCheckbox, kSettingColorCoding, self);
-	y -= 24.0;
+	y -= DTP_LINE_ROW;
 	itsObserverCheckbox = AddCheckbox(theTab, @"Show yourself (a colored dart)",	//	version 6.3.15:  was "Show self"
-								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingObserverChanged:));
+								InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(deepTilingObserverChanged:));
 	[itsObserverCheckbox setExplanation:@"Shows you as a small colored dart, once in every tile. Use it to see your own images through the walls, and which way each of "
 		@"them faces."];
 	AttachRestoreDefaultMenu(itsObserverCheckbox, kSettingShowSelf, self);
-	y -= 24.0;
+	y -= DTP_LINE_ROW;
 	itsVertexFiguresCheckbox = AddCheckbox(theTab, @"Show vertex figures",
-								NSMakeRect(DTP_TAB_MARGIN, y, 170.0, 20.0), self, @selector(deepTilingVertexFiguresChanged:));
+								InLineRow(DTP_MARGIN, y, 168.0), self, @selector(deepTilingVertexFiguresChanged:));
 	[itsVertexFiguresCheckbox setExplanation:@"Shows a small frame at each corner of the tiles that tells how the tiles meet there. Use it to study the tiling's corners."];
 	AttachRestoreDefaultMenu(itsVertexFiguresCheckbox, kSettingVertexFigures, self);
 
 	//	Added November 2026 (version 6.0.1):  right-angle marks on the vertex figures, on the same line.
 	itsRightAngleMarksCheckbox = AddCheckbox(theTab, @"Right-angle marks",
-								NSMakeRect(DTP_TAB_MARGIN + 176.0, y, 148.0, 20.0), self, @selector(deepTilingRightAngleMarksChanged:));
+								InLineRow(192.0, y, 152.0), self, @selector(deepTilingRightAngleMarksChanged:));
 	[itsRightAngleMarksCheckbox setExplanation:@"Marks each right angle between two edges with a small square bracket, as in a geometry drawing. It needs the vertex figures."];
 	AttachRestoreDefaultMenu(itsRightAngleMarksCheckbox, kSettingRightAngleMarks, self);
-	itsRightAngleMarksNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 326.0, y + 2.0, W - 2.0*DTP_TAB_MARGIN - 326.0, 18.0), true);
+	itsRightAngleMarksNote = AddLabel(theTab, @"", NoteInRow(348.0, y, W - DTP_MARGIN - 348.0, DTP_LINE_ROW), true);
 
 	//	Vertex figure size, on a log2 scale from 1/4 to 4
-	y -= 30.0;
-	theLabel = AddLabel(theTab, @"Vertex figure size:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_LINE_ROW;
+	theLabel = AddLabel(theTab, @"Vertex figure size:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingVertexFigureSize, self);
-	itsVertexFigureSizeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+	itsVertexFigureSizeSlider = AddSlider(theTab, InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH),
 							log2(MIN_VERTEX_FIGURE_SCALE), log2(MAX_VERTEX_FIGURE_SCALE),
 							self, @selector(deepTilingVertexFigureSizeChanged:), kSettingVertexFigureSize);
 	[itsVertexFigureSizeSlider setExplanation:@"Sets how large the vertex figures are. Make them larger to see them from farther away; they stop growing before they "
 		@"would overlap."];
-	itsVertexFigureSizeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	itsVertexFigureSizeValue = AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW), false);
 
 	//	==== Objects ====
 	theTab							= AddTab(itsTabView, @"Objects");
 	itsTabContents[DTP_TAB_OBJECTS]	= theTab;	//	version 6.0.1:  was 3;  version 6.3.6:  4th of 5
-	y								= H - DTP_TAB_MARGIN - 26.0;
+	y								= H - 22.0;
 	//	Modified November 2026 (version 6):  one row for each placement, each with
 	//	its own kind of object and size, and the settings of several per tile below.
 	//	Modified November 2026 (version 6.0.1):  each row its own luminosity too, and up to
 	//	four kinds several per tile, each with its own number, at points they share
 	//	(see -layOutObjectRows).
 	{
-		double		theTitleW		= 113.0,
-					theKindX		= DTP_TAB_MARGIN + theTitleW + 2.0,
-					theKindWidth	= 137.0,	//	version 6.1:  was 147, to make room for the rows' fill buttons
-					theValueW		= 32.0,
-					theFillW		= 24.0,	//	version 6.1
-					theSizeX		= theKindX + theKindWidth + 4.0,
-					theSliderW		= floor(0.5 * (W - DTP_TAB_MARGIN - theSizeX - 2.0*theValueW - 4.0 - theFillW - 4.0)),
-					theLumX			= theSizeX + theSliderW + theValueW + 4.0,
-					theFillX		= W - DTP_TAB_MARGIN - theFillW;
-		NSTextField	*theHeader;
+		//	(Version 6.3.18:  from the left, a row's remove button, its box, its number, its kind, its size
+		//	and its luminosity, each with its value, and its fill button.)
+		const CGFloat	theTitleW		= 114.0,
+						theBoxX			= 46.0,
+						theCountX		= 68.0,
+						theCountW		= 64.0,
+						theKindX		= 136.0,
+						theKindWidth	= 134.0,
+						theSizeX		= 276.0,
+						theSliderW		=  48.0,
+						theSizeValueX	= 326.0,
+						theLumX			= 372.0,
+						theLumValueX	= 422.0,
+						theValueW		=  44.0,
+						theFillW		= LOOK_PILL_HEIGHT,	//	a round button
+						theFillX		= W - DTP_MARGIN - theFillW;
+		NSTextField		*theHeader;
 
 		//	column titles
-		theHeader = AddLabel(theTab, @"Kind", NSMakeRect(theKindX + 3.0, y + 4.0, theKindWidth, 16.0), true);
-		[theHeader setTextColor:[NSColor secondaryLabelColor]];
+		theHeader = AddLabel(theTab, @"Kind", NoteInRow(theKindX + 2.0, y, theKindWidth - 2.0, 22.0), true);
 		[theHeader setExplanation:@"What each row's objects look like. Each row below has a list of its own."];	//	version 6.3.15
-		theHeader = AddLabel(theTab, @"Size", NSMakeRect(theSizeX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
-		[theHeader setTextColor:[NSColor secondaryLabelColor]];
+		theHeader = AddLabel(theTab, @"Size", NoteInRow(theSizeX, y, theLumX - theSizeX - 4.0, 22.0), true);
 		[theHeader setExplanation:@"How large each row's objects are, compared with the usual size. Each row below has a slider of its own."];
-		theHeader = AddLabel(theTab, @"Luminosity", NSMakeRect(theLumX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
-		[theHeader setTextColor:[NSColor secondaryLabelColor]];
+		theHeader = AddLabel(theTab, @"Luminosity", NoteInRow(theLumX, y, theFillX - theLumX - 4.0, 22.0), true);
 		[theHeader setExplanation:@"How much light each row's objects give, compared with the usual. Each row below has a slider of its own."];
-		theHeader = AddLabel(theTab, @"Fill", NSMakeRect(theFillX - 4.0, y + 4.0, theFillW + 8.0, 16.0), true);	//	version 6.1
+		theHeader = AddLabel(theTab, @"Fill", NoteInRow(theFillX, y, theFillW, 22.0), true);	//	version 6.1
 		[theHeader setAlignment:NSTextAlignmentCenter];
-		[theHeader setTextColor:[NSColor secondaryLabelColor]];
 		[theHeader setExplanation:@"Each row's own settings: which tiles show its objects, how many each tile holds, and how much the objects vary."];
 
 		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
@@ -7285,9 +7283,9 @@ CleanUpOpenSpace:
 			if (s == ObjectSlotSeveral)
 			{
 				//	several per tile:  the points, which the rows below share
-				theLabel = AddLabel(theTab, @"Several per tile:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, theTitleW, 20.0), false);
+				theLabel = AddLabel(theTab, @"Several per tile:", LabelInRow(DTP_MARGIN, y, theTitleW, OBJECT_ROW_PITCH), false);
 				AttachRestoreDefaultMenu(theLabel, ObjectSettingKey(ObjectSlotSeveral, kObjectEvenlySpread), self);
-				itsObjectPositionsPopUp = AddPopUp(theTab, NSMakeRect(theKindX, y - 3.0, theKindWidth, 28.0),
+				itsObjectPositionsPopUp = AddPopUp(theTab, InRow(theKindX, y, theKindWidth, LOOK_PILL_HEIGHT, OBJECT_ROW_PITCH),
 										self, @selector(deepTilingObjectPositionsChanged:));
 				[itsObjectPositionsPopUp addItemWithTitle:@"Random"];
 				[[itsObjectPositionsPopUp lastItem] setTag:0];
@@ -7297,7 +7295,7 @@ CleanUpOpenSpace:
 				[[itsObjectPositionsPopUp itemAtIndex:1] setExplanation:@"Spreads the objects evenly through the tile."];
 				[itsObjectPositionsPopUp setExplanation:@"Chooses where the several objects of a tile stand: at random points, or spread evenly. The rows below share these points, "
 					@"so no two objects stand in the same place."];
-				itsObjectDifferentPopUp = AddPopUp(theTab, NSMakeRect(theSizeX - 3.0, y - 3.0, W - DTP_TAB_MARGIN - theSizeX + 6.0, 28.0),
+				itsObjectDifferentPopUp = AddPopUp(theTab, InRow(theSizeX, y, W - DTP_MARGIN - theSizeX, LOOK_PILL_HEIGHT, OBJECT_ROW_PITCH),
 										self, @selector(deepTilingObjectDifferentChanged:));
 				[itsObjectDifferentPopUp addItemWithTitle:@"Same in every tile"];
 				[[itsObjectDifferentPopUp lastItem] setTag:0];
@@ -7313,17 +7311,16 @@ CleanUpOpenSpace:
 			if (IsSeveralSlot((ObjectSlot) s))
 			{
 				//	the row's remove button, checkbox and number per tile
-				theButton = [NSButton buttonWithTitle:@"−" target:self action:@selector(deepTilingRemoveKind:)];
-				[theButton setBezelStyle:NSBezelStyleRoundRect];
-				[theButton setFrame:NSMakeRect(DTP_TAB_MARGIN, y, 22.0, 20.0)];
+				theButton = [CurvedSpacesButton buttonWithTitle:@"−" target:self action:@selector(deepTilingRemoveKind:)];
+				[theButton setFrame:InRow(DTP_MARGIN, y, 24.0, 24.0, OBJECT_ROW_PITCH)];
 				[theButton setTag:(NSInteger) s];
 				[theButton setExplanation:@"Removes this kind of object from the list. Use the checkbox beside it if you only want to hide it for now."];
 				[theTab addSubview:theButton];
 				itsSlotRemoveButtons[s] = theButton;
-				itsSlotShownCheckboxes[s] = AddCheckbox(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 27.0, y, 20.0, 20.0),
+				itsSlotShownCheckboxes[s] = AddCheckbox(theTab, @"", InRow(theBoxX, y, LOOK_MARK_SIZE + 2.0, DTP_LINE_HEIGHT, OBJECT_ROW_PITCH),
 											self, @selector(deepTilingSlotShownChanged:));
 				[itsSlotShownCheckboxes[s] setExplanation:@"Shows this kind of object, several in every tile. Uncheck it to hide the kind without losing its settings."];
-				itsSlotCountPopUps[s] = AddPopUp(theTab, NSMakeRect(DTP_TAB_MARGIN + 47.0, y - 3.0, theKindX - DTP_TAB_MARGIN - 47.0, 28.0),
+				itsSlotCountPopUps[s] = AddPopUp(theTab, InRow(theCountX, y, theCountW, LOOK_PILL_HEIGHT, OBJECT_ROW_PITCH),
 											self, @selector(deepTilingObjectCountChanged:));
 				for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
 				{
@@ -7339,13 +7336,13 @@ CleanUpOpenSpace:
 				itsSlotRemoveButtons[s]		= nil;
 				itsSlotCountPopUps[s]		= nil;
 				itsSlotShownCheckboxes[s]	= AddCheckbox(theTab, @(gObjectSlots[s].itsTitle),
-												NSMakeRect(DTP_TAB_MARGIN, y, theTitleW, 20.0),
+												InRow(DTP_MARGIN, y, theTitleW, DTP_LINE_HEIGHT, OBJECT_ROW_PITCH),
 												self, @selector(deepTilingSlotShownChanged:));
 			}
 			[itsSlotShownCheckboxes[s] setTag:(NSInteger) s];
 			AttachRestoreDefaultMenu(itsSlotShownCheckboxes[s], ObjectSettingKey(s, nil), self);
 
-			itsSlotKindPopUps[s] = AddPopUp(theTab, NSMakeRect(theKindX, y - 3.0, theKindWidth, 28.0),
+			itsSlotKindPopUps[s] = AddPopUp(theTab, InRow(theKindX, y, theKindWidth, LOOK_PILL_HEIGHT, OBJECT_ROW_PITCH),
 										self, @selector(deepTilingSlotKindChanged:));
 			[itsSlotKindPopUps[s] setTag:(NSInteger) s];
 			for (k = 0; k < NUM_OBJECT_KINDS; k++)
@@ -7357,29 +7354,28 @@ CleanUpOpenSpace:
 				@"Each row has a kind of its own."];	//	version 6.3.15
 
 			//	size, on a log2 scale from 1/8 to 8
-			itsSlotSizeSliders[s] = AddSlider(theTab, NSMakeRect(theSizeX, y - 1.0, theSliderW, 24.0), -3.0, 3.0,
+			itsSlotSizeSliders[s] = AddSlider(theTab, InRow(theSizeX, y, theSliderW, DTP_LINE_HEIGHT, OBJECT_ROW_PITCH), -3.0, 3.0,
 										self, @selector(deepTilingSlotSizeChanged:), ObjectSettingKey(s, kObjectSize));
 			[itsSlotSizeSliders[s] setTag:(NSInteger) s];
 			[itsSlotSizeSliders[s] setNumberOfTickMarks:13];
 			[itsSlotSizeSliders[s] setAllowsTickMarkValuesOnly:YES];
 			[itsSlotSizeSliders[s] setExplanation:@"Sets the size of this row's objects, from 1/8 to 8 times the usual. Double-click it to bring back the usual size."];
-			itsSlotSizeValues[s] = AddLabel(theTab, @"", NSMakeRect(theSizeX + theSliderW + 1.0, y + 3.0, theValueW, 18.0), true);
+			itsSlotSizeValues[s] = AddLabel(theTab, @"", NoteInRow(theSizeValueX, y, theValueW, OBJECT_ROW_PITCH), true);
 
 			//	luminosity, on a log2 scale from 1/16 to 256 (version 6.0.1)
-			itsSlotLuminositySliders[s] = AddSlider(theTab, NSMakeRect(theLumX, y - 1.0, theSliderW, 24.0), -4.0, 8.0,
+			itsSlotLuminositySliders[s] = AddSlider(theTab, InRow(theLumX, y, theSliderW, DTP_LINE_HEIGHT, OBJECT_ROW_PITCH), -4.0, 8.0,
 										self, @selector(deepTilingSlotLuminosityChanged:), ObjectSettingKey(s, kObjectLuminosity));
 			[itsSlotLuminositySliders[s] setTag:(NSInteger) s];
 			[itsSlotLuminositySliders[s] setNumberOfTickMarks:13];
 			[itsSlotLuminositySliders[s] setAllowsTickMarkValuesOnly:YES];
 			[itsSlotLuminositySliders[s] setExplanation:@"Sets how much light this row's objects give, from 1/16 to 256 times the usual. Raise it to see them from farther away, or "
 				@"double-click it for the usual light."];	//	version 6.3.9:  whether or not it is dimmed
-			itsSlotLuminosityValues[s] = AddLabel(theTab, @"", NSMakeRect(theLumX + theSliderW + 1.0, y + 3.0, theValueW, 18.0), true);
+			itsSlotLuminosityValues[s] = AddLabel(theTab, @"", NoteInRow(theLumValueX, y, theFillX - theLumValueX - 2.0, OBJECT_ROW_PITCH), true);
 
 			//	Added December 2026 (version 6.1):  the row's own fill, numbers and points, in a popover
 			//	(see -makeFillPopoverForSlot:).
-			itsSlotFillButtons[s] = [NSButton buttonWithTitle:@"…" target:self action:@selector(deepTilingRowFillOptions:)];
-			[itsSlotFillButtons[s] setBezelStyle:NSBezelStyleRoundRect];
-			[itsSlotFillButtons[s] setFrame:NSMakeRect(theFillX, y, theFillW, 20.0)];
+			itsSlotFillButtons[s] = [CurvedSpacesButton buttonWithTitle:@"…" target:self action:@selector(deepTilingRowFillOptions:)];
+			[itsSlotFillButtons[s] setFrame:InRow(theFillX, y, theFillW, LOOK_PILL_HEIGHT, OBJECT_ROW_PITCH)];
 			[itsSlotFillButtons[s] setTag:(NSInteger) s];
 			[itsSlotFillButtons[s] setExplanation:@"Opens this row's own settings: which tiles show its objects, how many each tile holds, and how much the objects vary. "
 				@"A check mark here means that some differ from the usual."];	//	version 6.3.15
@@ -7392,33 +7388,33 @@ CleanUpOpenSpace:
 		itsObjectCountPopUp = itsSlotCountPopUps[ObjectSlotSeveral];	//	version 5's "Number", now the first row's
 
 		//	another kind, how many in all, and new points (version 6.0.1)
-		y -= OBJECT_ROW_PITCH + 6.0;
-		itsAddKindButton = [NSButton buttonWithTitle:@"Add a kind" target:self action:@selector(deepTilingAddKind:)];
-		[itsAddKindButton setFrame:NSMakeRect(DTP_TAB_MARGIN + 21.0, y - 5.0, theKindX - DTP_TAB_MARGIN - 15.0, 32.0)];
+		theLowerTop = y;	//	the views from here down move up with fewer rows
+		y -= DTP_PILL_ROW;
+		itsAddKindButton = [CurvedSpacesButton buttonWithTitle:@"Add a kind" target:self action:@selector(deepTilingAddKind:)];
+		[itsAddKindButton setFrame:InPillRow(DTP_MARGIN, y, theTitleW)];
 		[itsAddKindButton setExplanation:@"Adds another kind of object, several in every tile, with its own row of settings. Use it to mix kinds, such as spirals with "
 			@"ellipticals."];
 		[theTab addSubview:itsAddKindButton];
-		itsSeveralTotalLabel = AddLabel(theTab, @"", NSMakeRect(theKindX + 3.0, y + 3.0, theSizeX - theKindX + 20.0, 18.0), true);
-		itsObjectNewPositionsButton = [NSButton buttonWithTitle:@"New positions"
+		itsSeveralTotalLabel = AddLabel(theTab, @"", NoteInRow(theKindX + 2.0, y, 220.0, DTP_PILL_ROW), true);
+		itsObjectNewPositionsButton = [CurvedSpacesButton buttonWithTitle:@"New positions"
 								target:self action:@selector(deepTilingObjectNewPositions:)];
-		[itsObjectNewPositionsButton setFrame:NSMakeRect(theLumX - 6.0, y - 5.0, W - DTP_TAB_MARGIN - theLumX + 12.0, 32.0)];
+		[itsObjectNewPositionsButton setFrame:InPillRow(theLumX - 8.0, y, W - DTP_MARGIN - theLumX + 8.0)];
 		[itsObjectNewPositionsButton setExplanation:@"Moves the several objects of each tile to new points. Press it until you like the arrangement."];
 		[theTab addSubview:itsObjectNewPositionsButton];
-		theLowerTop = y + 27.5;	//	the views from here down move up with fewer rows
 
 		//	Added December 2026 (version 6.1):  how many of the tiles show their objects, chosen
 		//	at random or spread evenly;  the trends with distance and the scatter of the numbers
 		//	several per tile are in a popover (see -makeFillPopoverForSlot:).  (Since each row got its
 		//	own fill, these set every row at once, and each row's … button opens its own popover.)
-		y -= OBJECT_ROW_PITCH + 4.0;
-		theLabel = AddLabel(theTab, @"Tiles filled:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, theTitleW, 20.0), false);
+		y -= DTP_PILL_ROW;
+		theLabel = AddLabel(theTab, @"Tiles filled:", LabelInRow(DTP_MARGIN, y, theTitleW, DTP_PILL_ROW), false);
 		AttachRestoreDefaultMenu(theLabel, kSettingTileFillGroup, self);
-		itsFillSlider = AddSlider(theTab, NSMakeRect(theKindX, y - 1.0, theKindWidth - theValueW - 6.0, 24.0), 0.0, 100.0,
+		itsFillSlider = AddSlider(theTab, InRow(theKindX, y, theKindWidth - theValueW - 2.0, DTP_LINE_HEIGHT, DTP_PILL_ROW), 0.0, 100.0,
 								self, @selector(deepTilingFillPercentChanged:), kSettingTileFillGroup);
 		[itsFillSlider setExplanation:@"Sets how many of the tiles show their objects, for all the rows at once. Lower it to leave some tiles empty; the tile where you start "
 			@"always shows its own."];
-		itsFillValue = AddLabel(theTab, @"", NSMakeRect(theKindX + theKindWidth - theValueW - 5.0, y + 3.0, theValueW + 8.0, 18.0), true);
-		itsFillEvenlyPopUp = AddPopUp(theTab, NSMakeRect(theSizeX - 3.0, y - 3.0, theLumX - theSizeX - 2.0, 28.0),
+		itsFillValue = AddLabel(theTab, @"", NoteInRow(theKindX + theKindWidth - theValueW, y, theValueW, DTP_PILL_ROW), true);
+		itsFillEvenlyPopUp = AddPopUp(theTab, InPillRow(theSizeX - 2.0, y, theLumX - theSizeX - 6.0),
 								self, @selector(deepTilingFillEvenlyChanged:));
 		[itsFillEvenlyPopUp addItemWithTitle:@"Random"];
 		[[itsFillEvenlyPopUp lastItem] setTag:0];
@@ -7428,42 +7424,41 @@ CleanUpOpenSpace:
 		[[itsFillEvenlyPopUp itemAtIndex:1] setExplanation:@"Spreads the filled tiles out by a rule, so that fewer of them are neighbors."];
 		[itsFillEvenlyPopUp setExplanation:@"Chooses which tiles are filled: each by chance, or by a rule that spreads the filled tiles out so that fewer of them are neighbors. "
 			@"It matters only when less than 100% are filled."];
-		itsFillOptionsButton = [NSButton buttonWithTitle:@"Fill…" target:self action:@selector(deepTilingFillOptions:)];
-		[itsFillOptionsButton setFrame:NSMakeRect(theLumX - 6.0, y - 5.0, W - DTP_TAB_MARGIN - theLumX + 12.0, 32.0)];
+		itsFillOptionsButton = [CurvedSpacesButton buttonWithTitle:@"Fill…" target:self action:@selector(deepTilingFillOptions:)];
+		[itsFillOptionsButton setFrame:InPillRow(theLumX - 8.0, y, W - DTP_MARGIN - theLumX + 8.0)];
 		[itsFillOptionsButton setExplanation:@"Opens more settings for all the rows at once: how the filled tiles and the numbers of objects change with distance from the start. "
 			@"A check mark here means that some differ from the usual."];
 		[theTab addSubview:itsFillOptionsButton];
 	}
 
-	y -= 52.0;	//	version 6.0.1:  three lines (was 38 and 34)
-	itsObjectSummary = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 48.0), true);
+	itsObjectSummary = AddLabel(theTab, @"", NoteBelow(DTP_MARGIN, &y, W - 2.0*DTP_MARGIN, 3), true);
 
 	//	Added November 2026 (version 6.0.1):  the views below the rows of several per tile,
 	//	which move up when fewer rows are shown (see -layOutObjectRows).
 	{
 		NSMutableArray<NSView *>	*theViews	= [NSMutableArray array];
-		NSMutableArray<NSNumber *>	*theBaseYs	= [NSMutableArray array];
+		NSMutableArray<NSNumber *>	*theDepths	= [NSMutableArray array];
 
 		for (NSView *theView in [theTab subviews])
 			if (NSMaxY([theView frame]) <= theLowerTop)
 			{
 				[theViews addObject:theView];
-				[theBaseYs addObject:@([theView frame].origin.y)];
+				[theDepths addObject:@(H - NSMinY([theView frame]))];
 			}
 		itsObjectsLowerViews	= theViews;
-		itsObjectsLowerBaseYs	= theBaseYs;
+		itsObjectsLowerDepths	= theDepths;
 		itsObjectRowsLaidOut	= MAX_SEVERAL_KINDS;	//	as built
 	}
 
 	//	==== Light ====
 	theTab							= AddTab(itsTabView, @"Light");
 	itsTabContents[DTP_TAB_LIGHT]	= theTab;	//	version 6.0.1:  was 4;  version 6.3.6:  5th of 5
-	y								= H - DTP_TAB_MARGIN - 24.0;
+	y								= H - DTP_PILL_ROW;
 
 	//	Added December 2026 (version 6.1.1):  the distance law, in every geometry
-	theLabel = AddLabel(theTab, @"Distance law:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	theLabel = AddLabel(theTab, @"Distance law:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingDistanceLaw, self);
-	itsDistanceLawPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+	itsDistanceLawPopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(deepTilingDistanceLawChanged:));
 	[itsDistanceLawPopUp addItemWithTitle:@"de Sitter (z + 1 = cosh d, D_L = tanh d)"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawDeSitter];
@@ -7490,57 +7485,57 @@ CleanUpOpenSpace:
 		@"geometry; change it to compare them."];	//	version 6.3.15
 
 	//	Added December 2026 (version 6.2):  the de Sitter view, with a note on what it does in this space
-	y -= 30.0;
-	itsDeSitterViewCheckbox = AddCheckbox(theTab, @"de Sitter view", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH + 4.0, 20.0),
+	//	(The box's name stands beside the note's first line.)
+	y -= 38.0;
+	itsDeSitterViewCheckbox = AddCheckbox(theTab, @"de Sitter view", NSMakeRect(DTP_MARGIN, y + 14.0, DTP_LABEL_WIDTH, DTP_LINE_HEIGHT),
 							self, @selector(deepTilingDeSitterViewChanged:));
 	[itsDeSitterViewCheckbox setExplanation:@"Shows the space as de Sitter's static universe, where objects keep their true size however far away they are. Use it to see how full "
 		@"his sky would be."];
 	AttachRestoreDefaultMenu(itsDeSitterViewCheckbox, kSettingDeSitterView, self);
-	itsDeSitterViewNote = AddLabel(theTab, @"", NSMakeRect(theControlX, y - 8.0, W - theControlX - DTP_TAB_MARGIN, 30.0), true);
-	y -= 4.0;	//	room for the note's second line
+	itsDeSitterViewNote = AddLabel(theTab, @"", NSMakeRect(DTP_CONTROL_X, y + 3.0, DTP_LIST_WIDTH, 2.0*DTP_NOTE_LINE + 1.0), true);
 
 	//	Added December 2026 (version 6.3.2):  "Limit at z = 255", below the note, for hyperbolic spaces only
-	y -= 26.0;
+	y -= DTP_LINE_ROW;
 	itsDeSitterLimitCheckbox = AddCheckbox(theTab, @"Limit at z = 255",
-							NSMakeRect(theControlX, y + 2.0, W - theControlX - DTP_TAB_MARGIN, 20.0),
+							InLineRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(deepTilingDeSitterLimitChanged:));
 	[itsDeSitterLimitCheckbox setExplanation:@"Leaves out every object whose redshift is 255 or more, as versions 6.2 and 6.3 did. Use it to compare, or when the far sky is too full."];
 	AttachRestoreDefaultMenu(itsDeSitterLimitCheckbox, kSettingDeSitterLimit, self);
 
-	y -= 32.0;
-	itsFogCheckbox = AddCheckbox(theTab, @"Fog", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
+	y -= DTP_LINE_ROW;
+	itsFogCheckbox = AddCheckbox(theTab, @"Fog", InLineRow(DTP_MARGIN, y, DTP_LABEL_WIDTH),
 							self, @selector(deepTilingFogChanged:));
 	[itsFogCheckbox setExplanation:@"Dims things with distance, as fog would. Use it to see which tiles are near and which are far."];
 	AttachRestoreDefaultMenu(itsFogCheckbox, kSettingFog, self);
-	itsFogLengthSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+	itsFogLengthSlider = AddSlider(theTab, InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH),
 							log2(MIN_FOG_LENGTH), log2(MAX_FOG_LENGTH),
 							self, @selector(deepTilingFogLengthChanged:), kSettingFogLength);
 	[itsFogLengthSlider setExplanation:@"Sets how thick the fog is: at the distance λ, a little more than a third of the light is left. Move it right to see farther."];
-	itsFogLengthValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	itsFogLengthValue = AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW), false);
 
-	y -= 28.0;
+	y -= DTP_LINE_ROW;
 	itsDimmingCheckbox = AddCheckbox(theTab, @"Inverse-square dimming",
-							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandDimming:));
+							InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(commandDimming:));
 	AttachRestoreDefaultMenu(itsDimmingCheckbox, kSettingDimming, self);
 	//	Added December 2026 (version 6.3.9):  which images it dims.
 	[itsDimmingCheckbox setExplanation:@"Dims stars, point sources, walls and your own images with distance, as the light of a real source would dim. Galaxies and other large "
 		@"objects already dim as they shrink."];
 
 	//	Added November 2026 (version 6):  "Full brightness to:  D_L = D₀", on a log10 scale
-	y -= 30.0;
-	theLabel = AddLabel(theTab, @"Full brightness to:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_LINE_ROW;
+	theLabel = AddLabel(theTab, @"Full brightness to:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingDimmingReference, self);
-	itsDimmingReferenceSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+	itsDimmingReferenceSlider = AddSlider(theTab, InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH),
 							log10(MIN_DIMMING_REFERENCE), log10(MAX_DIMMING_REFERENCE),
 							self, @selector(deepTilingDimmingReferenceChanged:), kSettingDimmingReference);
 	[itsDimmingReferenceSlider setExplanation:@"Sets the distance out to which nothing is dimmed; beyond it, the light falls with the square of the distance. Raise it if too much "
 		@"is dark."];
-	itsDimmingReferenceValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	itsDimmingReferenceValue = AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW), false);
 
-	y -= 32.0;
-	theLabel = AddLabel(theTab, @"Redshift colors:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_PILL_ROW;
+	theLabel = AddLabel(theTab, @"Redshift colors:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingRedshiftColors, self);
-	itsRedshiftPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+	itsRedshiftPopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(deepTilingRedshiftColoringChanged:));
 	[itsRedshiftPopUp addItemWithTitle:@"None"];
 	[[itsRedshiftPopUp lastItem] setTag:RedshiftColoringNone];
@@ -7553,73 +7548,70 @@ CleanUpOpenSpace:
 	[[itsRedshiftPopUp lastItem] setExplanation:@"Runs from blue through cyan, green and yellow to red. Use it to tell redshifts apart that lie close together."];
 	[itsRedshiftPopUp setExplanation:@"Tints each image by its redshift, in the colors of the bar below. Use it to see how far away things are."];
 
-	y -= 30.0;
+	y -= DTP_LINE_ROW;
 	itsRedshiftColorBar = [[CurvedSpacesRedshiftColorBar alloc] initWithFrame:
-							NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 26.0)];
+							InRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH, 26.0, DTP_LINE_ROW)];
 	[itsRedshiftColorBar setExplanation:@"Shows which color stands for which redshift, from 0 on the left to the end of the range on the right."];	//	version 6.3.15
 	[theTab addSubview:itsRedshiftColorBar];
 
 	//	Added November 2026 (version 6):  "Redshift color range", z_max, on a log10 scale
 	//	(replaces version 3's "h = R at d")
-	y -= 32.0;
-	theLabel = AddLabel(theTab, @"Redshift color range:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH + 8.0, 20.0), false);
+	y -= DTP_LINE_ROW;
+	theLabel = AddLabel(theTab, @"Redshift color range:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH + 2.0, DTP_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingRedshiftRange, self);
-	itsRedshiftRangeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+	itsRedshiftRangeSlider = AddSlider(theTab, InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH),
 							log10(MIN_REDSHIFT_RANGE), log10(MAX_REDSHIFT_RANGE),
 							self, @selector(deepTilingRedshiftRangeChanged:), kSettingRedshiftRange);
 	[itsRedshiftRangeSlider setExplanation:@"Sets the redshift that takes the last color. Lower it to spread the colors over nearer objects."];
-	itsRedshiftRangeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	itsRedshiftRangeValue = AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW), false);
 
 	//	Added December 2026 (version 6.2):  "Black beyond the range (Olbers)", below the range's slider
-	y -= DTP_BLACK_BEYOND_ROW_HEIGHT;
+	y -= DTP_LINE_ROW;
 	itsBlackBeyondRangeCheckbox = AddCheckbox(theTab, @"Black beyond the range (Olbers)",
-							NSMakeRect(theControlX, y + 2.0, W - theControlX - DTP_TAB_MARGIN, 20.0),
+							InLineRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(deepTilingBlackBeyondRangeChanged:));
 	[itsBlackBeyondRangeCheckbox setExplanation:@"Fades images out as their redshift nears the end of the range, as light shifted into the infrared can't be seen. Use it to see how "
 		@"redshift can darken the night sky (Olbers' paradox)."];
 	AttachRestoreDefaultMenu(itsBlackBeyondRangeCheckbox, kSettingBlackBeyondRange, self);
 
-	y -= 46.0;
-	itsDimmingNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 44.0), true);
+	itsDimmingNote = AddLabel(theTab, @"", NoteBelow(DTP_MARGIN, &y, W - 2.0*DTP_MARGIN, 3), true);
 
 	//	Brightness, on a log2 scale from 1/16 to 256
-	y -= 32.0;
-	theLabel = AddLabel(theTab, @"Brightness:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_PILL_ROW;
+	theLabel = AddLabel(theTab, @"Brightness:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingBrightness, self);
-	itsBrightnessSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth - 66.0, 24.0),
+	itsBrightnessSlider = AddSlider(theTab, InRow(DTP_CONTROL_X, y, 180.0, DTP_LINE_HEIGHT, DTP_PILL_ROW),
 							log2(MIN_BRIGHTNESS), log2(MAX_BRIGHTNESS),
 							self, @selector(deepTilingBrightnessChanged:), kSettingBrightness);
 	[itsBrightnessSlider setExplanation:@"Makes the whole view brighter or darker, like the exposure of a camera. Double-click it for 1×, the images' own colors."];
-	itsBrightnessResetButton = [NSButton buttonWithTitle:@"Reset" target:self action:@selector(deepTilingBrightnessReset:)];	//	version 6.3.15:  was "1×"
-	[itsBrightnessResetButton setFrame:NSMakeRect(theControlX + theControlWidth - 62.0, y - 4.0, 66.0, 30.0)];
+	itsBrightnessResetButton = [CurvedSpacesButton buttonWithTitle:@"Reset" target:self action:@selector(deepTilingBrightnessReset:)];	//	version 6.3.15:  was "1×"
+	[itsBrightnessResetButton setFrame:InPillRow(DTP_CONTROL_X + 188.0, y, 74.0)];
 	[itsBrightnessResetButton setExplanation:@"Brings the brightness back to 1×, which shows the images in their own colors."];
 	[theTab addSubview:itsBrightnessResetButton];
-	itsBrightnessValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+	itsBrightnessValue = AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_PILL_ROW), false);
 
-	y -= 28.0;
+	y -= DTP_LINE_ROW;
 	itsLightBackgroundCheckbox = AddCheckbox(theTab, @"Light background",
-							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandLightBackground:));
+							InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(commandLightBackground:));
 	[itsLightBackgroundCheckbox setExplanation:@"Draws the view on white instead of black. Use it for printing, or for pictures in a paper."];	//	version 6.3.15
 	AttachRestoreDefaultMenu(itsLightBackgroundCheckbox, kSettingLightBackground, self);
-	y -= 34.0;
-	itsDepthCueNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
+	itsDepthCueNote = AddLabel(theTab, @"", NoteBelow(DTP_MARGIN, &y, W - 2.0*DTP_MARGIN, 2), true);
 
 	//	==== Synthetic (added December 2026, version 6.3.13) ====
 	theTab								= AddTab(itsTabView, @"Synthetic");
 	itsTabContents[DTP_TAB_SYNTHETIC]	= theTab;
-	y									= H - DTP_TAB_MARGIN - 20.0;
+	y									= H - DTP_LINE_ROW;
 	itsSyntheticCheckbox = AddCheckbox(theTab, @"Show a synthetic deep field in place of the tiling",
-							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(syntheticCheckboxChanged:));
+							InLineRow(DTP_MARGIN, y, W - 2.0*DTP_MARGIN), self, @selector(syntheticCheckboxChanged:));
 	[itsSyntheticCheckbox setExplanation:@"Fills the view with made-up galaxies at the numbers, sizes and colors measured nearby, as de Sitter's universe would show them. Turning it "
 		@"off brings back what you had."];
 	AttachRestoreDefaultMenu(itsSyntheticCheckbox, SyntheticKey(SyntheticSettingOn), self);
-	y -= 18.0;
-	itsSyntheticNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 16.0), true);
+	itsSyntheticNote = AddLabel(theTab, @"", NoteBelow(DTP_MARGIN + DTP_BOX_INDENT, &y, W - 2.0*DTP_MARGIN - DTP_BOX_INDENT, 1), true);
 
-	y -= 32.0;
-	theLabel = AddLabel(theTab, @"Starting values:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_PILL_ROW;
+	theLabel = AddLabel(theTab, @"Starting values:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingSyntheticGroup, self);
-	itsSyntheticStartPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+	itsSyntheticStartPopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(syntheticStartChosen:));
 	[itsSyntheticStartPopUp addItemWithTitle:@"Closest to the Ultra Deep Field"];
 	[[itsSyntheticStartPopUp lastItem] setTag:SyntheticStartClosest];
@@ -7634,13 +7626,12 @@ CleanUpOpenSpace:
 	[[itsSyntheticStartPopUp lastItem] setEnabled:NO];
 	[itsSyntheticStartPopUp setExplanation:@"Sets all the values below at once: the closest match to Hubble's picture, or what is measured nearby, unchanged. Use it as the start for "
 		@"your own."];
-	y -= 30.0;
-	itsSyntheticStartNote = AddLabel(theTab, @"", NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 30.0), true);
+	itsSyntheticStartNote = AddLabel(theTab, @"", NoteBelow(DTP_CONTROL_X, &y, DTP_LIST_WIDTH, 2), true);
 
-	y -= 30.0;
-	theLabel = AddLabel(theTab, @"Radius R:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_PILL_ROW;
+	theLabel = AddLabel(theTab, @"Radius R:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, SyntheticKey(SyntheticSettingRadius), self);
-	itsSyntheticRadiusPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+	itsSyntheticRadiusPopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(syntheticChoiceMade:));
 	[itsSyntheticRadiusPopUp addItemWithTitle:@"Matched to the Ultra Deep Field's count"];
 	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadiusMatched];
@@ -7664,10 +7655,10 @@ CleanUpOpenSpace:
 		//	The slider of a custom R comes first, below R's choices, and then the density rule's choices.
 		if (k == 1)
 		{
-			y -= 30.0;
-			theLabel = AddLabel(theTab, @"Spread evenly:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+			y -= DTP_PILL_ROW;
+			theLabel = AddLabel(theTab, @"Spread evenly:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 			AttachRestoreDefaultMenu(theLabel, SyntheticKey(SyntheticSettingDensity), self);
-			itsSyntheticDensityPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
+			itsSyntheticDensityPopUp = AddPopUp(theTab, InPillRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 									self, @selector(syntheticChoiceMade:));
 			[itsSyntheticDensityPopUp addItemWithTitle:@"Through space"];
 			[[itsSyntheticDensityPopUp lastItem] setTag:SyntheticThroughSpace];
@@ -7677,106 +7668,71 @@ CleanUpOpenSpace:
 			[[itsSyntheticDensityPopUp lastItem] setExplanation:@"Shows all the galaxies of a tile in each of its images, near or far. The far sky is much fuller with it."];
 			[itsSyntheticDensityPopUp setExplanation:@"Chooses how the galaxies are spread: evenly through de Sitter's space, or as many in every image of a tile. Through space, far tiles "
 				@"show fewer of their galaxies."];
-			y -= 2.0;
 		}
 		y -= SYNTHETIC_ROW_PITCH;
-		theLabel = AddLabel(theTab, @(gSyntheticSliders[k].itsLabel), NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+		theLabel = AddLabel(theTab, @(gSyntheticSliders[k].itsLabel), LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, SYNTHETIC_ROW_PITCH), false);
 		AttachRestoreDefaultMenu(theLabel, SyntheticKey(gSyntheticSliders[k].itsSetting), self);
-		itsSyntheticSliders[k] = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
+		itsSyntheticSliders[k] = AddSlider(theTab, InRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH, DTP_LINE_HEIGHT, SYNTHETIC_ROW_PITCH),
 								(gSyntheticSliders[k].itsLogFlag ? log10(gSyntheticSliders[k].itsMin) : gSyntheticSliders[k].itsMin),
 								(gSyntheticSliders[k].itsLogFlag ? log10(gSyntheticSliders[k].itsMax) : gSyntheticSliders[k].itsMax),
 								self, @selector(syntheticSliderChanged:), SyntheticKey(gSyntheticSliders[k].itsSetting));
 		[itsSyntheticSliders[k] setExplanation:@(gSyntheticSliders[k].itsExplanation)];
-		itsSyntheticValues[k] = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
+		itsSyntheticValues[k] = AddLabel(theTab, @"", LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, SYNTHETIC_ROW_PITCH), false);
 	}
 
-	y -= 26.0;
-	itsSyntheticBlurCheckbox = AddCheckbox(theTab, @"Hubble's blur", NSMakeRect(DTP_TAB_MARGIN, y, theControlX - DTP_TAB_MARGIN, 20.0),
+	y -= DTP_LINE_ROW;
+	itsSyntheticBlurCheckbox = AddCheckbox(theTab, @"Hubble's blur", InLineRow(DTP_MARGIN, y, DTP_LABEL_WIDTH),
 							self, @selector(syntheticCheckboxChanged:));
 	[itsSyntheticBlurCheckbox setExplanation:@"Blurs the picture as Hubble does, so that small galaxies look like those in its pictures. Turn it off for the sharpest view."];
 	AttachRestoreDefaultMenu(itsSyntheticBlurCheckbox, SyntheticKey(SyntheticSettingBlur), self);
-	itsSyntheticSkyCheckbox = AddCheckbox(theTab, @"The sky's glow and grain", NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 20.0),
+	itsSyntheticSkyCheckbox = AddCheckbox(theTab, @"The sky's glow and grain", InLineRow(DTP_CONTROL_X, y, DTP_LIST_WIDTH),
 							self, @selector(syntheticCheckboxChanged:));
 	[itsSyntheticSkyCheckbox setExplanation:@"Adds the faint glow and the grain that the empty sky has in Hubble's published picture. Turn it off for a clean black sky."];
 	AttachRestoreDefaultMenu(itsSyntheticSkyCheckbox, SyntheticKey(SyntheticSettingSky), self);
 
-	y -= 32.0;
-	theLabel = AddLabel(theTab, @"Field number:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
+	y -= DTP_PILL_ROW;
+	theLabel = AddLabel(theTab, @"Field number:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_PILL_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, SyntheticKey(SyntheticSettingFieldNumber), self);
-	itsSyntheticNumberText = [NSTextField textFieldWithString:@""];
-	[itsSyntheticNumberText setFrame:NSMakeRect(theControlX, y, 84.0, 22.0)];
+	itsSyntheticNumberText = [CurvedSpacesTextField textFieldWithString:@""];
+	[itsSyntheticNumberText setFrame:InRow(DTP_CONTROL_X, y, 92.0, LOOK_PILL_HEIGHT - 6.0, DTP_PILL_ROW)];
 	[itsSyntheticNumberText setAlignment:NSTextAlignmentRight];
 	[itsSyntheticNumberText setTarget:self];
 	[itsSyntheticNumberText setAction:@selector(syntheticNumberTyped:)];
 	[[itsSyntheticNumberText cell] setSendsActionOnEndEditing:YES];
 	[itsSyntheticNumberText setExplanation:@"Names the field: each number from 1 to 999,999 has its own galaxies. Type a number that you noted to bring the same field back."];
 	[theTab addSubview:itsSyntheticNumberText];
-	itsSyntheticNewFieldButton = [NSButton buttonWithTitle:@"New Field" target:self action:@selector(syntheticNewField:)];
-	[itsSyntheticNewFieldButton setFrame:NSMakeRect(theControlX + 88.0, y - 5.0, 110.0, 32.0)];
+	itsSyntheticNewFieldButton = [CurvedSpacesButton buttonWithTitle:@"New Field" target:self action:@selector(syntheticNewField:)];
+	[itsSyntheticNewFieldButton setFrame:InPillRow(DTP_CONTROL_X + 100.0, y, 110.0)];
 	[itsSyntheticNewFieldButton setExplanation:@"Makes another field, with a number chosen at random. Use it to see how much one field differs from another."];
 	[theTab addSubview:itsSyntheticNewFieldButton];
 
-	y -= 38.0;
-	itsSyntheticWidthButton = [NSButton buttonWithTitle:@"Ultra Deep Field's Width" target:self action:@selector(syntheticHubbleWidth:)];
-	[itsSyntheticWidthButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	y -= DTP_PILL_ROW;
+	itsSyntheticWidthButton = [CurvedSpacesButton buttonWithTitle:@"Ultra Deep Field's Width" target:self action:@selector(syntheticHubbleWidth:)];
+	[itsSyntheticWidthButton setFrame:InPillRow(DTP_MARGIN, y, DTP_HALF_WIDTH)];
 	[theTab addSubview:itsSyntheticWidthButton];
-	itsSyntheticBesideButton = [NSButton buttonWithTitle:@"Side by Side" target:self action:@selector(commandBesideRealField:)];	//	version 6.3.15:  was "Beside the Real Field"
-	[itsSyntheticBesideButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	itsSyntheticBesideButton = [CurvedSpacesButton buttonWithTitle:@"Side by Side" target:self action:@selector(commandBesideRealField:)];	//	version 6.3.15:  was "Beside the Real Field"
+	[itsSyntheticBesideButton setFrame:InPillRow(DTP_HALF_X, y, DTP_HALF_WIDTH)];
 	[theTab addSubview:itsSyntheticBesideButton];
 
-	//	Added December 2026 (version 6.3.6):  the tabs only as tall as the tallest tab's contents
-	//	(the Objects tab's, with all eight rows of several per tile), so that the panel with tabs is
-	//	no taller than it needs to be.  Every tab was built in the tab view's full height, from the
-	//	top down;  the tab view loses the height left over, and every tab's views move down by it.
-	//	(Before version 6.3.6 the panel kept its full height, which the four tabs needed then.)
+	//	Modified January 2027 (version 6.3.18):  every tab was built in the same height, from the top down.  Its
+	//	views keep their distance from its top, whatever height it's given, and the panel is as tall as the tab
+	//	that it shows needs.  (From version 6.3.6 to 6.3.17 every tab had the tallest one's height.)
+	for (i = 0; i < DTP_NUM_TABS; i++)
 	{
-		NSMutableArray<NSValue *>	*theFrames[DTP_NUM_TABS];
-		CGFloat						theTallest	= 0.0,
-									theLowest,
-									theShift;
-		NSRect						theFrame;
-		NSUInteger					j;
-
-		for (i = 0; i < DTP_NUM_TABS; i++)
-		{
-			theLowest		= H;
-			theFrames[i]	= [NSMutableArray array];
-			for (NSView *theView in [itsTabContents[i] subviews])
-			{
-				theLowest = fmin(theLowest, NSMinY([theView frame]));
-				[theFrames[i] addObject:[NSValue valueWithRect:[theView frame]]];
-			}
-			theTallest = fmax(theTallest, H - theLowest + DTP_TAB_MARGIN);
-		}
-		theShift = fmax(0.0, floor(H - theTallest));
-
-		theFrame				= [itsTabView frame];
-		theFrame.size.height	-= theShift;
-		[itsTabView setFrame:theFrame];
-		for (i = 0; i < DTP_NUM_TABS; i++)
-		{
-			[itsTabContents[i] setFrame:NSMakeRect(0.0, 0.0, W, H - theShift)];
-			for (j = 0; j < [theFrames[i] count]; j++)
-			{
-				theFrame			= [[theFrames[i] objectAtIndex:j] rectValue];
-				theFrame.origin.y	-= theShift;
-				[[[itsTabContents[i] subviews] objectAtIndex:j] setFrame:theFrame];
-			}
-		}
-		if (itsObjectsLowerBaseYs != nil)
-		{
-			NSMutableArray<NSNumber *>	*theBaseYs	= [NSMutableArray array];
-
-			for (NSNumber *theBaseY in itsObjectsLowerBaseYs)
-				[theBaseYs addObject:@([theBaseY doubleValue] - theShift)];
-			itsObjectsLowerBaseYs = theBaseYs;
-		}
-		itsTabsFormHeight = DTP_HEIGHT - theShift;
+		KeepSubviewsAtTop(itsTabContents[i]);
+		ExplainLabels(itsTabContents[i]);	//	version 6.3.15:  a label explains the control beside it
 	}
-
-	for (i = 0; i < DTP_NUM_TABS; i++)	//	version 6.3.15:  a label explains the control beside it
-		ExplainLabels(itsTabContents[i]);
+	(void) [self layOutBottomView];
 	ExplainLabels(itsBottomView);
+
+	itsTabsView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_WIDTH)];	//	(for now)
+	[itsTabsView setAutoresizesSubviews:NO];
+	itsTabBar = [[CurvedSpacesTabBar alloc]
+					initWithFrame:	NSMakeRect(DTP_TAB_BAR_MARGIN, 0.0, DTP_WIDTH - 2.0*DTP_TAB_BAR_MARGIN, DTP_TAB_BAR_HEIGHT)
+					tabView:		itsTabView];
+	[itsTabsView addSubview:itsTabBar];
+	[itsTabsView addSubview:itsTabView];
+	[itsTabView setDelegate:self];	//	see -tabView:didSelectTabViewItem:
 
 	[self layOutDeepTilingPanel];
 }
@@ -7791,18 +7747,14 @@ CleanUpOpenSpace:
 	//	Simple:	one column of the controls used most (see -makeSimplePanel).
 	//	The panel keeps its top left corner and stays on the screen;  if its contents
 	//	are larger than the screen, they scroll (up to version 6.3.14 only in the All view).
-	NSRect			theOldFrame,
-					theScreenFrame,
-					theFrame;
-	NSPoint			theTopLeft;
+	//	Modified January 2027 (version 6.3.18):  in the plain round look.  The views keep their own measures,
+	//	in which a button is 36 points tall, and the panel shows them larger (see -panelFactor).
 	NSView			*theRoot;
-	NSBox			*theBox;
-	NSSize			theTabSize,
-					theBoxSize[DTP_NUM_TABS],
-					theGridSize;
+	CurvedSpacesCard	*theCard;
 	CGFloat			theUsed[DTP_NUM_TABS],
 					theColumnHeight[DTP_GRID_COLUMNS],
-					theColumnWidth,
+					theFootHeight,
+					theGridWidth,
 					theGridHeight,
 					x,
 					y;
@@ -7815,47 +7767,22 @@ CleanUpOpenSpace:
 	static const unsigned int	theColumns[DTP_NUM_TABS]	= {0, 1, 1, 2, 0, 2};	//	version 6.3.13:  the three columns' heights
 																					//	come out much alike
 
-	if (itsDeepTilingPanel == nil || itsTabView == nil)
+	if (itsDeepTilingPanel == nil || itsTabsView == nil || itsPanelIsBeingLaidOut)
 		return;
+	itsPanelIsBeingLaidOut = true;	//	(the tab view tells its delegate about the tabs chosen below)
 
-	theOldFrame	= [itsDeepTilingPanel frame];
-	theTopLeft	= NSMakePoint(NSMinX(theOldFrame), NSMaxY(theOldFrame));
-	theScreenFrame = [self panelScreenRoom];
-	theTabSize	= [itsTabView contentRect].size;
-
-	[itsBottomView removeFromSuperview];
-	[itsTabView removeFromSuperview];
-	[itsSimpleView removeFromSuperview];
+	theFootHeight = [self layOutBottomView];
 
 	//	Each tab's contents go back to their tab, except in the All view.
-	if (itsPanelMode != DTP_PANEL_ALL)
+	if (itsPanelMode != DTP_PANEL_ALL && itsAllTabsView != nil)
 	{
 		for (i = 0; i < DTP_NUM_TABS; i++)
 		{
 			[itsTabContents[i] removeFromSuperview];
-			[itsTabContents[i] setFrameOrigin:NSZeroPoint];
 			[[itsTabView tabViewItemAtIndex:i] setView:itsTabContents[i]];
 			itsTabBoxes[i] = nil;
 		}
 		itsAllTabsView = nil;
-	}
-
-	if (itsPanelMode == DTP_PANEL_SIMPLE)
-	{
-		if (itsSimpleView == nil)
-			[self makeSimplePanel];
-		theRoot = [[NSView alloc] initWithFrame:[itsSimpleView bounds]];
-		[itsSimpleView setFrameOrigin:NSZeroPoint];
-		[theRoot addSubview:itsSimpleView];
-		[self showInPanel:theRoot];
-	}
-	else if (itsPanelMode == DTP_PANEL_TABS)
-	{
-		theRoot = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, itsTabsFormHeight)];	//	version 6.3.6:  was DTP_HEIGHT
-		[theRoot addSubview:itsTabView];
-		[itsBottomView setFrameOrigin:NSZeroPoint];
-		[theRoot addSubview:itsBottomView];
-		[self showInPanel:theRoot];
 
 		//	Let the tab view show its selected tab's (restored) view.
 		theSelectedIndex = [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]];
@@ -7864,88 +7791,169 @@ CleanUpOpenSpace:
 		[itsTabView selectTabViewItemAtIndex:(theSelectedIndex == 0 ? 1 : 0)];
 		[itsTabView selectTabViewItemAtIndex:theSelectedIndex];
 	}
+
+	if (itsPanelMode == DTP_PANEL_SIMPLE)
+	{
+		if (itsSimpleView == nil)
+			[self makeSimplePanel];
+		theRoot = itsSimpleView;
+	}
+	else if (itsPanelMode == DTP_PANEL_TABS)
+	{
+		if ([itsBottomView superview] != itsTabsView)
+			[itsTabsView addSubview:itsBottomView];
+		[self layOutTabsView];
+		theRoot = itsTabsView;
+	}
 	else
 	{
-		//	All tabs at once.  Each tab's view moves into a box of its own, as tall as the
+		//	All tabs at once.  Each tab's view moves into a card of its own, as tall as the
 		//	tab's contents (the Objects tab's with all four rows of several per tile),
 		//	and the tab view keeps empty placeholders.
+		for (theColumn = 0; theColumn < DTP_GRID_COLUMNS; theColumn++)
+			theColumnHeight[theColumn] = 0.0;
 		for (i = 0; i < DTP_NUM_TABS; i++)
 		{
 			//	(Version 6.1:  room for four rows of several per tile, as before, or for all the rows
 			//	present when there are more;  -layOutObjectRows lays the panel out again when they change.)
-			theUsed[i] = fmin(theTabSize.height, UsedHeight(itsTabContents[i])
-						+ (i == DTP_TAB_OBJECTS ? (MAX(4u, MAX(1u, itsObjectRowsLaidOut)) - MAX(1u, itsObjectRowsLaidOut)) * OBJECT_ROW_PITCH : 0.0));
-			theBox = [[NSBox alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 100.0)];
-			[theBox setTitle:theTitles[i]];
-			[theBox setContentViewMargins:NSZeroSize];
-			[theBox setFrameFromContentFrame:NSMakeRect(0.0, 0.0, theTabSize.width, theUsed[i])];
-			theBoxSize[i] = [theBox frame].size;
+			theUsed[i] = [self heightOfTab:i]
+						+ (i == DTP_TAB_OBJECTS ? (MAX(4u, MAX(1u, itsObjectRowsLaidOut)) - MAX(1u, itsObjectRowsLaidOut)) * OBJECT_ROW_PITCH : 0.0);
+			theColumn = theColumns[i];
+			theColumnHeight[theColumn] += (theColumnHeight[theColumn] > 0.0 ? DTP_GRID_GAP : 0.0) + CARD_HEADING_HEIGHT + theUsed[i];
 		}
-		theColumnWidth = theBoxSize[0].width;
-		for (theColumn = 0; theColumn < DTP_GRID_COLUMNS; theColumn++)
-			theColumnHeight[theColumn] = 0.0;
-		for (i = 0; i < DTP_NUM_TABS; i++)
-			theColumnHeight[theColumns[i]] += theBoxSize[i].height + (theColumnHeight[theColumns[i]] > 0.0 ? DTP_GRID_GAP : 0.0);
 		for (theColumn = 1; theColumn < DTP_GRID_COLUMNS; theColumn++)
 			if (theColumnHeight[theColumn] < theColumnHeight[theShortest])
 				theShortest = theColumn;
-		theGridHeight = theColumnHeight[theShortest] + DTP_STATUS_HEIGHT;
+		theGridHeight = theColumnHeight[theShortest] + theFootHeight;
 		for (theColumn = 0; theColumn < DTP_GRID_COLUMNS; theColumn++)
 			theGridHeight = fmax(theGridHeight, theColumnHeight[theColumn]);
-		theGridSize = NSMakeSize(
-			DTP_GRID_COLUMNS * theColumnWidth + (DTP_GRID_COLUMNS - 1) * DTP_GRID_GAP + 2.0 * DTP_GRID_MARGIN,
-			theGridHeight + 2.0 * DTP_GRID_MARGIN);
-		itsAllTabsView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theGridSize.width, theGridSize.height)];
+		theGridHeight	+= 2.0 * DTP_GRID_MARGIN;
+		theGridWidth	= DTP_GRID_COLUMNS * DTP_WIDTH + (DTP_GRID_COLUMNS - 1) * DTP_GRID_GAP + 2.0 * DTP_GRID_MARGIN;
+		itsAllTabsView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theGridWidth, theGridHeight)];
 
 		for (theColumn = 0; theColumn < DTP_GRID_COLUMNS; theColumn++)
 			theColumnHeight[theColumn] = 0.0;	//	now the height used so far
 		for (i = 0; i < DTP_NUM_TABS; i++)
 		{
 			theColumn	= theColumns[i];
-			x			= DTP_GRID_MARGIN + theColumn * (theColumnWidth + DTP_GRID_GAP);
-			y			= theGridSize.height - DTP_GRID_MARGIN - theColumnHeight[theColumn] - theBoxSize[i].height;
-			theColumnHeight[theColumn] += theBoxSize[i].height + DTP_GRID_GAP;
+			if (theColumnHeight[theColumn] > 0.0)
+				theColumnHeight[theColumn] += DTP_GRID_GAP;
+			theColumnHeight[theColumn] += CARD_HEADING_HEIGHT + theUsed[i];
+			x			= DTP_GRID_MARGIN + theColumn * (DTP_WIDTH + DTP_GRID_GAP);
+			y			= theGridHeight - DTP_GRID_MARGIN - theColumnHeight[theColumn];
 
-			[[itsTabView tabViewItemAtIndex:i] setView:
-				[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theTabSize.width, theTabSize.height)]];
+			if (itsTabBoxes[i] == nil)	//	(the tab view still has the tab's own view)
+				[[itsTabView tabViewItemAtIndex:i] setView:[[NSView alloc] initWithFrame:[itsTabView bounds]]];
+			theCard = [[CurvedSpacesCard alloc] initWithFrame:NSMakeRect(x, y, DTP_WIDTH, CARD_HEADING_HEIGHT + theUsed[i]) title:theTitles[i]];
 			[itsTabContents[i] removeFromSuperview];
-			//	The tab's top part shows;  the box's content view clips the rest.
-			[itsTabContents[i] setFrameOrigin:NSMakePoint(0.0, theUsed[i] - theTabSize.height)];
-
-			theBox = [[NSBox alloc] initWithFrame:NSMakeRect(x, y, theBoxSize[i].width, theBoxSize[i].height)];
-			[theBox setTitle:theTitles[i]];
-			[theBox setContentViewMargins:NSZeroSize];
-			[theBox setFrame:NSMakeRect(x, y, theBoxSize[i].width, theBoxSize[i].height)];
-			if ([[theBox contentView] respondsToSelector:@selector(setClipsToBounds:)])
-				[[theBox contentView] setClipsToBounds:YES];
-			[[theBox contentView] addSubview:itsTabContents[i]];
-			[itsAllTabsView addSubview:theBox];
-			itsTabBoxes[i] = theBox;
+			[itsTabContents[i] setFrame:[[theCard body] bounds]];	//	(its views stay at its top)
+			[[theCard body] addSubview:itsTabContents[i]];
+			[itsAllTabsView addSubview:theCard];
+			itsTabBoxes[i] = theCard;
 		}
 
-		//	The status area below the shortest column, its text lined up with the boxes'.
-		x = DTP_GRID_MARGIN + theShortest * (theColumnWidth + DTP_GRID_GAP);
-		y = theGridSize.height - DTP_GRID_MARGIN - theColumnHeight[theShortest] - DTP_STATUS_HEIGHT + DTP_GRID_GAP;
-		[itsBottomView setFrameOrigin:NSMakePoint(x - DTP_MARGIN, y)];
+		//	The status area below the shortest column, its text lined up with the cards'.
+		x = DTP_GRID_MARGIN + theShortest * (DTP_WIDTH + DTP_GRID_GAP);
+		y = theGridHeight - DTP_GRID_MARGIN - theColumnHeight[theShortest] - theFootHeight;
+		[itsBottomView setFrameOrigin:NSMakePoint(x, y)];
 		[itsAllTabsView addSubview:itsBottomView];
-		[self showInPanel:itsAllTabsView];
+		theRoot = itsAllTabsView;
 	}
 
-	//	Keep the panel's top left corner where it was, but on the screen.
-	theFrame		= [itsDeepTilingPanel frame];
-	theFrame.origin	= NSMakePoint(theTopLeft.x, theTopLeft.y - theFrame.size.height);
-	if (NSMaxX(theFrame) > NSMaxX(theScreenFrame))
-		theFrame.origin.x = NSMaxX(theScreenFrame) - theFrame.size.width;
-	if (theFrame.origin.x < NSMinX(theScreenFrame))
-		theFrame.origin.x = NSMinX(theScreenFrame);
-	if (NSMaxY(theFrame) > NSMaxY(theScreenFrame))
-		theFrame.origin.y = NSMaxY(theScreenFrame) - theFrame.size.height;
-	if (theFrame.origin.y < NSMinY(theScreenFrame))
-		theFrame.origin.y = NSMinY(theScreenFrame);
-	[itsDeepTilingPanel setFrame:theFrame display:YES];
-
+	[self showInPanel:theRoot factor:[self panelFactor]];
+	[itsTabBar refresh];
 	[itsPanelModePopUp	selectItemWithTag:itsPanelMode];
 	[itsSimpleModePopUp	selectItemWithTag:itsPanelMode];
+	itsPanelIsBeingLaidOut = false;
+}
+
+- (void)tabView:(NSTabView *)aTabView didSelectTabViewItem:(NSTabViewItem *)aTabViewItem
+{
+	//	Added January 2027 (version 6.3.18):  the panel is as tall as the tab that it shows needs.
+	if (aTabView != itsTabView || itsPanelIsBeingLaidOut)
+		return;
+	[itsTabBar refresh];
+	if (itsPanelMode == DTP_PANEL_TABS)
+		[self layOutDeepTilingPanel];
+}
+
+- (CGFloat)heightOfTab:(unsigned int)aTab
+{
+	//	Added January 2027 (version 6.3.18):  what a tab's contents take now, without the views that are hidden.
+	return UsedHeight(itsTabContents[aTab]);
+}
+
+- (CGFloat)layOutBottomView
+{
+	//	Added January 2027 (version 6.3.18):  gives the restore buttons, the list of the panel's forms and the
+	//	two texts below them their places, from the top down, and returns the height that they take.  The texts,
+	//	the count of tiles and what's said about the space, take as many lines as they need.
+	const CGFloat	W				= DTP_WIDTH,
+					theCountX		= 228.0,
+					theCountWidth	= W - DTP_MARGIN - theCountX,
+					theCountHeight	= fmax(DTP_NOTE_LINE + 1.0, HeightOfLabel(itsCountLabel, theCountWidth)),
+					thePanelRow		= fmax(DTP_PILL_ROW, theCountHeight + 8.0),
+					theSpaceHeight	= ([[itsSpaceLabel stringValue] length] > 0 ? HeightOfLabel(itsSpaceLabel, W - 2.0*DTP_MARGIN) : 0.0),
+					theHeight		= DTP_FOOT_MIN_HEIGHT + (thePanelRow - DTP_PILL_ROW) + (theSpaceHeight > 0.0 ? theSpaceHeight + 3.0 : 0.0);
+	CGFloat			y				= theHeight;
+
+	[itsBottomView setFrameSize:NSMakeSize(W, theHeight)];
+	[itsBottomLine setFrame:NSMakeRect(0.0, y - 6.0, W, 1.0)];
+	[itsBottomLine setHidden:(itsPanelMode == DTP_PANEL_ALL)];	//	(the cards have lines of their own)
+	y -= 11.0 + DTP_PILL_ROW;
+	[itsRestoreSpaceDefaultsButton	setFrame:InPillRow(DTP_MARGIN, y, DTP_HALF_WIDTH)];
+	[itsRestoreAllDefaultsButton	setFrame:InPillRow(DTP_HALF_X, y, DTP_HALF_WIDTH)];
+	y -= thePanelRow;
+	[itsPanelModeLabel	setFrame:LabelInRow(DTP_MARGIN, y, 46.0, thePanelRow)];
+	[itsPanelModePopUp	setFrame:InRow(DTP_MARGIN + 46.0, y, 150.0, LOOK_PILL_HEIGHT, thePanelRow)];
+	[itsCountLabel		setFrame:InRow(theCountX, y, theCountWidth, theCountHeight, thePanelRow)];
+	[itsSpaceLabel		setFrame:NSMakeRect(DTP_MARGIN, 8.0, W - 2.0*DTP_MARGIN, fmax(theSpaceHeight, 1.0))];
+	[itsSpaceLabel		setHidden:(theSpaceHeight == 0.0)];
+
+	return theHeight;
+}
+
+- (void)layOutTabsView
+{
+	//	Added January 2027 (version 6.3.18):  the form with tabs:  their bar, the tab that shows, and the
+	//	status area below it.
+	const NSInteger	theIndex	= [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]];
+	const CGFloat	theFoot		= NSHeight([itsBottomView frame]),
+					theTab		= [self heightOfTab:(theIndex >= 0 && theIndex < DTP_NUM_TABS ? (unsigned int) theIndex : DTP_TAB_SPACE)];
+
+	[itsTabsView	setFrameSize:NSMakeSize(DTP_WIDTH, theFoot + theTab + DTP_TAB_BAR_ROOM)];
+	[itsBottomView	setFrameOrigin:NSZeroPoint];
+	[itsTabView		setFrame:NSMakeRect(0.0, theFoot, DTP_WIDTH, theTab)];
+	[itsTabBar		setFrame:NSMakeRect(DTP_TAB_BAR_MARGIN, theFoot + theTab + DTP_TAB_BAR_ROOM - 4.0 - DTP_TAB_BAR_HEIGHT,
+								DTP_WIDTH - 2.0*DTP_TAB_BAR_MARGIN, DTP_TAB_BAR_HEIGHT)];
+}
+
+- (void)panelTextsDidChange
+{
+	//	Added January 2027 (version 6.3.18):  the panel grows when one of its texts needs another line, or when a
+	//	note that was empty has something to say.  It doesn't shrink before it's laid out again for another
+	//	reason, so that it stands still while the numbers change, and it waits while a slider is being dragged.
+	NSInteger		theIndex;
+	unsigned int	i;
+	bool			theFlag;
+
+	if (itsPanelMode == DTP_PANEL_SIMPLE || itsPanelIsBeingLaidOut || itsPanelScale == nil || [NSEvent pressedMouseButtons] != 0)
+		return;
+
+	theFlag = (HeightOfLabel(itsCountLabel, NSWidth([itsCountLabel frame])) > NSHeight([itsCountLabel frame]) + 0.5
+			|| ([[itsSpaceLabel stringValue] length] > 0
+			 && ([itsSpaceLabel isHidden] || HeightOfLabel(itsSpaceLabel, NSWidth([itsSpaceLabel frame])) > NSHeight([itsSpaceLabel frame]) + 0.5)));
+	if (itsPanelMode == DTP_PANEL_TABS)
+	{
+		theIndex	= [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]];
+		theFlag		= theFlag || (theIndex >= 0 && theIndex < DTP_NUM_TABS
+								&& [self heightOfTab:(unsigned int) theIndex] > NSHeight([itsTabView frame]) + 0.5);
+	}
+	else
+		for (i = 0; i < DTP_NUM_TABS; i++)
+			theFlag = theFlag || (itsTabBoxes[i] != nil && [self heightOfTab:i] > NSHeight([[itsTabBoxes[i] body] frame]) + 0.5);
+	if (theFlag)
+		[self layOutDeepTilingPanel];
 }
 
 - (NSRect)panelScreenRoom
@@ -7963,51 +7971,123 @@ CleanUpOpenSpace:
 	return theRoom;
 }
 
-- (NSSize)panelSize
+- (NSSize)panelRoom
 {
-	//	Added January 2027 (version 6.3.15):  how large the panel's contents may be, without its title bar.
+	//	Added January 2027 (version 6.3.18):  how large the panel's contents may be there, without its title bar.
 	const NSSize	theRoom		= [self panelScreenRoom].size,
 					theBorder	= [itsDeepTilingPanel frameRectForContentRect:NSZeroRect].size;
 
-	return ScrollingSize(itsPanelWholeSize,
-				NSMakeSize(theRoom.width - theBorder.width - 8.0, theRoom.height - theBorder.height - 4.0), ScrollBarWidth());
+	return NSMakeSize(theRoom.width - theBorder.width - 8.0, theRoom.height - theBorder.height - 4.0);
 }
 
-- (void)showInPanel:(NSView *)aRoot
+- (NSSize)panelSize
+{
+	//	Added January 2027 (version 6.3.15):  how large the panel shows its contents, or as much of them as the
+	//	screen has room for.
+	return ScrollingSize(itsPanelWholeSize, [self panelRoom], ScrollBarWidth());
+}
+
+- (CGFloat)panelFactor
+{
+	//	Added January 2027 (version 6.3.18):  how much larger than their own measures the panel shows its
+	//	contents:  the size that the user chose on the Preferences page, or the largest smaller one for which the
+	//	screen has the room.  All the tabs have one size, so that the letters don't change from tab to tab:  the
+	//	size at which every tab but the tallest fits.  (The tallest scrolls then.)  The Objects tab counts with
+	//	all its rows, so that another row doesn't change the size either.  With all the tabs at once the
+	//	size may be any between the steps.
+	const NSSize	theRoom		= [self panelRoom];
+	CGFloat			theHeight,
+					theTallest	= 0.0,
+					theSecond	= 0.0;
+	unsigned int	i;
+
+	if (itsPanelTestFactor > 0.0)
+		return itsPanelTestFactor;
+	if (itsPanelMode == DTP_PANEL_SIMPLE)
+		return LookFactorInSteps(NSWidth([itsSimpleView frame]), NSHeight([itsSimpleView frame]), theRoom.width, theRoom.height, ChosenLookFactor());
+	if (itsPanelMode == DTP_PANEL_ALL)
+		return LookFactorToFit(NSWidth([itsAllTabsView frame]), NSHeight([itsAllTabsView frame]), theRoom.width, theRoom.height,
+								DTP_GRID_SMALLEST, ChosenLookFactor());
+
+	for (i = 0; i < DTP_NUM_TABS; i++)
+	{
+		theHeight = [self heightOfTab:i]
+					+ (i == DTP_TAB_OBJECTS ? (MAX_SEVERAL_KINDS - MAX(1u, itsObjectRowsLaidOut)) * OBJECT_ROW_PITCH : 0.0);
+		if (theHeight > theTallest)
+		{
+			theSecond	= theTallest;
+			theTallest	= theHeight;
+		}
+		else
+			theSecond	= fmax(theSecond, theHeight);
+	}
+	return LookFactorInSteps(DTP_WIDTH, DTP_TAB_BAR_ROOM + theSecond + DTP_FOOT_ROOM, theRoom.width, theRoom.height, ChosenLookFactor());
+}
+
+- (void)showInPanel:(NSView *)aRoot factor:(CGFloat)aFactor
 {
 	//	Added January 2027 (version 6.3.15):  aRoot holds all of the panel's contents in their present form.  On a
 	//	screen without the room for them the panel is as large as the screen allows, and they scroll.  Laid out
 	//	again in the same form (with one more row of objects, say) they stay scrolled as far as they were;  a
-	//	form that has just been chosen shows its top.
+	//	form that has just been chosen shows its top, and so does a tab.
+	//	Modified January 2027 (version 6.3.18):  aFactor times as large as aRoot's own measures.
+	const NSInteger	theTab		= (itsPanelMode == DTP_PANEL_TABS ? [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]] : NSNotFound);
 	NSScrollView	*theScroll	= nil;
+	NSRect			theVisible;
 	NSPoint			theCorner	= NSZeroPoint;	//	how far they're scrolled, to the right and down
 	NSSize			theSize;
 
 	if ([[itsDeepTilingPanel contentView] isKindOfClass:[NSScrollView class]])
 		theScroll = (NSScrollView *) [itsDeepTilingPanel contentView];
-	if (theScroll != nil && itsPanelModeLaidOut == itsPanelMode)
-		theCorner = NSMakePoint(NSMinX([[theScroll contentView] bounds]), itsPanelWholeSize.height - NSMaxY([[theScroll contentView] bounds]));
+	if (theScroll != nil && itsPanelScale != nil && itsPanelModeLaidOut == itsPanelMode && itsPanelTabLaidOut == theTab)
+	{
+		theVisible	= [[theScroll contentView] bounds];
+		theCorner.x	= NSMinX(theVisible) * aFactor / [itsPanelScale factor];
+		theCorner.y	= (itsPanelWholeSize.height - NSMaxY(theVisible)) * aFactor / [itsPanelScale factor];
+	}
 	itsPanelModeLaidOut	= itsPanelMode;
-	itsPanelWholeSize	= [aRoot frame].size;
+	itsPanelTabLaidOut	= theTab;
+
+	//	The same view keeps its place in the panel, with the keyboard's control and all, unless the contents begin
+	//	to scroll now or no longer do.
+	if (itsPanelScale == nil || [itsPanelScale scaledView] != aRoot)
+	{
+		itsPanelScale = [[CurvedSpacesScaledView alloc] initWithView:aRoot factor:aFactor];
+		[itsPanelScale setKeepsSize:YES];
+	}
+	else
+		[itsPanelScale setFactor:aFactor];
+	itsPanelWholeSize	= NSMakeSize(ceil(aFactor * NSWidth([aRoot frame]) - 1.0e-6), ceil(aFactor * NSHeight([aRoot frame]) - 1.0e-6));
 	theSize				= [self panelSize];
 	if (NSEqualSizes(theSize, itsPanelWholeSize))
 	{
-		[itsDeepTilingPanel setContentView:aRoot];
-		[itsDeepTilingPanel setContentSize:theSize];
+		if ([itsDeepTilingPanel contentView] != itsPanelScale)
+		{
+			if (theScroll != nil)
+				[theScroll setDocumentView:nil];
+			[itsDeepTilingPanel setContentView:itsPanelScale];
+		}
+		[self setPanelContentSize:theSize];
+		[itsPanelScale fit];
 		return;
 	}
 
-	theScroll = [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, theSize}];
-	[theScroll setHasVerticalScroller:YES];
-	[theScroll setHasHorizontalScroller:YES];
-	[theScroll setAutohidesScrollers:YES];
-	if (theSize.width >= itsPanelWholeSize.width)
-		[theScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
-	[theScroll setBorderType:NSNoBorder];
-	[theScroll setDrawsBackground:NO];
-	[theScroll setDocumentView:aRoot];
-	[itsDeepTilingPanel setContentView:theScroll];
-	[itsDeepTilingPanel setContentSize:theSize];
+	if (theScroll == nil || [theScroll documentView] != itsPanelScale)
+	{
+		theScroll = [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, theSize}];
+		[theScroll setHasVerticalScroller:YES];
+		[theScroll setHasHorizontalScroller:YES];
+		[theScroll setAutohidesScrollers:YES];
+		[theScroll setBorderType:NSNoBorder];
+		[theScroll setDrawsBackground:NO];
+		[itsDeepTilingPanel setContentView:theScroll];
+		[itsPanelScale setAutoresizingMask:NSViewNotSizable];
+		[theScroll setDocumentView:itsPanelScale];
+	}
+	[theScroll setHorizontalScrollElasticity:(theSize.width >= itsPanelWholeSize.width ? NSScrollElasticityNone : NSScrollElasticityAutomatic)];
+	[itsPanelScale setFrame:(NSRect){NSZeroPoint, itsPanelWholeSize}];
+	[itsPanelScale fit];
+	[self setPanelContentSize:theSize];
 	[theScroll tile];
 	[[theScroll contentView] scrollToPoint:NSMakePoint(
 		fmax(0.0, fmin(theCorner.x, itsPanelWholeSize.width - NSWidth([[theScroll contentView] bounds]))),
@@ -8015,22 +8095,44 @@ CleanUpOpenSpace:
 	[theScroll reflectScrolledClipView:[theScroll contentView]];
 }
 
+- (void)setPanelContentSize:(NSSize)aSize
+{
+	//	Added January 2027 (version 6.3.18):  the panel keeps its top left corner where it is, but on the screen.
+	//	A tall tab can push it up.  It goes back with a shorter one, unless the user has moved it since.
+	const NSRect	theRoom		= [self panelScreenRoom];
+	NSRect			theFrame	= [itsDeepTilingPanel frame];
+	NSPoint			theCorner	= NSMakePoint(NSMinX(theFrame), NSMaxY(theFrame)),
+					thePlace;
+
+	if (itsPanelIsPushed && fabs(theCorner.x - itsPanelPushedTo.x) < 1.0 && fabs(theCorner.y - itsPanelPushedTo.y) < 1.0)
+		theCorner = itsPanelHome;
+	theFrame.size		= [itsDeepTilingPanel frameRectForContentRect:(NSRect){NSZeroPoint, aSize}].size;
+	thePlace.x			= fmax(NSMinX(theRoom), fmin(theCorner.x, NSMaxX(theRoom) - NSWidth(theFrame)));
+	thePlace.y			= fmin(NSMaxY(theRoom), fmax(theCorner.y, NSMinY(theRoom) + NSHeight(theFrame)));
+	itsPanelIsPushed	= (fabs(thePlace.x - theCorner.x) >= 1.0 || fabs(thePlace.y - theCorner.y) >= 1.0);
+	itsPanelHome		= theCorner;
+	itsPanelPushedTo	= thePlace;
+	theFrame.origin		= NSMakePoint(thePlace.x, thePlace.y - NSHeight(theFrame));
+	if ( ! NSEqualRects(theFrame, [itsDeepTilingPanel frame]) )
+		[itsDeepTilingPanel setFrame:theFrame display:[itsDeepTilingPanel isVisible]];
+}
+
 - (void)panelRoomDidChange:(NSNotification *)aNotification
 {
 	//	Added January 2027 (version 6.3.15):  the screen has changed (another resolution, a display unplugged, a Dock
 	//	that stays in sight now), or the scroll bars always show from now on.  The panel is laid out again if its
-	//	contents have to scroll now, or no longer have to.
-	if (itsDeepTilingPanel != nil && itsTabView != nil && itsPanelWholeSize.height > 0.0
-	 && ! NSEqualSizes([self panelSize], [[itsDeepTilingPanel contentView] frame].size))
+	//	contents have to scroll now, or no longer have to.  Version 6.3.18:  or if they have another size now,
+	//	which the user can choose as well (see LookFactorDidChangeNotification).
+	if (itsDeepTilingPanel != nil && itsPanelScale != nil && itsPanelWholeSize.height > 0.0
+	 && (fabs([self panelFactor] - [itsPanelScale factor]) > 1.0e-6
+	  || ! NSEqualSizes([self panelSize], [[itsDeepTilingPanel contentView] frame].size)))
 		[self layOutDeepTilingPanel];
 }
 
 - (NSView *)panelContents
 {
 	//	Added January 2027 (version 6.3.15):  for the tests' pictures, all of the panel's contents, also where they scroll.
-	NSView	*theView	= [itsDeepTilingPanel contentView];
-
-	return ([theView isKindOfClass:[NSScrollView class]] ? [(NSScrollView *) theView documentView] : theView);
+	return itsPanelScale;	//	version 6.3.18
 }
 
 //	Added November 2026 (version 6.0.1):  the Simple panel.
@@ -8044,17 +8146,16 @@ CleanUpOpenSpace:
 	//	Each control mirrors one in the tabs:  it shows what the original shows (MirrorControl()),
 	//	and a change goes to the original, whose own action then runs (-simpleControlChanged:).
 	//	The space buttons are their own, with the Space tab's action.
+	//	Modified January 2027 (version 6.3.18):  the rows of the plain round look, as in the tabs.
 	NSView			*v;
 	NSString		*theGroup		= nil;
 	NSButton		*theButton;
 	NSTextField		*theLabel;
-	CGFloat			W				= DTP_WIDTH,
-					theTop			= 2000.0,
-					y,
+	const CGFloat	W				= DTP_WIDTH,
+					theTop			= DTP_BUILD_HEIGHT,
+					theColumnX[2]	= {DTP_MARGIN, DTP_HALF_X};
+	CGFloat			y,
 					theColumnY[2],
-					theControlX		= DTP_MARGIN + DTP_LABEL_WIDTH + 6.0,
-					theValueX		= W - DTP_MARGIN - DTP_VALUE_WIDTH,
-					theControlWidth	= theValueX - 6.0 - theControlX,
 					theLowest;
 	unsigned int	theColumn		= 0,
 					s;
@@ -8066,7 +8167,7 @@ CleanUpOpenSpace:
 	itsSimpleSpaceButtons	= [NSMutableArray array];
 
 	//	The spaces, in two columns:  the first group on the left, the others on the right.
-	theColumnY[0] = theColumnY[1] = theTop - DTP_MARGIN;
+	theColumnY[0] = theColumnY[1] = theTop - 4.0;
 	for (NSDictionary *theSpace in ListedSpaces())
 	{
 		if ( ! [[theSpace objectForKey:@"Group"] isEqualToString:theGroup] )
@@ -8074,101 +8175,100 @@ CleanUpOpenSpace:
 			if (theGroup != nil)
 				theColumn = 1;
 			theGroup = [theSpace objectForKey:@"Group"];
-			theColumnY[theColumn] -= 20.0;
-			AddLabel(v, theGroup, NSMakeRect(DTP_MARGIN + theColumn * 0.5 * W, theColumnY[theColumn], 0.5 * W - DTP_MARGIN, 18.0), true);
+			theColumnY[theColumn] -= DTP_HEADING_ROW;
+			AddLabel(v, theGroup, NoteInRow(theColumnX[theColumn], theColumnY[theColumn], DTP_HALF_WIDTH, DTP_HEADING_ROW), true);
 		}
-		theColumnY[theColumn] -= 22.0;
-		theButton = [NSButton radioButtonWithTitle:[theSpace objectForKey:@"Title"] target:self action:@selector(deepTilingSpaceChosen:)];
-		[theButton setFrame:NSMakeRect(DTP_MARGIN + 8.0 + theColumn * 0.5 * W, theColumnY[theColumn], 0.5 * W - DTP_MARGIN - 8.0, 20.0)];
+		theColumnY[theColumn] -= DTP_RADIO_ROW;
+		theButton = [CurvedSpacesButton radioButtonWithTitle:[theSpace objectForKey:@"Title"] target:self action:@selector(deepTilingSpaceChosen:)];
+		[theButton setFrame:NSMakeRect(theColumnX[theColumn] + 8.0, theColumnY[theColumn], DTP_HALF_WIDTH - 8.0, DTP_LINE_HEIGHT)];
 		[theButton setIdentifier:[theSpace objectForKey:@"Path"]];
 		[theButton setExplanation:@"Opens this space with the settings and the view that you last had in it. Use it to change to another space with one click."];	//	version 6.3.15
 		[v addSubview:theButton];
 		[itsSimpleSpaceButtons addObject:theButton];
 	}
-	theColumnY[1] -= 38.0;
-	theButton = [NSButton buttonWithTitle:[itsBackToCenterButton title] target:self action:@selector(simpleControlChanged:)];
-	[theButton setFrame:NSMakeRect(0.5 * W - 6.0, theColumnY[1], 0.5 * W - DTP_MARGIN + 12.0, 32.0)];
+	theColumnY[1] -= DTP_PILL_ROW;
+	theButton = [CurvedSpacesButton buttonWithTitle:[itsBackToCenterButton title] target:self action:@selector(simpleControlChanged:)];
+	[theButton setFrame:InPillRow(DTP_HALF_X, theColumnY[1], DTP_HALF_WIDTH)];
 	[v addSubview:theButton];
 	[itsSimpleMirrors addObject:@[theButton, itsBackToCenterButton, @NO]];
 	y = fmin(theColumnY[0], theColumnY[1]);
 
 	//	Field of view and Draw out to, and the count of tiles drawn
-	y -= 36.0;
-	AddLabel(v, @"Field of view:", NSMakeRect(DTP_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	[self simpleSliderFor:itsFieldOfViewSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
-	[self simpleLabelFor:itsFieldOfViewValue frame:NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0) in:v small:false firstLine:false];
-	y -= 30.0;
-	AddLabel(v, @"Draw out to:", NSMakeRect(DTP_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	[self simpleSliderFor:itsDepthSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
-	[self simpleLabelFor:itsDepthValue frame:NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0) in:v small:false firstLine:false];
-	y -= 22.0;
-	[self simpleLabelFor:itsCountLabel frame:NSMakeRect(DTP_MARGIN, y, W - 2.0*DTP_MARGIN, 18.0) in:v small:true firstLine:true];
+	y -= DTP_LINE_ROW;
+	AddLabel(v, @"Field of view:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_LINE_ROW), false);
+	[self simpleSliderFor:itsFieldOfViewSlider frame:InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH) in:v];
+	[self simpleLabelFor:itsFieldOfViewValue frame:LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW) in:v small:false firstLine:false];
+	y -= DTP_LINE_ROW;
+	AddLabel(v, @"Draw out to:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_LINE_ROW), false);
+	[self simpleSliderFor:itsDepthSlider frame:InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH) in:v];
+	[self simpleLabelFor:itsDepthValue frame:LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW) in:v small:false firstLine:false];
+	[self simpleLabelFor:itsCountLabel frame:NoteBelow(DTP_MARGIN, &y, W - 2.0*DTP_MARGIN, 1) in:v small:true firstLine:true];
 
 	//	The four rows of objects, laid out as in the Objects tab
 	{
-		double		theTitleW		= 113.0,
-					theKindX		= DTP_MARGIN + theTitleW + 2.0,
-					theKindWidth	= 147.0,
-					theValueW		= 32.0,
-					theSizeX		= theKindX + theKindWidth + 4.0,
-					theSliderW		= floor(0.5 * (W - DTP_MARGIN - theSizeX - 2.0*theValueW - 4.0)),
-					theLumX			= theSizeX + theSliderW + theValueW + 4.0;
+		const CGFloat	theTitleW		= 122.0,
+						theKindX		= 142.0,
+						theKindWidth	= 134.0,
+						theSizeX		= 282.0,
+						theSliderW		=  62.0,
+						theSizeValueX	= 346.0,
+						theLumX			= 392.0,
+						theLumValueX	= 456.0;
 
-		y -= 30.0;
-		theLabel = AddLabel(v, @"Kind", NSMakeRect(theKindX + 3.0, y + 4.0, theKindWidth, 16.0), true);
-		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		y -= 22.0;
+		theLabel = AddLabel(v, @"Kind", NoteInRow(theKindX + 2.0, y, theKindWidth - 2.0, 22.0), true);
 		[theLabel setExplanation:@"What each row's objects look like. Each row below has a list of its own."];	//	version 6.3.15
-		theLabel = AddLabel(v, @"Size", NSMakeRect(theSizeX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
-		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		theLabel = AddLabel(v, @"Size", NoteInRow(theSizeX, y, theLumX - theSizeX - 4.0, 22.0), true);
 		[theLabel setExplanation:@"How large each row's objects are, compared with the usual size. Each row below has a slider of its own."];
-		theLabel = AddLabel(v, @"Luminosity", NSMakeRect(theLumX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
-		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		theLabel = AddLabel(v, @"Luminosity", NoteInRow(theLumX, y, W - DTP_MARGIN - theLumX, 22.0), true);
 		[theLabel setExplanation:@"How much light each row's objects give, compared with the usual. Each row below has a slider of its own."];
 		for (s = ObjectSlotCenter; s <= ObjectSlotSeveral; s++)
 		{
 			y -= OBJECT_ROW_PITCH;
-			theButton = AddCheckbox(v, theRowTitles[s], NSMakeRect(DTP_MARGIN, y + 2.0, theTitleW, 20.0), self, @selector(simpleControlChanged:));
+			theButton = AddCheckbox(v, theRowTitles[s], InRow(DTP_MARGIN, y, theTitleW, DTP_LINE_HEIGHT, OBJECT_ROW_PITCH), self, @selector(simpleControlChanged:));
 			[itsSimpleMirrors addObject:@[theButton, itsSlotShownCheckboxes[s], @NO]];
-			[itsSimpleMirrors addObject:@[AddPopUp(v, NSMakeRect(theKindX, y - 2.0, theKindWidth, 26.0), self, @selector(simpleControlChanged:)),
+			[itsSimpleMirrors addObject:@[AddPopUp(v, InRow(theKindX, y, theKindWidth, LOOK_PILL_HEIGHT, OBJECT_ROW_PITCH), self, @selector(simpleControlChanged:)),
 											itsSlotKindPopUps[s], @NO]];
-			[self simpleSliderFor:itsSlotSizeSliders[s] frame:NSMakeRect(theSizeX, y, theSliderW, 24.0) in:v];
-			[self simpleLabelFor:itsSlotSizeValues[s] frame:NSMakeRect(theSizeX + theSliderW + 2.0, y + 3.0, theValueW + 6.0, 18.0) in:v small:true firstLine:false];
-			[self simpleSliderFor:itsSlotLuminositySliders[s] frame:NSMakeRect(theLumX, y, theSliderW, 24.0) in:v];
-			[self simpleLabelFor:itsSlotLuminosityValues[s] frame:NSMakeRect(theLumX + theSliderW + 2.0, y + 3.0, theValueW + 6.0, 18.0) in:v small:true firstLine:false];
+			[self simpleSliderFor:itsSlotSizeSliders[s] frame:InRow(theSizeX, y, theSliderW, DTP_LINE_HEIGHT, OBJECT_ROW_PITCH) in:v];
+			[self simpleLabelFor:itsSlotSizeValues[s] frame:NoteInRow(theSizeValueX, y, theLumX - theSizeValueX - 2.0, OBJECT_ROW_PITCH) in:v small:true firstLine:false];
+			[self simpleSliderFor:itsSlotLuminositySliders[s] frame:InRow(theLumX, y, theSliderW, DTP_LINE_HEIGHT, OBJECT_ROW_PITCH) in:v];
+			[self simpleLabelFor:itsSlotLuminosityValues[s] frame:NoteInRow(theLumValueX, y, W - DTP_MARGIN - theLumValueX, OBJECT_ROW_PITCH) in:v small:true firstLine:false];
 		}
 	}
 
 	//	Walls, brightness and the legend
-	y -= 34.0;
-	theButton = AddCheckbox(v, [itsShowWallsCheckbox title], NSMakeRect(DTP_MARGIN, y, 0.5 * W - DTP_MARGIN, 20.0), self, @selector(simpleControlChanged:));
+	y -= DTP_LINE_ROW;
+	theButton = AddCheckbox(v, [itsShowWallsCheckbox title], InLineRow(DTP_MARGIN, y, DTP_HALF_WIDTH), self, @selector(simpleControlChanged:));
 	[itsSimpleMirrors addObject:@[theButton, itsShowWallsCheckbox, @NO]];
-	theButton = AddCheckbox(v, @"Maps", NSMakeRect(0.5 * W, y, 0.5 * W - DTP_MARGIN, 20.0), self, @selector(simpleControlChanged:));	//	version 6.3.14
+	theButton = AddCheckbox(v, @"Maps", InLineRow(DTP_HALF_X, y, DTP_HALF_WIDTH), self, @selector(simpleControlChanged:));	//	version 6.3.14
 	[itsSimpleMirrors addObject:@[theButton, itsMapsCheckbox, @NO]];
-	y -= 28.0;
-	AddLabel(v, @"Wall thickness:", NSMakeRect(DTP_MARGIN + 20.0, y + 2.0, DTP_LABEL_WIDTH - 20.0, 20.0), false);
-	[self simpleSliderFor:itsWallThicknessSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
-	[self simpleLabelFor:itsWallThicknessValue frame:NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0) in:v small:false firstLine:false];
-	y -= 32.0;
-	AddLabel(v, @"Brightness:", NSMakeRect(DTP_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-	[self simpleSliderFor:itsBrightnessSlider frame:NSMakeRect(theControlX, y, theControlWidth, 24.0) in:v];
-	[self simpleLabelFor:itsBrightnessValue frame:NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0) in:v small:false firstLine:false];
-	y -= 30.0;
-	theButton = AddCheckbox(v, [itsLegendCheckbox title], NSMakeRect(DTP_MARGIN, y, 0.5 * W, 20.0), self, @selector(simpleControlChanged:));
+	y -= DTP_LINE_ROW;
+	AddLabel(v, @"Wall thickness:", LabelInRow(DTP_MARGIN + DTP_BOX_INDENT, y, DTP_LABEL_WIDTH - DTP_BOX_INDENT, DTP_LINE_ROW), false);
+	[self simpleSliderFor:itsWallThicknessSlider frame:InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH) in:v];
+	[self simpleLabelFor:itsWallThicknessValue frame:LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW) in:v small:false firstLine:false];
+	y -= DTP_LINE_ROW;
+	AddLabel(v, @"Brightness:", LabelInRow(DTP_MARGIN, y, DTP_LABEL_WIDTH, DTP_LINE_ROW), false);
+	[self simpleSliderFor:itsBrightnessSlider frame:InLineRow(DTP_CONTROL_X, y, DTP_SLIDER_WIDTH) in:v];
+	[self simpleLabelFor:itsBrightnessValue frame:LabelInRow(DTP_VALUE_X, y, DTP_VALUE_WIDTH, DTP_LINE_ROW) in:v small:false firstLine:false];
+	y -= DTP_LINE_ROW;
+	theButton = AddCheckbox(v, [itsLegendCheckbox title], InLineRow(DTP_MARGIN, y, DTP_HALF_WIDTH), self, @selector(simpleControlChanged:));
 	[itsSimpleMirrors addObject:@[theButton, itsLegendCheckbox, @NO]];
-	theButton = AddCheckbox(v, @"Synthetic deep field", NSMakeRect(0.5 * W, y, 0.5 * W - DTP_MARGIN, 20.0), self, @selector(simpleControlChanged:));	//	version 6.3.13
+	theButton = AddCheckbox(v, @"Synthetic deep field", InLineRow(DTP_HALF_X, y, DTP_HALF_WIDTH), self, @selector(simpleControlChanged:));	//	version 6.3.13
 	[itsSimpleMirrors addObject:@[theButton, itsSyntheticCheckbox, @NO]];
 
 	//	The panel's form
-	y -= 40.0;
-	AddLabel(v, @"Panel:", NSMakeRect(DTP_MARGIN, y + 4.0, 48.0, 20.0), false);
-	itsSimpleModePopUp = AddPanelModePopUp(v, NSMakeRect(DTP_MARGIN + 46.0, y, 150.0, 28.0), self);
-	AddLabel(v, @"Tabs and All tabs at once have every control.", NSMakeRect(DTP_MARGIN + 206.0, y + 6.0, W - 2.0*DTP_MARGIN - 206.0, 18.0), true);
+	y -= 11.0;
+	[v addSubview:[[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(0.0, y + 5.0, W, 1.0)]];
+	y -= DTP_PILL_ROW;
+	AddLabel(v, @"Panel:", LabelInRow(DTP_MARGIN, y, 46.0, DTP_PILL_ROW), false);
+	itsSimpleModePopUp = AddPanelModePopUp(v, InPillRow(DTP_MARGIN + 46.0, y, 150.0), self);
+	AddLabel(v, @"Tabs and All tabs at once have every control.", NoteInRow(228.0, y, W - DTP_MARGIN - 228.0, DTP_PILL_ROW), true);
 
 	//	Trim the view to what it holds.
 	theLowest = theTop;
 	for (NSView *theView in [v subviews])
 		theLowest = fmin(theLowest, NSMinY([theView frame]));
-	theLowest -= DTP_MARGIN;
+	theLowest -= 8.0;
 	for (NSView *theView in [v subviews])
 		[theView setFrameOrigin:NSMakePoint(NSMinX([theView frame]), NSMinY([theView frame]) - theLowest)];
 	[v setFrameSize:NSMakeSize(W, theTop - theLowest)];
@@ -8753,7 +8853,7 @@ CleanUpOpenSpace:
 	[itsWallThicknessSlider setDoubleValue:1.0 - theAperture];	//	version 6
 	[itsWallThicknessSlider setDimmedBecause:(theWallsFlag ? nil : @"the walls are off")];
 	[itsWallThicknessValue setStringValue:[NSString stringWithFormat:@"%.0f%%", 100.0 * (1.0 - theAperture)]];
-	[itsWallThicknessValue setTextColor:(theWallsFlag ? [NSColor labelColor] : [NSColor tertiaryLabelColor])];
+	[itsWallThicknessValue setTextColor:LookNSColor(theWallsFlag ? LookText : LookQuietText)];	//	version 6.3.18
 
 	[itsVertexFigureSizeSlider setDoubleValue:log2(theVertexFigureScale)];
 	[itsVertexFigureSizeSlider setDimmedBecause:(theVertexFiguresFlag ? nil : @"the vertex figures are off")];
@@ -8894,6 +8994,7 @@ CleanUpOpenSpace:
 
 	[itsDepthCueNote setStringValue:(theCuesFlag ? @"" :
 		@"Fog length, dimming, redshift colors, brightness, the light background, the elliptical galaxy and the galaxy cluster need the version 3 GPU functions, which did not compile on this Mac.")];
+	[itsDepthCueNote setHidden:theCuesFlag];	//	version 6.3.18:  (the tab is as tall as what it shows)
 
 	//	---- Below the tabs ----
 
@@ -9390,6 +9491,7 @@ static double NarrowestFieldForDepth(
 
 	[self refreshOnOffButtons];	//	version 6.3.15
 	[self refreshSimplePanel];	//	version 6.0.1
+	[self panelTextsDidChange];	//	version 6.3.18
 }
 
 #pragma mark -
@@ -10968,14 +11070,17 @@ static double NarrowestFieldForDepth(
 	for (i = 0; i < [itsObjectsLowerViews count]; i++)
 	{
 		theOrigin	= [[itsObjectsLowerViews objectAtIndex:i] frame].origin;
-		theOrigin.y	= [[itsObjectsLowerBaseYs objectAtIndex:i] doubleValue] + (MAX_SEVERAL_KINDS - theNumKinds) * OBJECT_ROW_PITCH;
+		theOrigin.y	= NSHeight([itsTabContents[DTP_TAB_OBJECTS] frame]) - [[itsObjectsLowerDepths objectAtIndex:i] doubleValue]
+						+ (MAX_SEVERAL_KINDS - theNumKinds) * OBJECT_ROW_PITCH;	//	version 6.3.18:  from the tab's top
 		[[itsObjectsLowerViews objectAtIndex:i] setFrameOrigin:theOrigin];
 	}
 	theOldNumKinds			= itsObjectRowsLaidOut;
 	itsObjectRowsLaidOut	= theNumKinds;
 
 	//	Version 6.1:  the All view's Objects box has room for four rows;  with more, it grows.
-	if (itsPanelMode == DTP_PANEL_ALL && itsAllTabsView != nil && (theOldNumKinds > 4 || theNumKinds > 4))
+	//	Version 6.3.18:  and the panel with tabs is as tall as its tab.
+	if ((itsPanelMode == DTP_PANEL_ALL && itsAllTabsView != nil && (theOldNumKinds > 4 || theNumKinds > 4))
+	 || (itsPanelMode == DTP_PANEL_TABS && [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]] == DTP_TAB_OBJECTS))
 		[self layOutDeepTilingPanel];
 }
 
@@ -11837,24 +11942,23 @@ static double TwoFigures(
 #define FILL_POPOVER_MARGIN		14.0
 #define FILL_POPOVER_LABEL_W	92.0
 #define FILL_POPOVER_VALUE_W	54.0
-#define FILL_POPOVER_PITCH		28.0
+#define FILL_POPOVER_PILL_ROW	40.0	//	version 6.3.18:  a row with a list or a button,
+#define FILL_POPOVER_LINE_ROW	28.0	//	one with a slider,
+#define FILL_POPOVER_HEADING	24.0	//	and one with a heading
 
 static NSTextField *AddPopoverHeading(NSView *aView, NSString *aText, double y)
 {
 	NSTextField	*theLabel;
 
-	theLabel = AddLabel(aView, aText, NSMakeRect(FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 20.0), false);
-	[theLabel setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
+	theLabel = AddLabel(aView, aText, LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, FILL_POPOVER_HEADING), false);
+	[theLabel setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightSemibold]];	//	version 6.3.18
 	return theLabel;
 }
 
-static void AddPopoverSeparator(NSView *aView, double y)
+static void AddPopoverSeparator(NSView *aView, double x, double y)
 {
-	NSBox	*theLine;
-
-	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 1.0)];
-	[theLine setBoxType:NSBoxSeparator];
-	[aView addSubview:theLine];
+	[aView addSubview:[[CurvedSpacesThinLine alloc] initWithFrame:	//	version 6.3.18
+		NSMakeRect(x + FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 1.0)]];
 }
 
 static NSString *FillPopoverTitle(
@@ -11882,14 +11986,17 @@ static NSString *FillPopoverTitle(
 	//	the first, its points.  The view is laid out from the top down for the parts that apply,
 	//	then moved up to fit.
 	NSViewController	*theController;
-	NSView				*theView;
-	NSTextField			*theLabel;
+	NSView				*theView,
+						*theContents;	//	version 6.3.18
+	NSTextField			*theLabel,
+						*theNotes[2]	= {nil, nil};	//	version 6.3.18
 	NSString			*theTitle;
 	double				x,
 						y,
 						w,
 						theSliderW,
 						theHeight,
+						theNoteHeight,	//	version 6.3.18
 						theWidth,		//	version 6.1:  two columns for a row, the second its variety
 						theColumnTop;
 	unsigned int		i,
@@ -11918,32 +12025,32 @@ static NSString *FillPopoverTitle(
 	itsFillPopoverSlot = (theAllFlag ? NUM_OBJECT_SLOTS : aSlot);
 
 	theWidth	= (theAllFlag ? FILL_POPOVER_WIDTH : 2.0 * FILL_POPOVER_WIDTH);	//	version 6.1
-	theView		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theWidth, 2000.0)];
+	theView		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theWidth, 2000.0)];	//	(its rows at 100 percent, version 6.3.18)
 	x			= FILL_POPOVER_MARGIN + FILL_POPOVER_LABEL_W + 4.0;
 	w			= FILL_POPOVER_WIDTH - FILL_POPOVER_MARGIN - x;
 	theSliderW	= w - FILL_POPOVER_VALUE_W - 4.0;
-	y			= 2000.0 - FILL_POPOVER_MARGIN - 20.0;
+	y			= 2000.0 - 8.0 - FILL_POPOVER_HEADING;
 
 	//	the title
 	theTitle = FillPopoverTitle(theObjects, aSlot);
 	itsFillPopoverTitle = AddPopoverHeading(theView, theTitle, y);
-	[itsFillPopoverTitle setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize] + 1.0]];
+	[itsFillPopoverTitle setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE + 1.0 weight:NSFontWeightSemibold]];
 
 	//	which tiles show the row
-	y -= FILL_POPOVER_PITCH + 2.0;
+	y -= FILL_POPOVER_HEADING;
 	theColumnTop = y;	//	version 6.1:  the Variety column starts here too
 	AddPopoverHeading(theView, @"Tiles filled, with the distance d from the start", y);
-	y -= FILL_POPOVER_PITCH;
-	theLabel = AddLabel(theView, @"Filled:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	y -= FILL_POPOVER_LINE_ROW;
+	theLabel = AddLabel(theView, @"Filled:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, Key(kObjectFillPercent), self);
-	itsRowFillSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), 0.0, 100.0,
+	itsRowFillSlider = AddSlider(theView, InRow(x, y, theSliderW, DTP_LINE_HEIGHT, FILL_POPOVER_LINE_ROW), 0.0, 100.0,
 						self, @selector(deepTilingRowFillPercentChanged:), Key(kObjectFillPercent));
 	[itsRowFillSlider setExplanation:@"Sets how many of the tiles show this row's objects, near the start if it changes with distance. Lower it to leave some tiles empty; "
 		@"double-click it for the usual share."];
-	itsRowFillValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
-	y -= FILL_POPOVER_PITCH;
-	AddLabel(theView, @"Chosen:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
-	itsRowFillEvenlyPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowFillEvenlyChanged:));
+	itsRowFillValue = AddLabel(theView, @"", NoteInRow(x + theSliderW + 4.0, y, FILL_POPOVER_VALUE_W, FILL_POPOVER_LINE_ROW), true);
+	y -= FILL_POPOVER_PILL_ROW;
+	AddLabel(theView, @"Chosen:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
+	itsRowFillEvenlyPopUp = AddPopUp(theView, InRow(x, y, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, @selector(deepTilingRowFillEvenlyChanged:));
 	[itsRowFillEvenlyPopUp addItemWithTitle:@"At random"];
 	[[itsRowFillEvenlyPopUp lastItem] setTag:0];
 	[itsRowFillEvenlyPopUp addItemWithTitle:@"Evenly"];
@@ -11955,9 +12062,9 @@ static NSString *FillPopoverTitle(
 	itsRowFillTilesPopUp = nil;
 	if ( ! theAllFlag )
 	{
-		y -= FILL_POPOVER_PITCH;
-		AddLabel(theView, @"Which tiles:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
-		itsRowFillTilesPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowFillTilesChanged:));
+		y -= FILL_POPOVER_PILL_ROW;
+		AddLabel(theView, @"Which tiles:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
+		itsRowFillTilesPopUp = AddPopUp(theView, InRow(x, y, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, @selector(deepTilingRowFillTilesChanged:));
 		[itsRowFillTilesPopUp addItemWithTitle:@"Shared with the other rows"];
 		[[itsRowFillTilesPopUp lastItem] setTag:FILL_TILES_SHARED];
 		[[itsRowFillTilesPopUp lastItem] setExplanation:@"Fills the same tiles as the other rows. A row with a lower percentage shows only in tiles where the fuller rows show."];
@@ -11976,26 +12083,26 @@ static NSString *FillPopoverTitle(
 		[itsRowFillTilesPopUp setExplanation:@"Chooses whether this row fills the same tiles as the other rows or tiles of its own. Use its own to make the row independent "
 			@"of them."];	//	version 6.3.15 (the label above was "Tile numbers:")
 	}
-	y -= FILL_POPOVER_PITCH;
-	AddLabel(theView, @"Trend:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
-	itsFillTrendPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingFillTrendChanged:));
+	y -= FILL_POPOVER_PILL_ROW;
+	AddLabel(theView, @"Trend:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
+	itsFillTrendPopUp = AddPopUp(theView, InRow(x, y, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, @selector(deepTilingFillTrendChanged:));
 	[itsFillTrendPopUp setExplanation:@"Makes the share of filled tiles change with distance from the start, up to the distance D below. Beyond D the share stays as it is at D."];
-	y -= FILL_POPOVER_PITCH;
-	theLabel = AddLabel(theView, @"Filled at D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	y -= FILL_POPOVER_LINE_ROW;
+	theLabel = AddLabel(theView, @"Filled at D:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, Key(kObjectFillFarPercent), self);
-	itsFillFarSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), 0.0, 100.0,
+	itsFillFarSlider = AddSlider(theView, InRow(x, y, theSliderW, DTP_LINE_HEIGHT, FILL_POPOVER_LINE_ROW), 0.0, 100.0,
 						self, @selector(deepTilingFillFarChanged:), Key(kObjectFillFarPercent));
 	[itsFillFarSlider setExplanation:@"Sets how many of the tiles are filled at the distance D and beyond. Use it with a trend, for a universe that thins out or fills up with "
 		@"distance."];
-	itsFillFarValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
-	y -= FILL_POPOVER_PITCH;
-	theLabel = AddLabel(theView, @"Distance D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	itsFillFarValue = AddLabel(theView, @"", NoteInRow(x + theSliderW + 4.0, y, FILL_POPOVER_VALUE_W, FILL_POPOVER_LINE_ROW), true);
+	y -= FILL_POPOVER_LINE_ROW;
+	theLabel = AddLabel(theView, @"Distance D:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_LINE_ROW), false);
 	AttachRestoreDefaultMenu(theLabel, Key(kObjectFillDistance), self);
-	itsFillDistanceSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), log2(MIN_FILL_DISTANCE), log2(MAX_FILL_DISTANCE),
+	itsFillDistanceSlider = AddSlider(theView, InRow(x, y, theSliderW, DTP_LINE_HEIGHT, FILL_POPOVER_LINE_ROW), log2(MIN_FILL_DISTANCE), log2(MAX_FILL_DISTANCE),
 						self, @selector(deepTilingFillDistanceChanged:), Key(kObjectFillDistance));
 	[itsFillDistanceSlider setExplanation:@"Sets the distance D from the start at which the share of filled tiles reaches its far value. Double-click it to bring back the "
 		@"usual distance."];
-	itsFillDistanceValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
+	itsFillDistanceValue = AddLabel(theView, @"", NoteInRow(x + theSliderW + 4.0, y, FILL_POPOVER_VALUE_W, FILL_POPOVER_LINE_ROW), true);
 
 	//	the numbers several per tile
 	itsCountTrendPopUp		= nil;
@@ -12006,34 +12113,34 @@ static NSString *FillPopoverTitle(
 	itsCountScatterPopUp	= nil;
 	if (theNumbersFlag)
 	{
-		y -= 0.5 * FILL_POPOVER_PITCH + 2.0;
-		AddPopoverSeparator(theView, y + 6.0);
-		y -= FILL_POPOVER_PITCH - 4.0;
+		y -= 11.0;
+		AddPopoverSeparator(theView, 0.0, y + 4.0);
+		y -= FILL_POPOVER_HEADING;
 		AddPopoverHeading(theView, (theAllFlag ? @"Numbers several per tile" : @"Number per tile"), y);
-		y -= FILL_POPOVER_PITCH;
-		AddLabel(theView, @"Trend:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
-		itsCountTrendPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingCountTrendChanged:));
+		y -= FILL_POPOVER_PILL_ROW;
+		AddLabel(theView, @"Trend:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
+		itsCountTrendPopUp = AddPopUp(theView, InRow(x, y, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, @selector(deepTilingCountTrendChanged:));
 		[itsCountTrendPopUp setExplanation:@"Makes the number of objects in a tile change with distance from the start, up to the distance D below. Beyond D the number stays as it "
 			@"is at D."];
-		y -= FILL_POPOVER_PITCH;
-		theLabel = AddLabel(theView, @"Factor at D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+		y -= FILL_POPOVER_LINE_ROW;
+		theLabel = AddLabel(theView, @"Factor at D:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_LINE_ROW), false);
 		AttachRestoreDefaultMenu(theLabel, Key(kObjectCountFarFactor), self);
-		itsCountFarSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), -6.0, log2(MAX_COUNT_FAR_FACTOR),
+		itsCountFarSlider = AddSlider(theView, InRow(x, y, theSliderW, DTP_LINE_HEIGHT, FILL_POPOVER_LINE_ROW), -6.0, log2(MAX_COUNT_FAR_FACTOR),
 							self, @selector(deepTilingCountFarChanged:), Key(kObjectCountFarFactor));
 		[itsCountFarSlider setExplanation:@"Sets what the number of objects is multiplied by at the distance D and beyond, from 1/64 to 8. Use it with a trend, for a universe that "
 			@"is richer or poorer far away."];
-		itsCountFarValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
-		y -= FILL_POPOVER_PITCH;
-		theLabel = AddLabel(theView, @"Distance D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+		itsCountFarValue = AddLabel(theView, @"", NoteInRow(x + theSliderW + 4.0, y, FILL_POPOVER_VALUE_W, FILL_POPOVER_LINE_ROW), true);
+		y -= FILL_POPOVER_LINE_ROW;
+		theLabel = AddLabel(theView, @"Distance D:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_LINE_ROW), false);
 		AttachRestoreDefaultMenu(theLabel, Key(kObjectCountDistance), self);
-		itsCountDistanceSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), log2(MIN_FILL_DISTANCE), log2(MAX_FILL_DISTANCE),
+		itsCountDistanceSlider = AddSlider(theView, InRow(x, y, theSliderW, DTP_LINE_HEIGHT, FILL_POPOVER_LINE_ROW), log2(MIN_FILL_DISTANCE), log2(MAX_FILL_DISTANCE),
 							self, @selector(deepTilingCountDistanceChanged:), Key(kObjectCountDistance));
 		[itsCountDistanceSlider setExplanation:@"Sets the distance D from the start at which the number of objects reaches its far value. Double-click it to bring back the "
 			@"usual distance."];
-		itsCountDistanceValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
-		y -= FILL_POPOVER_PITCH;
-		AddLabel(theView, @"Scatter:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
-		itsCountScatterPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingCountScatterChanged:));
+		itsCountDistanceValue = AddLabel(theView, @"", NoteInRow(x + theSliderW + 4.0, y, FILL_POPOVER_VALUE_W, FILL_POPOVER_LINE_ROW), true);
+		y -= FILL_POPOVER_PILL_ROW;
+		AddLabel(theView, @"Scatter:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
+		itsCountScatterPopUp = AddPopUp(theView, InRow(x, y, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, @selector(deepTilingCountScatterChanged:));
 		[itsCountScatterPopUp addItemWithTitle:@"None"];
 		[[itsCountScatterPopUp lastItem] setTag:ScatterNone];
 		[itsCountScatterPopUp addItemWithTitle:@"Uniform, 0 to 2 times"];
@@ -12053,13 +12160,13 @@ static NSString *FillPopoverTitle(
 	itsRowNewPositionsButton	= nil;
 	if (thePointsFlag)
 	{
-		y -= 0.5 * FILL_POPOVER_PITCH + 2.0;
-		AddPopoverSeparator(theView, y + 6.0);
-		y -= FILL_POPOVER_PITCH - 4.0;
+		y -= 11.0;
+		AddPopoverSeparator(theView, 0.0, y + 4.0);
+		y -= FILL_POPOVER_HEADING;
 		AddPopoverHeading(theView, @"Points in the tile", y);
-		y -= FILL_POPOVER_PITCH;
-		AddLabel(theView, @"Points:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
-		itsRowPointsPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowPointsChanged:));
+		y -= FILL_POPOVER_PILL_ROW;
+		AddLabel(theView, @"Points:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
+		itsRowPointsPopUp = AddPopUp(theView, InRow(x, y, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, @selector(deepTilingRowPointsChanged:));
 		[itsRowPointsPopUp addItemWithTitle:@"Shared with the first row"];
 		[[itsRowPointsPopUp lastItem] setTag:0];
 		[itsRowPointsPopUp addItemWithTitle:@"Its own"];
@@ -12068,25 +12175,25 @@ static NSString *FillPopoverTitle(
 		[[itsRowPointsPopUp itemAtIndex:1] setExplanation:@"Gives the row points of its own. Use it when the shared points are all taken."];
 		[itsRowPointsPopUp setExplanation:@"Chooses whether this row's objects stand at points that the rows share, or at points of its own. With its own, the row may hold "
 			@"1,024 objects, and some may stand on another row's."];	//	version 6.3.12:  1024 in every view
-		y -= FILL_POPOVER_PITCH;
-		AddLabel(theView, @"Spread:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
-		itsRowSpreadPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowSpreadChanged:));
+		y -= FILL_POPOVER_PILL_ROW;
+		AddLabel(theView, @"Spread:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
+		itsRowSpreadPopUp = AddPopUp(theView, InRow(x, y, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, @selector(deepTilingRowSpreadChanged:));
 		[itsRowSpreadPopUp addItemWithTitle:@"Random"];
 		[[itsRowSpreadPopUp lastItem] setTag:0];
 		[itsRowSpreadPopUp addItemWithTitle:@"Evenly spread"];
 		[[itsRowSpreadPopUp lastItem] setTag:1];
 		[itsRowSpreadPopUp setExplanation:@"Chooses whether this row's own points are random or spread evenly through the tile."];	//	version 6.3.15
-		y -= FILL_POPOVER_PITCH;
-		AddLabel(theView, @"Each tile:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
-		itsRowEachTilePopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowEachTileChanged:));
+		y -= FILL_POPOVER_PILL_ROW;
+		AddLabel(theView, @"Each tile:", LabelInRow(FILL_POPOVER_MARGIN, y, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
+		itsRowEachTilePopUp = AddPopUp(theView, InRow(x, y, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, @selector(deepTilingRowEachTileChanged:));
 		[itsRowEachTilePopUp addItemWithTitle:@"Same in every tile"];
 		[[itsRowEachTilePopUp lastItem] setTag:0];
 		[itsRowEachTilePopUp addItemWithTitle:@"Different in each tile"];
 		[[itsRowEachTilePopUp lastItem] setTag:1];
 		[itsRowEachTilePopUp setExplanation:@"Chooses whether this row's own points are the same in every tile or different in each tile."];	//	version 6.3.15
-		y -= FILL_POPOVER_PITCH + 4.0;
-		itsRowNewPositionsButton = [NSButton buttonWithTitle:@"New positions" target:self action:@selector(deepTilingRowNewPositions:)];
-		[itsRowNewPositionsButton setFrame:NSMakeRect(x - 6.0, y - 3.0, 140.0, 32.0)];
+		y -= FILL_POPOVER_PILL_ROW;
+		itsRowNewPositionsButton = [CurvedSpacesButton buttonWithTitle:@"New positions" target:self action:@selector(deepTilingRowNewPositions:)];
+		[itsRowNewPositionsButton setFrame:InRow(x, y, 140.0, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW)];
 		[itsRowNewPositionsButton setExplanation:@"Moves this row's objects to new points of its own. Press it until you like the arrangement."];
 		[theView addSubview:itsRowNewPositionsButton];
 	}
@@ -12117,10 +12224,10 @@ static NSString *FillPopoverTitle(
 								NSPopUpButton	*thePopUp;
 								NSInteger		theTag;
 
-								y2 -= FILL_POPOVER_PITCH;
-								thePopUpLabel = AddLabel(theView, aLabel, NSMakeRect(X2 + FILL_POPOVER_MARGIN, y2 + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+								y2 -= FILL_POPOVER_PILL_ROW;
+								thePopUpLabel = AddLabel(theView, aLabel, LabelInRow(X2 + FILL_POPOVER_MARGIN, y2, FILL_POPOVER_LABEL_W, FILL_POPOVER_PILL_ROW), false);
 								AttachRestoreDefaultMenu(thePopUpLabel, ObjectSettingKey(aSlot, aField), self);
-								thePopUp = AddPopUp(theView, NSMakeRect(x2 - 3.0, y2 - 3.0, w + 6.0, 28.0), self, anAction);
+								thePopUp = AddPopUp(theView, InRow(x2, y2, w, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW), self, anAction);
 								theTag = 0;
 								for (NSString *theTitle in someTitles)
 								{
@@ -12135,22 +12242,22 @@ static NSString *FillPopoverTitle(
 								NSTextField	*theSliderLabel;
 								NSString	*theKey;
 
-								y2 -= FILL_POPOVER_PITCH;
+								y2 -= FILL_POPOVER_LINE_ROW;
 								theKey = ObjectSettingKey(aSlot, @(gVarietySliders[aSlider].itsField));
 								theSliderLabel = AddLabel(theView, @(gVarietySliders[aSlider].itsLabel),
-													NSMakeRect(X2 + FILL_POPOVER_MARGIN + 16.0, y2 + 2.0, FILL_POPOVER_LABEL_W - 16.0, 20.0), false);
+													LabelInRow(X2 + FILL_POPOVER_MARGIN + 16.0, y2, FILL_POPOVER_LABEL_W - 16.0, FILL_POPOVER_LINE_ROW), false);
 								AttachRestoreDefaultMenu(theSliderLabel, theKey, self);
-								itsVarietySliders[aSlider] = AddSlider(theView, NSMakeRect(x2, y2 - 1.0, theSliderW, 24.0),
+								itsVarietySliders[aSlider] = AddSlider(theView, InRow(x2, y2, theSliderW, DTP_LINE_HEIGHT, FILL_POPOVER_LINE_ROW),
 													gVarietySliders[aSlider].itsMin, gVarietySliders[aSlider].itsMax,
 													self, @selector(deepTilingVarietySliderChanged:), theKey);
 								[itsVarietySliders[aSlider] setTag:(NSInteger) aSlider];
 								[itsVarietySliders[aSlider] setExplanation:@(gVarietySliders[aSlider].itsExplanation)];
-								itsVarietyValues[aSlider] = AddLabel(theView, @"", NSMakeRect(x2 + theSliderW + 4.0, y2 + 3.0, FILL_POPOVER_VALUE_W + 8.0, 18.0), true);
+								itsVarietyValues[aSlider] = AddLabel(theView, @"", NoteInRow(x2 + theSliderW + 4.0, y2, FILL_POPOVER_VALUE_W + 8.0, FILL_POPOVER_LINE_ROW), true);
 							};
 
 		theHeading = AddLabel(theView, @"Variety of the row's objects",
-						NSMakeRect(X2 + FILL_POPOVER_MARGIN, y2, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 20.0), false);
-		[theHeading setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
+						LabelInRow(X2 + FILL_POPOVER_MARGIN, y2, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, FILL_POPOVER_HEADING), false);
+		[theHeading setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightSemibold]];
 		AttachRestoreDefaultMenu(theHeading, ObjectSettingKey(aSlot, kObjectVarietyGroup), self);
 
 		itsVarietyOrientationPopUp = AddVarietyPopUp(@"Orientation:", kObjectOrientation, @selector(deepTilingVarietyOrientationChanged:),
@@ -12229,9 +12336,9 @@ static NSString *FillPopoverTitle(
 		[itsVarietyImagesPopUp setExplanation:@"Chooses which real pictures from Hubble and Webb the irregular galaxies use: all 24 mixed, the three of one type, or a "
 										@"single galaxy."];
 
-		y2 -= FILL_POPOVER_PITCH + 4.0;
-		itsVarietyNewDrawsButton = [NSButton buttonWithTitle:@"Vary again" target:self action:@selector(deepTilingVarietyNewDraws:)];	//	version 6.3.15:  was "New draws"
-		[itsVarietyNewDrawsButton setFrame:NSMakeRect(x2 - 6.0, y2 - 3.0, 140.0, 32.0)];
+		y2 -= FILL_POPOVER_PILL_ROW;
+		itsVarietyNewDrawsButton = [CurvedSpacesButton buttonWithTitle:@"Vary again" target:self action:@selector(deepTilingVarietyNewDraws:)];	//	version 6.3.15:  was "New draws"
+		[itsVarietyNewDrawsButton setFrame:InRow(x2, y2, 140.0, LOOK_PILL_HEIGHT, FILL_POPOVER_PILL_ROW)];
 		[itsVarietyNewDrawsButton setExplanation:@"Gives this row's objects new random directions, brightnesses, sizes and colors. Press it until you like the result."];
 		[theView addSubview:itsVarietyNewDrawsButton];
 
@@ -12257,41 +12364,42 @@ static NSString *FillPopoverTitle(
 	}
 
 	//	a note and the Restore Defaults button
-	y -= 0.5 * FILL_POPOVER_PITCH + 2.0;
-	AddPopoverSeparator(theView, y + 6.0);
-	if (theWidth > FILL_POPOVER_WIDTH)	//	version 6.1:  under the Variety column too
-	{
-		NSBox	*theLine;
-
-		theLine = [[NSBox alloc] initWithFrame:NSMakeRect(FILL_POPOVER_WIDTH + FILL_POPOVER_MARGIN, y + 6.0, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 1.0)];
-		[theLine setBoxType:NSBoxSeparator];
-		[theView addSubview:theLine];
-	}
-	y -= 70.0;
-	AddLabel(theView, (theAllFlag ?
+	y -= 11.0;
+	AddPopoverSeparator(theView, 0.0, y + 4.0);
+	if ( ! theAllFlag )	//	version 6.1:  under the Variety column too
+		AddPopoverSeparator(theView, FILL_POPOVER_WIDTH, y + 4.0);
+	theLabel = AddLabel(theView, (theAllFlag ?
 		@"These set every row at once;  each row's … button in the Objects tab sets its own.  Beyond D the values at D hold;  "
 		@"an exponential trend reaches no lower than 0.01% and 1/64.  The tile at the start shows every row." :
 		@"Beyond D the values at D hold;  an exponential trend reaches no lower than 0.01% and 1/64.  "
 		@"The tile at the start shows every row.  A tile's number is the row's number times the trend and the scatter "
 		@"factor, rounded at random to a whole number of the same mean."),
-		NSMakeRect(FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 66.0), true);
+		NSZeroRect, true);
+	theNotes[0] = theLabel;
 	if ( ! theAllFlag )	//	version 6.1
-		AddLabel(theView, @"Each object takes its variety from one of the row's 1,024 draws:  several per tile the draw of its point, "
+		theNotes[1] = AddLabel(theView, @"Each object takes its variety from one of the row's 1,024 draws:  several per tile the draw of its point, "
 			@"the others the draw of their number in the tile, or of the tile's own choice.  The draws are the same in every tiling.",
-			NSMakeRect(FILL_POPOVER_WIDTH + FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, 66.0), true);
-	y -= 36.0;
+			NSZeroRect, true);
+	//	(Version 6.3.18:  as many lines as the longer of them needs)
+	theNoteHeight = HeightOfLabel(theNotes[0], FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN);
+	if (theNotes[1] != nil)
+		theNoteHeight = fmax(theNoteHeight, HeightOfLabel(theNotes[1], FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN));
+	y -= theNoteHeight;
+	for (i = 0; i < 2; i++)
+		[theNotes[i] setFrame:NSMakeRect(i * FILL_POPOVER_WIDTH + FILL_POPOVER_MARGIN, y, FILL_POPOVER_WIDTH - 2.0 * FILL_POPOVER_MARGIN, theNoteHeight)];
+	y -= 4.0 + DTP_PILL_ROW;
 	{
 		NSButton	*theButton;
 
-		theButton = [NSButton buttonWithTitle:(theAllFlag ? @"Restore Every Row's Fill" : @"Restore This Row's Defaults")	//	version 6.3.15:  the first was "Every Row's Fill to Its Default"
+		theButton = [CurvedSpacesButton buttonWithTitle:(theAllFlag ? @"Restore Every Row's Fill" : @"Restore This Row's Defaults")	//	version 6.3.15:  the first was "Every Row's Fill to Its Default"
 								target:self action:@selector(deepTilingRowFillRestore:)];
 		[theButton setExplanation:(theAllFlag ?
 			@"Puts the settings in this window back to their defaults, for every row. Use it to start over with how the tiles are filled." :
 			@"Puts this row's settings in this window back to their defaults. Use it to start over with the row.")];
-		[theButton setFrame:NSMakeRect(FILL_POPOVER_MARGIN - 6.0, y, 240.0, 32.0)];
+		[theButton setFrame:InPillRow(FILL_POPOVER_MARGIN, y, 234.0)];
 		[theView addSubview:theButton];
 	}
-	y -= FILL_POPOVER_MARGIN - 4.0;
+	y -= 9.0;
 
 	//	Move everything up so that the view is as tall as its contents.
 	theHeight = 2000.0 - y;
@@ -12299,16 +12407,18 @@ static NSString *FillPopoverTitle(
 		[theSubview setFrameOrigin:NSMakePoint([theSubview frame].origin.x, [theSubview frame].origin.y - y)];
 	[theView setFrameSize:NSMakeSize(theWidth, theHeight)];
 
-	theController = [[NSViewController alloc] init];
-	[theController setView:theView];
+	//	Version 6.3.18:  in the size that the user chose, if the screen has the room
+	ExplainLabels(theView);	//	version 6.3.15:  a label explains the control beside it
+	theContents		= PopoverContents(theView, [self panelScreenRoom].size);
+	theController	= [[NSViewController alloc] init];
+	[theController setView:theContents];
 	if (itsFillPopover == nil)
 	{
 		itsFillPopover = [[NSPopover alloc] init];
 		[itsFillPopover setBehavior:NSPopoverBehaviorTransient];
 	}
-	ExplainLabels(theView);	//	version 6.3.15:  a label explains the control beside it
 	[itsFillPopover setContentViewController:theController];
-	[itsFillPopover setContentSize:NSMakeSize(theWidth, theHeight)];
+	[itsFillPopover setContentSize:[theContents frame].size];
 }
 
 - (void)refreshFillControls:(const ObjectSettings *)someObjects numSeveralKinds:(unsigned int)aNumSeveralKinds
@@ -12348,14 +12458,12 @@ static NSString *FillPopoverTitle(
 	[itsFillEvenlyPopUp selectItemWithTag:(someObjects[theFirst].itsFillEvenlyFlag ? 1 : 0)];
 	[itsFillOptionsButton setTitle:(theMarkFlag ? @"Fill… ✓" : @"Fill…")];
 
-	//	each row's button:  in the accent color when the row's fill differs from the default
+	//	each row's button:  with a check mark when the row's fill differs from the default
 	for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 	{
 		if (itsSlotFillButtons[s] == nil)
 			continue;
 		theDiffersFlag = (RowFillDiffersFromDefault(&someObjects[s]) || RowVarietyDiffersFromDefault(&someObjects[s], (ObjectSlot) s));	//	version 6.1:  or its variety
-		if (@available(macOS 10.14, *))
-			[itsSlotFillButtons[s] setContentTintColor:(theDiffersFlag ? [NSColor controlAccentColor] : nil)];
 		[itsSlotFillButtons[s] setTitle:(theDiffersFlag ? @"✓" : @"…")];
 	}
 
@@ -12464,7 +12572,7 @@ static NSString *FillPopoverTitle(
 			else
 				theText = [FormatSigned(theValues[k], gVarietySliders[k].itsDecimals) stringByAppendingString:@(gVarietySliders[k].itsUnits)];
 			[itsVarietyValues[k] setStringValue:theText];
-			[itsVarietyValues[k] setTextColor:(theReasons[k] == nil ? [NSColor labelColor] : [NSColor disabledControlTextColor])];
+			[itsVarietyValues[k] setTextColor:LookNSColor(theReasons[k] == nil ? LookText : LookQuietText)];	//	version 6.3.18
 		}
 		if (IsSeveralSlot((ObjectSlot) itsFillPopoverSlot))
 		{
@@ -13285,19 +13393,22 @@ static NSTextField *AddLabel(
 	NSRect		aFrame,
 	bool		aSmallFontFlag)
 {
+	//	Modified January 2027 (version 6.3.18):  in the plain round look's letters and colors.
 	NSTextField	*theLabel;
 
-	theLabel = [NSTextField wrappingLabelWithString:aString];
+	theLabel = LookLabel(aString, (aSmallFontFlag ? LOOK_NOTE_SIZE : LOOK_TEXT_SIZE), (aSmallFontFlag ? LookQuietText : LookText), true);
 	[theLabel setFrame:aFrame];
-	[theLabel setSelectable:NO];
-	if (aSmallFontFlag)
-	{
-		[theLabel setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-		[theLabel setTextColor:[NSColor secondaryLabelColor]];
-	}
 	[aParentView addSubview:theLabel];
 
 	return theLabel;
+}
+
+static void KeepSubviewsAtTop(
+	NSView	*aView)
+{
+	//	When aView gets another height, its views keep their distance from its top.
+	for (NSView *theView in [aView subviews])
+		[theView setAutoresizingMask:NSViewMinYMargin];
 }
 
 static NSString *DescribeTileCount(
@@ -13339,14 +13450,12 @@ static NSView *AddTab(
 	NSString	*aLabel)
 {
 	NSTabViewItem	*theItem;
-	NSRect			theContentRect;
 	NSView			*theView;
 
 	theItem = [[NSTabViewItem alloc] initWithIdentifier:aLabel];
 	[theItem setLabel:aLabel];
 	[aTabView addTabViewItem:theItem];
-	theContentRect	= [aTabView contentRect];
-	theView			= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theContentRect.size.width, theContentRect.size.height)];
+	theView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DTP_WIDTH, DTP_BUILD_HEIGHT)];	//	version 6.3.18
 	[theItem setView:theView];
 
 	return theView;
@@ -13358,15 +13467,29 @@ static void WritePictureOfView(
 {
 	//	Added December 2026 (version 6.3.6):  a PNG picture of the view as drawn now
 	//	(see -writePanelPictures).
-	NSBitmapImageRep	*theBitmap;
+	//	Modified January 2027 (version 6.3.18):  on its window's background, without which light letters can't be read.
+	NSBitmapImageRep	*theBitmap,
+						*thePicture;
 
 	if (aView == nil)
 		return;
-	theBitmap = [aView bitmapImageRepForCachingDisplayInRect:[aView bounds]];
-	if (theBitmap == nil)
+	theBitmap	= [aView bitmapImageRepForCachingDisplayInRect:[aView bounds]];
+	thePicture	= [aView bitmapImageRepForCachingDisplayInRect:[aView bounds]];
+	if (theBitmap == nil || thePicture == nil)
 		return;
 	[aView cacheDisplayInRect:[aView bounds] toBitmapImageRep:theBitmap];
-	[[theBitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:aPath atomically:YES];
+	[[aView effectiveAppearance] performAsCurrentDrawingAppearance:^
+	{
+		const NSRect	theWhole	= (NSRect){NSZeroPoint, [thePicture size]};
+
+		[NSGraphicsContext saveGraphicsState];
+		[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:thePicture]];
+		[([aView window] != nil ? [[aView window] backgroundColor] : LookNSColor(LookPage)) setFill];
+		NSRectFill(theWhole);
+		[theBitmap drawInRect:theWhole fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:NO hints:nil];
+		[NSGraphicsContext restoreGraphicsState];
+	}];
+	[[thePicture representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:aPath atomically:YES];
 }
 
 static NSView *FindSubview(
@@ -13443,7 +13566,9 @@ static NSString *TextsThatDontFit(
 {
 	//	Added December 2026 (version 6.3.13):  for -runSyntheticFieldTest, the labels, pop-up buttons and
 	//	buttons of a part of the Deep Tiling panel whose text needs more room than they have, or "".
+	//	Modified January 2027 (version 6.3.18):  the controls of the plain round look too, and all that lies deeper.
 	NSMutableArray<NSString *>	*theTexts	= [NSMutableArray array];
+	NSString					*theDeeper;
 	NSSize						theNeed;
 	bool						theFitsFlag;
 
@@ -13451,6 +13576,15 @@ static NSString *TextsThatDontFit(
 	{
 		if ([theView isHidden])
 			continue;
+		if ([theView isKindOfClass:[CurvedSpacesButton class]] || [theView isKindOfClass:[CurvedSpacesPopUpButton class]])
+		{
+			if (TextCutOff(theView) != nil)
+				[theTexts addObject:[NSString stringWithFormat:@"%@ has no room for “%@”", DescriptionOfView(theView), TextCutOff(theView)]];
+			continue;
+		}
+		theDeeper = TextsThatDontFit(theView);
+		if ([theDeeper length] > 0)
+			[theTexts addObject:theDeeper];
 		if ([theView isKindOfClass:[NSTextField class]] && ! [(NSTextField *) theView isEditable])
 		{
 			theNeed		= [[(NSTextField *) theView cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, NSWidth([theView frame]), 10000.0)];
@@ -13796,8 +13930,8 @@ static NSString *DescriptionOfView(
 		theText = ([(NSPopUpButton *) aView pullsDown] ? [[(NSPopUpButton *) aView itemAtIndex:0] title] : [(NSPopUpButton *) aView titleOfSelectedItem]);
 	else if ([aView isKindOfClass:[NSButton class]])
 		theText = [(NSButton *) aView title];
-	else if ([aView isKindOfClass:[NSBox class]])
-		theText = [(NSBox *) aView title];
+	else if ([aView isKindOfClass:[CurvedSpacesCard class]])	//	version 6.3.18
+		theText = [(CurvedSpacesCard *) aView title];
 	else if ([aView isKindOfClass:[NSTextField class]])
 		theText = [(NSTextField *) aView stringValue];
 	if (theText == nil)
@@ -13818,6 +13952,7 @@ static unsigned int ReportLayoutOfView(
 	//	take (UsedHeight()), and every two visible views that overlap or any that reach outside it.
 	//	Returns the number of overlaps and views outside.  A view's frame is not always what it draws
 	//	(a label's frame can be wider than its text), so a reported overlap needs a look at the picture.
+	//	Version 6.3.18:  and every one whose text has no room in it.
 	NSArray<NSView *>	*theViews;
 	NSRect				a,
 						b;
@@ -13830,7 +13965,7 @@ static unsigned int ReportLayoutOfView(
 	theViews = [aView subviews];
 	fprintf(stderr, "PANEL LAYOUT %s:  %.1f by %.1f, %lu views, the visible ones from the top down to %.1f\n",
 		[aName UTF8String], NSWidth([aView frame]), NSHeight([aView frame]), (unsigned long) [theViews count],
-		UsedHeight(aView) - DTP_TAB_MARGIN);
+		UsedHeight(aView) - DTP_TAB_BOTTOM);
 	for (i = 0; i < [theViews count]; i++)
 	{
 		if ([[theViews objectAtIndex:i] isHidden])
@@ -13839,6 +13974,12 @@ static unsigned int ReportLayoutOfView(
 		if ( ! NSContainsRect(NSInsetRect([aView bounds], -0.5, -0.5), a) )
 		{
 			fprintf(stderr, "    outside:  %s\n", [DescriptionOfView([theViews objectAtIndex:i]) UTF8String]);
+			theCount++;
+		}
+		if (TextCutOff([theViews objectAtIndex:i]) != nil)	//	version 6.3.18
+		{
+			fprintf(stderr, "    cut off:  %s\n              its text:  %s\n", [DescriptionOfView([theViews objectAtIndex:i]) UTF8String],
+				[TextCutOff([theViews objectAtIndex:i]) UTF8String]);
 			theCount++;
 		}
 		for (j = i + 1; j < [theViews count]; j++)
@@ -13892,7 +14033,7 @@ static CGFloat UsedHeight(
 		if ( ! [theView isHidden] )
 			theLowest = fmin(theLowest, NSMinY([theView frame]));
 
-	return NSHeight([aTabContents frame]) - theLowest + DTP_TAB_MARGIN;
+	return NSHeight([aTabContents frame]) - theLowest + DTP_TAB_BOTTOM;
 }
 
 static void MirrorControl(
@@ -13967,7 +14108,7 @@ static NSPopUpButton *AddPopUp(
 {
 	NSPopUpButton	*thePopUp;
 
-	thePopUp = [[NSPopUpButton alloc] initWithFrame:aFrame pullsDown:NO];
+	thePopUp = [[CurvedSpacesPopUpButton alloc] initWithFrame:aFrame pullsDown:NO];	//	version 6.3.18:  in the plain round look
 	[thePopUp setAutoenablesItems:NO];
 	if (aTarget != nil)
 	{
@@ -14014,7 +14155,7 @@ static NSButton *AddCheckbox(
 {
 	NSButton	*theCheckbox;
 
-	theCheckbox = [NSButton checkboxWithTitle:aTitle target:aTarget action:anAction];
+	theCheckbox = [CurvedSpacesButton checkboxWithTitle:aTitle target:aTarget action:anAction];	//	version 6.3.18:  in the plain round look
 	[theCheckbox setFrame:aFrame];
 	[aParentView addSubview:theCheckbox];
 

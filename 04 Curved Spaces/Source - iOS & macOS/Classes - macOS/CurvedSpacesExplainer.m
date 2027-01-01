@@ -4,6 +4,7 @@
 
 #import "CurvedSpacesExplainer.h"
 #import "CurvedSpacesSettings.h"
+#import "CurvedSpacesLook.h"
 #include <math.h>
 #include <unistd.h>
 
@@ -313,12 +314,13 @@ static bool OpenMenusFrame(
 #pragma mark the box
 
 static NSColor *Color(
-	unsigned int	anRGB)
+	LookColor	aColor,
+	bool		aDarkFlag)
 {
-	return [NSColor colorWithSRGBRed:	(double)((anRGB >> 16) & 0xFF) / 255.0
-							   green:	(double)((anRGB >>  8) & 0xFF) / 255.0
-								blue:	(double)( anRGB        & 0xFF) / 255.0
-							   alpha:	1.0];
+	//	since version 6.3.18 from the look's table, which has the same colors that were here
+	const LookRGB	theColor	= LookColorRGB(aColor, aDarkFlag);
+
+	return [NSColor colorWithSRGBRed:theColor.r / 255.0 green:theColor.g / 255.0 blue:theColor.b / 255.0 alpha:1.0];
 }
 
 @interface CurvedSpacesExplanationView : NSView
@@ -360,7 +362,7 @@ static NSSize TextSize(
 	[theStyle setLineSpacing:floor(0.12 * aTextSize)];
 	itsText = [[NSAttributedString alloc] initWithString:aText
 				attributes:@{	NSFontAttributeName:			[NSFont systemFontOfSize:aTextSize],
-								NSForegroundColorAttributeName:	Color(aDarkFlag ? 0xE6E8EA : 0x22272B),
+								NSForegroundColorAttributeName:	Color(LookText, aDarkFlag),
 								NSParagraphStyleAttributeName:	theStyle}];
 	itsDarkFlag = aDarkFlag;
 
@@ -395,9 +397,9 @@ static NSSize TextSize(
 
 	theCorner	= fmin(BOX_CORNER, 0.5 * theRect.size.height);
 	thePath		= [NSBezierPath bezierPathWithRoundedRect:theRect xRadius:theCorner yRadius:theCorner];
-	[Color(itsDarkFlag ? 0x1E2124 : 0xF4F7F9) setFill];
+	[Color(LookPanel, itsDarkFlag) setFill];
 	[thePath fill];
-	[Color(itsDarkFlag ? 0x3B4248 : 0xD5DCE1) setStroke];
+	[Color(LookThinLine, itsDarkFlag) setStroke];
 	[thePath setLineWidth:1.0];
 	[thePath stroke];
 

@@ -8,10 +8,11 @@
 #	tab, sheet, question and menu, rests the Mac's real pointer on every button, list and
 #	box until its explanation shows, clicks every on/off button twice and compares all
 #	settings, windows and the view before and after, and makes every choice on the
-#	Preferences page.  It writes notes too, in a folder and with a clipboard of the test's
-#	own.  At the end it leaves some work behind:  a place in a space, with settings of its
-#	own, a saved view, a key, a note, and words in the note window, which is open when the
-#	program quits.
+#	Preferences page.  It looks at every window's layout in each size of the buttons and
+#	letters (since version 6.3.18).  It writes notes too, in a folder and with a clipboard
+#	of the test's own.  At the end it leaves some work behind:  a place in a space, with
+#	settings of its own, a saved view, a key, a note, and words in the note window, which
+#	is open when the program quits.
 #
 #	The next launch is made with -ExplanationsTestStage 2, as after an update, by a copy of
 #	the program that says it is a later version (since version 6.3.16).  It must find the
@@ -23,7 +24,8 @@
 #		explanations:  N checks, M failed
 #
 #	This script prints what the program printed, then the pictures that it wrote (of its
-#	windows with an explanation) in base64, between the lines
+#	windows with an explanation, and of each window in dark and in light) in base64,
+#	between the lines
 #
 #		PANEL PICTURE <name>.jpg
 #		END OF PANEL PICTURE
@@ -33,7 +35,7 @@
 #
 #	The program starts as the Finder starts one, since a program started by its path may
 #	not come to the front.  The test needs the usual settings, so the program's preferences
-#	are set aside before it and put back after it.  For about ten minutes the test moves
+#	are set aside before it and put back after it.  For about twenty minutes the test moves
 #	the pointer and shows its windows in front of the others:  on a Mac that somebody uses,
 #	leave it alone meanwhile.
 #
@@ -140,7 +142,7 @@ fi
 rm -rf "$FOLDER/a later version"
 
 COUNT=0
-for PICTURE in "$FOLDER"/explanation-*.jpg		#	(beside them are two that the test itself opens)
+for PICTURE in "$FOLDER"/explanation-*.jpg "$FOLDER"/look-*.jpg		#	(beside them are two that the test itself opens)
 do
 	[ -f "$PICTURE" ] || continue
 	COUNT=$((COUNT + 1))

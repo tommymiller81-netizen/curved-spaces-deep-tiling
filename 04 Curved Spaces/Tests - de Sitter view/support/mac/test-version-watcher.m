@@ -33,6 +33,7 @@
 #import "CurvedSpacesVersionWatcher.h"
 #import "CurvedSpacesAbout.h"
 #import "CurvedSpacesExplained.h"
+#import "CurvedSpacesRoundControls.h"
 #include "CurvedSpacesExplanations.h"
 #import <Cocoa/Cocoa.h>
 #include <arpa/inet.h>
@@ -595,9 +596,14 @@ static void TestNotice(NSString *aPictures)
 	[theWindow orderOut:nil];
 }
 
-static NSButton *ButtonTitled(NSView *aView, NSString *aTitle)
+static NSView *ContentsOf(NSWindow *aWindow)	//	what the window shows, in its own measures, before it's shown larger
 {
-	for (NSView *theView in [aView subviews])
+	return [(CurvedSpacesScaledView *) [aWindow contentView] scaledView];
+}
+
+static NSButton *ButtonTitled(NSWindow *aWindow, NSString *aTitle)
+{
+	for (NSView *theView in [ContentsOf(aWindow) subviews])
 		if ([theView isKindOfClass:[NSButton class]] && [[(NSButton *) theView title] isEqualToString:aTitle])
 			return (NSButton *) theView;
 	return nil;
@@ -606,24 +612,8 @@ static NSButton *ButtonTitled(NSView *aView, NSString *aTitle)
 static void CheckAboutLayout(NSPanel *aPanel, NSString *aWhen)
 {
 	//	Everything in the window is in it, whole, and nothing that shows covers anything else.
-	NSView						*theContent		= [aPanel contentView];
-	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array];
+	NSArray<NSString *>	*theProblems	= LayoutProblems([aPanel contentView]);
 
-	for (NSView *a in [theContent subviews])
-	{
-		if ([a isHidden])
-			continue;
-		if ( ! NSContainsRect([theContent bounds], [a frame]) )
-			[theProblems addObject:[NSString stringWithFormat:@"%@ %@ sticks out", [a className], NSStringFromRect([a frame])]];
-		if ([a isKindOfClass:[NSControl class]] && ! [a isKindOfClass:[NSImageView class]]
-		 && [[(NSControl *) a cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, NSWidth([a frame]), 1.0e4)].height > NSHeight([a frame]) + 0.5)
-			[theProblems addObject:[NSString stringWithFormat:@"“%@” is cut short (%g of %g points)",
-				([a isKindOfClass:[NSButton class]] ? [(NSButton *) a title] : [(NSControl *) a stringValue]), NSHeight([a frame]),
-				[[(NSControl *) a cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, NSWidth([a frame]), 1.0e4)].height]];
-		for (NSView *b in [theContent subviews])
-			if (a != b && ! [b isHidden] && NSIntersectsRect(NSInsetRect([a frame], 0.5, 0.5), NSInsetRect([b frame], 0.5, 0.5)))
-				[theProblems addObject:[NSString stringWithFormat:@"%@ over %@", NSStringFromRect([a frame]), NSStringFromRect([b frame])]];
-	}
 	CHECK([theProblems count] == 0, @"%@ everything in the window shows whole (%@)", aWhen, [theProblems componentsJoinedByString:@";  "]);
 	CHECK(NSContainsRect([[NSScreen mainScreen] visibleFrame], [aPanel frame]), @"%@ it's wholly on the screen (%@)", aWhen, NSStringFromRect([aPanel frame]));
 }
@@ -640,18 +630,21 @@ static void TestAbout(NSString *aPictures)
 	NSMutableString						*theTexts	= [NSMutableString string];
 	NSString							*theText;
 	NSEvent								*theEscape;
+	const NSSize						theRoom		= [[NSScreen mainScreen] visibleFrame].size;
+	static const CGFloat				theFactors[]	= {1.0, 1.5, 1.25};
+	unsigned int						i;
 
 	printf("5.  The About window\n");
 	Answer(Release(@"6.3.17", @"{\"version\":\"6.3.17\"}"));
 	[theAbout showAbout];
 	thePanel	= [theAbout panel];
-	theCheck	= ButtonTitled([thePanel contentView], @"Check for a Newer Version");
-	theGet		= ButtonTitled([thePanel contentView], @"Get It");
+	theCheck	= ButtonTitled(thePanel, @"Check for a Newer Version");
+	theGet		= ButtonTitled(thePanel, @"Get It");
 	CHECK([thePanel isVisible] && theCheck != nil && theGet != nil, @"it opens, with its button");
 	if (theCheck == nil || theGet == nil)
 		return;
 	CHECK([theWatcher numLooks] == 0 && [Requests() count] == 0, @"to open it asks nothing");
-	for (NSView *theView in [[thePanel contentView] subviews])
+	for (NSView *theView in [ContentsOf(thePanel) subviews])
 		if ([theView isKindOfClass:[NSTextField class]])
 		{
 			[theTexts appendFormat:@"%@\n", [(NSTextField *) theView stringValue]];
@@ -662,7 +655,7 @@ static void TestAbout(NSString *aPictures)
 		CHECK([theTexts containsString:theText], @"it says “%@”", theText);
 	CHECK([[theAnswer stringValue] isEqualToString:@""] && [theGet isHidden], @"with no answer yet, and nothing to get");
 	CheckAboutLayout(thePanel, @"at first");
-	for (NSView *theView in [[thePanel contentView] subviews])
+	for (NSView *theView in [ContentsOf(thePanel) subviews])
 		if ([theView isKindOfClass:[NSButton class]])
 			CheckExplanation(theView, [NSString stringWithFormat:@"“%@”", [(NSButton *) theView title]]);
 	WritePicture(aPictures, @"version-about-light.png", thePanel);
@@ -700,10 +693,26 @@ static void TestAbout(NSString *aPictures)
 	CHECK([[theAnswer stringValue] hasPrefix:@"The program couldn’t check."] && [theGet isHidden] && [theCheck isEnabled], @"no connection:  “%@”", [theAnswer stringValue]);
 	CheckAboutLayout(thePanel, @"with the longest answer");
 
+	//	the sizes of buttons and letters
+	for (i = 0; i < sizeof(theFactors)/sizeof(theFactors[0]); i++)
+	{
+		const NSSize	theOwnSize	= [ContentsOf(thePanel) frame].size;
+		CGFloat			theFactor;
+
+		ChooseLookFactor(theFactors[i]);
+		(void) WaitFor(^bool { return false; }, 0.2);
+		theFactor = [(CurvedSpacesScaledView *) [thePanel contentView] factor];
+		CHECK(theFactor <= theFactors[i] && (theFactor == theFactors[i] || theOwnSize.height * theFactors[i] + 40.0 > theRoom.height)
+		   && fabs(NSHeight([[thePanel contentView] frame]) - theFactor * theOwnSize.height) < 1.01,
+			@"at %g percent it's shown at %g, as the screen has the room (%@ for its %@)", 100.0 * theFactors[i], 100.0 * theFactor,
+			NSStringFromSize([[thePanel contentView] frame].size), NSStringFromSize(theOwnSize));
+		CheckAboutLayout(thePanel, [NSString stringWithFormat:@"at %g percent", 100.0 * theFactors[i]]);
+	}
+
 	//	the links, and the Esc key
 	[gOpened removeAllObjects];
-	[ButtonTitled([thePanel contentView], @"www.geometrygames.org/CurvedSpaces") performClick:nil];
-	[ButtonTitled([thePanel contentView], @"doi:10.5281/zenodo.24637027") performClick:nil];
+	[ButtonTitled(thePanel, @"www.geometrygames.org/CurvedSpaces") performClick:nil];
+	[ButtonTitled(thePanel, @"doi:10.5281/zenodo.24637027") performClick:nil];
 	CHECK([gOpened isEqualToArray:(@[@"https://www.geometrygames.org/CurvedSpaces/", @"https://doi.org/10.5281/zenodo.24637027"])], @"the links open their pages (%@)", gOpened);
 	theEscape = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:[[NSProcessInfo processInfo] systemUptime]
 					windowNumber:[thePanel windowNumber] context:nil characters:@"\x1B" charactersIgnoringModifiers:@"\x1B" isARepeat:NO keyCode:53];

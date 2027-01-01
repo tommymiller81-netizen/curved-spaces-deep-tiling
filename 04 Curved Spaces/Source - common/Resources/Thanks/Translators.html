@@ -9,24 +9,44 @@
 	<title>Translators</title>
 	<style type="text/css">
 
-		body	{background-color: #065590; color: #FFFFFF; text-align: center; font-size: 1px}
-		a		{color: #FFFFFF}
+		/*
+		 *	Modified January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  the plain round look, in the colors
+		 *	of CurvedSpacesLook.c, light or dark as the window is.  The program shows the page larger when the user
+		 *	chose larger buttons and letters.
+		 */
+		:root
+		{
+			color-scheme:		light dark;
+			--page:				#FFFFFF;
+			--text:				#22272B;
+			--quiet:			#525D65;
+			--main:				#1F6691;
+		}
+		@media (prefers-color-scheme: dark)
+		{
+			:root
+			{
+				--page:			#17191C;
+				--text:			#E6E8EA;
+				--quiet:		#A9B3BA;
+				--main:			#9CC9E8;
+			}
+		}
+		body
+		{
+			margin:				12px 18px 18px;
+			font-family:		system-ui, -apple-system, sans-serif;
+			font-size:			13px;
+			line-height:		1.4;
+			color:				var(--text);
+			background-color:	var(--page);
+		}
+		body:lang(ar)	{direction: rtl}
 
-		div.language					{margin-top: 24px; margin-bottom: 24px}
-
-		div.thanks						{font-size: 14px; font-family: "Times New Roman", Times, serif; font-style: italic; margin-top: 0; margin-bottom: 0}
-		div.thanks:lang(ar)				{font-style: normal; font-family: "Simplified Arabic"}
-		div.thanks:lang(ja)				{font-style: normal; font-family: Meiryo, メイリオ, sans-serif}
-		div.thanks:lang(ko)				{font-style: normal; font-family: "Malgun Gothic", "맑은 고딕", sans-serif}
-		div.thanks:lang(zh-Hans)		{font-style: normal; font-family: "Microsoft YaHei", 微软雅黑, sans-serif}
-		div.thanks:lang(zh-Hant)		{font-style: normal; font-family: "Microsoft JhengHei", 微軟正黑體, sans-serif}
-
-		div.translator					{font-size: 18px; font-family: Helvetica, Arial, sans-serif; margin-top: 0; margin-bottom: 0}
-		div.translator:lang(ar)			{font-family: "Simplified Arabic"}
-		div.translator:lang(ja)			{font-family: Meiryo, メイリオ, sans-serif}
-		div.translator:lang(ko)			{font-family: "Malgun Gothic", "맑은 고딕", sans-serif}
-		div.translator:lang(zh-Hans)	{font-family: "Microsoft YaHei", 微软雅黑, sans-serif}
-		div.translator:lang(zh-Hant)	{font-family: "Microsoft JhengHei", 微軟正黑體, sans-serif}
+		body			{text-align: center}
+		div.language	{margin-top: 20px; margin-bottom: 20px}
+		div.thanks		{font-size: 12px; color: var(--quiet)}
+		div.translator	{font-size: 14px}
 
 	</style>
 </head>

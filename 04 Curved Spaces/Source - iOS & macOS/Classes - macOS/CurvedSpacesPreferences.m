@@ -6,6 +6,7 @@
 #import "CurvedSpacesPreferences.h"
 #import "CurvedSpacesExplainer.h"
 #import "CurvedSpacesSettings.h"
+#import "CurvedSpacesRoundControls.h"
 
 
 //	The names under which the two choices made here are saved.
@@ -13,18 +14,14 @@
 static NSString * const	kPrefColors			= @"WindowColors";		//	a ColorsChoice
 static NSString * const	kPrefHowToFly		= @"HowToFlyAtLaunch";	//	a bool;  nothing saved:  yes
 
-//	The page's measures, in points
-#define PP_MARGIN			12.0
-#define PP_INDENT			16.0	//	a section's choices stand this far inside its heading
-#define PP_LIST_X			(PP_MARGIN + PP_INDENT + 264.0)
-#define PP_HEADING_HEIGHT	30.0
-#define PP_BOX_HEIGHT		30.0
-#define PP_LIST_HEIGHT		36.0
-#define PP_NOTE_HEIGHT		38.0	//	two lines
+//	The page's measures, in points (version 6.3.18:  the window shows them larger, in the size that the user chose)
+#define PP_MARGIN			16.0
+#define PP_LIST_X			256.0
+#define PP_HEADING_ROW		29.0
 #define PP_SECTION_GAP		12.0
-#define PP_TOP				6.0
-#define PP_BOTTOM_HEIGHT	44.0	//	the button under the choices, and its note
-#define PP_FONT_SIZE		([NSFont systemFontSize] + 1.0)	//	14 points, as in the window's other tabs
+#define PP_BUTTON_WIDTH		204.0
+#define PP_BUTTON_GAP		14.0	//	between the button under the choices and its note
+#define PP_BOTTOM			10.0
 
 
 #pragma mark colors, and How to Fly
@@ -100,6 +97,7 @@ NSMenu *MenuWithExplanations(
 @property (nonatomic, copy)		void		(^setter)(NSInteger aValue);
 @property (nonatomic, strong)	NSControl	*control;
 @property (nonatomic, strong)	NSTextField	*noteLabel;
+- (CGFloat)heightOnPage;
 @end
 
 @implementation CurvedSpacesPreference
@@ -114,6 +112,7 @@ NSMenu *MenuWithExplanations(
 	[thePreference setUsualValue:aUsualValue];
 	[thePreference setGetter:aGetter];
 	[thePreference setSetter:aSetter];
+	[thePreference setNoteLines:1];
 	return thePreference;
 }
 
@@ -145,6 +144,11 @@ NSMenu *MenuWithExplanations(
 {
 	if (aValue != _getter())
 		_setter(aValue);
+}
+
+- (CGFloat)heightOnPage
+{
+	return (_menu == nil ? LOOK_LINE_ROW : LOOK_PILL_ROW) + (_note == nil ? 0.0 : HeightOfNote(_noteLines) + LOOK_NOTE_GAP);
 }
 
 @end
@@ -218,9 +222,11 @@ static NSString *NoteOnKey(void)
 	CurvedSpacesPreference			*theSwitch,
 									*theDelay,
 									*theSize,
-									*theColors;
+									*theColors,
+									*theButtons;	//	version 6.3.18
 	NSMutableArray<NSString *>		*theDelays		= [NSMutableArray array],
-									*theSizes		= [NSMutableArray array];
+									*theSizes		= [NSMutableArray array],
+									*theButtonSizes	= [NSMutableArray array];
 	unsigned int					i;
 	NSArray<NSString *>				*theDelayExplanations	=
 	@[
@@ -231,10 +237,10 @@ static NSString *NoteOnKey(void)
 	];
 	NSArray<NSString *>				*theSizeExplanations	=
 	@[
-		@"Uses letters as large as those on the program's buttons, 13 points.",
-		@"Uses letters of 16 points, a little larger than those on the buttons, which is how the program comes.",
-		@"Uses letters of 20 points, half as large again as those on the buttons.",
-		@"Uses letters of 24 points, nearly twice as large as those on the buttons."
+		@"Uses letters of 13 points, as large as those in the Mac's menus.",
+		@"Uses letters of 16 points, as large as those on the program's buttons, which is how the program comes.",
+		@"Uses letters of 20 points, half as large again as those in the Mac's menus.",
+		@"Uses letters of 24 points, nearly twice as large as those in the Mac's menus."
 	];
 	NSArray<NSString *>				*theColorExplanations	=
 	@[
@@ -242,11 +248,19 @@ static NSString *NoteOnKey(void)
 		@"Keeps the program's windows light, whatever the Mac uses.",
 		@"Keeps the program's windows dark, whatever the Mac uses. Use it in a dark room."
 	];
+	NSArray<NSString *>				*theButtonSizeExplanations	=	//	(in the order of gLookSizes)
+	@[
+		@"Makes buttons 36 points tall, with letters as large as those in the Mac's menus. Use it where the screen has little room.",
+		@"Makes buttons 45 points tall, with letters a quarter larger than in the Mac's menus, which is how the program comes.",
+		@"Makes buttons 54 points tall, with letters half as large again as in the Mac's menus. Use it if you still find them small."
+	];
 
 	for (i = 0; i < NUM_EXPLANATION_DELAYS; i++)
 		[theDelays addObject:@(gExplanationDelays[i].itsTitle)];
 	for (i = 0; i < NUM_EXPLANATION_SIZES; i++)
 		[theSizes addObject:[NSString stringWithFormat:@"%s (%.0f points)", gExplanationSizes[i].itsTitle, gExplanationSizes[i].itsValue]];
+	for (i = 0; i < NUM_LOOK_SIZES; i++)
+		[theButtonSizes addObject:[NSString stringWithFormat:@"%s (%.0f percent)", gLookSizes[i].itsName, 100.0 * gLookSizes[i].itsFactor]];
 
 	theSwitch = [CurvedSpacesPreference boxWithTitle:@"Show explanations of buttons, lists and boxes"
 		explanation:@"Shows sentences like this one when the pointer rests on a button, a list or a box. Turn them off once you know your way around."
@@ -254,6 +268,7 @@ static NSString *NoteOnKey(void)
 		getter:^NSInteger { return [theExplainer isOn] ? 1 : 0; }
 		setter:^(NSInteger aValue) { [theExplainer setOn:(aValue != 0)]; }];
 	[theSwitch setNote:^NSString * { return NoteOnKey(); }];
+	[theSwitch setNoteLines:2];
 
 	theDelay = [CurvedSpacesPreference listWithTitle:@"How soon they appear:"
 		explanation:@"Sets how long the pointer has to rest before an explanation appears. Choose a longer time if they get in your way."
@@ -269,15 +284,22 @@ static NSString *NoteOnKey(void)
 		getter:^NSInteger { return (NSInteger) NearestExplanationSize([theExplainer textSize]); }
 		setter:^(NSInteger aValue) { [theExplainer setTextSize:gExplanationSizes[aValue].itsValue]; }];
 
-	theColors = [CurvedSpacesPreference listWithTitle:@"Windows and panels:"
+	theColors = [CurvedSpacesPreference listWithTitle:@"Light or dark windows:"
 		explanation:@"Chooses light or dark windows. The view keeps its own background, black, or white with Light Background in the View menu."
 		menu:MenuWithExplanations(@[@"Follow This Mac", @"Light", @"Dark"], theColorExplanations)
 		usualValue:ColorsFollowMac
 		getter:^NSInteger { return ColorsChoiceSetting(); }
 		setter:^(NSInteger aValue) { SetColorsChoice((ColorsChoice) aValue); }];
 
+	theButtons = [CurvedSpacesPreference listWithTitle:@"Size of buttons and letters:"
+		explanation:@"Sets how large the buttons and letters are in the program's own windows. Where the screen has no room for the size you choose, a window takes a smaller one."
+		menu:MenuWithExplanations(theButtonSizes, theButtonSizeExplanations)
+		usualValue:DEFAULT_LOOK_SIZE
+		getter:^NSInteger { return (NSInteger) LookSizeIndex(ChosenLookFactor()); }
+		setter:^(NSInteger aValue) { ChooseLookFactor(gLookSizes[aValue].itsFactor); }];
+
 	[self addSection:@"Hover explanations" preferences:@[theSwitch, theDelay, theSize]];
-	[self addSection:@"Colors" preferences:@[theColors]];
+	[self addSection:@"Colors and sizes" preferences:@[theColors, theButtons]];
 }
 
 - (void)addSection:(NSString *)aHeading preferences:(NSArray<CurvedSpacesPreference *> *)somePreferences
@@ -294,9 +316,10 @@ static NSString *NoteOnKey(void)
 
 - (NSView *)viewWithSize:(NSSize)aSize
 {
-	const CGFloat	theRowX		= PP_MARGIN + PP_INDENT,
-					theRowWidth	= aSize.width - theRowX - PP_MARGIN;
-	CGFloat			y			= aSize.height - PP_TOP;	//	the top of the next line
+	//	From the top down.  y is the lower edge of the row above, or the page's upper edge.
+	const CGFloat	theRowWidth	= aSize.width - 2.0*PP_MARGIN,
+					theNoteX	= PP_MARGIN + LOOK_MARK_SIZE + LOOK_MARK_GAP;	//	where a box's name begins
+	CGFloat			y			= aSize.height;
 	NSUInteger		s;
 	NSTextField		*theLabel;
 	NSButton		*theButton;
@@ -308,40 +331,36 @@ static NSString *NoteOnKey(void)
 
 	for (s = 0; s < [itsSections count]; s++)
 	{
-		theLabel = [NSTextField labelWithString:itsHeadings[s]];
-		[theLabel setFont:[NSFont boldSystemFontOfSize:PP_FONT_SIZE]];
-		[theLabel setFrame:NSMakeRect(PP_MARGIN, y - 24.0, aSize.width - 2.0*PP_MARGIN, 20.0)];
+		y -= PP_HEADING_ROW;
+		theLabel = LookHeading(itsHeadings[s], LOOK_HEADING_SIZE);
+		[theLabel setFrame:LabelInRow(PP_MARGIN, y, theRowWidth, PP_HEADING_ROW)];
 		[theLabel setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
 		[itsView addSubview:theLabel];
-		y -= PP_HEADING_HEIGHT;
 
 		for (CurvedSpacesPreference *thePreference in itsSections[s])
 		{
 			if ([thePreference menu] == nil)
 			{
-				theButton = [NSButton checkboxWithTitle:[thePreference title] target:self action:@selector(choiceMade:)];
-				[theButton setFont:[NSFont systemFontOfSize:PP_FONT_SIZE]];
-				[theButton setFrame:NSMakeRect(theRowX, y - 25.0, theRowWidth, 22.0)];
-				[theButton setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
+				y -= LOOK_LINE_ROW;
+				theButton = [CurvedSpacesButton checkboxWithTitle:[thePreference title] target:self action:@selector(choiceMade:)];
+				[theButton setFrame:InLineRow(PP_MARGIN, y, fmin(theRowWidth, [[theButton cell] cellSize].width))];
+				[theButton setAutoresizingMask:(NSViewMaxXMargin | NSViewMinYMargin)];
 				[thePreference setControl:theButton];
-				y -= PP_BOX_HEIGHT;
 			}
 			else
 			{
-				theLabel = [NSTextField labelWithString:[thePreference title]];
-				[theLabel setFont:[NSFont systemFontOfSize:PP_FONT_SIZE]];
-				[theLabel setFrame:NSMakeRect(theRowX, y - 27.0, PP_LIST_X - theRowX - 4.0, 20.0)];
+				y -= LOOK_PILL_ROW;
+				theLabel = LookLabel([thePreference title], LOOK_TEXT_SIZE, LookText, false);
+				[theLabel setFrame:LabelInRow(PP_MARGIN, y, PP_LIST_X - PP_MARGIN - 4.0, LOOK_PILL_ROW)];
 				[theLabel setAutoresizingMask:(NSViewMaxXMargin | NSViewMinYMargin)];
 				[itsView addSubview:theLabel];
 
-				theList = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(PP_LIST_X, y - 32.0, aSize.width - PP_LIST_X - PP_MARGIN, 28.0) pullsDown:NO];
-				[theList setFont:[NSFont systemFontOfSize:PP_FONT_SIZE]];
+				theList = [[CurvedSpacesPopUpButton alloc] initWithFrame:InPillRow(PP_LIST_X, y, aSize.width - PP_LIST_X - PP_MARGIN) pullsDown:NO];
 				[theList setMenu:[thePreference menu]];
 				[theList setTarget:self];
 				[theList setAction:@selector(choiceMade:)];
 				[theList setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
 				[thePreference setControl:theList];
-				y -= PP_LIST_HEIGHT;
 			}
 			[[thePreference control] setTag:(NSInteger) [itsPreferences indexOfObject:thePreference]];
 			[[thePreference control] setExplanation:[thePreference explanation]];
@@ -349,29 +368,25 @@ static NSString *NoteOnKey(void)
 
 			if ([thePreference note] != nil)
 			{
-				theLabel = [NSTextField wrappingLabelWithString:[thePreference note]()];
-				[theLabel setSelectable:NO];
-				[theLabel setTextColor:[NSColor secondaryLabelColor]];
-				[theLabel setFrame:NSMakeRect(theRowX + 20.0, y - PP_NOTE_HEIGHT + 2.0, theRowWidth - 20.0, PP_NOTE_HEIGHT - 2.0)];
+				theLabel = LookLabel([thePreference note](), LOOK_NOTE_SIZE, LookQuietText, true);
+				[theLabel setFrame:NoteBelow(theNoteX, &y, aSize.width - theNoteX - PP_MARGIN, [thePreference noteLines])];
 				[theLabel setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
 				[itsView addSubview:theLabel];
 				[thePreference setNoteLabel:theLabel];
-				y -= PP_NOTE_HEIGHT;
 			}
 		}
 		y -= PP_SECTION_GAP;
 	}
 
-	theButton = [NSButton buttonWithTitle:@"Back to the Usual Settings" target:self action:@selector(backToUsualSettings:)];
-	[theButton setFrame:NSMakeRect(PP_MARGIN - 6.0, 8.0, 230.0, 32.0)];
-	[theButton setAutoresizingMask:(NSViewMaxXMargin | NSViewMaxYMargin)];
+	y -= LOOK_PILL_ROW;
+	theButton = [CurvedSpacesButton buttonWithTitle:@"Back to the Usual Settings" target:self action:@selector(backToUsualSettings:)];
+	[theButton setFrame:InPillRow(PP_MARGIN, y, PP_BUTTON_WIDTH)];
+	[theButton setAutoresizingMask:(NSViewMaxXMargin | NSViewMinYMargin)];
 	[theButton setExplanation:@"Puts every choice on this page back to how the program comes. Use it when you have lost track of what you changed."];
 	[itsView addSubview:theButton];
-	theLabel = [NSTextField wrappingLabelWithString:@"This changes only the choices on this page.  The keys, the spaces and the views stay as they are."];
-	[theLabel setSelectable:NO];
-	[theLabel setTextColor:[NSColor secondaryLabelColor]];
-	[theLabel setFrame:NSMakeRect(PP_MARGIN + 232.0, 6.0, aSize.width - 2.0*PP_MARGIN - 232.0, 36.0)];
-	[theLabel setAutoresizingMask:(NSViewWidthSizable | NSViewMaxYMargin)];
+	theLabel = LookLabel(@"This changes only the choices on this page.  The keys, the spaces and the views stay as they are.", LOOK_NOTE_SIZE, LookQuietText, true);
+	[theLabel setFrame:InRow(PP_MARGIN + PP_BUTTON_WIDTH + PP_BUTTON_GAP, y, theRowWidth - PP_BUTTON_WIDTH - PP_BUTTON_GAP, HeightOfNote(2), LOOK_PILL_ROW)];
+	[theLabel setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
 	[itsView addSubview:theLabel];
 
 	ExplainLabels(itsView);	//	a list's label explains the list
@@ -382,13 +397,13 @@ static NSString *NoteOnKey(void)
 - (CGFloat)heightNeeded
 {
 	//	(as -viewWithSize: lays the page out)
-	CGFloat	h	= PP_TOP + PP_BOTTOM_HEIGHT;
+	CGFloat	h	= LOOK_PILL_ROW + PP_BOTTOM;
 
 	for (NSArray<CurvedSpacesPreference *> *theSection in itsSections)
 	{
-		h += PP_HEADING_HEIGHT + PP_SECTION_GAP;
+		h += PP_HEADING_ROW + PP_SECTION_GAP;
 		for (CurvedSpacesPreference *thePreference in theSection)
-			h += ([thePreference menu] == nil ? PP_BOX_HEIGHT : PP_LIST_HEIGHT) + ([thePreference note] != nil ? PP_NOTE_HEIGHT : 0.0);
+			h += [thePreference heightOnPage];
 	}
 	return h;
 }

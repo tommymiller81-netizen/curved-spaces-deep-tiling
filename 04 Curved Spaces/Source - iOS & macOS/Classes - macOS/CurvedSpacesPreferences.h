@@ -3,7 +3,8 @@
 //	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.15).
 //
 //	The Preferences page, the first tab of the Settings window (Curved Spaces Deep Tiling > Settings…):
-//	the hover explanations, light or dark windows, and what other parts of the program add to it
+//	the hover explanations, light or dark windows, since version 6.3.18 the size of the buttons and the
+//	letters, and what other parts of the program add to it
 //	(see -addPreferences in CurvedSpacesAppDelegate-Mac.m).  Each choice is saved at once with the
 //	program's other preferences, and kept from one launch, and one version, to the next.
 //
@@ -59,6 +60,7 @@ extern NSMenu		*MenuWithExplanations(NSArray<NSString *> *someTitles, NSArray<NS
 @property (nonatomic, readonly)	NSInteger	usualValue;			//	as the program comes
 @property (nonatomic)			NSInteger	value;				//	as it's set now;  setting it applies it and saves it
 @property (nonatomic, copy)		NSString	*(^note)(void);		//	a line or two of quiet text under the choice, if any
+@property (nonatomic)			unsigned int	noteLines;			//	how many it may take:  1, or another number that's set here
 @property (nonatomic, readonly)	NSControl	*control;			//	the box or the list, once the page has been made
 
 @end

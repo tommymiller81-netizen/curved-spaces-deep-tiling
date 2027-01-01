@@ -11,10 +11,16 @@
 //		name is cut short;
 //	2.	what a click of the mouse does to it, also in the larger sizes:  each does what the Mac's own does;
 //	3.	what the keys do:  Return, the space bar, Tab, and typing in a box;
-//	4.	that the larger sizes are drawn sharp, in as many pixels as the screen has for them.
+//	4.	that the larger sizes are drawn sharp, in as many pixels as the screen has for them;
+//	5.	a list in its panel, a link, a part with a title of its own, and the bar that shows how far some work
+//		has come;
+//	6.	that the check which the other tests make of every window (LayoutProblems()) notices a name without
+//		room, a control over another one, and one that sticks out of its window;
+//	7.	the windows:  they take the size that one chooses, or the largest for which the screen has room, keep
+//		their place, and open again where they were.
 //
 //	With --pictures <folder> it writes a picture of all the controls for each of the six.  It changes no
-//	setting of the Mac or of the program.
+//	setting of the Mac or of the program:  the size that it chooses is saved with this test's own name.
 //
 //	To build and run it, in Terminal, from the folder "04 Curved Spaces":
 //
@@ -252,26 +258,22 @@ static void WritePicture(NSString *aFolder, NSString *aName, NSView *aView)
 			@"the picture %@ is written", aName);
 }
 
-static void WriteScreenPicture(NSString *aFolder, NSString *aName, NSWindow *aWindow)	//	what the screen itself shows, if the Mac allows it
+static void WriteScreenPicture(NSString *aFolder, NSString *aName, NSWindow *aWindow)
 {
-	NSTask	*theTask;
+	//	What the screen itself shows, where the Mac puts the pictures of all the views together.  The Mac doesn't let
+	//	this program take it, but on GitHub's computers the script that started it may:  it looks for a file with the
+	//	place of the picture, in points from the screen's top left corner, and removes the file when that's done.
+	const NSRect	theFrame	= NSInsetRect([aWindow frame], -8.0, -8.0);
+	NSString		*theAsk		= [aFolder stringByAppendingPathComponent:[[aName stringByDeletingPathExtension] stringByAppendingPathExtension:@"take"]];
+	NSDate			*theEnd		= [NSDate dateWithTimeIntervalSinceNow:5.0];
 
 	if (aFolder == nil)
 		return;
-	theTask = [[NSTask alloc] init];
-	[theTask setLaunchPath:@"/usr/sbin/screencapture"];
-	[theTask setArguments:@[@"-x", @"-o", @"-l", [NSString stringWithFormat:@"%ld", (long) [aWindow windowNumber]], [aFolder stringByAppendingPathComponent:aName]]];
-	@try
-	{
-		[theTask launch];
-		while ([theTask isRunning])
-			RunFor(0.05);
-		printf("    the screen's own picture %s:  status %d\n", [aName UTF8String], [theTask terminationStatus]);
-	}
-	@catch (NSException *theException)
-	{
-		printf("    no picture of the screen:  %s\n", [[theException reason] UTF8String]);
-	}
+	[[NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f\n", NSMinX(theFrame), NSMaxY([[[NSScreen screens] firstObject] frame]) - NSMaxY(theFrame), NSWidth(theFrame), NSHeight(theFrame)]
+		writeToFile:theAsk atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	while ([[NSFileManager defaultManager] fileExistsAtPath:theAsk] && [theEnd timeIntervalSinceNow] > 0.0)
+		RunFor(0.1);
+	[[NSFileManager defaultManager] removeItemAtPath:theAsk error:NULL];
 }
 
 
@@ -328,6 +330,21 @@ static void CheckColor(NSBitmapImageRep *aPicture, NSView *aRoot, NSView *aView,
 	CHECK(theReadFlag && abs(theColor[0] - theWant.r) <= 6 && abs(theColor[1] - theWant.g) <= 6 && abs(theColor[2] - theWant.b) <= 6 && theColor[3] == 255,
 		@"%@ has the look's color %d, #%02x%02x%02x (it's #%02x%02x%02x, opacity %d)", aWhat, (int) aColor, theWant.r, theWant.g, theWant.b,
 		theColor[0], theColor[1], theColor[2], theColor[3]);
+}
+
+static void CheckLine(NSBitmapImageRep *aPicture, NSView *aRoot, NSView *aView, NSPoint aPoint, bool aDarkFlag, NSString *aWhat)
+{
+	//	A thin line is moved onto whole pixels, so it may be up to one of them away from its place.
+	const LookRGB	theWant		= LookColorRGB(LookThinLine, aDarkFlag);
+	unsigned char	theColor[4];
+	unsigned int	theNumFound	= 0;
+	CGFloat			y;
+
+	for (y = -1.5; y <= 1.5; y += 0.5)
+		if (ReadColor(aPicture, aRoot, aView, NSMakePoint(aPoint.x, aPoint.y + y), theColor)
+		 && abs(theColor[0] - theWant.r) <= 6 && abs(theColor[1] - theWant.g) <= 6 && abs(theColor[2] - theWant.b) <= 6)
+			theNumFound++;
+	CHECK(theNumFound > 0, @"%@ is there, in the look's color #%02x%02x%02x", aWhat, theWant.r, theWant.g, theWant.b);
 }
 
 static void CheckDrawing(Sheet *aSheet, bool aDarkFlag, NSString *aWhen)
@@ -589,6 +606,526 @@ static void CheckKeys(Sheet *aSheet, NSString *aWhen, NSString *aFolder)
 
 
 #pragma mark -
+#pragma mark a list, a link, a part with a title, and a bar of progress
+
+@interface SecondSheet : NSView <NSTableViewDataSource, NSTableViewDelegate>
+@property (strong) NSTableView						*table;
+@property (strong) CurvedSpacesScrollCard			*card;
+@property (strong) CurvedSpacesCard					*part;
+@property (strong) CurvedSpacesButton				*link;
+@property (strong) CurvedSpacesProgressBar			*halfBar, *fullBar, *unknownBar;
+@property NSInteger									numRows;
+@property unsigned int								numPresses;
+@end
+
+@implementation SecondSheet
+
+- (void)drawRect:(NSRect)aDirtyRect
+{
+	[LookNSColor(LookPage) setFill];
+	NSRectFill(aDirtyRect);
+}
+
+- (void)pressed:(id)aSender
+{
+	(void) aSender;
+	[self setNumPresses:[self numPresses] + 1];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)aTable
+{
+	(void) aTable;
+	return [self numRows];
+}
+
+- (NSTableRowView *)tableView:(NSTableView *)aTable rowViewForRow:(NSInteger)aRow
+{
+	(void) aTable;
+	(void) aRow;
+	return [[CurvedSpacesRowView alloc] initWithFrame:NSZeroRect];
+}
+
+- (NSView *)tableView:(NSTableView *)aTable viewForTableColumn:(NSTableColumn *)aColumn row:(NSInteger)aRow
+{
+	(void) aTable;
+	return LookRowLabel([[aColumn identifier] isEqualToString:@"name"] ? [NSString stringWithFormat:@"The view number %ld", (long) aRow + 1] : @"January 1", LookText);
+}
+
+- (instancetype)init
+{
+	self = [super initWithFrame:NSMakeRect(0.0, 0.0, SHEET_WIDTH, SHEET_HEIGHT)];
+	if (self != nil)
+	{
+		NSScrollView	*theScroll	= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 150.0)];
+		NSArray			*theNames	= @[@[@"name", @"Name", @220.0], @[@"date", @"Saved", @120.0]];
+
+		[self setNumRows:3];
+		[self setTable:[[NSTableView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 150.0)]];
+		for (NSArray *theName in theNames)
+		{
+			NSTableColumn	*theColumn	= [[NSTableColumn alloc] initWithIdentifier:theName[0]];
+
+			[theColumn setTitle:theName[1]];
+			[theColumn setWidth:[theName[2] doubleValue]];
+			[theColumn setSortDescriptorPrototype:[NSSortDescriptor sortDescriptorWithKey:theName[0] ascending:YES]];
+			[[self table] addTableColumn:theColumn];
+		}
+		[[self table] setRowHeight:28.0];
+		[theScroll setDocumentView:[self table]];
+		SetPlainList([self table]);
+		[[self table] setDelegate:self];
+		[[self table] setDataSource:self];
+		[[self table] setSortDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"date" ascending:NO]]];
+		[self setCard:[[CurvedSpacesScrollCard alloc] initWithFrame:NSMakeRect(16.0, 220.0, 468.0, 164.0) scrollView:theScroll corner:LOOK_CARD_CORNER]];
+		[self addSubview:[self card]];
+
+		[self setLink:[CurvedSpacesButton linkWithTitle:@"Show it in the web browser" target:self action:@selector(pressed:)]];
+		[[self link] setFrame:NSMakeRect(16.0, 184.0, [[[self link] cell] cellSize].width, 24.0)];
+		[self addSubview:[self link]];
+
+		[self setHalfBar:[[CurvedSpacesProgressBar alloc] initWithFrame:NSMakeRect(16.0, 156.0, 200.0, 16.0)]];
+		[[self halfBar] setDoubleValue:0.5];
+		[self addSubview:[self halfBar]];
+		[self setFullBar:[[CurvedSpacesProgressBar alloc] initWithFrame:NSMakeRect(232.0, 156.0, 120.0, 16.0)]];
+		[[self fullBar] setDoubleValue:1.0];
+		[self addSubview:[self fullBar]];
+		[self setUnknownBar:[[CurvedSpacesProgressBar alloc] initWithFrame:NSMakeRect(364.0, 156.0, 120.0, 16.0)]];
+		[self addSubview:[self unknownBar]];
+
+		[self setPart:[[CurvedSpacesCard alloc] initWithFrame:NSMakeRect(16.0, 16.0, 468.0, 128.0) title:@"A part with a title"]];
+		[self addSubview:[self part]];
+	}
+	return self;
+}
+
+@end
+
+static void CheckClickOnLink(SecondSheet *aSheet, NSString *aWhen)
+{
+	Click([aSheet link]);
+	CHECK([aSheet numPresses] == 1, @"%@:  a click on the link counts once (%u)", aWhen, [aSheet numPresses]);
+}
+
+static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
+{
+	NSString					*theWhen	= [NSString stringWithFormat:@"%@ %g percent", (aDarkFlag ? @"dark" : @"light"), 100.0*aFactor];
+	SecondSheet					*theSheet	= [[SecondSheet alloc] init];
+	CurvedSpacesWindowView		*theView;
+	NSWindow					*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(40.0, 60.0, 300.0, 200.0) styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable)
+												backing:NSBackingStoreBuffered defer:NO];
+	NSBitmapImageRep			*thePicture;
+	NSTableView					*theTable	= [theSheet table];
+	NSRect						theRow;
+	CGFloat						h;
+
+	printf("a list, a link and the rest, %s\n", [theWhen UTF8String]);
+	ChooseLookFactor(aFactor);
+	[theWindow setReleasedWhenClosed:NO];
+	[theWindow setTitle:@"A list"];
+	[theWindow setAppearance:[NSAppearance appearanceNamed:(aDarkFlag ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)]];
+	theView = [CurvedSpacesWindowView putView:theSheet inWindow:theWindow smallestSize:[theSheet frame].size];
+	[theWindow makeKeyAndOrderFront:nil];
+	[theTable selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+	RunFor(0.3);
+	CHECK([theView factor] == aFactor, @"%@:  the window takes the size (%g)", theWhen, [theView factor]);
+	CHECK([theTable numberOfRows] == 3 && [theTable selectedRow] == 1, @"%@:  the list has its rows", theWhen);
+	CHECK([LayoutProblems(theSheet) count] == 0, @"%@:  everything has its room (%@)", theWhen, [LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+
+	thePicture	= PictureOf(theSheet);
+	theRow		= [theTable rectOfRow:1];
+	CheckColor(thePicture, theSheet, theTable, NSMakePoint(NSMinX(theRow) + 3.0, NSMidY(theRow)), LookChosen, aDarkFlag, [theWhen stringByAppendingString:@":  the chosen row"]);
+	theRow		= [theTable rectOfRow:0];
+	CheckColor(thePicture, theSheet, theTable, NSMakePoint(NSMinX(theRow) + 3.0, NSMidY(theRow)), LookPanel, aDarkFlag, [theWhen stringByAppendingString:@":  another row"]);
+	theRow		= [theTable rectOfRow:2];
+	CheckColor(thePicture, theSheet, theTable, NSMakePoint(NSMinX(theRow) + 3.0, NSMidY(theRow)), LookPanel, aDarkFlag, [theWhen stringByAppendingString:@":  the row below, without a stripe,"]);
+	h			= NSHeight([[theTable headerView] bounds]);
+	CheckColor(thePicture, theSheet, [theTable headerView], NSMakePoint(200.0, 0.5*h), LookPanel, aDarkFlag, [theWhen stringByAppendingString:@":  the headings' ground"]);
+	CheckLine(thePicture, theSheet, [theTable headerView], NSMakePoint(200.0, ([[theTable headerView] isFlipped] ? h - 0.5 : 0.5)), aDarkFlag,
+		[theWhen stringByAppendingString:@":  the line under them"]);
+	CheckColor(thePicture, theSheet, [theSheet card], NSMakePoint(3.0, 80.0), LookPanel, aDarkFlag, [theWhen stringByAppendingString:@":  the list's panel"]);
+	CheckColor(thePicture, theSheet, [theSheet card], NSMakePoint(1.0, 1.0), LookPage, aDarkFlag, [theWhen stringByAppendingString:@":  its corner, which is round,"]);
+	CheckLine(thePicture, theSheet, [theSheet part], NSMakePoint(234.0, 0.5), aDarkFlag, [theWhen stringByAppendingString:@":  the line around a part with a title"]);
+	CheckColor(thePicture, theSheet, [theSheet halfBar], NSMakePoint(40.0, 8.0), LookMain, aDarkFlag, [theWhen stringByAppendingString:@":  what is done of some work"]);
+	CheckColor(thePicture, theSheet, [theSheet halfBar], NSMakePoint(160.0, 8.0), LookThinLine, aDarkFlag, [theWhen stringByAppendingString:@":  what is left of it"]);
+	CheckColor(thePicture, theSheet, [theSheet fullBar], NSMakePoint(110.0, 8.0), LookMain, aDarkFlag, [theWhen stringByAppendingString:@":  work that is done"]);
+
+	//	The sorted column has an arrow beside its name, and the other none:  there are letters' colors in that place.
+	{
+		const NSRect	theDate	= [[theTable headerView] headerRectOfColumn:1],
+						theName	= [[theTable headerView] headerRectOfColumn:0];
+		unsigned int	theNumArrows[2]	= {0, 0};
+		unsigned char	theColor[4];
+		const LookRGB	theGround		= LookColorRGB(LookPanel, aDarkFlag);
+		CGFloat			x,
+						y;
+		int				i;
+
+		for (i = 0; i < 2; i++)
+			for (x = 0.0; x < 10.0; x += 0.5)
+				for (y = -3.0; y <= 3.0; y += 0.5)
+				{
+					const NSRect	theHeading	= (i == 0 ? theName : theDate);
+					const CGFloat	theEnd		= NSMinX(theHeading) + 4.0 + ceil([(i == 0 ? @"Name" : @"Saved") sizeWithAttributes:
+													@{NSFontAttributeName: [NSFont systemFontOfSize:LOOK_NOTE_SIZE weight:NSFontWeightMedium]}].width) + 5.0;
+
+					if (ReadColor(thePicture, theSheet, [theTable headerView], NSMakePoint(theEnd + x, NSMidY(theHeading) + y), theColor)
+					 && abs(theColor[0] - theGround.r) + abs(theColor[1] - theGround.g) + abs(theColor[2] - theGround.b) > 120)
+						theNumArrows[i]++;
+				}
+		CHECK(theNumArrows[0] == 0 && theNumArrows[1] >= 5, @"%@:  the heading that the list is sorted by has an arrow, and the other none (%u and %u dark points)", theWhen,
+			theNumArrows[1], theNumArrows[0]);
+	}
+
+	//	The bar of a piece of work whose length nobody knows:  a part of it goes to and fro.
+	if ( ! [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion])
+	{
+		unsigned char	theColor[4];
+		const LookRGB	theFilled	= LookColorRGB(LookMain, aDarkFlag);
+		double			theLeast	= 1000.0,
+						theMost		= -1000.0;
+		int				i;
+		CGFloat			x;
+
+		for (i = 0; i < 4; i++)		//	(four looks, since it may be turning around at two of them)
+		{
+			unsigned int	theCount	= 0;
+			double			theSum		= 0.0;
+
+			thePicture = PictureOf(theSheet);
+			for (x = 1.0; x < 119.0; x += 1.0)
+				if (ReadColor(thePicture, theSheet, [theSheet unknownBar], NSMakePoint(x, 8.0), theColor) && abs(theColor[0] - theFilled.r) + abs(theColor[1] - theFilled.g)
+						+ abs(theColor[2] - theFilled.b) < 30)
+				{
+					theCount++;
+					theSum += x;
+				}
+			CHECK(theCount >= 15 && theCount <= 45, @"%@:  a quarter of the bar is filled while nobody knows how far the work is (%u of 118 points)", theWhen, theCount);
+			if (theCount > 0)
+			{
+				theLeast	= fmin(theLeast, theSum / (double) theCount);
+				theMost		= fmax(theMost, theSum / (double) theCount);
+			}
+			RunFor(0.25);
+		}
+		CHECK(theMost - theLeast > 10.0, @"%@:  and it goes to and fro (from %g to %g)", theWhen, theLeast, theMost);
+	}
+	[[theSheet unknownBar] setDoubleValue:0.0];
+	RunFor(0.05);
+
+	//	the link
+	CheckClickOnLink(theSheet, theWhen);
+	WritePicture(aFolder, [NSString stringWithFormat:@"round-list-%@-%g.png", (aDarkFlag ? @"dark" : @"light"), 100.0*aFactor], [theWindow contentView]);
+	WriteScreenPicture(aFolder, [NSString stringWithFormat:@"round-screen-list-%@-%g.png", (aDarkFlag ? @"dark" : @"light"), 100.0*aFactor], theWindow);
+	[theWindow orderOut:nil];
+}
+
+
+#pragma mark -
+#pragma mark what has no room, and the windows
+
+static void CheckRoom(NSView *aControl, NSSize aWhole, NSString *aText, NSString *aWhat)	//	in its own size and in half of its width
+{
+	[aControl setFrameSize:aWhole];
+	CHECK(TextCutOff(aControl) == nil, @"%@ shows all of its text in its own size (“%@” is cut off)", aWhat, TextCutOff(aControl));
+	[aControl setFrameSize:NSMakeSize(0.5*aWhole.width, aWhole.height)];
+	CHECK([TextCutOff(aControl) isEqualToString:aText], @"%@ has no room for “%@” in half of it (“%@”)", aWhat, aText, TextCutOff(aControl));
+}
+
+static void TestRoom(void)
+{
+	CurvedSpacesButton		*thePush	= [CurvedSpacesButton buttonWithTitle:@"Save This View…" target:nil action:NULL],
+							*theBox		= [CurvedSpacesButton checkboxWithTitle:@"Show yourself" target:nil action:NULL],
+							*theSmall	= [CurvedSpacesButton buttonWithTitle:@"…" target:nil action:NULL];
+	CurvedSpacesPopUpButton	*theList	= [[CurvedSpacesPopUpButton alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 36.0) pullsDown:NO];
+	NSTextField				*theLabel	= LookLabel(@"Field of view:", LOOK_TEXT_SIZE, LookText, false),
+							*theNote	= LookLabel(@"A note that needs more than one line when there is no more room for it than this.", LOOK_NOTE_SIZE, LookQuietText, true);
+	NSView					*theSheet	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 200.0)];
+	CGFloat					theWidth;
+
+	printf("what has no room\n");
+	[theList addItemsWithTitles:@[@"Short", @"The longest of its items"]];
+	theWidth = [[theList cell] cellSize].width;
+	CheckRoom(thePush, NSMakeSize([[thePush cell] cellSize].width, LOOK_PILL_HEIGHT), @"Save This View…", @"a button");
+	CheckRoom(theBox, NSMakeSize([[theBox cell] cellSize].width, LOOK_LINE_HEIGHT), @"Show yourself", @"a box");
+	CheckRoom(theList, NSMakeSize(theWidth, LOOK_PILL_HEIGHT), @"The longest of its items", @"a list that shows another item");
+	CheckRoom(theLabel, NSMakeSize(ceil([[theLabel cell] cellSize].width), 18.0), @"Field of view:", @"a label");
+	[theSmall setFrameSize:NSMakeSize(LOOK_PILL_HEIGHT, LOOK_PILL_HEIGHT)];
+	CHECK(TextCutOff(theSmall) == nil, @"the small round button has room for its mark");
+
+	//	A command in a list, which never stands on it, may have a longer name.
+	[theList addItemWithTitle:@"A command whose name is longer than any of the others"];
+	[[theList lastItem] setTag:LIST_COMMAND_TAG];
+	[theList setFrameSize:NSMakeSize(theWidth, LOOK_PILL_HEIGHT)];
+	CHECK([[theList cell] cellSize].width == theWidth && TextCutOff(theList) == nil, @"a list is as wide as the items that it can show (%g, %g with a command)", theWidth, [[theList cell] cellSize].width);
+
+	//	A note on two lines, and a text that is cut short on purpose, which has all of it in its explanation
+	[theNote setFrameSize:NSMakeSize(260.0, HeightOfLabel(theNote, 260.0))];
+	CHECK(TextCutOff(theNote) == nil && HeightOfLabel(theNote, 260.0) > 20.0, @"a note has room in the height that it needs (%g)", HeightOfLabel(theNote, 260.0));
+	[theNote setFrameSize:NSMakeSize(260.0, 16.0)];
+	CHECK(TextCutOff(theNote) != nil, @"but not on one line");
+	[theLabel setFrameSize:NSMakeSize(30.0, 18.0)];
+	ExplainTextCutShort(theLabel);
+	CHECK(TextCutOff(theLabel) == nil, @"a label that is cut short on purpose, and explains itself, is no fault");
+
+	//	the check of a whole window:  first all is well, then one fault after another
+	[thePush setFrame:NSMakeRect(10.0, 150.0, [[thePush cell] cellSize].width, LOOK_PILL_HEIGHT)];
+	[theBox setFrame:NSMakeRect(10.0, 110.0, [[theBox cell] cellSize].width, LOOK_LINE_HEIGHT)];
+	[theList setFrame:NSMakeRect(10.0, 60.0, theWidth, LOOK_PILL_HEIGHT)];
+	for (NSView *theView in @[thePush, theBox, theList])
+		[theSheet addSubview:theView];
+	CHECK([LayoutProblems(theSheet) count] == 0, @"a sheet on which all is well (%@)", [LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+	[theBox setFrameOrigin:NSMakePoint(10.0, 140.0)];
+	CHECK([LayoutProblems(theSheet) count] == 1 && [[LayoutProblems(theSheet) firstObject] containsString:@"cover each other"], @"a box under a button is noticed (%@)",
+		[LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+	[theBox setHidden:YES];
+	CHECK([LayoutProblems(theSheet) count] == 0, @"but for a hidden one");
+	[theBox setHidden:NO];
+	[theBox setFrameOrigin:NSMakePoint(10.0, -4.0)];
+	CHECK([LayoutProblems(theSheet) count] == 1 && [[LayoutProblems(theSheet) firstObject] containsString:@"sticks out"], @"a box over the edge is noticed (%@)",
+		[LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+	[theBox setFrame:NSMakeRect(10.0, 110.0, 40.0, LOOK_LINE_HEIGHT)];
+	CHECK([LayoutProblems(theSheet) count] == 1 && [[LayoutProblems(theSheet) firstObject] containsString:@"no room"], @"a box without room for its name is noticed (%@)",
+		[LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+	[theBox setFrame:NSMakeRect(10.0, 110.0, [[theBox cell] cellSize].width, LOOK_LINE_HEIGHT)];
+
+	//	words in a box for text, which are in the way once something is written there
+	{
+		NSScrollView			*theScroll	= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 180.0, 60.0)];
+		NSTextView				*theText	= [[NSTextView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 180.0, 60.0)];
+		CurvedSpacesScrollCard	*theCard;
+		NSTextField				*theHint	= LookLabel(@"Write here.", LOOK_TEXT_SIZE, LookQuietText, false);
+
+		[theScroll setDocumentView:theText];
+		theCard = [[CurvedSpacesScrollCard alloc] initWithFrame:NSMakeRect(200.0, 20.0, 180.0, 80.0) scrollView:theScroll corner:LOOK_TEXT_CORNER];
+		[theHint setFrame:NSMakeRect(215.0, 60.0, 100.0, 18.0)];
+		[theSheet addSubview:theCard];
+		[theSheet addSubview:theHint];
+		CHECK([LayoutProblems(theSheet) count] == 0, @"a hint in an empty box for text is no fault (%@)", [LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+		[theText setString:@"A note"];
+		CHECK([LayoutProblems(theSheet) count] == 1 && [[LayoutProblems(theSheet) firstObject] containsString:@"cover each other"], @"but it is one over written words (%@)",
+			[LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+		[theCard removeFromSuperview];
+		[theHint removeFromSuperview];
+	}
+
+	//	and the same inside of other views, in a window, in the largest size
+	{
+		NSWindow				*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(60.0, 80.0, 600.0, 300.0) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+		NSTextField				*theMacsOwn	= [NSTextField labelWithString:@"The Mac's own label"];
+		CurvedSpacesScaledView	*theScaled	= [[CurvedSpacesScaledView alloc] initWithView:theSheet factor:1.5];
+
+		[theWindow setReleasedWhenClosed:NO];
+		[theWindow setContentView:theScaled];
+		[theWindow orderFront:nil];
+		RunFor(0.2);
+		CHECK([LayoutProblems([theWindow contentView]) count] == 0, @"all is well in the window too (%@)", [LayoutProblems([theWindow contentView]) componentsJoinedByString:@";  "]);
+		[theBox setFrameOrigin:NSMakePoint(10.0, 140.0)];
+		CHECK([LayoutProblems([theWindow contentView]) count] == 1, @"and a fault is noticed there");
+		[theBox setFrameOrigin:NSMakePoint(10.0, 110.0)];
+		[theMacsOwn setFrameOrigin:NSMakePoint(10.0, 20.0)];
+		[theSheet addSubview:theMacsOwn];
+		RunFor(0.2);
+		CHECK([LayoutProblems([theWindow contentView]) count] == 0, @"nor is anything wrong with one of the Mac's own labels (%@)", [LayoutProblems([theWindow contentView]) componentsJoinedByString:@";  "]);
+		[theWindow orderOut:nil];
+	}
+
+	//	A view that is larger by its bounds alone, as none of the program's may be:  its button has a picture of its
+	//	own, between two pixels of the screen.  And a picture that has too few of them.
+	{
+		NSWindow			*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(60.0, 80.0, 500.0, 300.0) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+		NSView				*theLarger	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 500.0, 300.0)],
+							*theCoarse	= [[NSView alloc] initWithFrame:NSMakeRect(20.0, 20.0, 100.0, 50.0)];
+		CurvedSpacesButton	*theButton	= [CurvedSpacesButton buttonWithTitle:@"Reset" target:nil action:NULL];
+		CALayer				*theLayer	= [CALayer layer];
+		NSArray<NSString *>	*theProblems;
+
+		[theWindow setReleasedWhenClosed:NO];
+		[theLarger setBoundsSize:NSMakeSize(400.0, 240.0)];
+		[theButton setFrame:NSMakeRect(13.0, 100.0, 90.0, LOOK_PILL_HEIGHT)];
+		[theLarger addSubview:theButton];
+		[theWindow setContentView:[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 500.0, 300.0)]];
+		[[theWindow contentView] addSubview:theLarger];
+		[theWindow orderFront:nil];
+		RunFor(0.2);
+		theProblems = LayoutProblems([theWindow contentView]);
+		CHECK([theProblems count] == 1 && [[theProblems firstObject] containsString:@"between the screen's pixels"], @"a button between two pixels is noticed (%@)", [theProblems componentsJoinedByString:@";  "]);
+		[theLarger removeFromSuperview];
+
+		[theCoarse setLayer:theLayer];
+		[theCoarse setWantsLayer:YES];
+		[theLayer setContents:[[NSImage alloc] initWithSize:NSMakeSize(50.0, 25.0)]];
+		[theLayer setContentsScale:0.5];
+		[[theWindow contentView] addSubview:theCoarse];
+		RunFor(0.2);
+		[theLayer setContentsScale:0.5];
+		theProblems = LayoutProblems([theWindow contentView]);
+		CHECK([theProblems count] == 1 && [[theProblems firstObject] containsString:@"is drawn in"], @"and a picture with too few pixels (%@)", [theProblems componentsJoinedByString:@";  "]);
+		[theWindow orderOut:nil];
+	}
+}
+
+static bool SizesMatch(NSSize a, NSSize b)
+{
+	return (fabs(a.width - b.width) < 1.01 && fabs(a.height - b.height) < 1.01);	//	(a window's size is whole points)
+}
+
+static NSWindow *EmptyWindow(CGFloat aWidth, CGFloat aHeight)
+{
+	const NSRect	theRoom		= [[NSScreen mainScreen] visibleFrame];
+	NSWindow		*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMinX(theRoom) + 30.0, NSMaxY(theRoom) - 60.0 - aHeight, aWidth, aHeight)
+									styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable) backing:NSBackingStoreBuffered defer:NO];
+
+	[theWindow setReleasedWhenClosed:NO];
+	return theWindow;
+}
+
+static bool LiesOnPixels(NSView *aView)	//	each of its edges between two of the screen's pixels, and none within one
+{
+	const NSRect	thePlace	= [aView convertRect:[aView bounds] toView:nil];
+	const CGFloat	thePixels	= [[aView window] backingScaleFactor],
+					theEdges[4]	= {thePixels * NSMinX(thePlace), thePixels * NSMaxX(thePlace), thePixels * NSMinY(thePlace), thePixels * NSMaxY(thePlace)};
+	unsigned int	i;
+
+	for (i = 0; i < 4; i++)
+		if (fabs(theEdges[i] - round(theEdges[i])) > 0.01)
+			return false;
+	return true;
+}
+
+static void TestWindows(void)
+{
+	static NSString * const	kName		= @"Test 33";
+	static const CGFloat	theFactors[]	= {1.5, 1.0, 1.25, 1.5, 1.25};
+	const NSRect			theRoom		= [[NSScreen mainScreen] visibleFrame];
+	NSWindow				*theWindow,
+							*theNext;
+	NSView					*theContents	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 280.0)],
+							*thePage		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 10.0, 10.0)],
+							*theBar			= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 480.0, 56.0)],
+							*theView;
+	CurvedSpacesWindowView	*theWindowView;
+	NSScrollView			*theScrolling	= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 10.0, 10.0)];
+	CurvedSpacesScrollCard	*theCard		= [[CurvedSpacesScrollCard alloc] initWithFrame:NSMakeRect(23.0, 31.0, 187.0, 113.0) scrollView:theScrolling corner:16.0];
+	NSRect					theFrame;
+	NSSize					theSize;
+	CGFloat					theTitle,
+							theHeight;
+	unsigned int			i;
+
+	printf("the windows, on a screen with room for %s\n", [NSStringFromRect(theRoom) UTF8String]);
+	[NSWindow removeFrameUsingName:[kName stringByAppendingString:@" in the round look"]];
+
+	//	The contents keep their own measures, and the window is as much larger as the size chosen.  What scrolls lies
+	//	on the screen's own pixels in each size, as the Mac draws it in a picture of its own.
+	[theContents addSubview:theCard];
+	ChooseLookFactor(1.25);
+	theWindow		= EmptyWindow(100.0, 100.0);
+	theWindowView	= [CurvedSpacesWindowView putView:theContents inWindow:theWindow smallestSize:NSMakeSize(360.0, 200.0)];
+	PutWhereItWas(theWindow, kName);
+	[theWindow orderFront:nil];
+	RunFor(0.1);
+	theTitle = NSHeight([theWindow frame]) - NSHeight([[theWindow contentView] frame]);
+	CHECK([theWindow contentView] == theWindowView && SizesMatch([theWindowView frame].size, NSMakeSize(500.0, 350.0)) && SizesMatch([theContents frame].size, NSMakeSize(400.0, 280.0)),
+		@"at 125 percent the window is 500 by 350 (%@, its contents %@)", NSStringFromSize([theWindowView frame].size), NSStringFromSize([theContents frame].size));
+	CHECK(SizesMatch([theWindow contentMinSize], NSMakeSize(450.0, 250.0)), @"and can be made no smaller than 450 by 250 (%@)", NSStringFromSize([theWindow contentMinSize]));
+	CHECK(fabs(NSMidX([theWindow frame]) - NSMidX(theRoom)) < 2.0, @"the first time it opens in the middle of the screen (%@)", NSStringFromRect([theWindow frame]));
+	for (i = 0; i < sizeof(theFactors)/sizeof(theFactors[0]); i++)
+	{
+		theFrame = [theWindow frame];
+		ChooseLookFactor(theFactors[i]);
+		CHECK([theWindowView factor] == theFactors[i] && SizesMatch([theWindowView frame].size, NSMakeSize(400.0*theFactors[i], 280.0*theFactors[i]))
+		   && SizesMatch([theContents frame].size, NSMakeSize(400.0, 280.0)) && SizesMatch([theWindow contentMinSize], NSMakeSize(360.0*theFactors[i], 200.0*theFactors[i])),
+			@"with %g percent chosen it's %@, its contents %@, at least %@", 100.0*theFactors[i], NSStringFromSize([theWindowView frame].size), NSStringFromSize([theContents frame].size),
+			NSStringFromSize([theWindow contentMinSize]));
+		CHECK(NSMinX([theWindow frame]) == NSMinX(theFrame) && fabs(NSMaxY([theWindow frame]) - NSMaxY(theFrame)) < 1.01 && NSContainsRect(theRoom, [theWindow frame]),
+			@"its top left corner stays, on the screen (%@, was %@)", NSStringFromRect([theWindow frame]), NSStringFromRect(theFrame));
+		CHECK(LiesOnPixels(theScrolling) && NSContainsRect([theCard bounds], [theScrolling frame]) && NSWidth([theScrolling frame]) > NSWidth([theCard bounds]) - 20.0
+		   && NSEqualRects([theCard frame], NSMakeRect(23.0, 31.0, 187.0, 113.0)),
+			@"and what scrolls in it lies on the screen's pixels (%@, at %@ of the window)", NSStringFromRect([theScrolling frame]),
+			NSStringFromRect([theScrolling convertRect:[theScrolling bounds] toView:nil]));
+	}
+
+	//	Made larger by hand, it shows more, and keeps showing as much in another size.
+	[theWindow setContentSize:NSMakeSize(600.0, 400.0)];
+	CHECK(SizesMatch([theContents frame].size, NSMakeSize(480.0, 320.0)), @"made larger, it has room for more (%@)", NSStringFromSize([theContents frame].size));
+	ChooseLookFactor(1.0);
+	CHECK(SizesMatch([theWindowView frame].size, NSMakeSize(480.0, 320.0)) && SizesMatch([theContents frame].size, NSMakeSize(480.0, 320.0)), @"at 100 percent it shows as much (%@)",
+		NSStringFromSize([theWindowView frame].size));
+
+	//	Closed, and opened again:  where it was, as large as it was.
+	[theWindow setFrameOrigin:NSMakePoint(NSMinX(theRoom) + 77.0, NSMinY(theRoom) + 33.0)];
+	theFrame = [theWindow frame];
+	[theWindow saveFrameUsingName:[theWindow frameAutosaveName]];
+	[theWindow close];
+	[theWindow setFrameAutosaveName:@""];
+	theNext	= EmptyWindow(100.0, 100.0);
+	theView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 280.0)];
+	(void) [CurvedSpacesWindowView putView:theView inWindow:theNext smallestSize:NSMakeSize(360.0, 200.0)];
+	PutWhereItWas(theNext, kName);
+	CHECK(NSEqualRects([theNext frame], theFrame), @"it opens again where it was (%@, was %@)", NSStringFromRect([theNext frame]), NSStringFromRect(theFrame));
+	[theNext close];
+	[theNext setFrameAutosaveName:@""];
+
+	//	Opened again with a larger size chosen meanwhile, and with contents that need more room than it had
+	ChooseLookFactor(1.25);
+	theNext	= EmptyWindow(100.0, 100.0);
+	theView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 440.0, 340.0)];
+	(void) [CurvedSpacesWindowView putView:theView inWindow:theNext smallestSize:NSMakeSize(440.0, 340.0)];
+	PutWhereItWas(theNext, kName);
+	CHECK(NSWidth([theNext frame]) >= 549.0 && NSHeight([theNext frame]) >= 424.0 + theTitle && NSContainsRect(theRoom, [theNext frame]) && SizesMatch([theView frame].size, NSMakeSize(440.0, 340.0)),
+		@"it has the room that it needs now (%@, its contents %@)", NSStringFromRect([theNext frame]), NSStringFromSize([theView frame].size));
+	[theNext close];
+	[theNext setFrameAutosaveName:@""];
+	[NSWindow removeFrameUsingName:[kName stringByAppendingString:@" in the round look"]];
+
+	//	On a screen too low for the size chosen, the largest below it that fits
+	theHeight = floor((NSHeight(theRoom) - theTitle) / 1.3);
+	for (i = 0; i < 3; i++)
+	{
+		const CGFloat	theWant	= (i == 2 ? 1.25 : gLookSizes[i].itsFactor);
+
+		ChooseLookFactor(gLookSizes[i].itsFactor);
+		theNext			= EmptyWindow(100.0, 100.0);
+		theWindowView	= [CurvedSpacesWindowView putView:[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 300.0, theHeight)] inWindow:theNext smallestSize:NSMakeSize(300.0, theHeight)];
+		CHECK([theWindowView factor] == theWant, @"a window %g points tall shows at %g percent where %g are chosen (%g)", theHeight, 100.0*theWant, 100.0*gLookSizes[i].itsFactor,
+			100.0*[theWindowView factor]);
+		[theNext close];
+	}
+
+	//	A page in its own size, with a bar of controls below it in the size chosen
+	ChooseLookFactor(1.0);
+	theNext = EmptyWindow(700.0, 420.0);
+	(void) [CurvedSpacesBarView putView:thePage withBar:theBar inWindow:theNext smallestViewSize:NSMakeSize(500.0, 240.0) smallestBarWidth:480.0];
+	[theNext orderFront:nil];
+	for (i = 0; i < 3; i++)
+	{
+		ChooseLookFactor(gLookSizes[i].itsFactor);
+		theSize = [[theNext contentView] frame].size;
+		CHECK(fabs(NSHeight([thePage frame]) + gLookSizes[i].itsFactor * 56.0 - theSize.height) < 1.01 && NSWidth([thePage frame]) == theSize.width && NSMinY([thePage frame]) > 0.0
+		   && NSMaxY([thePage frame]) == theSize.height, @"at %g percent the page has the room above its bar (%@ in %@)", 100.0*gLookSizes[i].itsFactor, NSStringFromRect([thePage frame]), NSStringFromSize(theSize));
+		CHECK(fabs(NSHeight([theBar frame]) - 56.0) < 1.01 && fabs(NSWidth([theBar frame]) * gLookSizes[i].itsFactor - theSize.width) < 1.01 && fabs(ScaleOfView(theBar) - gLookSizes[i].itsFactor) < 0.01,
+			@"and the bar its own measures (%@, %g times as large)", NSStringFromRect([theBar frame]), ScaleOfView(theBar));
+		CHECK(SizesMatch([theNext contentMinSize], NSMakeSize(fmax(500.0, 480.0*gLookSizes[i].itsFactor), 240.0 + 56.0*gLookSizes[i].itsFactor)), @"the window can't be made smaller than they need (%@)",
+			NSStringFromSize([theNext contentMinSize]));
+	}
+	[theNext close];
+
+	//	What is shown in a popover:  larger where the screen has the room, and scrolling where it has none
+	ChooseLookFactor(1.5);
+	theView = ViewInLookSize([[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 300.0)], NSMakeSize(1000.0, 800.0));
+	CHECK(SizesMatch([theView frame].size, NSMakeSize(600.0, 450.0)) && [theView isKindOfClass:[CurvedSpacesScaledView class]], @"with room for it, a popover shows in the size chosen (%@)",
+		NSStringFromSize([theView frame].size));
+	theView = ViewInLookSize([[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 300.0)], NSMakeSize(1000.0, 400.0));
+	CHECK(SizesMatch([theView frame].size, NSMakeSize(500.0, 375.0)), @"with less room, in the next smaller one (%@)", NSStringFromSize([theView frame].size));
+	theView = ViewInLookSize([[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 300.0)], NSMakeSize(1000.0, 200.0));
+	CHECK([theView isKindOfClass:[NSScrollView class]] && NSHeight([theView frame]) <= 200.0 && NSWidth([theView frame]) >= 400.0
+	   && SizesMatch([[(NSScrollView *) theView documentView] frame].size, NSMakeSize(400.0, 300.0)), @"and with none it scrolls (%@)", NSStringFromSize([theView frame].size));
+	CHECK([theView isKindOfClass:[NSScrollView class]] && fabs(NSMaxY([[(NSScrollView *) theView contentView] bounds]) - 300.0) < 1.0, @"its top first");
+	ChooseLookFactor(1.25);
+}
+
+
+#pragma mark -
 
 int main(int argc, const char *argv[])
 {
@@ -669,6 +1206,11 @@ int main(int argc, const char *argv[])
 		CheckSharp(theSheet, 1.25, @"dark 125 percent, magnified");
 		WriteScreenPicture(thePictures, @"round-screen-dark-125-magnified.png", theWindow);
 		[theWindow orderOut:nil];
+
+		CheckSecondSheet(1.0, true, thePictures);
+		CheckSecondSheet(1.25, false, thePictures);
+		TestRoom();
+		TestWindows();
 
 		printf("the round controls on a Mac:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

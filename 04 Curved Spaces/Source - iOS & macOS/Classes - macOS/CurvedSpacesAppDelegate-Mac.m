@@ -15,6 +15,8 @@
 //	Modified January 2027 (version 6.3.16):  the About window is the program's own (CurvedSpacesAbout.m), and
 //	a menu item tells of a newer version (CurvedSpacesVersionWatcher.m).
 //	Modified January 2027 (version 6.3.17):  added Help > Write a Note… and My Notes… (CurvedSpacesNotebook.m).
+//	Modified January 2027 (version 6.3.18):  the Help window has the plain round look, and the size that the
+//	user chose for buttons and letters.
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
@@ -27,13 +29,15 @@
 #import "CurvedSpacesExplainer.h"		//	version 6.3.15
 #import "CurvedSpacesPreferences.h"		//	version 6.3.15
 #import "CurvedSpacesNotebook.h"		//	version 6.3.17
+#import "CurvedSpacesRoundControls.h"	//	version 6.3.18
 #import "GeometryGamesUtilities-Mac.h"
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
+#import <WebKit/WebKit.h>	//	version 6.3.18:  the Help page's size
 
 
 #define HELP_PANEL_WIDTH	320
-#define HELP_PANEL_HEIGHT	768
+#define HELP_PANEL_HEIGHT	744	//	the whole of How to Fly (768 up to version 6.3.17)
 #define HELP_PANEL_MIN_HEIGHT	300	//	on a small screen, where its page scrolls (version 6.3.15)
 
 //	HelpType serves to index gHelpInfo,
@@ -313,21 +317,48 @@ static bool IsTestLaunch(void)
 	bool						theNewFlag	= ([self helpWindow] == nil);
 	GeometryGamesWindowController	*theController;
 	NSWindow						*theWindow;
-	NSScreen						*theScreen;
 
 	[super showHelpPageWithIndex:aHelpPageIndex];
 
-	//	Since version 6.3.15 it's no higher than the screen, so that the end of a page can be reached.  (The user
-	//	can't change this window's size, and its page scrolls.)
 	theWindow = [self helpWindow];
-	theScreen = ([theWindow screen] != nil ? [theWindow screen] : [NSScreen mainScreen]);
-	if (theNewFlag && theWindow != nil && theScreen != nil)
-		[theWindow setFrame:FrameInRoom([theWindow frame], NSMakeSize(NSWidth([theWindow frame]), HELP_PANEL_MIN_HEIGHT), [theScreen visibleFrame])
-					display:YES];
+	if (theNewFlag && theWindow != nil)	//	version 6.3.18:  in the plain round look
+	{
+		SetPlainLook(theWindow);
+		[self giveHelpWindowItsSize:nil];
+		for (NSNotificationName theName in @[LookFactorDidChangeNotification, NSApplicationDidChangeScreenParametersNotification])
+			[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(giveHelpWindowItsSize:) name:theName object:nil];
+	}
 
 	theController = [[self geometryGamesWindowControllers] firstObject];
 	if (theNewFlag && [theController isKindOfClass:[CurvedSpacesWindowController class]])
 		[(CurvedSpacesWindowController *)theController placePanel:theWindow];
+}
+
+- (void)giveHelpWindowItsSize:(NSNotification *)aNotification
+{
+	//	Added January 2027 (version 6.3.18):  the page shows in the size that the user chose for buttons and
+	//	letters, in a window of that width.  Since version 6.3.15 the window is no higher than the screen, so that
+	//	the end of a page can be reached.  (The user can't change this window's size, and its page scrolls.)
+	NSWindow		*theWindow	= [self helpWindow];
+	NSScreen		*theScreen	= ([theWindow screen] != nil ? [theWindow screen] : [NSScreen mainScreen]);
+	const NSSize	theRoom		= [theScreen visibleFrame].size,
+					theBorder	= [theWindow frameRectForContentRect:NSZeroRect].size;
+	NSRect			theFrame	= [theWindow frame];
+	const CGFloat	theTop		= NSMaxY(theFrame);
+	CGFloat			theFactor;
+	UNUSED_PARAMETER(aNotification);
+
+	if (theWindow == nil || theScreen == nil)
+		return;
+	theFactor = LookFactorInSteps(HELP_PANEL_WIDTH, HELP_PANEL_MIN_HEIGHT, theRoom.width - theBorder.width, theRoom.height - theBorder.height, ChosenLookFactor());
+	for (NSView *theView in [[theWindow contentView] subviews])
+		if ([theView isKindOfClass:[WKWebView class]])
+			[(WKWebView *) theView setPageZoom:theFactor];
+	theFrame.size		= [theWindow frameRectForContentRect:NSMakeRect(0.0, 0.0, theFactor*HELP_PANEL_WIDTH, theFactor*HELP_PANEL_HEIGHT)].size;
+	theFrame.origin.y	= theTop - NSHeight(theFrame);
+	[theWindow setFrame:FrameInRoom(theFrame, [theWindow frameRectForContentRect:NSMakeRect(0.0, 0.0, theFactor*HELP_PANEL_WIDTH, theFactor*HELP_PANEL_MIN_HEIGHT)].size,
+										[theScreen visibleFrame])
+				display:YES];
 }
 
 - (void)commandAboutDeepTiling:(id)sender

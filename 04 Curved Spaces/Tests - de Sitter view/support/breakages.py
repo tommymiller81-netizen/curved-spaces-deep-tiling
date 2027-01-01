@@ -128,6 +128,11 @@
 #	key, the view that stands still while you write, and the explanations of the notes' windows.  Test 30 notices
 #	them, test 14 those of the keys and the view, and test 25 the last.  The windows, the files and the clipboard
 #	are Objective-C, which tests 31 and 27 test on GitHub's Mac.
+#	Version 6.3.18 (January 2027) adds the plain round look (U01 to U29):  its table of colors, light and dark,
+#	how well one color reads on another, a button that is held down and a control that is dimmed, the sizes of
+#	the buttons and letters, which of them a window takes in the room that it has, the colors and letters of
+#	the Help pages and the thanks, and the explanation of the new choice.  Test 32 notices them, and test 25
+#	the last.  The controls and the windows are Objective-C, which tests 33 and 27 test on GitHub's Mac.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -163,6 +168,13 @@ VIEWS  = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesSave
 HOWTO  = "04 Curved Spaces/Source - common/Resources/Help - legacy format/HowToFly-macOS-en.html"
 FILEIO = "04 Curved Spaces/Source - common/C code/CurvedSpacesFileIO.c"
 SIMULATION = "04 Curved Spaces/Source - common/C code/CurvedSpacesSimulation.c"
+LOOK   = "04 Curved Spaces/Source - common/C code/CurvedSpacesLook.c"
+LOOKH  = "04 Curved Spaces/Source - common/C code/CurvedSpacesLook.h"
+PREFS  = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesPreferences.m"
+HOWCSS = "04 Curved Spaces/Source - common/Resources/Help - legacy format/HowToFly.css"
+CONTACT = "04 Curved Spaces/Source - common/Resources/Help - legacy format/Contact.css"
+THANKS = "04 Curved Spaces/Source - common/Resources/Thanks/NSF.html"
+TRANSLATORS = "04 Curved Spaces/Source - common/Resources/Thanks/Translators.html"
 
 #	Each entry:  a tag and what the breakage does, the file, the text to replace,
 #	the text to put in its place, and how many times the first text occurs in the file.
@@ -629,6 +641,40 @@ BREAKAGES = [
  ("T30 the program starts with the view held", INIT, "md->itsMotionHeldFlag\t\t= false;", "md->itsMotionHeldFlag\t\t= true;", 1),
 #	the texts of the notes' windows
  ("T31 a button of Write a Note explained in three sentences", NOTEBOOK, "A note keeps the moment when you began to write it.\"", "A note keeps the moment when you began to write it. Press it at any time.\"", 1),
+#	version 6.3.18:  the plain round look
+#	its colors, and how well one reads on another
+ ("U01 a button in dark windows a little too light", LOOK, "{0x2A, 0x2E, 0x33}},\t//\tLookButton", "{0x3A, 0x3E, 0x43}},\t//\tLookButton", 1),
+ ("U02 two colors of the table changed round", LOOK, "\t{{0xFF, 0xFF, 0xFF},\t{0x0B, 0x2C, 0x42}},\t//\tLookMainText\n\t{{0xCF, 0xE5, 0xF3},\t{0x29, 0x4A, 0x5F}},\t//\tLookChosen\n", "\t{{0xCF, 0xE5, 0xF3},\t{0x29, 0x4A, 0x5F}},\t//\tLookChosen\n\t{{0xFF, 0xFF, 0xFF},\t{0x0B, 0x2C, 0x42}},\t//\tLookMainText\n", 1),
+ ("U03 light colors in dark windows", LOOK, "return gLookColors[aColor][aDarkFlag ? 1 : 0];", "return gLookColors[aColor][aDarkFlag ? 0 : 1];", 1),
+ ("U04 a color that isn't one gives the page's, which no text shows on", LOOK, "\t\taColor = LookText;", "\t\taColor = LookPage;", 1),
+ ("U05 the contrast of dark colors by the rule for light ones", LOOK, "theParts[i] <= 0.04045 ? theParts[i] / 12.92 : ", "false ? 0.0 : ", 1),
+ ("U06 red and blue weighed the other way round", LOOK, "{0.2126, 0.7152, 0.0722}", "{0.0722, 0.7152, 0.2126}", 1),
+ ("U07 the contrast without the light of the room", LOOK, "return (fmax(a, b) + 0.05) / (fmin(a, b) + 0.05);", "return (fmax(a, b) + 0.05) / (fmin(a, b) + 0.005);", 1),
+ ("U08 a button that is held down looks as before", LOOKH, "#define LOOK_PRESSED_SHARE\t0.14", "#define LOOK_PRESSED_SHARE\t0.02", 1),
+ ("U09 a button's name lost while it's held down", LOOKH, "#define LOOK_PRESSED_SHARE\t0.14", "#define LOOK_PRESSED_SHARE\t0.60", 1),
+ ("U10 a dimmed control too faint to read", LOOKH, "#define LOOK_DIMMED_SHARE\t0.70", "#define LOOK_DIMMED_SHARE\t0.35", 1),
+ ("U11 a dimmed control looks like a usable one", LOOKH, "#define LOOK_DIMMED_SHARE\t0.70", "#define LOOK_DIMMED_SHARE\t0.95", 1),
+#	the sizes
+ ("U12 the smallest size to start with", LOOKH, "#define DEFAULT_LOOK_SIZE\t 1", "#define DEFAULT_LOOK_SIZE\t 0", 1),
+ ("U13 buttons less tall than the look asks for", LOOKH, "#define LOOK_PILL_HEIGHT\t36.0", "#define LOOK_PILL_HEIGHT\t34.0", 1),
+ ("U14 a saved size that lies between two gives the farther one", LOOK, "if (fabs(aFactor - gLookSizes[i].itsFactor) < fabs(aFactor - gLookSizes[theBest].itsFactor))", "if (fabs(aFactor - gLookSizes[i].itsFactor) > fabs(aFactor - gLookSizes[theBest].itsFactor))", 1),
+ ("U15 no saved size at all taken for the smallest", LOOK, "if ( ! (aFactor >= 0.5 && aFactor <= 3.0) )", "if (aFactor > 3.0)", 1),
+ ("U16 a window wider than the screen", LOOK, "\treturn aWidth  * aFactor <= aRoomWidth  + 1.0e-9\n\t\t&& aHeight", "\treturn aHeight", 1),
+ ("U17 a window taller than the screen", LOOK, "\n\t\t&& aHeight * aFactor <= aRoomHeight + 1.0e-9;", ";", 1),
+ ("U18 a window that just fits taken for one that doesn't", LOOK, "aHeight * aFactor <= aRoomHeight + 1.0e-9;", "aHeight * aFactor < aRoomHeight - 1.0e-9;", 1),
+ ("U19 a window larger than the chosen size", LOOK, "if (gLookSizes[i].itsFactor <= aChosenFactor + 1.0e-9\n\t\t && HasRoom", "if (HasRoom", 1),
+ ("U20 the smallest size that fits, not the largest", LOOK, "\tfor (i = NUM_LOOK_SIZES; i-- > 0; )", "\tfor (i = 0; i < NUM_LOOK_SIZES; i++)", 1),
+ ("U21 a window without the room takes the chosen size", LOOK, "\treturn gLookSizes[0].itsFactor;", "\treturn aChosenFactor;", 1),
+ ("U22 a window that shrinks to fit never grows above its smallest", LOOK, "\t\tif (HasRoom(aWidth, aHeight, aRoomWidth, aRoomHeight, 0.01 * thePercents))\n\t\t\treturn 0.01 * thePercents;\n", "\t\tif (false)\n\t\t\treturn 0.01 * thePercents;\n", 1),
+ ("U23 a window without the room shrinks past its smallest", LOOK, "thePercents > 100.0 * aSmallestFactor; thePercents--)", "thePercents > 1; thePercents--)", 1),
+#	the pages
+ ("U24 How to Fly with a light color in dark windows", HOWCSS, "\t\t--quiet:\t\t#A9B3BA;", "\t\t--quiet:\t\t#525D65;", 1),
+ ("U25 How to Fly in small letters", HOWCSS, "\tfont-size:\t\t\t12px;", "\tfont-size:\t\t\t10px;", 1),
+ ("U26 the page Contact light in dark windows", CONTACT, "@media (prefers-color-scheme: dark)", "@media print", 1),
+ ("U27 a texture behind the thanks", THANKS, "background-color:\tvar(--page);", "background-image:\turl(NSF.png);", 1),
+ ("U28 the translators' names in another typeface", TRANSLATORS, "font-family:\t\tsystem-ui, -apple-system, sans-serif;", "font-family:\t\tTimes, serif;", 1),
+#	the new choice's text
+ ("U29 the size of the buttons explained in three sentences", PREFS, "Where the screen has no room for the size you choose, a window takes a smaller one.\"", "Where the screen has no room for the size you choose, a window takes a smaller one. Choose the one you like.\"", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

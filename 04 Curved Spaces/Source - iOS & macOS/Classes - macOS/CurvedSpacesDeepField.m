@@ -8,6 +8,7 @@
 
 #import "CurvedSpacesDeepField.h"
 #import "CurvedSpacesExplained.h"	//	since version 6.3.15:  each control's hover explanation, and the on/off buttons
+#import "CurvedSpacesRoundControls.h"	//	since version 6.3.18:  the plain round look
 #import "CurvedSpaces-Common.h"		//	MIN_FIELD_OF_VIEW and DEFAULT_FIELD_OF_VIEW
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	the open panel of images opened from files
@@ -4515,17 +4516,27 @@ static NSString *ObjectTypeText(NSString *aType)
 
 static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.2.2, below
 
-#define DEEP_FIELD_TOP_BAR		124.0	//	(40 before step E added its row of sliders, 66 before version 6.2.2 added the viewer mode's,
-										//		94 before version 6.3.13 added the synthetic field's)
-#define DEEP_FIELD_BOTTOM_BAR	46.0
-
-//	Since version 6.3.15:  the rows of controls above the field lie this far below the window's top, and after
-//	the last one comes the field.  All of a row fits in one line from a width of 720 points on.  In a narrower
-//	window, as in Side by Side on a small screen, what has no room goes on in another line below its row, so
-//	that nothing is cut off at the window's edge.
-#define NUM_CONTROL_ROWS		4
-#define CONTROL_ROW_MARGIN		6.0		//	left free at the window's right edge
-static const double	gControlRowTops[NUM_CONTROL_ROWS + 1] = {6.0, 36.0, 68.0, 96.0, DEEP_FIELD_TOP_BAR};
+//	The controls above the field stand in four rows:  the field, the main view's synthetic field (since version
+//	6.3.13), the picture's brightness (step E) and the viewer mode (since version 6.2.2).  What has no room in its
+//	row goes on in another line below it, in the same order, so that nothing is cut off at the window's edge (since
+//	version 6.3.15).
+//
+//	Since version 6.3.18 they have the plain round look, and they and the information line show in the size that the
+//	user chose on the Preferences page, or the largest smaller one with which the controls take at most BAR_SHARE of
+//	the window's height and the list of fields has room.  In a window too small even for 100 percent the controls show
+//	a little smaller, with letters as large as they had up to version 6.3.17.  The field keeps its own size.
+#define BAR_MARGIN				 12.0	//	at the left and at the right,
+#define BAR_EDGE				  6.0	//		and above the first line and below the last
+#define BAR_GAP					  8.0	//	between two controls,
+#define BAR_LABEL_GAP			  6.0	//		and between a label and its slider
+#define BAR_SHARE				  0.45
+#define BAR_SMALLEST_FACTOR		  0.85
+#define BAR_WIDEST_LIST			540.0	//	the list of fields, at most
+#define BAR_SLIDER_WIDTH		110.0
+#define BAR_SPEED_WIDTH			 95.0
+#define BAR_ZOOM_TEXT_WIDTH		156.0
+#define INFO_HEIGHT				 46.0	//	the information line, at least
+#define SMALLEST_WINDOW			NSMakeSize(480.0, 480.0)	//	its contents (420 wide up to version 6.3.17, and 300 high up to 6.3.12)
 #define kPrefDeepField			@"DeepField.Field"
 #define kPrefOpeningField		@"DeepField.OpeningField"	//	since version 6.2.2:  the field pinned, or none
 #define kPrefOpeningFieldBefore	@"DeepField.OpeningFieldBefore"	//	since version 6.3.15:  the one pinned before it, or none
@@ -4738,8 +4749,11 @@ static NSString *ShortFileName(
 	NSPoint						itsCenterBeforeMatch,	//		and where this window looked in each of them before
 								itsCenterBeforeViewer;
 	unsigned int				itsBlinkMapNumber;		//	the sky map that the field blinks with, counted from 1, or 0
-	NSArray<NSArray<NSArray<NSView *> *> *>	*itsControlRows;	//	since version 6.3.15:  see -gatherControls
-	NSMapTable<NSView *, NSValue *>			*itsControlPlaces;
+	CurvedSpacesScaledView		*itsBarFrame,			//	since version 6.3.18:  show the controls and the information line in
+								*itsInfoFrame;			//		the size chosen for them
+	NSArray<NSArray<NSArray<NSView *> *> *>	*itsControlRows;	//	since version 6.3.15:  the controls of each row from left to right,
+														//		each with the label in front of it if it has one
+	NSMapTable<NSView *, NSNumber *>		*itsControlWidths;	//	and how wide each is, for the longest of its names
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -4759,39 +4773,31 @@ static NSString *ShortFileName(
 		[_window setTitle:@"Deep Field"];
 		[_window setReleasedWhenClosed:NO];
 		[_window setDelegate:self];
-		[_window setContentMinSize:NSMakeSize(420.0, 480.0)];	//	(300 high up to version 6.3.12, 330 up to 6.3.14)
+		[_window setContentMinSize:SMALLEST_WINDOW];
+		SetPlainLook(_window);	//	since version 6.3.18
 		theContent = [_window contentView];
+		[theContent setAutoresizesSubviews:NO];	//	(see -layOutBars)
+		_bar				= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, NSWidth(theFrame), 200.0)];
+		itsControlWidths	= [NSMapTable strongToStrongObjectsMapTable];
 
-		_fieldPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(10.0, NSHeight(theFrame) - 34.0, 330.0, 28.0) pullsDown:NO];
+		_fieldPopUp = [[CurvedSpacesPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
 		[_fieldPopUp setTarget:self];
 		[_fieldPopUp setAction:@selector(fieldChosen:)];
-		[_fieldPopUp setAutoresizingMask:NSViewMinYMargin];
 		[_fieldPopUp setExplanation:@"Chooses the deep field to show: one of Hubble's, Webb's or Roman's, an image of your own, or a picture "
 									@"of any place on the sky. Use it to compare other galaxies with the main view."];
-		[theContent addSubview:_fieldPopUp];
 
-		itsMatchButton = [NSButton buttonWithTitle:@"Match Field of View" target:self action:@selector(matchButtonPressed:)];
-		[itsMatchButton setFrame:NSMakeRect(346.0, NSHeight(theFrame) - 34.0, 160.0, 28.0)];
-		[itsMatchButton setAutoresizingMask:NSViewMinYMargin];
-		[theContent addSubview:itsMatchButton];
+		itsMatchButton = [CurvedSpacesButton buttonWithTitle:@"Match Field of View" target:self action:@selector(matchButtonPressed:)];
 
-		itsDownloadsButton = [NSButton buttonWithTitle:@"Downloads\u2026" target:self action:@selector(showDownloads:)];
-		[itsDownloadsButton setFrame:NSMakeRect(512.0, NSHeight(theFrame) - 34.0, 108.0, 28.0)];	//	(120 wide up to version 6.3.14)
-		[itsDownloadsButton setAutoresizingMask:NSViewMinYMargin];
-		[theContent addSubview:itsDownloadsButton];
+		itsDownloadsButton = [CurvedSpacesButton buttonWithTitle:@"Downloads\u2026" target:self action:@selector(showDownloads:)];
 		[self refreshDownloadsButton];
 
 		itsRedshiftLists = [NSMutableDictionary dictionary];	//	step C
-		_marksButton = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(622.0, NSHeight(theFrame) - 34.0, 92.0, 28.0) pullsDown:YES];
-		[_marksButton setAutoresizingMask:NSViewMinYMargin];
+		_marksButton = [[CurvedSpacesPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
 		[_marksButton setExplanation:@"Marks the objects in the field whose redshifts are known, in the main view's redshift colors. "
 									 @"Use it to see which of the galaxies are far away, and how far."];
-		[theContent addSubview:_marksButton];
 		[self rebuildMarksMenu];
 
-		_fieldView = [[DeepFieldView alloc] initWithFrame:NSMakeRect(0.0, DEEP_FIELD_BOTTOM_BAR, NSWidth(theFrame),
-												NSHeight(theFrame) - DEEP_FIELD_TOP_BAR - DEEP_FIELD_BOTTOM_BAR)];
-		[_fieldView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+		_fieldView = [[DeepFieldView alloc] initWithFrame:NSMakeRect(0.0, 0.0, NSWidth(theFrame), 300.0)];	//	(see -layOutBars)
 		[_fieldView setHost:aHost];
 		[theContent addSubview:_fieldView];
 
@@ -4800,23 +4806,28 @@ static NSString *ShortFileName(
 		[itsMissingView setHidden:YES];
 		[_fieldView addSubview:itsMissingView];
 
-		[self addSyntheticControlsTo:theContent top:NSHeight(theFrame) - 36.0];	//	since version 6.3.13
-		[self addStretchControlsTo:theContent top:NSHeight(theFrame) - 68.0];	//	step E (after the view, which it sets)
-		[self addViewerControlsTo:theContent top:NSHeight(theFrame) - 96.0];	//	since version 6.2.2
-		[self gatherControls];	//	since version 6.3.15
+		itsControlRows = @[
+			@[@[_fieldPopUp], @[itsMatchButton], @[itsDownloadsButton], @[_marksButton]],
+			[self syntheticControls],	//	since version 6.3.13
+			[self stretchControls],		//	step E (after the view, which it sets)
+			[self viewerControls]];		//	since version 6.2.2
+		[self addControls];
+		itsBarFrame = [[CurvedSpacesScaledView alloc] initWithView:_bar factor:1.0];
+		[theContent addSubview:itsBarFrame];
 		[_window setInitialFirstResponder:_fieldView];	//	step F:  the keyboard
 		[_window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];	//	since version 6.2.2:  it may fill the screen
 
-		_infoText = [NSTextField wrappingLabelWithString:@""];
-		[_infoText setFrame:NSMakeRect(12.0, 4.0, NSWidth(theFrame) - 24.0, DEEP_FIELD_BOTTOM_BAR - 8.0)];
-		[_infoText setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-		[_infoText setTextColor:[NSColor secondaryLabelColor]];
-		[_infoText setAutoresizingMask:NSViewWidthSizable];
+		_infoText = LookLabel(@"", LOOK_NOTE_SIZE, LookQuietText, true);
 		[_infoText setSelectable:YES];
 		[_infoText setExplanation:@"Says what the picture shows, how large it is on the sky and who made it. Copy the credit from here when "
 								  @"you use the picture elsewhere."];
-		[theContent addSubview:_infoText];
+		itsInfoFrame = [[CurvedSpacesScaledView alloc] initWithView:[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, NSWidth(theFrame), INFO_HEIGHT)]
+															 factor:1.0];
+		[[itsInfoFrame scaledView] addSubview:_infoText];
+		[theContent addSubview:itsInfoFrame];
 
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(lookFactorChanged:)
+													 name:LookFactorDidChangeNotification object:nil];	//	since version 6.3.18
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
 													 name:DeepFieldLibraryChangedNotification object:nil];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(downloadChanged:)
@@ -4937,16 +4948,19 @@ static NSString *ShortFileName(
 			@"Makes the window open on the field shown now each time, whichever field you looked at last. Choose it again to undo it.")];
 	}
 	[theItem setRepresentedObject:kItemPinField];
+	[theItem setTag:LIST_COMMAND_TAG];	//	since version 6.3.18:  never the one chosen, so the list needs no room for its name
 	[[_fieldPopUp menu] addItem:theItem];
 
 	[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
 	theItem = [[NSMenuItem alloc] initWithTitle:@"Open Image File\u2026" action:NULL keyEquivalent:@""];
 	[theItem setRepresentedObject:kItemOpenImage];
+	[theItem setTag:LIST_COMMAND_TAG];
 	[theItem setExplanation:@"Shows an image of your own, such as a JPEG, TIFF or PNG file, at the main view's scale. Use it to compare a picture "
 							@"that this list doesn't have."];
 	[[_fieldPopUp menu] addItem:theItem];
 	theItem = [[NSMenuItem alloc] initWithTitle:@"Sky Cutout\u2026" action:NULL keyEquivalent:@""];
 	[theItem setRepresentedObject:kItemSkyCutout];
+	[theItem setTag:LIST_COMMAND_TAG];
 	[theItem setExplanation:@"Gets a picture of any place on the sky from one of the big sky surveys, at the main view's scale. Use it to look at a "
 							@"galaxy or a place that this list doesn't have."];
 	[[_fieldPopUp menu] addItem:theItem];
@@ -4957,6 +4971,7 @@ static NSString *ShortFileName(
 		{
 			theItem = [[NSMenuItem alloc] initWithTitle:@"Scale and North of This Image\u2026" action:NULL keyEquivalent:@""];
 			[theItem setRepresentedObject:kItemScaleAndNorth];
+			[theItem setTag:LIST_COMMAND_TAG];
 			[theItem setExplanation:@"Changes the scale and the north that the program has for this image. Use it when the image is drawn too large, "
 									@"too small or turned."];
 			[[_fieldPopUp menu] addItem:theItem];
@@ -4964,12 +4979,17 @@ static NSString *ShortFileName(
 		theItem = [[NSMenuItem alloc] initWithTitle:(theCutoutFlag ? @"Remove This Cutout from the Menu" : @"Remove This Image from the Menu")
 							action:NULL keyEquivalent:@""];
 		[theItem setRepresentedObject:kItemRemoveImage];
+		[theItem setTag:LIST_COMMAND_TAG];
 		[theItem setExplanation:(theCutoutFlag ?
 			@"Takes this cutout out of the list and moves its file to the Trash. Use it when you no longer need the picture." :
 			@"Takes this image out of the list; the file itself stays where it is. Use it when you no longer need the picture here.")];
 		[[_fieldPopUp menu] addItem:theItem];
 	}
 	[self selectFieldItem];
+
+	//	since version 6.3.18:  the list has the room for the longest of the fields' names
+	[itsControlWidths setObject:@(fmin(ceil([[_fieldPopUp cell] cellSize].width) + 6.0, BAR_WIDEST_LIST)) forKey:_fieldPopUp];
+	[self layOutBars];
 }
 
 - (void)selectFieldItem
@@ -5280,112 +5300,162 @@ static NSString *ShortFileName(
 	[self layOutBars];
 }
 
-- (void)gatherControls
+static CGFloat WidthForNames(
+	NSArray<NSString *>	*someNames,
+	bool				aMenuFlag)	//	a button with a menu, or else a button
 {
-	//	Added January 2027 (version 6.3.15):  the controls above the field, row by row and from left to right,
-	//	each with its place in a window wide enough for them all (measured from the window's upper left
-	//	corner, downward).  A label goes along with the control that it names.
-	const double	theTop		= NSMaxY([[_window contentView] bounds]);
-	NSMutableArray<NSArray<NSArray<NSView *> *> *>	*theRows	= [NSMutableArray array];
-	NSMutableArray<NSArray<NSView *> *>				*theRow;
-	NSArray<NSView *>	*theControls;
-	NSMapTable<NSView *, NSValue *>	*thePlaces	= [NSMapTable strongToStrongObjectsMapTable];
-	NSView			*theLabel;
-	NSRect			thePlace;
-	unsigned int	i;
+	//	Added January 2027 (version 6.3.18):  how wide a button of the round look is for the longest of its names
+	CurvedSpacesPopUpButton	*theMenuButton;
+	CGFloat					theWidest	= 0.0;
 
-	for (NSView *theView in [[_window contentView] subviews])
-		if (theView != _fieldView)
+	for (NSString *theName in someNames)
+		if (aMenuFlag)
 		{
-			thePlace			= [theView frame];
-			thePlace.origin.y	= theTop - NSMaxY(thePlace);
-			[thePlaces setObject:[NSValue valueWithRect:thePlace] forKey:theView];
+			theMenuButton = [[CurvedSpacesPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+			[theMenuButton addItemWithTitle:theName];
+			theWidest = fmax(theWidest, ceil([[theMenuButton cell] cellSize].width) + 6.0);
 		}
-	theControls = [[[thePlaces keyEnumerator] allObjects] sortedArrayUsingComparator:^NSComparisonResult(NSView *a, NSView *b)
-	{
-		const double	theLeftA	= NSMinX([[thePlaces objectForKey:a] rectValue]),
-						theLeftB	= NSMinX([[thePlaces objectForKey:b] rectValue]);
-
-		return (theLeftA < theLeftB ? NSOrderedAscending : theLeftA > theLeftB ? NSOrderedDescending : NSOrderedSame);
-	}];
-	for (i = 0; i < NUM_CONTROL_ROWS; i++)
-	{
-		theRow		= [NSMutableArray array];
-		theLabel	= nil;
-		for (NSView *theView in theControls)
-		{
-			thePlace = [[thePlaces objectForKey:theView] rectValue];
-			if (NSMidY(thePlace) < gControlRowTops[i] || NSMidY(thePlace) >= gControlRowTops[i + 1])
-				continue;
-			if ([theView isKindOfClass:[NSTextField class]] && [[(NSTextField *) theView stringValue] hasSuffix:@":"])
-				theLabel = theView;
-			else
-			{
-				[theRow addObject:(theLabel != nil ? @[theLabel, theView] : @[theView])];
-				theLabel = nil;
-			}
-		}
-		[theRows addObject:theRow];
-	}
-	itsControlRows		= theRows;
-	itsControlPlaces	= thePlaces;
+		else
+			theWidest = fmax(theWidest, ceil([[[CurvedSpacesButton buttonWithTitle:theName target:nil action:NULL] cell] cellSize].width));
+	return theWidest;
 }
 
-- (double)placeControlsInWidth:(double)aWidth height:(double)aHeight
+- (void)addControls
 {
-	//	Added January 2027 (version 6.3.15):  puts the controls in their places in a window of this size, and
-	//	gives the height that they take in all.  With a height of zero it only tells that.
-	double			theFurther	= 0.0,	//	what the further lines add so far
-					theRowLeft,
-					theShift;
-	NSRect			theFirst,
-					theLast,
-					thePlace;
-	unsigned int	i;
-
-	for (i = 0; i < NUM_CONTROL_ROWS && i < [itsControlRows count]; i++)
-	{
-		theRowLeft	= -1.0;
-		theShift	= 0.0;
-		for (NSArray<NSView *> *thePiece in itsControlRows[i])
-		{
-			theFirst	= [[itsControlPlaces objectForKey:[thePiece firstObject]] rectValue];
-			theLast		= [[itsControlPlaces objectForKey:[thePiece lastObject]] rectValue];
-			if (theRowLeft < 0.0)
-				theRowLeft = NSMinX(theFirst);
-			else
-			if (NSMaxX(theLast) - theShift > aWidth - CONTROL_ROW_MARGIN)	//	on to another line
+	//	Added January 2027 (version 6.3.18):  puts the controls of all the rows into the bar, and notes how wide
+	//	each is:  a button that changes its name has the room for the longest one, so that nothing moves when it does.
+	for (NSArray<NSArray<NSView *> *> *theRow in itsControlRows)
+		for (NSArray<NSView *> *thePiece in theRow)
+			for (NSView *theView in thePiece)
 			{
-				theShift	 = NSMinX(theFirst) - theRowLeft;
-				theFurther	+= gControlRowTops[i + 1] - gControlRowTops[i];
+				if ([itsControlWidths objectForKey:theView] == nil)
+					[itsControlWidths setObject:@(ceil([[(NSControl *) theView cell] cellSize].width)) forKey:theView];
+				[_bar addSubview:theView];
 			}
-			if (aHeight > 0.0)
-				for (NSView *theView in thePiece)
-				{
-					thePlace = [[itsControlPlaces objectForKey:theView] rectValue];
-					[theView setFrame:NSMakeRect(NSMinX(thePlace) - theShift, aHeight - theFurther - NSMaxY(thePlace),
-												 NSWidth(thePlace), NSHeight(thePlace))];
-				}
+	[itsControlWidths setObject:@(WidthForNames(@[@"Match Field of View", @"Back to 88.8\u00B0 Wide", @"Back to 88.8\u2032 Wide",
+												  @"Back to 88.8\u2033 Wide"], false)) forKey:itsMatchButton];
+	[itsControlWidths setObject:@(WidthForNames(@[@"Marks", @"Marks \u2713"], true)) forKey:_marksButton];
+	[itsControlWidths setObject:@(WidthForNames(@[@"Blink", @"Blinking"], true)) forKey:itsBlinkButton];
+	[itsControlWidths setObject:@(WidthForNames(@[@"Side by Side", @"End Side by Side"], false)) forKey:itsSideBySideButton];
+}
+
+- (CGFloat)widthOfPiece:(NSArray<NSView *> *)aPiece inWidth:(CGFloat)aWidth
+{
+	CGFloat	theWidth	= BAR_LABEL_GAP * ([aPiece count] - 1);
+
+	for (NSView *theView in aPiece)
+		theWidth += [[itsControlWidths objectForKey:theView] doubleValue];
+	return fmin(theWidth, aWidth - 2.0 * BAR_MARGIN);	//	(only the list of fields may be wider)
+}
+
+- (NSArray<NSArray<NSArray<NSView *> *> *> *)linesInWidth:(CGFloat)aWidth
+{
+	//	Since version 6.3.15:  which of the controls stand together on each line of a bar this wide (in its own measures)
+	NSMutableArray<NSArray<NSArray<NSView *> *> *>	*theLines	= [NSMutableArray array];
+	NSMutableArray<NSArray<NSView *> *>				*theLine;
+	CGFloat											x,
+													theWidth;
+
+	for (NSArray<NSArray<NSView *> *> *theRow in itsControlRows)
+	{
+		theLine	= nil;
+		x		= 0.0;
+		for (NSArray<NSView *> *thePiece in theRow)
+		{
+			theWidth = [self widthOfPiece:thePiece inWidth:aWidth];
+			if (theLine == nil || x + theWidth > aWidth - BAR_MARGIN)	//	on to another line
+			{
+				theLine	= [NSMutableArray array];
+				[theLines addObject:theLine];
+				x		= BAR_MARGIN;
+			}
+			[theLine addObject:thePiece];
+			x += theWidth + BAR_GAP;
 		}
 	}
-	return DEEP_FIELD_TOP_BAR + theFurther;
+	return theLines;
+}
+
+- (CGFloat)barHeightInWidth:(CGFloat)aWidth factor:(CGFloat)aFactor
+{
+	//	The controls' height on the screen, in a window this wide
+	return ceil(aFactor * ([[self linesInWidth:aWidth / aFactor] count] * LOOK_PILL_ROW + 2.0 * BAR_EDGE) - 1.0e-6);
+}
+
+- (CGFloat)factorInWidth:(CGFloat)aWidth height:(CGFloat)aHeight
+{
+	//	Since version 6.3.18:  how large the controls show in a window with contents of this size
+	const CGFloat	theList		= [[itsControlWidths objectForKey:_fieldPopUp] doubleValue];
+	unsigned int	i;
+
+	for (i = NUM_LOOK_SIZES; i-- > 0; )
+		if (gLookSizes[i].itsFactor <= ChosenLookFactor() + 1.0e-6
+		 && theList + 2.0 * BAR_MARGIN <= aWidth / gLookSizes[i].itsFactor
+		 && [self barHeightInWidth:aWidth factor:gLookSizes[i].itsFactor] <= BAR_SHARE * aHeight)
+			return gLookSizes[i].itsFactor;
+	return BAR_SMALLEST_FACTOR;
+}
+
+- (void)placeControls
+{
+	const NSSize	theSize	= [_bar bounds].size;
+	CGFloat			x,
+					y		= theSize.height - BAR_EDGE,
+					theWidth;
+
+	for (NSArray<NSArray<NSView *> *> *theLine in [self linesInWidth:theSize.width])
+	{
+		x	 = BAR_MARGIN;
+		y	-= LOOK_PILL_ROW;
+		for (NSArray<NSView *> *thePiece in theLine)
+		{
+			for (NSView *theView in thePiece)
+			{
+				theWidth = ([thePiece count] == 1 ? [self widthOfPiece:thePiece inWidth:theSize.width] :
+							[[itsControlWidths objectForKey:theView] doubleValue]);
+				if (theView == itsZoomText)
+					[theView setFrame:NoteInRow(x, y, theWidth, LOOK_PILL_ROW)];
+				else
+				if ([theView isKindOfClass:[NSTextField class]])
+					[theView setFrame:LabelInRow(x, y, theWidth, LOOK_PILL_ROW)];
+				else
+				if ([theView isKindOfClass:[NSSlider class]] || theView == itsSyntheticCheckbox || theView == itsViewerCheckbox)
+					[theView setFrame:InRow(x, y, theWidth, LOOK_LINE_HEIGHT, LOOK_PILL_ROW)];
+				else
+					[theView setFrame:InPillRow(x, y, theWidth)];
+				x += theWidth + BAR_LABEL_GAP;
+			}
+			x += BAR_GAP - BAR_LABEL_GAP;
+		}
+	}
 }
 
 - (void)layOutBars
 {
-	//	The information line below the field as tall as its text needs at the window's width,
-	//	so that the credit shows whole, as its terms ask.  Since version 6.3.15 the controls above
-	//	the field take as many lines as they need, too.
-	NSRect	theContent	= [[_window contentView] bounds];
-	double	theWidth	= NSWidth(theContent) - 24.0,
-			theTopBar	= [self placeControlsInWidth:NSWidth(theContent) height:NSHeight(theContent)],
-			theHeight;
+	//	The information line below the field is as tall as its text needs at the window's width, so that the
+	//	credit shows whole, as its terms ask.  Since version 6.3.15 the controls above the field take as many
+	//	lines as they need, too, and since version 6.3.18 both show in the size that the user chose, if there's
+	//	room.  The information line's letters are never smaller than their own size.
+	const NSSize	theSize			= [[_window contentView] bounds].size;
+	const CGFloat	theFactor		= [self factorInWidth:theSize.width height:theSize.height],
+					theInfoFactor	= fmax(theFactor, 1.0),
+					theBarHeight	= [self barHeightInWidth:theSize.width factor:theFactor],
+					theTextWidth	= theSize.width / theInfoFactor - 2.0 * BAR_MARGIN,
+					theTextHeight	= fmax(HeightOfLabel(_infoText, theTextWidth), INFO_HEIGHT - 10.0),
+					theInfoHeight	= ceil(theInfoFactor * (theTextHeight + 10.0) - 1.0e-6);
 
-	theHeight = ceil([[_infoText stringValue] boundingRectWithSize:NSMakeSize(theWidth, 1000.0)
-							options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName: [_infoText font]}].size.height);
-	theHeight = fmax(theHeight + 10.0, DEEP_FIELD_BOTTOM_BAR);
-	[_infoText setFrame:NSMakeRect(12.0, 4.0, theWidth, theHeight - 8.0)];
-	[_fieldView setFrame:NSMakeRect(0.0, theHeight, NSWidth(theContent), fmax(NSHeight(theContent) - theTopBar - theHeight, 0.0))];
+	[itsBarFrame setFactor:theFactor];
+	[itsBarFrame setFrame:NSMakeRect(0.0, theSize.height - theBarHeight, theSize.width, theBarHeight)];
+	[self placeControls];
+	[itsInfoFrame setFactor:theInfoFactor];
+	[itsInfoFrame setFrame:NSMakeRect(0.0, 0.0, theSize.width, theInfoHeight)];
+	[_infoText setFrame:NSMakeRect(BAR_MARGIN, theInfoHeight / theInfoFactor - 5.0 - theTextHeight, theTextWidth, theTextHeight)];
+	[_fieldView setFrame:NSMakeRect(0.0, theInfoHeight, theSize.width, fmax(theSize.height - theBarHeight - theInfoHeight, 0.0))];
+}
+
+- (void)lookFactorChanged:(NSNotification *)aNotification	//	since version 6.3.18
+{
+	[self layOutBars];
 }
 
 - (void)windowDidResize:(NSNotification *)aNotification
@@ -6074,26 +6144,25 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	DeepFieldCutoutRequest		*theRequest	= [[DeepFieldCutoutRequest alloc] initWithMap:aMap place:aPlace
 													fieldOfView:aFieldOfView width:aWidth height:aHeight];
 	DeepFieldCutoutDialog		*d			= [[DeepFieldCutoutDialog alloc] init];
-	NSWindow					*theSheet	= [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 420.0, 116.0)
+	NSView						*theView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 420.0, 126.0)];
+	NSWindow					*theSheet	= [[NSWindow alloc] initWithContentRect:[theView frame]
 													styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
-	NSProgressIndicator			*theSpinner	= [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20.0, 70.0, 380.0, 20.0)];
-	NSButton					*theCancel	= [NSButton buttonWithTitle:@"Cancel" target:d action:@selector(cancel:)];
+	CurvedSpacesProgressBar		*theBar		= [[CurvedSpacesProgressBar alloc] initWithFrame:NSMakeRect(20.0, 92.0, 380.0, 14.0)];	//	(goes to and fro)
+	CurvedSpacesButton			*theCancel	= [CurvedSpacesButton buttonWithTitle:@"Cancel" target:d action:@selector(cancel:)];
 	__weak DeepFieldWindowController	*theController	= self;
 
 	[theSheet setReleasedWhenClosed:NO];
 	[d setSheet:theSheet];
-	[d setStatusText:[NSTextField labelWithString:@"Asking CDS…"]];
-	[[d statusText] setFrame:NSMakeRect(20.0, 44.0, 380.0, 20.0)];
+	[theView addSubview:theBar];
+	[d setStatusText:LookLabel(@"Asking CDS…", LOOK_TEXT_SIZE, LookText, false)];
+	[[d statusText] setFrame:NSMakeRect(18.0, 62.0, 384.0, 18.0)];
 	[[d statusText] setLineBreakMode:NSLineBreakByTruncatingMiddle];
-	[[theSheet contentView] addSubview:[d statusText]];
-	[theSpinner setIndeterminate:YES];
-	[theSpinner setStyle:NSProgressIndicatorStyleBar];
-	[[theSheet contentView] addSubview:theSpinner];
-	[theSpinner startAnimation:nil];
-	[theCancel setFrame:NSMakeRect(310.0, 8.0, 96.0, 32.0)];
+	[theView addSubview:[d statusText]];
+	[theCancel setFrame:NSMakeRect(304.0, 16.0, 96.0, LOOK_PILL_HEIGHT)];
 	[theCancel setKeyEquivalent:@"\033"];	//	the escape key
 	[theCancel setExplanation:@"Stops asking for the picture. Nothing is saved."];
-	[[theSheet contentView] addSubview:theCancel];
+	[theView addSubview:theCancel];
+	(void) [CurvedSpacesWindowView putView:theView inWindow:theSheet smallestSize:[theView frame].size];	//	since version 6.3.18
 	[d setCancelAction:^{ [theRequest cancel]; [theController endCutoutSheet]; }];
 	itsCutoutRequest	= theRequest;	//	(kept, with the sheet's controls' target, until the sheet ends)
 	itsCutoutDialog		= d;
@@ -6188,9 +6257,10 @@ static bool ReadNumber(NSString *aText, double *aValue)
 //	faint parts of the image shown (see DeepFieldStretchTable()).  They change only the display, and stay
 //	from field to field and from launch to launch.
 
-- (void)addStretchControlsTo:(NSView *)aView top:(double)aTop
+- (NSArray<NSArray<NSView *> *> *)stretchControls	//	(-addStretchControlsTo:top: up to version 6.3.17)
 {
 	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSMutableArray	*theLabels		= [NSMutableArray array];
 	NSTextField		*theLabel;
 	NSButton		*theButton;
 	NSSlider		*theSlider;
@@ -6203,51 +6273,37 @@ static bool ReadNumber(NSString *aText, double *aValue)
 			@"Makes the picture here brighter or darker, and a synthetic field in the main view with it. Use it to bring out faint galaxies; the file "
 			@"itself doesn't change." :
 			@"Lifts the faint parts of the picture without turning the bright ones white. Use it when Brightness alone washes the bright galaxies out.");
-		theLabel = [NSTextField labelWithString:(i == 0 ? @"Brightness:" : @"Faint parts:")];	//	("Faint parts (log):" up to version 6.3.14)
+		theLabel = LookLabel((i == 0 ? @"Brightness:" : @"Faint parts:"), LOOK_TEXT_SIZE, LookText, false);	//	("Faint parts (log):" up to version 6.3.14)
 		[theLabel setExplanation:theExplanation];
-		[theLabel setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-		[theLabel setAlignment:NSTextAlignmentRight];
-		[theLabel setFrame:NSMakeRect(i == 0 ? 8.0 : 222.0, aTop - 20.0, i == 0 ? 74.0 : 104.0, 16.0)];
-		[theLabel setAutoresizingMask:NSViewMinYMargin];
-		[aView addSubview:theLabel];
+		[theLabels addObject:theLabel];
 
-		theSlider = [NSSlider sliderWithValue:0.0 minValue:(i == 0 ? DEEP_FIELD_MIN_BRIGHTNESS : 0.0)
+		theSlider = [CurvedSpacesRoundSlider sliderWithValue:0.0 minValue:(i == 0 ? DEEP_FIELD_MIN_BRIGHTNESS : 0.0)
 									 maxValue:(i == 0 ? DEEP_FIELD_MAX_BRIGHTNESS : 1.0)
 									   target:self action:@selector(stretchChanged:)];
-		[theSlider setControlSize:NSControlSizeSmall];
-		[theSlider setFrame:NSMakeRect(i == 0 ? 86.0 : 330.0, aTop - 22.0, 130.0, 20.0)];
 		[theSlider setContinuous:YES];
-		[theSlider setAutoresizingMask:NSViewMinYMargin];
 		[theSlider setDoubleValue:[theDefaults doubleForKey:(i == 0 ? kPrefBrightness : kPrefLogStretch)]];
 		[theSlider setExplanation:theExplanation];
-		[aView addSubview:theSlider];
+		[itsControlWidths setObject:@(BAR_SLIDER_WIDTH) forKey:theSlider];
 		if (i == 0)
 			itsBrightnessSlider = theSlider;
 		else
 			itsStretchSlider = theSlider;
 	}
 
-	theButton = [NSButton buttonWithTitle:@"Original Look" target:self action:@selector(resetStretch:)];	//	("As in the File" up to version 6.3.14)
-	[theButton setControlSize:NSControlSizeSmall];
-	[theButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-	[theButton setFrame:NSMakeRect(466.0, aTop - 23.0, 104.0, 22.0)];
-	[theButton setAutoresizingMask:NSViewMinYMargin];
+	theButton = [CurvedSpacesButton buttonWithTitle:@"Original Look" target:self action:@selector(resetStretch:)];	//	("As in the File" up to version 6.3.14)
 	[theButton setExplanation:@"Puts Brightness and Faint parts back to zero, so that the picture looks as its file has it. Use it when you have lost "
 							  @"track of the two sliders."];
-	[aView addSubview:theButton];
 
 	[_fieldView setBrightness:[itsBrightnessSlider doubleValue]];
 	[_fieldView setLogStretch:[itsStretchSlider doubleValue]];
 
 	//	step F:  blinking with a sky map's picture of the same place
-	itsBlinkButton = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(580.0, aTop - 25.0, 134.0, 26.0) pullsDown:YES];
-	[itsBlinkButton setControlSize:NSControlSizeSmall];
-	[itsBlinkButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-	[itsBlinkButton setAutoresizingMask:NSViewMinYMargin];
+	itsBlinkButton = [[CurvedSpacesPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
 	[itsBlinkButton setExplanation:@"Shows this field and a sky survey's picture of the same place by turns. Use it to see what this telescope shows "
 								   @"that another one doesn't."];
-	[aView addSubview:itsBlinkButton];
 	[self rebuildBlinkMenu];
+
+	return @[@[theLabels[0], itsBrightnessSlider], @[theLabels[1], itsStretchSlider], @[theButton], @[itsBlinkButton]];
 }
 
 #pragma mark the main view's synthetic field (since version 6.3.13)
@@ -6256,26 +6312,14 @@ static bool ReadNumber(NSString *aText, double *aValue)
 //	view can show, to be compared with the real one in this window.  Its settings are in the Deep Tiling panel
 //	(see CurvedSpacesWindowController.m).
 
-- (void)addSyntheticControlsTo:(NSView *)aView top:(double)aTop
+- (NSArray<NSArray<NSView *> *> *)syntheticControls	//	(-addSyntheticControlsTo:top: up to version 6.3.17)
 {
-	itsSyntheticCheckbox = [NSButton checkboxWithTitle:@"Synthetic field in the main view" target:self action:@selector(syntheticFieldChanged:)];
-	[itsSyntheticCheckbox setFrame:NSMakeRect(12.0, aTop - 24.0, 234.0, 20.0)];
-
-	itsSideBySideButton = [NSButton buttonWithTitle:@"Side by Side" target:self action:@selector(sideBySide:)];
-	[itsSideBySideButton setFrame:NSMakeRect(250.0, aTop - 28.0, 140.0, 28.0)];	//	(since version 6.3.15 with room for "End Side by Side")
-
-	itsNewFieldButton = [NSButton buttonWithTitle:@"New Field" target:self action:@selector(newSyntheticField:)];
-	[itsNewFieldButton setFrame:NSMakeRect(394.0, aTop - 28.0, 104.0, 28.0)];
-
-	itsSyntheticSettingsButton = [NSButton buttonWithTitle:@"Settings\u2026" target:self action:@selector(syntheticSettings:)];
-	[itsSyntheticSettingsButton setFrame:NSMakeRect(502.0, aTop - 28.0, 104.0, 28.0)];
-
-	for (NSButton *theButton in @[itsSyntheticCheckbox, itsSideBySideButton, itsNewFieldButton, itsSyntheticSettingsButton])
-	{
-		[theButton setAutoresizingMask:NSViewMinYMargin];
-		[aView addSubview:theButton];
-	}
+	itsSyntheticCheckbox		= [CurvedSpacesButton checkboxWithTitle:@"Synthetic field in the main view" target:self action:@selector(syntheticFieldChanged:)];
+	itsSideBySideButton			= [CurvedSpacesButton buttonWithTitle:@"Side by Side" target:self action:@selector(sideBySide:)];
+	itsNewFieldButton			= [CurvedSpacesButton buttonWithTitle:@"New Field" target:self action:@selector(newSyntheticField:)];
+	itsSyntheticSettingsButton	= [CurvedSpacesButton buttonWithTitle:@"Settings\u2026" target:self action:@selector(syntheticSettings:)];
 	[self refreshSyntheticControls];
+	return @[@[itsSyntheticCheckbox], @[itsSideBySideButton], @[itsNewFieldButton], @[itsSyntheticSettingsButton]];
 }
 
 - (void)refreshSyntheticControls
@@ -6362,75 +6406,48 @@ static NSString *ZoomPercentText(double aPercent)
 	return [NSString stringWithFormat:(aPercent >= 10.0 ? @"%.0f%%" : aPercent >= 1.0 ? @"%.1f%%" : @"%.2g%%"), aPercent];
 }
 
-- (void)addViewerControlsTo:(NSView *)aView top:(double)aTop
+- (NSArray<NSArray<NSView *> *> *)viewerControls	//	(-addViewerControlsTo:top: up to version 6.3.17)
 {
 	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
-	NSFont			*theFont		= [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
 	NSArray			*theTitles		= @[@"Zoom Out", @"Stop", @"Zoom In"];
-	const double	theLefts[3]		= {112.0, 190.0, 238.0},
-					theWidths[3]	= {76.0, 46.0, 66.0};	//	version 6.3.13:  the first was 72, a point too narrow
 	NSMutableArray	*theButtons		= [NSMutableArray arrayWithCapacity:3];
 	NSTextField		*theLabel;
 	NSButton		*theButton;
 	unsigned int	i;
 	double			theSpeed;
 
-	itsViewerCheckbox = [NSButton checkboxWithTitle:@"Viewer mode" target:self action:@selector(viewerModeChanged:)];
-	[itsViewerCheckbox setControlSize:NSControlSizeSmall];
-	[itsViewerCheckbox setFont:theFont];
-	[itsViewerCheckbox setFrame:NSMakeRect(10.0, aTop - 22.0, 98.0, 18.0)];
-	[itsViewerCheckbox setAutoresizingMask:NSViewMinYMargin];
+	itsViewerCheckbox = [CurvedSpacesButton checkboxWithTitle:@"Viewer mode" target:self action:@selector(viewerModeChanged:)];
 	[itsViewerCheckbox setExplanation:@"Lets this field zoom on its own, apart from the main view: scroll or pinch to zoom, and drag to move it. Use it to "
 									  @"look around the field itself; clear the box to follow the main view again."];
-	[aView addSubview:itsViewerCheckbox];
 
 	for (i = 0; i < 3; i++)
 	{
-		theButton = [NSButton buttonWithTitle:theTitles[i] target:self action:@selector(zoomButtonPressed:)];
-		[theButton setControlSize:NSControlSizeSmall];
-		[theButton setFont:theFont];
-		[theButton setFrame:NSMakeRect(theLefts[i], aTop - 23.0, theWidths[i], 22.0)];
-		[theButton setAutoresizingMask:NSViewMinYMargin];
+		theButton = [CurvedSpacesButton buttonWithTitle:theTitles[i] target:self action:@selector(zoomButtonPressed:)];
 		[theButton setTag:i];	//	0 out, 1 stop, 2 in
-		[aView addSubview:theButton];
 		[theButtons addObject:theButton];
 	}
 	itsZoomButtons = theButtons;
 
-	theLabel = [NSTextField labelWithString:@"Speed:"];
+	theLabel = LookLabel(@"Speed:", LOOK_TEXT_SIZE, LookText, false);
 	[theLabel setExplanation:@"Sets how fast the zoom goes, from a doubling of the size every 20 seconds to two doublings a second. The keys > and "
 							 @"< change it too."];
-	[theLabel setFont:theFont];
-	[theLabel setAlignment:NSTextAlignmentRight];
-	[theLabel setFrame:NSMakeRect(304.0, aTop - 20.0, 42.0, 16.0)];
-	[theLabel setAutoresizingMask:NSViewMinYMargin];
-	[aView addSubview:theLabel];
 
 	theSpeed = ([theDefaults objectForKey:kPrefZoomSpeed] != nil ? [theDefaults doubleForKey:kPrefZoomSpeed] : DEEP_FIELD_DEFAULT_ZOOM_SPEED);
 	[_fieldView setLastZoomSpeed:fabs(theSpeed)];
 	itsSavedZoomSpeed = fabs([_fieldView lastZoomSpeed]);
-	itsSpeedSlider = [NSSlider sliderWithValue:ZoomSliderValue([_fieldView lastZoomSpeed]) minValue:0.0 maxValue:1.0
+	itsSpeedSlider = [CurvedSpacesRoundSlider sliderWithValue:ZoomSliderValue([_fieldView lastZoomSpeed]) minValue:0.0 maxValue:1.0
 										target:self action:@selector(zoomSpeedChanged:)];
-	[itsSpeedSlider setControlSize:NSControlSizeSmall];
-	[itsSpeedSlider setFrame:NSMakeRect(350.0, aTop - 22.0, 100.0, 20.0)];
 	[itsSpeedSlider setContinuous:YES];
-	[itsSpeedSlider setAutoresizingMask:NSViewMinYMargin];
-	[aView addSubview:itsSpeedSlider];
+	[itsControlWidths setObject:@(BAR_SPEED_WIDTH) forKey:itsSpeedSlider];
 
-	itsWholeFieldButton = [NSButton buttonWithTitle:@"Whole Field" target:self action:@selector(showWholeField:)];
-	[itsWholeFieldButton setControlSize:NSControlSizeSmall];
-	[itsWholeFieldButton setFont:theFont];
-	[itsWholeFieldButton setFrame:NSMakeRect(456.0, aTop - 23.0, 92.0, 22.0)];
-	[itsWholeFieldButton setAutoresizingMask:NSViewMinYMargin];
-	[aView addSubview:itsWholeFieldButton];
+	itsWholeFieldButton = [CurvedSpacesButton buttonWithTitle:@"Whole Field" target:self action:@selector(showWholeField:)];
 
-	itsZoomText = [NSTextField labelWithString:@""];
-	[itsZoomText setFont:theFont];
-	[itsZoomText setTextColor:[NSColor secondaryLabelColor]];
-	[itsZoomText setFrame:NSMakeRect(554.0, aTop - 20.0, 160.0, 16.0)];
-	[itsZoomText setAutoresizingMask:NSViewMinYMargin];
+	itsZoomText = LookLabel(@"", LOOK_NOTE_SIZE, LookQuietText, false);
 	[itsZoomText setExplanation:@"Shows how large the field is drawn: at 100%, one pixel of the image fills one pixel of the screen."];
-	[aView addSubview:itsZoomText];
+	[itsControlWidths setObject:@(BAR_ZOOM_TEXT_WIDTH) forKey:itsZoomText];
+
+	return @[@[itsViewerCheckbox], @[itsZoomButtons[0]], @[itsZoomButtons[1]], @[itsZoomButtons[2]], @[theLabel, itsSpeedSlider],
+			 @[itsWholeFieldButton], @[itsZoomText]];
 }
 
 - (bool)viewerMode
@@ -7166,17 +7183,26 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 {
 	NSSize	theViewSize,
 			theScreenSize;
-	double	theBars;
+	CGFloat	theWidth,
+			theHeight,
+			theFactor,
+			theFactorThere	= ChosenLookFactor();
 
 	if ( ! itsPlacedFlag )
 	{
-		//	At first the same size as the main view, as far as the screen allows.
+		//	At first the field is as large as the main view, as far as the screen allows.  (Since version 6.3.18 the
+		//	bars' height depends on the size that they show in, and that on the window's height.)
 		theViewSize		= (itsHost != nil ? [itsHost deepFieldMainViewSize] : NSMakeSize(720.0, 480.0));
 		theScreenSize	= ([[NSScreen mainScreen] visibleFrame]).size;
-		theViewSize.width	= fmin(fmax(theViewSize.width,  420.0), 0.9 * theScreenSize.width);
-		theBars				= [self placeControlsInWidth:theViewSize.width height:0.0] + DEEP_FIELD_BOTTOM_BAR;
-		theViewSize.height	= fmin(fmax(theViewSize.height, 214.0), 0.9 * theScreenSize.height - theBars);
-		[_window setContentSize:NSMakeSize(theViewSize.width, theViewSize.height + theBars)];
+		theWidth		= fmin(fmax(theViewSize.width, [_window contentMinSize].width), 0.9 * theScreenSize.width);
+		do
+		{
+			theFactor		= theFactorThere;
+			theHeight		= fmin(fmax(theViewSize.height, 214.0) + [self barHeightInWidth:theWidth factor:theFactor]
+								+ ceil(fmax(theFactor, 1.0) * INFO_HEIGHT), 0.9 * theScreenSize.height);
+			theFactorThere	= [self factorInWidth:theWidth height:theHeight];
+		} while (theFactorThere < theFactor - 1.0e-6);
+		[_window setContentSize:NSMakeSize(theWidth, theHeight)];
 		[self layOutBars];
 		[itsHost deepFieldPlaceWindow:_window];
 		itsPlacedFlag = true;
@@ -9135,14 +9161,17 @@ void DeepFieldSetPanelChoice(
 
 //	Since version 6.3.11 a window like the program's others, in larger type, with Get Everything Ready and
 //	the two switches at its top (up to version 6.3.10, a small utility panel that floated over the program's
-//	other windows).
-#define DL_WIDTH			820.0
+//	other windows).  Since version 6.3.18 in the plain round look:  these are its own measures, which show in the
+//	size that the user chose for buttons and letters, 125 percent at first.
+#define DL_WIDTH			760.0	//	(820 up to version 6.3.17, in letters of 14 and 15 points)
 #define DL_MARGIN			20.0
 #define DL_GAP				12.0	//	between the window's parts
-#define DL_TEXT_SIZE		14.0	//	points:  the window's text and buttons,
-#define DL_HEADING_SIZE		15.0	//		its headings and the fields' names
-#define DL_BUTTON_WIDTH		124.0	//	a button, at least
-#define DL_ROW_HEIGHT		76.0	//	a field's row
+#define DL_TEXT_SIZE		LOOK_TEXT_SIZE		//	the window's text and buttons,
+#define DL_HEADING_SIZE		LOOK_HEADING_SIZE	//		its headings and the fields' names
+#define DL_BUTTON_WIDTH		108.0	//	a button, at least
+#define DL_ROW_HEIGHT		72.0	//	a field's row
+#define DL_BAR_WIDTH		132.0	//	how far a download has come
+#define DL_SCREEN_MARGIN	40.0	//	left free on the screen, with the window's title
 #define DL_MIN_ROWS			3		//	the fields' rows shown at once, at least, however small the screen;  the others scroll into view
 #define DL_KEEP_FREE		1e9		//	bytes that a download that you ask for must leave free on the disk
 #define DL_SPEED_BYTES		16000000	//	the speed test's download:  at most 16 MB,
@@ -9159,11 +9188,10 @@ void DeepFieldSetPanelChoice(
 
 static NSTextField *DLText(NSString *aText, CGFloat aSize, bool aBoldFlag, bool aSecondaryFlag)
 {
-	NSTextField	*theLabel	= [NSTextField wrappingLabelWithString:(aText != nil ? aText : @"")];
+	NSTextField	*theLabel	= LookLabel((aText != nil ? aText : @""), aSize, (aSecondaryFlag ? LookQuietText : LookText), true);
 
-	[theLabel setFont:(aBoldFlag ? [NSFont boldSystemFontOfSize:aSize] : [NSFont systemFontOfSize:aSize])];
-	[theLabel setTextColor:(aSecondaryFlag ? [NSColor secondaryLabelColor] : [NSColor labelColor])];
-	[theLabel setSelectable:NO];
+	if (aBoldFlag)
+		[theLabel setFont:[NSFont systemFontOfSize:aSize weight:NSFontWeightSemibold]];
 	return theLabel;
 }
 
@@ -9299,6 +9327,9 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		//	show over a main window that fills the screen.
 		[_panel setCollectionBehavior:(NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary)];
 		[_panel setDelegate:self];
+		SetPlainLook(_panel);	//	since version 6.3.18
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(lookFactorChanged:)
+													 name:LookFactorDidChangeNotification object:nil];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
 													 name:DeepFieldLibraryChangedNotification object:nil];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(preparerChanged:)
@@ -9454,14 +9485,16 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	return nil;
 }
 
-- (NSButton *)button:(NSString *)aTitle action:(SEL)anAction key:(NSString *)aKey
+- (void)lookFactorChanged:(NSNotification *)aNotification	//	since version 6.3.18
 {
-	NSButton	*theButton	= [NSButton buttonWithTitle:aTitle target:self action:anAction];
+	[self refreshIfShown];
+}
 
-	[theButton setControlSize:NSControlSizeLarge];
-	[theButton setFont:[NSFont systemFontOfSize:DL_TEXT_SIZE]];
-	[theButton sizeToFit];
-	[theButton setFrameSize:NSMakeSize(fmax(NSWidth([theButton frame]) + 12.0, DL_BUTTON_WIDTH), NSHeight([theButton frame]))];
+- (CurvedSpacesButton *)button:(NSString *)aTitle action:(SEL)anAction key:(NSString *)aKey
+{
+	CurvedSpacesButton	*theButton	= [CurvedSpacesButton buttonWithTitle:aTitle target:self action:anAction];
+
+	[theButton setFrameSize:NSMakeSize(fmax(ceil([[theButton cell] cellSize].width), DL_BUTTON_WIDTH), LOOK_PILL_HEIGHT)];
 	if (aKey != nil)
 		[theButton setIdentifier:aKey];
 	return theButton;
@@ -9504,17 +9537,16 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		 explanation:(NSString *)anExplanation tag:(NSInteger)aTag to:(NSView *)aView top:(CGFloat)y
 {
 	//	A switch with its title, "(chosen for this Mac)" until you set it, and what it does below;  returns its height.
-	NSButton	*theBox		= [NSButton checkboxWithTitle:aTitle target:self action:@selector(switchChanged:)];
-	NSTextField	*theNote;
-	CGFloat		h;
+	CurvedSpacesButton	*theBox		= [CurvedSpacesButton checkboxWithTitle:aTitle target:self action:@selector(switchChanged:)];
+	NSTextField			*theNote;
+	CGFloat				h;
+	const CGFloat		theIndent	= 1.0 + LOOK_MARK_SIZE + LOOK_MARK_GAP - 2.0;	//	the text below begins where the box's name does
 
-	[theBox setControlSize:NSControlSizeLarge];
-	[theBox setFont:[NSFont boldSystemFontOfSize:DL_HEADING_SIZE]];
+	[theBox setFont:[NSFont systemFontOfSize:DL_HEADING_SIZE weight:NSFontWeightSemibold]];
 	[theBox setState:(anOnFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 	[theBox setTag:aTag];
 	[theBox setExplanation:anExplanation];
-	[theBox sizeToFit];
-	[theBox setFrameOrigin:NSMakePoint(DL_MARGIN, y)];
+	[theBox setFrame:NSMakeRect(DL_MARGIN, y, ceil([[theBox cell] cellSize].width), LOOK_LINE_HEIGHT)];
 	[aView addSubview:theBox];
 	if (DeepFieldSwitchIsChosenForMac(aKey))
 	{
@@ -9523,7 +9555,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		(void) DLPlace(aView, theNote, NSMaxX([theBox frame]) + 8.0, y + 0.5 * (NSHeight([theBox frame]) - 18.0), 260.0, 1);
 	}
 	h = NSHeight([theBox frame]) + 2.0;
-	h += DLPlace(aView, DLText(aText, DL_TEXT_SIZE, false, true), DL_MARGIN + 24.0, y + h, DL_WIDTH - 2.0 * DL_MARGIN - 24.0, 0);
+	h += DLPlace(aView, DLText(aText, DL_TEXT_SIZE, false, true), DL_MARGIN + theIndent, y + h, DL_WIDTH - 2.0 * DL_MARGIN - theIndent, 0);
 	return h;
 }
 
@@ -9551,14 +9583,14 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	DeepFieldMacFacts	theFacts	= DeepFieldFactsOfThisMac();
 	DeepFieldMacLimits	theLimits	= DeepFieldLimitsForMac(theFacts);
 	DeepFieldFlippedView	*theContent,
-						*theDocument;
+						*theDocument,
+						*theFooter;
 	NSScrollView		*theScroll	= nil;
-	NSBox				*theLine;
 	NSTextField			*theLabel;
 	NSButton			*theButton,
 						*theSecond,
 						*theThird;
-	NSProgressIndicator	*theBar;
+	CurvedSpacesProgressBar	*theBar;
 	NSString			*theStatus,
 						*theKey,
 						*theTime,
@@ -9574,7 +9606,8 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 						theScreenHeight,
 						theRowsHeight,
 						theShownHeight,
-						theFooterHeight;
+						theFooterHeight,
+						theFactor;
 	double				theFree,
 						theSpeed,
 						theBytes;
@@ -9590,6 +9623,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	NSRect				theFrame,
 						theNewFrame,
 						theRoom;
+	NSScreen			*theScreen	= ([_panel screen] != nil ? [_panel screen] : [NSScreen mainScreen]);
 
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshIfShown) object:nil];
 
@@ -9644,9 +9678,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	theStatus = [[DeepFieldPreparer sharedPreparer] status];
 	y += DLPlace(theContent, DLText([@"Ahead of time:  " stringByAppendingString:([theStatus length] > 0 ? theStatus : @"nothing yet.")],
 						DL_TEXT_SIZE, false, false), DL_MARGIN, y, w, 3) + DL_GAP;
-	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)];
-	[theLine setBoxType:NSBoxSeparator];
-	[theContent addSubview:theLine];
+	[theContent addSubview:[[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)]];
 	y += 1.0 + DL_GAP;
 
 	//	the sets of fields (since December 2026), each with what it holds, what of it is here and
@@ -9710,16 +9742,35 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	if (itsSetMessage != nil)
 		y += DLPlace(theContent, DLText(itsSetMessage, DL_TEXT_SIZE, false, false), DL_MARGIN, y, w, 3) + 4.0;
 	y += DL_GAP - 4.0;
-	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)];
-	[theLine setBoxType:NSBoxSeparator];
-	[theContent addSubview:theLine];
+	[theContent addSubview:[[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)]];
 	y += 1.0;
 
+	//	below the fields' rows:  where the fields are kept, and the prepared images
+	//	(made before the rows, since the rows get the room that this leaves them)
+	theFooter = [[DeepFieldFlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, 200.0)];
+	[theFooter addSubview:[[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(DL_MARGIN, 0.0, w, 1.0)]];
+	if (itsPreparedDate == nil || [itsPreparedDate timeIntervalSinceNow] < -10.0)
+	{
+		itsPreparedBytes	= (double) [theLibrary preparedBytes];
+		itsPreparedDate		= [NSDate date];
+	}
+	theButton = [self button:@"Clear Prepared Images" action:@selector(clearPrepared:) key:nil];
+	[theButton setExplanation:@"Deletes the prepared pictures to free disk space; the fields themselves stay. A picture is made again when its field is next shown, or ahead of time unless Save disk space is on."];
+	[theButton setFrameOrigin:NSMakePoint(DL_MARGIN + w - NSWidth([theButton frame]), 1.0 + DL_GAP)];
+	[theFooter addSubview:theButton];
+	h = DLPlace(theFooter, DLText([NSString stringWithFormat:@"Downloaded and added fields are kept in %@.  Prepared images, "
+						@"for display, take %@ in the caches folder.", [[theLibrary downloadFolder] stringByAbbreviatingWithTildeInPath],
+						DeepFieldBytesText(itsPreparedBytes)], DL_TEXT_SIZE, false, true),
+				DL_MARGIN, 1.0 + DL_GAP, w - NSWidth([theButton frame]) - 12.0, 0);
+	theFooterHeight = 1.0 + DL_GAP + fmax(h, NSHeight([theButton frame])) + DL_MARGIN;
+
 	//	the fields, one to a row, in a view that scrolls when the screen can't show every row
-	theFooterHeight	= 78.0;
-	theScreenHeight	= (_roomHeight > 0.0 ? _roomHeight :
-					   [_panel screen] != nil ? NSHeight([[_panel screen] visibleFrame]) :
-					   [NSScreen mainScreen] != nil ? NSHeight([[NSScreen mainScreen] visibleFrame]) : 900.0) - 40.0;
+	//	(Since version 6.3.18 the window shows in the size that the user chose for buttons and letters, or the largest
+	//	smaller one with which all but DL_MIN_ROWS of the rows has room.  The heights here are in its own measures.)
+	theScreenHeight	= (_roomHeight > 0.0 ? _roomHeight : theScreen != nil ? NSHeight([theScreen visibleFrame]) : 900.0) - DL_SCREEN_MARGIN;
+	theFactor		= LookFactorInSteps(DL_WIDTH, y + DL_MIN_ROWS * DL_ROW_HEIGHT + theFooterHeight,
+						(theScreen != nil ? NSWidth([theScreen visibleFrame]) : 1440.0), theScreenHeight, ChosenLookFactor());
+	theScreenHeight	= floor(theScreenHeight / theFactor);
 	theRowsHeight	= DL_ROW_HEIGHT * [theFields count];
 	theShownHeight	= DL_ROW_HEIGHT * fmin((double) [theFields count],
 						fmax(floor((theScreenHeight - y - theFooterHeight) / DL_ROW_HEIGHT), (double) DL_MIN_ROWS));
@@ -9808,14 +9859,10 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		}
 		if (theDownloadingFlag)
 		{
-			theBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(x - 132.0, h + 0.5 * DL_ROW_HEIGHT - 8.0, 132.0, 16.0)];
-			[theBar setStyle:NSProgressIndicatorStyleBar];
-			[theBar setIndeterminate:NO];
-			[theBar setMinValue:0.0];
-			[theBar setMaxValue:1.0];
+			theBar = [[CurvedSpacesProgressBar alloc] initWithFrame:NSMakeRect(x - DL_BAR_WIDTH, h + 0.5 * DL_ROW_HEIGHT - 8.0, DL_BAR_WIDTH, 16.0)];
 			[theBar setDoubleValue:[itsProgress[theKey] doubleValue]];
 			[theDocument addSubview:theBar];
-			x -= 132.0 + 8.0;
+			x -= DL_BAR_WIDTH + 8.0;
 		}
 		(void) DLPlace(theDocument, DLText(DeepFieldText(f->itsName), DL_HEADING_SIZE, true, false), DL_MARGIN, h + 8.0, x - 8.0 - DL_MARGIN, 1);
 		(void) DLPlace(theDocument, DLText(theStatus, DL_TEXT_SIZE, false, true), DL_MARGIN, h + 32.0, x - 8.0 - DL_MARGIN, 2);
@@ -9833,26 +9880,9 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		[theContent addSubview:theScroll];
 	}
 	y += theShownHeight;
-	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)];
-	[theLine setBoxType:NSBoxSeparator];
-	[theContent addSubview:theLine];
-	y += 1.0 + DL_GAP;
-
-	//	where the fields are kept, and the prepared images
-	if (itsPreparedDate == nil || [itsPreparedDate timeIntervalSinceNow] < -10.0)
-	{
-		itsPreparedBytes	= (double) [theLibrary preparedBytes];
-		itsPreparedDate		= [NSDate date];
-	}
-	theButton = [self button:@"Clear Prepared Images" action:@selector(clearPrepared:) key:nil];
-	[theButton setExplanation:@"Deletes the prepared pictures to free disk space; the fields themselves stay. A picture is made again when its field is next shown, or ahead of time unless Save disk space is on."];
-	[theButton setFrameOrigin:NSMakePoint(DL_MARGIN + w - NSWidth([theButton frame]), y)];
-	[theContent addSubview:theButton];
-	h = DLPlace(theContent, DLText([NSString stringWithFormat:@"Downloaded and added fields are kept in %@.  Prepared images, "
-						@"for display, take %@ in the caches folder.", [[theLibrary downloadFolder] stringByAbbreviatingWithTildeInPath],
-						DeepFieldBytesText(itsPreparedBytes)], DL_TEXT_SIZE, false, true),
-				DL_MARGIN, y, w - NSWidth([theButton frame]) - 12.0, 0);
-	y += fmax(h, NSHeight([theButton frame])) + DL_MARGIN;
+	[theFooter setFrame:NSMakeRect(0.0, y, DL_WIDTH, theFooterHeight)];
+	[theContent addSubview:theFooter];
+	y += theFooterHeight;
 
 	[theContent setFrameSize:NSMakeSize(DL_WIDTH, y)];
 	theSize = NSMakeSize(DL_WIDTH, y);
@@ -9867,13 +9897,15 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	//	the window, its top left kept where it was, except that since version 6.3.15 one that would
 	//	grow over the lower edge of the screen moves up
 	theFrame	= [_panel frame];
-	theNewFrame	= [_panel frameRectForContentRect:NSMakeRect(0.0, 0.0, theSize.width, theSize.height)];
+	theNewFrame	= [_panel frameRectForContentRect:NSMakeRect(0.0, 0.0, ceil(theFactor * theSize.width - 1.0e-6), ceil(theFactor * theSize.height - 1.0e-6))];
 	theNewFrame.origin = NSMakePoint(NSMinX(theFrame), NSMaxY(theFrame) - NSHeight(theNewFrame));
 	theRoom		= ([_panel screen] != nil ? [[_panel screen] visibleFrame] : NSZeroRect);
 	if ( ! NSIsEmptyRect(theRoom) && NSMinY(theFrame) >= NSMinY(theRoom) && NSMinY(theNewFrame) < NSMinY(theRoom) )
 		theNewFrame.origin.y = fmin(NSMinY(theRoom), NSMaxY(theRoom) - NSHeight(theNewFrame));
 	[_panel setFrame:theNewFrame display:NO];
-	[_panel setContentView:(theWholeFlag && theScroll != nil ? theScroll : theContent)];
+	[_panel setContentView:[[CurvedSpacesScaledView alloc] initWithView:(theWholeFlag && theScroll != nil ? theScroll : theContent) factor:theFactor]];
+	if (theScroll != nil && [theScroll superview] == theContent)	//	the rows, on the screen's pixels
+		[theScroll setFrame:RectOnPixels([theScroll frame], theContent)];
 	itsScroll = theScroll;
 }
 
@@ -10418,13 +10450,17 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 
 #pragma mark - the card for a field that isn't on this Mac (since version 6.3.8)
 
-#define CARD_MAX_WIDTH		600.0	//	points:  the card's text, at most
+//	(In the card's own measures:  since version 6.3.18 it shows in the size chosen for buttons and letters.)
+#define CARD_MAX_WIDTH		520.0	//	points:  the card's text, at most (600 up to version 6.3.17)
 #define CARD_PADDING		24.0	//	around the text, within the card
 #define CARD_MARGIN			16.0	//	around the card, within the view
 #define CARD_STEP_NUMBER	26.0	//	the width of a step's number
 #define CARD_GAP			10.0	//	between the card's parts
 #define CARD_STEP_SPACE		14.0	//	between a step's button and its text
-#define CARD_STEP_MIN_WIDTH	260.0	//	a step's text, beside its button, at least (or else below it)
+#define CARD_STEP_MIN_WIDTH	220.0	//	a step's text, beside its button, at least (or else below it)
+#define CARD_STEP_DROP		9.0		//	its first line level with the button's name
+#define CARD_BUTTON_WIDTH	104.0	//	a button, at least
+#define CARD_BAR_HEIGHT		14.0	//	how far a download has come
 
 //	The links on ESA's pages to the files of the two fields from ESA, as the pages named them on
 //	21 December 2026 (https://esawebb.org/images/potm2504a/ and .../potm2507a/), and the files' names
@@ -10641,6 +10677,7 @@ DeepFieldCard *DeepFieldMissingCard(
 //	The card's parts, from the top, on its rounded rectangle:  the document view of the card's scroll view.
 @interface DeepFieldCardContent : NSView
 @property (nonatomic)	NSRect	cardRect;	//	NSZeroRect when there's no card
+- (void)setOwnSize:(NSSize)aSize factor:(CGFloat)aFactor;	//	since version 6.3.18:  in its own measures, which aFactor enlarges
 @end
 
 @implementation DeepFieldCardContent
@@ -10654,8 +10691,15 @@ DeepFieldCard *DeepFieldMissingCard(
 {
 	if (NSIsEmptyRect(_cardRect))
 		return;
-	[[NSColor colorWithWhite:0.15 alpha:0.96] setFill];
-	[[NSBezierPath bezierPathWithRoundedRect:_cardRect xRadius:12.0 yRadius:12.0] fill];
+	[LookNSColor(LookPanel) setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:_cardRect xRadius:LOOK_CARD_CORNER yRadius:LOOK_CARD_CORNER] fill];
+}
+
+- (void)setOwnSize:(NSSize)aSize factor:(CGFloat)aFactor
+{
+	[self setFrame:NSMakeRect(0.0, 0.0, aFactor * aSize.width, aFactor * aSize.height)];
+	[self setBoundsSize:aSize];
+	[self setBoundsOrigin:NSZeroPoint];
 }
 
 @end
@@ -10675,6 +10719,8 @@ DeepFieldCard *DeepFieldMissingCard(
 	{
 		[self setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];	//	light text and dark buttons on the black field
 		itsContent	= [[DeepFieldCardContent alloc] initWithFrame:[self bounds]];
+		[itsContent setWantsLayer:YES];				//	drawn in one picture, as CurvedSpacesScaledView does and for its reason
+		[itsContent setCanDrawSubviewsIntoLayer:YES];
 		itsScroll	= [[NSScrollView alloc] initWithFrame:[self bounds]];
 		[itsScroll setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 		[itsScroll setBorderType:NSNoBorder];
@@ -10685,8 +10731,20 @@ DeepFieldCard *DeepFieldMissingCard(
 		[itsScroll setVerticalScrollElasticity:NSScrollElasticityNone];
 		[itsScroll setDocumentView:itsContent];
 		[self addSubview:itsScroll];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(lookFactorChanged:)
+													 name:LookFactorDidChangeNotification object:nil];	//	since version 6.3.18
 	}
 	return self;
+}
+
+- (void)dealloc
+{
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)lookFactorChanged:(NSNotification *)aNotification
+{
+	[self layOutCard];
 }
 
 - (void)showCard:(DeepFieldCard *)aCard target:(id)aTarget action:(SEL)anAction
@@ -10731,38 +10789,44 @@ DeepFieldCard *DeepFieldMissingCard(
 
 static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bool aSecondaryFlag, CGFloat aWidth)
 {
-	NSTextField	*theLabel	= [NSTextField wrappingLabelWithString:aText];
+	NSTextField	*theLabel	= LookLabel(aText, aSize, (aSecondaryFlag ? LookQuietText : LookText), true);
 
-	[theLabel setFont:(aBoldFlag ? [NSFont boldSystemFontOfSize:aSize] : [NSFont systemFontOfSize:aSize])];
-	[theLabel setTextColor:(aSecondaryFlag ? [NSColor secondaryLabelColor] : [NSColor labelColor])];
-	[theLabel setSelectable:NO];
+	if (aBoldFlag)
+		[theLabel setFont:[NSFont systemFontOfSize:aSize weight:NSFontWeightSemibold]];
 	[theLabel setPreferredMaxLayoutWidth:aWidth];
-	[theLabel setFrameSize:NSMakeSize(aWidth, ceil([[theLabel cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, aWidth, 10000.0)].height))];
+	[theLabel setFrameSize:NSMakeSize(aWidth, HeightOfLabel(theLabel, aWidth))];
 	return theLabel;
 }
 
-- (NSButton *)cardButton:(NSString *)aTitle action:(NSNumber *)anAction
+- (CurvedSpacesButton *)cardButton:(NSString *)aTitle action:(NSNumber *)anAction
 {
-	NSButton	*theButton	= [NSButton buttonWithTitle:aTitle target:itsTarget action:itsAction];
+	CurvedSpacesButton	*theButton	= [CurvedSpacesButton buttonWithTitle:aTitle target:itsTarget action:itsAction];
 
-	[theButton setControlSize:NSControlSizeLarge];
-	[theButton setFont:[NSFont systemFontOfSize:DEEP_FIELD_CARD_TEXT_SIZE]];
 	[theButton setTag:[anAction integerValue]];
 	[theButton setExplanation:FieldButtonExplanation(aTitle)];
-	[theButton sizeToFit];
-	[theButton setFrameSize:NSMakeSize(fmax(NSWidth([theButton frame]) + 16.0, 120.0), NSHeight([theButton frame]))];
+	[theButton setFrameSize:NSMakeSize(fmax(ceil([[theButton cell] cellSize].width), CARD_BUTTON_WIDTH), LOOK_PILL_HEIGHT)];
 	return theButton;
 }
 
 - (void)layOutCard
 {
-	NSSize	theSize	= [itsScroll frame].size;
+	//	Since version 6.3.18 in the size that the user chose for buttons and letters, or the largest smaller one in
+	//	which the view shows all of the card.  If it has to scroll even at 100 percent, it does.
+	const NSSize	theSize	= [itsScroll frame].size;
+	unsigned int	i		= LookSizeIndex(ChosenLookFactor());
 
-	_scrolls = ([self layOutCardInWidth:theSize.width height:theSize.height] > theSize.height);
+	while (true)
+	{
+		_factor		= gLookSizes[i].itsFactor;
+		_scrolls	= ([self layOutCardInWidth:theSize.width / _factor height:theSize.height / _factor] > theSize.height / _factor + 1.0e-6);
+		if ( ! _scrolls || i == 0)
+			break;
+		i--;
+	}
 	if (_scrolls && [itsScroll scrollerStyle] == NSScrollerStyleLegacy)	//	a scroll bar that takes room:  the card a little narrower
-		(void) [self layOutCardInWidth:theSize.width - [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
-																				scrollerStyle:NSScrollerStyleLegacy]
-								height:theSize.height];
+		(void) [self layOutCardInWidth:(theSize.width - [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
+																				scrollerStyle:NSScrollerStyleLegacy]) / _factor
+								height:theSize.height / _factor];
 	[itsScroll setVerticalScrollElasticity:(_scrolls ? NSScrollElasticityAutomatic : NSScrollElasticityNone)];
 	if ( ! _scrolls )
 		[itsContent scrollPoint:NSZeroPoint];	//	(after a larger window, nothing left scrolled)
@@ -10772,6 +10836,7 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 {
 	//	Lays out the card's parts in a view of the given size, in the middle or from the top;  returns the
 	//	height that they need, with the card's margins, which is more than aHeight when the card must scroll.
+	//	(All in the card's own measures, since version 6.3.18.)
 	NSMutableArray<NSView *>	*theViews	= [NSMutableArray array];	//	from the top, each with its place below
 	CGFloat						w,			//	the text's width
 								x0,			//	its left side
@@ -10781,8 +10846,8 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 								theTop,
 								theNeeded;
 	NSTextField					*theLabel;
-	NSButton					*theButton;
-	NSProgressIndicator			*theBar;
+	CurvedSpacesButton			*theButton;
+	CurvedSpacesProgressBar		*theBar;
 	NSUInteger					i;
 	NSView						*theView;
 
@@ -10792,7 +10857,7 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 	[itsContent setNeedsDisplay:YES];
 	if (_card == nil || [[_card title] length] == 0)
 	{
-		[itsContent setFrame:NSMakeRect(0.0, 0.0, aWidth, aHeight)];
+		[itsContent setOwnSize:NSMakeSize(aWidth, aHeight) factor:_factor];
 		return 0.0;
 	}
 
@@ -10807,14 +10872,10 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 
 	if ([_card progress] >= 0.0)
 	{
-		theBar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(x0, y, w, 20.0)];
-		[theBar setStyle:NSProgressIndicatorStyleBar];
-		[theBar setIndeterminate:NO];
-		[theBar setMinValue:0.0];
-		[theBar setMaxValue:1.0];
+		theBar = [[CurvedSpacesProgressBar alloc] initWithFrame:NSMakeRect(x0, y, w, CARD_BAR_HEIGHT)];
 		[theBar setDoubleValue:[_card progress]];
 		[theViews addObject:theBar];
-		y += 20.0 + CARD_GAP;
+		y += CARD_BAR_HEIGHT + CARD_GAP;
 	}
 
 	for (NSString *theParagraph in [_card paragraphs])
@@ -10831,7 +10892,7 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 		y += 4.0;
 		theButton	= [self cardButton:[[_card stepButtons] objectAtIndex:i] action:[[_card stepActions] objectAtIndex:i]];
 		theLabel	= CardLabel([NSString stringWithFormat:@"%lu.", (unsigned long) i + 1], DEEP_FIELD_CARD_TEXT_SIZE, true, false, CARD_STEP_NUMBER);
-		[theLabel setFrameOrigin:NSMakePoint(x0, y + 5.0)];
+		[theLabel setFrameOrigin:NSMakePoint(x0, y + CARD_STEP_DROP)];
 		[theViews addObject:theLabel];
 		[theButton setFrameOrigin:NSMakePoint(x0 + CARD_STEP_NUMBER, y)];
 		[theViews addObject:theButton];
@@ -10839,8 +10900,8 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 		if (theStepWidth >= CARD_STEP_MIN_WIDTH)
 		{
 			theLabel = CardLabel([[_card steps] objectAtIndex:i], DEEP_FIELD_CARD_TEXT_SIZE, false, false, theStepWidth);
-			[theLabel setFrameOrigin:NSMakePoint(NSMaxX([theButton frame]) + CARD_STEP_SPACE, y + 5.0)];
-			theRowHeight = fmax(NSHeight([theButton frame]), NSHeight([theLabel frame]) + 5.0);
+			[theLabel setFrameOrigin:NSMakePoint(NSMaxX([theButton frame]) + CARD_STEP_SPACE, y + CARD_STEP_DROP)];
+			theRowHeight = fmax(NSHeight([theButton frame]), NSHeight([theLabel frame]) + CARD_STEP_DROP);
 		}
 		else
 		{
@@ -10862,10 +10923,10 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 		{
 			theButton = [self cardButton:[[_card buttons] objectAtIndex:i] action:[[_card actions] objectAtIndex:i]];
 			if (i == 0 && [[_card buttons] count] > 1)
-				[theButton setBezelColor:[NSColor controlAccentColor]];	//	the main one, as a default button looks (but Return doesn't press it)
+				[theButton setMainButton:YES];	//	the strong color, as a default button has (but Return doesn't press it)
 			[theButton setFrameOrigin:NSMakePoint(x, y)];
 			[theViews addObject:theButton];
-			x += NSWidth([theButton frame]) + 12.0;
+			x += NSWidth([theButton frame]) + BAR_GAP;
 			theRowHeight = fmax(theRowHeight, NSHeight([theButton frame]));
 		}
 		y += theRowHeight + CARD_GAP;
@@ -10884,7 +10945,7 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 	//	The card in the middle of the view, or from its top when the view is too short for it.
 	theTop		= floor(fmax(0.5 * (aHeight - y), CARD_MARGIN + CARD_PADDING));
 	theNeeded	= theTop + y + CARD_PADDING + CARD_MARGIN;
-	[itsContent setFrame:NSMakeRect(0.0, 0.0, aWidth, fmax(theNeeded, aHeight))];
+	[itsContent setOwnSize:NSMakeSize(aWidth, fmax(theNeeded, aHeight)) factor:_factor];
 	for (theView in theViews)
 	{
 		[theView setFrameOrigin:NSMakePoint(NSMinX([theView frame]), NSMinY([theView frame]) + theTop)];
