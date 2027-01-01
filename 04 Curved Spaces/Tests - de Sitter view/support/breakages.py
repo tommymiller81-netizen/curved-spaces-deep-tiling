@@ -662,7 +662,8 @@ def run_one(aBreakage, aWorkFolder):
     theEnvironment = dict(os.environ, BUILD_DIR=os.path.join(theRoot, "build"))
     theRun = subprocess.run(
         ["bash", os.path.join(theRoot, "04 Curved Spaces", "Tests - de Sitter view", "run-tests.sh"), "quick"],
-        env=theEnvironment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        env=theEnvironment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        encoding="utf-8", errors="replace")    #	(a broken copy may print half a character:  T03)
     theLines = theRun.stdout.split("\n")
 
     theFailedTests, theCurrentTest = [], None
