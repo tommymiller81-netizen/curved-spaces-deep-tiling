@@ -25,7 +25,8 @@
 //			before it opens, and writes a picture of it in dark and in light (version 6.3.18).
 //
 //	In every window, tab, form and popover, as it comes and with each on/off button pressed once, it looks
-//	for what sticks out of its place, covers something else, is cut off or blurred (LayoutProblems()).
+//	for what sticks out of its place, covers something else, is cut off or blurred (LayoutProblems()).  And it
+//	counts how often the Mac lays out each window in a row, which has to come to an end soon (WatchLayouts()).
 //
 //	Meanwhile every request that the program makes of the internet stays in the test, which never answers
 //	it:  so a download, a question to NED or a sky map's picture starts, shows itself and can be stopped.
@@ -91,6 +92,8 @@
 #define REST_LIMIT		2.5		//	seconds to wait for an explanation (which the test sets to come after a quarter of one)
 #define SURPRISE_LIMIT	4.0		//	seconds that a question may show which the test hasn't asked for
 #define MAX_DIFFERENCES	12		//	how many a failure names
+#define MAX_LAYOUTS		30		//	how often the Mac may lay out a window in a row
+#define NUM_CHANGES		90		//	how many of the last changes of places are kept
 
 static CurvedSpacesWindowController	*gController	= nil;
 static NSString						*gFolder		= nil,
@@ -1061,16 +1064,18 @@ static void NotePlaces(NSView *aView, NSString *aPath, NSMutableDictionary<NSStr
 
 static void CheckPlaces(NSDictionary<NSString *, NSValue *> *aBefore, NSDictionary<NSString *, NSValue *> *anAfter, NSString *aWhen)
 {
-	//	They're the same, to a thousandth of a point.
+	//	They're the same, to a thousandth of a point.  What is in a list's rounded panel has no place but the one on the
+	//	screen's pixels, which it gets when it shows, so that may be up to a pixel away.
 	NSMutableArray<NSString *>	*theDifferences	= [NSMutableArray array];
 
 	for (NSString *thePath in [[aBefore allKeys] sortedArrayUsingSelector:@selector(compare:)])
 	{
-		const NSRect	theOld	= [[aBefore objectForKey:thePath] rectValue],
-						theNew	= ([anAfter objectForKey:thePath] != nil ? [[anAfter objectForKey:thePath] rectValue] : NSZeroRect);
+		const NSRect	theOld		= [[aBefore objectForKey:thePath] rectValue],
+						theNew		= ([anAfter objectForKey:thePath] != nil ? [[anAfter objectForKey:thePath] rectValue] : NSZeroRect);
+		const CGFloat	theLimit	= ([thePath rangeOfString:@"CurvedSpacesScrollCard [0-9]+/" options:NSRegularExpressionSearch].length > 0 ? 1.01 : 1.0e-3);
 
-		if (fabs(NSMinX(theNew) - NSMinX(theOld)) > 1.0e-3 || fabs(NSMinY(theNew) - NSMinY(theOld)) > 1.0e-3
-		 || fabs(NSWidth(theNew) - NSWidth(theOld)) > 1.0e-3 || fabs(NSHeight(theNew) - NSHeight(theOld)) > 1.0e-3)
+		if (fabs(NSMinX(theNew) - NSMinX(theOld)) > theLimit || fabs(NSMinY(theNew) - NSMinY(theOld)) > theLimit
+		 || fabs(NSWidth(theNew) - NSWidth(theOld)) > theLimit || fabs(NSHeight(theNew) - NSHeight(theOld)) > theLimit)
 			[theDifferences addObject:[NSString stringWithFormat:@"%@ was at %@ and is at %@", thePath, NSStringFromRect(theOld), NSStringFromRect(theNew)]];
 	}
 	CHECK([aBefore count] > 0 && [anAfter count] == [aBefore count] && [theDifferences count] == 0, @"%@ %lu of %lu parts aren't where they were:  %@", aWhen,
@@ -1397,8 +1402,8 @@ static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhic
 	}
 	PostClick(theWindow, thePoint);
 	RunFor(0.12);
-	if (theOnFlag && [Explainer() isOn])
-		CHECK([Explainer() shownExplanation] == nil, @"%@:  the %@ click doesn't hide its explanation", aName, aWhich);
+	if (theOnFlag && [Explainer() isOn])	//	(a busy Mac brings the click later)
+		CHECK(WaitUntil(2.0, ^bool(void) { return [Explainer() shownExplanation] == nil || ! [Explainer() isOn]; }), @"%@:  the %@ click doesn't hide its explanation", aName, aWhich);
 	CHECK(WaitUntil(90.0, ^bool(void) { return ! IsBusy(); }), @"%@:  what the %@ click began has ended", aName, aWhich);
 	RunFor(0.5);
 	if ( ! [Explainer() isOn] )
@@ -3635,7 +3640,9 @@ static const unsigned int	gOrderOfSizes[NUM_LOOK_SIZES]	= {2, 0, 1};	//	the usua
 static void CheckSizesOf(NSWindow *aWindow, NSString *aName, NSTabView *aTabView)	//	aTabView:  its tabs, or nil
 {
 	//	The window takes each size while it's open.  Its contents are in order in each, and the pointer finds a button.
-	const NSInteger	theTab	= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0);
+	const NSInteger	theTab		= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0);
+	const NSSize	theOldSize	= [aWindow frame].size;
+	const CGFloat	theFactor	= ChosenLookFactor();
 	NSButton		*theButton;
 	unsigned int	s;
 	NSInteger		i;
@@ -3662,6 +3669,10 @@ static void CheckSizesOf(NSWindow *aWindow, NSString *aName, NSTabView *aTabView
 	}
 	if (aTabView != nil)
 		[aTabView selectTabViewItemAtIndex:theTab];
+	RunFor(0.1);
+	if (fabs(ChosenLookFactor() - theFactor) < 1.0e-6)
+		CHECK(fabs([aWindow frame].size.width - theOldSize.width) < 1.01 && fabs([aWindow frame].size.height - theOldSize.height) < 1.01,
+			@"with the letters in their size of before, it's as large as it was (%@, was %@)", NSStringFromSize([aWindow frame].size), NSStringFromSize(theOldSize));
 	PutPointerAway();
 }
 
@@ -4646,6 +4657,98 @@ static void WatchForHang(void)
 	});
 }
 
+//	The Mac lays out a window again after each layout in which something has changed, and ends the program if that goes on
+//	for more layouts than the window has views, as once in the fourth run on GitHub's Mac.  So the test counts them, and
+//	keeps the last changes of places, which tell then what goes to and fro.
+static struct
+{
+	Class			itsClass;
+	const void		*itsView;
+	unsigned long	itsTurn;
+	NSRect			itsFrame;
+	NSPoint			itsCorner;	//	of its bounds
+}										gChanges[NUM_CHANGES];
+static unsigned long					gNumChanges			= 0,
+										gTurn				= 0;	//	of the program's run loop
+static NSMutableDictionary<NSValue *, NSNumber *>	*gLayouts	= nil;	//	of each window in this turn
+static unsigned int						gMostLayouts		= 0;
+static NSString							*gMostLayoutsWhere	= @"";
+static void								(*gMacsLayout)(id, SEL)	= NULL;
+
+static void WriteLastChanges(void)
+{
+	unsigned long	i;
+
+	fprintf(stderr, "explanations:      the last changes of places, at %s, in turn %lu:\n", [gWhere UTF8String], gTurn);
+	for (i = (gNumChanges > NUM_CHANGES ? gNumChanges - NUM_CHANGES : 0); i < gNumChanges; i++)
+	{
+		const NSRect	r	= gChanges[i % NUM_CHANGES].itsFrame;
+		const NSPoint	c	= gChanges[i % NUM_CHANGES].itsCorner;
+
+		fprintf(stderr, "explanations:      %lu  %s %p  {{%.15g, %.15g}, {%.15g, %.15g}}, corner {%.15g, %.15g}\n", gChanges[i % NUM_CHANGES].itsTurn,
+			class_getName(gChanges[i % NUM_CHANGES].itsClass), gChanges[i % NUM_CHANGES].itsView, r.origin.x, r.origin.y, r.size.width, r.size.height, c.x, c.y);
+	}
+}
+
+static void ProgramEnds(NSException *anException)
+{
+	fprintf(stderr, "explanations:  FAILED:  %s:  the program ends with an exception:  %s\n", [gWhere UTF8String], [[anException reason] UTF8String]);
+	WriteLastChanges();
+}
+
+static void CountLayout(NSWindow *self, SEL aSelector)	//	in the place of a window's own -layoutIfNeeded
+{
+	NSValue				*theKey		= [NSValue valueWithNonretainedObject:self];
+	const unsigned int	theNumber	= [[gLayouts objectForKey:theKey] unsignedIntValue] + 1;
+
+	[gLayouts setObject:@(theNumber) forKey:theKey];
+	if (theNumber > gMostLayouts)
+	{
+		gMostLayouts		= theNumber;
+		gMostLayoutsWhere	= [NSString stringWithFormat:@"“%@” at %@", [self title], gWhere];
+	}
+	if (theNumber == MAX_LAYOUTS + 1)
+	{
+		CHECK(false, @"the Mac has laid out the window “%@” %d times in a row, and hasn't come to an end", [self title], MAX_LAYOUTS);
+		WriteLastChanges();
+	}
+	(*gMacsLayout)(self, aSelector);
+}
+
+static void WatchLayouts(void)
+{
+	Method					theMethod	= class_getInstanceMethod([NSWindow class], @selector(layoutIfNeeded));
+	CFRunLoopObserverRef	theObserver;
+
+	gLayouts = [NSMutableDictionary dictionary];
+	for (NSNotificationName theName in @[NSViewFrameDidChangeNotification, NSViewBoundsDidChangeNotification])
+		[[NSNotificationCenter defaultCenter] addObserverForName:theName object:nil queue:nil usingBlock:^(NSNotification *aNotification)
+		{
+			NSView	*theView	= [aNotification object];
+
+			if ( ! [NSThread isMainThread] )
+				return;
+			gChanges[gNumChanges % NUM_CHANGES].itsClass	= [theView class];
+			gChanges[gNumChanges % NUM_CHANGES].itsView		= (__bridge const void *) theView;
+			gChanges[gNumChanges % NUM_CHANGES].itsTurn		= gTurn;
+			gChanges[gNumChanges % NUM_CHANGES].itsFrame	= [theView frame];
+			gChanges[gNumChanges % NUM_CHANGES].itsCorner	= [theView bounds].origin;
+			gNumChanges++;
+		}];
+	theObserver = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeTimers, true, 0, ^(CFRunLoopObserverRef anObserver, CFRunLoopActivity anActivity)
+	{
+		(void) anObserver;
+		(void) anActivity;
+		gTurn++;
+		[gLayouts removeAllObjects];
+	});
+	CFRunLoopAddObserver(CFRunLoopGetMain(), theObserver, kCFRunLoopCommonModes);
+	CFRelease(theObserver);
+	NSSetUncaughtExceptionHandler(&ProgramEnds);
+	gMacsLayout = (void (*)(id, SEL)) method_getImplementation(theMethod);
+	method_setImplementation(theMethod, (IMP) &CountLayout);
+}
+
 @implementation CurvedSpacesWindowController (ExplanationsTest)
 
 - (void)runExplanationsTest
@@ -4703,6 +4806,7 @@ static void WatchForHang(void)
 	gVisitedKinds	= [NSMutableSet set];
 	gLastSign		= theStart;
 	WatchForHang();
+	WatchLayouts();
 	WatchForQuestions();
 	StayOffline();
 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] lockModelData:&md];
@@ -4733,6 +4837,7 @@ static void WatchForHang(void)
 	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "
 		"%u layouts of windows;  %u requests of the internet, none of them sent;  %.0f seconds\n", gNumRests, gNumDimmed, gNumItems, gNumPressed, gNumLayouts,
 		atomic_load(&gNumRequests), Now() - theStart);
+	fprintf(stderr, "explanations:  note:  the Mac laid out a window %u times in a row at most, %s\n", gMostLayouts, [gMostLayoutsWhere UTF8String]);
 	fprintf(stderr, "explanations:  %u checks, %u failed\n", gNumChecks, gNumFailures);
 	[NSApp terminate:nil];
 }

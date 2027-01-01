@@ -2270,33 +2270,43 @@ What the tests check
 
     Every window.  Each must open wholly on the screen, which is small here
     (1,024 by 768 points).  Each that you can resize is then made as small as
-    it goes, on each of its tabs, and the Deep Field window half as wide as
-    the screen too, as beside the main view:  the pointer must reach every
-    control, which must be whole, by scrolling where the window scrolls.  Since
-    version 6.3.18 the test makes the window smaller in 24 steps, as a user's
-    hand would, and larger again in as many, after which every part of it must
-    be where it was, to a thousandth of a point.  The Deep Tiling panel is also
-    laid out for screens with room for 560 and 420 points, in each of its three
-    forms:  it must be as high as the room and no higher, show its top first,
-    scroll down to every control and never sideways with tabs or in the Simple
-    form, stay as far down as it was when it's laid out again, and follow when
-    the screen changes.  Since version 6.3.18 nothing in a window may lack the
-    room for its name, cover something else, stick out of its place, be drawn
-    in too few pixels or lie between two of the screen's, and each list must
-    fill its place.
+    it goes, on each of its tabs, and the Deep Field window half as wide as the
+    screen too, as beside the main view:  the pointer must reach every control,
+    which must be whole, by scrolling where the window scrolls.  Since version
+    6.3.18 the test makes the window smaller in 24 steps, as a user's hand
+    would, and larger again in as many, after which every part of it must be
+    where it was, to a thousandth of a point, and what is in a list's panel to
+    a pixel.  The Deep Tiling panel is also laid out for screens with room for
+    560 and 420 points, in each of its three forms:  it must be as high as the
+    room and no higher, show its top first, scroll down to every control and
+    never sideways with tabs or in the Simple form, stay as far down as it was
+    when it's laid out again, and follow when the screen changes.  Since
+    version 6.3.18 nothing in a window may lack the room for its name, cover
+    something else, stick out of its place, be drawn in too few pixels or lie
+    between two of the screen's.  Each list must fill its place, each one to
+    choose from must show one of its items, and a folder's arrow must stand
+    beside its name.
 
-    The sizes of buttons and letters (since version 6.3.18).  Each of the
-    three is chosen in turn, with every window open:  each window, the panel
-    in each of its forms and tabs, the panels of Fill and Color and the pages
-    of Help must show in the size chosen, or in the largest smaller one that
-    the screen has room for, with everything whole, and keep its place.  After
-    30 changes of its tab, seven of its form and three of the size each part of
-    the Deep Tiling panel must be where it was.  Of each window the test writes
-    one picture in dark and one in light colors, and of each page that is made
-    of HTML (Help's and the cheat sheet) too.  They show the screen itself:
-    the program asks for them, and the script that started it, which the Mac
-    lets do so on GitHub's computers, takes them.  Where it may not, the
-    windows draw themselves into the pictures.
+    How often the Mac lays out a window (since version 6.3.18).  It does so
+    once more after each layout in which something has changed, and ends the
+    program if that goes on for more layouts than the window has views.  So the
+    test counts them all the time.  If a window is laid out more than 30 times
+    in a row, that's a failure, and the test prints the last 90 changes of
+    places, which show what goes to and fro.
+
+    The sizes of buttons and letters (since version 6.3.18).  Each of the three
+    is chosen in turn, with every window open:  each window, the panel in each
+    of its forms and tabs, the panels of Fill and Color and the pages of Help
+    must show in the size chosen, or in the largest smaller one that the screen
+    has room for, with everything whole, and keep its place.  After 30 changes
+    of its tab, seven of its form and three of the size each part of the Deep
+    Tiling panel must be where it was, and with the size of before each window
+    must be as large as it was.  Of each window the test writes one picture in
+    dark and one in light colors, and of each page that is made of HTML (Help's
+    and the cheat sheet) too.  They show the screen itself:  the program asks
+    for them, and the script that started it, which the Mac lets do so on
+    GitHub's computers, takes them.  Where it may not, the windows draw
+    themselves into the pictures.
 
     A larger screen (since version 6.3.18).  The only screen of GitHub's Macs
     has 1,024 by 768 points with one pixel each, where the Deep Tiling panel
@@ -2508,7 +2518,8 @@ What the tests check
     (8) In both windows Command-X, C, V, A and Z and Shift-Command-Z must edit
     the words, Tab must go to the next box, and Esc must leave.
     (9) The view must go on as soon as another window has the keyboard, and
-    stand still again when the note window has it back.
+    stand still again when the note window has it back.  The command for My
+    Notes, chosen twice in a row, must open the window and close it.
     (10) A copy of the program for anyone must not mention Claude anywhere in
     the two windows or in what it says.
     (11) At several sizes, the smallest among them, and since version 6.3.18
@@ -2566,14 +2577,17 @@ What the tests check
     the headings of its columns, which must begin where the texts below them
     do;  a link;  a part with a title of its own;  and the bar that shows how
     far some work has come, also when that isn't known.  A long list must
-    scroll by whole pixels, by the wheel and by the program, and one that is
-    wider than its place must be noticed.
+    scroll by whole pixels, by the wheel and by the program.  A list that is
+    wider than its place must be noticed, one whose rows begin between two
+    pixels, and one to choose from that shows no words.  The latter must show
+    the item that is chosen, and not a line between two items.
     (6) The check that the other tests make of every window (LayoutProblems())
     must notice a name without room, a control that lies over another one, and
     one that sticks out of its window, and nothing where all is well.
     (7) A window must show in the size chosen, or in the largest smaller one
     that the screen has room for, keep its place on the screen when another
-    size is chosen, and open again where it was.
+    size is chosen, and open again where it was.  With the size of before it
+    must be as large as it was, unless its user has changed that meanwhile.
     (8) In each size, wherever its window puts it, every control must stand on
     whole pixels of the screen, less than one from the place that the program
     gave it, and with all of its room.  The program must still find that place
@@ -2590,6 +2604,12 @@ What the tests check
     edge of another one, its own edge, and one far too wide:  each time the
     columns must fill the list, none may be smaller than its least width, and a
     list whose columns can't fit must be noticed.
+    (11) The Mac's layouts of a window must come to rest (see test 27).  A
+    window with a page and a list takes 120 heights in each size, with both
+    scrolled at random, and may be laid out no more than 20 times in a row.
+    Then the test does the same with the program's way of before, whose answers
+    to the Mac could differ by turns in their last digit, and prints how often
+    the Mac laid out the window then.
 
     It writes six pictures of all the controls into the job's log, in dark and
     in light and in each size (see "Tests on GitHub").  Its first run there,

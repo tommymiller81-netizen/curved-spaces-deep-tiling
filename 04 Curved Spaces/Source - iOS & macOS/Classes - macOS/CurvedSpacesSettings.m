@@ -1088,6 +1088,14 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	return (aTableView == itsKeyTable && [self keyRowValue:aRow] < 0);
 }
 
+- (CGFloat)tableView:(NSTableView *)aTableView heightOfRow:(NSInteger)aRow
+{
+	//	Added January 2027 (version 6.3.18).  The Mac would give a row with a menu's name 25 points, and not 28 as the others
+	//	have.  In the larger sizes the rows below it would then begin between two of the screen's pixels.
+	(void) aRow;
+	return [aTableView rowHeight];
+}
+
 - (BOOL)tableView:(NSTableView *)aTableView shouldSelectRow:(NSInteger)aRow
 {
 	return ! [self tableView:aTableView isGroupRow:aRow];

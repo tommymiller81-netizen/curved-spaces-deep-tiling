@@ -2079,7 +2079,8 @@ static bool HornBuildProgress(
 }
 
 
-//	Added January 2027 (version 6.3.18):  the list of spaces.  The triangle at each folder explains itself.
+//	Added January 2027 (version 6.3.18):  the list of spaces.  The arrow at each folder explains itself, and stands beside
+//	the middle of the folder's name.  (In rows as tall as these the Mac would put it near the top.)
 @interface CurvedSpacesListOfSpaces : NSOutlineView
 @end
 
@@ -2093,6 +2094,16 @@ static bool HornBuildProgress(
 		[theView setExplanation:@"Shows the spaces in this folder, or hides them again."];
 
 	return theView;
+}
+
+- (NSRect)frameOfOutlineCellAtRow:(NSInteger)aRow
+{
+	NSRect	theFrame	= [super frameOfOutlineCellAtRow:aRow];
+
+	if (NSIsEmptyRect(theFrame))	//	a row without an arrow
+		return theFrame;
+	theFrame.origin.y = NSMidY([self rectOfRow:aRow]) - 0.5*NSHeight(theFrame);
+	return RectOnPixels(theFrame, self);
 }
 
 @end
@@ -3194,7 +3205,8 @@ static bool HornBuildProgress(
 	[itsOutlineView setDelegate:self];
 	[itsOutlineView setDataSource:self];
 	[theScrollView setExplanation:@"Lists the spaces that come with the program, in folders. Click a triangle to open a folder, and double-click a space to go there."];	//	version 6.3.15
-	[itsOutlineView sizeLastColumnToFit];
+	[itsOutlineView setAutoresizesOutlineColumn:NO];	//	its column is as wide as the list, whichever folders are open
+	FitColumn(itsOutlineView, 0);
 	if (itsGeneratorFilePath == nil)
 	{
 		//	No generator file has yet been selected.
@@ -3251,7 +3263,6 @@ static bool HornBuildProgress(
 	//	The sheet takes its size on the main window's screen, and shows the chosen row.
 	[itsSpaceSelectionWindow setFrameOrigin:[itsWindow frame].origin];
 	[CurvedSpacesWindowView putView:theContent inWindow:itsSpaceSelectionWindow smallestSize:[theContent frame].size];
-	[itsOutlineView sizeLastColumnToFit];
 	if ([itsOutlineView selectedRow] >= 0)
 		[itsOutlineView scrollRowToVisible:[itsOutlineView selectedRow]];
 
@@ -7980,7 +7991,9 @@ CleanUpOpenSpace:
 	if (itsPanelMode == DTP_PANEL_SIMPLE || itsPanelIsBeingLaidOut || itsPanelScale == nil || [NSEvent pressedMouseButtons] != 0)
 		return;
 
-	theFlag = WantsOtherHeight(itsBottomView, [self heightOfBottomView], theShrinkFlag);
+	//	(The status area is as high with two lines about the tiles as with one, so their label is asked too.)
+	theFlag = (WantsOtherHeight(itsBottomView, [self heightOfBottomView], theShrinkFlag)
+			|| WantsOtherHeight(itsCountLabel, [self heightOfCountText], theShrinkFlag));
 	if (itsPanelMode == DTP_PANEL_TABS)
 	{
 		theIndex	= [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]];
@@ -7999,7 +8012,7 @@ static bool WantsOtherHeight(
 	CGFloat	aHeight,		//	that its contents need now
 	bool	aShrinkFlag)	//	a smaller one counts, too
 {
-	const CGFloat	thePresent	= NSHeight([aView frame]);
+	const CGFloat	thePresent	= NSHeight(OwnFrame(aView));	//	(on the screen's pixels it may be a little higher)
 
 	return (aHeight > thePresent + 0.5 || (aShrinkFlag && aHeight < thePresent - 0.5));
 }

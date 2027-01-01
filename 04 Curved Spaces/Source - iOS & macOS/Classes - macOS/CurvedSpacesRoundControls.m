@@ -679,6 +679,19 @@ static void FillPressed(
 
 @implementation CurvedSpacesPopUpButton
 
+- (BOOL)selectItemWithTag:(NSInteger)aTag
+{
+	//	The line between two parts of a list has the tag 0, and the Mac would choose it for an item with that tag in a later
+	//	part:  the list then shows no words.  (So did the Xbox controller's RT, which goes faster, since version 6.3.3.)
+	for (NSMenuItem *theItem in [self itemArray])
+		if ([theItem tag] == aTag && ! [theItem isSeparatorItem])
+		{
+			[self selectItem:theItem];
+			return YES;
+		}
+	return NO;
+}
+
 - (void)willOpenMenu:(NSMenu *)aMenu withEvent:(NSEvent *)anEvent
 {
 	//	The menu is the Mac's own.  Its letters are as large as the list's.
@@ -1294,6 +1307,13 @@ static bool IsMacsOwnView(
 	return false;
 }
 
+static bool IsListOrText(
+	NSView	*aView)
+{
+	//	The Mac lays out its rows or its lines and gives it its size, whatever this program calls its class.
+	return ([aView isKindOfClass:[NSTableView class]] || [aView isKindOfClass:[NSText class]] || IsMacsOwnView(aView));
+}
+
 static bool IsPutOnPixels(
 	NSView	*aView)
 {
@@ -1646,7 +1666,7 @@ void SetFrameExactly(
 	NSView	*theDocument	= [self documentView];
 	NSRect	theFrame;
 
-	if (theDocument == nil || IsMacsOwnView(theDocument))
+	if (theDocument == nil || IsListOrText(theDocument))
 	{
 		[super resizeSubviewsWithOldSize:anOldSize];
 		if ([theDocument isKindOfClass:[NSTableView class]])
@@ -1698,18 +1718,26 @@ void SetFrameExactly(
 - (NSPoint)pointOnPixels:(NSPoint)aPoint
 {
 	//	Where the corner of what scrolls would be in the window, and from there to the next pixel.  (This view itself may
-	//	stand between two pixels, so that aPoint alone doesn't tell.)
+	//	stand between two pixels, so that aPoint alone doesn't tell.)  If that's where it is already, the answer is its
+	//	place to the last digit.  The Mac asks here in each layout, and lays out the window once more whenever the place
+	//	has changed, be it in the last digit only.  Two answers by turns would keep it at that until it ends the program.
 	const CGFloat	thePixels	= [[self window] backingScaleFactor],	//	for a point of the window
 					theScale	= ScaleOfView(self);
 	const NSPoint	theOld		= [self bounds].origin,
 					theCorner	= [[self documentView] frame].origin;
-	NSPoint			thePlace;
+	NSPoint			thePlace,
+					theNew;
 
 	if ([self window] == nil || [self documentView] == nil || thePixels * theScale <= 0.0)
 		return aPoint;
 	thePlace = [self convertPoint:NSMakePoint(theCorner.x - aPoint.x + theOld.x, theCorner.y - aPoint.y + theOld.y) toView:nil];
-	return NSMakePoint(	aPoint.x - (WholePixel(thePixels * thePlace.x) / thePixels - thePlace.x) / theScale,
-						aPoint.y + (WholePixel(thePixels * thePlace.y) / thePixels - thePlace.y) / ([self isFlipped] ? theScale : -theScale));
+	theNew = NSMakePoint(	aPoint.x - (WholePixel(thePixels * thePlace.x) / thePixels - thePlace.x) / theScale,
+							aPoint.y + (WholePixel(thePixels * thePlace.y) / thePixels - thePlace.y) / ([self isFlipped] ? theScale : -theScale));
+	if (IsSameNumber(theNew.x, theOld.x))
+		theNew.x = theOld.x;
+	if (IsSameNumber(theNew.y, theOld.y))
+		theNew.y = theOld.y;
+	return theNew;
 }
 
 - (NSRect)constrainBoundsRect:(NSRect)aBounds
@@ -1730,10 +1758,17 @@ void SetFrameExactly(
 
 - (void)putOnPixels
 {
-	const NSPoint	theOld	= [self bounds].origin,
-					theNew	= [self pointOnPixels:theOld];
+	//	While this view stood between two pixels, the Mac may have moved a list or a text in it by a part of one.  It goes
+	//	back to its corner.  And what is shorter now isn't scrolled beyond its end.
+	NSView	*theDocument	= [self documentView];
+	NSPoint	theOld,
+			theNew;
 
-	if (IsSameNumber(theNew.x, theOld.x) && IsSameNumber(theNew.y, theOld.y))
+	if (theDocument != nil && IsListOrText(theDocument) && ! NSEqualPoints([theDocument frame].origin, NSZeroPoint))
+		[theDocument setFrameOrigin:NSZeroPoint];
+	theOld	= [self bounds].origin;
+	theNew	= [self constrainBoundsRect:[self bounds]].origin;
+	if (NSEqualPoints(theNew, theOld))
 		return;
 	[super scrollToPoint:theNew];
 	[[self enclosingScrollView] reflectScrolledClipView:self];
@@ -1887,9 +1922,21 @@ void ScrollByWholePixels(
 #pragma mark -
 #pragma mark windows, and the lists and texts in them
 
+static NSSize SizeWanted(	//	by a window's contents
+	NSSize	aSize,		//	that they have,
+	NSSize	anOldSize,	//	that they had in the size of letters before this one,
+	NSSize	aNewSize)	//	and that they got in this one
+{
+	//	In larger letters a window may get less than it had, if the screen has no more room, or more, if its controls need it.
+	//	In the next size it's to have what it had before that, unless the user has changed its size meanwhile.
+	return (IsSameNumber(aSize.width, aNewSize.width) && IsSameNumber(aSize.height, aNewSize.height) ? anOldSize : aSize);
+}
+
 @implementation CurvedSpacesWindowView
 {
-	NSSize	itsSmallestSize;	//	the contents' own, before they are shown larger
+	NSSize	itsSmallestSize,	//	the contents' own, before they are shown larger
+			itsOldSize,			//	see SizeWanted()
+			itsNewSize;
 }
 
 - (void)drawRect:(NSRect)aDirtyRect
@@ -1964,7 +2011,7 @@ static void GiveWindowRoom(
 {
 	//	The window shows as much as it did, if the screen has the room.  It grows before its contents show larger, and shrinks
 	//	after they show smaller, so that they never have less room meanwhile than before and after.
-	const NSSize	theOwnSize		= [self bounds].size;
+	const NSSize	theOwnSize		= SizeWanted([self bounds].size, itsOldSize, itsNewSize);
 	const CGFloat	theFactor		= FactorForWindow([self window], itsSmallestSize);
 	const bool		theLargerFlag	= (theFactor > [self factor]);
 
@@ -1976,6 +2023,8 @@ static void GiveWindowRoom(
 		NSMakeSize(ceil(theFactor * theOwnSize.width - 1.0e-6), ceil(theFactor * theOwnSize.height - 1.0e-6)));
 	if (theLargerFlag)
 		[self setFactor:theFactor];
+	itsOldSize	= theOwnSize;
+	itsNewSize	= [self bounds].size;
 	[[self window] displayIfNeeded];
 }
 
@@ -1988,7 +2037,9 @@ static void GiveWindowRoom(
 	CurvedSpacesScaledView	*itsBar;
 	CGFloat					itsBarHeight,	//	its own, before it's shown larger
 							itsSmallestBarWidth;
-	NSSize					itsSmallestViewSize;
+	NSSize					itsSmallestViewSize,
+							itsOldSize,		//	see SizeWanted()
+							itsNewSize;
 }
 
 + (instancetype)putView:(NSView *)aView withBar:(NSView *)aBar inWindow:(NSWindow *)aWindow
@@ -2053,6 +2104,7 @@ static void GiveWindowRoom(
 - (void)sizeMayHaveChanged:(NSNotification *)aNotification
 {
 	//	(in the same order as a CurvedSpacesWindowView)
+	const NSSize	theSize			= SizeWanted([self bounds].size, itsOldSize, itsNewSize);
 	const CGFloat	theFactor		= [self factorInWindow:[self window]];
 	const NSSize	theSmallest		= [self smallestContentSizeAtFactor:theFactor];
 	const bool		theLargerFlag	= (theFactor > [itsBar factor]);
@@ -2061,10 +2113,12 @@ static void GiveWindowRoom(
 		return;
 	if ( ! theLargerFlag )
 		[itsBar setFactor:theFactor];
-	GiveWindowRoom([self window], theSmallest, NSMakeSize(fmax(NSWidth([self bounds]), theSmallest.width), fmax(NSHeight([self bounds]), theSmallest.height)));
+	GiveWindowRoom([self window], theSmallest, NSMakeSize(fmax(theSize.width, theSmallest.width), fmax(theSize.height, theSmallest.height)));
 	if (theLargerFlag)
 		[itsBar setFactor:theFactor];
 	[self layOutParts];
+	itsOldSize	= theSize;
+	itsNewSize	= [self bounds].size;
 	[[self window] displayIfNeeded];
 }
 
@@ -2271,6 +2325,8 @@ CGFloat HeightOfLabel(
 	//	On the screen's pixels, see above.  The place comes before the size, at which the Mac lays out the scroll view's parts.
 	const NSRect	theFrame	= RectOnPixels(NSInsetRect([self bounds], SCROLL_CARD_MARGIN, SCROLL_CARD_MARGIN), self);
 
+	if (IsSameFrame(theFrame, [itsScrollView frame]))
+		return;
 	[itsScrollView setFrameOrigin:theFrame.origin];
 	[itsScrollView setFrameSize:theFrame.size];
 }
@@ -2671,6 +2727,8 @@ static void CheckTextOfView(
 
 	if (theText != nil)
 		[someProblems addObject:[NSString stringWithFormat:@"%@ has no room for \u201C%@\u201D", ViewInWords(aView), theText]];
+	if ([aView isKindOfClass:[NSPopUpButton class]] && ! [(NSPopUpButton *) aView pullsDown] && [[(NSPopUpButton *) aView titleOfSelectedItem] length] == 0)
+		[someProblems addObject:[NSString stringWithFormat:@"%@ shows none of its items", ViewInWords(aView)]];
 }
 
 static void CheckPictureOfView(
@@ -2733,9 +2791,12 @@ static void CheckRowsOfList(
 	const NSRange		theRows		= [aTable rowsInRect:[aTable visibleRect]];
 	const NSUInteger	theOldCount	= [someProblems count];
 	NSClipView			*theClip	= [[aTable enclosingScrollView] contentView];
+	const CGFloat		thePixels	= [[aTable window] backingScaleFactor];	//	for a point of the window
 	NSUInteger			theRow;
 	NSInteger			theColumn;
 	NSView				*theView;
+	CGFloat				theTop;
+	bool				theRowsFlag	= true;	//	each row so far begins where it should
 
 	if ([aTable headerView] != nil)
 		CheckPictureOfView([aTable headerView], someProblems);
@@ -2764,9 +2825,20 @@ static void CheckRowsOfList(
 	}
 	for (theRow = theRows.location; theRow < NSMaxRange(theRows); theRow++)
 	{
+		//	(A row without a picture of its own may still have texts in it, which stand where it does.)
+		theTop = thePixels * NSMaxY([aTable convertRect:[aTable rectOfRow:(NSInteger) theRow] toView:nil]);
+		if (theRowsFlag && fabs(theTop - round(theTop)) > 0.02)
+		{
+			theRowsFlag = false;
+			[someProblems addObject:[NSString stringWithFormat:@"row %lu of a list begins between two of the screen's pixels, at %g", (unsigned long) theRow + 1, theTop]];
+		}
 		theView = [aTable rowViewAtRow:(NSInteger) theRow makeIfNecessary:NO];
 		if (theView != nil)
 			CheckPictureOfView(theView, someProblems);	//	(the chosen row's color is in it)
+		for (NSView *thePart in [theView subviews])
+			if ([[thePart identifier] isEqualToString:NSOutlineViewDisclosureButtonKey] && fabs(NSMidY([thePart frame]) - NSMidY([theView bounds])) > 1.0)
+				[someProblems addObject:[NSString stringWithFormat:@"the arrow in row %lu of a list stands at %@ in the row's %@, not beside its middle", (unsigned long) theRow + 1,
+					NSStringFromRect([thePart frame]), NSStringFromRect([theView bounds])]];
 		for (theColumn = 0; theColumn < [aTable numberOfColumns]; theColumn++)
 		{
 			theView = [aTable viewAtColumn:theColumn row:(NSInteger) theRow makeIfNecessary:NO];

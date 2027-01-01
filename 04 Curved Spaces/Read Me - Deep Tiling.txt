@@ -2521,7 +2521,9 @@ once and the controls of the Deep Field window may also take a size between two
 of them, down to 85 percent of Medium.  The pictures keep their size whatever
 you choose:  the view, the maps, the deep fields and the page of the cheat
 sheet.  How to Fly and the other Help pages grow with the letters.  The
-explanations have a size of their own (see "Explanations and Preferences").
+explanations have a size of their own (see "Explanations and Preferences").  If
+you go back to the size of before, each window has its old size again, unless
+you have changed it meanwhile.
 
 A list always fills its place.  Draw the edge of one of its columns, and
 another column takes the room or gives it, so that no row is cut off at the
@@ -5834,6 +5836,13 @@ Version 6.3.18 (not yet released):
     CurvedSpacesAppDelegate-Mac.m:  the Help window in the size chosen, whose
     page shows once it has loaded.  CurvedSpacesControls.c:  the cheat sheet's
     colors on a screen, light and dark.
+-   Two lists that showed no words, though what they had chosen worked:  in the
+    Xbox Controller tab of the Settings window the one of RT, Go faster (since
+    version 6.3.3), and in the Fill window Which tiles, for a row with the same
+    tiles as the tile centers (since version 6.1).  Now they show it.
+-   CurvedSpacesExplained.m:  a command that opens a window and is chosen again
+    at once closes it, even if the Mac hasn't yet told that the window can be
+    seen.
 -   HowToFly.css and Contact.css (Help - legacy format), NSF.html and
     Translators.html (Thanks):  the pages in the same colors, light or dark,
     and in the Mac's own typeface.

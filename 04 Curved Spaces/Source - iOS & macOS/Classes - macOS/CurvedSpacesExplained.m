@@ -175,11 +175,13 @@ bool WindowIsInSight(
 	NSWindow	*aWindow)
 {
 	//	(up to version 6.3.14, the Deep Field window's own -isInSight)
+	//	Modified January 2027 (version 6.3.18):  the Mac tells only a moment after a window has come to the front that it
+	//	can be seen.  The one that has the keyboard can, so a command chosen twice in a row opens and closes its window.
 	return aWindow != nil
 		&& [aWindow isVisible]
 		&& ! [aWindow isMiniaturized]
 		&& [aWindow isOnActiveSpace]
-		&& ([aWindow occlusionState] & NSWindowOcclusionStateVisible) != 0;
+		&& ([aWindow isKeyWindow] || ([aWindow occlusionState] & NSWindowOcclusionStateVisible) != 0);
 }
 
 NSRect FrameInRoom(

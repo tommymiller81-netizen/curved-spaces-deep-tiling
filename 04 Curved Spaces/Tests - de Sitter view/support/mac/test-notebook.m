@@ -341,7 +341,7 @@ static void OpenList(void)
 {
 	if ( ! [gNotebook listWindowIsInSight] )
 		[gNotebook showOrCloseListWindow];
-	(void) WaitFor(^bool{ return [[gNotebook listWindow] isKeyWindow]; }, 2.0);
+	(void) WaitFor(^bool{ return [[gNotebook listWindow] isKeyWindow] && [gNotebook listWindowIsInSight]; }, 2.0);
 	RunFor(0.05);
 }
 
@@ -958,6 +958,13 @@ static void TestList(NSString *aPictures)
 	RunFor(0.05);
 	CHECK( ! [theWindow isVisible], @"the command closes it again");
 
+	//	chosen twice in a row, before the Mac has told that the window can be seen
+	[gNotebook showOrCloseListWindow];
+	CHECK([theWindow isVisible], @"it opens it");
+	[gNotebook showOrCloseListWindow];
+	CHECK( ! [theWindow isVisible], @"and closes it at once, if it's chosen again at once");
+	RunFor(0.05);
+
 	//	some notes of other days
 	theOld		= PutNote(@"2026-12-11 12.00.00.csnote", @"2026-12-11T12:00:00Z", @"An old one, copied long ago", @{@"Copied": TestDate(@"2026-12-11T12:05:00Z")});
 	theGuests	= PutNote(@"2026-12-12 12.00.00.csnote", @"2026-12-12T12:00:00Z", @"Could the ships be larger?", @{@"Guest": @"Ada"});
@@ -967,6 +974,8 @@ static void TestList(NSString *aPictures)
 	theForTrash	= PutNote(@"Note of test 31, for the Trash.csnote", @"2026-12-14T12:00:00Z", @"Test 31 puts this note into the Trash", @{});
 	OpenList();
 	CHECK([Table() numberOfRows] == 5 && [(NSView *) Part(@"itsEmptyText") isHidden], @"the list has all five (%ld)", (long) [Table() numberOfRows]);
+	if ([Table() numberOfRows] != 5)	//	(what follows asks for each of them)
+		return;
 	CHECK([RowWords(0) hasPrefix:@"Test 31 puts"] && [RowWords(1) isEqualToString:@"Another one of the same second"] && [RowWords(2) isEqualToString:@"Here the far galaxies fade too early. Look toward the corner."]
 		&& [RowWords(3) isEqualToString:@"Ada: Could the ships be larger?"] && [RowWords(4) hasPrefix:@"An old one"],
 		@"the newest first, each in one line, with the guest's name (%@;  %@;  %@;  %@;  %@)", RowWords(0), RowWords(1), RowWords(2), RowWords(3), RowWords(4));
