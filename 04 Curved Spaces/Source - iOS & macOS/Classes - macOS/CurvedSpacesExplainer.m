@@ -165,12 +165,33 @@ static bool WindowTakesClicks(
 	return false;
 }
 
+static NSView *PartOfRow(
+	NSTableView	*aTable,
+	NSPoint		aPoint)	//	in the window
+{
+	//	After a press of a key, and until the next click or move that AppKit tells the program of, a list
+	//	gives itself for the names and keys in its rows, not the one at the point.  So look in the row.
+	NSPoint		thePoint	= [aTable convertPoint:aPoint fromView:nil];
+	NSInteger	theRow		= [aTable rowAtPoint:thePoint],
+				theColumn	= [aTable columnAtPoint:thePoint];
+	NSView		*thePart;
+
+	if (theRow < 0 || theColumn < 0)
+		return aTable;
+	thePart = [aTable viewAtColumn:theColumn row:theRow makeIfNecessary:NO];
+	if ([thePart superview] != nil)
+		thePart = [thePart hitTest:[[thePart superview] convertPoint:aPoint fromView:nil]];
+	return (thePart != nil ? thePart : aTable);
+}
+
 static NSView *ViewAtPoint(
 	NSPoint	aPoint)	//	on the screen
 {
 	NSWindow	*theWindow;
-	NSView		*theContent;
-	NSPoint		thePoint;
+	NSView		*theContent,
+				*theView;
+	NSPoint		theWindowPoint,
+				thePoint;
 
 	//	The window that a click would go to, whichever program it belongs to.
 	//	(The explanations' own boxes let clicks through, so they don't count.)
@@ -178,11 +199,13 @@ static NSView *ViewAtPoint(
 	if ( ! WindowTakesClicks(theWindow) )
 		return nil;
 
-	theContent	= [theWindow contentView];
-	thePoint	= [theWindow convertPointFromScreen:aPoint];
+	theContent		= [theWindow contentView];
+	theWindowPoint	= [theWindow convertPointFromScreen:aPoint];
+	thePoint		= theWindowPoint;
 	if ([theContent superview] != nil)
-		thePoint = [[theContent superview] convertPoint:thePoint fromView:nil];
-	return [theContent hitTest:thePoint];	//	a dimmed control too
+		thePoint = [[theContent superview] convertPoint:theWindowPoint fromView:nil];
+	theView = [theContent hitTest:thePoint];	//	a dimmed control too
+	return ([theView isKindOfClass:[NSTableView class]] ? PartOfRow((NSTableView *) theView, theWindowPoint) : theView);
 }
 
 static NSView *KeyboardView(void)

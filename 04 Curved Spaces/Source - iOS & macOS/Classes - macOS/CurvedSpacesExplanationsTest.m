@@ -2481,6 +2481,16 @@ static void WatchTable(NSTableView *aTable)
 	}];
 }
 
+static bool FindPlaceInRow(NSTableView *aTable, NSView *aPart, NSPoint *aPoint)
+{
+	//	The middle of a name or a key in one of the list's rows.  After a press of a key AppKit gives the list itself
+	//	there, until the next click;  a click goes to the list either way.
+	NSRect	theFrame	= ScreenFrame(aPart, NSIntersectionRect([aPart visibleRect], [aPart bounds]));
+
+	*aPoint = NSMakePoint(round(NSMidX(theFrame)), round(NSMidY(theFrame)));
+	return ! NSIsEmptyRect(theFrame) && PointerTouches(aTable, *aPoint);
+}
+
 static void ClickOnRow(NSTableView *aTable, NSUInteger aRow, NSInteger aNumClicks)	//	the real pointer on the row's name
 {
 	NSView	*theName;
@@ -2489,7 +2499,7 @@ static void ClickOnRow(NSTableView *aTable, NSUInteger aRow, NSInteger aNumClick
 	[aTable scrollRowToVisible:(NSInteger) aRow];
 	RunFor(0.1);
 	theName = [aTable viewAtColumn:0 row:(NSInteger) aRow makeIfNecessary:YES];
-	if (theName == nil || ! FindPlaceOn(theName, &thePoint))
+	if (theName == nil || ( ! FindPlaceOn(theName, &thePoint) && ! FindPlaceInRow(aTable, theName, &thePoint) ))
 	{
 		CHECK(false, @"the pointer can't touch the name in row %lu (%@)", (unsigned long) aRow, WhatLiesAt(theName));
 		return;
@@ -2567,6 +2577,8 @@ static void TestKeysTab(NSWindow *aWindow, NSView *aTab, NSString *aWhere)
 	NSTableView								*theTable		= [theSettings valueForKey:@"itsKeyTable"];
 	const NSUInteger						theRow			= [(NSArray *) [theSettings valueForKey:@"itsKeyRows"] indexOfObject:@((NSInteger) CommandWireframes)];
 	const unsigned int						theOldFailures	= gNumFailures;
+	NSView									*theKey;
+	NSPoint									thePoint		= NSZeroPoint;
 
 	gWhere = aWhere;
 	CHECK([ControlsIn(aTab) containsObject:theTable] && theRow != NSNotFound, @"its list has the command Wireframes");
@@ -2598,6 +2610,11 @@ static void TestKeysTab(NSWindow *aWindow, NSView *aTab, NSString *aWhere)
 	RunFor(0.3);
 	CheckChosenCommand(aWindow, theRow, CommandNone, @"after Escape,");
 	CHECK([aWindow isVisible], @"and Escape closes nothing");
+	//	After a press of a key too, each key in the list has its own explanation, not the list's.
+	theKey = [theTable viewAtColumn:1 row:(NSInteger) theRow makeIfNecessary:YES];
+	CHECK([theKey explanation] != nil && FindPlaceInRow(theTable, theKey, &thePoint)
+	   && [[Explainer() explanationAtPoint:thePoint controlFrame:NULL] isEqualToString:[theKey explanation]], @"after Escape the key in the row has its own explanation (“%@”, not “%@”)",
+		[theKey explanation], [Explainer() explanationAtPoint:thePoint controlFrame:NULL]);
 	TestKeyOfAnotherCommand(aWindow, theTable, theRow);
 
 	if (gNumFailures > theOldFailures)

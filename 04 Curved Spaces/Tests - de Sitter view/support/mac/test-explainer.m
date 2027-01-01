@@ -325,6 +325,8 @@ static NSTextField						*gField		= nil;
 static NSTabView						*gTabs		= nil;
 static NSTableView						*gTable		= nil;
 
+#define ROW_TEXT	@"The first name in the list, which explains itself."
+
 @interface TestRows : NSObject <NSTableViewDataSource, NSTableViewDelegate>
 @end
 @implementation TestRows
@@ -335,8 +337,12 @@ static NSTableView						*gTable		= nil;
 }
 - (NSView *)tableView:(NSTableView *)aTable viewForTableColumn:(NSTableColumn *)aColumn row:(NSInteger)aRow
 {
+	NSTextField	*theLabel	= [NSTextField labelWithString:[NSString stringWithFormat:@"%@ %ld", [aColumn identifier], (long) aRow + 1]];
+
 	(void) aTable;
-	return [NSTextField labelWithString:[NSString stringWithFormat:@"%@ %ld", [aColumn identifier], (long) aRow + 1]];
+	if (aRow == 0 && [[aColumn identifier] isEqualToString:@"Name"])
+		[theLabel setExplanation:ROW_TEXT];
+	return theLabel;
 }
 @end
 static TestRows							*gRows		= nil;
@@ -737,6 +743,7 @@ static void TestKey(void)
 {
 	NSString	*theText	= [[gControls objectAtIndex:0] itsText];
 	NSPoint		thePoint	= MiddleOf(gButton);
+	NSView		*theName;
 	double		theStart,
 				theTime;
 
@@ -796,6 +803,16 @@ static void TestKey(void)
 	CHECK( ! [Explainer() isOn], @"from a list, \\ turns them off");
 	PRESS_BACKSLASH();
 	CHECK([Explainer() isOn], @"and on");
+
+	//	Right after a press of a key AppKit gives the list itself for a name in one of its rows.  The name's
+	//	own explanation shows all the same.
+	gStep = "a name in a list, after a press of a key";
+	theName		= [gTable viewAtColumn:0 row:0 makeIfNecessary:YES];
+	thePoint	= MiddleOf(theName);
+	CHECK([[Explainer() explanationAtPoint:thePoint controlFrame:NULL] isEqualToString:ROW_TEXT], @"the name has its own explanation (“%@”)",
+		[Explainer() explanationAtPoint:thePoint controlFrame:NULL]);
+	PutPointer(thePoint);
+	CHECK(TimeUntil(ROW_TEXT, 2.5) >= 0.0, @"and the pointer finds it (%@)", Shown());
 	[gWindow makeFirstResponder:nil];
 	PutPointer(EmptyPoint());
 	RunFor(0.15);
