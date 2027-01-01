@@ -786,7 +786,7 @@ static bool PointerTouches(NSView *aView, NSPoint aScreenPoint)	//	the view, or 
 	return theHit != nil && [theHit isDescendantOf:aView];
 }
 
-static void MoveCoversAway(NSView *aView)
+static bool MoveCoversAway(NSView *aView)	//	false if nothing covers it
 {
 	//	Another window of the program's may cover the control.  It moves beside the control, to where most of
 	//	it stays on the screen.  If it's too large for that, the control's own window comes to the front.
@@ -798,7 +798,8 @@ static void MoveCoversAway(NSView *aView)
 	NSPoint		thePlaces[4],
 				theBest		= NSZeroPoint;
 	double		theLargest;
-	bool		theFrontFlag	= false;
+	bool		theMovedFlag	= false,
+				theFrontFlag	= false;
 	int			i;
 
 	for (NSNumber *theNumber in [NSWindow windowNumbersWithOptions:0])	//	from front to back
@@ -824,13 +825,17 @@ static void MoveCoversAway(NSView *aView)
 			}
 		}
 		if (theLargest >= 0.3 * NSWidth(theFrame) * NSHeight(theFrame))
+		{
 			[theWindow setFrameOrigin:theBest];
+			theMovedFlag = true;
+		}
 		else
 			theFrontFlag = true;
 	}
 	if (theFrontFlag)
 		[[aView window] orderFrontRegardless];
 	RunFor(0.1);
+	return theMovedFlag || theFrontFlag;
 }
 
 static void ScrollRectIntoSight(NSView *aView, NSRect aRect)	//	in every scroll view around it (-scrollRectToVisible: scrolls only the closest one)
@@ -846,20 +851,41 @@ static void ScrollIntoSight(NSView *aView)
 	ScrollRectIntoSight(aView, [aView bounds]);
 }
 
+static bool FindPointOn(NSView *aView, NSPoint *aPoint)	//	the middle of the part in sight, or else another point of it
+{
+	static const double	theParts[]	= {0.5, 0.25, 0.75, 0.1, 0.9};
+	const NSRect		theVisible	= NSIntersectionRect([aView visibleRect], [aView bounds]),
+						theRoom		= ScreenRoom();
+	NSPoint				thePoint;
+	unsigned int		i,
+						j;
+
+	for (i = 0; i < 5; i++)
+		for (j = 0; j < 5; j++)
+		{
+			thePoint	= NSMakePoint(NSMinX(theVisible) + theParts[j] * NSWidth(theVisible), NSMinY(theVisible) + theParts[i] * NSHeight(theVisible));
+			thePoint	= [[aView window] convertPointToScreen:[aView convertPoint:thePoint toView:nil]];
+			thePoint	= NSMakePoint(round(thePoint.x), round(thePoint.y));
+			if (NSPointInRect(thePoint, theRoom) && PointerTouches(aView, thePoint))
+			{
+				*aPoint = thePoint;
+				return true;
+			}
+		}
+	return false;
+}
+
 static bool FindPlaceOn(NSView *aView, NSPoint *aPoint)
 {
-	//	A point of the screen where the pointer touches the control:  its middle, or else another.  A control
-	//	that is scrolled out of sight scrolls in, a window that sticks out of the screen moves, and others
-	//	that cover it move aside.
-	static const double	theParts[]	= {0.5, 0.25, 0.75, 0.1, 0.9};
-	NSRect				theVisible,
-						theFrame,
-						theRoom		= ScreenRoom(),
-						theWindowFrame;
-	NSPoint				thePoint;
-	unsigned int		theTry,
-						i,
-						j;
+	//	A point of the screen where the pointer touches the control.  A control that is scrolled out of sight scrolls in,
+	//	a window that sticks out of the screen moves, and others that cover it move aside.  For a moment after that the
+	//	Mac may still tell that a window is where it was (once it took more than 0.1 second).
+	NSRect			theVisible,
+					theFrame,
+					theRoom		= ScreenRoom(),
+					theWindowFrame;
+	unsigned int	theTry;
+	bool			theMovedFlag;
 
 	for (theTry = 0; theTry < 3; theTry++)
 	{
@@ -872,27 +898,17 @@ static bool FindPlaceOn(NSView *aView, NSPoint *aPoint)
 		}
 		if (NSIsEmptyRect(theVisible))
 			continue;
-		if (theTry == 2)
-			MoveCoversAway(aView);
+		theMovedFlag	= (theTry == 2 && MoveCoversAway(aView));
 		theFrame		= ScreenFrame(aView, theVisible);
 		theWindowFrame	= [[aView window] frame];
-		if (NSMidY(theFrame) < NSMinY(theRoom) + 4.0)
-			[[aView window] setFrameOrigin:NSMakePoint(NSMinX(theWindowFrame), NSMinY(theWindowFrame) + NSMinY(theRoom) + 20.0 - NSMinY(theFrame))];
-		else
-		if (NSMidY(theFrame) > NSMaxY(theRoom) - 4.0)
-			[[aView window] setFrameOrigin:NSMakePoint(NSMinX(theWindowFrame), NSMinY(theWindowFrame) + NSMaxY(theRoom) - 20.0 - NSMaxY(theFrame))];
-		for (i = 0; i < 5; i++)
-			for (j = 0; j < 5; j++)
-			{
-				thePoint	= NSMakePoint(NSMinX(theVisible) + theParts[j] * NSWidth(theVisible), NSMinY(theVisible) + theParts[i] * NSHeight(theVisible));
-				thePoint	= [[aView window] convertPointToScreen:[aView convertPoint:thePoint toView:nil]];
-				thePoint	= NSMakePoint(round(thePoint.x), round(thePoint.y));
-				if (NSPointInRect(thePoint, theRoom) && PointerTouches(aView, thePoint))
-				{
-					*aPoint = thePoint;
-					return true;
-				}
-			}
+		if (NSMidY(theFrame) < NSMinY(theRoom) + 4.0 || NSMidY(theFrame) > NSMaxY(theRoom) - 4.0)
+		{
+			theWindowFrame.origin.y += (NSMidY(theFrame) < NSMinY(theRoom) + 4.0 ? NSMinY(theRoom) + 20.0 - NSMinY(theFrame) : NSMaxY(theRoom) - 20.0 - NSMaxY(theFrame));
+			[[aView window] setFrameOrigin:theWindowFrame.origin];
+			theMovedFlag = true;
+		}
+		if (WaitUntil(theMovedFlag ? 2.0 : 0.0, ^bool(void) { return FindPointOn(aView, aPoint); }))
+			return true;
 	}
 	return false;
 }
@@ -1477,6 +1493,7 @@ static bool FindPlaceToClick(NSButton *aButton, NSPoint *aPoint)
 	//	anywhere in its frame.  So the box it is, and what covers the box moves aside.
 	NSRect	theBox	= [(NSButtonCell *) [aButton cell] imageRectForBounds:[aButton bounds]],
 			theFrame;
+	double	theWait;
 	int		i;
 
 	if ( ! FindPlaceOn(aButton, aPoint) )
@@ -1486,12 +1503,11 @@ static bool FindPlaceToClick(NSButton *aButton, NSPoint *aPoint)
 		return true;
 	for (i = 0; i < 2; i++)
 	{
+		theWait		= (i > 0 && MoveCoversAway(aButton) ? 2.0 : 0.0);
 		theFrame	= ScreenFrame(aButton, theBox);
 		*aPoint		= NSMakePoint(round(NSMidX(theFrame)), round(NSMidY(theFrame)));
-		if (NSPointInRect(*aPoint, ScreenRoom()) && PointerTouches(aButton, *aPoint))
+		if (NSPointInRect(*aPoint, ScreenRoom()) && WaitUntil(theWait, ^bool(void) { return PointerTouches(aButton, *aPoint); }))
 			return true;
-		if (i == 0)
-			MoveCoversAway(aButton);
 	}
 	return false;
 }

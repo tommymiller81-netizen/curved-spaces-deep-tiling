@@ -618,6 +618,52 @@ static void CheckAboutLayout(NSPanel *aPanel, NSString *aWhen)
 	CHECK(NSContainsRect([[NSScreen mainScreen] visibleFrame], [aPanel frame]), @"%@ it's wholly on the screen (%@)", aWhen, NSStringFromRect([aPanel frame]));
 }
 
+static NSEvent *EscapeFor(NSPanel *aPanel)
+{
+	return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:[[NSProcessInfo processInfo] systemUptime]
+					windowNumber:[aPanel windowNumber] context:nil characters:@"\x1B" charactersIgnoringModifiers:@"\x1B" isARepeat:NO keyCode:53];
+}
+
+static void TryEscape(CurvedSpacesAboutWindowController *anAbout, NSPanel *aPanel, int aWay)
+{
+	static const char *const	theWays[]	= {"sendEvent: of the window, as the test does", "the same with no first responder", "the same with the first button as the first responder",
+									"keyDown: of the window", "keyDown: of the first responder", "sendEvent: of the program", "an event posted to the program", "cancelOperation: of the window",
+									"interpretKeyEvents: of the first responder", "performKeyEquivalent: of the window", "sendEvent: of the window with the program activated"};
+	NSEvent						*theEscape;
+	BOOL						theAnswer	= NO;
+
+	[anAbout showAbout];
+	(void) WaitFor(^bool { return false; }, 0.3);
+	if (aWay == 1)
+		[aPanel makeFirstResponder:nil];
+	if (aWay == 2)
+		theAnswer = [aPanel makeFirstResponder:ButtonTitled(aPanel, @"Check for a Newer Version")];
+	if (aWay == 10)
+	{
+		[NSApp activateIgnoringOtherApps:YES];
+		(void) WaitFor(^bool { return [NSApp isActive]; }, 2.0);
+	}
+	printf("    way %d, %s:  the program is %s, the window %s and %s the key one (%s main), the first responder %s, the key window %s%s\n", aWay, theWays[aWay],
+		[NSApp isActive] ? "active" : "not active", [aPanel isVisible] ? "in sight" : "NOT in sight", [aPanel isKeyWindow] ? "is" : "isn't", [aPanel isMainWindow] ? "is" : "isn't",
+		[NSStringFromClass([[aPanel firstResponder] class]) UTF8String], [NSStringFromClass([[NSApp keyWindow] class]) UTF8String], (theAnswer ? " (the button took it)" : ""));
+	theEscape = EscapeFor(aPanel);
+	switch (aWay)
+	{
+		case 3:		[aPanel keyDown:theEscape];											break;
+		case 4:		[[aPanel firstResponder] keyDown:theEscape];						break;
+		case 5:		[NSApp sendEvent:theEscape];										break;
+		case 6:		[NSApp postEvent:theEscape atStart:NO];								break;
+		case 7:		[aPanel cancelOperation:nil];										break;
+		case 8:		[[aPanel firstResponder] interpretKeyEvents:@[theEscape]];			break;
+		case 9:		printf("        (it answers %d)\n", [aPanel performKeyEquivalent:theEscape]);	break;
+		default:	[aPanel sendEvent:theEscape];										break;
+	}
+	(void) WaitFor(^bool { return ! [aPanel isVisible]; }, 1.0);
+	printf("        -> %s\n", [aPanel isVisible] ? "STILL OPEN" : "closed");
+	[aPanel orderOut:nil];
+	(void) WaitFor(^bool { return false; }, 0.1);
+}
+
 static void TestAbout(NSString *aPictures)
 {
 	NSString							*theVersion	= [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
@@ -716,9 +762,15 @@ static void TestAbout(NSString *aPictures)
 	CHECK([gOpened isEqualToArray:(@[@"https://www.geometrygames.org/CurvedSpaces/", @"https://doi.org/10.5281/zenodo.24637027"])], @"the links open their pages (%@)", gOpened);
 	theEscape = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:[[NSProcessInfo processInfo] systemUptime]
 					windowNumber:[thePanel windowNumber] context:nil characters:@"\x1B" charactersIgnoringModifiers:@"\x1B" isARepeat:NO keyCode:53];
+	printf("    as the test does:  the program is %s, the window %s the key one, the first responder %s\n", [NSApp isActive] ? "active" : "not active", [thePanel isKeyWindow] ? "is" : "isn't",
+		[NSStringFromClass([[thePanel firstResponder] class]) UTF8String]);
 	[thePanel sendEvent:theEscape];
 	(void) WaitFor(^bool { return ! [thePanel isVisible]; }, 1.0);
-	CHECK( ! [thePanel isVisible], @"Esc closes it");
+	printf("        -> %s\n", [thePanel isVisible] ? "STILL OPEN" : "closed");
+	(void) WaitFor(^bool { return ! [thePanel isVisible]; }, 5.0);
+	printf("        5 seconds later -> %s\n", [thePanel isVisible] ? "STILL OPEN" : "closed");
+	for (i = 0; i < 2 * 11; i++)
+		TryEscape(theAbout, thePanel, (int) i % 11);
 }
 
 

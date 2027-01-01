@@ -2676,17 +2676,12 @@ static CGFloat RoomBesideColumns(	//	negative if the list is wider than its plac
 	return NSWidth([[[aTable enclosingScrollView] contentView] bounds]) - NSMaxX([aTable rectOfColumn:[aTable numberOfColumns] - 1]);
 }
 
-static CGFloat RoomForColumns(	//	for the widths of all of them together
-	NSTableView	*aTable)
+static CGFloat PixelOfView(	//	how large it is, in points of the view
+	NSView	*aView)
 {
-	//	The Mac rounds the place of each column to the screen's pixels, so what rectOfColumn: says of the room depends a
-	//	little on the widths that the columns happen to have.  This doesn't.
-	CGFloat	theRoom	= NSWidth([[[aTable enclosingScrollView] contentView] bounds]);
+	const CGFloat	thePixels	= [[aView window] backingScaleFactor] * ScaleOfView(aView);	//	for a point of the view
 
-	for (NSTableColumn *theColumn in [aTable tableColumns])
-		if ( ! [theColumn isHidden] )
-			theRoom -= [aTable intercellSpacing].width;
-	return theRoom;
+	return (thePixels > 0.0 ? 1.0 / thePixels : 1.0);
 }
 
 #define MAX_LIST_COLUMNS	16
@@ -2791,8 +2786,9 @@ static CGFloat RoomForColumns(	//	for the widths of all of them together
 		theWidths[i].itsUserFlag	= (([theColumn resizingMask] & NSTableColumnUserResizingMask) != 0 && ! [theColumn isHidden]);
 	}
 
+	//	(What rectOfColumn: says of the room depends a little on the widths that the columns happen to have.)
 	FitColumnsInRoom(theWidths, (unsigned int) theCount, (unsigned int) theIndex, (aDrawnOne != nil ? (unsigned int) [theColumns indexOfObject:aDrawnOne] : NO_COLUMN),
-		RoomForColumns(theTable));
+		NSWidth([[[theTable enclosingScrollView] contentView] bounds]), [theTable intercellSpacing].width, PixelOfView(theTable));
 
 	//	Those that get narrower come first, so that the list is never wider than its place meanwhile.
 	itsFittingFlag = true;
@@ -3010,9 +3006,9 @@ static void CheckRowsOfList(
 
 	if ([aTable headerView] != nil)
 		CheckPictureOfView([aTable headerView], someProblems);
-	if (RoomBesideColumns(aTable) < -0.5)
+	if (RoomBesideColumns(aTable) < -0.01)
 		[someProblems addObject:[NSString stringWithFormat:@"a list is %g points wider than its place", -RoomBesideColumns(aTable)]];
-	if (RoomBesideColumns(aTable) > 1.5 && objc_getAssociatedObject(aTable, &gFittedColumnKey) != nil)
+	if (RoomBesideColumns(aTable) > 1.01 && objc_getAssociatedObject(aTable, &gFittedColumnKey) != nil)
 		[someProblems addObject:[NSString stringWithFormat:@"a list's columns leave %g points of its place empty", RoomBesideColumns(aTable)]];
 	for (theColumn = 0; theColumn < ([aTable headerView] != nil ? [aTable numberOfColumns] : 0); theColumn++)
 	{

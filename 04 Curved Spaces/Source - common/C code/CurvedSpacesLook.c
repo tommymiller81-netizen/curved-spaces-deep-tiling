@@ -128,16 +128,34 @@ double LookFactorToFit(
 	return aSmallestFactor;
 }
 
-static double GiveWay(	//	returns how much it has given
-	ListColumn	*aColumn,
-	double		aLack)
+static double PlaceOfColumn(	//	what it takes of the list, which the Mac rounds up to whole pixels
+	double	aWidth,
+	double	aGap,
+	double	aPixel)
 {
-	const double	theWidth	= aColumn->itsWidth;
+	return (aWidth > 0.0 ? aPixel * ceil((aWidth + aGap - 2.0e-6) / aPixel) : 0.0);
+}
+
+static double WidthForPlace(	//	the largest in whole points that takes no more than that
+	double	aPlace,
+	double	aGap,
+	double	aPixel)
+{
+	return floor(aPixel * floor((aPlace + 1.0e-6) / aPixel) - aGap + 1.0e-6);
+}
+
+static double GiveWay(	//	returns how much of its place it has given
+	ListColumn	*aColumn,
+	double		aLack,
+	double		aGap,
+	double		aPixel)
+{
+	const double	thePlace	= PlaceOfColumn(aColumn->itsWidth, aGap, aPixel);
 
 	if (aLack > 1.0e-6 && aColumn->itsUserFlag)
-		aColumn->itsWidth = fmax(aColumn->itsLeastWidth, floor(theWidth - aLack + 1.0e-6));
+		aColumn->itsWidth = fmax(aColumn->itsLeastWidth, WidthForPlace(thePlace - aLack, aGap, aPixel));
 
-	return theWidth - aColumn->itsWidth;
+	return thePlace - PlaceOfColumn(aColumn->itsWidth, aGap, aPixel);
 }
 
 void FitColumnsInRoom(
@@ -145,13 +163,16 @@ void FitColumnsInRoom(
 	unsigned int	aNumColumns,
 	unsigned int	aFittedOne,
 	unsigned int	aDrawnOne,
-	double			aRoom)
+	double			aRoom,
+	double			aGap,
+	double			aPixel)
 {
 	//	In whole points, and never more than there are:  less than a point may stay empty.  All the widths are worked
 	//	out anew each time, so that a moment in which there's too little room, while the window takes another size, say,
 	//	leaves no trace in them.
-	double			theRest		= aRoom,	//	for the fitted one
-					theWidth;
+	double			theRest		= aPixel * floor((aRoom + 1.0e-6) / aPixel),	//	for the fitted one, in whole pixels
+					theLeast,														//	that it needs
+					thePlace;
 	unsigned int	theDrawnOne	= aDrawnOne,
 					i;
 
@@ -164,8 +185,9 @@ void FitColumnsInRoom(
 				someColumns[i].itsOwnWidth = floor(someColumns[i].itsWidth + 1.0e-6);
 			if (someColumns[i].itsUserFlag)
 				someColumns[i].itsWidth = fmax(someColumns[i].itsLeastWidth, someColumns[i].itsOwnWidth);
-			theRest -= someColumns[i].itsWidth;
+			theRest -= PlaceOfColumn(someColumns[i].itsWidth, aGap, aPixel);
 		}
+	theLeast = PlaceOfColumn(someColumns[aFittedOne].itsLeastWidth, aGap, aPixel);
 
 	//	Where the user has drawn the fitted one's own edge, the next one begins there now.
 	if (aDrawnOne == aFittedOne)
@@ -173,19 +195,20 @@ void FitColumnsInRoom(
 		theDrawnOne = (aFittedOne + 1 < aNumColumns && someColumns[aFittedOne + 1].itsUserFlag ? aFittedOne + 1 : NO_COLUMN);
 		if (theDrawnOne != NO_COLUMN)
 		{
-			theWidth = someColumns[theDrawnOne].itsWidth;
-			someColumns[theDrawnOne].itsWidth = fmax(someColumns[theDrawnOne].itsLeastWidth, floor(theWidth + theRest - someColumns[aFittedOne].itsWidth + 1.0e-6));
-			theRest += theWidth - someColumns[theDrawnOne].itsWidth;
+			thePlace = PlaceOfColumn(someColumns[theDrawnOne].itsWidth, aGap, aPixel);
+			someColumns[theDrawnOne].itsWidth = fmax(someColumns[theDrawnOne].itsLeastWidth,
+				WidthForPlace(thePlace + theRest - PlaceOfColumn(someColumns[aFittedOne].itsWidth, aGap, aPixel), aGap, aPixel));
+			theRest += thePlace - PlaceOfColumn(someColumns[theDrawnOne].itsWidth, aGap, aPixel);
 		}
 	}
 
 	//	If that leaves the fitted one too little, they give way:  first the one just drawn, then from the last one on.
 	if (theDrawnOne < aNumColumns)
-		theRest += GiveWay(&someColumns[theDrawnOne], someColumns[aFittedOne].itsLeastWidth - theRest);
+		theRest += GiveWay(&someColumns[theDrawnOne], theLeast - theRest, aGap, aPixel);
 	for (i = aNumColumns; i-- > 0; )
 		if (i != aFittedOne)
-			theRest += GiveWay(&someColumns[i], someColumns[aFittedOne].itsLeastWidth - theRest);
-	someColumns[aFittedOne].itsWidth = fmax(someColumns[aFittedOne].itsLeastWidth, floor(theRest + 1.0e-6));
+			theRest += GiveWay(&someColumns[i], theLeast - theRest, aGap, aPixel);
+	someColumns[aFittedOne].itsWidth = fmax(someColumns[aFittedOne].itsLeastWidth, WidthForPlace(theRest, aGap, aPixel));
 	if (theDrawnOne < aNumColumns)
 		someColumns[theDrawnOne].itsOwnWidth = someColumns[theDrawnOne].itsWidth;
 }

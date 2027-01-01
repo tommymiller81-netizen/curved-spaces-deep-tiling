@@ -683,9 +683,11 @@ BREAKAGES = [
 #	the widths of a list's columns
  ("U32 a list's columns stay narrow after a moment with too little room", LOOK, "fmax(someColumns[i].itsLeastWidth, someColumns[i].itsOwnWidth);", "fmax(someColumns[i].itsLeastWidth, fmin(someColumns[i].itsWidth, someColumns[i].itsOwnWidth));", 1),
  ("U33 a column forgets the edge that the user has drawn", LOOK, "\t\t\tif (i == aDrawnOne)\n\t\t\t\tsomeColumns[i].itsOwnWidth = floor(someColumns[i].itsWidth + 1.0e-6);\n", "", 1),
- ("U34 a list's columns up to a point wider than its place", LOOK, "floor(theRest + 1.0e-6)", "ceil(theRest)", 1),
+ ("U34 a list's columns up to a point wider than its place", LOOK, "return floor(aPixel * floor((aPlace + 1.0e-6) / aPixel) - aGap + 1.0e-6);", "return ceil(aPlace - aGap);", 1),
  ("U35 the first of a list's columns gives way, not the last", LOOK, "for (i = aNumColumns; i-- > 0; )", "for (i = 0; i < aNumColumns; i++)", 1),
  ("U36 the fitted column's own edge springs back", LOOK, "\tif (aDrawnOne == aFittedOne)\n", "\tif (false)\n", 1),
+ ("U37 a list's columns as if the Mac didn't round them up to whole pixels", LOOK, "aPixel * ceil((aWidth + aGap - 2.0e-6) / aPixel) : 0.0", "aWidth + aGap : 0.0", 1),
+ ("U38 a list's columns without the room between them", LOOK, "aPixel * ceil((aWidth + aGap - 2.0e-6) / aPixel) : 0.0", "aPixel * ceil((aWidth - 2.0e-6) / aPixel) : 0.0", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

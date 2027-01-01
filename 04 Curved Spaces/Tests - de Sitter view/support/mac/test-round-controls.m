@@ -769,6 +769,34 @@ static void CheckClickOnLink(SecondSheet *aSheet, NSString *aWhen)
 	CHECK([aSheet numPresses] == 1, @"%@:  a click on the link counts once (%u)", aWhen, [aSheet numPresses]);
 }
 
+static CGFloat PlaceOfWidth(NSTableView *aTable, CGFloat aWidth)	//	what a column takes of the list:  its width and the list's space beside it, in whole pixels
+{
+	const CGFloat	thePixel	= 1.0 / (ScaleOfView(aTable) * [[aTable window] backingScaleFactor]);
+
+	return thePixel * ceil((aWidth + [aTable intercellSpacing].width) / thePixel - 1.0e-6);
+}
+
+static void CheckRoundingOfColumns(NSTableView *aTable, NSString *aWhen)
+{
+	//	The Mac rounds the place of each column by itself up to whole pixels.  FitColumnsInRoom() reckons with that, or a list
+	//	would be up to a pixel wider for each of its columns than there is room.
+	NSTableColumn	*theColumn	= [[aTable tableColumns] objectAtIndex:1];
+	const CGFloat	theOldWidth	= [theColumn width];
+	CGFloat			theWidth,
+					theWorst	= 0.0;
+	NSMutableArray	*thePlaces	= [NSMutableArray array];
+
+	for (theWidth = 100.0; theWidth < 112.0; theWidth += 1.0)
+	{
+		[theColumn setWidth:theWidth];
+		theWorst = fmax(theWorst, fabs(NSWidth([aTable rectOfColumn:1]) - PlaceOfWidth(aTable, theWidth)));
+		[thePlaces addObject:[NSString stringWithFormat:@"%g", NSWidth([aTable rectOfColumn:1])]];
+	}
+	[theColumn setWidth:theOldWidth];
+	printf("    %s:  columns of 100 to 111 points, with %g beside them, take %s\n", [aWhen UTF8String], [aTable intercellSpacing].width, [[thePlaces componentsJoinedByString:@", "] UTF8String]);
+	CHECK(theWorst < 1.0e-6, @"%@:  the Mac rounds the place of each column up to whole pixels (%g points off)", aWhen, theWorst);
+}
+
 static void CheckColumnsFill(SecondSheet *aSheet, CGFloat aFirst, CGFloat aSecond, NSString *aWhen)	//	the columns' widths, or 0.0 for what the other leaves
 {
 	NSTableView		*theTable	= [aSheet table];
@@ -779,7 +807,7 @@ static void CheckColumnsFill(SecondSheet *aSheet, CGFloat aFirst, CGFloat aSecon
 	RunFor(0.1);	//	(the columns follow as soon as the program has nothing else to do)
 	theRoom = NSWidth([[[theTable enclosingScrollView] contentView] bounds]) - NSMaxX([theTable rectOfColumn:1]);
 	CHECK(theRoom > -1.0e-6 && theRoom < 1.0 + 1.0e-6, @"%@:  the columns fill the list's place, and no more (%g points are left)", aWhen, theRoom);
-	CHECK(fabs(NSMaxX([theTable rectOfColumn:1]) - [theFirst width] - [theSecond width] - 2.0*[theTable intercellSpacing].width) < 1.0,	//	(the Mac rounds their places to pixels)
+	CHECK(fabs(NSMaxX([theTable rectOfColumn:1]) - PlaceOfWidth(theTable, [theFirst width]) - PlaceOfWidth(theTable, [theSecond width])) < 1.0e-6,
 		@"%@:  they stand one after the other, with the list's space for each (%g and %g, up to %g)", aWhen, [theFirst width], [theSecond width], NSMaxX([theTable rectOfColumn:1]));
 	CHECK((aFirst <= 0.0 || fabs([theFirst width] - aFirst) < 1.01) && (aSecond <= 0.0 || fabs([theSecond width] - aSecond) < 1.01),	//	(the mouse moves by whole points of the window)
 		@"%@:  they have the widths that they should (%g and %g, not %g and %g)", aWhen, [theFirst width], [theSecond width], aFirst, aSecond);
@@ -801,7 +829,8 @@ static void CheckColumns(SecondSheet *aSheet, NSUInteger anOption, NSString *aWh
 	CGFloat			theFirstWidth,
 					theSecondWidth,
 					theRoom,
-					theWant;
+					theFirstWant,
+					theSecondWant;
 	int				i,
 					theNumWrong	= 0;
 
@@ -809,6 +838,7 @@ static void CheckColumns(SecondSheet *aSheet, NSUInteger anOption, NSString *aWh
 	[theSecond setMinWidth:60.0];
 	[theFirst setResizingMask:(NSTableColumnAutoresizingMask | NSTableColumnUserResizingMask)];
 	[theSecond setResizingMask:(anOption | NSTableColumnUserResizingMask)];
+	CheckRoundingOfColumns(theTable, aWhen);
 	FitColumn(theTable, 0);
 	CheckColumnsFill(aSheet, 0.0, 120.0, [aWhen stringByAppendingString:@", a column that is fitted"]);
 	for (i = 0; i < 5; i++)	//	the edge between the two, and the list's right one:  what one gets the other gives
@@ -828,11 +858,17 @@ static void CheckColumns(SecondSheet *aSheet, NSUInteger anOption, NSString *aWh
 		[[aSheet card] setFrame:theOther];
 		if (i % 5 == 4)
 			RunFor(0.02);
-		theRoom	= NSWidth([[[theTable enclosingScrollView] contentView] bounds]) - 2.0*[theTable intercellSpacing].width;
-		theWant	= fmax(60.0, fmin(theSecondWidth, floor(theRoom - 160.0 + 1.0e-6)));	//	it gives way only where it must
-		if (fabs([theSecond width] - theWant) > 1.0e-6 || fabs([theFirst width] - fmax(160.0, floor(theRoom - theWant + 1.0e-6))) > 1.0e-6)
+		theRoom			= NSWidth([[[theTable enclosingScrollView] contentView] bounds]) + 1.0e-6;
+		theFirstWant	= 160.0;
+		theSecondWant	= theSecondWidth;	//	which gives way only where it must
+		while (theSecondWant > 60.0 && PlaceOfWidth(theTable, theFirstWant) + PlaceOfWidth(theTable, theSecondWant) > theRoom)
+			theSecondWant -= 1.0;
+		while (PlaceOfWidth(theTable, theFirstWant + 1.0) + PlaceOfWidth(theTable, theSecondWant) <= theRoom)
+			theFirstWant += 1.0;
+		if (fabs([theFirst width] - theFirstWant) > 1.0e-6 || fabs([theSecond width] - theSecondWant) > 1.0e-6)
 			if (theNumWrong++ == 0)
-				printf("    %s:  the first wrong widths are %g and %g, in %g points for both\n", [aWhen UTF8String], [theFirst width], [theSecond width], theRoom);
+				printf("    %s:  the first wrong widths are %g and %g, not %g and %g, in %g points for both\n", [aWhen UTF8String], [theFirst width], [theSecond width],
+					theFirstWant, theSecondWant, theRoom);
 	}
 	CHECK(theNumWrong == 0, @"%@:  in each of 40 other widths of the list the columns share it as they should (%d don't)", aWhen, theNumWrong);
 	[[aSheet card] setFrame:theFrame];
