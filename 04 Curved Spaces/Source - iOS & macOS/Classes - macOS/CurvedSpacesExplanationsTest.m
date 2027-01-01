@@ -581,6 +581,16 @@ static unsigned int NumViews(NSView *aView)	//	it and all the views in it
 	return theNumber;
 }
 
+static bool WaitsToBeDrawn(NSArray<NSString *> *someProblems)
+{
+	//	The Mac draws a window anew a moment after its contents have changed their size.  Until then it shows them in the
+	//	pixels of before.  True if nothing else is wrong.
+	for (NSString *theProblem in someProblems)
+		if ( ! [theProblem containsString:@" is drawn in "])
+			return false;
+	return ([someProblems count] > 0);
+}
+
 static void CheckLayoutOf(NSView *aView, NSString *aWhen)	//	aWhen:  what has been done to it, or @""
 {
 	//	Nothing sticks out of its place, covers something else, is cut off or blurred.
@@ -593,6 +603,12 @@ static void CheckLayoutOf(NSView *aView, NSString *aWhen)	//	aWhen:  what has be
 	theNumViews		= NumViews([[[aView window] contentView] superview]);
 	gFewestViews	= (gFewestViews == 0 ? theNumViews : MIN(gFewestViews, theNumViews));
 	theProblems = LayoutProblems(aView);
+	if (WaitsToBeDrawn(theProblems))
+	{
+		//	(A busy Mac of GitHub's once took longer for that than the 0.3 seconds which the test had let pass.)
+		(void) WaitUntil(3.0, ^bool(void) { return ! WaitsToBeDrawn(LayoutProblems(aView)); });
+		theProblems = LayoutProblems(aView);
+	}
 	CHECK([theProblems count] == 0, @"%@%lu things are out of place:  %@", aWhen, (unsigned long) [theProblems count], FirstOf(theProblems));
 }
 

@@ -519,6 +519,8 @@ static NSSize TextSize(
 	NSTimeInterval				itsHighlightTime;
 	bool						itsMenuBoxFlag;	//	does the box explain a menu's item?
 
+	__weak NSScrollView			*itsScrolling;	//	what two fingers on a trackpad scroll, or the scroll bar (version 6.3.18)
+
 	__weak NSMenuItem			*itsHelpMenuItem;	//	Help : Hover Explanations
 }
 
@@ -578,6 +580,8 @@ static NSSize TextSize(
 	[theCenter addObserver:self selector:@selector(programDidChangeState:) name:NSApplicationDidResignActiveNotification object:nil];
 	[theCenter addObserver:self selector:@selector(menuBegins:) name:NSMenuDidBeginTrackingNotification object:nil];
 	[theCenter addObserver:self selector:@selector(menuEnds:) name:NSMenuDidEndTrackingNotification object:nil];
+	[theCenter addObserver:self selector:@selector(scrollBegins:) name:NSScrollViewWillStartLiveScrollNotification object:nil];
+	[theCenter addObserver:self selector:@selector(scrollEnds:) name:NSScrollViewDidEndLiveScrollNotification object:nil];
 	[self programDidChangeState:nil];
 }
 
@@ -708,6 +712,15 @@ static NSSize TextSize(
 				 || theKey.itsKey == KEY_UP_ARROW   || theKey.itsKey == KEY_DOWN_ARROW) ? PressMovingKey : PressOtherKey);
 	}
 
+	//	Fingers that only rest on a trackpad, or lift from it, hide nothing.  Nor does a list that runs on by itself
+	//	afterwards:  that takes a second or two, and by then the pointer may rest on a button.  (Version 6.3.18.)
+	if ([anEvent type] == NSEventTypeScrollWheel
+	 && ([anEvent momentumPhase] != NSEventPhaseNone
+	  || ([anEvent phase] != NSEventPhaseNone && ([anEvent phase] & (NSEventPhaseBegan | NSEventPhaseChanged)) == 0)))
+	{
+		return anEvent;
+	}
+
 	if (itsTimer != nil)
 	{
 		//	The explanation goes at once, and comes back when the pointer moves from where it is now.
@@ -753,7 +766,8 @@ static NSSize TextSize(
 	theMoment.itsActiveFlag	= ([self isOn] && [NSApp isActive] && ! [NSApp isHidden]);
 	theMoment.itsHeldFlag	= ([NSEvent pressedMouseButtons] != 0
 							|| itsOpenMenu != nil
-							|| [[[NSRunLoop currentRunLoop] currentMode] isEqualToString:NSEventTrackingRunLoopMode]);
+							|| (itsScrolling == nil		//	(what runs on by itself isn't held)
+							 && [[[NSRunLoop currentRunLoop] currentMode] isEqualToString:NSEventTrackingRunLoopMode]));
 	theMoment.itsPointerX	= thePointer.x;
 	theMoment.itsPointerY	= thePointer.y;
 	thePointerText			= ExplanationOfView(ViewAtPoint(thePointer), thePointer, false, &theMoment.itsPointerControl);
@@ -806,6 +820,20 @@ static NSSize TextSize(
 	[itsBox hide];
 	itsShownControl	= NO_EXPLAINED_CONTROL;
 	itsMenuBoxFlag	= false;
+}
+
+
+#pragma mark scrolling
+
+- (void)scrollBegins:(NSNotification *)aNotification
+{
+	itsScrolling = [aNotification object];
+}
+
+- (void)scrollEnds:(NSNotification *)aNotification	//	once the contents have come to rest
+{
+	if ([aNotification object] == itsScrolling)
+		itsScrolling = nil;
 }
 
 

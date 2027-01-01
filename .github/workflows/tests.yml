@@ -90,6 +90,7 @@ jobs:
         run: |
           set +e
           sw_vers
+          bash "$TESTS/support/mac/test-explainer.sh" "$RUNNER_TEMP/test-explainer" 2>&1
           bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" 2>&1
           true
 
@@ -98,6 +99,7 @@ jobs:
           set +e
           sw_vers
           defaults write -g AppleShowScrollBars -string WhenScrolling
+          bash "$TESTS/support/mac/test-explainer.sh" "$RUNNER_TEMP/test-explainer" 2>&1
           bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" 2>&1
           true
 

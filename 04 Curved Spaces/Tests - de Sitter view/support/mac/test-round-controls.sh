@@ -113,20 +113,27 @@ PLIST
 clang "$TARGET" "${OBJECTS[@]}" -framework Cocoa -framework CoreGraphics -framework QuartzCore \
 	-o "$APP/Contents/MacOS/test-round-controls" \
 	|| { echo "The test didn't link."; exit 3; }
+
+#	The tool that scrolls as two fingers on a trackpad do waits in a folder for the test to ask it.
 clang -fobjc-arc "$TARGET" -framework Cocoa -o "$OUT/trackpad" "$HERE/trackpad.m" \
 	|| { echo "The tool that scrolls as fingers on a trackpad do didn't build."; exit 3; }
+rm -rf "$OUT/fingers"
+mkdir -p "$OUT/fingers" || exit 3
+"$OUT/trackpad" "$OUT/fingers" &
+theTrackpad=$!
+trap 'kill "$theTrackpad" 2> /dev/null' EXIT
 
-ARGUMENTS=()
+ARGUMENTS=(--fingers "$OUT/fingers")
 if [ -n "$PICTURES" ]
 then
 	mkdir -p "$PICTURES" || exit 3
-	ARGUMENTS=(--pictures "$(cd "$PICTURES" && pwd)")
+	ARGUMENTS+=(--pictures "$(cd "$PICTURES" && pwd)")
 fi
 
 #	Started as the Finder starts a program, since one that is started by its path may not come to the
 #	front, and the keys go to the program in front.
 rm -f "$OUT/output.txt"
-open -W -n --stdout "$OUT/output.txt" --stderr "$OUT/output.txt" "$APP" --args ${ARGUMENTS[@]+"${ARGUMENTS[@]}"} &
+open -W -n --stdout "$OUT/output.txt" --stderr "$OUT/output.txt" "$APP" --args "${ARGUMENTS[@]}" &
 theTest=$!
 
 #	The pictures of the screen itself, which the test asks for by files "<name>.take" that hold their
@@ -139,16 +146,6 @@ do
 		screencapture -x -R"$(head -n 1 "$theAsk")" "${theAsk%.take}.png" \
 			|| echo "No picture of the screen for $(basename "${theAsk%.take}")."
 		rm -f "$theAsk"
-	done
-	#	And what fingers on a trackpad do, by files "<name>.scroll" that hold the tool's arguments.  The
-	#	test waits for a file "<name>.done" with the tool's exit status.
-	for theAsk in "$PICTURES"/*.scroll
-	do
-		[ -s "$theAsk" ] || continue
-		"$OUT/trackpad" $(head -n 1 "$theAsk")
-		echo "$?" > "${theAsk%.scroll}.part"
-		rm -f "$theAsk"
-		mv "${theAsk%.scroll}.part" "${theAsk%.scroll}.done"
 	done
 	sleep 0.1
 done

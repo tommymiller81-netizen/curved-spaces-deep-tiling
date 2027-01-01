@@ -2480,8 +2480,9 @@ static double			gNotesStart	= 0.0;
 
 static int MoveFingers(NSString *aFolder, NSView *aView, const char *someSteps)	//	in the middle of aView
 {
-	//	The Mac doesn't let this program make such events, but on GitHub's computers the script that started it may.  It looks for
-	//	a file with the tool's arguments, and leaves another with the tool's exit status.  This gives that, or -1 without an answer.
+	//	The Mac doesn't let this program make such events, but on GitHub's computers the script that started it may, with the tool
+	//	trackpad.m.  That waits in aFolder for a file with the steps, and leaves another with a number:  0, or 3 where this Mac
+	//	doesn't let it either.  This gives that number, or -1 without an answer.
 	const NSPoint	theMiddle	= [[aView window] convertPointToScreen:[aView convertPoint:NSMakePoint(NSMidX([aView bounds]), NSMidY([aView bounds])) toView:nil]];
 	NSString		*theAsk		= [aFolder stringByAppendingPathComponent:@"fingers.scroll"],
 					*theAnswer	= [aFolder stringByAppendingPathComponent:@"fingers.done"],
@@ -2490,9 +2491,10 @@ static int MoveFingers(NSString *aFolder, NSView *aView, const char *someSteps)	
 
 	if (aFolder == nil)
 		return -1;
+	(void) CGWarpMouseCursorPosition(CGPointMake(round(theMiddle.x), round(NSMaxY([[[NSScreen screens] firstObject] frame]) - theMiddle.y)));
+	RunFor(0.1);
 	[[NSFileManager defaultManager] removeItemAtPath:theAnswer error:NULL];
-	[[NSString stringWithFormat:@"%.0f %.0f %s\n", theMiddle.x, NSMaxY([[[NSScreen screens] firstObject] frame]) - theMiddle.y, someSteps]
-		writeToFile:theAsk atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	[@(someSteps) writeToFile:theAsk atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 	while (theText == nil && Now() < theEnd)
 	{
 		RunFor(0.02);
@@ -2660,7 +2662,8 @@ int main(int argc, const char *argv[])
 	@autoreleasepool
 	{
 		static const CGFloat	theFactors[3]	= {1.0, 1.25, 1.5};
-		NSString				*thePictures	= nil;
+		NSString				*thePictures	= nil,
+								*theFingers		= nil;
 		Sheet					*theSheet;
 		NSWindow				*theWindow;
 		NSString				*theWhen;
@@ -2672,8 +2675,11 @@ int main(int argc, const char *argv[])
 			if (strcmp(argv[i], "--pictures") == 0 && i + 1 < argc)
 				thePictures = @(argv[++i]);
 			else
+			if (strcmp(argv[i], "--fingers") == 0 && i + 1 < argc)
+				theFingers = @(argv[++i]);
+			else
 			{
-				printf("usage:  test-round-controls [--pictures <folder>]\n");
+				printf("usage:  test-round-controls [--pictures <folder>] [--fingers <folder>]\n");
 				return 2;
 			}
 		}
@@ -2692,7 +2698,7 @@ int main(int argc, const char *argv[])
 		printf("the round controls on a Mac:  a screen of %s points, %g pixels for a point;  the program is %s;  scroll bars show %s\n",
 			[NSStringFromSize([[NSScreen mainScreen] frame].size) UTF8String], [[NSScreen mainScreen] backingScaleFactor], ([NSApp isActive] ? "in front" : "not in front"),
 			([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
-		TestFingers(thePictures);	//	(the experiment)
+		TestFingers(theFingers);	//	(the experiment)
 		return 0;
 
 		for (theDark = 0; theDark < 2; theDark++)

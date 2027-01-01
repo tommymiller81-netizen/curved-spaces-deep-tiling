@@ -129,11 +129,20 @@ clang "$TARGET" "${OBJECTS[@]}" \
 	-o "$APP/Contents/MacOS/test-explainer" \
 	|| { echo "The test didn't link."; exit 3; }
 
-ARGUMENTS=()
+#	The tool that scrolls as two fingers on a trackpad do waits in a folder for the test to ask it.
+clang -fobjc-arc "$TARGET" -framework Cocoa -o "$OUT/trackpad" "$HERE/trackpad.m" \
+	|| { echo "The tool that scrolls as fingers on a trackpad do didn't build."; exit 3; }
+rm -rf "$OUT/fingers"
+mkdir -p "$OUT/fingers" || exit 3
+"$OUT/trackpad" "$OUT/fingers" &
+theTrackpad=$!
+trap 'kill "$theTrackpad" 2> /dev/null' EXIT
+
+ARGUMENTS=(--fingers "$OUT/fingers")
 if [ -n "$PICTURES" ]
 then
 	mkdir -p "$PICTURES" || exit 3
-	ARGUMENTS=(--pictures "$(cd "$PICTURES" && pwd)")
+	ARGUMENTS+=(--pictures "$(cd "$PICTURES" && pwd)")
 fi
 
 run()	#	<the test's arguments>:  sets theStatus
@@ -160,7 +169,7 @@ run()	#	<the test's arguments>:  sets theStatus
 	fi
 }
 
-run ${ARGUMENTS[@]+"${ARGUMENTS[@]}"}
+run "${ARGUMENTS[@]}"
 
 #	Which controls the Tab key reaches is the whole Mac's setting, so only GitHub's Mac, which
 #	nobody uses, tests the other one too:  with KEYBOARD_NAVIGATION set, the script turns the
