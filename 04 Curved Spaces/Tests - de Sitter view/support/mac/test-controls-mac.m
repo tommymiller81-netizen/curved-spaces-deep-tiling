@@ -21,7 +21,11 @@
 //	4.	a game controller's sticks, triggers and buttons, as GameController reports them;
 //	5.	the cheat sheet as WebKit prints it, with the default settings and with every key and
 //		button set, on letter and on A4 paper:  one page each, half-inch margins, and the type
-//		printed at its own size.
+//		printed at its own size;
+//	6.	the Preferences page (since version 6.3.15):  how the choices are on a Mac that has never
+//		made one, each choice made with its box or list, what is then saved and under which
+//		name, a choice that was made elsewhere, the line that names the key, and Back to the
+//		Usual Settings, which leaves everything else as it is.
 //
 //	It needs no network and no game controller (GameController's snapshots stand in for one).
 //	It makes windows but doesn't show them.  It writes only its own settings (the defaults of the
@@ -37,6 +41,8 @@
 
 #import "CurvedSpacesSettings.h"
 #import "CurvedSpacesGamepad.h"
+#import "CurvedSpacesExplainer.h"
+#import "CurvedSpacesPreferences.h"
 #import <WebKit/WebKit.h>
 #import <GameController/GameController.h>
 #import <CoreText/CoreText.h>
@@ -1482,6 +1488,232 @@ static void TestPrintedCheatSheet(const char *aVersion)
 
 
 #pragma mark -
+#pragma mark 6.  the Preferences page
+
+//	The names under which the choices are saved.  A later version must keep them, or it would lose
+//	the choices of everyone who has this one.
+static NSString	* const kSavedOn		= @"HoverExplanations",
+				* const kSavedDelay		= @"HoverExplanations.Delay",
+				* const kSavedSize		= @"HoverExplanations.TextSize",
+				* const kSavedColors	= @"WindowColors",
+				* const kSavedHowToFly	= @"HowToFlyAtLaunch",
+				* const kSavedOther		= @"SomethingElseOfTheProgram";
+
+static NSNumber *SavedNumber(NSString *aName)	//	as the next launch finds it, or nil
+{
+	//	A program without a bundle, as this test is, saves under its own name.  The usual choices, which the
+	//	program only registers, aren't among what is saved.
+	id	theValue	= [[[NSUserDefaults standardUserDefaults] persistentDomainForName:[[NSProcessInfo processInfo] processName]] objectForKey:aName];
+
+	return [theValue isKindOfClass:[NSNumber class]] ? theValue : nil;
+}
+
+static NSInteger ShownBy(CurvedSpacesPreference *aPreference)	//	by its box or its list
+{
+	if ([[aPreference control] isKindOfClass:[NSPopUpButton class]])
+		return [(NSPopUpButton *) [aPreference control] indexOfSelectedItem];
+	return ([(NSButton *) [aPreference control] state] == NSControlStateValueOn ? 1 : 0);
+}
+
+static void Choose(CurvedSpacesPreference *aPreference, NSInteger aValue)	//	with its box or its list, as a click does
+{
+	NSControl	*theControl	= [aPreference control];
+
+	if ([theControl isKindOfClass:[NSPopUpButton class]])
+		[(NSPopUpButton *) theControl selectItemAtIndex:aValue];
+	else
+		[(NSButton *) theControl setState:(aValue != 0 ? NSControlStateValueOn : NSControlStateValueOff)];
+	(void) [NSApp sendAction:[theControl action] to:[theControl target] from:theControl];
+}
+
+static void CheckChoices(NSArray<CurvedSpacesPreference *> *somePreferences, const NSInteger *someValues, NSString *aWhen)
+{
+	//	the values themselves, and what the page shows
+	for (NSUInteger i = 0; i < [somePreferences count]; i++)
+		CHECK([somePreferences[i] value] == someValues[i] && ShownBy(somePreferences[i]) == someValues[i], @"%@:  “%@” is %ld (it is %ld, and the page shows %ld)", aWhen,
+			[somePreferences[i] title], (long) someValues[i], (long) [somePreferences[i] value], (long) ShownBy(somePreferences[i]));
+}
+
+static void TestPreferencesPage(void)
+{
+	NSUserDefaults						*theDefaults	= [NSUserDefaults standardUserDefaults];
+	CurvedSpacesControlSettings			*theSettings	= [CurvedSpacesControlSettings sharedSettings];
+	CurvedSpacesExplainer				*theExplainer	= [CurvedSpacesExplainer sharedExplainer];
+	CurvedSpacesPreferencesPage			*thePage		= [CurvedSpacesPreferencesPage sharedPage];
+	NSArray<NSString *>					*theNames		= @[kSavedOn, kSavedDelay, kSavedSize, kSavedColors, kSavedHowToFly, kSavedOther];
+	NSArray<CurvedSpacesPreference *>	*thePreferences;
+	CurvedSpacesPreference				*theOwn;
+	NSMenu								*theMenu;
+	NSMenuItem							*theItem;
+	NSView								*theView;
+	NSButton							*theButton		= nil;
+	__block NSInteger					theOwnValue		= 2;
+	NSInteger							theValues[5]	= {1, 1, 1, ColorsFollowMac, 2},
+										theNumMarks,
+										i,
+										j;
+	NSUInteger							p;
+	unsigned int						theNumBoxes		= 0,
+										theNumLists		= 0,
+										theNumLabels	= 0;
+	KeyShortcut							theOldKey;
+	const char							*theFault;
+
+	printf("6.  The Preferences page\n");
+
+	//	A Mac that has never made a choice
+	for (NSString *theName in theNames)
+		[theDefaults removeObjectForKey:theName];
+	[theSettings restoreDefaultKeys];
+	CHECK([theExplainer isOn], @"the explanations start on");
+	CHECK([theExplainer delay] == DEFAULT_EXPLANATION_DELAY && DEFAULT_EXPLANATION_DELAY == 0.5, @"they come after half a second (%g)", [theExplainer delay]);
+	CHECK([theExplainer textSize] == DEFAULT_EXPLANATION_SIZE && DEFAULT_EXPLANATION_SIZE == 16.0, @"in letters of 16 points (%g)", [theExplainer textSize]);
+	CHECK(ColorsChoiceSetting() == ColorsFollowMac, @"the colors follow the Mac");
+	ApplyColorsChoice();
+	CHECK([NSApp appearance] == nil, @"and so the program has none of its own");
+	CHECK(HowToFlyOpensAtLaunch(), @"How to Fly opens with the program");
+	for (NSString *theName in theNames)
+		CHECK(SavedNumber(theName) == nil, @"reading the choices saves nothing (%@)", theName);
+
+	//	One more choice, as another part of the program adds it, with a line between the items, one that
+	//	can't be chosen, and a check mark and an action left from the menu that they come from
+	theMenu = MenuWithExplanations(@[@"First", @"Second", @"Third", @"Fourth"], @[@"Is the first.", @"Is the second.", @"Is the third.", @"Is the fourth."]);
+	[theMenu insertItem:[NSMenuItem separatorItem] atIndex:3];
+	[[theMenu itemAtIndex:1] setEnabled:NO];
+	[[theMenu itemAtIndex:0] setState:NSControlStateValueOn];
+	[[theMenu itemAtIndex:0] setAction:@selector(terminate:)];
+	theOwn = [CurvedSpacesPreference listWithTitle:@"The test's own:" explanation:@"Chooses one of four, for the test." menu:theMenu usualValue:2
+				getter:^NSInteger { return theOwnValue; } setter:^(NSInteger aValue) { theOwnValue = aValue; }];
+	[theOwn setNote:^NSString * { return [NSString stringWithFormat:@"Number %ld.", (long) theOwnValue]; }];
+	[thePage addSection:@"The test" preferences:@[theOwn]];
+	thePreferences = [thePage preferences];
+	CHECK([thePreferences count] == 5 && [thePreferences lastObject] == theOwn, @"the page has the four choices made here, and the added one (%lu)",
+		(unsigned long) [thePreferences count]);
+	if ([thePreferences count] != 5)
+		return;
+
+	//	The page
+	theView = [thePage viewWithSize:NSMakeSize(640.0, 560.0)];
+	CHECK([thePage viewWithSize:NSMakeSize(640.0, 560.0)] == theView, @"it's made once");
+	for (NSView *theSubview in [theView subviews])
+	{
+		CHECK(NSContainsRect([theView bounds], [theSubview frame]), @"%@ is within the page", [theSubview explanation] != nil ? [theSubview explanation] : [theSubview className]);
+		for (NSView *theOther in [theView subviews])
+			if (theOther != theSubview)
+				CHECK( ! NSIntersectsRect(NSInsetRect([theSubview frame], 2.0, 2.0), NSInsetRect([theOther frame], 2.0, 2.0)), @"nothing on the page covers another (%@ and %@)",
+					NSStringFromRect([theSubview frame]), NSStringFromRect([theOther frame]));
+		if ([theSubview isKindOfClass:[NSTextField class]])
+		{
+			if ( ! [[(NSTextField *) theSubview stringValue] hasSuffix:@":"] )
+				continue;
+			theNumLabels++;
+		}
+		else
+		if ([theSubview isKindOfClass:[NSPopUpButton class]])
+			theNumLists++;
+		else
+		{
+			if ([[(NSButton *) theSubview title] isEqualToString:@"Back to the Usual Settings"])
+				theButton = (NSButton *) theSubview;
+			else
+				theNumBoxes++;
+		}
+		theFault = WhatIsWrongWithExplanation([[theSubview explanation] UTF8String]);
+		CHECK(theSubview == [theOwn control] || theFault == NULL || [[theSubview explanation] isEqualToString:[[theOwn control] explanation]],
+			@"%@ explains itself (%s:  “%@”)", [theSubview className], theFault, [theSubview explanation]);
+	}
+	CHECK(theNumBoxes == 1 && theNumLists == 4 && theNumLabels == 4 && theButton != nil, @"it has a box, four lists with their names, and the button (%u, %u, %u)",
+		theNumBoxes, theNumLists, theNumLabels);
+	CheckChoices(thePreferences, theValues, @"at first");
+	for (p = 0; p < 4; p++)
+		CHECK([thePreferences[p] usualValue] == theValues[p], @"“%@” is as the program comes", [thePreferences[p] title]);
+
+	//	Each choice, made with its box or its list.  The chosen item, and no other, has the check mark.
+	for (p = 0; p < 5; p++)
+		for (i = 0; i < (p == 0 ? 2 : [(NSPopUpButton *) [thePreferences[p] control] numberOfItems]); i++)
+		{
+			if (p == 4 && (i == 1 || i == 3))	//	the one that can't be chosen, and the line
+				continue;
+			Choose(thePreferences[p], i);
+			theValues[p] = i;
+			CheckChoices(thePreferences, theValues, [NSString stringWithFormat:@"“%@”, choice %ld", [thePreferences[p] title], (long) i]);
+			theNumMarks = 0;
+			if (p > 0)
+				for (j = 0; j < [(NSPopUpButton *) [thePreferences[p] control] numberOfItems]; j++)
+					if ([[(NSPopUpButton *) [thePreferences[p] control] itemAtIndex:j] state] == NSControlStateValueOn)
+						theNumMarks += (j == i ? 1 : 100);
+			CHECK(p == 0 || theNumMarks == 1, @"“%@”:  only the chosen item has the check mark", [thePreferences[p] title]);
+			if (p == 0)
+				CHECK([theExplainer isOn] == (i != 0) && [SavedNumber(kSavedOn) integerValue] == i, @"on or off is saved (%@)", SavedNumber(kSavedOn));
+			if (p == 1)
+				CHECK([theExplainer delay] == gExplanationDelays[i].itsValue && [SavedNumber(kSavedDelay) doubleValue] == gExplanationDelays[i].itsValue,
+					@"how soon is saved (%@)", SavedNumber(kSavedDelay));
+			if (p == 2)
+				CHECK([theExplainer textSize] == gExplanationSizes[i].itsValue && [SavedNumber(kSavedSize) doubleValue] == gExplanationSizes[i].itsValue,
+					@"the letters' size is saved (%@)", SavedNumber(kSavedSize));
+			if (p == 3)
+				CHECK([SavedNumber(kSavedColors) integerValue] == i && (i == ColorsFollowMac ? [NSApp appearance] == nil :
+						[[[NSApp appearance] name] isEqualToString:(i == ColorsLight ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua)]),
+					@"the colors are saved (%@), and the windows have them (%@)", SavedNumber(kSavedColors), [[NSApp appearance] name]);
+		}
+	CHECK(theOwnValue == 4, @"the added choice is made where it belongs (%ld)", (long) theOwnValue);
+
+	//	A choice made elsewhere, as the key does, shows on the page.
+	[theExplainer setOn:false];
+	[theExplainer setDelay:gExplanationDelays[2].itsValue];
+	SetColorsChoice(ColorsLight);
+	[thePage refresh];
+	theValues[0] = 0;
+	theValues[1] = 2;
+	theValues[3] = ColorsLight;
+	CheckChoices(thePreferences, theValues, @"chosen elsewhere");
+
+	//	What an older or a later version, or a careless hand, may have saved
+	[theDefaults setDouble:0.7 forKey:kSavedDelay];
+	[theDefaults setDouble:100.0 forKey:kSavedSize];
+	[theDefaults setInteger:9 forKey:kSavedColors];
+	[thePage refresh];
+	theValues[1] = 1;
+	theValues[2] = NUM_EXPLANATION_SIZES - 1;
+	theValues[3] = ColorsFollowMac;
+	CheckChoices(thePreferences, theValues, @"saved by another version");
+
+	//	The line under the box names the key as it's set.
+	CHECK([[thePreferences[0] note]() containsString:@"  \\  "] && [[thePreferences[0] note]() containsString:@"above Return"], @"the page names the key (“%@”)",
+		[thePreferences[0] note]());
+	theOldKey = [theSettings keys]->itsKeys[CommandHoverExplanations];
+	[theSettings setShortcut:Key('j', CMD | SHIFT) forCommand:CommandHoverExplanations];
+	CHECK([[thePreferences[0] note]() containsString:@"⇧⌘J"] && ! [[thePreferences[0] note]() containsString:@"above Return"], @"and a new one (“%@”)",
+		[thePreferences[0] note]());
+	[theSettings setShortcut:Key(0, 0) forCommand:CommandHoverExplanations];
+	CHECK([[thePreferences[0] note]() containsString:@"No key"], @"and says when it has none (“%@”)", [thePreferences[0] note]());
+
+	//	Back to the Usual Settings:  the choices on the page, and nothing else
+	[theDefaults setInteger:7 forKey:kSavedOther];
+	SetHowToFlyOpensAtLaunch(false);	//	(not on this page here:  the program's other parts add it)
+	(void) [NSApp sendAction:[theButton action] to:[theButton target] from:theButton];
+	for (p = 0; p < 5; p++)
+		theValues[p] = [thePreferences[p] usualValue];
+	CheckChoices(thePreferences, theValues, @"back to usual");
+	CHECK([theExplainer isOn] && [theExplainer delay] == 0.5 && [theExplainer textSize] == 16.0 && ColorsChoiceSetting() == ColorsFollowMac && [NSApp appearance] == nil
+		&& theOwnValue == 2, @"everything on the page is as the program comes");
+	CHECK([theSettings keys]->itsKeys[CommandHoverExplanations].itsKey == 0, @"the keys stay as they are");
+	CHECK([SavedNumber(kSavedOther) integerValue] == 7, @"and so does what other parts have saved");
+	CHECK( ! HowToFlyOpensAtLaunch() && SavedNumber(kSavedHowToFly) != nil && [SavedNumber(kSavedHowToFly) integerValue] == 0, @"How to Fly stays away once it's turned off");
+	SetHowToFlyOpensAtLaunch(true);
+	CHECK(HowToFlyOpensAtLaunch(), @"and comes back");
+
+	[theSettings setShortcut:theOldKey forCommand:CommandHoverExplanations];
+	CHECK([[thePreferences[0] note]() containsString:@"  \\  "], @"the usual key is back (“%@”)", [thePreferences[0] note]());
+	theItem = [theMenu itemAtIndex:0];
+	CHECK([theItem action] != @selector(terminate:), @"an item of the page's lists does nothing by itself");
+	[theSettings restoreDefaultKeys];
+	for (NSString *theName in theNames)
+		[theDefaults removeObjectForKey:theName];
+}
+
+
+#pragma mark -
 
 int main(int argc, const char *argv[])
 {
@@ -1502,6 +1734,7 @@ int main(int argc, const char *argv[])
 		TestSavedSettings();
 		TestGamepad();
 		TestPrintedCheatSheet(argv[2]);
+		TestPreferencesPage();
 
 		printf("keys and controller on a Mac:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

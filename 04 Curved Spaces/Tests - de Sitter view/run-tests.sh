@@ -175,6 +175,12 @@ run_test()	#	<title> <command> [<argument> ...]
 	fi
 }
 
+check_explanations()	#	version 6.3.15:  every text that the program's source gives a button, a list, a box or a menu's item
+{
+	"$PYTHON" "$SUPPORT/explanations.py" "$OUT/explanations.txt"	|| return 1
+	"$OUT/test-explanations" --texts "$OUT/explanations.txt"
+}
+
 compare_view_off()	#	<number of draws>
 {
 	"$OUT/test-gpu-view-off-before" "$OUT/view-off-before.bin" "$1"	|| return 1
@@ -338,6 +344,7 @@ run_everything()
 	#	Version 6.3.15:  one or two sentences about the control that the pointer rests on, or that the Tab key reached.
 	run_test "25. The hover explanations:  when one shows, where, and which key turns them on or off" \
 																				"$OUT/test-explanations" "$EXPLANATION_RUNS" "$EXPLANATION_SCREENS"
+	run_test "    Every text in the program's source"								check_explanations
 
 	echo
 	if [ "$FAILED" = "0" ]

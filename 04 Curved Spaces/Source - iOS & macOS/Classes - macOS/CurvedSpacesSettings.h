@@ -84,6 +84,7 @@ extern NSPrintOperation	*CheatSheetPrintOperation(WKWebView *aWebView, NSPrintIn
 + (BOOL)settingsWindowIsKey;	//	without making the window
 - (void)showSettings;
 - (void)showOrCloseSettings;	//	version 6.3.15:  Command-comma again, with the window in front, closes it
+- (bool)isInFront;
 - (void)controllerButtonWasPressed:(PadButton)aButton;	//	picks its row in the Xbox Controller tab
 
 @end

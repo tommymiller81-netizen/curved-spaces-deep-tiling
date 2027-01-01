@@ -512,9 +512,9 @@ static NSString *SpaceNameOfContents(
 	[theAlert setInformativeText:@"The space, all its settings, and where you are and which way you look are saved with this picture."
 		@"  Space \u203A Open Saved View, or Saved Views\u2026, brings the view back."];
 	[theField setExplanation:@"The name under which the view is saved. Change it to one that you will recognize in the list of saved views."];
+	[theLabel setExplanation:[theField explanation]];	//	(it stands above the box, not beside it)
 	AddAlertButton(theAlert, @"Save", @"Saves the view under this name. The Space menu then lists it under Open Saved View.");
 	AddAlertButton(theAlert, @"Cancel", @"Closes this box without saving the view.");
-	ExplainLabels(theAccessory);
 	[theAlert setAccessoryView:theAccessory];
 	[theAlert layout];
 	[[theAlert window] setInitialFirstResponder:theField];

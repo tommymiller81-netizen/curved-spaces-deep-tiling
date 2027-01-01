@@ -23,6 +23,7 @@
 //				writes the cheat sheet with the default settings (or with every key and button set)
 #include "CurvedSpaces-Common.h"
 #include "CurvedSpacesControls.h"
+#include "CurvedSpacesExplanations.h"
 #include "GeometryGamesUtilities-Common.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -173,6 +174,18 @@ static void TestCommands(void)
 	CHECK(strcmp(gCommandInfo[CommandSaveView].itsName, "space.save-view") == 0
 		&& strcmp(gCommandInfo[CommandSavedViews].itsName, "space.saved-views") == 0,
 		"the saved views' commands aren't named space.save-view and space.saved-views");
+
+	//	Version 6.3.15:  each command has an explanation of its own, for the menus, the Settings window and
+	//	the buttons that do the same.
+	for (i = 0; i < NumCommands; i++)
+	{
+		const char	*theFault	= WhatIsWrongWithExplanation(gCommandExplanation[i]);
+
+		CHECK(theFault == NULL, "%s:  its explanation:  %s", gCommandInfo[i].itsName, theFault);
+		for (j = i + 1; j < NumCommands; j++)
+			CHECK(gCommandExplanation[i] == NULL || gCommandExplanation[j] == NULL || strcmp(gCommandExplanation[i], gCommandExplanation[j]) != 0,
+				"%s and %s have the same explanation", gCommandInfo[i].itsName, gCommandInfo[j].itsName);
+	}
 }
 
 

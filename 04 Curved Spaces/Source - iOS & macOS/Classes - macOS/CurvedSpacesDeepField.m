@@ -7147,14 +7147,18 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	theState[@"viewer"]			= @([_fieldView viewerMode]);
 	theState[@"scale"]			= @([_fieldView pointsPerPixel]);
 	theState[@"center"]			= [NSValue valueWithPoint:[_fieldView center]];
-	theState[@"match center"]	= [NSValue valueWithPoint:itsCenterBeforeMatch];
-	theState[@"viewer center"]	= [NSValue valueWithPoint:itsCenterBeforeViewer];
 	if (_field != NULL)
 		theState[@"field"]		= @(_field->itsKey);
-	if (itsMatchKey != nil)
+	if (itsMatchKey != nil)		//	(else there's nothing to go back to)
+	{
 		theState[@"match field"]	= itsMatchKey;
+		theState[@"match center"]	= [NSValue valueWithPoint:itsCenterBeforeMatch];
+	}
 	if (itsKeyBeforeViewer != nil)
+	{
 		theState[@"viewer field"]	= itsKeyBeforeViewer;
+		theState[@"viewer center"]	= [NSValue valueWithPoint:itsCenterBeforeViewer];
+	}
 	return theState;
 }
 
@@ -7178,9 +7182,9 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		[_fieldView setCenter:[aState[@"center"] pointValue]];
 	}
 	itsMatchKey				= aState[@"match field"];
-	itsCenterBeforeMatch	= [aState[@"match center"] pointValue];
+	itsCenterBeforeMatch	= (itsMatchKey != nil ? [aState[@"match center"] pointValue] : NSZeroPoint);
 	itsKeyBeforeViewer		= aState[@"viewer field"];
-	itsCenterBeforeViewer	= [aState[@"viewer center"] pointValue];
+	itsCenterBeforeViewer	= (itsKeyBeforeViewer != nil ? [aState[@"viewer center"] pointValue] : NSZeroPoint);
 
 	if ( ! [aState[@"open"] boolValue] )
 		[self closeWindow];

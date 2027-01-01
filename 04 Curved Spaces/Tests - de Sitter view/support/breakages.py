@@ -111,6 +111,13 @@
 #	your placement, and from a place a hair away), and the texts beneath.  Test 23 notices them.  G25 gives the
 #	new Window > Maps command a key already taken, which test 14 notices.  What the Maps window does with a
 #	mouse and the keys is Objective-C, which test 24 tests on GitHub's Mac.
+#	Version 6.3.15 (January 2027) adds the hover explanations (R01 to R46):  when one shows, for the pointer and
+#	for the keyboard, what hides it and what brings it back, where its box goes beside a control, near the
+#	pointer, beside menus and for a message, the key that turns them on or off, the message, the Preferences'
+#	choices, the rules for a good text, and the program's own texts:  a command without one, or with another's,
+#	a button's with a third sentence, one of macOS's own tips, and a question's button without one.  Test 25
+#	notices them, and test 14 those of the commands.  What the program does with the explanations on the
+#	screen is Objective-C, which tests 26 and 27 test on GitHub's Mac.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -135,6 +142,9 @@ PROJ   = "04 Curved Spaces/Source - common/C code/CurvedSpacesProjection.c"
 CTRL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesControls.c"
 SYNTH  = "04 Curved Spaces/Source - common/C code/CurvedSpacesSynthetic.c"
 MAPS   = "04 Curved Spaces/Source - common/C code/CurvedSpacesMaps.c"
+EXPL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesExplanations.c"
+MAPWIN = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesMapsWindow.m"
+VIEWS  = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesSavedViews.m"
 FILEIO = "04 Curved Spaces/Source - common/C code/CurvedSpacesFileIO.c"
 SIMULATION = "04 Curved Spaces/Source - common/C code/CurvedSpacesSimulation.c"
 
@@ -481,6 +491,57 @@ BREAKAGES = [
  ("Q56 a place kept twice, once a frame has changed its last bits", MAPS, "PlacementsMatch(&aHistory->itsPlaces[aHistory->itsNumPlaces - 1], &md->itsUserBodyPlacement, 0, 3)", "memcmp(aHistory->itsPlaces[aHistory->itsNumPlaces - 1].m, md->itsUserBodyPlacement.m, sizeof(md->itsUserBodyPlacement.m)) == 0", 1),
  ("Q57 Back leads to where you are, once a frame has changed its last bits", MAPS, "PlacementsMatch(&aHistory->itsPlaces[theNumPlaces - 1], &md->itsUserBodyPlacement, 0, 3)", "memcmp(aHistory->itsPlaces[theNumPlaces - 1].m, md->itsUserBodyPlacement.m, sizeof(md->itsUserBodyPlacement.m)) == 0", 1),
  ("Q58 Back passes over a place a hair away", FILEIO, "if (fabs(aPlacementA->m[i][j] - aPlacementB->m[i][j]) > 1.0e-9 * (1.0 + fabs(aPlacementB->m[i][j])))\n\t\t\t\treturn false;", "if (fabs(aPlacementA->m[i][j] - aPlacementB->m[i][j]) > 1.0e-4 * (1.0 + fabs(aPlacementB->m[i][j])))\n\t\t\t\treturn false;", 1),
+ #	version 6.3.15:  the hover explanations
+ #	when one shows
+ ("R01 an explanation at once, without the pointer's rest", EXPL, "\t && aMoment->itsTime - aMemory->itsRestTime >= aDelay)", "\t && true)", 1),
+ ("R02 the keyboard's explanation at once", EXPL, "\t && aMoment->itsTime - aMemory->itsKeyboardTime >= aDelay)", "\t && true)", 1),
+ ("R03 a click that doesn't hide the explanation", EXPL, "aMemory->itsPressedFlag\t\t= true;", "aMemory->itsPressedFlag\t\t= false;", 1),
+ ("R04 no explanation again after a click, however the pointer moves", EXPL, "aMemory->itsPressedFlag\t= false;\n\t\t\taMemory->itsMovedFlag\t= true;", "aMemory->itsMovedFlag\t= true;", 1),
+ ("R05 the explanation back after a click with the pointer at rest", EXPL, "aMoment->itsPointerY - aMemory->itsRestY) > EXPLANATION_REST_DRIFT)\n\t\t{", "aMoment->itsPointerY - aMemory->itsRestY) >= 0.0)\n\t\t{", 1),
+ ("R06 the move after a click measured from where the rest began", EXPL, "\taMemory->itsRestX\t\t\t= aMemory->itsLastX;\n\taMemory->itsRestY\t\t\t= aMemory->itsLastY;\n", "", 1),
+ ("R07 no new rest on a control that came under the pointer", EXPL, "aMemory->itsMovedFlag = true;\n\t\t\tStartRest(aMemory, aMoment);", "aMemory->itsMovedFlag = true;", 1),
+ ("R08 an explanation for a control that came under a pointer at rest", EXPL, "\t && aMemory->itsMovedFlag\n", "", 1),
+ ("R09 a click on one control that still counts on the next", EXPL, "\t\taMemory->itsMovedFlag\t\t= theMovedFlag;\n\t\taMemory->itsPressedFlag\t\t= false;\n", "\t\taMemory->itsMovedFlag\t\t= theMovedFlag;\n", 1),
+ ("R10 the rest not begun anew on the next control", EXPL, "\t\taMemory->itsPressedFlag\t\t= false;\n\t\tStartRest(aMemory, aMoment);\n", "\t\taMemory->itsPressedFlag\t\t= false;\n", 1),
+ ("R11 a hand that isn't quite still taken for a move", EXPL, "\t\t\t\t(theDrift > EXPLANATION_REST_DRIFT))", "\t\t\t\ttheMovedFlag)", 1),
+ ("R12 a moving pointer taken for one at rest", EXPL, "\t\t\t\t(theDrift > EXPLANATION_REST_DRIFT))", "\t\t\t\tfalse)", 1),
+ ("R13 a long list's explanation that stays while the pointer wanders", EXPL, "(theListFlag && theDrift > EXPLANATION_LIST_DRIFT)", "false", 1),
+ ("R14 a button's explanation that leaves while the pointer is on it", EXPL, "(theListFlag && theDrift > EXPLANATION_LIST_DRIFT)", "(theDrift > EXPLANATION_LIST_DRIFT)", 1),
+ ("R15 an explanation while a slider is dragged", EXPL, "if (aMoment->itsHeldFlag)", "if (false)", 1),
+ ("R16 an explanation while the program isn't in front", EXPL, "if ( ! aMoment->itsActiveFlag )", "if (false)", 1),
+ ("R17 an explanation as soon as the program is in front again", EXPL, "ResetExplanations(aMemory, false);", "ResetExplanations(aMemory, true);", 1),
+ ("R18 none under a pointer at rest once the key turns them on", EXPL, "aMemory->itsWelcomeFlag = aJustTurnedOnFlag;", "aMemory->itsWelcomeFlag = false;", 1),
+ ("R19 the keyboard's explanation for a box that a click took it to", EXPL, "( ! theFirstFlag && aMemory->itsMovingKeyFlag );", "( ! theFirstFlag );", 1),
+ ("R20 no explanation for a control that the Tab key reaches", EXPL, "= (aKind == PressMovingKey);", "= false;", 1),
+ ("R21 the keyboard's explanation back after the pointer's", EXPL, "\t\taMemory->itsReachedFlag\t= false;\n\t\taMemory->itsShown\t\t= ExplanationOfPointerControl;", "\t\taMemory->itsShown\t\t= ExplanationOfPointerControl;", 1),
+ ("R22 two windows' controls at one place taken for one", EXPL, "(aControlA->itsWindow == aControlB->itsWindow\n\t\t && ", "(", 1),
+ ("R23 a control that moved by a hair taken for another", EXPL, "fabs(a->itsLeft   - b->itsLeft  ) < 0.5", "a->itsLeft == b->itsLeft", 1),
+ #	where
+ ("R24 the box over its control", EXPL, "fmin(aControl.itsBottom - EXPLANATION_GAP, aPointerY - EXPLANATION_ARROW) - aHeight;", "aPointerY - EXPLANATION_ARROW - aHeight;", 1),
+ ("R25 the box under the pointer's arrow", EXPL, "fmin(aControl.itsBottom - EXPLANATION_GAP, aPointerY - EXPLANATION_ARROW) - aHeight;", "aControl.itsBottom - EXPLANATION_GAP - aHeight;", 1),
+ ("R26 a box below the control where there's no room", EXPL, "theRoomFlag\t\t\t= (theRect.itsBottom >= theMinY);", "theRoomFlag\t\t\t= true;", 1),
+ ("R27 a box above the control where there's no room", EXPL, "theRoomFlag\t\t\t= (theRect.itsBottom <= theMaxY);", "theRoomFlag\t\t\t= true;", 1),
+ ("R28 a box to the left where there's no room", EXPL, "theRoomFlag\t\t= (theRect.itsLeft >= theMinX);", "theRoomFlag\t\t= true;", 1),
+ ("R29 a box far from the pointer", EXPL, "if (theDistance > EXPLANATION_REACH)", "if (false)", 1),
+ ("R30 a list's box on the first side with room, not on the nearest", EXPL, "if ( ! theFoundFlag || (theListFlag && theDistance < theBestDistance) )", "if ( ! theFoundFlag )", 1),
+ ("R31 a box beyond the screen's edge", EXPL, "return (aValue < aMin ? aMin : aValue);", "return aValue;", 1),
+ ("R32 a menu's explanation over the menu", EXPL, "if (theRight <= theMaxX)\n\t\ttheRect.itsLeft = theRight;", "if (theRight <= theMaxX)\n\t\ttheRect.itsLeft = someMenus.itsLeft;", 1),
+ ("R33 a menu's explanation that leaves the screen", EXPL, "if (theLeft >= theMinX)\n", "if (true)\n", 1),
+ ("R34 a message under the pointer", EXPL, "if (aPointerX >= theLeft && aPointerX <= theRight && aPointerY >= 0.5 * (theBottom + theTop) && aPointerY <= theTop)", "if (false)", 1),
+ #	the key, the message and the Preferences' choices
+ ("R35 the key that turns them off while it's typed in a box", EXPL, "if (aPlace.itsTypingFlag\n", "if (false\n", 1),
+ ("R36 the key that turns them off while Set Key waits for one", EXPL, "if (aPlace.itsRecordingFlag || aPlace.itsForeignFlag)", "if (aPlace.itsForeignFlag)", 1),
+ ("R37 a key with Command that does nothing in a box", EXPL, "\t && (aShortcut.itsModifiers & (KEY_COMMAND | KEY_CONTROL)) == 0\n", "", 1),
+ ("R38 a message that says off for on", EXPL, "Press %s to turn them %s.\",\n\t\t\t(anOnFlag ? \"on\" : \"off\"), theKey,", "Press %s to turn them %s.\",\n\t\t\t(anOnFlag ? \"off\" : \"on\"), theKey,", 1),
+ ("R39 a saved number that makes no sense taken as it is", EXPL, "if ( ! (aValue > 0.0 && aValue < 1000.0) )", "if (false)", 1),
+ #	what makes a good text, and the program's texts
+ ("R40 three sentences taken for two", EXPL, "if (theNumSentences > (theNowFlag ? 3u : 2u))", "if (theNumSentences > 3u)", 1),
+ ("R41 a text of any length taken for a short one", EXPL, "if (CountCharacters(aText) > ", "if (false && CountCharacters(aText) > ", 1),
+ ("R42 a command without an explanation", CTRL, "\t[CommandWireframes]\t", "\t//[CommandWireframes]\t", 1),
+ ("R43 two commands with the same explanation", CTRL, "= \"Hides the windows of all your other programs. Use it when they are in the way.\"", "= \"Brings back the windows of every program that is hidden.\"", 1),
+ ("R44 a button's explanation with a third sentence", MAPWIN, "Gives the walls in the main view the colors that they have on the maps. Use", "Gives the walls in the main view the colors that they have on the maps. They are plain wood else. Use", 1),
+ ("R45 one of macOS's own tips, which the key couldn't turn off", MAPWIN, "[itsColorsCheckbox setExplanation:", "[itsColorsCheckbox setToolTip:", 1),
+ ("R46 a question's button without an explanation", VIEWS, "AddAlertButton(theAlert, @\"Cancel\", @\"Closes this box without saving the view.\");", "[theAlert addButtonWithTitle:@\"Cancel\"];", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

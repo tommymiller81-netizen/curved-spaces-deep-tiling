@@ -19,7 +19,7 @@
 //		"\" in a box that is being typed in;
 //	5.	the Tab key, which brings up the explanation of the control that it reaches:  boxes and lists,
 //		or every control where the Mac is set so (System Settings > Keyboard > Keyboard navigation);
-//	6.	a popover, a sheet, an alert and an open menu, and what lies under them;
+//	6.	a popover, a sheet, an alert, a message and an open menu, and what lies under them;
 //	7.	the corners of the screen, with a long text in the largest type;
 //	8.	the choices of the Preferences, kept in the program's preferences;
 //	9.	the Help menu's item, which shows its key only while the menu is open;
@@ -1014,6 +1014,70 @@ static void TestAlert(NSString *aPictureFolder)
 	RunFor(0.5);
 }
 
+static unsigned int CountButtons(NSView *aView)	//	in sight, in it and within its parts
+{
+	unsigned int	theCount	= ([aView isKindOfClass:[NSButton class]] ? 1 : 0);
+
+	if ([aView isHidden])
+		return 0;
+	for (NSView *thePart in [aView subviews])
+		theCount += CountButtons(thePart);
+	return theCount;
+}
+
+static void TestMessages(void)
+{
+	//	Messages that ask nothing.  On macOS 26 a new alert has an OK button as soon as it's asked for its
+	//	buttons, and an error may bring buttons of its own.  Each explains itself all the same.
+	NSAlert				*theMessage		= [[NSAlert alloc] init],
+						*theError		= [NSAlert alertWithError:[NSError errorWithDomain:@"test" code:1 userInfo:
+							@{	NSLocalizedDescriptionKey:				@"An error",
+								NSLocalizedRecoverySuggestionErrorKey:	@"It names two ways on.",
+								NSLocalizedRecoveryOptionsErrorKey:		@[@"Try Again", @"Leave It"] }]];
+	__block NSString	*theShown		= nil;
+	__block unsigned int	theNumButtons	= 0;
+	__block bool		theDoneFlag		= false;
+	const char			*theFault;
+
+	gStep = "a message";
+	[theMessage setMessageText:@"A message"];
+	[theMessage setInformativeText:@"There is nothing to answer, and its button explains itself."];
+	printf("    note:  a new alert has %lu buttons, and an error's %lu\n", (unsigned long) [[theMessage buttons] count], (unsigned long) [[theError buttons] count]);
+	AddAlertOKButton(theMessage);
+	AddAlertOKButton(theError);
+	CHECK([[theMessage buttons] count] == 1 && [[[[theMessage buttons] firstObject] title] isEqualToString:@"OK"], @"a message has the button OK, and only that (%lu)",
+		(unsigned long) [[theMessage buttons] count]);
+	CHECK([[theError buttons] count] == 2, @"an error keeps its own two (%lu)", (unsigned long) [[theError buttons] count]);
+	for (NSButton *theButton in [[theMessage buttons] arrayByAddingObjectsFromArray:[theError buttons]])
+	{
+		theFault = WhatIsWrongWithExplanation([[theButton explanation] UTF8String]);
+		CHECK([theButton explanation] != nil && theFault == NULL, @"“%@” has an explanation (%s:  “%@”)", [theButton title], theFault, [theButton explanation]);
+	}
+
+	PutPointer(EmptyPoint());
+	Later(0.6, ^{ PutPointer(MiddleOf([[theMessage buttons] firstObject])); });
+	Later(1.9, ^{
+		theShown		= [Explainer() shownExplanation];
+		theNumButtons	= CountButtons([[theMessage window] contentView]);
+		[[[theMessage buttons] firstObject] performClick:nil];
+		[NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0.0
+								windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+	});
+	Later(6.0, ^{
+		if ( ! theDoneFlag )
+		{
+			printf("    note:  the message's button didn't close it\n");
+			[NSApp stopModalWithCode:NSModalResponseStop];
+		}
+	});
+	(void) [theMessage runModal];
+	theDoneFlag = true;
+	CHECK(theNumButtons == 1, @"the message shows one button (%u)", theNumButtons);
+	CHECK(theShown != nil && [theShown isEqualToString:[[[theMessage buttons] firstObject] explanation]], @"which explains itself (“%@”)", theShown);
+	PutPointer(EmptyPoint());
+	RunFor(0.5);
+}
+
 static void TestMenu(NSString *aPictureFolder)
 {
 	NSMenu				*theMenu	= [gPopUp menu];
@@ -1474,6 +1538,7 @@ int main(int argc, const char *argv[])
 			TestPopover();
 			TestSheet();
 			TestAlert(thePictures);
+			TestMessages();
 			TestMenu(thePictures);
 			TestCorners(thePictures);
 			TestChoices(thePictures);

@@ -688,10 +688,13 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	if (theAction == @selector(commandAboutDeepTiling:))
 		return YES;
 
-	//	Added December 2026 (version 6.3.3)
+	//	Added December 2026 (version 6.3.3).  Since version 6.3.15 Settings…, the cheat sheet and a Help page
+	//	have a check mark while their windows are open.
 	if (theAction == @selector(commandSettings:))
+	{
+		[aMenuItem setState:([[CurvedSpacesSettingsWindowController sharedController] isInFront] ? NSControlStateValueOn : NSControlStateValueOff)];
 		return YES;
-	//	Since version 6.3.15 a Help page and the cheat sheet have a check mark while they're in sight.
+	}
 	if (theAction == @selector(commandCheatSheet:))
 	{
 		[aMenuItem setState:([[CurvedSpacesCheatSheetController sharedController] isInSight] ? NSControlStateValueOn : NSControlStateValueOff)];

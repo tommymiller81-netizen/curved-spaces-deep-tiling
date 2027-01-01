@@ -435,6 +435,7 @@ extern bool	DeepFieldWindowIsReachable(NSWindow *aWindow);
 //	the viewer mode, and the field's scale and place), for Side by Side, which brings it back as it was.
 - (NSDictionary *)windowState;
 - (void)restoreWindowState:(NSDictionary *)aState;
+- (void)refreshSyntheticControls;					//	since version 6.3.15:  the second row, when Side by Side goes on or off
 - (void)followMainView;
 - (void)openImageFile:(id)sender;					//	asks for an image file, then shows it
 - (NSString *)openImageAtPath:(NSString *)aPath;	//	nil when shown (asking for its scale if need be), or the reason not

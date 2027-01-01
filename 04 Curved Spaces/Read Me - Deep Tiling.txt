@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.14)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.15)
 ========================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -112,7 +112,7 @@ First Look, the Legacy Surveys' or the Digitized Sky Survey's (see "Sky
 cutouts" in the same section).  The window's Marks menu marks the objects whose
 redshifts NED, the NASA/IPAC Extragalactic Database, gives, in the colors that
 the main view gives redshifts (see "Redshift marks" in the same section).  Its
-Brightness and Faint parts (log) sliders bring out the faint parts of a field
+Brightness and Faint parts sliders bring out the faint parts of a field
 without changing its file, and its Blink menu shows a field in turn with a
 picture of the same place from one of those sky maps.  A note in the same
 section, "Arcs and circles", compares the arcs around the clusters in four of
@@ -279,19 +279,21 @@ Version 6.3.11 also has the fields ready at once.  At the top of Deep Field
 Downloads, Get Everything Ready downloads every field that isn't on this Mac
 and prepares every field's image ahead of time, one after another, so that
 each field shows the moment you choose it.  Two switches below it hold back
-what that costs:  Save downloads (a field is downloaded only when you ask for
-it) and Save disk space (a field's image is prepared when it's first shown,
-and only the prepared images of the fields shown last are kept, up to 1 GB).
-The button turns both off.  Until you set them, the switches are chosen for
-each Mac from its memory and the space free on its disk, and the window shows
-this Mac's numbers and the limits that follow from them:  work ahead of time
-leaves 10 GB or 5% of the disk free, whichever is more, and prepares a field
-ahead of time only if it needs at most 40% of the Mac's memory.  The program
-now downloads the two fields from ESA too, with one click, and the four large
-fields come first from the program's newest release on GitHub that carries
-their files (from the next release on).  The Downloads window no longer floats
-over the program's other windows, and its type is larger (see "Ready at once"
-under "The Deep Field window").
+what that costs:  Download only when I ask (a field is downloaded only when
+you ask for it;  called Save downloads before version 6.3.15) and Save disk
+space (a field's image is prepared when it's first shown, and only the
+prepared images of the fields shown last are kept, up to 1 GB).  The button
+turns both off (and since version 6.3.15, pressed again, on again as they
+were).  Until you set them, the switches are chosen for each Mac from its
+memory and the space free on its disk, and the window shows this Mac's numbers
+and the limits that follow from them:  work ahead of time leaves 10 GB or 5%
+of the disk free, whichever is more, and prepares a field ahead of time only
+if it needs at most 40% of the Mac's memory.  The program now downloads the
+two fields from ESA too, with one click, and the four large fields come first
+from the program's newest release on GitHub that carries their files (from the
+next release on).  The Downloads window no longer floats over the program's
+other windows, and its type is larger (see "Ready at once" under "The Deep
+Field window").
 
 Version 6.3.12 (not yet released) lets a row of Several per tile show up to
 1,024 objects a tile in every view of every space, where only the de Sitter
@@ -336,13 +338,25 @@ map to go there, Option-drag to look there, and scroll to move through the
 cuts, as through the slices of a CT scan (Window > Maps, Shift-Command-M;  see
 "The maps").
 
+Version 6.3.15 (not yet released) explains its controls.  Rest the pointer on
+a button, a list, a box or a menu's item for half a second, or come to one
+with the Tab key, and one or two plain sentences in large type say what it
+does and when to use it.  A click or a key hides them, and they come back when
+the pointer moves on that control again.  The key \ turns the explanations on
+or off from anywhere.  The Settings window has a new first page, Preferences,
+for how soon they appear and how large their letters are, for light or dark
+windows, and more.  Every button that turns something on now turns it off when
+it's pressed again, and brings back the settings from before;  it's colored
+while it's on.  Controls with puzzling names have clearer ones (see
+"Explanations and Preferences").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.14 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.15 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -464,11 +478,11 @@ each tab holds one subject and the panel with tabs needs less height.  The new
 View tab took Field of view, Draw out to, Draw deeper as the view narrows and
 Deepen automatically from the Tiling tab, and Show legend in the view and
 Legend Contents from the Space tab;  the flat comparison went from the Tiling
-tab to the Space tab;  and Show walls, Wall thickness, Color coding, Show self
-and the vertex figures went from the Objects tab to the Tiling tab, which
-leaves the Objects tab its rows of objects.  With tabs, the panel is now only
-as tall as its tallest tab needs (see "Screen" under "Computer requirements").
-Version 6.3.13 added the Synthetic tab.
+tab to the Space tab;  and Show walls, Wall thickness, Color coding, Show
+yourself and the vertex figures went from the Objects tab to the Tiling tab,
+which leaves the Objects tab its rows of objects.  With tabs, the panel is now
+only as tall as its tallest tab needs (see "Screen" under "Computer
+requirements").  Version 6.3.13 added the Synthetic tab.
 
 The Simple form has the Space tab's seven buttons, Field of view, Draw out to
 (with the count of tiles in view), each placement's checkbox, kind, size and
@@ -521,14 +535,17 @@ Space tab
                     drawing depth, so both views hold the same number of tiles:
                     r = 20.2 for D = 5, 39.4 for D = 6, 76.7 for D = 7 and
                     149 for D = 8.  "Same depth" draws it out to D, as in
-                    version 2.  Choose the button again to go back to the
-                    hyperbolic space, at the depth and with the view it had.
+                    version 2.  The button, Show the flat comparison, then
+                    reads Back to the hyperbolic space:  press it again to go
+                    back there, at the depth and with the view it had.
 
   Save This View... and Saved Views...
                     The same as Space > Save This View... (Shift-Command-S) and
                     Space > Saved Views... (Option-Command-S), since version
                     6.3.7 (see "Saved views").  Save This View... is dimmed
-                    while the flat comparison is shown.
+                    while the flat comparison is shown.  Saved Views... is
+                    colored while its window is open, and pressed again it
+                    closes the window (since version 6.3.15).
 
 
 View tab
@@ -672,7 +689,7 @@ Tiling tab
                     Each space keeps its own setting.  It applies to
                     hyperbolic spaces only.
 
-  Telescope depth, Build along this view, Back to full tiling
+  Telescope depth, Build along this view, Rebuild along this view
                     See "Telescope" below.
 
   Show walls        Shows or hides the walls of the tiles.
@@ -690,7 +707,9 @@ Tiling tab
                     Same wall colors in the view does the same (since version
                     6.3.14).
 
-  Show self         Shows or hides the observer's own images (as View > Self).
+  Show yourself (a colored dart)
+                    Shows or hides the observer's own images (as View > Self;
+                    called Show self before version 6.3.15).
 
   Show vertex figures
                     Shows or hides the vertex figures (as View > Vertex
@@ -745,11 +764,12 @@ Telescope (on the Tiling tab)
                     turn but not move.  The tab shows how far the view has
                     turned from the cone's axis and says when part of the
                     view lies outside the cone; "Rebuild along this view"
-                    then re-aims it.
-
-  Back to full tiling
-                    Rebuilds the full tiling, keeping your position and
-                    direction, and restores the drawing depth.
+                    then re-aims it.  The button is colored meanwhile, and
+                    reads Back to the full tiling:  pressed again, it rebuilds
+                    the full tiling, keeping your position and direction, and
+                    restores the drawing depth.  (Before version 6.3.15 that
+                    had a button of its own, and this one aimed the tiling
+                    again.)
 
   Point sources (Objects tab) keep distant objects visible, and hiding the
   walls keeps them from covering the objects.  On the eight cores of an Apple
@@ -816,25 +836,26 @@ Objects tab
                     Random or Evenly beside it (see "Filling some of the
                     tiles").  Fill... opens these settings, with the numbers
                     several per tile, for every row at once; it shows a check
-                    mark when they differ from the defaults, and Every Row's
-                    Fill to Its Default restores them.
+                    mark when they differ from the defaults, and Restore Every
+                    Row's Fill there restores them.
 
   A row's settings  The row's button in the Fill column opens a popover in four
                     parts.  Tiles filled, with the distance d from the start:
-                    Filled, Chosen (Random or Evenly), Tile numbers (shared
-                    with the other rows, the row's own, or the same as another
-                    row's), Trend (none, or linear or exponential in d up to
-                    D), Filled at D and D.  Number per tile, for rows several
-                    per tile:  Trend, Factor at D, D and Scatter (none,
-                    uniform, or exponential with mean 1).  Points in the tile,
-                    for rows several per tile:  Points (for rows 2 to 8, shared
-                    or its own), Spread (Random or Evenly spread), Each tile
-                    (Same in every tile or Different in each tile) and New
-                    positions.  Variety of the row's objects:  Orientation,
-                    Brightness, Size and Color, each with its sliders, Each
-                    tile, Images (for irregular galaxies) and New draws (see
-                    "Variety among the objects").  Restore This Row's Defaults
-                    gives all of them their defaults.
+                    Filled, Chosen (Random or Evenly), Which tiles (by the
+                    numbers shared with the other rows, by the row's own, or
+                    the same as another row's), Trend (none, or linear or
+                    exponential in d up to D), Filled at D and Distance D.
+                    Number per tile, for rows several per tile:  Trend, Factor
+                    at D, Distance D and Scatter (none, uniform, or
+                    exponential with mean 1).  Points in the tile, for rows
+                    several per tile:  Points (for rows 2 to 8, shared or its
+                    own), Spread (Random or Evenly spread), Each tile (Same in
+                    every tile or Different in each tile) and New positions.
+                    Variety of the row's objects:  Orientation, Brightness,
+                    Size and Color, each with its sliders, Each tile, Images
+                    (for irregular galaxies) and Vary again (see "Variety
+                    among the objects").  Restore This Row's Defaults gives
+                    all of them their defaults.
 
 
 Light tab
@@ -1020,9 +1041,9 @@ Light tab
                     The line below the checkbox gives the formulas in use and
                     the redshift at the drawing depth.
 
-  Brightness        1/16 to 256, like an exposure setting.  "1x" resets it.
-                    It acts on the synthetic deep field too, on its galaxies
-                    and its sky alike (since version 6.3.13).
+  Brightness        1/16 to 256, like an exposure setting.  Reset sets it back
+                    to 1.  It acts on the synthetic deep field too, on its
+                    galaxies and its sky alike (since version 6.3.13).
 
   Light background  A white background, as View > Light Background.  Images
                     fade towards white instead of black; point sources are
@@ -1039,15 +1060,17 @@ Light tab
 Synthetic tab (since version 6.3.13)
 
   The settings of the synthetic deep field (see "The synthetic deep field").
-  Each space keeps its own.  All but the checkbox and Beside the Real Field
-  are dimmed while the field is off.
+  Each space keeps its own.  All but the checkbox and Side by Side are dimmed
+  while the field is off.
 
   Show a synthetic deep field in place of the tiling
                     Also View > Synthetic Deep Field, and Synthetic deep field
                     in the Simple form.  Off by default.  In a space that
                     isn't hyperbolic the program offers to open Hyperbolic
                     First with the field, and in the flat comparison it goes
-                    back to the hyperbolic space.
+                    back to the hyperbolic space.  Turned off again, it brings
+                    the other space or the comparison back (since version
+                    6.3.15).
 
   Starting values   Closest to the Ultra Deep Field, the default, or Measured
                     nearby, unchanged.  Choosing one sets all the settings
@@ -1093,8 +1116,8 @@ Synthetic tab (since version 6.3.13)
                     Farther right, the picture is brighter.
 
   Faint parts       Raises the faint parts of the picture, from 0 to 1, on the
-                    same curve as the Deep Field window's Faint parts (log).
-                    0 by default.
+                    same curve as the Deep Field window's Faint parts.  0 by
+                    default.
 
   Hubble's blur     Blurs the picture as Hubble does, whose stars are 0.081
                     arcseconds wide.  On by default.
@@ -1111,11 +1134,14 @@ Synthetic tab (since version 6.3.13)
   Ultra Deep Field's Width
                     Narrows the field of view until the Hubble Ultra Deep
                     Field, 3.1 arcminutes wide, would fill the view (0.0517
-                    degree).
+                    degree).  Pressed again, it goes back to the width that
+                    the view had, which the button's name then gives (since
+                    version 6.3.15).
 
-  Beside the Real Field
-                    The same as Window > Deep Fields Side by Side (see "Beside
-                    a real field" under "The synthetic deep field").
+  Side by Side      The same as Window > Deep Fields Side by Side (see "Beside
+                    a real field" under "The synthetic deep field").  Pressed
+                    again, as End Side by Side, it puts back all that it
+                    changed (since version 6.3.15).
 
 
 Where the objects go
@@ -1257,10 +1283,10 @@ start, which is the center of the tile you are in:  Trend linear or
 exponential in d, from Filled at the start to Filled at D, and the value at D
 beyond D.  An exponential trend reaches no lower than 0.01%.
 
-Tile numbers:  rows whose tile numbers are shared (the default) use the same
-numbers, so they nest:  a row filled to 25% shows in some of the tiles of a row
-filled to 40%.  A row with numbers of its own, or with another row's, chooses
-its tiles independently of the rows whose numbers differ.
+Which tiles:  rows whose tiles' numbers are shared (the default) use the same
+numbers, so they nest:  a row filled to 25% shows in some of the tiles of a
+row filled to 40%.  A row with numbers of its own, or with another row's,
+chooses its tiles independently of the rows whose numbers differ.
 
 Number per tile, for rows several per tile:  a tile shows the row's Number
 times the trend's factor at d (linear or exponential in d, from 1 at the start
@@ -1287,14 +1313,14 @@ own;  the 7-bit count then holds at most 127.
 Variety among the objects
 -------------------------
 
-Each row draws 1,024 sets of variety from a seed of its own (New draws chooses
-a new seed):  a turn, a brightness factor, a size factor, a flattening, a tint
-and, for irregular galaxies, an image.  Each object takes one of them:  an
-object several per tile the draw of its point; the others, with Each tile set
-to the same objects, the draw of their number in the tile, and otherwise a draw
-that a number computed from the tile's position chooses.  So a tile shows the
-same objects in every tiling.  With no variety set (the default), every draw
-leaves the object as version 6.0.1 draws it.
+Each row draws 1,024 sets of variety from a seed of its own (Vary again
+chooses a new seed):  a turn, a brightness factor, a size factor, a
+flattening, a tint and, for irregular galaxies, an image.  Each object takes
+one of them:  an object several per tile the draw of its point; the others,
+with Each tile set to the same objects, the draw of their number in the tile,
+and otherwise a draw that a number computed from the tile's position chooses.
+So a tile shows the same objects in every tiling.  With no variety set (the
+default), every draw leaves the object as version 6.0.1 draws it.
 
 -   Orientation:  fixed, each object as its placement turns it, or Random, each
     object turned at random, uniformly over all directions (the cosine of the
@@ -1303,11 +1329,12 @@ leaves the object as version 6.0.1 draws it.
     are round.
 -   Brightness:  none; a log-normal law, the magnitudes normal with the chosen
     spread (in magnitudes); or Schechter's law (Schechter 1976, see "The galaxy
-    cluster"), L / L* drawn from the Schechter function with slope alpha, down
-    to the faint limit, in magnitudes below L* (5 mag is 0.01 L*).
+    cluster"), L / L* drawn from the Schechter function with slope alpha (the
+    slider Faint ones), down to the faint limit, in magnitudes below L* (5 mag
+    is 0.01 L*).
 -   Size:  none; random, the logarithm of the size normal with the chosen
-    spread (in dex); or Tied to brightness, the size proportional to L^beta,
-    with a spread in dex.
+    spread (in dex); or Tied to brightness, the size proportional to L^beta
+    (the slider Strength), with a spread in dex.
 -   Color:  none; a tint, which changes each object's color by amounts drawn
     with the chosen spread while keeping its luminance; or Two populations, red
     and blue, with the share of red objects and a spread.
@@ -1466,7 +1493,7 @@ Points (point sources, a quasar's nucleus, the stars) keep their size on the
 screen.  Each object is drawn in full detail whatever its size on the screen,
 and every galaxy cluster shows all of its galaxies, so a deep view with many
 objects takes longer to draw (see Limits).  The walls, the vertex figures and
-your own images (Show self) are drawn as before, where the optical geometry
+your own images (Show yourself) are drawn as before, where the optical geometry
 has them.  Each point of an object is drawn in its own direction at its own
 light-travel distance, so the walls and the objects hide one another as they
 should.  The panel's line "Objects in the de Sitter view" counts the objects
@@ -2066,22 +2093,22 @@ the view it had.  To keep a view under a name and come back to it later, see
 "Saved views" (since version 6.3.7).
 
 The spaces of the Space tab have defaults that differ from Weeks' in seven
-settings:  Show self is off, Fog is off, Inverse-square dimming is on, the wall
-thickness is 6.25% (Weeks' default is 75%), "Draw deeper as the view narrows"
-is on, Right-angle marks is on and the legend is shown.  Other spaces start
-with Weeks' defaults.  At the first launch
-of version 6, the settings and views that versions 4 and 5 saved for the Space
-tab's spaces are set aside, once, so that these spaces open with the new
-defaults and starting views; their measured build speeds (see "Long
-computations") are kept, and so are the states of other spaces.  A state of
-another space saved by version 4 or 5 opens with each placement showing the
-kind of object it showed (the first in the order of the Objects tab's menus, if
-it showed several), with that kind's settings; placements that showed nothing
-are hidden.  A state saved by version 6.0 draws as deep as its field of view
-allows (see Draw out to), and one saved with Point sources on shows point
-sources in each placement that it showed.  A state saved by version 6.1 or
-earlier opens with the de Sitter view off and with the distance law that
-follows the geometry, so it draws as it did.
+settings:  Show yourself is off, Fog is off, Inverse-square dimming is on, the
+wall thickness is 6.25% (Weeks' default is 75%), "Draw deeper as the view
+narrows" is on, Right-angle marks is on and the legend is shown.  Other spaces
+start with Weeks' defaults.  At the first launch of version 6, the settings
+and views that versions 4 and 5 saved for the Space tab's spaces are set
+aside, once, so that these spaces open with the new defaults and starting
+views; their measured build speeds (see "Long computations") are kept, and so
+are the states of other spaces.  A state of another space saved by version 4
+or 5 opens with each placement showing the kind of object it showed (the first
+in the order of the Objects tab's menus, if it showed several), with that
+kind's settings; placements that showed nothing are hidden.  A state saved by
+version 6.0 draws as deep as its field of view allows (see Draw out to), and
+one saved with Point sources on shows point sources in each placement that it
+showed.  A state saved by version 6.1 or earlier opens with the de Sitter view
+off and with the distance law that follows the geometry, so it draws as it
+did.
 
 Since version 6.0.1 the Space tab's seven spaces are in the Deep Tiling
 folder, which replaces the Basic folder (Spherical Cube moved to the
@@ -2217,16 +2244,19 @@ the keyboard (click it first):
   Shift-Command-D   Window > Deep Field
   Shift-Command-O   Window > Open Image in Deep Field...
   Command-/         Help > Cheat Sheet
+  \                 Help > Hover Explanations, on or off (the key above
+                    Return on an American keyboard;  since version 6.3.15)
 
 Command-H, Option-Command-H, Command-Q, Command-O, Command-F, Command-D,
 Command-C, Command-S, Command-R and Command-M are the keys of earlier versions;
 the others are new in version 6.3.3, but for Shift-Command-S and
-Option-Command-S, new in version 6.3.7, and Shift-Command-M, new in version
-6.3.14.  The other menu items have no key until one is set.  A held flying key
-repeats at the rate set in macOS (System Settings > Keyboard), but for Stop,
-which acts once each time its key goes down.  A flying key set without Shift,
-Option or Control works with them held too, as the arrow keys always have,
-unless that combination is set for another command.
+Option-Command-S, new in version 6.3.7, Shift-Command-M, new in version
+6.3.14, and \, new in version 6.3.15.  The other menu items have no key until
+one is set.  A held flying key repeats at the rate set in macOS (System
+Settings > Keyboard), but for Stop, which acts once each time its key goes
+down.  A flying key set without Shift, Option or Control works with them held
+too, as the arrow keys always have, unless that combination is set for another
+command.
 
 The game controller.  An Xbox controller, or another that macOS knows (a
 PlayStation controller, for one), flies while Curved Spaces Deep Tiling is the
@@ -2260,19 +2290,21 @@ limit.  The controller rests while a long computation runs, while a dialog
 waits for an answer, while a menu is open, and while another program is in
 front.
 
-The Settings window has two tabs.  Keys lists every command, those for flying
-first, then each menu's.  Double-click a command, or select it and click Set
-Key..., and press its new key, with any of Command, Option, Control and Shift.
-Delete takes the key away and Escape stops.  A key that belongs to another
-command is offered to the new one, and the other then has none.  Some keys
-are refused, with the reason:  a menu command's key needs Command or Control
-(an F key may stand alone);  a flying key can't use Command, since the menus
-take those keys;  Escape and Tab stay the program's;  and macOS keeps some
-keys for itself (Command-Space for Spotlight, Control with an arrow for
-Mission Control and the desktop spaces, Shift-Command-3, 4 and 5 for
-screenshots, Shift-Command-/ for the Help menu's search, F11 and others).  No
-Key and Default Key change the command selected, and Restore Defaults... gives
-every command its key back.
+The Settings window has three tabs.  Preferences, the first (since version
+6.3.15), is described in the next section.  Keys lists every command, those
+for flying first, then each menu's.  Double-click a command, or select it and
+click Set Key..., and press its new key, with any of Command, Option, Control
+and Shift.  Meanwhile the button is colored and reads Stop.  Delete takes the
+key away and Escape stops.  A key that belongs to another command is offered
+to the new one, and the other then has none.  Some keys are refused, with the
+reason:  a menu command's key needs Command or Control (an F key may stand
+alone);  a flying key can't use Command, since the menus take those keys;
+Escape and Tab stay the program's;  and macOS keeps some keys for itself
+(Command-Space for Spotlight, Control with an arrow for Mission Control and
+the desktop spaces, Shift-Command-3, 4 and 5 for screenshots, Shift-Command-/
+for the Help menu's search, F11 and others).  No Key and Default Key change
+the command selected, and Restore Defaults... gives every command its key
+back.
 
 Xbox Controller lists the buttons, each with a menu of the commands.  Below
 are what each stick does (Move forward, back and sideways;  Turn (look
@@ -2288,13 +2320,14 @@ Create button of a PlayStation controller, for its screenshots;  the program
 asks macOS to leave such a button to it while the button has a command, but
 Apple doesn't promise that macOS always does.
 
-Export Settings... and Import Settings... write the keys and the controller's
+Export Keys... and Import Keys... (called Export Settings... and Import
+Settings... before version 6.3.15) write the keys and the controller's
 settings to a text file and read them back, for another Mac or another
-account.  Each line holds one setting, such as "key view.fog opt+cmd+f",
-"pad a fly.stop" or "turn-speed 1.5";  lines that begin with # are notes.
-On import, a line that the program doesn't understand is left out, and it
-says how many were;  a setting the file doesn't name gets its default.  The
-program keeps the same text in its preferences, under the key "Keys and game
+account.  Each line holds one setting, such as "key view.fog opt+cmd+f", "pad
+a fly.stop" or "turn-speed 1.5";  lines that begin with # are notes.  On
+import, a line that the program doesn't understand is left out, and it says
+how many were;  a setting the file doesn't name gets its default.  The program
+keeps the same text in its preferences, under the key "Keys and game
 controller" (org.example.CurvedSpaces-DeepTiling).
 
 The cheat sheet.  Help > Cheat Sheet (Command-/) opens a window with the page,
@@ -2310,6 +2343,96 @@ typeface is Liberation Sans, Arial's metric twin, where a Mac prints in its
 system font).
 
 
+Explanations and Preferences
+----------------------------
+
+Hover explanations (since version 6.3.15).  When the pointer has rested on a
+button, a list, a box or a slider for half a second, a few words in large type
+beside it say what it does and when to use it, and if it's dimmed, why.  The
+item highlighted in an open menu is explained beside the menu.  Names that are
+cut short show in full.  An explanation hides at a click, at a key, and when
+the pointer leaves.  After a click or a key it comes back once the pointer has
+moved on the same control, by more than two points, and rests again.  A
+control that you reach with the Tab key or the arrow keys is explained too,
+after the same time.  (Tab stops only at text boxes and lists unless Keyboard
+navigation is on in System Settings > Keyboard.  That is the Mac's own
+setting, for all programs.)
+
+The explanations start on.  The key \, above Return on an American keyboard,
+turns them off and on again from anywhere in the program, and a short message
+says which way it went.  Help > Hover Explanations and the Preferences page do
+the same.  While you type in a box, \ types as usual.  The Settings window's
+Keys tab can give the command another key, or none.
+
+On/off buttons.  Since version 6.3.15 a button that turns something on turns
+it off when it's pressed again, and what it changed goes back to what it was.
+It's colored while it's on, in the Mac's accent color, and where its name says
+what a press will do, the name changes too:
+
+    while it's off                     while it's on
+    Show the flat comparison           Back to the hyperbolic space
+    Build along this view              Back to the full tiling
+    Side by Side                       End Side by Side
+    Ultra Deep Field's Width, and
+      Match Field of View              Back to ... Wide, the width before
+    Blink                              Blinking
+    Marks                              Marks, with a check mark
+    Get Everything Ready               Stop Getting Everything Ready, and once
+                                       all is ready, Stop Keeping ...
+    Download, or Resume                Cancel
+    Measure Speed                      Stop
+    Set Key...                         Stop
+
+Saved Views..., Downloads..., the Deep Field window's Settings..., Zoom In and
+Zoom Out keep their names.  The menus work the same way:  the items for a
+window, Settings..., Cheat Sheet and the Help pages among them, close it when
+they are chosen again, and have a check mark while it's in sight.  A checkbox
+has always shown its state, and pressed twice it leaves everything as it was.
+
+The Preferences page is the first tab of the Settings window (Settings...,
+Command-comma, in the Curved Spaces Deep Tiling menu).  Its choices hold at
+once, and the program remembers them:
+
+-   Show explanations of buttons, lists and boxes.  On to start.  The line
+    below names the key, as the Keys tab has it now.
+-   How soon they appear:  after a quarter of a second, half a second (to
+    start), one second or two.
+-   Size of their letters:  Regular, Large (to start), Larger or Largest, which
+    are 13, 16, 20 and 24 points.
+-   Windows and panels:  Follow This Mac (to start), Light or Dark.  The view
+    keeps its own background, black, or white with View > Light Background.
+    The Maps window follows the view, and the Deep Field window stays dark.
+-   How much the Deep Tiling panel shows:  Simple, Tabs (to start) or All Tabs
+    at Once, as in View > Deep Tiling Panel Layout.
+-   With the Deep Field window in front:  what the panel does, as in Window >
+    When the Deep Field Window Is in Front (see "Windows").
+-   Show How to Fly when the program opens.  On to start.
+-   Picture in the Dock, as in Window > Program Icon (see "The program's
+    icon").
+
+Back to the Usual Settings puts the choices on this page back to how the
+program comes, and changes nothing else:  the keys, the spaces and the views
+stay as they are.
+
+New names.  Version 6.3.15 gave clearer names to some controls:
+
+    before                             since version 6.3.15
+    Show self                          Show yourself (a colored dart)
+    Tile numbers (a row's settings)    Which tiles
+    D (a row's settings)               Distance D
+    The sliders alpha and beta of a
+      row's variety                    Faint ones, and Strength
+    New draws                          Vary again
+    Every Row's Fill to Its Default    Restore Every Row's Fill
+    1x (beside Brightness)             Reset
+    Beside the Real Field              Side by Side
+    Faint parts (log)                  Faint parts
+    As in the File                     Original Look
+    Save downloads                     Download only when I ask
+    Export Settings..., Import
+      Settings...                      Export Keys..., Import Keys...
+
+
 Windows
 -------
 
@@ -2322,11 +2445,12 @@ and later the items that macOS adds for arranging windows (Fill, Center, Move
 square at the left of the screen; after that it keeps the size and place you
 give it.
 
-The Deep Tiling panel, the How to Fly window, which opens at every launch, the
-Maps window and the Deep Field window (see "The Deep Field window") go beside
-the main window where the screen has room for them:  to its right or left, or
-above or below it, How to Fly next to the panel.  When the main window, moved
-or resized, covers one of them, that one moves beside it again once the window
+The Deep Tiling panel, the How to Fly window, which opens at every launch
+(unless the Preferences turn that off, since version 6.3.15), the Maps window
+and the Deep Field window (see "The Deep Field window") go beside the main
+window where the screen has room for them:  to its right or left, or above or
+below it, How to Fly next to the panel.  When the main window, moved or
+resized, covers one of them, that one moves beside it again once the window
 has been still for 0.3 s.  Where no free place is large enough, a panel covers
 as little of the main window as it can;  the Deep Tiling panel with tabs, 729
 points tall (698 in versions 6.3.6 to 6.3.12, 854 before), does not fit above
@@ -2364,10 +2488,11 @@ Command-D works while the Deep Field window is in front too (since version
 6.3.11).  Command-D, or the panel's close button, while the panel is aside is
 your own say:  the panel then shows or hides as you ask, and doesn't come back
 by itself.  A panel that stepped aside is not remembered as hidden at the next
-launch.  The choice is kept from launch to launch.  The Maps window (since
-version 6.3.14) does as the panel does.  Since version 6.3.11 the Deep Field
-Downloads window is a window like the program's others:  it no longer floats
-over them, and no longer hides while another program is active.
+launch.  The choice is kept from launch to launch, and is on the Preferences
+page too.  The Maps window (since version 6.3.14) does as the panel does.
+Since version 6.3.11 the Deep Field Downloads window is a window like the
+program's others:  it no longer floats over them, and no longer hides while
+another program is active.
 
 
 The maps
@@ -2471,8 +2596,11 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
     the window opens on.
 -   Match Field of View sets the main view's field of view to the field's width
     (to its height when the view is taller than wide), so that the field spans
-    the main view:  0.0517 degree for the Hubble Ultra Deep Field.
--   Downloads... opens the Deep Field Downloads window (below).
+    the main view:  0.0517 degree for the Hubble Ultra Deep Field.  Pressed
+    again, it puts the width back to what it was, which its name then gives
+    (since version 6.3.15).
+-   Downloads... opens the Deep Field Downloads window (below), and since
+    version 6.3.15 closes it when pressed again.
 -   Marks (since step C of the image-viewer plan) marks the objects whose
     redshifts NED gives, and lists the farthest of them (since step F;  see
     "Redshift marks" below).
@@ -2480,17 +2608,19 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
     the main view (see "The synthetic deep field").  Synthetic field in the
     main view shows it there or takes it away.  Side by Side puts the two
     windows next to each other, New Field brings another synthetic field, and
-    Settings... brings the Deep Tiling panel with its Synthetic tab.
--   Brightness and Faint parts (log), in the third row (since step E of the
+    Settings... brings the Deep Tiling panel with its Synthetic tab.  Side by
+    Side and Settings..., pressed again, put things back as they were (since
+    version 6.3.15).
+-   Brightness and Faint parts, in the third row (since step E of the
     image-viewer plan), change how the field is shown, not its file.
     Brightness multiplies the red, green and blue values of the image's
     pixels, 0 to 255 as its file stores them, from a quarter to 16 times;
-    values past 255 show as 255.  Faint parts (log) then lifts the faint
-    values on a logarithmic curve, 255 ln(1 + a x) / ln(1 + a) for a value x
-    from 0 to 1, with a from 0 at the left of the slider to 999 at the right:
-    at the right, 10 percent of white shows at 67 percent.  As in the File
-    sets both back.  The two settings stay from field to field and from launch
-    to launch, and the line below the field gives them when they are on.  They
+    values past 255 show as 255.  Faint parts then lifts the faint values on a
+    logarithmic curve, 255 ln(1 + a x) / ln(1 + a) for a value x from 0 to 1,
+    with a from 0 at the left of the slider to 999 at the right:  at the
+    right, 10 percent of white shows at 67 percent.  Original Look sets both
+    back.  The two settings stay from field to field and from launch to
+    launch, and the line below the field gives them when they are on.  They
     act on the values as stored, which in these files are not proportional to
     the light, so they show more or less, and don't measure it.  While the
     synthetic field shows in the main view, a change here sets its Brightness
@@ -2509,20 +2639,22 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
     newly chosen fits the window.  Scrolling, or a pinch on the trackpad, zooms
     the field about the pointer.  Zoom In and Zoom Out zoom it continuously
     about the middle, at the speed that Speed sets, from one doubling of the
-    scale in 20 seconds to two doublings a second, and Stop stops it;  the
-    speed can be changed while the zoom goes on.  Whole Field shows the whole
-    field, and the text at the right of the row gives the zoom:  at 100 percent
-    one pixel of the image fills one pixel of the screen.  The keys, after a
-    click in the field:  Space stops the zoom and starts it again, R reverses
-    it, ] and [ make it faster and slower by a factor of 1.5, + and - zoom by a
-    factor of 1.25, 0 shows the whole field and 1 its pixels one to a pixel of
-    the screen;  the arrow keys move the field as before.  The zoom stops by
-    itself at 16 pixels of the screen to a pixel of the image (closer for an
-    image smaller than the window) and at half the scale of the whole field.
-    Match Field of View is dimmed.  The mode and the speed are kept from launch
-    to launch.  Out of the viewer mode the field follows the main view again.
-    In either mode the green button at the top left has the window fill the
-    screen.
+    scale in 20 seconds to two doublings a second, and Stop, or the same
+    button pressed again, stops it;  the speed can be changed while the zoom
+    goes on.  Whole Field shows the whole field, and the text at the right of
+    the row gives the zoom:  at 100 percent one pixel of the image fills one
+    pixel of the screen.  The keys, after a click in the field:  Space stops
+    the zoom and starts it again, R reverses it, > and < (or . and ,) make it
+    faster and slower by a factor of 1.5 (up to version 6.3.14, ] and [ did,
+    and ] is beside the key \, which turns the explanations on or off), + and
+    - zoom by a factor of 1.25, 0 shows the whole field and 1 its pixels one
+    to a pixel of the screen;  the arrow keys move the field as before.  The
+    zoom stops by itself at 16 pixels of the screen to a pixel of the image
+    (closer for an image smaller than the window) and at half the scale of the
+    whole field.  Match Field of View is dimmed.  The mode and the speed are
+    kept from launch to launch.  Out of the viewer mode the field follows the
+    main view again, and is in the place where it was before.  In either mode
+    the green button at the top left has the window fill the screen.
 -   The navigator (since step F), at the top right while the field doesn't
     fit in the view:  the whole field, small, with the part in sight outlined
     in yellow.  Click or drag in it to go there.
@@ -2539,9 +2671,10 @@ degree (36 arcseconds), narrower than every field:  the Hubble Deep Field is
     The picture is placed on the field by where the two pictures' pixels are
     on the sky;  the line below the field says how far that placing is off at
     the field's corners, in the field's pixels, and gives the map's credit and
-    the line that CDS asks for.  Stop Blinking, or choosing another field,
-    stops it.  A field more than 10 degrees across isn't blinked, and a map
-    with nothing at that place gives no picture.
+    the line that CDS asks for.  Stop Blinking, the same map chosen again
+    (since version 6.3.15), or another field stops it.  A field more than 10
+    degrees across isn't blinked, and a map with nothing at that place gives
+    no picture.
 -   A scale bar, at most 160 points long, and below the field a line with its
     name, telescope and instrument, release date, scale and size, and its
     credit and terms.
@@ -2844,9 +2977,11 @@ another, and prepares the image of every field on this Mac ahead of time,
 the smallest first, so that each field shows the moment you choose it.  Below
 it are two switches:
 
--   Save downloads.  On, a field is downloaded only when you ask for it (its
-    row, a set, or its card in the Deep Field window).  Off, every field that
-    isn't on this Mac is downloaded ahead of time.
+-   Download only when I ask (called Save downloads before version 6.3.15).
+    On, a field is downloaded only when you ask for it (its row, a set, or its
+    card in the Deep Field window).  Off, every field that isn't on this Mac
+    is downloaded ahead of time;  turned on again, the switch stops a download
+    that the program began by itself (since version 6.3.15).
 -   Save disk space.  On, a field's image is prepared when it's first shown,
     which takes a moment, and only the prepared images of the fields shown
     last are kept, up to 1 GB:  those of the fields shown longest ago are
@@ -2854,13 +2989,17 @@ it are two switches:
     prepared ahead of time and kept.
 
 Get Everything Ready turns both switches off.  With both off the program keeps
-everything ready, and a field downloaded or added later is prepared too.  The
-button is dimmed once everything is ready.  Until you set a switch, it is
-chosen for this Mac, and says so:  Save downloads is on, and Save disk space is
-on when the disk has less than 50 GB free, or less than 10% of it.  The
-settings are each Mac's own, as all of the program's settings are, so that a
-Mac with much memory and disk can keep everything ready while another saves
-its disk.
+everything ready, and a field downloaded or added later is prepared too.
+Since version 6.3.15 the button turns all of it on and off:  while it's on
+it's colored, and reads Stop Getting Everything Ready, or Stop Keeping
+Everything Ready once all is ready, and pressed again it stops the downloads
+and puts the two switches back as they were.  What has been downloaded stays.
+When everything is ready already, and the button is off, it's dimmed.  Until
+you set a switch, it is chosen for this Mac, and says so:  Download only when
+I ask is on, and Save disk space is on when the disk has less than 50 GB free,
+or less than 10% of it.  The settings are each Mac's own, as all of the
+program's settings are, so that a Mac with much memory and disk can keep
+everything ready while another saves its disk.
 
 Below the switches the window gives this Mac's memory, the space free on its
 disk and the disk's size, and the limits that follow from them:
@@ -3018,18 +3157,22 @@ degrees, as in the tiling.  The legend gives the number of galaxies in the
 view and R, and the panel's status lines say what that R gives.  Saved and
 copied images, movies and saved views hold the field too.
 
-Beside a real field.  Window > Deep Fields Side by Side, Beside the Real Field
-in the Synthetic tab and Side by Side in the Deep Field window do the same:
-the main window, with the synthetic field, takes the left half of its screen
-and the Deep Field window the right half (they stay as they are if either is
-in full screen), and the field of view becomes the real field's width.  The
-Deep Field window opens on the Hubble Ultra Deep Field of 2004;  one that is
-open already keeps its field.  The Deep Tiling panel hides, so that it covers
-neither window, until Command-D brings it back, and so does the Maps window,
-until Shift-Command-M does.  From then on the two windows keep one scale as you
-zoom in either, and the Deep Field window's Brightness and Faint parts act on
-both.  New Field, in the Synthetic tab and in the Deep Field window, brings
-other galaxies, which shows how much such fields differ by chance.
+Beside a real field.  Window > Deep Fields Side by Side, and Side by Side in
+the Synthetic tab and in the Deep Field window, do the same:  the main window,
+with the synthetic field, takes the left half of its screen and the Deep Field
+window the right half (they stay as they are if either is in full screen), and
+the field of view becomes the real field's width.  The Deep Field window opens
+on the Hubble Ultra Deep Field of 2004;  one that is open already keeps its
+field.  The Deep Tiling panel hides, so that it covers neither window, until
+Command-D brings it back, and so does the Maps window, until Shift-Command-M
+does.  From then on the two windows keep one scale as you zoom in either, and
+the Deep Field window's Brightness and Faint parts act on both.  New Field, in
+the Synthetic tab and in the Deep Field window, brings other galaxies, which
+shows how much such fields differ by chance.  Since version 6.3.15 each of the
+three, chosen again, ends it and puts back all that it changed:  the two
+windows' places, the field and the place in it that the Deep Field window
+showed, the field of view, the brightness and the faint parts, the panel, the
+Maps window, and the space that the main window showed before.
 
 What is measured.  These are averages over nearby galaxies, with Hubble's
 constant taken as 70 kilometers per second per megaparsec:
@@ -5223,6 +5366,65 @@ Version 6.3.14 (not yet released):
     Q58, and G25);  .github/workflows/tests.yml (test 24, and the breakages on
     four computers);  the tests' Read Me.  They are not part of the program.
 
+Version 6.3.15 (not yet released):
+
+-   The hover explanations (see "Explanations and Preferences").
+    CurvedSpacesExplanations.c and CurvedSpacesExplanations.h (new):  when an
+    explanation shows and what hides it, where its box goes on the screen,
+    which key turns them on or off, the message, the choices of delay and
+    size, and what makes a good text.  CurvedSpacesExplained.m and
+    CurvedSpacesExplained.h (new):  each control's and menu item's text
+    (-setExplanation:), why it's dimmed, labels that explain the control
+    beside them, and on/off buttons (SetOnOffButton()).
+    CurvedSpacesExplainer.m and CurvedSpacesExplainer.h (new):  the box and
+    the message, which look 20 times a second where the pointer is, and hide
+    at a click or a key.  The preferences keep the choices under
+    "HoverExplanations", "HoverExplanations.Delay" and
+    "HoverExplanations.TextSize".
+-   CurvedSpacesPreferences.m and CurvedSpacesPreferences.h (new):  the
+    Preferences page, in the Settings window;  light or dark windows
+    ("WindowColors"), and whether How to Fly opens at launch
+    ("HowToFlyAtLaunch").  CurvedSpacesSettings.m:  the page as the window's
+    first tab, whose smallest size is now 640 by 660 points, and Set Key...,
+    which stops when pressed again.
+-   CurvedSpacesControls.c and CurvedSpacesControls.h:  the command Hover
+    Explanations, with the key \, the explanation of every command, and two
+    lines on them in the cheat sheet.
+-   CurvedSpacesWindowController.m, CurvedSpacesDeepField.m,
+    CurvedSpacesSavedViews.m, CurvedSpacesMapsWindow.m and
+    CurvedSpacesSettings.m:  an explanation for each control, list, menu item
+    and question's button, in place of the tool tips;  the clearer names;  and
+    the on/off buttons, which bring back what was there before:  Side by Side
+    (-endSideBySide), the synthetic field, the telescope tiling, the widths
+    (DeepFieldRememberWidth()), the viewer mode's place, Always Open on This
+    Field, the zoom, Blink, and the downloads ahead of time, which stop at
+    once when they're turned off.  The viewer mode's keys > and <.  Each
+    irregular galaxy's credit is in this Read Me now, since most are too long
+    for an explanation.
+-   CurvedSpacesAppDelegate-Mac.m:  Help > Hover Explanations;  the menu
+    items' explanations;  the four choices of the Preferences page that belong
+    to other parts of the program;  and the windows' menu items, which close
+    their window when chosen again.
+-   CurvedSpacesRenderer.m, and in Shared GeometryGamesRenderer.m and
+    GeometryGamesWindowController.m:  explanations for the questions about the
+    GPU functions and for the picture's size in the panel that saves an image.
+-   CurvedSpacesExplanationsTest.m (new):  test 27, which runs only when the
+    program starts with the argument -ExplanationsTestFolder.
+-   build-mac.sh:  version 6.3.15 (build 38), with CurvedSpacesExplanations.c,
+    CurvedSpacesExplained.m, CurvedSpacesExplainer.m, CurvedSpacesPreferences.m
+    and CurvedSpacesExplanationsTest.m among its source files.  The Xcode
+    project has those files too, and its Mac target version 6.3.15 (38).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version, and the key \.
+-   Tests - de Sitter view:  test-explanations.c and support/explanations.py
+    (new, test 25);  support/mac/test-explainer.m and test-explainer.sh (new,
+    test 26);  support/ci/explanations.sh (new, test 27);  tests 10, 11, 12,
+    14, 15 and 22, which follow the new names and press every on/off button
+    twice;  run-tests.sh (test 25, and two of the compiler's checks for writes
+    past the end of an array in the Linux tests);  support/breakages.py (R01
+    to R46);  .github/workflows/tests.yml (tests 26 and 27);  the tests' Read
+    Me.  They are not part of the program.
+
 
 Timings and memory
 ------------------
@@ -5324,6 +5526,11 @@ memory in all for the 90,130 galaxies of a 90-degree view with the budget of
 100,000, 143 MB for 899,742 with 1,000,000, and 393 MB for 2,698,815 with
 10,000,000 (on Linux).  The viewer keeps three more copies of each picture, 21
 MB each at that size, for the GPU.
+
+The hover explanations (since version 6.3.15) look where the pointer is 20
+times a second while the program is in front.  On GitHub's Mac that took 1.0
+to 1.3 percent of one core while nothing moved, and 0 to 0.1 percent with them
+off.
 
 The maps (since version 6.3.14) cost little.  In two runs on GitHub's Mac,
 working them out took 0.05 and 0.09 thousandths of a second, and drawing them

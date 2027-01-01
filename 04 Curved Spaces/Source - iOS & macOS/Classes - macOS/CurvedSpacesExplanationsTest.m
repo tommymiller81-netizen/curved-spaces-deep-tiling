@@ -390,8 +390,37 @@ static NSUInteger IndexOfButton(NSButton *aButton)	//	among the buttons of its w
 
 static NSString *KindOf(NSView *aView)
 {
-	//	The same for a control that a window has made anew:  the window, the class, the name and the explanation
-	return [NSString stringWithFormat:@"%@ | %@ | %@", [[aView window] title], NameOf(aView), [aView explanation]];
+	//	The same for a control that a window has made anew:  the window, the class, the name and the explanation,
+	//	without what changes meanwhile (the field in the Deep Field window's title, and what the explanation says of now)
+	NSString	*theWindow		= [[[[aView window] title] componentsSeparatedByString:@":"] firstObject],
+				*theExplanation	= [[[aView explanation] componentsSeparatedByString:@" Now "] firstObject];
+
+	return [NSString stringWithFormat:@"%@ | %@ | %@", theWindow, NameOf(aView), theExplanation];
+}
+
+static NSString *WhatLiesAt(NSView *aView)	//	for messages:  what the pointer finds at the control's middle
+{
+	NSRect		theFrame	= ScreenFrame(aView, [aView bounds]);
+	NSPoint		thePoint	= NSMakePoint(round(NSMidX(theFrame)), round(NSMidY(theFrame)));
+	NSInteger	theNumber	= [NSWindow windowNumberAtPoint:thePoint belowWindowWithWindowNumber:0];
+	NSWindow	*theWindow	= [NSApp windowWithWindowNumber:theNumber];
+	NSView		*theHit		= [FrameViewOf(theWindow) hitTest:[theWindow convertPointFromScreen:thePoint]];
+
+	return [NSString stringWithFormat:@"it's at %@ on the screen%@, where the window %ld, “%@” (%@), has a view of the class %@", NSStringFromRect(theFrame),
+				([aView window] == nil ? @", in no window" : [[aView window] isVisible] ? @"" : @", in a window that is out of sight"),
+				(long) theNumber, [theWindow title], NSStringFromClass([theWindow class]), NSStringFromClass([theHit class])];
+}
+
+//	The Downloads window makes its contents anew whenever something changes.  So a view that fills a window
+//	stands for whatever fills that window at the time.
+static NSWindow *WindowFilledBy(NSView *aView)
+{
+	return ([[aView window] contentView] == aView ? [aView window] : nil);
+}
+
+static NSView *ViewNow(NSView *aView, NSWindow *aWindow)	//	aWindow as WindowFilledBy() gave it at first
+{
+	return (aWindow != nil ? [aWindow contentView] : aView);
 }
 
 static void ChooseInList(NSPopUpButton *aList, NSInteger anIndex)
@@ -622,40 +651,46 @@ static void CheckShownExplanation(NSString *aName, NSPoint aPoint, bool aListFla
 			NSStringFromRect(theBox), NSStringFromRect(theControl));
 }
 
-static void RestOn(NSView *aView)
+static bool RestOn(NSView *aView)	//	false if the control has gone, because its window has made its contents anew
 {
 	NSString	*theName	= NameOf(aView),
+				*theKind	= KindOf(aView),
 				*theOwn;
 	NSPoint		thePoint;
-	bool		theLabelFlag;
+	bool		theFoundFlag,
+				theLabelFlag;
 
+	theFoundFlag = FindPlaceOn(aView, &thePoint);
+	if ([aView window] == nil)
+		return false;
 	[gVisited addObject:aView];
-	[gVisitedKinds addObject:KindOf(aView)];
+	[gVisitedKinds addObject:theKind];
 	gNumRests++;
 	if ([aView isKindOfClass:[NSControl class]] && ! [(NSControl *) aView isEnabled])
 		gNumDimmed++;
-	if ( ! FindPlaceOn(aView, &thePoint) )
+	if ( ! theFoundFlag )
 	{
-		CHECK(false, @"%@:  the pointer can't touch it (at %@ on the screen)", theName, NSStringFromRect(ScreenFrame(aView, [aView bounds])));
-		return;
+		CHECK(false, @"%@:  the pointer can't touch it (%@)", theName, WhatLiesAt(aView));
+		return true;
 	}
 	PutPointer(thePoint);
 	if ([Explainer() explanationAtPoint:thePoint controlFrame:NULL] == nil)
 	{
 		CHECK(false, @"%@:  it has no explanation", theName);
-		return;
+		return true;
 	}
 	if ( ! ExplanationShows(thePoint) )
 	{
 		CHECK(false, @"%@:  its explanation doesn't show (it's “%@”, and “%@” shows;  the pointer is at %@)", theName,
 			[Explainer() explanationAtPoint:thePoint controlFrame:NULL], [Explainer() shownExplanation], NSStringFromPoint([NSEvent mouseLocation]));
-		return;
+		return true;
 	}
 	theOwn = [aView explanation];
 	if (theOwn != nil && ! [aView isKindOfClass:[NSTableView class]])
 		CHECK([[Explainer() shownExplanation] hasPrefix:theOwn], @"%@:  another text shows (“%@” for “%@”)", theName, [Explainer() shownExplanation], theOwn);
 	theLabelFlag = [aView isKindOfClass:[NSTextField class]] && ! [(NSTextField *) aView isEditable] && ! [[(NSTextField *) aView stringValue] hasSuffix:@":"];
 	CheckShownExplanation(theName, thePoint, [aView isKindOfClass:[NSTableView class]], theLabelFlag);
+	return true;
 }
 
 static void RestOnTabs(NSTabView *aTabView)
@@ -715,7 +750,7 @@ static void RestOnRowsOf(NSTableView *aTable)
 			if (theCell == nil || ([theCell explanation] == nil && ([theCell isKindOfClass:[NSTextField class]] || ! [theCell isKindOfClass:[NSControl class]])))
 				continue;
 			if ( ! [theCell isKindOfClass:[NSTextField class]] || theRow < 3)
-				RestOn(theCell);
+				(void) RestOn(theCell);
 			else
 			{
 				theFault = WhatIsWrongWithExplanation([[theCell explanation] UTF8String]);
@@ -726,29 +761,51 @@ static void RestOnRowsOf(NSTableView *aTable)
 
 static void RestOnAllIn(NSView *aView, NSString *aWhere)	//	on those that the pointer hasn't rested on yet
 {
-	NSArray<NSView *>	*theControls;
-	NSUInteger			theNumRests;
-	unsigned int		theRound;
+	//	The window may make its controls anew meanwhile.  Then each new one is known by its kind and by how many
+	//	of that kind come before it.
+	NSWindow					*theWindow	= WindowFilledBy(aView);
+	NSMutableSet<NSString *>	*theDone	= [NSMutableSet set];
+	NSCountedSet<NSString *>	*theSeen;
+	NSArray<NSView *>			*theControls;
+	NSString					*theKind;
+	unsigned int				theRound;
+	bool						theAnewFlag	= true,		//	the controls have been made anew
+								theRestFlag	= true;		//	the pointer has rested on one in this round
 
 	gWhere = aWhere;
 	PutPointerAway();
-	for (theRound = 0; theRound < 3; theRound++)	//	(a window may make its controls anew meanwhile:  then those too)
+	for (theRound = 0; theRound < 100 && (theAnewFlag || theRestFlag); theRound++)
 	{
-		theControls = ControlsIn(aView);
+		theAnewFlag	= false;
+		theRestFlag	= false;
+		theControls	= ControlsIn(ViewNow(aView, theWindow));
+		theSeen		= [NSCountedSet set];
 		if (theRound == 0)
 			CHECK([theControls count] > 0, @"it has controls");
-		theNumRests = 0;
 		for (NSView *theControl in theControls)
-			if ( ! [gVisited containsObject:theControl] && [theControl window] != nil )
+		{
+			if ([theControl window] == nil)
 			{
-				RestOn(theControl);
-				if ([theControl isKindOfClass:[NSTableView class]])
-					RestOnRowsOf((NSTableView *) theControl);
-				theNumRests++;
+				theAnewFlag = true;
+				break;
 			}
-		if (theNumRests == 0)
-			break;
+			theKind = KindOf(theControl);
+			[theSeen addObject:theKind];
+			theKind = [NSString stringWithFormat:@"%@ | %lu", theKind, (unsigned long) [theSeen countForObject:theKind]];
+			if ([gVisited containsObject:theControl] || [theDone containsObject:theKind])
+				continue;
+			if ( ! RestOn(theControl) )
+			{
+				theAnewFlag = true;
+				break;
+			}
+			[theDone addObject:theKind];
+			theRestFlag = true;
+			if ([theControl isKindOfClass:[NSTableView class]])
+				RestOnRowsOf((NSTableView *) theControl);
+		}
 	}
+	CHECK(theRound < 100, @"the pointer comes to an end with it");
 }
 
 
@@ -758,6 +815,13 @@ static void RestOnAllIn(NSView *aView, NSString *aWhere)	//	on those that the po
 static id PropertyOf(id anObject)	//	what can be compared
 {
 	return (anObject != nil ? anObject : [NSNull null]);
+}
+
+static NSString *WithoutTime(NSString *aTitle)
+{
+	//	The depths' lists say how long a tiling takes, which comes and goes as this Mac's speed is measured at
+	//	each build:  "11  (2.9 million tiles, 991 MB, about 5 s)".
+	return [aTitle stringByReplacingOccurrencesOfString:@", about [^)]*" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, [aTitle length])];
 }
 
 static NSDictionary *Snapshot(void)
@@ -811,7 +875,7 @@ static NSDictionary *Snapshot(void)
 		for (NSView *theControl in ControlsIn([theWindow contentView]))
 		{
 			if ([theControl isKindOfClass:[NSPopUpButton class]])
-				theValue = [NSString stringWithFormat:@"%@, %s", [(NSPopUpButton *) theControl title], ([(NSControl *) theControl isEnabled] ? "ready" : "dimmed")];
+				theValue = [NSString stringWithFormat:@"%@, %s", WithoutTime([(NSPopUpButton *) theControl title]), ([(NSControl *) theControl isEnabled] ? "ready" : "dimmed")];
 			else
 			if ([theControl isKindOfClass:[NSButton class]])
 				theValue = [NSString stringWithFormat:@"%@, %s, %s", [(NSButton *) theControl title], ([(NSButton *) theControl state] == NSControlStateValueOn ? "on" : "off"),
@@ -832,6 +896,7 @@ static NSDictionary *Snapshot(void)
 	for (NSString *theKey in [theSaved allKeys])
 		if ([theKey hasPrefix:@"NS"] || [theKey hasPrefix:@"Apple"])
 			[theSaved removeObjectForKey:theKey];	//	(macOS's own:  where windows were, and the like)
+	theSaved[kPrefControlSettings] = [[CurvedSpacesControlSettings sharedSettings] settingsText];	//	(saved from the first change on)
 	theWhole[@"saved"] = theSaved;
 
 	return theWhole;
@@ -954,19 +1019,25 @@ static NSButton *SameButton(NSButton *aButton, NSWindow *aWindow, NSUInteger anI
 static bool FindPlaceToClick(NSButton *aButton, NSPoint *aPoint)
 {
 	//	A checkbox takes clicks on its box and on its name, but not beyond the name's end, which may be
-	//	anywhere in its frame.  So the box it is.
-	NSRect	theBox	= [(NSButtonCell *) [aButton cell] imageRectForBounds:[aButton bounds]];
-	NSPoint	thePoint;
+	//	anywhere in its frame.  So the box it is, and what covers the box moves aside.
+	NSRect	theBox	= [(NSButtonCell *) [aButton cell] imageRectForBounds:[aButton bounds]],
+			theFrame;
+	int		i;
 
 	if ( ! FindPlaceOn(aButton, aPoint) )
 		return false;
 	if ([aButton isBordered] || NSIsEmptyRect(theBox) || NSWidth(theBox) > 40.0)
 		return true;
-	theBox		= ScreenFrame(aButton, theBox);
-	thePoint	= NSMakePoint(round(NSMidX(theBox)), round(NSMidY(theBox)));
-	if (PointerTouches(aButton, thePoint))
-		*aPoint = thePoint;
-	return true;
+	for (i = 0; i < 2; i++)
+	{
+		theFrame	= ScreenFrame(aButton, theBox);
+		*aPoint		= NSMakePoint(round(NSMidX(theFrame)), round(NSMidY(theFrame)));
+		if (NSPointInRect(*aPoint, ScreenRoom()) && PointerTouches(aButton, *aPoint))
+			return true;
+		if (i == 0)
+			MoveCoversAway(aButton);
+	}
+	return false;
 }
 
 static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhich)
@@ -980,7 +1051,7 @@ static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhic
 
 	if ( ! FindPlaceToClick(aButton, &thePoint) )
 	{
-		CHECK(false, @"%@:  the pointer can't touch it for the %@ click", aName, aWhich);
+		CHECK(false, @"%@:  the pointer can't touch it for the %@ click (%@)", aName, aWhich, WhatLiesAt(aButton));
 		return;
 	}
 	PutPointer(thePoint);
@@ -1030,15 +1101,20 @@ static void PressTwice(NSButton *aButton, bool aSameViewFlag)
 	NSPoint					thePoint;
 
 	gNumPressed++;
-	if ( ! FindPlaceOn(aButton, &thePoint) )	//	(what covers it moves aside before everything is noted)
+	theIndex = IndexOfButton(aButton);
+	if ( ! FindPlaceToClick(aButton, &thePoint) )	//	(what covers it moves aside before everything is noted)
 	{
-		CHECK(false, @"%@:  the pointer can't touch it", theName);
+		CHECK(false, @"%@:  the pointer can't touch it (%@)", theName, WhatLiesAt(aButton));
 		return;
 	}
 	if ([theWindow canBecomeKeyWindow] && ! ([theWindow isKindOfClass:[NSPanel class]] && [(NSPanel *) theWindow becomesKeyOnlyIfNeeded]))
 		[theWindow makeKeyWindow];
 	PutPointerAway();
 	RunFor(0.2);
+	aButton = SameButton(aButton, theWindow, theIndex, @[theTitle]);	//	(the window may have made it anew)
+	CHECK(aButton != nil, @"%@:  it has gone", theName);
+	if (aButton == nil)
+		return;
 	theIndex	= IndexOfButton(aButton);
 	theBefore	= Snapshot();
 	ClickWithPointer(aButton, theName, @"first");
@@ -1081,6 +1157,7 @@ static NSArray<NSButton *> *OnOffButtonsIn(NSView *aView)
 static void PressAllTwice(NSView *aView, NSString *aWhere)
 {
 	//	Each on/off button that can be pressed, by its number (a window may make its controls anew meanwhile)
+	NSWindow			*theWindow	= WindowFilledBy(aView);
 	NSArray<NSButton *>	*theButtons;
 	NSUInteger			theCount,
 						i;
@@ -1089,10 +1166,10 @@ static void PressAllTwice(NSView *aView, NSString *aWhere)
 	theCount	= [OnOffButtonsIn(aView) count];
 	for (i = 0; i < theCount; i++)
 	{
-		theButtons = OnOffButtonsIn(aView);
+		theButtons = OnOffButtonsIn(ViewNow(aView, theWindow));
 		CHECK([theButtons count] == theCount, @"it still has its %lu on/off buttons (%lu)", (unsigned long) theCount, (unsigned long) [theButtons count]);
 		if (i < [theButtons count] && [theButtons[i] isEnabled])
-			PressTwice(theButtons[i], ! ([[theButtons[i] title] isEqualToString:@"Zoom In"] || [[theButtons[i] title] isEqualToString:@"Zoom Out"]));
+			PressTwice(theButtons[i], true);
 	}
 }
 
@@ -1144,7 +1221,7 @@ static void PressPopoverTwice(NSButton *aButton, NSPopover *(^aPopover)(void))
 	gNumPressed++;
 	if (aButton == nil || ! FindPlaceOn(aButton, &thePoint))
 	{
-		CHECK(false, @"%@:  the pointer can't touch it", theName);
+		CHECK(false, @"%@:  the pointer can't touch it (%@)", theName, WhatLiesAt(aButton));
 		return;
 	}
 	PutPointer(thePoint);
@@ -1429,7 +1506,7 @@ static void WalkMenu(NSMenu *aMenu, NSString *aName)
 				NSStringFromRect([theBoxes[i] rectValue]));
 	}
 	for (NSMenuItem *theItem in [aMenu itemArray])	//	those that can't be chosen now, which the arrow key passes over
-		if ( ! [theItems containsObject:theItem] && [theItem submenu] == nil && IsOurOwn(theItem) )
+		if ( ! [theItems containsObject:theItem] && ! [theItem isHidden] && [theItem submenu] == nil && IsOurOwn(theItem) )
 		{
 			gNumItems++;
 			CHECK([theItem explanation] != nil && WhatIsWrongWithExplanation([[theItem explanation] UTF8String]) == NULL,
@@ -1669,6 +1746,43 @@ static NSButton *RowButton(NSView *aView)	//	the first row's "…" that can be p
 	return nil;
 }
 
+static void TestObjectRows(NSView *aTab)
+{
+	//	Add a kind, until the tab shows all eight rows of objects several per tile.  The pointer rests on those
+	//	that have come, and their boxes are pressed twice.  Then the rows' own buttons remove them again.
+	NSArray<NSButton *>	*theFirstBoxes	= OnOffButtonsIn(aTab);
+	NSButton			*theAddButton	= ButtonTitled(aTab, @"Add a kind"),
+						*theLast;
+	unsigned int		theNumAdded		= 0,
+						i;
+
+	gWhere = @"the Objects tab with all of its rows";
+	CHECK([theAddButton isEnabled], @"it has the button Add a kind");
+	while ([theAddButton isEnabled] && theNumAdded < 2 * MAX_SEVERAL_KINDS)
+	{
+		Press(theAddButton);
+		theNumAdded++;
+	}
+	CHECK(theNumAdded > 0 && theNumAdded < MAX_SEVERAL_KINDS, @"%u rows have come, and then the button is dimmed", theNumAdded);
+	RestOnAllIn(aTab, gWhere);
+	for (NSButton *theBox in OnOffButtonsIn(aTab))
+		if ( ! [theFirstBoxes containsObject:theBox] && [theBox isEnabled] )
+			PressTwice(theBox, true);
+	for (i = 0; i < theNumAdded; i++)
+	{
+		theLast = nil;
+		for (NSView *theControl in ControlsIn(aTab))
+			if ([theControl isKindOfClass:[NSButton class]] && [[(NSButton *) theControl title] isEqualToString:@"−"]
+			 && (theLast == nil || [theControl tag] > [theLast tag]))
+			{
+				theLast = (NSButton *) theControl;
+			}
+		CHECK(theLast != nil, @"a row has the button that removes it");
+		Press(theLast);
+	}
+	CHECK([OnOffButtonsIn(aTab) isEqualToArray:theFirstBoxes], @"the rows have gone again");
+}
+
 static void TestPanel(void)
 {
 	NSTabView		*theTabs;
@@ -1724,6 +1838,8 @@ static void TestPanel(void)
 		PressAllTwice(theTab, theText);
 		if (i == 0)
 			TestSpaces(theTab, theText);
+		if (i == 3)
+			TestObjectRows(theTab);
 	}
 	CHECK(theMenuFlag, @"the sliders have a menu of their own");
 	RestOnAllIn([gController valueForKey:@"itsBottomView"], @"the panel's bottom");
@@ -1883,7 +1999,8 @@ static void TestDeepField(void)
 {
 	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
 	NSWindow			*theWindow;
-	NSButton			*theButton;
+	NSButton			*theButton,
+						*theZoomButton;
 	NSPopUpButton		*theBlinkList,
 						*theMarksList;
 	NSString			*thePath;
@@ -1900,12 +2017,30 @@ static void TestDeepField(void)
 	RestOnAllIn([theWindow contentView], @"the Deep Field window");
 	WritePicture(@"explanation-deep-field.jpg", nil);
 	PressAllTwice([theWindow contentView], @"the Deep Field window");
-	theButton = ButtonTitled([theWindow contentView], @"Zoom Out");
-	CHECK([theButton isEnabled], @"Zoom In has brought the view nearer, so Zoom Out can be pressed");
-	if ([theButton isEnabled])
-		PressTwice(theButton, false);
-	gWhere = @"the Deep Field window";
-	Press(ButtonTitled([theWindow contentView], @"Whole Field"));
+
+	//	The viewer mode has buttons that are dimmed without it.  Zoom In and Zoom Out stop when they're pressed
+	//	again, and the new scale is what they're for.
+	gWhere		= @"the Deep Field window in its viewer mode";
+	theButton	= ButtonTitled([theWindow contentView], @"Viewer mode");
+	CHECK([theButton isEnabled] && [theButton state] == NSControlStateValueOff, @"it can be turned on");
+	Press(theButton);
+	CHECK([Field() viewerMode], @"and it's on");
+	for (NSView *theControl in ControlsIn([theWindow contentView]))
+		[gVisited removeObject:theControl];
+	RestOnAllIn([theWindow contentView], gWhere);
+	for (NSString *theTitle in @[@"Whole Field", @"Zoom In", @"Zoom Out", @"Whole Field"])
+	{
+		theZoomButton = ButtonTitled([theWindow contentView], theTitle);
+		CHECK([theZoomButton isEnabled], @"%@ can be pressed", theTitle);
+		if ( ! [theZoomButton isEnabled] )
+			continue;
+		if ([theTitle isEqualToString:@"Whole Field"])
+			Press(theZoomButton);
+		else
+			PressTwice(theZoomButton, false);
+	}
+	Press(theButton);
+	CHECK( ! [Field() viewerMode], @"and off again");
 	WalkMenu([[Field() fieldPopUp] menu], @"of the fields");
 
 	TestMissingFields(theWindow);
@@ -2083,6 +2218,7 @@ static void TestSettings(void)
 	NSTabView		*theTabs;
 	NSTableView		*theTable	= nil;
 	NSInteger		i;
+	NSUInteger		theRow;
 	NSString		*theText;
 
 	gWhere = @"the Settings window";
@@ -2101,12 +2237,18 @@ static void TestSettings(void)
 		[theTabs selectTabViewItemAtIndex:i];
 		RunFor(0.3);
 		theText = [NSString stringWithFormat:@"the Settings window's %@ tab", [[theTabs selectedTabViewItem] label]];
-		if (i == 1)	//	the keys' buttons work on a chosen command
+		if (i == 1)	//	the keys' buttons work on a chosen command, here one of the menus'
 		{
 			for (NSView *theControl in ControlsIn([[theTabs selectedTabViewItem] view]))
 				if ([theControl isKindOfClass:[NSTableView class]])
 					theTable = (NSTableView *) theControl;
-			[theTable selectRowIndexes:[NSIndexSet indexSetWithIndex:2] byExtendingSelection:NO];
+			theRow = [(NSArray *) [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsKeyRows"] indexOfObject:@((NSInteger) CommandWireframes)];
+			CHECK(theTable != nil && theRow != NSNotFound, @"its list has the command Wireframes");
+			if (theRow != NSNotFound)
+			{
+				[theTable selectRowIndexes:[NSIndexSet indexSetWithIndex:theRow] byExtendingSelection:NO];
+				[theTable scrollRowToVisible:(NSInteger) theRow];
+			}
 			RunFor(0.2);
 		}
 		RestOnAllIn([[theTabs selectedTabViewItem] view], theText);
@@ -2153,14 +2295,104 @@ static void TestSettings(void)
 	HidePanels(false);
 }
 
+static NSButton *ProgressButton(void)	//	in the window of a long computation, if it's there
+{
+	NSButton	*theButton;
+
+	for (NSWindow *theWindow in [NSApp windows])
+		if ([theWindow isVisible])
+		{
+			theButton = ButtonTitled([theWindow contentView], @"Cancel (Esc)");
+			if (theButton != nil)
+				return theButton;
+		}
+	return nil;
+}
+
+static void TestProgressWindow(NSPopUpButton *aList)
+{
+	//	While the program computes, it looks at its events only now and then, twenty times a second.  The pointer
+	//	rests on the button, whose explanation must come all the same, and then the button is pressed.  The test
+	//	does all this from a timer, without holding the computation up.
+	__block NSButton		*theButton	= nil;
+	__block NSPoint			thePoint	= NSZeroPoint;
+	__block double			theStart	= 0.0,	//	when the pointer came to the button
+							theDelay	= -1.0;	//	until its explanation showed
+	__block unsigned int	theTicks	= 0;
+	__block bool			theDoneFlag	= false;
+	NSInteger				theDeepest	= -1,
+							i;
+	NSTimer					*theTimer;
+	NSDictionary			*theBefore;
+	NSArray					*theDifferences;
+
+	gWhere = @"the progress window";
+	for (i = 0; i < [aList numberOfItems]; i++)	//	the deepest tiling that can be built here, if it isn't the one shown
+		if ([[aList itemAtIndex:i] isEnabled] && i != [aList indexOfSelectedItem] && [[aList itemAtIndex:i] tag] > 0
+		 && (theDeepest < 0 || [[aList itemAtIndex:i] tag] > [[aList itemAtIndex:theDeepest] tag]))
+		{
+			theDeepest = i;
+		}
+	CHECK(theDeepest >= 0, @"the list offers another depth");
+	if (theDeepest < 0)
+		return;
+	HidePanels(true);	//	(the Deep Tiling panel lies over other windows)
+	theBefore			= Snapshot();
+	gQuestionExpected	= true;
+	PutPointerAway();
+	theTimer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *aTimer)
+	{
+		(void) aTimer;
+		theTicks++;
+		gLastSign = Now();
+		if (theDoneFlag)
+			return;
+		if (theButton == nil)
+		{
+			theButton = ProgressButton();
+			if (theButton == nil)
+				return;
+			theStart = Now();
+			if (FindPlaceOn(theButton, &thePoint))
+				PutPointer(thePoint);
+			else
+				CHECK(false, @"the pointer can't touch its button (%@)", WhatLiesAt(theButton));
+			return;
+		}
+		if ([[Explainer() shownExplanation] isEqualToString:[theButton explanation]])
+		{
+			theDelay = Now() - theStart;
+			CheckShownExplanation(NameOf(theButton), thePoint, false, false);
+		}
+		else
+		if (Now() - theStart < 2.0 * REST_LIMIT)
+			return;
+		theDoneFlag = true;
+		[theButton performClick:nil];
+	}];
+	[[NSRunLoop mainRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
+	ChooseInList(aList, theDeepest);
+	[theTimer invalidate];
+	gQuestionExpected = false;
+	fprintf(stderr, "explanations:  note:  a tiling to “%s”:  the button's explanation came after %.2f seconds, and the test's timer %u times\n",
+		[[[aList itemAtIndex:theDeepest] title] UTF8String], theDelay, theTicks);
+	CHECK(theButton != nil, @"it comes");
+	CHECK(theDelay >= 0.0, @"while the program computes, its button explains itself");
+	if (theButton != nil)
+	{
+		gNumRests++;
+		[gVisited addObject:theButton];
+		[gVisitedKinds addObject:KindOf(theButton)];
+	}
+	theDifferences = Differences(theBefore, Snapshot());
+	CHECK([theDifferences count] == 0, @"its button leaves everything as it was (%@)", FirstOf(theDifferences));
+	HidePanels(false);
+}
+
 static void TestSheets(void)
 {
 	NSPopUpButton	*theList;
 	NSTabView		*theTabs	= [gController valueForKey:@"itsTabView"];
-	NSDictionary	*theBefore;
-	NSInteger		i,
-					theDeepest	= -1;
-	NSArray			*theDifferences;
 
 	HidePanels(true);
 	FitOnScreen(MainWindow());
@@ -2175,17 +2407,8 @@ static void TestSheets(void)
 	RunFor(0.3);
 	theList = ListLabeled([[theTabs selectedTabViewItem] view], @"Build tiling to:");
 	CHECK(theList != nil, @"the Tiling tab has the list “Build tiling to:”");
-	for (i = 0; i < [theList numberOfItems]; i++)
-		if (theDeepest < 0 || [[theList itemAtIndex:i] tag] > [[theList itemAtIndex:theDeepest] tag])
-			theDeepest = i;
-	CHECK(theDeepest >= 0, @"which offers depths");
-	if (theDeepest >= 0)
-	{
-		theBefore = Snapshot();
-		(void) Answer(@"Cancel (Esc)", @"the progress window", true, nil, ^{ ChooseInList(theList, theDeepest); });
-		theDifferences = Differences(theBefore, Snapshot());
-		CHECK([theDifferences count] == 0, @"its button leaves everything as it was (%@)", FirstOf(theDifferences));
-	}
+	if (theList != nil)
+		TestProgressWindow(theList);
 }
 
 static void TestSyntheticField(void)
@@ -2536,15 +2759,11 @@ static void TestPreferences(void)
 
 static void TestSavePanels(void)
 {
-	//	The program's own lists and boxes in two of macOS's save panels.  Another program of macOS's shows such
-	//	a panel, so the test only notes what the pointer finds there.  At the end the explanations are as before.
+	//	The program's own lists and boxes in two of macOS's save panels.  At the end the explanations are as before.
 	const SEL	theActions[2]	= {@selector(commandSaveImageRGB:), @selector(commandRecordVideo:)};
 	bool		theOnFlag		= [Explainer() isOn];
 	double		theDelay		= [Explainer() delay];
 	NSSavePanel	*thePanel;
-	NSRect		thePlace;
-	NSPoint		thePoint;
-	const char	*theFault;
 	int			i;
 
 	[Explainer() setOn:true];
@@ -2564,19 +2783,7 @@ static void TestSavePanels(void)
 			continue;
 		RunFor(2.0);
 		CHECK([ControlsIn([thePanel accessoryView]) count] > 1, @"it has the program's own controls");
-		for (NSView *theControl in ControlsIn([thePanel accessoryView]))
-		{
-			theFault = WhatIsWrongWithExplanation([[theControl explanation] UTF8String]);
-			CHECK([theControl explanation] != nil && theFault == NULL, @"%@:  %s:  “%@”", NameOf(theControl), theFault, [theControl explanation]);
-			thePlace	= ScreenFrame(theControl, [theControl bounds]);
-			thePoint	= NSMakePoint(round(NSMidX(thePlace)), round(NSMidY(thePlace)));
-			PutPointer(thePoint);
-			RunFor(0.8);
-			fprintf(stderr, "explanations:  note:  %s:  in a window of the class %s (number %ld;  at the pointer, number %ld), at %s:  %s\n", [NameOf(theControl) UTF8String],
-				[NSStringFromClass([[theControl window] class]) UTF8String], (long) [[theControl window] windowNumber],
-				(long) [NSWindow windowNumberAtPoint:thePoint belowWindowWithWindowNumber:0], [NSStringFromRect(thePlace) UTF8String],
-				([[Explainer() shownExplanation] isEqualToString:[theControl explanation]] ? "its explanation shows" : "no explanation shows"));
-		}
+		RestOnAllIn([thePanel accessoryView], gWhere);
 		[thePanel cancel:nil];
 		CHECK(WaitUntil(15.0, ^bool(void) { return [MainWindow() attachedSheet] == nil; }), @"Cancel closes it");
 		RunFor(0.5);

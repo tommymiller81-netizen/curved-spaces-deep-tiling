@@ -209,6 +209,14 @@ NSButton *AddAlertButton(
 void AddAlertOKButton(
 	NSAlert	*anAlert)
 {
-	if ([[anAlert buttons] count] == 0)	//	(an error's alert may bring buttons of its own)
-		(void) AddAlertButton(anAlert, @"OK", @"Closes this message. Nothing else changes.");
+	//	An error's alert may bring buttons of its own, and on macOS 26 a new alert has an OK button
+	//	as soon as it's asked for its buttons.
+	NSArray<NSButton *>	*theButtons	= [anAlert buttons];
+
+	if ([theButtons count] == 0)
+		theButtons = @[[anAlert addButtonWithTitle:@"OK"]];
+	for (NSButton *theButton in theButtons)
+		if ([theButton explanation] == nil)
+			[theButton setExplanation:([theButtons count] == 1 ? @"Closes this message. Nothing else changes." :
+				@"Gives this answer to the message above, and closes it.")];
 }

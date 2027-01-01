@@ -2588,8 +2588,7 @@ static bool HornBuildProgress(
 	//	comparison, whose view belongs to the hyperbolic space it stands in for.
 	if (theAction == @selector(commandSaveView:))
 		return (itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil);
-	if (theAction == @selector(commandSavedViews:)
-	 || theAction == @selector(commandOpenSavedView:))
+	if (theAction == @selector(commandOpenSavedView:))	//	(for commandSavedViews: see below)
 		return YES;
 	if (theAction == @selector(deepTilingRestoreDefault:))
 		return YES;
@@ -8669,7 +8668,7 @@ CleanUpOpenSpace:
 
 	//	---- Light tab ----
 
-	theCuesReason	= (theCuesFlag ? nil : @"this Mac couldn't compile the part of the drawing that it needs");	//	version 6.3.15
+	theCuesReason	= (theCuesFlag ? nil : @"this Mac couldn't compile that part of the drawing");	//	version 6.3.15
 	theLawReason	= (theCuesReason != nil ? theCuesReason : theLaw == DistanceLawNone ? @"the distance law is None" : nil);
 	[itsFogCheckbox setState:(theFogFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 	[itsFogLengthSlider setDoubleValue:log2(theFogLength)];
@@ -10938,6 +10937,7 @@ static double NarrowestFieldForDepth(
 
 	itsBeforeSideBySide = theBefore;	//	from now on it's on
 	[self refreshDeepTilingPanel];
+	[itsDeepField refreshSyntheticControls];	//	(which that window does by itself too, ten times a second)
 }
 
 - (void)endSideBySide
@@ -10985,6 +10985,7 @@ static double NarrowestFieldForDepth(
 		[itsMapsMinder fieldWindowBecameKey];
 	}
 	[self refreshDeepTilingPanel];
+	[itsDeepField refreshSyntheticControls];
 }
 
 - (void)syntheticCheckboxChanged:(id)sender

@@ -643,10 +643,15 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 - (void)showOrCloseSettings
 {
 	//	Added January 2027 (version 6.3.15).  A Settings window that stands behind another one comes to the front.
-	if ([itsPanel isVisible] && [itsPanel isKeyWindow])
+	if ([self isInFront])
 		[itsPanel close];
 	else
 		[self showSettings];
+}
+
+- (bool)isInFront	//	added January 2027 (version 6.3.15):  then the command closes it
+{
+	return ([itsPanel isVisible] && [itsPanel isKeyWindow]);
 }
 
 - (void)makeKeyRows

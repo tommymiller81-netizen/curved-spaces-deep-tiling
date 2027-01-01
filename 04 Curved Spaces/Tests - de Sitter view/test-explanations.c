@@ -506,6 +506,11 @@ static void TestPlaces(
 	//	a list in a window on the left, the pointer near its right edge:  to the right of the list
 	theBox = PlaceExplanation((ScreenRect){0, 0, 1440, 875}, (ScreenRect){100, 100, 400, 600}, 450, 400, 380, 60);
 	CHECK(theBox.itsLeft == 500 + EXPLANATION_GAP && theBox.itsBottom == 370, "a list's explanation is at (%g, %g)", theBox.itsLeft, theBox.itsBottom);
+	//	near a list's corner, with room below it and to its right:  on the nearer of the two
+	theBox = PlaceExplanation((ScreenRect){0, 0, 1440, 875}, (ScreenRect){100, 100, 400, 600}, 480, 150, 380, 60);
+	CHECK(theBox.itsLeft == 500 + EXPLANATION_GAP && theBox.itsBottom == 120, "near a list's corner, its explanation is at (%g, %g)", theBox.itsLeft, theBox.itsBottom);
+	theBox = PlaceExplanation((ScreenRect){0, 0, 1440, 875}, (ScreenRect){100, 100, 400, 600}, 440, 110, 380, 60);
+	CHECK(theBox.itsBottom == 110 - EXPLANATION_ARROW - 60, "near a list's lower edge, its explanation is at (%g, %g)", theBox.itsLeft, theBox.itsBottom);
 	//	an open menu:  to its right, or to its left where there is no room, at the pointer's height
 	theBox = PlaceMenuExplanation((ScreenRect){0, 0, 1440, 875}, (ScreenRect){300, 500, 240, 350}, 700, 400, 60);
 	CHECK(theBox.itsLeft == 540 + EXPLANATION_GAP && theBox.itsBottom == 670, "a menu's explanation is at (%g, %g)", theBox.itsLeft, theBox.itsBottom);
@@ -576,6 +581,24 @@ static void TestPlaces(
 			c = theControl.itsBottom + theControl.itsHeight + EXPLANATION_GAP;
 			if (theRoomAbove)
 				CHECK(c - y > EXPLANATION_REACH - 1e-9, "screen %u:  over the list, with room above it", i);
+		}
+		else
+		{
+			//	beside the list:  on the nearest of the sides that have room
+			//	(The pointer may be in the screen's margin, where no box goes.)
+			const double	theRight	= fmax(theControl.itsLeft + theControl.itsWidth + EXPLANATION_GAP, x + EXPLANATION_ARROW);
+			double			theNearest	= HUGE_VAL;
+
+			if (theRoomBelow)
+				theNearest = fmin(theNearest, y - fmin(theControl.itsBottom - EXPLANATION_GAP, y - EXPLANATION_ARROW));
+			if (theRoomAbove)
+				theNearest = fmin(theNearest, theControl.itsBottom + theControl.itsHeight + EXPLANATION_GAP - y);
+			if (theRight + w <= theScreen.itsLeft + theScreen.itsWidth - EXPLANATION_MARGIN)
+				theNearest = fmin(theNearest, theRight - x);
+			if (theControl.itsLeft - EXPLANATION_GAP - w >= theScreen.itsLeft + EXPLANATION_MARGIN)
+				theNearest = fmin(theNearest, x - theControl.itsLeft + EXPLANATION_GAP);
+			CHECK(Distance(theBox, x, y) <= theNearest + EXPLANATION_MARGIN,
+				"screen %u:  beside the list, %g points from the pointer, with room %g points away", i, Distance(theBox, x, y), theNearest);
 		}
 
 		//	An open menu's item, the control standing for the menus:  never over a menu if any side has room
