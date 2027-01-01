@@ -6,6 +6,8 @@
 //	program's preferences;  the Settings window (Curved Spaces Deep Tiling > Settings…),
 //	which changes them;  and the Cheat Sheet window (Help > Cheat Sheet), which shows
 //	the one-page cheat sheet with the keys and buttons as they are set, and prints it.
+//	Since version 6.3.15 the Settings window's first tab is the Preferences page
+//	(CurvedSpacesPreferences.h).
 //
 //	What each key and button does, the defaults, the saved text and the cheat sheet's
 //	page are plain C, in CurvedSpacesControls.c, which test 14 checks on Linux too.
@@ -66,6 +68,7 @@ extern NSString		*ShortcutDisplayString(KeyShortcut aShortcut);	//	"⌥⌘F", or
 //	and the menu bar's keys set from the settings.
 extern NSMenuItem	*MenuItemForCommand(NSMenu *aMenu, Command aCommand);
 extern void			ApplyKeysToMenu(NSMenu *aMenu, const KeySettings *aKeys);
+extern void			ExplainMenuItems(NSMenu *aMenu);	//	version 6.3.15:  each command's hover explanation
 #define NARROWER_ALTERNATE_TAG	6303	//	the hidden View menu item that gives Command-+ when Narrower has Command-=
 
 //	The print settings for the cheat sheet:  half-inch margins, one page wide;
@@ -75,11 +78,12 @@ extern NSPrintInfo		*CheatSheetPrintInfo(NSPrintInfo *aBaseInfo);
 extern NSPrintOperation	*CheatSheetPrintOperation(WKWebView *aWebView, NSPrintInfo *aPrintInfo);
 
 
-@interface CurvedSpacesSettingsWindowController : NSObject <NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate>
+@interface CurvedSpacesSettingsWindowController : NSObject <NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTabViewDelegate>
 
 + (CurvedSpacesSettingsWindowController *)sharedController;
 + (BOOL)settingsWindowIsKey;	//	without making the window
 - (void)showSettings;
+- (void)showOrCloseSettings;	//	version 6.3.15:  Command-comma again, with the window in front, closes it
 - (void)controllerButtonWasPressed:(PadButton)aButton;	//	picks its row in the Xbox Controller tab
 
 @end
@@ -89,5 +93,7 @@ extern NSPrintOperation	*CheatSheetPrintOperation(WKWebView *aWebView, NSPrintIn
 
 + (CurvedSpacesCheatSheetController *)sharedController;
 - (void)showCheatSheet;
+- (void)showOrCloseCheatSheet;	//	version 6.3.15:  chosen again while the page is in sight, Help > Cheat Sheet closes it
+- (bool)isInSight;
 
 @end

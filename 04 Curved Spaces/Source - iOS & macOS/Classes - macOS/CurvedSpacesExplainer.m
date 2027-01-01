@@ -910,6 +910,11 @@ static NSSize TextSize(
 	return [itsBox frame];
 }
 
+- (NSRect)shownControlFrame
+{
+	return ([itsBox shownText] != nil ? NSRectFromScreenRect(itsShownControl.itsRect) : NSZeroRect);
+}
+
 - (NSString *)shownMessage
 {
 	return [itsMessageBox shownText];

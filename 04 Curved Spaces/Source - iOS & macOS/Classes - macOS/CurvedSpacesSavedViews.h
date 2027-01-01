@@ -89,6 +89,7 @@ extern NSString * const	kSavedViewEntryDate;		//	when it was saved
 
 //	Space > Saved Views...
 - (void)showWindowForOwner:(id<CurvedSpacesSavedViewsOwner>)anOwner;
+- (void)showOrCloseWindowForOwner:(id<CurvedSpacesSavedViewsOwner>)anOwner;	//	version 6.3.15:  closes it while it's in sight
 - (NSWindow *)window;			//	nil until first shown
 - (void)selectViewAtPath:(NSString *)aPath;	//	in the window, if it is shown
 

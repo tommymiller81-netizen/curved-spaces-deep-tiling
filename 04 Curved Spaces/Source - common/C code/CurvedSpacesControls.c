@@ -95,6 +95,77 @@ const CommandInfo	gCommandInfo[NumCommands] =
 	{"help.nsf",					"NSF",									MenuHelp,	NULL,	"commandHelp:",					4,	NONE			}
 };
 
+const char * const	gCommandExplanation[NumCommands] =
+{
+	[CommandFaster]							= "Speeds you up, or slows you down when you are flying backwards. Hold it until you are as fast as you like.",
+	[CommandSlower]							= "Slows you down and, past a stop, flies you backwards. Hold it to back away from something.",
+	[CommandStopOrGo]						= "Stops you, and sends you on at the same speed when you press it again. Use it to look around.",
+	[CommandThickerWalls]					= "Makes the openings in the tile's walls smaller. Hold it to see more of the walls themselves.",
+	[CommandThinnerWalls]					= "Makes the openings in the tile's walls larger. Hold it to see farther, into the tiles beyond.",
+	[CommandRollLeft]						= "Tips you to the left, as a plane banks. Hold it until the view is as upright as you like.",
+	[CommandRollRight]						= "Tips you to the right, as a plane banks. Hold it until the view is as upright as you like.",
+	[CommandZoomIn]							= "Narrows your field of view, as a zoom lens does. Hold it to look closely at something far away.",
+	[CommandZoomOut]						= "Widens your field of view again, up to 90 degrees. Hold it to see more of what is around you.",
+
+	[CommandAbout]							= "Tells you the program's version, whose work it is and its license.",
+	[CommandSettings]						= "Opens the window with the Preferences, the keys and the game controller's buttons. Use it to make the program work the way you like.",
+	[CommandHide]							= "Hides all of the program's windows. Click its picture in the Dock to bring them back.",
+	[CommandHideOthers]						= "Hides the windows of all your other programs. Use it when they are in the way.",
+	[CommandShowAll]						= "Brings back the windows of every program that is hidden.",
+	[CommandQuit]							= "Closes the program. It opens next time in the space that you are in now, as you leave it.",
+
+	[CommandChangeSpace]					= "Opens the list of all the spaces that come with the program: flat, spherical and hyperbolic. Use it to fly in another one.",
+	[CommandFlatComparison]					= "Replaces a hyperbolic space with a flat one whose tiles have the same volume; choose it again to go back. It shows how much faster a hyperbolic space fills up with distance.",
+	[CommandSaveView]						= "Saves this space with its settings and your place in it, under a name that you choose. Use it to come back to a view later.",
+	[CommandSavedViews]						= "Opens the list of the views you have saved, with their pictures, or closes it. Use it to open, rename, export or import them.",
+	[CommandRestoreSpaceDefaults]			= "Puts this space's settings and your place in it back to how they came with the program. Your other spaces stay as they are.",
+	[CommandRestoreAllDefaults]				= "Puts the settings and your place in every space back to how they came with the program. It asks you first.",
+
+	[CommandCenterpieceNone]				= "Leaves the center of each tile empty. Use it to see the walls, or the objects in other places, by themselves.",
+	[CommandCenterpieceEarth]				= "Puts the Earth at the center of each tile, turning on its axis. Use it to see how each image of a tile is turned, or mirrored.",
+	[CommandCenterpieceGalaxy]				= "Puts a spiral galaxy, a flat disk with arms, at the center of each tile. Use it to see from which side you see each image.",
+	[CommandCenterpieceGyroscope]			= "Puts a turning gyroscope at the center of each tile, as in Weeks' program. Use it to tell a tile's image from its mirror image.",
+	[CommandCenterpieceEllipticalGalaxy]	= "Puts an elliptical galaxy, a ball of light without arms, at the center of each tile.",
+	[CommandCenterpieceGalaxyCluster]		= "Puts a cluster of 51 galaxies at the center of each tile. Use it for the largest objects in the sky.",
+	[CommandFog]							= "Dims things with distance, as fog would; choose it again to clear the fog. Use it to see which tiles are near and which are far.",
+	[CommandDimming]						= "Dims stars, point sources, walls and your own images with distance, as the light of a real source would dim. Choose it again to turn it off.",
+	[CommandLightBackground]				= "Draws the view on white instead of black; choose it again for black. Use it for printing, or for pictures in a paper.",
+	[CommandColorCoding]					= "Paints each pair of matching walls in a color of its own. Use it to see which walls belong together: a flight out through one comes in through the other.",
+	[CommandVertexFigures]					= "Shows a small frame at each corner of the tiles that tells how the tiles meet there. Use it to study the tiling's corners.",
+	[CommandSelf]							= "Shows you, as a colored dart, in every tile where the space repeats you. Use it to see yourself from outside.",
+	[CommandLegend]							= "Shows a box in the view's bottom left corner with facts such as the number of tiles and how far they are drawn. Saved pictures and videos show it too.",
+	[CommandWireframes]						= "Draws each object as the edges of its triangles, so that you can see what lies behind it. Use it when large objects hide the rest.",
+	[CommandSyntheticField]					= "Fills the view with made-up galaxies at the numbers, sizes and colors measured nearby, as de Sitter's universe would show them. Choose it again to bring back what you had.",
+	[CommandNarrowerFieldOfView]			= "Narrows the field of view a step, as a zoom lens does. Use it to look closely at something far away.",
+	[CommandWiderFieldOfView]				= "Widens the field of view a step, up to 90 degrees. Use it to see more of what is around you.",
+	[CommandNormalFieldOfView]				= "Puts the field of view back to the 90 degrees that each space starts with. Use it when you have finished looking at something far away.",
+	[CommandDeepTilingPanel]				= "Hides the Deep Tiling panel, which has the controls for the space, the view, the tiles and the light, or shows it again. Use it to have the screen for the view alone.",
+	[CommandPanelLayoutSimple]				= "Shows the controls used most, in one column. Use it on a small screen, or while you learn the program.",
+	[CommandPanelLayoutTabs]				= "Shows every control of the Deep Tiling panel, one tab at a time.",
+	[CommandPanelLayoutAll]					= "Shows every control of the Deep Tiling panel at once, with the tabs side by side. It needs a large screen.",
+
+	[CommandCopyImage]						= "Copies the view as a picture. Use it to paste the view into another program.",
+	[CommandSaveImage]						= "Saves the view as a picture file, at the size that you choose. Use it for a paper, a talk or a print.",
+	[CommandRecordVideo]					= "Starts a video of the view, after asking for its name and size; choose it again to stop. Fly as usual while it records.",
+
+	[CommandMinimize]						= "Puts the window in front away into the Dock. Click it there to bring it back.",
+	[CommandZoomWindow]						= "Makes the window in front as large as the screen allows, or puts it back to the size that it had.",
+	[CommandMaps]							= "Shows the tile from above, from the front and from the side, with your place in it, or closes these maps. Click a map to go there.",
+	[CommandDeepField]						= "Shows a real deep field, photographed by Hubble, Webb or Roman, beside the view, or closes it. Use it to compare the sky with the tiles at the same scale.",
+	[CommandDeepFieldsSideBySide]			= "Puts the synthetic field on the left half of the screen and a real one on the right, at the same scale. Choose it again to put everything back.",
+	[CommandDeepFieldDownloads]				= "Opens the window where you download the large deep fields and see how much of the disk they take, or closes it.",
+	[CommandOpenImageInDeepField]			= "Shows a picture file of yours in the Deep Field window, at the view's scale. Use it for a field that the program doesn't have.",
+	[CommandSkyCutout]						= "Shows any place on the sky in the Deep Field window, cut from a sky map on the internet. Use it for a place that you know by name or by its coordinates.",
+	[CommandBringAllToFront]				= "Brings all of the program's windows in front of those of other programs.",
+
+	[CommandHowToFly]						= "Shows how to steer, how to speed up and slow down, and how to look around, or closes that page. Read it when you start.",
+	[CommandCheatSheet]						= "Shows every key and every button of the game controller on one page, which you can print. Choose it again to close the page.",
+	[CommandHoverExplanations]				= "Turns explanations like this one off, or on again. They show when the pointer rests on a button, a list or a box.",
+	[CommandContact]						= "Shows how to reach Jeff Weeks, who made Curved Spaces, on which this program is built.",
+	[CommandThankTranslators]				= "Names the people who put Weeks' Curved Spaces into other languages.",
+	[CommandThankNSF]						= "Shows Weeks' thanks to the National Science Foundation, which paid for part of his work on Curved Spaces."
+};
+
 const char	*gMenuTitle[NumMenus] =
 {
 	"Flying, in the main view",

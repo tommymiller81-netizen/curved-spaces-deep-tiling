@@ -25,6 +25,7 @@
 - (BOOL)validateMenuItem:(NSMenuItem *)aMenuItem;
 - (void)commandChooseSpace:(id)sender;
 - (void)placePanel:(NSWindow *)aPanel;	//	added November 2026 (version 6)
+@property (nonatomic) NSInteger	deepTilingPanelForm;	//	added January 2027 (version 6.3.15):  0 Simple, 1 Tabs, 2 All Tabs at Once
 - (void)commandRecordVideo:(id)sender;	//	added November 2026 (version 6)
 #ifdef NON_EUCLIDEAN_BILLIARDS
 - (void)commandMysterySpaceA:(id)sender;

@@ -10,8 +10,10 @@
 #   explanations, with the Mac's own pointer on a control of each kind
 #   (test 26);  and, in the built program itself, the saved views (test 17),
 #   the synthetic deep field (test 22) and the Maps window (test 24).
-#   A third job breaks the program on purpose, one change at a time, and
-#   sees that the tests notice.
+#   A job of its own, on another Mac, rests the pointer on every button,
+#   list and box of the built program and presses every on/off button twice
+#   (test 27).  Another job breaks the program on purpose, one change at a
+#   time, and sees that the tests notice.
 #   See "Tests on GitHub" in
 #   "04 Curved Spaces/Tests - de Sitter view/Read Me - Tests.txt".
 #
@@ -27,7 +29,7 @@
 #   download choices) asks NASA's server for one byte of each file that the
 #   program downloads.  Tests 11 and 12 (version 6.2.2) need no network,
 #   and neither does test 15 (version 6.3.3), which needs no game controller,
-#   nor test 26 (version 6.3.15).
+#   nor tests 26 and 27 (version 6.3.15).
 
 name: Tests
 
@@ -345,7 +347,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set +e
-          bash "$TESTS/support/mac/test-explainer.sh" "$RUNNER_TEMP/test-explainer" "$RUNNER_TEMP/explanation-pictures" \
+          KEYBOARD_NAVIGATION=1 \
+            bash "$TESTS/support/mac/test-explainer.sh" "$RUNNER_TEMP/test-explainer" "$RUNNER_TEMP/explanation-pictures" \
               2>&1 | tee "$RUNNER_TEMP/output.txt"
           STATUS="${PIPESTATUS[0]}"
           bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/explanation-pictures" "explanation pictures"
@@ -368,6 +371,34 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/output.txt"
           bash "$TESTS/support/ci/report.sh" "Release files on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'Building version|deep fields:|MB  |release files:'
+
+  #   Version 6.3.15.  This test takes about ten minutes in the program itself, so it has a
+  #   Mac of its own, and can be run again alone.  Its pictures go into the log only, to look at.
+  explanations:
+    name: Every button in the program on macOS
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the program
+        run: |
+          set +e
+          BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Build for test 27 on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building|compiler:|SDK:|Done:'
+
+      - name: Rest the pointer on every button, press every on/off button twice, and make every choice on the Preferences page (test 27)
+        run: |
+          set +e
+          bash "$TESTS/support/ci/explanations.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/explanations" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Every button in the program on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'explanations:  [0-9]+ checks|explanations:  FAILED|the pointer rested on|ran for about|pictures written|warning:'
 
   breakages:
     name: Deliberate breakages (part ${{ matrix.part }} of 4)

@@ -26,6 +26,7 @@
 #import "CurvedSpacesGamepad.h"			//	version 6.3.3:  the game controller
 #import "CurvedSpacesSavedViews.h"		//	version 6.3.7:  saved views
 #import "CurvedSpacesMapsWindow.h"		//	version 6.3.14:  the Maps window
+#import "CurvedSpacesExplained.h"		//	version 6.3.15:  the hover explanations, and the on/off buttons
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -462,6 +463,7 @@ static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 	itsCancelButton = [NSButton buttonWithTitle:@"Cancel (Esc)" target:self action:@selector(cancel:)];
 	[itsCancelButton setKeyEquivalent:@"\033"];	//	the Esc key
 	[itsCancelButton setFrame:NSMakeRect(PROGRESS_WIDTH - 20.0 - 130.0, 12.0, 130.0, 32.0)];
+	[itsCancelButton setExplanation:@"Stops the work and keeps what was on the screen before. Use it if this takes too long."];	//	version 6.3.15
 	[theContent addSubview:itsCancelButton];
 
 	//	Center the window over the main window (or the screen).
@@ -827,23 +829,24 @@ static const struct
 				itsMax,
 				itsStep;
 	int			itsDecimals;
-	const char	*itsToolTip;
+	const char	*itsExplanation;	//	version 6.3.15 (the tool tip, up to version 6.3.14)
 } gVarietySliders[NUM_VARIETY_SLIDERS] =
 {
-	{"BrightnessSpread",	"Spread:",		" mag",	0.0,	MAX_BRIGHTNESS_SPREAD,		0.05,	2,
-		"Log-normal brightness:  the spread of the objects' magnitudes about the row's luminosity (its median), one standard deviation."},
-	{"SchechterAlpha",		"\u03B1:",		"",		MIN_SCHECHTER_ALPHA, MAX_SCHECHTER_ALPHA, 0.05,	2,
-		"Schechter's law:  the faint-end slope.  The number of objects of luminosity L goes as (L/L*)^\u03B1 e^(-L/L*), with L* the row's luminosity."},
+	//	(Version 6.3.15:  the labels "Faint ones:" and "Strength:" were "\u03B1:" and "\u03B2:".)
+	{"BrightnessSpread",	"Spread:",		" mag",	0.0,	MAX_BRIGHTNESS_SPREAD,		0.05,	2,	//	one standard deviation of the magnitudes about the row's luminosity
+		"Sets how much the objects' brightness varies about the row's luminosity, in magnitudes. At 0 they are all alike."},
+	{"SchechterAlpha",		"Faint ones:",	"",		MIN_SCHECHTER_ALPHA, MAX_SCHECHTER_ALPHA, 0.05,	2,	//	N(L) ~ (L/L*)^\u03B1 e^(-L/L*), with L* the row's luminosity
+		"Sets how many faint objects there are for each luminous one, by the slope \u03B1 of Schechter's law. Farther left, there are more faint ones."},
 	{"SchechterFaintLimit",	"Faint limit:",	" mag",	MIN_SCHECHTER_FAINT_LIMIT, MAX_SCHECHTER_FAINT_LIMIT, 0.5, 1,
-		"Schechter's law:  the faintest objects, in magnitudes below L*."},
-	{"SizeSpread",			"Spread:",		" dex",	0.0,	MAX_SIZE_SPREAD,			0.01,	2,
-		"The spread of the objects' sizes about the row's size, one standard deviation of log10 of the size."},
-	{"SizeExponent",		"\u03B2:",		"",		0.0,	MAX_SIZE_EXPONENT,			0.05,	2,
-		"Size tied to brightness:  each object's size is the row's size times (L/L_row)^\u03B2, times the spread."},
-	{"ColorSpread",			"Spread:",		"",		0.0,	MAX_COLOR_SPREAD,			0.05,	2,
-		"The spread of the tints, one standard deviation, where 1 is the full red or blue tint."},
+		"Sets how faint the faintest objects are, in magnitudes below the row's luminosity. Farther right, fainter ones appear."},
+	{"SizeSpread",			"Spread:",		" dex",	0.0,	MAX_SIZE_SPREAD,			0.01,	2,	//	one standard deviation of log10 of the size
+		"Sets how much the objects' sizes vary about the row's size. At 0 they don't vary at random."},
+	{"SizeExponent",		"Strength:",	"",		0.0,	MAX_SIZE_EXPONENT,			0.05,	2,	//	the row's size times (L/L_row)^\u03B2, times the spread
+		"Sets how strongly an object's size follows its brightness, as the power \u03B2 of its light. At 0 it doesn't; farther right, luminous objects are larger."},
+	{"ColorSpread",			"Spread:",		"",		0.0,	MAX_COLOR_SPREAD,			0.05,	2,	//	one standard deviation, where 1 is the full red or blue tint
+		"Sets how strong the red and blue tints are. At 0 they don't vary at random."},
 	{"RedFraction",			"Red:",			"%",	0.0,	1.0,						0.01,	0,
-		"Two populations:  the fraction of the objects in the red population;  the others are blue."}
+		"Sets how many of the objects belong to the red population. The others are blue."}
 };
 static const char * const	gLuminosityNames[13] = {"1/16", "1/8", "1/4", "1/2", "1", "2", "4", "8", "16", "32", "64", "128", "256"};	//	version 6.0.1
 
@@ -974,18 +977,53 @@ static NSString * const	gLegendItemNames[NUM_LEGEND_ITEMS] =
 	@"Distance law (z and D_L formulas)"	//	version 6.1.1
 };
 
-static NSString *KindToolTip(
+static NSString * const	gLegendItemExplanations[NUM_LEGEND_ITEMS] =	//	version 6.3.15
+{
+	@"Shows the name of the space in the legend.",
+	@"Shows how many tiles are in view. Use it to see how fast their number grows with distance.",
+	@"Shows how far away the farthest tiles are drawn.",
+	@"Shows how wide the view is, in degrees.",
+	@"Shows how far out the tiles around you have been built.",
+	@"Shows how far the deep tiling along a narrow view reaches.",
+	@"Shows which objects the tiles hold, and where.",
+	@"Shows how much brighter or darker than usual the view is drawn.",
+	@"Shows the distance up to which nothing is dimmed, while inverse-square dimming is on.",
+	@"Shows the redshift that takes the last color, while the redshift colors are on.",
+	@"Shows how thick the fog is, while it is on.",
+	@"Shows how far the walls reach in from their edges.",
+	@"Shows which version of the program drew the picture. Use it for pictures that you keep.",
+	@"Shows the formulas that turn an object's distance into its redshift and its brightness."
+};
+
+static NSString * const	kOnlyAtTileCenters	= @"in this spherical space objects show only at the tile centers";	//	version 6.3.15:  why a checkbox is dimmed
+
+static NSString *KindExplanation(
 	CenterpieceType	aKind)
 {
-	//	Added December 2026 (version 6.1, step 8):  the kinds menus' tool tips for the new kinds.
+	//	Added December 2026 (version 6.1, step 8), for the kinds menus' tool tips;  since version 6.3.15 the
+	//	explanation of every kind in the lists.
 	switch (aKind)
 	{
+		case CenterpieceEarth:
+			return @"Shows the Earth, turning on its axis. Use it to see how each image of a tile is turned, or mirrored.";
+		case CenterpieceGalaxy:
+			return @"Shows a spiral galaxy, a flat disk with arms. Use it to see from which side you see each image.";
+		case CenterpieceEllipticalGalaxy:
+			return @"Shows an elliptical galaxy, a ball of light without arms. Mix it with spirals for a view like the real sky.";
 		case CenterpieceIrregularGalaxy:
-			return @"Real galaxies photographed by Hubble and Webb, 24 of them of 8 types;  the row's Images menu (in its \u2026 popover) chooses among them.";
+			return @"Shows real galaxies photographed by Hubble and Webb, 24 of them, of 8 types. The row's … button has a list that chooses among them.";
+		case CenterpieceGalaxyCluster:
+			return @"Shows a cluster of 51 galaxies, 41 ellipticals and 10 spirals, in a faint glow. Use it for the largest objects in the sky.";
+		case CenterpieceQuasar:
+			return @"Shows a quasar, a bright blue-white point in the middle of a faint galaxy. Its point stays visible from very far away.";
+		case CenterpiecePointSource:
+			return @"Shows a point of light that keeps its size on the screen, however far away it is. Use it for deep views with very many objects.";
 		case CenterpieceStarHubble:
-			return @"A star with the four diffraction spikes of Hubble's images.  A brighter star's spikes are longer.";
+			return @"Shows a star with the four spikes that stars have in Hubble's pictures. The brighter the star, the longer its spikes.";
 		case CenterpieceStarWebb:
-			return @"A star with the diffraction spikes of Webb's images, six long and two short.  A brighter star's spikes are longer.";
+			return @"Shows a star with the spikes that stars have in Webb's pictures, six long and two short. The brighter the star, the longer its spikes.";
+		case CenterpieceGyroscope:
+			return @"Shows a turning gyroscope, as in Weeks' program. Use it to see how each image of a tile is turned, or mirrored.";
 		default:
 			return nil;
 	}
@@ -1349,23 +1387,6 @@ static NSString *DescribeRowsVariety(
 	return [NSString stringWithFormat:@"Variety: %@.", [theParts componentsJoinedByString:@"; "]];
 }
 
-static NSString *DescribeRowFillForToolTip(
-	const ObjectSettings	*someObjects,
-	unsigned int			aSlot)
-{
-	//	One row's fill in full, for its "…" button.  (Version 6.1:  and its variety.)
-	NSString	*theText;
-
-	theText = [NSString stringWithFormat:@"Tiles filled: %@.", RowFillPhrase(someObjects, aSlot, true)];
-	if (RowCountsVary(&someObjects[aSlot], aSlot))
-		theText = [theText stringByAppendingFormat:@"  Numbers per tile: %@.", RowCountPhrase(&someObjects[aSlot])];
-	if (IsSeveralSlot((ObjectSlot) aSlot) && aSlot != ObjectSlotSeveral && someObjects[aSlot].itsOwnPoints)
-		theText = [theText stringByAppendingString:@"  Points of its own."];
-	if (RowVarietyActive(&someObjects[aSlot]))
-		theText = [theText stringByAppendingFormat:@"  Variety: %@.", RowVarietyPhrase(&someObjects[aSlot], aSlot)];
-	return [theText stringByAppendingString:@"  Click for this row's fill, numbers, points and variety."];
-}
-
 //	The saved state of a space:  {"Settings": {...}, "View": {"Matrix": [16 numbers], "Parity": 0 or 1},
 //	"Calibration": {"FullSpeed": ..., "TelescopeSpeed": ...}}.  The calibration (how fast this Mac builds
 //	this space's tilings, relative to EstimateBuildSeconds()) survives "Restore Defaults".
@@ -1388,6 +1409,7 @@ static NSString * const	kArgSavedViewsTest		= @"SavedViewsTestFolder";	//	versio
 static NSString * const	kArgSyntheticTest		= @"SyntheticTestFolder";	//	version 6.3.13:  an argument only (see -runSyntheticFieldTest)
 static NSString * const	kPrefMapsOpen			= @"DeepTilingMapsOpen";	//	version 6.3.14:  the Maps window was open
 static NSString * const	kArgMapsTest			= @"MapsTestFolder";		//	version 6.3.14:  an argument only (see -runMapsTest)
+static NSString * const	kArgExplanationsTest	= @"ExplanationsTestFolder";	//	version 6.3.15:  an argument only (see CurvedSpacesExplanationsTest.m)
 static NSString * const	kPrefStatesVersion		= @"DeepTilingStatesVersion";	//	version 6:  see StatesResetForVersion6()
 static NSString * const	kMainWindowFrameName	= @"DeepTilingMainWindow";		//	version 6:  the main window's saved frame
 static NSString * const	kPrefMovieSize			= @"DeepTilingMovieSize";		//	version 6:  1920 or 3840 pixels across
@@ -1570,27 +1592,27 @@ static const struct
 						itsUnit;		//	the value shown for 1
 	const char			*itsLabel,
 						*itsFormat,		//	of the value shown
-						*itsToolTip;
+						*itsExplanation;	//	version 6.3.15 (the tool tip, up to version 6.3.14)
 } gSyntheticSliders[NUM_SYNTHETIC_SLIDERS] =
 {
 	{SyntheticSettingCustomRadius,	true,	MIN_SYNTHETIC_RADIUS,			MAX_SYNTHETIC_RADIUS,			1.0,	"Megaparsecs:",		NULL,	//	see -refreshSyntheticTab
-		"R, when the choice above is Custom."},
-	{SyntheticSettingMagnitude,		false,	MIN_SYNTHETIC_MAGNITUDE,		MAX_SYNTHETIC_MAGNITUDE,		1.0,	"Magnitude limit:",	"%.1f",
-		"The faintest galaxies drawn, as AB magnitudes in the near infrared (775 nanometers).  The Hubble Ultra Deep Field goes to about 29."},
+		"Sets R in megaparsecs, when the list above says Custom. A larger R makes the galaxies more numerous, smaller and fainter."},
+	{SyntheticSettingMagnitude,		false,	MIN_SYNTHETIC_MAGNITUDE,		MAX_SYNTHETIC_MAGNITUDE,		1.0,	"Magnitude limit:",	"%.1f",	//	AB magnitudes at 775 nanometers
+		"Sets the faintest galaxies drawn, as a magnitude; larger numbers are fainter. The Hubble Ultra Deep Field goes to about 29."},
 	{SyntheticSettingRedshift,		true,	MIN_SYNTHETIC_REDSHIFT,			MAX_SYNTHETIC_REDSHIFT,			1.0,	"Redshift limit:",	"z ≤ %.3g",
-		"The greatest redshift drawn."},
+		"Sets the greatest redshift drawn. Lower it to leave out the most distant galaxies."},
 	{SyntheticSettingFaintEnd,		false,	MIN_SYNTHETIC_FAINT_END,		MAX_SYNTHETIC_FAINT_END,		1.0,	"Least luminous:",	"M = %.1f",
-		"The least luminous galaxies of the model, as an absolute magnitude.  Farther right, it has galaxies of less light too."},
+		"Sets the least luminous galaxies that there are, as an absolute magnitude. Farther right, there are galaxies of less light too."},
 	{SyntheticSettingNumbers,		true,	MIN_SYNTHETIC_NUMBER_FACTOR,	MAX_SYNTHETIC_NUMBER_FACTOR,	1.0,	"Numbers:",			"× %.3g",
-		"How many galaxies there are for each one measured nearby."},
+		"Sets how many galaxies there are for each one measured nearby. 1 is the number measured."},
 	{SyntheticSettingSizes,			true,	MIN_SYNTHETIC_SIZE_FACTOR,		MAX_SYNTHETIC_SIZE_FACTOR,		1.0,	"Sizes:",			"× %.3g",
-		"How large the galaxies are, 1 being the sizes measured nearby.  Each keeps its light."},
+		"Sets how large the galaxies are for the same light. 1 is the size measured nearby."},
 	{SyntheticSettingYoungStars,	false,	0.0,							1.0,							100.0,	"Young stars:",		"%.0f%%",
-		"The share of the light of spirals and irregulars that comes from young blue stars, in place of light of the colors measured nearby.  The real field's faint galaxies are bluer than today's."},
-	{SyntheticSettingExposure,		false,	MIN_SYNTHETIC_EXPOSURE,			MAX_SYNTHETIC_EXPOSURE,			1.0,	"White at:",		"%.1f",
-		"The surface brightness drawn white, in magnitudes per square arcsecond.  Farther right, the picture is brighter."},
+		"Sets how much of the light of spirals and irregulars comes from young blue stars. The real field's faint galaxies are bluer than today's, so raise it to match them."},
+	{SyntheticSettingExposure,		false,	MIN_SYNTHETIC_EXPOSURE,			MAX_SYNTHETIC_EXPOSURE,			1.0,	"White at:",		"%.1f",	//	magnitudes per square arcsecond
+		"Sets how bright a part of the picture must be to be drawn white. Farther right, the whole picture is brighter."},
 	{SyntheticSettingStretch,		false,	0.0,							1.0,							1.0,	"Faint parts:",		"%.2f",
-		"Raises the faint parts of the picture, on the same curve as the Deep Field window's Faint parts (log)."}
+		"Raises the faint parts of the picture, as Faint parts in the Deep Field window does. Use it to see faint galaxies and the edges of bright ones."}
 };
 
 static NSMutableDictionary<NSString *, NSNumber *> *ReadModelSettings(
@@ -2050,6 +2072,8 @@ static bool HornBuildProgress(
 - (void)writePanelPictures;											//	version 6.3.6
 - (NSDictionary *)contentsForSavedView;								//	version 6.3.7 from here on
 - (bool)openSavedView:(NSDictionary *)aContents named:(NSString *)aName;
+- (NSMutableDictionary *)contentsOfDisplay;							//	version 6.3.15:  the same without the picture
+- (bool)openContents:(NSDictionary *)aContents named:(NSString *)aName;
 - (void)showSavedViewProblem:(NSString *)aTitle text:(NSString *)aText;
 - (void)runSavedViewsTest;
 - (void)runSyntheticFieldTest;											//	version 6.3.13
@@ -2092,6 +2116,9 @@ static bool HornBuildProgress(
 - (bool)syntheticFieldShows;
 - (bool)showSyntheticField:(bool)aFlag asking:(bool)anAskFlag;
 - (void)refreshSyntheticTab;
+- (bool)sideBySideShows;						//	version 6.3.15 from here on
+- (void)showSideBySide:(bool)aFlag;
+- (void)refreshOnOffButtons;
 - (void)makeFillPopoverForSlot:(unsigned int)aSlot;	//	version 6.1
 - (void)deepTilingVarietyOrientationChanged:(id)sender;	//	version 6.1 from here on:  the variety
 - (void)deepTilingVarietyBrightnessChanged:(id)sender;
@@ -2176,7 +2203,7 @@ static bool HornBuildProgress(
 					*itsFlatComparisonButton,
 					*itsAutoDepthCheckbox,
 					*itsTelescopeBuildButton,
-					*itsTelescopeBackButton,
+					*itsTelescopeRebuildButton,
 					*itsObserverCheckbox,
 					*itsVertexFiguresCheckbox,
 					*itsRightAngleMarksCheckbox,	//	version 6.0.1
@@ -2317,6 +2344,14 @@ static bool HornBuildProgress(
 							*itsSyntheticNote,
 							*itsSyntheticStartNote,
 							*itsSyntheticNumberText;
+
+	//	Added January 2027 (version 6.3.15):  what an on/off button brings back when it's turned off,
+	//	kept only while the program runs, and nil once there is nothing left to bring back
+	NSDictionary			*itsBeforeSideBySide,			//	see -showSideBySide:
+							*itsBeforeSyntheticSettings,	//	see -deepFieldShowSyntheticSettings:
+							*itsBeforeSynthetic;			//	see -showSyntheticField:asking:
+	NSRect					itsRestoredMainFrame;			//	the main window's, as Side by Side brought it back
+															//		(see -keepPanelsBesideMainWindow)
 }
 
 
@@ -2388,6 +2423,11 @@ static bool HornBuildProgress(
 			[self performSelector:@selector(showMaps) withObject:nil afterDelay:0.6];
 		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgMapsTest] != nil)
 			[self performSelector:@selector(runMapsTest) withObject:nil afterDelay:2.5];
+		//	Version 6.3.15:  the test of the hover explanations, the on/off buttons and the Preferences
+		//	page, for the tests on GitHub, when the program is started with -ExplanationsTestFolder
+		//	<folder> (see -runExplanationsTest in CurvedSpacesExplanationsTest.m).
+		if ([[[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain] objectForKey:kArgExplanationsTest] != nil)
+			[self performSelector:@selector(runExplanationsTest) withObject:nil afterDelay:2.5];
 		[[NSNotificationCenter defaultCenter] addObserver:self	//	version 4:  save the space's state at quit
 										selector:@selector(deepTilingApplicationWillTerminate:)
 										name:NSApplicationWillTerminateNotification object:nil];
@@ -2707,7 +2747,15 @@ static bool HornBuildProgress(
 		return YES;
 	}
 	if (theAction == @selector(commandBesideRealField:))	//	version 6.3.13
+	{
+		[aMenuItem setState:([self sideBySideShows] ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 6.3.15
 		return ( ! itsBusyFlag );
+	}
+	if (theAction == @selector(commandSavedViews:))	//	version 6.3.15:  the item closes the window too
+	{
+		[aMenuItem setState:(WindowIsInSight([[CurvedSpacesSavedViews sharedViews] window]) ? NSControlStateValueOn : NSControlStateValueOff)];
+		return YES;
+	}
 
 	if (theAction == @selector(commandFog:))
 	{
@@ -2731,7 +2779,11 @@ static bool HornBuildProgress(
 		return YES;
 	}
 	if (theAction == @selector(commandDeepFieldDownloads:))
+	{
+		[aMenuItem setState:([[DeepFieldDownloadsController sharedController] isInSight] ?	//	version 6.3.15
+								NSControlStateValueOn : NSControlStateValueOff)];
 		return YES;
+	}
 	if (theAction == @selector(commandOpenImageInDeepField:))	//	December 2026, step A of the image-viewer plan
 		return YES;
 	if (theAction == @selector(commandSkyCutoutInDeepField:))	//	step B
@@ -3038,6 +3090,7 @@ static bool HornBuildProgress(
 	[itsOutlineView addTableColumn:theOutlineColumn];
 	[theOutlineColumn setEditable:NO];	//	NO ⇒ double-click sends double-click action to target
 	[itsOutlineView setOutlineTableColumn:theOutlineColumn];
+	[theScrollView setExplanation:@"Lists the spaces that come with the program, in folders. Click a triangle to open a folder, and double-click a space to go there."];	//	version 6.3.15
 	[itsOutlineView sizeLastColumnToFit];
 	if (itsGeneratorFilePath == nil)
 	{
@@ -3094,6 +3147,7 @@ static bool HornBuildProgress(
 	[theOKButton setBordered:YES];
 	[theOKButton setBezelStyle:NSBezelStyleRounded];
 	[itsSpaceSelectionWindow setDefaultButtonCell:[theOKButton cell]];
+	[theOKButton setExplanation:@"Opens the space chosen in the list, with the settings and the view that you last had in it."];	//	version 6.3.15
 
 	theCancelButton = [[NSButton alloc] initWithFrame:(NSRect)
 	{
@@ -3111,6 +3165,7 @@ static bool HornBuildProgress(
 	[theCancelButton setTarget:self];
 	[theCancelButton setAction:@selector(spaceSelectionWindowCancel:)];
 	[theCancelButton setTitle:GetLocalizedTextAsNSString(u"Cancel")];
+	[theCancelButton setExplanation:@"Closes the list and leaves the space on display as it is."];	//	version 6.3.15
 	[theCancelButton setBordered:YES];
 	[theCancelButton setBezelStyle:NSBezelStyleRounded];
 	
@@ -3599,6 +3654,8 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	thePrediction = EstimateBuildSeconds(md, theNumTiles, false);
 	[itsModel unlockModelData:&md];
 
+	if ( ! [[itsBeforeSynthetic objectForKey:@"Space"] isEqual:SpaceKeyForPath(aFilePath)] )
+		itsBeforeSynthetic = nil;	//	version 6.3.15:  the synthetic field's own space has been left
 	itsHyperbolicFilePath	= nil;	//	any flat comparison has been replaced
 	itsGeneratorFilePath	= [aFilePath copy];
 	[itsWindow setTitle:[[itsGeneratorFilePath lastPathComponent] stringByDeletingPathExtension]];
@@ -3676,6 +3733,7 @@ CleanUpOpenSpace:
 	//	(was:  only showed it), and remembers which for the next launch.
 	//	Version 6.3.11:  a panel that stepped aside for the Deep Field window is the user's again.
 	[itsPanelMinder panelToggledByUser];
+	itsBeforeSyntheticSettings = nil;	//	version 6.3.15
 	if ([itsDeepTilingPanel isVisible])
 	{
 		[itsDeepTilingPanel orderOut:nil];
@@ -3697,6 +3755,7 @@ CleanUpOpenSpace:
 	{
 		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kPrefPanelHidden];
 		[itsPanelMinder panelToggledByUser];	//	version 6.3.11:  it doesn't come back by itself
+		itsBeforeSyntheticSettings = nil;		//	version 6.3.15
 	}
 }
 
@@ -3725,8 +3784,8 @@ CleanUpOpenSpace:
 
 - (void)commandDeepFieldDownloads:(id)sender
 {
-	//	Added December 2026 (version 6.1, step 9)
-	[[DeepFieldDownloadsController sharedController] showWindow];
+	//	Added December 2026 (version 6.1, step 9).  Since version 6.3.15 the command closes the window too.
+	[[DeepFieldDownloadsController sharedController] showOrCloseWindow];
 }
 
 - (void)commandOpenImageInDeepField:(id)sender
@@ -3835,9 +3894,14 @@ CleanUpOpenSpace:
 	(void) [self showSyntheticField:aFlag asking:true];
 }
 
-- (void)deepFieldShowSideBySide
+- (bool)deepFieldSideBySideShows
 {
-	[self commandBesideRealField:nil];
+	return [self sideBySideShows];
+}
+
+- (void)deepFieldShowSideBySide:(bool)aFlag
+{
+	[self showSideBySide:aFlag];
 }
 
 - (void)deepFieldNewSyntheticField
@@ -3845,22 +3909,75 @@ CleanUpOpenSpace:
 	[self syntheticNewField:nil];
 }
 
-- (void)deepFieldShowSyntheticSettings
+- (bool)deepFieldSyntheticSettingsShow
+{
+	//	Added January 2027 (version 6.3.15):  whether the panel shows the Synthetic tab, in front, whatever
+	//	brought it there.
+	return [itsDeepTilingPanel isVisible] && [itsDeepTilingPanel isOnActiveSpace] && ! [itsPanelMinder panelSteppedAside]
+		&& (itsPanelMode == DTP_PANEL_ALL
+		 || (itsPanelMode == DTP_PANEL_TABS
+		  && [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]] == DTP_TAB_SYNTHETIC));
+}
+
+- (void)deepFieldShowSyntheticSettings:(bool)aFlag
 {
 	//	The Deep Tiling panel, in front, with the Synthetic tab in sight.  The Simple form doesn't have it.
-	[itsPanelMinder panelToggledByUser];
-	[[NSUserDefaults standardUserDefaults] setBool:NO forKey:kPrefPanelHidden];
-	if (itsPanelMode == DTP_PANEL_SIMPLE)
+	//	Since version 6.3.15 the button that asks for it also puts the panel back as it was before:  its
+	//	form, its tab, and whether it showed, hid or had stepped aside for the Deep Field window.  A panel
+	//	that showed the tab before the button was ever pressed hides, as Command-D hides it.
+	NSDictionary	*theBefore;
+
+	if (aFlag == [self deepFieldSyntheticSettingsShow])
+		return;
+	if (aFlag)
 	{
-		itsPanelMode = DTP_PANEL_TABS;
-		[[NSUserDefaults standardUserDefaults] setInteger:itsPanelMode forKey:kPrefPanelMode];
-		[self layOutDeepTilingPanel];
+		theBefore =
+		@{
+			@"Form":	@(itsPanelMode),
+			@"Tab":		@([itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]]),
+			@"Aside":	@([itsPanelMinder panelSteppedAside]),
+			@"Shown":	@([itsDeepTilingPanel isVisible] || [itsPanelMinder panelSteppedAside]),
+			@"Hidden":	@([[NSUserDefaults standardUserDefaults] boolForKey:kPrefPanelHidden])
+		};
+		[itsPanelMinder panelToggledByUser];
+		[[NSUserDefaults standardUserDefaults] setBool:NO forKey:kPrefPanelHidden];
+		if (itsPanelMode == DTP_PANEL_SIMPLE)
+		{
+			itsPanelMode = DTP_PANEL_TABS;
+			[[NSUserDefaults standardUserDefaults] setInteger:itsPanelMode forKey:kPrefPanelMode];
+			[self layOutDeepTilingPanel];
+		}
+		if (itsPanelMode == DTP_PANEL_TABS)
+			[itsTabView selectTabViewItemAtIndex:DTP_TAB_SYNTHETIC];
+		else
+			(void) [itsTabBoxes[DTP_TAB_SYNTHETIC] scrollRectToVisible:[itsTabBoxes[DTP_TAB_SYNTHETIC] bounds]];
+		[self showDeepTilingPanel];
+		itsBeforeSyntheticSettings = theBefore;
 	}
-	if (itsPanelMode == DTP_PANEL_TABS)
-		[itsTabView selectTabViewItemAtIndex:DTP_TAB_SYNTHETIC];
 	else
-		(void) [itsTabBoxes[DTP_TAB_SYNTHETIC] scrollRectToVisible:[itsTabBoxes[DTP_TAB_SYNTHETIC] bounds]];
-	[self showDeepTilingPanel];
+	if (itsBeforeSyntheticSettings == nil)
+		[self commandDeepTilingPanel:nil];
+	else
+	{
+		theBefore					= itsBeforeSyntheticSettings;
+		itsBeforeSyntheticSettings	= nil;
+		[itsTabView selectTabViewItemAtIndex:[[theBefore objectForKey:@"Tab"] integerValue]];
+		if (itsPanelMode != [[theBefore objectForKey:@"Form"] integerValue])
+		{
+			itsPanelMode = [[theBefore objectForKey:@"Form"] integerValue];
+			[[NSUserDefaults standardUserDefaults] setInteger:itsPanelMode forKey:kPrefPanelMode];
+			[self layOutDeepTilingPanel];
+		}
+		[[NSUserDefaults standardUserDefaults] setBool:[[theBefore objectForKey:@"Hidden"] boolValue] forKey:kPrefPanelHidden];
+		if ( ! [[theBefore objectForKey:@"Shown"] boolValue] )
+			[itsDeepTilingPanel orderOut:nil];
+		else
+		{
+			[self refreshDeepTilingPanel];
+			if ([[theBefore objectForKey:@"Aside"] boolValue])
+				[itsPanelMinder fieldWindowBecameKey];	//	it steps aside again
+		}
+	}
 }
 
 - (void)deepFieldSetBrightness:(double)aBrightness logStretch:(double)aLogStretch
@@ -4022,6 +4139,11 @@ CleanUpOpenSpace:
 
 	if (itsWindow == nil || ([itsWindow styleMask] & NSWindowStyleMaskFullScreen) || [itsWindow isMiniaturized])
 		return;
+
+	//	Version 6.3.15:  where Side by Side has just brought the main window back, the panels are as the user had them.
+	if (NSEqualRects([itsWindow frame], itsRestoredMainFrame))
+		return;
+	itsRestoredMainFrame = NSZeroRect;
 
 	for (thePanel in [self deepTilingPanels])
 	{
@@ -5005,7 +5127,7 @@ CleanUpOpenSpace:
 	itsPanelMode = DTP_PANEL_SIMPLE;	//	which doesn't have the tab
 	[self layOutDeepTilingPanel];
 	[itsDeepTilingPanel orderOut:nil];
-	[self deepFieldShowSyntheticSettings];	//	the Deep Field window's Settings…
+	[self deepFieldShowSyntheticSettings:true];	//	the Deep Field window's Settings…
 	Spin(0.3);
 	Check([itsDeepTilingPanel isVisible] && itsPanelMode == DTP_PANEL_TABS
 		&& [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]] == DTP_TAB_SYNTHETIC, @"Settings\u2026 brings the panel, with the Synthetic tab");
@@ -6576,14 +6698,16 @@ CleanUpOpenSpace:
 	itsRestoreSpaceDefaultsButton = [NSButton buttonWithTitle:@"Restore Defaults for This Space"
 								target:self action:@selector(commandRestoreSpaceDefaults:)];
 	[itsRestoreSpaceDefaultsButton setFrame:NSMakeRect(DTP_MARGIN - 6.0, DTP_STATUS_HEIGHT - 36.0, 242.0, 32.0)];
-	[itsRestoreSpaceDefaultsButton setToolTip:@"This space's settings and view go back to their defaults."];
+	[itsRestoreSpaceDefaultsButton setExplanation:@"Puts all of this space's settings and its view back to their defaults. Use it to start over "
+		@"here; the other spaces keep theirs."];	//	version 6.3.15:  explanations in place of the tool tips, here and below
 	[itsBottomView addSubview:itsRestoreSpaceDefaultsButton];
 
 	itsRestoreAllDefaultsButton = [NSButton buttonWithTitle:@"Restore All Defaults…"
 								target:self action:@selector(commandRestoreAllDefaults:)];
 	[itsRestoreAllDefaultsButton setFrame:NSMakeRect(DTP_MARGIN + 242.0, DTP_STATUS_HEIGHT - 36.0,
 								DTP_WIDTH - 2.0*DTP_MARGIN - 236.0, 32.0)];
-	[itsRestoreAllDefaultsButton setToolTip:@"Every space's settings and view go back to their defaults."];
+	[itsRestoreAllDefaultsButton setExplanation:@"Puts the settings and views of every space back to their defaults, after asking you. Use it "
+		@"to start over everywhere."];
 	[itsBottomView addSubview:itsRestoreAllDefaultsButton];
 
 	//	Version 6.0.1:  the panel's form (was "Show all tabs at once").
@@ -6597,6 +6721,16 @@ CleanUpOpenSpace:
 	itsTabView = [[NSTabView alloc] initWithFrame:NSMakeRect(
 					DTP_MARGIN - 8.0, DTP_STATUS_HEIGHT,
 					DTP_WIDTH - 2.0*DTP_MARGIN + 16.0, DTP_HEIGHT - DTP_STATUS_HEIGHT - 6.0)];
+
+	SetTabExplanations(itsTabView, @{	//	version 6.3.15
+		@"Space":		@"Has the spaces to choose from, the flat comparison and your saved views. Start here.",
+		@"View":		@"Has the field of view, how far the tiles are drawn, the legend and the maps. Use it to choose how much you see, and how far.",
+		@"Tiling":		@"Has how far the tiles are built, and their walls, colors and corners. Use it to see deeper, or to change how the tiles look.",
+		@"Objects":		@"Has the galaxies and the other objects that the tiles hold. Use it to choose their kinds, numbers, sizes and luminosities.",
+		@"Light":		@"Has the distance law, the de Sitter view, fog, dimming, redshift colors and brightness. Use it to choose how light changes "
+						@"with distance.",
+		@"Synthetic":	@"Has the synthetic deep field: made-up galaxies, at the numbers measured nearby. Use it to compare de Sitter's universe with "
+						@"a real deep field."});
 
 	W				= [itsTabView contentRect].size.width;
 	H				= [itsTabView contentRect].size.height;
@@ -6624,6 +6758,7 @@ CleanUpOpenSpace:
 						target:self action:@selector(deepTilingSpaceChosen:)];
 		[theButton setFrame:NSMakeRect(DTP_TAB_MARGIN + 8.0, y, W - 2.0*DTP_TAB_MARGIN - 8.0, 20.0)];
 		[theButton setIdentifier:[theSpace objectForKey:@"Path"]];
+		[theButton setExplanation:@"Opens this space with the settings and the view that you last had in it. Use it to change to another space with one click."];
 		[theTab addSubview:theButton];
 		[theSpaceButtons addObject:theButton];
 	}
@@ -6635,11 +6770,14 @@ CleanUpOpenSpace:
 	itsChangeSpaceButton = [NSButton buttonWithTitle:@"Change Space…"
 								target:self action:@selector(commandChooseSpace:)];
 	[itsChangeSpaceButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+	[itsChangeSpaceButton setExplanation:@"Opens the list of all the spaces that come with the program, flat, spherical and hyperbolic. Use it for a "
+		@"space that isn't named above."];
 	[theTab addSubview:itsChangeSpaceButton];
 	itsBackToCenterButton = [NSButton buttonWithTitle:@"Back to the starting point"	//	version 6
 								target:self action:@selector(deepTilingBackToCenter:)];
 	[itsBackToCenterButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-	[itsBackToCenterButton setToolTip:@"Go back to the starting point and stop."];
+	[itsBackToCenterButton setExplanation:@"Takes you back to where you started in this space and stops you there. Use it when you are lost or too close "
+		@"to something."];
 	[theTab addSubview:itsBackToCenterButton];
 
 	//	Flat comparison.  Version 6.3.6:  here in the Space tab (it was in the Tiling tab).
@@ -6650,9 +6788,12 @@ CleanUpOpenSpace:
 							self, @selector(deepTilingFlatModeChanged:));
 	[itsFlatModePopUp addItemWithTitle:@"Same number of tiles"];
 	[[itsFlatModePopUp lastItem] setTag:1];
+	[[itsFlatModePopUp lastItem] setExplanation:@"Draws the flat space out to the distance at which it holds as many tiles as the hyperbolic space, which is much farther."];
 	[itsFlatModePopUp addItemWithTitle:@"Same depth"];
 	[[itsFlatModePopUp lastItem] setTag:0];
-	[itsFlatModePopUp setToolTip:@"A cubic 3-torus with the volume of the hyperbolic space, drawn either out to the depth that holds as many tiles, or to the same depth."];
+	[[itsFlatModePopUp lastItem] setExplanation:@"Draws the flat space out to the same distance as the hyperbolic space, where it holds far fewer tiles."];
+	[itsFlatModePopUp setExplanation:@"Chooses how much of the flat space the comparison below draws: as many tiles as the hyperbolic space has, or out to the "
+		@"same distance. Choose before or during the comparison."];
 	y -= 38.0;
 	itsFlatComparisonButton = [NSButton buttonWithTitle:@"Flat comparison"
 								target:self action:@selector(commandFlatComparison:)];
@@ -6666,12 +6807,12 @@ CleanUpOpenSpace:
 	itsSaveViewButton = [NSButton buttonWithTitle:@"Save This View…"
 								target:self action:@selector(commandSaveView:)];
 	[itsSaveViewButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-	[itsSaveViewButton setToolTip:@"Keep this view, with its space and all its settings, to come back to it later (Space menu)."];
+	[itsSaveViewButton setExplanation:@"Keeps this view, with its space and all its settings, under a name that you choose. Use it to come back to exactly "
+		@"this place later."];
 	[theTab addSubview:itsSaveViewButton];
 	itsSavedViewsButton = [NSButton buttonWithTitle:@"Saved Views…"
 								target:self action:@selector(commandSavedViews:)];
 	[itsSavedViewsButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-	[itsSavedViewsButton setToolTip:@"The views you have saved, with their pictures:  open, rename, export or import them."];
 	[theTab addSubview:itsSavedViewsButton];
 
 	//	==== View (version 6.3.6) ====
@@ -6687,7 +6828,8 @@ CleanUpOpenSpace:
 	itsFieldOfViewSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
 							log10(MIN_FIELD_OF_VIEW), log10(DEFAULT_FIELD_OF_VIEW),
 							self, @selector(deepTilingFieldOfViewChanged:), kSettingFieldOfView);
-	[itsFieldOfViewSlider setToolTip:@"The angle across the larger side of the view.  Weeks' program always uses 90°.  Double-click to restore the default."];
+	[itsFieldOfViewSlider setExplanation:@"Sets how wide the view is, from 90° down to 0.01°. Narrow it to zoom in, as a telescope does; scrolling in the view "
+		@"does the same, and a double-click here brings back 90°."];
 	itsFieldOfViewValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	//	Drawing depth (no rebuild)
@@ -6696,12 +6838,15 @@ CleanUpOpenSpace:
 	AttachRestoreDefaultMenu(theLabel, kSettingDepthTrim, self);	//	version 6.0.1:  follows the limit again
 	itsDepthSlider	= AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), MIN_DEPTH_TRIM, 1.0,
 							self, @selector(deepTilingDepthChanged:), kSettingDepthTrim);
-	[itsDepthSlider setToolTip:@"The depth drawn now.  The right end is the deepest this field of view allows, and the slider follows it as you zoom.  Double-click to trim to this space's 90° depth; drag back to the right end to follow the limit again."];
+	[itsDepthSlider setExplanation:@"Sets how far away the farthest tiles are drawn; the right end is the farthest that this field of view allows. Drag it left "
+		@"to see fewer tiles, or double-click it for the distance drawn at 90°."];
 	itsDepthValue	= AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	y -= 26.0;
 	itsAutoDepthCheckbox = AddCheckbox(theTab, @"Draw deeper as the view narrows (same number of tiles)",
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDepthChanged:));
+	[itsAutoDepthCheckbox setExplanation:@"Draws farther out as you zoom in, so that about the same number of tiles stays in view. Turn it off to keep the same "
+		@"distance at every zoom."];
 	AttachRestoreDefaultMenu(itsAutoDepthCheckbox, kSettingAutoDepth, self);
 	y -= 32.0;
 	itsDepthNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
@@ -6722,14 +6867,16 @@ CleanUpOpenSpace:
 			(gDenseBudgets[i] == DEFAULT_DENSE_BUDGET ? @" (default)" : @"")]];
 		[[itsDenseBudgetPopUp lastItem] setTag:(NSInteger) gDenseBudgets[i]];
 	}
-	[itsDenseBudgetPopUp setToolTip:@"When the rows of several per tile (Objects tab) have more than 64 objects a tile, one row or the rows that share the points together:  all of those rows are drawn in the nearest tiles only, out to the depth at which the tiles in view hold about nine tenths of this many of their objects, and never more than this many in a frame.  The legend's r_max item gives that depth.  A larger budget draws them farther, and more slowly.  When they have 64 or fewer a tile, they are drawn in every tile, as before.  The de Sitter view of a hyperbolic space keeps its own limit instead, 32,768 objects of a row."];
+	[itsDenseBudgetPopUp setExplanation:@"Limits how many objects a frame draws when the tiles hold more than 64 each, and how many synthetic galaxies. Choose more "
+		@"to see farther, or fewer if the picture moves in jerks."];
 
 	//	Added November 2026 (version 5):  the automatic deep build (see -checkAutomaticDeepBuild);
 	//	version 6:  moved here from the Telescope tab;  version 6.3.6:  to the View tab.
 	y -= 26.0;
 	itsAutoDeepenCheckbox = AddCheckbox(theTab, @"Deepen automatically when the view is still",
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingAutoDeepenChanged:));
-	[itsAutoDeepenCheckbox setToolTip:@"When the view has been still for a second and a narrow field of view would draw deeper than the full tiling reaches, more tiles are built in the background, inside a cone around the view that narrows with distance. Moving brings back the full tiling."];
+	[itsAutoDeepenCheckbox setExplanation:@"Builds more distant tiles along a narrow view once you have held still for a second. Use it to look deep with little "
+		@"waiting; moving brings back the usual tiles."];
 	AttachRestoreDefaultMenu(itsAutoDeepenCheckbox, kSettingAutoDeepen, self);
 	y -= 20.0;
 	AddLabel(theTab, @"The deepest views are drawn only while you are stationary.",
@@ -6742,7 +6889,8 @@ CleanUpOpenSpace:
 	y -= 40.0;
 	itsLegendCheckbox = AddCheckbox(theTab, @"Show legend in the view",
 								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, 0.5*W - DTP_TAB_MARGIN - 4.0, 20.0), self, @selector(deepTilingLegendChanged:));
-	[itsLegendCheckbox setToolTip:@"A box in the view's bottom-left corner with the items checked under Legend Contents.  Saved and copied images and movies show it too."];
+	[itsLegendCheckbox setExplanation:@"Shows a box in the view's bottom left corner with facts such as the number of tiles, how far they are drawn and the field of "
+		@"view. Saved pictures and videos show it too."];
 	AttachRestoreDefaultMenu(itsLegendCheckbox, kSettingLegend, self);
 	itsLegendContentsPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0.5*W - 3.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 28.0) pullsDown:YES];
 	[itsLegendContentsPopUp addItemWithTitle:@"Legend Contents"];	//	a pull-down's first item is its title
@@ -6752,9 +6900,13 @@ CleanUpOpenSpace:
 		[[itsLegendContentsPopUp lastItem] setTag:(NSInteger) (1u << i)];
 		[[itsLegendContentsPopUp lastItem] setTarget:self];
 		[[itsLegendContentsPopUp lastItem] setAction:@selector(deepTilingLegendItemChosen:)];
+		[[itsLegendContentsPopUp lastItem] setExplanation:gLegendItemExplanations[i]];	//	version 6.3.15
 	}
 	[[itsLegendContentsPopUp menu] addItem:[NSMenuItem separatorItem]];
 	[itsLegendContentsPopUp addItemWithTitle:@"Restore Default Contents"];
+	[[itsLegendContentsPopUp lastItem] setExplanation:@"Brings back the three facts that the legend shows to start with: the tiles in view, how far they are drawn and "
+		@"the field of view."];
+	[itsLegendContentsPopUp setExplanation:@"Chooses which facts the legend shows. Open it and check the ones you want; the last item brings back the usual ones."];
 	[[itsLegendContentsPopUp lastItem] setTag:0];
 	[[itsLegendContentsPopUp lastItem] setTarget:self];
 	[[itsLegendContentsPopUp lastItem] setAction:@selector(deepTilingLegendItemChosen:)];
@@ -6766,12 +6918,13 @@ CleanUpOpenSpace:
 	y -= 28.0;
 	itsInsideFadeCheckbox = AddCheckbox(theTab, @"Fade objects as you enter them",
 								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingInsideFadeChanged:));
-	[itsInsideFadeCheckbox setToolTip:@"Each galaxy, quasar and glow, a cluster's too, fades as you fly into it, from its edge in, and is gone by halfway to its center, so that none fills the view.  Uncheck to draw them as before."];
+	[itsInsideFadeCheckbox setExplanation:@"Fades each galaxy, quasar and glow as you fly into it, so that nothing fills your view. Turn it off to see them from inside."];
 	AttachRestoreDefaultMenu(itsInsideFadeCheckbox, kSettingInsideFade, self);
 	y -= 26.0;
 	itsWireframeCheckbox = AddCheckbox(theTab, @"Draw objects as wireframes",
 								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingWireframeChanged:));
-	[itsWireframeCheckbox setToolTip:@"Objects are drawn as the edges of their triangles, so that what lies behind them shows through.  The lines take an object's color at full brightness, or white where its picture gives its colors, as a galaxy's does, and black on a light background.  Objects too small to be drawn larger than a dot stay dots.  View \u203A Wireframes does the same."];
+	[itsWireframeCheckbox setExplanation:@"Draws each object as the edges of its triangles, so that you can see what lies behind it. Use it when large objects hide "
+		@"the rest."];
 	AttachRestoreDefaultMenu(itsWireframeCheckbox, kSettingWireframe, self);
 
 	//	Added December 2026 (version 6.3.14):  the Maps window.  (It isn't one of the space's own settings,
@@ -6779,7 +6932,8 @@ CleanUpOpenSpace:
 	y -= 38.0;
 	itsMapsCheckbox = AddCheckbox(theTab, @"Maps, in a window of their own",
 								NSMakeRect(DTP_TAB_MARGIN, y + 4.0, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandMaps:));
-	[itsMapsCheckbox setToolTip:@"The tile that you are in, cut three times through the place where you are:  from above, from the front and from the side.  Drag on a map to go there, Option-drag to look there, and scroll to move through the cuts.  Window \u203A Maps does the same."];
+	[itsMapsCheckbox setExplanation:@"Opens a window with three maps of your tile: from above, from the front and from the side. Use it to find your way; drag on a "
+		@"map to go there."];
 	y -= 18.0;
 	AddLabel(theTab, @"Your tile from above, from the front and from the side.",
 				NSMakeRect(DTP_TAB_MARGIN + 18.0, y + 4.0, W - 2.0*DTP_TAB_MARGIN - 18.0, 18.0), true);
@@ -6794,8 +6948,8 @@ CleanUpOpenSpace:
 	AttachRestoreDefaultMenu(theLabel, kSettingBuildRadius, self);
 	itsBuildRadiusPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 							self, @selector(deepTilingBuildRadiusChanged:));
-	[itsBuildRadiusPopUp setToolTip:[NSString stringWithFormat:@"Each radius shows the expected number of tiles, the memory the build needs (about %.0f bytes per tile) and, when long enough to notice, the time.  Builds that would need more than half of this Mac's %.0f GB of memory are dimmed.",
-								BYTES_PER_TILE_FULL, (double) [[NSProcessInfo processInfo] physicalMemory] / 1.073741824e9]];	//	version 6.0.1 (6.1:  the bytes per tile from BYTES_PER_TILE_FULL)
+	[itsBuildRadiusPopUp setExplanation:@"Sets how far out the program builds the tiles ahead of time. Choose a larger radius to see deeper in wide views; each choice "
+		@"gives its number of tiles and the memory it takes."];	//	version 6.3.15
 	for (i = 0; i < sizeof(theBuildRadii)/sizeof(theBuildRadii[0]); i++)
 	{
 		[itsBuildRadiusPopUp addItemWithTitle:(theBuildRadii[i] == 0.0 ?
@@ -6806,28 +6960,28 @@ CleanUpOpenSpace:
 	itsBuildRadiusNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 32.0), true);
 
 	//	Telescope.  Modified November 2026 (version 6.0.1):  here in the Tiling tab (it was a tab
-	//	of its own), with its description in the tooltips.
+	//	of its own).
 	{
-		NSString	*theTelescopeTip = @"The telescope builds the tiling only inside a cone around the current view, 25% wider than the view, so a narrow field of view reaches much deeper. You can turn but not move. Point sources and hidden walls suit deep builds.";
-
 		y -= 40.0;
 		theLabel = AddLabel(theTab, @"Telescope depth:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
-		[theLabel setToolTip:theTelescopeTip];
 		AttachRestoreDefaultMenu(theLabel, kSettingTelescopeDepth, self);
 		itsTelescopeDepthPopUp = AddPopUp(theTab, NSMakeRect(theControlX - 3.0, y - 2.0, W - theControlX - DTP_TAB_MARGIN + 6.0, 28.0),
 								self, @selector(deepTilingTelescopeDepthChanged:));
-		[itsTelescopeDepthPopUp setToolTip:[theTelescopeTip stringByAppendingFormat:@"  Each depth shows the expected number of tiles, the memory they add to the tiling already built (about %.0f bytes per tile) and the time;  depths for which the two together would need more than half of this Mac's %.0f GB are dimmed.",
-								BYTES_PER_TILE_TELESCOPE, (double) [[NSProcessInfo processInfo] physicalMemory] / 1.073741824e9]];
+		[itsTelescopeDepthPopUp setExplanation:@"Sets how far out “Build along this view” builds its tiles. Choose a larger depth to see farther; each choice gives its "
+			@"number of tiles and the memory it takes."];	//	version 6.3.15
 		y -= 38.0;
+		//	(Since version 6.3.15 the first button turns the telescope tiling on and off, and the second one
+		//	builds it again along another view.  Before, they built it and took it away.)
 		itsTelescopeBuildButton = [NSButton buttonWithTitle:@"Build along this view"
-									target:self action:@selector(telescopeBuild:)];
+									target:self action:@selector(telescopeOnOrOff:)];
 		[itsTelescopeBuildButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-		[itsTelescopeBuildButton setToolTip:theTelescopeTip];
 		[theTab addSubview:itsTelescopeBuildButton];
-		itsTelescopeBackButton = [NSButton buttonWithTitle:@"Back to full tiling"
-									target:self action:@selector(telescopeBack:)];
-		[itsTelescopeBackButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-		[theTab addSubview:itsTelescopeBackButton];
+		itsTelescopeRebuildButton = [NSButton buttonWithTitle:@"Rebuild along this view"
+									target:self action:@selector(telescopeBuild:)];
+		[itsTelescopeRebuildButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
+		[itsTelescopeRebuildButton setExplanation:@"Builds the deep tiles again along the direction you are looking now. Use it after you have "
+			@"turned away from the first direction."];
+		[theTab addSubview:itsTelescopeRebuildButton];
 		y -= 50.0;
 		itsTelescopeStatus = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 48.0), true);
 	}
@@ -6837,6 +6991,7 @@ CleanUpOpenSpace:
 	y -= 28.0;
 	itsShowWallsCheckbox = AddCheckbox(theTab, @"Show walls",
 								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingShowWallsChanged:));
+	[itsShowWallsCheckbox setExplanation:@"Shows the walls between the tiles, with openings to look through. Turn them off to see only the objects."];
 	AttachRestoreDefaultMenu(itsShowWallsCheckbox, kSettingShowWalls, self);
 
 	//	Added November 2026 (version 6):  the walls' thickness, 1 - Weeks' aperture.
@@ -6845,26 +7000,31 @@ CleanUpOpenSpace:
 	AttachRestoreDefaultMenu(theLabel, kSettingAperture, self);
 	itsWallThicknessSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0), 0.0, 1.0,
 							self, @selector(deepTilingWallThicknessChanged:), kSettingAperture);
-	[itsWallThicknessSlider setToolTip:@"How far each wall reaches in from the edges of its face, as a fraction of the way to the face's center.  100% closes the walls.  The left and right arrow keys change it too.  Double-click to restore the default."];
+	[itsWallThicknessSlider setExplanation:@"Sets how far each wall reaches in from its edges; at 100% the walls are closed. Make it smaller to see more of what lies "
+		@"behind; the left and right arrow keys change it too."];
 	itsWallThicknessValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 	y -= 26.0;
 	itsColorCodingCheckbox = AddCheckbox(theTab, @"Color coding",	//	version 4
 								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingColorCodingChanged:));
-	[itsColorCodingCheckbox setToolTip:@"The same as View > Color Coding."];
+	[itsColorCodingCheckbox setExplanation:@"Paints each pair of matching walls in a color of its own. Use it to see which walls belong together: a flight out through "
+		@"one comes in through the other."];
 	AttachRestoreDefaultMenu(itsColorCodingCheckbox, kSettingColorCoding, self);
 	y -= 24.0;
-	itsObserverCheckbox = AddCheckbox(theTab, @"Show self",
+	itsObserverCheckbox = AddCheckbox(theTab, @"Show yourself (a colored dart)",	//	version 6.3.15:  was "Show self"
 								NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(deepTilingObserverChanged:));
+	[itsObserverCheckbox setExplanation:@"Shows you as a small colored dart, once in every tile. Use it to see your own images through the walls, and which way each of "
+		@"them faces."];
 	AttachRestoreDefaultMenu(itsObserverCheckbox, kSettingShowSelf, self);
 	y -= 24.0;
 	itsVertexFiguresCheckbox = AddCheckbox(theTab, @"Show vertex figures",
 								NSMakeRect(DTP_TAB_MARGIN, y, 170.0, 20.0), self, @selector(deepTilingVertexFiguresChanged:));
+	[itsVertexFiguresCheckbox setExplanation:@"Shows a small frame at each corner of the tiles that tells how the tiles meet there. Use it to study the tiling's corners."];
 	AttachRestoreDefaultMenu(itsVertexFiguresCheckbox, kSettingVertexFigures, self);
 
 	//	Added November 2026 (version 6.0.1):  right-angle marks on the vertex figures, on the same line.
 	itsRightAngleMarksCheckbox = AddCheckbox(theTab, @"Right-angle marks",
 								NSMakeRect(DTP_TAB_MARGIN + 176.0, y, 148.0, 20.0), self, @selector(deepTilingRightAngleMarksChanged:));
-	[itsRightAngleMarksCheckbox setToolTip:@"Where two edges of a face meet at a right angle, the vertex figure's side in that face becomes a small square bracket lying in the face."];
+	[itsRightAngleMarksCheckbox setExplanation:@"Marks each right angle between two edges with a small square bracket, as in a geometry drawing. It needs the vertex figures."];
 	AttachRestoreDefaultMenu(itsRightAngleMarksCheckbox, kSettingRightAngleMarks, self);
 	itsRightAngleMarksNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 326.0, y + 2.0, W - 2.0*DTP_TAB_MARGIN - 326.0, 18.0), true);
 
@@ -6875,7 +7035,8 @@ CleanUpOpenSpace:
 	itsVertexFigureSizeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
 							log2(MIN_VERTEX_FIGURE_SCALE), log2(MAX_VERTEX_FIGURE_SCALE),
 							self, @selector(deepTilingVertexFigureSizeChanged:), kSettingVertexFigureSize);
-	[itsVertexFigureSizeSlider setToolTip:@"Relative to Weeks' size.  Figures may not grow so large that they would overlap.  Double-click to restore the default."];
+	[itsVertexFigureSizeSlider setExplanation:@"Sets how large the vertex figures are. Make them larger to see them from farther away; they stop growing before they "
+		@"would overlap."];
 	itsVertexFigureSizeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	//	==== Objects ====
@@ -6902,15 +7063,17 @@ CleanUpOpenSpace:
 		//	column titles
 		theHeader = AddLabel(theTab, @"Kind", NSMakeRect(theKindX + 3.0, y + 4.0, theKindWidth, 16.0), true);
 		[theHeader setTextColor:[NSColor secondaryLabelColor]];
+		[theHeader setExplanation:@"What each row's objects look like. Each row below has a list of its own."];	//	version 6.3.15
 		theHeader = AddLabel(theTab, @"Size", NSMakeRect(theSizeX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
 		[theHeader setTextColor:[NSColor secondaryLabelColor]];
+		[theHeader setExplanation:@"How large each row's objects are, compared with the usual size. Each row below has a slider of its own."];
 		theHeader = AddLabel(theTab, @"Luminosity", NSMakeRect(theLumX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
 		[theHeader setTextColor:[NSColor secondaryLabelColor]];
-		[theHeader setToolTip:@"Each kind's luminosity, from 1/16 to 256 times the usual.  It multiplies the light of the row's images, so a more luminous object stays visible farther away."];	//	version 6.3.9:  whether or not it is dimmed
+		[theHeader setExplanation:@"How much light each row's objects give, compared with the usual. Each row below has a slider of its own."];
 		theHeader = AddLabel(theTab, @"Fill", NSMakeRect(theFillX - 4.0, y + 4.0, theFillW + 8.0, 16.0), true);	//	version 6.1
 		[theHeader setAlignment:NSTextAlignmentCenter];
 		[theHeader setTextColor:[NSColor secondaryLabelColor]];
-		[theHeader setToolTip:@"Each row's own fill:  which tiles show its objects, at random or evenly, and how that changes with the distance from the start;  for several per tile, how many each tile shows, and its points."];
+		[theHeader setExplanation:@"Each row's own settings: which tiles show its objects, how many each tile holds, and how much the objects vary."];
 
 		for (s = 0; s < NUM_OBJECT_SLOTS; s++)
 		{
@@ -6926,14 +7089,20 @@ CleanUpOpenSpace:
 				[[itsObjectPositionsPopUp lastItem] setTag:0];
 				[itsObjectPositionsPopUp addItemWithTitle:@"Evenly spread"];
 				[[itsObjectPositionsPopUp lastItem] setTag:1];
-				[itsObjectPositionsPopUp setToolTip:@"Random points, or points spread evenly through the tile.  All the kinds below share them, so no two objects sit at the same point."];
+				[[itsObjectPositionsPopUp itemAtIndex:0] setExplanation:@"Puts the objects at random points of the tile."];	//	version 6.3.15
+				[[itsObjectPositionsPopUp itemAtIndex:1] setExplanation:@"Spreads the objects evenly through the tile."];
+				[itsObjectPositionsPopUp setExplanation:@"Chooses where the several objects of a tile stand: at random points, or spread evenly. The rows below share these points, "
+					@"so no two objects stand in the same place."];
 				itsObjectDifferentPopUp = AddPopUp(theTab, NSMakeRect(theSizeX - 3.0, y - 3.0, W - DTP_TAB_MARGIN - theSizeX + 6.0, 28.0),
 										self, @selector(deepTilingObjectDifferentChanged:));
 				[itsObjectDifferentPopUp addItemWithTitle:@"Same in every tile"];
 				[[itsObjectDifferentPopUp lastItem] setTag:0];
 				[itsObjectDifferentPopUp addItemWithTitle:@"Different in each tile"];
 				[[itsObjectDifferentPopUp lastItem] setTag:1];
-				[itsObjectDifferentPopUp setToolTip:@"The same points in every tile, as every tile is an image of the same space, or each tile its own random points."];
+				[[itsObjectDifferentPopUp itemAtIndex:0] setExplanation:@"Shows the same points in every tile, as images of one space do."];	//	version 6.3.15
+				[[itsObjectDifferentPopUp itemAtIndex:1] setExplanation:@"Gives every tile random points of its own, as in a universe that doesn't repeat."];
+				[itsObjectDifferentPopUp setExplanation:@"Chooses whether every tile shows the same points or each tile has its own. With the same points, every tile is an image of "
+					@"the same space."];
 				y -= OBJECT_ROW_PITCH;
 			}
 
@@ -6944,12 +7113,12 @@ CleanUpOpenSpace:
 				[theButton setBezelStyle:NSBezelStyleRoundRect];
 				[theButton setFrame:NSMakeRect(DTP_TAB_MARGIN, y, 22.0, 20.0)];
 				[theButton setTag:(NSInteger) s];
-				[theButton setToolTip:@"Removes this kind."];
+				[theButton setExplanation:@"Removes this kind of object from the list. Use the checkbox beside it if you only want to hide it for now."];
 				[theTab addSubview:theButton];
 				itsSlotRemoveButtons[s] = theButton;
 				itsSlotShownCheckboxes[s] = AddCheckbox(theTab, @"", NSMakeRect(DTP_TAB_MARGIN + 27.0, y, 20.0, 20.0),
 											self, @selector(deepTilingSlotShownChanged:));
-				[itsSlotShownCheckboxes[s] setToolTip:@"Shows this kind."];
+				[itsSlotShownCheckboxes[s] setExplanation:@"Shows this kind of object, several in every tile. Uncheck it to hide the kind without losing its settings."];
 				itsSlotCountPopUps[s] = AddPopUp(theTab, NSMakeRect(DTP_TAB_MARGIN + 47.0, y - 3.0, theKindX - DTP_TAB_MARGIN - 47.0, 28.0),
 											self, @selector(deepTilingObjectCountChanged:));
 				for (k = 0; k < BUFFER_LENGTH(gObjectCounts); k++)
@@ -6958,7 +7127,8 @@ CleanUpOpenSpace:
 					[[itsSlotCountPopUps[s] lastItem] setTag:(NSInteger) gObjectCounts[k]];
 				}
 				[itsSlotCountPopUps[s] setTag:(NSInteger) s];
-				[itsSlotCountPopUps[s] setToolTip:@"How many of this kind in each tile:  up to 1024 of the kinds that share the points together, or 1024 of a kind with points of its own.  With more than 64 a tile, the nearest tiles show them, as many as the View tab's frame budget allows."];	//	version 6.3.12
+				[itsSlotCountPopUps[s] setExplanation:@"Sets how many of this kind every tile holds, up to 1,024. With more than 64 a tile, only the nearest tiles show them, as many "
+					@"as the View tab's frame budget allows."];	//	version 6.3.12
 			}
 			else
 			{
@@ -6979,6 +7149,8 @@ CleanUpOpenSpace:
 				[itsSlotKindPopUps[s] addItemWithTitle:@(gObjectKinds[k].itsTitle)];
 				[[itsSlotKindPopUps[s] lastItem] setTag:(NSInteger) gObjectKinds[k].itsType];
 			}
+			[itsSlotKindPopUps[s] setExplanation:@"Chooses what this row's objects look like: galaxies, galaxy clusters, quasars, stars, points of light, Earths or gyroscopes. "
+				@"Each row has a kind of its own."];	//	version 6.3.15
 
 			//	size, on a log2 scale from 1/8 to 8
 			itsSlotSizeSliders[s] = AddSlider(theTab, NSMakeRect(theSizeX, y - 1.0, theSliderW, 24.0), -3.0, 3.0,
@@ -6986,7 +7158,7 @@ CleanUpOpenSpace:
 			[itsSlotSizeSliders[s] setTag:(NSInteger) s];
 			[itsSlotSizeSliders[s] setNumberOfTickMarks:13];
 			[itsSlotSizeSliders[s] setAllowsTickMarkValuesOnly:YES];
-			[itsSlotSizeSliders[s] setToolTip:@"Size, from 1/8 to 8 times the usual size (a point source's in pixels).  Double-click to restore the default."];
+			[itsSlotSizeSliders[s] setExplanation:@"Sets the size of this row's objects, from 1/8 to 8 times the usual. Double-click it to bring back the usual size."];
 			itsSlotSizeValues[s] = AddLabel(theTab, @"", NSMakeRect(theSizeX + theSliderW + 1.0, y + 3.0, theValueW, 18.0), true);
 
 			//	luminosity, on a log2 scale from 1/16 to 256 (version 6.0.1)
@@ -6995,7 +7167,8 @@ CleanUpOpenSpace:
 			[itsSlotLuminositySliders[s] setTag:(NSInteger) s];
 			[itsSlotLuminositySliders[s] setNumberOfTickMarks:13];
 			[itsSlotLuminositySliders[s] setAllowsTickMarkValuesOnly:YES];
-			[itsSlotLuminositySliders[s] setToolTip:@"Luminosity, from 1/16 to 256 times the usual.  It multiplies the light of the row's images, so a more luminous object stays visible farther away.  Double-click to restore the default."];	//	version 6.3.9
+			[itsSlotLuminositySliders[s] setExplanation:@"Sets how much light this row's objects give, from 1/16 to 256 times the usual. Raise it to see them from farther away, or "
+				@"double-click it for the usual light."];	//	version 6.3.9:  whether or not it is dimmed
 			itsSlotLuminosityValues[s] = AddLabel(theTab, @"", NSMakeRect(theLumX + theSliderW + 1.0, y + 3.0, theValueW, 18.0), true);
 
 			//	Added December 2026 (version 6.1):  the row's own fill, numbers and points, in a popover
@@ -7004,23 +7177,28 @@ CleanUpOpenSpace:
 			[itsSlotFillButtons[s] setBezelStyle:NSBezelStyleRoundRect];
 			[itsSlotFillButtons[s] setFrame:NSMakeRect(theFillX, y, theFillW, 20.0)];
 			[itsSlotFillButtons[s] setTag:(NSInteger) s];
+			[itsSlotFillButtons[s] setExplanation:@"Opens this row's own settings: which tiles show its objects, how many each tile holds, and how much the objects vary. "
+				@"A check mark here means that some differ from the usual."];	//	version 6.3.15
 			[theTab addSubview:itsSlotFillButtons[s]];
 		}
-		[itsSlotShownCheckboxes[ObjectSlotFace] setToolTip:@"One object at the center of each face of the tiling. A spiral galaxy lies in the face."];
-		[itsSlotShownCheckboxes[ObjectSlotVertex] setToolTip:@"One object at each vertex of the tiling, its axis along the line from the tile's center."];
+		[itsSlotShownCheckboxes[ObjectSlotCenter] setExplanation:@"Shows one object at the center of every tile. Its kind, size and luminosity are set in this row."];
+		[itsSlotShownCheckboxes[ObjectSlotFace] setExplanation:@"Shows one object in the middle of every wall of the tiling. A spiral galaxy there lies flat in the wall."];
+		[itsSlotShownCheckboxes[ObjectSlotVertex] setExplanation:@"Shows one object at every corner of the tiling, where tiles meet. Its axis points along the line from the "
+			@"tile's center."];
 		itsObjectCountPopUp = itsSlotCountPopUps[ObjectSlotSeveral];	//	version 5's "Number", now the first row's
 
 		//	another kind, how many in all, and new points (version 6.0.1)
 		y -= OBJECT_ROW_PITCH + 6.0;
 		itsAddKindButton = [NSButton buttonWithTitle:@"Add a kind" target:self action:@selector(deepTilingAddKind:)];
 		[itsAddKindButton setFrame:NSMakeRect(DTP_TAB_MARGIN + 21.0, y - 5.0, theKindX - DTP_TAB_MARGIN - 15.0, 32.0)];
-		[itsAddKindButton setToolTip:@"Another kind of object several per tile, at points of its own among the same points (at most eight kinds;  when those points are all taken, the new kind gets points of its own)."];
+		[itsAddKindButton setExplanation:@"Adds another kind of object, several in every tile, with its own row of settings. Use it to mix kinds, such as spirals with "
+			@"ellipticals."];
 		[theTab addSubview:itsAddKindButton];
 		itsSeveralTotalLabel = AddLabel(theTab, @"", NSMakeRect(theKindX + 3.0, y + 3.0, theSizeX - theKindX + 20.0, 18.0), true);
 		itsObjectNewPositionsButton = [NSButton buttonWithTitle:@"New positions"
 								target:self action:@selector(deepTilingObjectNewPositions:)];
 		[itsObjectNewPositionsButton setFrame:NSMakeRect(theLumX - 6.0, y - 5.0, W - DTP_TAB_MARGIN - theLumX + 12.0, 32.0)];
-		[itsObjectNewPositionsButton setToolTip:@"Chooses new points."];
+		[itsObjectNewPositionsButton setExplanation:@"Moves the several objects of each tile to new points. Press it until you like the arrangement."];
 		[theTab addSubview:itsObjectNewPositionsButton];
 		theLowerTop = y + 27.5;	//	the views from here down move up with fewer rows
 
@@ -7031,10 +7209,10 @@ CleanUpOpenSpace:
 		y -= OBJECT_ROW_PITCH + 4.0;
 		theLabel = AddLabel(theTab, @"Tiles filled:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, theTitleW, 20.0), false);
 		AttachRestoreDefaultMenu(theLabel, kSettingTileFillGroup, self);
-		[theLabel setToolTip:@"The fraction of the tiles that show the objects, set here for all the rows at once;  each row's … button sets its own.  A tile that shows no row shows only its walls.  The tile at the start always shows every row."];
 		itsFillSlider = AddSlider(theTab, NSMakeRect(theKindX, y - 1.0, theKindWidth - theValueW - 6.0, 24.0), 0.0, 100.0,
 								self, @selector(deepTilingFillPercentChanged:), kSettingTileFillGroup);
-		[itsFillSlider setToolTip:@"The percentage of the tiles that show each row's objects, for all the rows at once (at the start, if it changes with distance;  see Fill…).  \"mixed\" means the rows differ.  Double-click to restore every row's fill."];
+		[itsFillSlider setExplanation:@"Sets how many of the tiles show their objects, for all the rows at once. Lower it to leave some tiles empty; the tile where you start "
+			@"always shows its own."];
 		itsFillValue = AddLabel(theTab, @"", NSMakeRect(theKindX + theKindWidth - theValueW - 5.0, y + 3.0, theValueW + 8.0, 18.0), true);
 		itsFillEvenlyPopUp = AddPopUp(theTab, NSMakeRect(theSizeX - 3.0, y - 3.0, theLumX - theSizeX - 2.0, 28.0),
 								self, @selector(deepTilingFillEvenlyChanged:));
@@ -7042,10 +7220,14 @@ CleanUpOpenSpace:
 		[[itsFillEvenlyPopUp lastItem] setTag:0];
 		[itsFillEvenlyPopUp addItemWithTitle:@"Evenly"];
 		[[itsFillEvenlyPopUp lastItem] setTag:1];
-		[itsFillEvenlyPopUp setToolTip:@"Which tiles are filled:  each tile at random, or by a fixed rule that spreads the filled tiles more evenly than chance, so that fewer of them are neighbors.  Either way a tile's choice depends on the tile alone, so it is the same in every tiling the program builds."];
+		[[itsFillEvenlyPopUp itemAtIndex:0] setExplanation:@"Fills each tile by chance."];	//	version 6.3.15
+		[[itsFillEvenlyPopUp itemAtIndex:1] setExplanation:@"Spreads the filled tiles out by a rule, so that fewer of them are neighbors."];
+		[itsFillEvenlyPopUp setExplanation:@"Chooses which tiles are filled: each by chance, or by a rule that spreads the filled tiles out so that fewer of them are neighbors. "
+			@"It matters only when less than 100% are filled."];
 		itsFillOptionsButton = [NSButton buttonWithTitle:@"Fill…" target:self action:@selector(deepTilingFillOptions:)];
 		[itsFillOptionsButton setFrame:NSMakeRect(theLumX - 6.0, y - 5.0, W - DTP_TAB_MARGIN - theLumX + 12.0, 32.0)];
-		[itsFillOptionsButton setToolTip:@"For all the rows at once:  how the fraction filled and the numbers several per tile change with the distance from the start, and how the numbers vary from tile to tile.  Each row's … button sets its own."];
+		[itsFillOptionsButton setExplanation:@"Opens more settings for all the rows at once: how the filled tiles and the numbers of objects change with distance from the start. "
+			@"A check mark here means that some differ from the usual."];
 		[theTab addSubview:itsFillOptionsButton];
 	}
 
@@ -7081,26 +7263,34 @@ CleanUpOpenSpace:
 							self, @selector(deepTilingDistanceLawChanged:));
 	[itsDistanceLawPopUp addItemWithTitle:@"de Sitter (z + 1 = cosh d, D_L = tanh d)"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawDeSitter];
+	[[itsDistanceLawPopUp lastItem] setExplanation:@"Gives the redshift and the brightness of de Sitter's static universe. Hyperbolic spaces start with it."];
 	[itsDistanceLawPopUp addItemWithTitle:@"Elliptical (z + 1 = 1/cos d, D_L = sin d)"];	//	version 6.2:  de Sitter's law in his elliptical space
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawElliptical];
+	[[itsDistanceLawPopUp lastItem] setExplanation:@"Gives de Sitter's redshift and brightness in his elliptical space, which ends at a horizon. Use it in spherical spaces."];
 	[itsDistanceLawPopUp addItemWithTitle:@"Hubble law (z = d, D_L = d)"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawHubble];
+	[[itsDistanceLawPopUp lastItem] setExplanation:@"Makes the redshift grow in step with distance, as in Hubble's law. Flat spaces start with it."];
 	[itsDistanceLawPopUp addItemWithTitle:@"None"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawNone];
+	[[itsDistanceLawPopUp lastItem] setExplanation:@"Gives no redshift and no dimming. Spherical spaces start with it."];
 	//	Added December 2026 (version 6.2):  the two de Sitter laws with the luminosity distance
 	//	that the metric gives a source at rest, below a separator.  They are never defaults.
 	[[itsDistanceLawPopUp menu] addItem:[NSMenuItem separatorItem]];
 	[itsDistanceLawPopUp addItemWithTitle:@"de Sitter (z + 1 = cosh d, D_L = sinh d cosh d)"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawDeSitterMetric];
+	[[itsDistanceLawPopUp lastItem] setExplanation:@"Gives the same redshift as the first rule, with the fainter light that de Sitter's metric gives a source at rest. Use it to compare the two."];
 	[itsDistanceLawPopUp addItemWithTitle:@"Elliptical (z + 1 = 1/cos d, D_L = sin d / cos² d)"];
 	[[itsDistanceLawPopUp lastItem] setTag:DistanceLawEllipticalMetric];
-	[itsDistanceLawPopUp setToolTip:@"The redshift z and luminosity distance D_L of an image at distance d (h = d, R = 1), for inverse-square dimming and redshift colors.  By default de Sitter in hyperbolic spaces, the Hubble law in flat spaces and none in spherical spaces;  Restore Default goes back to that.  Elliptical is de Sitter's law in his elliptical space, with the horizon at d = π/2;  it is the default in spherical spaces while the de Sitter view is on.  The two laws below the line keep de Sitter's redshift and take the luminosity distance that his metric gives a source at rest, (z + 1)² times the one above them.  With them, inverse-square dimming also dims the Objects tab's objects, in every view, by 1/(z + 1)⁴."];	//	version 6.3.9:  in every view
+	[[itsDistanceLawPopUp lastItem] setExplanation:@"Gives the same redshift as the second rule, with the fainter light that de Sitter's metric gives a source at rest. Use it to compare the two."];
+	[itsDistanceLawPopUp setExplanation:@"Chooses the rule that turns an object's distance into its redshift and its brightness. Each space starts with the rule that fits its "
+		@"geometry; change it to compare them."];	//	version 6.3.15
 
 	//	Added December 2026 (version 6.2):  the de Sitter view, with a note on what it does in this space
 	y -= 30.0;
 	itsDeSitterViewCheckbox = AddCheckbox(theTab, @"de Sitter view", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH + 4.0, 20.0),
 							self, @selector(deepTilingDeSitterViewChanged:));
-	[itsDeSitterViewCheckbox setToolTip:@"Shows a hyperbolic space as de Sitter's static universe, with h = d and R = 1.  The program's hyperbolic geometry is the one that light follows.  Rulers at rest measure lengths that are cosh d times shorter at distance d.  So an object of a fixed proper size has an image of size 1/tanh d, not 1/sinh d, and objects spread evenly through the tiling are (z + 1)³ times as many to the unit of proper volume at the redshift z as near the observer.  With the view on, each object keeps its proper size.  Every object of the tiles drawn is drawn, so far away the images overlap and fill the sky;  with \"Black beyond the range\" those whose light has shifted past z_max are not seen.  The walls stay where they are.  A spherical space is shown as de Sitter's elliptical space, out to the horizon at d = π/2.  Flat spaces stay as they are."];
+	[itsDeSitterViewCheckbox setExplanation:@"Shows the space as de Sitter's static universe, where objects keep their true size however far away they are. Use it to see how full "
+		@"his sky would be."];
 	AttachRestoreDefaultMenu(itsDeSitterViewCheckbox, kSettingDeSitterView, self);
 	itsDeSitterViewNote = AddLabel(theTab, @"", NSMakeRect(theControlX, y - 8.0, W - theControlX - DTP_TAB_MARGIN, 30.0), true);
 	y -= 4.0;	//	room for the note's second line
@@ -7110,17 +7300,18 @@ CleanUpOpenSpace:
 	itsDeSitterLimitCheckbox = AddCheckbox(theTab, @"Limit at z = 255",
 							NSMakeRect(theControlX, y + 2.0, W - theControlX - DTP_TAB_MARGIN, 20.0),
 							self, @selector(deepTilingDeSitterLimitChanged:));
-	[itsDeSitterLimitCheckbox setToolTip:@"In the de Sitter view of a hyperbolic space, leaves out every object whose center lies at z + 1 = cosh d ≥ 256 (d ≥ 6.24), as versions 6.2 and 6.3 did.  Off by default, so that objects are drawn as far as the tiling is drawn."];
+	[itsDeSitterLimitCheckbox setExplanation:@"Leaves out every object whose redshift is 255 or more, as versions 6.2 and 6.3 did. Use it to compare, or when the far sky is too full."];
 	AttachRestoreDefaultMenu(itsDeSitterLimitCheckbox, kSettingDeSitterLimit, self);
 
 	y -= 32.0;
 	itsFogCheckbox = AddCheckbox(theTab, @"Fog", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0),
 							self, @selector(deepTilingFogChanged:));
+	[itsFogCheckbox setExplanation:@"Dims things with distance, as fog would. Use it to see which tiles are near and which are far."];
 	AttachRestoreDefaultMenu(itsFogCheckbox, kSettingFog, self);
 	itsFogLengthSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
 							log2(MIN_FOG_LENGTH), log2(MAX_FOG_LENGTH),
 							self, @selector(deepTilingFogLengthChanged:), kSettingFogLength);
-	[itsFogLengthSlider setToolTip:@"Attenuation length λ:  an image at distance d keeps the fraction exp(-d/λ) of its light.  Double-click to restore the default."];
+	[itsFogLengthSlider setExplanation:@"Sets how thick the fog is: at the distance λ, a little more than a third of the light is left. Move it right to see farther."];
 	itsFogLengthValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	y -= 28.0;
@@ -7128,7 +7319,8 @@ CleanUpOpenSpace:
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandDimming:));
 	AttachRestoreDefaultMenu(itsDimmingCheckbox, kSettingDimming, self);
 	//	Added December 2026 (version 6.3.9):  which images it dims.
-	[itsDimmingCheckbox setToolTip:@"Dims point sources and stars, the walls, the vertex figures and your own images by (D₀/D_L)², with D_L from the Distance law.  The Objects tab's objects take no such factor, in any view:  an image larger than a pixel already dims as it shrinks, since its light falls as its area does.  With the Distance law's last two laws those objects are dimmed by 1/(z + 1)⁴ instead."];
+	[itsDimmingCheckbox setExplanation:@"Dims stars, point sources, walls and your own images with distance, as the light of a real source would dim. Galaxies and other large "
+		@"objects already dim as they shrink."];
 
 	//	Added November 2026 (version 6):  "Full brightness to:  D_L = D₀", on a log10 scale
 	y -= 30.0;
@@ -7137,7 +7329,8 @@ CleanUpOpenSpace:
 	itsDimmingReferenceSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
 							log10(MIN_DIMMING_REFERENCE), log10(MAX_DIMMING_REFERENCE),
 							self, @selector(deepTilingDimmingReferenceChanged:), kSettingDimmingReference);
-	[itsDimmingReferenceSlider setToolTip:@"With inverse-square dimming, point sources and stars, the walls, the vertex figures and your own images keep their full brightness out to the luminosity distance D_L = D₀, and beyond it dim as (D₀/D_L)².  Double-click to restore the default."];	//	version 6.3.9:  which images
+	[itsDimmingReferenceSlider setExplanation:@"Sets the distance out to which nothing is dimmed; beyond it, the light falls with the square of the distance. Raise it if too much "
+		@"is dark."];
 	itsDimmingReferenceValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	y -= 32.0;
@@ -7147,14 +7340,19 @@ CleanUpOpenSpace:
 							self, @selector(deepTilingRedshiftColoringChanged:));
 	[itsRedshiftPopUp addItemWithTitle:@"None"];
 	[[itsRedshiftPopUp lastItem] setTag:RedshiftColoringNone];
+	[[itsRedshiftPopUp lastItem] setExplanation:@"Shows every image in its own colors."];	//	version 6.3.15
 	[itsRedshiftPopUp addItemWithTitle:@"Red/blue"];
 	[[itsRedshiftPopUp lastItem] setTag:RedshiftColoringRedBlue];
+	[[itsRedshiftPopUp lastItem] setExplanation:@"Runs from blue for small redshifts to red for large ones."];
 	[itsRedshiftPopUp addItemWithTitle:@"Pseudo-color"];
 	[[itsRedshiftPopUp lastItem] setTag:RedshiftColoringSpectrum];
+	[[itsRedshiftPopUp lastItem] setExplanation:@"Runs from blue through cyan, green and yellow to red. Use it to tell redshifts apart that lie close together."];
+	[itsRedshiftPopUp setExplanation:@"Tints each image by its redshift, in the colors of the bar below. Use it to see how far away things are."];
 
 	y -= 30.0;
 	itsRedshiftColorBar = [[CurvedSpacesRedshiftColorBar alloc] initWithFrame:
 							NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 26.0)];
+	[itsRedshiftColorBar setExplanation:@"Shows which color stands for which redshift, from 0 on the left to the end of the range on the right."];	//	version 6.3.15
 	[theTab addSubview:itsRedshiftColorBar];
 
 	//	Added November 2026 (version 6):  "Redshift color range", z_max, on a log10 scale
@@ -7165,7 +7363,7 @@ CleanUpOpenSpace:
 	itsRedshiftRangeSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth, 24.0),
 							log10(MIN_REDSHIFT_RANGE), log10(MAX_REDSHIFT_RANGE),
 							self, @selector(deepTilingRedshiftRangeChanged:), kSettingRedshiftRange);
-	[itsRedshiftRangeSlider setToolTip:@"The redshift z_max that takes the last color.  The colors are spread evenly in ln(1+z) from z = 0 to z_max.  Double-click to restore the default."];
+	[itsRedshiftRangeSlider setExplanation:@"Sets the redshift that takes the last color. Lower it to spread the colors over nearer objects."];
 	itsRedshiftRangeValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	//	Added December 2026 (version 6.2):  "Black beyond the range (Olbers)", below the range's slider
@@ -7173,7 +7371,8 @@ CleanUpOpenSpace:
 	itsBlackBeyondRangeCheckbox = AddCheckbox(theTab, @"Black beyond the range (Olbers)",
 							NSMakeRect(theControlX, y + 2.0, W - theControlX - DTP_TAB_MARGIN, 20.0),
 							self, @selector(deepTilingBlackBeyondRangeChanged:));
-	[itsBlackBeyondRangeCheckbox setToolTip:@"With the redshift colors on:  the colors reach their last color at three quarters of the range (in ln(1+z)), and from there each image's light fades, to nothing at z_max.  An image beyond z_max is not seen, as light that has shifted from the visible into the infrared is not seen by eye, so the slider above sets where the dark begins.  On the light background the images fade to white.  See \"The dark night sky\" in the Read Me for Olbers' paradox."];
+	[itsBlackBeyondRangeCheckbox setExplanation:@"Fades images out as their redshift nears the end of the range, as light shifted into the infrared can't be seen. Use it to see how "
+		@"redshift can darken the night sky (Olbers' paradox)."];
 	AttachRestoreDefaultMenu(itsBlackBeyondRangeCheckbox, kSettingBlackBeyondRange, self);
 
 	y -= 46.0;
@@ -7183,19 +7382,20 @@ CleanUpOpenSpace:
 	y -= 32.0;
 	theLabel = AddLabel(theTab, @"Brightness:", NSMakeRect(DTP_TAB_MARGIN, y + 2.0, DTP_LABEL_WIDTH, 20.0), false);
 	AttachRestoreDefaultMenu(theLabel, kSettingBrightness, self);
-	itsBrightnessSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth - 52.0, 24.0),
+	itsBrightnessSlider = AddSlider(theTab, NSMakeRect(theControlX, y, theControlWidth - 66.0, 24.0),
 							log2(MIN_BRIGHTNESS), log2(MAX_BRIGHTNESS),
 							self, @selector(deepTilingBrightnessChanged:), kSettingBrightness);
-	[itsBrightnessSlider setToolTip:@"Multiplies every image's light, like an exposure setting.  Double-click to restore the default."];
-	itsBrightnessResetButton = [NSButton buttonWithTitle:@"1×" target:self action:@selector(deepTilingBrightnessReset:)];
-	[itsBrightnessResetButton setFrame:NSMakeRect(theControlX + theControlWidth - 48.0, y - 4.0, 52.0, 30.0)];
-	[itsBrightnessResetButton setToolTip:@"Back to the images' own colors"];
+	[itsBrightnessSlider setExplanation:@"Makes the whole view brighter or darker, like the exposure of a camera. Double-click it for 1×, the images' own colors."];
+	itsBrightnessResetButton = [NSButton buttonWithTitle:@"Reset" target:self action:@selector(deepTilingBrightnessReset:)];	//	version 6.3.15:  was "1×"
+	[itsBrightnessResetButton setFrame:NSMakeRect(theControlX + theControlWidth - 62.0, y - 4.0, 66.0, 30.0)];
+	[itsBrightnessResetButton setExplanation:@"Brings the brightness back to 1×, which shows the images in their own colors."];
 	[theTab addSubview:itsBrightnessResetButton];
 	itsBrightnessValue = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 
 	y -= 28.0;
 	itsLightBackgroundCheckbox = AddCheckbox(theTab, @"Light background",
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(commandLightBackground:));
+	[itsLightBackgroundCheckbox setExplanation:@"Draws the view on white instead of black. Use it for printing, or for pictures in a paper."];	//	version 6.3.15
 	AttachRestoreDefaultMenu(itsLightBackgroundCheckbox, kSettingLightBackground, self);
 	y -= 34.0;
 	itsDepthCueNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 30.0), true);
@@ -7206,7 +7406,8 @@ CleanUpOpenSpace:
 	y									= H - DTP_TAB_MARGIN - 20.0;
 	itsSyntheticCheckbox = AddCheckbox(theTab, @"Show a synthetic deep field in place of the tiling",
 							NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 20.0), self, @selector(syntheticCheckboxChanged:));
-	[itsSyntheticCheckbox setToolTip:@"Draws galaxies at the numbers, sizes and colors measured nearby, as de Sitter's universe would show them, in place of the tiles and their objects.  A tile may hold billions of galaxies, so the program makes only those in the view.  The field needs a hyperbolic space."];
+	[itsSyntheticCheckbox setExplanation:@"Fills the view with made-up galaxies at the numbers, sizes and colors measured nearby, as de Sitter's universe would show them. Turning it "
+		@"off brings back what you had."];
 	AttachRestoreDefaultMenu(itsSyntheticCheckbox, SyntheticKey(SyntheticSettingOn), self);
 	y -= 18.0;
 	itsSyntheticNote = AddLabel(theTab, @"", NSMakeRect(DTP_TAB_MARGIN, y, W - 2.0*DTP_TAB_MARGIN, 16.0), true);
@@ -7218,13 +7419,17 @@ CleanUpOpenSpace:
 							self, @selector(syntheticStartChosen:));
 	[itsSyntheticStartPopUp addItemWithTitle:@"Closest to the Ultra Deep Field"];
 	[[itsSyntheticStartPopUp lastItem] setTag:SyntheticStartClosest];
+	[[itsSyntheticStartPopUp lastItem] setExplanation:[NSString stringWithFormat:@"Makes the galaxies %.3g times as large as those measured nearby, with %.0f%% of the light of "
+		@"spirals and irregulars from young stars. Use it for the sky most like Hubble's picture.", SYNTHETIC_CLOSEST_SIZE_FACTOR, 100.0 * SYNTHETIC_CLOSEST_YOUNG_SHARE]];	//	version 6.3.15
 	[itsSyntheticStartPopUp addItemWithTitle:@"Measured nearby, unchanged"];
 	[[itsSyntheticStartPopUp lastItem] setTag:SyntheticStartMeasured];
+	[[itsSyntheticStartPopUp lastItem] setExplanation:@"Uses the numbers, sizes and colors of galaxies as measured nearby. Use it to see what de Sitter's universe shows with nothing adjusted."];
 	[itsSyntheticStartPopUp addItemWithTitle:@"Your own"];	//	shown when the settings are neither, never chosen
 	[[itsSyntheticStartPopUp lastItem] setTag:-1];
+	[[itsSyntheticStartPopUp lastItem] setExplanation:@"Stands for values of your own, which are neither of the two above. Change any value below to get it."];
 	[[itsSyntheticStartPopUp lastItem] setEnabled:NO];
-	[itsSyntheticStartPopUp setToolTip:[NSString stringWithFormat:@"The closest match makes the galaxies %.3g times as large as those measured nearby, with %.0f%% of the light of spirals and irregulars from young stars.  That brings the picture closest to the one that the Space Telescope Science Institute published of the Hubble Ultra Deep Field in 2004.  Those two values are chosen to match, not measured.  The other set keeps the sizes and colors measured nearby.  Both choose R to match the number of galaxies.",
-		SYNTHETIC_CLOSEST_SIZE_FACTOR, 100.0 * SYNTHETIC_CLOSEST_YOUNG_SHARE]];
+	[itsSyntheticStartPopUp setExplanation:@"Sets all the values below at once: the closest match to Hubble's picture, or what is measured nearby, unchanged. Use it as the start for "
+		@"your own."];
 	y -= 30.0;
 	itsSyntheticStartNote = AddLabel(theTab, @"", NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 30.0), true);
 
@@ -7235,15 +7440,20 @@ CleanUpOpenSpace:
 							self, @selector(syntheticChoiceMade:));
 	[itsSyntheticRadiusPopUp addItemWithTitle:@"Matched to the Ultra Deep Field's count"];
 	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadiusMatched];
+	[[itsSyntheticRadiusPopUp lastItem] setExplanation:@"Uses the R with which as many galaxies show as Hubble counted in its Ultra Deep Field."];	//	version 6.3.15
 	[itsSyntheticRadiusPopUp addItemWithTitle:@"253 megaparsecs"];
 	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadius253];
+	[[itsSyntheticRadiusPopUp lastItem] setExplanation:@"Makes a small universe, whose sky holds few galaxies. A field as large as Hubble's shows hardly any."];
 	[itsSyntheticRadiusPopUp addItemWithTitle:@"4,000 megaparsecs"];
 	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadius4000];
+	[[itsSyntheticRadiusPopUp lastItem] setExplanation:@"Shows about a tenth as many galaxies as Hubble counted, when they are spread evenly through space."];
 	[itsSyntheticRadiusPopUp addItemWithTitle:@"1,200,000 megaparsecs"];
 	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadius1200000];
+	[[itsSyntheticRadiusPopUp lastItem] setExplanation:@"Makes a huge universe, whose sky is crowded with nearby galaxies, hundreds for each one that Hubble counted."];
 	[itsSyntheticRadiusPopUp addItemWithTitle:@"Custom"];
 	[[itsSyntheticRadiusPopUp lastItem] setTag:SyntheticRadiusCustom];
-	[itsSyntheticRadiusPopUp setToolTip:@"R, the radius of de Sitter's universe, sets how far away the galaxies are, and so how many a tile holds and how large and bright they look.  Matched is the R with which the model has 10,040 galaxies down to magnitude 29 in the Hubble Ultra Deep Field's 11 square arcminutes, as many as its catalog.  That R is chosen to match, not measured."];
+	[[itsSyntheticRadiusPopUp lastItem] setExplanation:@"Lets you set R yourself, with the slider below."];
+	[itsSyntheticRadiusPopUp setExplanation:@"Sets the size of de Sitter's universe, and so how far away the galaxies are. A larger R makes them more numerous, smaller and fainter."];
 
 	for (k = 0; k < NUM_SYNTHETIC_SLIDERS; k++)
 	{
@@ -7257,9 +7467,12 @@ CleanUpOpenSpace:
 									self, @selector(syntheticChoiceMade:));
 			[itsSyntheticDensityPopUp addItemWithTitle:@"Through space"];
 			[[itsSyntheticDensityPopUp lastItem] setTag:SyntheticThroughSpace];
+			[[itsSyntheticDensityPopUp lastItem] setExplanation:@"Puts as many galaxies in every cubic megaparsec of de Sitter's space, near or far."];	//	version 6.3.15
 			[itsSyntheticDensityPopUp addItemWithTitle:@"Through the tiles"];
 			[[itsSyntheticDensityPopUp lastItem] setTag:SyntheticThroughTiles];
-			[itsSyntheticDensityPopUp setToolTip:@"Through space:  every cubic megaparsec of de Sitter's space holds as many galaxies, near or far, so an image of a tile at the redshift z shows only the share 1/(z + 1)³ of its galaxies.  Through the tiles:  every image of a tile shows all of its galaxies."];
+			[[itsSyntheticDensityPopUp lastItem] setExplanation:@"Shows all the galaxies of a tile in each of its images, near or far. The far sky is much fuller with it."];
+			[itsSyntheticDensityPopUp setExplanation:@"Chooses how the galaxies are spread: evenly through de Sitter's space, or as many in every image of a tile. Through space, far tiles "
+				@"show fewer of their galaxies."];
 			y -= 2.0;
 		}
 		y -= SYNTHETIC_ROW_PITCH;
@@ -7269,18 +7482,18 @@ CleanUpOpenSpace:
 								(gSyntheticSliders[k].itsLogFlag ? log10(gSyntheticSliders[k].itsMin) : gSyntheticSliders[k].itsMin),
 								(gSyntheticSliders[k].itsLogFlag ? log10(gSyntheticSliders[k].itsMax) : gSyntheticSliders[k].itsMax),
 								self, @selector(syntheticSliderChanged:), SyntheticKey(gSyntheticSliders[k].itsSetting));
-		[itsSyntheticSliders[k] setToolTip:[NSString stringWithFormat:@"%@  Double-click to restore the default.", @(gSyntheticSliders[k].itsToolTip)]];
+		[itsSyntheticSliders[k] setExplanation:@(gSyntheticSliders[k].itsExplanation)];
 		itsSyntheticValues[k] = AddLabel(theTab, @"", NSMakeRect(theValueX, y + 2.0, DTP_VALUE_WIDTH, 20.0), false);
 	}
 
 	y -= 26.0;
 	itsSyntheticBlurCheckbox = AddCheckbox(theTab, @"Hubble's blur", NSMakeRect(DTP_TAB_MARGIN, y, theControlX - DTP_TAB_MARGIN, 20.0),
 							self, @selector(syntheticCheckboxChanged:));
-	[itsSyntheticBlurCheckbox setToolTip:@"Blurs the picture as Hubble does, where a star is 0.081 arcseconds wide."];
+	[itsSyntheticBlurCheckbox setExplanation:@"Blurs the picture as Hubble does, so that small galaxies look like those in its pictures. Turn it off for the sharpest view."];
 	AttachRestoreDefaultMenu(itsSyntheticBlurCheckbox, SyntheticKey(SyntheticSettingBlur), self);
 	itsSyntheticSkyCheckbox = AddCheckbox(theTab, @"The sky's glow and grain", NSMakeRect(theControlX, y, W - theControlX - DTP_TAB_MARGIN, 20.0),
 							self, @selector(syntheticCheckboxChanged:));
-	[itsSyntheticSkyCheckbox setToolTip:@"Adds the glow and the grain that the empty sky has in the published picture of the Hubble Ultra Deep Field."];
+	[itsSyntheticSkyCheckbox setExplanation:@"Adds the faint glow and the grain that the empty sky has in Hubble's published picture. Turn it off for a clean black sky."];
 	AttachRestoreDefaultMenu(itsSyntheticSkyCheckbox, SyntheticKey(SyntheticSettingSky), self);
 
 	y -= 32.0;
@@ -7292,21 +7505,19 @@ CleanUpOpenSpace:
 	[itsSyntheticNumberText setTarget:self];
 	[itsSyntheticNumberText setAction:@selector(syntheticNumberTyped:)];
 	[[itsSyntheticNumberText cell] setSendsActionOnEndEditing:YES];
-	[itsSyntheticNumberText setToolTip:@"Each number, from 1 to 999,999, is another field with other galaxies.  The same number brings the same galaxies back."];
+	[itsSyntheticNumberText setExplanation:@"Names the field: each number from 1 to 999,999 has its own galaxies. Type a number that you noted to bring the same field back."];
 	[theTab addSubview:itsSyntheticNumberText];
 	itsSyntheticNewFieldButton = [NSButton buttonWithTitle:@"New Field" target:self action:@selector(syntheticNewField:)];
 	[itsSyntheticNewFieldButton setFrame:NSMakeRect(theControlX + 88.0, y - 5.0, 110.0, 32.0)];
-	[itsSyntheticNewFieldButton setToolTip:@"Another field, with a number chosen at random"];
+	[itsSyntheticNewFieldButton setExplanation:@"Makes another field, with a number chosen at random. Use it to see how much one field differs from another."];
 	[theTab addSubview:itsSyntheticNewFieldButton];
 
 	y -= 38.0;
 	itsSyntheticWidthButton = [NSButton buttonWithTitle:@"Ultra Deep Field's Width" target:self action:@selector(syntheticHubbleWidth:)];
 	[itsSyntheticWidthButton setFrame:NSMakeRect(DTP_TAB_MARGIN - 6.0, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-	[itsSyntheticWidthButton setToolTip:@"Narrows the field of view until the Hubble Ultra Deep Field, 3.1 arcminutes wide, would fill the view."];
 	[theTab addSubview:itsSyntheticWidthButton];
-	itsSyntheticBesideButton = [NSButton buttonWithTitle:@"Beside the Real Field" target:self action:@selector(commandBesideRealField:)];
+	itsSyntheticBesideButton = [NSButton buttonWithTitle:@"Side by Side" target:self action:@selector(commandBesideRealField:)];	//	version 6.3.15:  was "Beside the Real Field"
 	[itsSyntheticBesideButton setFrame:NSMakeRect(0.5*W, y, 0.5*(W - 2.0*DTP_TAB_MARGIN) + 6.0, 32.0)];
-	[itsSyntheticBesideButton setToolTip:@"Shows the synthetic field in the main window on the left half of the screen, and a real one in the Deep Field window on the right half, both at the real one's width.  This panel hides;  Command-D brings it back."];
 	[theTab addSubview:itsSyntheticBesideButton];
 
 	//	Added December 2026 (version 6.3.6):  the tabs only as tall as the tallest tab's contents
@@ -7358,6 +7569,10 @@ CleanUpOpenSpace:
 		}
 		itsTabsFormHeight = DTP_HEIGHT - theShift;
 	}
+
+	for (i = 0; i < DTP_NUM_TABS; i++)	//	version 6.3.15:  a label explains the control beside it
+		ExplainLabels(itsTabContents[i]);
+	ExplainLabels(itsBottomView);
 
 	[self layOutDeepTilingPanel];
 }
@@ -7601,6 +7816,7 @@ CleanUpOpenSpace:
 		theButton = [NSButton radioButtonWithTitle:[theSpace objectForKey:@"Title"] target:self action:@selector(deepTilingSpaceChosen:)];
 		[theButton setFrame:NSMakeRect(DTP_MARGIN + 8.0 + theColumn * 0.5 * W, theColumnY[theColumn], 0.5 * W - DTP_MARGIN - 8.0, 20.0)];
 		[theButton setIdentifier:[theSpace objectForKey:@"Path"]];
+		[theButton setExplanation:@"Opens this space with the settings and the view that you last had in it. Use it to change to another space with one click."];	//	version 6.3.15
 		[v addSubview:theButton];
 		[itsSimpleSpaceButtons addObject:theButton];
 	}
@@ -7636,10 +7852,13 @@ CleanUpOpenSpace:
 		y -= 30.0;
 		theLabel = AddLabel(v, @"Kind", NSMakeRect(theKindX + 3.0, y + 4.0, theKindWidth, 16.0), true);
 		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		[theLabel setExplanation:@"What each row's objects look like. Each row below has a list of its own."];	//	version 6.3.15
 		theLabel = AddLabel(v, @"Size", NSMakeRect(theSizeX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
 		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		[theLabel setExplanation:@"How large each row's objects are, compared with the usual size. Each row below has a slider of its own."];
 		theLabel = AddLabel(v, @"Luminosity", NSMakeRect(theLumX + 2.0, y + 4.0, theSliderW + theValueW, 16.0), true);
 		[theLabel setTextColor:[NSColor secondaryLabelColor]];
+		[theLabel setExplanation:@"How much light each row's objects give, compared with the usual. Each row below has a slider of its own."];
 		for (s = ObjectSlotCenter; s <= ObjectSlotSeveral; s++)
 		{
 			y -= OBJECT_ROW_PITCH;
@@ -7688,6 +7907,7 @@ CleanUpOpenSpace:
 	for (NSView *theView in [v subviews])
 		[theView setFrameOrigin:NSMakePoint(NSMinX([theView frame]), NSMinY([theView frame]) - theLowest)];
 	[v setFrameSize:NSMakeSize(W, theTop - theLowest)];
+	ExplainLabels(v);	//	version 6.3.15:  a label explains the control beside it
 	itsSimpleView = v;
 
 	[self refreshSimplePanel];
@@ -7737,6 +7957,40 @@ CleanUpOpenSpace:
 	[self refreshSimplePanel];
 }
 
+- (void)refreshOnOffButtons
+{
+	//	Added January 2027 (version 6.3.15):  the panel's buttons that turn something on, and off again when
+	//	they're pressed again, show what is on now.  (-refreshDeepTilingPanel sets two more, Build along this
+	//	view and the flat comparison's.)  The half-second timer calls this too, since a window may close by
+	//	its own close button.
+	ModelData	*md	= NULL;
+	bool		theOnFlag,
+				theFieldFlag;
+
+	if (itsDeepTilingPanel == nil)
+		return;
+
+	theOnFlag = WindowIsInSight([[CurvedSpacesSavedViews sharedViews] window]);
+	SetOnOffButton(itsSavedViewsButton, theOnFlag, @"Saved Views…", (theOnFlag ?
+		@"Closes the Saved Views window, which is open now." :
+		@"Opens the list of the views you have saved, with their pictures. Use it to open, rename, export or import them."));
+
+	theOnFlag = [self sideBySideShows];
+	SetOnOffButton(itsSyntheticBesideButton, theOnFlag, (theOnFlag ? @"End Side by Side" : @"Side by Side"), (theOnFlag ?
+		@"Puts the windows, this panel and the view back as they were before Side by Side. Use it when you have finished comparing." :
+		@"Puts the synthetic field on the left half of the screen and a real one on the right, at the same scale. Use it to see how alike the two are."));
+
+	theOnFlag = DeepFieldWidthIsMatched([self deepFieldMainFieldOfView], [self hubbleWidth]);
+	SetOnOffButton(itsSyntheticWidthButton, theOnFlag, (theOnFlag ? DeepFieldBackToWidthTitle() : @"Ultra Deep Field's Width"), (theOnFlag ?
+		@"Widens the view again to the width that it had." :
+		@"Narrows the view to 3.1 arcminutes, the width of the Hubble Ultra Deep Field. Use it to see the synthetic field at the scale of "
+		@"Hubble's picture; press it again to go back."));
+	[itsModel lockModelData:&md];
+	theFieldFlag = SyntheticFieldActive(md);
+	[itsModel unlockModelData:&md];
+	[itsSyntheticWidthButton setDimmedBecause:((theFieldFlag || theOnFlag) ? nil : @"the synthetic field is off")];	//	(what is on can always be turned off)
+}
+
 - (void)refreshSimplePanel
 {
 	if (itsSimpleView == nil)
@@ -7750,6 +8004,7 @@ CleanUpOpenSpace:
 			{
 				[theButton setState:[theOriginal state]];
 				[theButton setEnabled:[theOriginal isEnabled]];
+				CopyExplanation(theButton, theOriginal);	//	version 6.3.15
 			}
 	[itsSimpleModePopUp selectItemWithTag:itsPanelMode];
 }
@@ -7833,7 +8088,10 @@ CleanUpOpenSpace:
 						theSelectedTag;
 	NSString			*theText,
 						*theCurrentKey,
-						*theSpaceName;
+						*theSpaceName,
+						*theReason,			//	version 6.3.15:  why a control is dimmed, or nil if it isn't
+						*theCuesReason,
+						*theLawReason;
 	NSSize				theViewSize;
 
 	if (itsDeepTilingPanel == nil)
@@ -7948,8 +8206,10 @@ CleanUpOpenSpace:
 	else
 		theText = [NSString stringWithFormat:@"Now showing:  %@", theSpaceName];
 	[itsCurrentSpaceLabel setStringValue:theText];
-	[itsBackToCenterButton setEnabled:(itsGeneratorFilePath != nil && ! theTelescopeFlag)];
-	[itsSaveViewButton setEnabled:(itsGeneratorFilePath != nil && itsHyperbolicFilePath == nil)];	//	version 6.3.7
+	[itsBackToCenterButton setDimmedBecause:(itsGeneratorFilePath == nil ? @"no space is open" :
+											 theTelescopeFlag ? @"the tiles are built along one view only, in which you can turn but not move" : nil)];
+	[itsSaveViewButton setDimmedBecause:(itsGeneratorFilePath == nil ? @"no space is open" :	//	version 6.3.7
+										 itsHyperbolicFilePath != nil ? @"the flat comparison shows, which can't be saved" : nil)];
 	[itsMapsCheckbox setState:([itsMaps isOpen] ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 6.3.14
 
 	//	Version 6.0.1:  the legend's controls (in the View tab since version 6.3.6), and the space's name for the legend.
@@ -7985,7 +8245,7 @@ CleanUpOpenSpace:
 		for (NSMenuItem *theItem in [itsLegendContentsPopUp itemArray])
 			if ([theItem tag] > 0)
 				[theItem setState:((theLegendItems & (unsigned int) [theItem tag]) != 0 ? NSControlStateValueOn : NSControlStateValueOff)];
-		[itsLegendContentsPopUp setEnabled:theLegendFlag];
+		[itsLegendContentsPopUp setDimmedBecause:(theLegendFlag ? nil : @"the legend is off")];
 	}
 
 	//	---- The build radius (Tiling tab), the depth and the field of view (View tab), and the flat
@@ -8020,11 +8280,12 @@ CleanUpOpenSpace:
 	}
 	if ( ! [itsBuildRadiusPopUp selectItemWithTag:(NSInteger) lround(10.0 * theRequestedBuild)] )
 		[itsBuildRadiusPopUp selectItemWithTag:0];
-	[itsBuildRadiusPopUp setEnabled:(theSpaceType == SpaceHyperbolic && itsHyperbolicFilePath == nil)];
+	[itsBuildRadiusPopUp setDimmedBecause:(itsHyperbolicFilePath != nil ? @"the flat comparison shows" :
+										   theSpaceType != SpaceHyperbolic ? @"this space isn't hyperbolic" : nil)];
 
 	if (theTelescopeFlag)
 		theText = [NSString stringWithFormat:
-					@"Telescope build to %.1f: %@ tiles. (\"Back to full tiling\" below restores the full build.)",	//	version 6.3.6:  was \"on the Telescope tab\"
+					@"Telescope build to %.1f: %@ tiles. (\"Back to the full tiling\" below restores the full build.)",	//	version 6.3.6:  was \"on the Telescope tab\"
 					theTelescopeDepth, FormatCount(theNumTiles)];
 	else
 	if (theSpaceType == SpaceHyperbolic)
@@ -8043,7 +8304,7 @@ CleanUpOpenSpace:
 	[itsDepthSlider setMinValue:MIN_DEPTH_TRIM];
 	[itsDepthSlider setMaxValue:fmax(theDepthLimit, MIN_DEPTH_TRIM + 0.01)];
 	[itsDepthSlider setDoubleValue:theShownDepth];
-	[itsDepthSlider setEnabled:(theDepthLimit > MIN_DEPTH_TRIM)];
+	[itsDepthSlider setDimmedBecause:(theDepthLimit > MIN_DEPTH_TRIM ? nil : @"there is nothing farther to draw")];
 	[itsDepthValue setStringValue:[NSString stringWithFormat:@"%.2f", theShownDepth]];
 	(void) theDepth;
 
@@ -8068,17 +8329,17 @@ CleanUpOpenSpace:
 
 	//	Flat comparison
 	[itsFlatModePopUp selectItemWithTag:(itsFlatComparisonSameTiles ? 1 : 0)];
-	if (itsHyperbolicFilePath != nil)
-	{
-		[itsFlatComparisonButton setTitle:@"Back to the hyperbolic space"];
-		[itsFlatComparisonButton setEnabled:YES];
-	}
-	else
-	{
-		[itsFlatComparisonButton setTitle:@"Show the flat comparison"];
-		[itsFlatComparisonButton setEnabled:(theSpaceType == SpaceHyperbolic && theVolume > 0.0
-											&& itsGeneratorFilePath != nil && ! theTelescopeFlag)];
-	}
+	SetOnOffButton(itsFlatComparisonButton, (itsHyperbolicFilePath != nil),	//	version 6.3.15:  colored while it's on
+		(itsHyperbolicFilePath != nil ? @"Back to the hyperbolic space" : @"Show the flat comparison"),
+		(itsHyperbolicFilePath != nil ?
+			@"Brings the hyperbolic space back, at the depth and with the view that it had." :
+			@"Replaces the hyperbolic space with a flat one whose tiles have the same volume. Use it to see how much faster a hyperbolic space "
+			@"fills up with distance."));
+	[itsFlatComparisonButton setDimmedBecause:(itsHyperbolicFilePath != nil		? nil :
+											   itsGeneratorFilePath == nil		? @"no space is open" :
+											   theSpaceType != SpaceHyperbolic	? @"this space isn't hyperbolic" :
+											   theTelescopeFlag					? @"the tiles are built along one view only (see the Tiling tab)" :
+											   theVolume <= 0.0					? @"the volume of this space's tiles isn't known" : nil)];
 
 	//	---- The telescope (Tiling tab) and Deepen automatically (View tab;  before version 6.3.6, Tiling tab) ----
 
@@ -8112,14 +8373,20 @@ CleanUpOpenSpace:
 				break;
 			}
 	}
-	[itsTelescopeDepthPopUp setEnabled:(theNumTelescopeDepths > 0 && theConeHalfAngle < 0.5*PI)];
-	[itsTelescopeBuildButton setEnabled:(theNumTelescopeDepths > 0
-										&& theConeHalfAngle < 0.5*PI
-										&& [[itsTelescopeDepthPopUp selectedItem] isEnabled])];
-	[itsTelescopeBuildButton setTitle:(theTelescopeFlag ? @"Rebuild along this view" : @"Build along this view")];
-	[itsTelescopeBackButton setEnabled:theTelescopeFlag];
+	theReason = (theNumTelescopeDepths == 0	? @"spherical spaces are always drawn whole" :
+				 theConeHalfAngle >= 0.5*PI	? @"the field of view is too wide" : nil);
+	[itsTelescopeDepthPopUp setDimmedBecause:theReason];
+	if (theReason == nil && ! [[itsTelescopeDepthPopUp selectedItem] isEnabled])
+		theReason = @"every depth in the list above would need too many tiles";
+	SetOnOffButton(itsTelescopeBuildButton, theTelescopeFlag, (theTelescopeFlag ? @"Back to the full tiling" : @"Build along this view"),
+		(theTelescopeFlag ?	//	version 6.3.15:  on and off
+			@"Brings back the usual tiling all around you, in which you can move again." :
+			@"Builds tiles far beyond the usual depth, but only in the direction you are looking. Use it in a narrow view to see much deeper; "
+			@"you can turn then, but not move, until you press it again."));
+	[itsTelescopeBuildButton setDimmedBecause:(theTelescopeFlag ? nil : theReason)];
+	[itsTelescopeRebuildButton setDimmedBecause:(theTelescopeFlag ? theReason : @"no tiles have been built along a view yet")];
 	[itsAutoDeepenCheckbox setState:(theAutoDeepenFlag ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 5
-	[itsAutoDeepenCheckbox setEnabled:(theSpaceType != SpaceSpherical)];
+	[itsAutoDeepenCheckbox setDimmedBecause:(theSpaceType != SpaceSpherical ? nil : @"spherical spaces are always drawn whole")];
 
 	//	---- Objects tab, and the walls, color coding, self and vertex figures (Tiling tab since version 6.3.6) ----
 
@@ -8133,8 +8400,8 @@ CleanUpOpenSpace:
 		{
 			theAvailableFlag = (theCuesFlag || ! gObjectKinds[k].itsNeedsCues);
 			[[itsSlotKindPopUps[s] itemAtIndex:(NSInteger) k] setEnabled:theAvailableFlag];
-			[[itsSlotKindPopUps[s] itemAtIndex:(NSInteger) k] setToolTip:(theAvailableFlag ? KindToolTip(gObjectKinds[k].itsType) :
-				@"Needs the version 3 GPU functions, which did not compile on this Mac.")];
+			[[itsSlotKindPopUps[s] itemAtIndex:(NSInteger) k] setExplanation:(theAvailableFlag ? KindExplanation(gObjectKinds[k].itsType) :
+				@"This Mac couldn't compile the part of the drawing that this kind needs.")];
 		}
 		[itsSlotKindPopUps[s] selectItemWithTag:(NSInteger) theObjects[s].itsKind];
 		[itsSlotSizeSliders[s] setDoubleValue:log2(theObjects[s].itsScale)];
@@ -8155,31 +8422,29 @@ CleanUpOpenSpace:
 				if (gObjectCounts[k] <= theObjects[s].itsCount)
 					theCount = gObjectCounts[k];
 				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setEnabled:(gObjectCounts[k] <= theSeveralRooms[s])];
-				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setToolTip:	//	version 6.3.12:  in every view
-					(gObjectCounts[k] > MAX_SCATTERED_OBJECTS ?
-						@"More than 64 a tile:  the nearest tiles show them, as many as the View tab's frame budget allows." : nil)];
+				[[itsSlotCountPopUps[s] itemAtIndex:(NSInteger) k] setExplanation:	//	version 6.3.15
+					(gObjectCounts[k] <= theSeveralRooms[s] ? nil :
+						@"The rows that share their points may hold 1,024 objects a tile together. Lower another row's number first.")];
 			}
 			[itsSlotCountPopUps[s] selectItemWithTag:(NSInteger) theCount];
 			[itsSlotRemoveButtons[s] setHidden:(theNumSeveralKinds < 2 || s >= ObjectSlotSeveral + theNumSeveralKinds)];
-			[itsSlotShownCheckboxes[s] setEnabled:( ! theBackHemisphereFlag )];
+			[itsSlotShownCheckboxes[s] setDimmedBecause:(theBackHemisphereFlag ? kOnlyAtTileCenters : nil)];
 		}
 	}
-	[itsSlotShownCheckboxes[ObjectSlotFace]		setEnabled:( ! theBackHemisphereFlag )];
-	[itsSlotShownCheckboxes[ObjectSlotVertex]	setEnabled:( ! theBackHemisphereFlag )];
-	[itsAddKindButton setEnabled:(theNumSeveralKinds < MAX_SEVERAL_KINDS)];	//	version 6.1:  with the shared points taken, a new row gets its own
+	[itsSlotShownCheckboxes[ObjectSlotFace]		setDimmedBecause:(theBackHemisphereFlag ? kOnlyAtTileCenters : nil)];
+	[itsSlotShownCheckboxes[ObjectSlotVertex]	setDimmedBecause:(theBackHemisphereFlag ? kOnlyAtTileCenters : nil)];
+	[itsAddKindButton setDimmedBecause:(theNumSeveralKinds < MAX_SEVERAL_KINDS ? nil : @"all eight rows are in use")];	//	version 6.1:  with the shared points taken, a new row gets its own
 	[itsSeveralTotalLabel setStringValue:[NSString stringWithFormat:@"%u of at most %u per tile", theSeveralTotal, theSeveralLimit]];	//	version 6.3:  was MAX_SCATTERED_OBJECTS
-	[itsSeveralTotalLabel setToolTip:	//	version 6.3.12:  1024 in every view
-		@"The kinds that share the points may have up to 1024 a tile together, and a kind with points of its own up to 1024.  With more than 64 a tile, the nearest tiles show them, as many as the View tab's frame budget allows."];
+	[itsSeveralTotalLabel setExplanation:	//	version 6.3.12:  1024 in every view
+		@"Counts the objects that each tile holds, all these kinds together. The kinds that share their points may hold up to 1,024 a tile."];
 
 	theSeveral	= &theObjects[ObjectSlotSeveral];
 	[itsObjectDifferentPopUp selectItemWithTag:(theSeveral->itsDifferentPerTile ? 1 : 0)];
 	[itsObjectPositionsPopUp selectItemWithTag:((theSeveral->itsEvenlySpread && ! theSeveral->itsDifferentPerTile) ? 1 : 0)];
-	[itsObjectPositionsPopUp setEnabled:( ! theSeveral->itsDifferentPerTile )];
-	[itsObjectPositionsPopUp setToolTip:(theSeveral->itsDifferentPerTile ?
-		@"Different in each tile uses random points." : nil)];
+	[itsObjectPositionsPopUp setDimmedBecause:(theSeveral->itsDifferentPerTile ? @"each tile has its own random points" : nil)];
 
 	//	(Version 6.1:  and the fill, if some tiles differ from the others.
-	//	With many rows the text may not fit in its three lines, so the tool tip shows all of it.)
+	//	With many rows the text may not fit in its three lines, and then its explanation shows all of it.)
 	[itsObjectSummary setStringValue:[NSString stringWithFormat:@"%@%@%@%@%@%@",
 		DescribeShownObjects(theObjects, theSeveralDrawn, theNumSeveralKinds, theCuesFlag),
 		DenseRowsNote(theBudgetedFlag),	//	version 6.3.12 (version 6.3:  FewerDrawnNote())
@@ -8187,7 +8452,7 @@ CleanUpOpenSpace:
 		DescribeRowsFill(theObjects, theNumSeveralKinds),
 		([DescribeRowsVariety(theObjects, theNumSeveralKinds) length] > 0 ? @"  " : @""),	//	version 6.1
 		DescribeRowsVariety(theObjects, theNumSeveralKinds)]];
-	[itsObjectSummary setToolTip:[itsObjectSummary stringValue]];
+	ExplainTextCutShort(itsObjectSummary);	//	version 6.3.15
 	[self refreshFillControls:theObjects numSeveralKinds:theNumSeveralKinds];	//	version 6.1
 	{
 		//	Version 6.0.1:  the same description for the legend, without "Shown: " and the period.
@@ -8221,38 +8486,43 @@ CleanUpOpenSpace:
 	[itsVertexFiguresCheckbox	setState:(theVertexFiguresFlag	? NSControlStateValueOn : NSControlStateValueOff)];
 
 	[itsWallThicknessSlider setDoubleValue:1.0 - theAperture];	//	version 6
-	[itsWallThicknessSlider setEnabled:theWallsFlag];
+	[itsWallThicknessSlider setDimmedBecause:(theWallsFlag ? nil : @"the walls are off")];
 	[itsWallThicknessValue setStringValue:[NSString stringWithFormat:@"%.0f%%", 100.0 * (1.0 - theAperture)]];
 	[itsWallThicknessValue setTextColor:(theWallsFlag ? [NSColor labelColor] : [NSColor tertiaryLabelColor])];
 
 	[itsVertexFigureSizeSlider setDoubleValue:log2(theVertexFigureScale)];
-	[itsVertexFigureSizeSlider setEnabled:theVertexFiguresFlag];
+	[itsVertexFigureSizeSlider setDimmedBecause:(theVertexFiguresFlag ? nil : @"the vertex figures are off")];
 	[itsVertexFigureSizeValue setStringValue:(theEffectiveVertexFigureScale < theVertexFigureScale - 1.0e-6 ?
 		[NSString stringWithFormat:@"× %.2f max", theEffectiveVertexFigureScale] :
 		[NSString stringWithFormat:@"× %.2f", theEffectiveVertexFigureScale])];
 
 	[itsRightAngleMarksCheckbox setState:(theRightAngleMarksFlag ? NSControlStateValueOn : NSControlStateValueOff)];	//	version 6.0.1
-	[itsRightAngleMarksCheckbox setEnabled:(theVertexFiguresFlag && theNumRightAngles > 0)];
+	[itsRightAngleMarksCheckbox setDimmedBecause:(theNumRightAngles == 0 ? @"this space has no right angles" :
+												  ! theVertexFiguresFlag ? @"the vertex figures are off" : nil)];
 	[itsRightAngleMarksNote setStringValue:(theNumRightAngles > 0 ?
 		[NSString stringWithFormat:@"%u right angles", theNumRightAngles] : @"none in this space")];
 
 	//	---- Light tab ----
 
+	theCuesReason	= (theCuesFlag ? nil : @"this Mac couldn't compile the part of the drawing that it needs");	//	version 6.3.15
+	theLawReason	= (theCuesReason != nil ? theCuesReason : theLaw == DistanceLawNone ? @"the distance law is None" : nil);
 	[itsFogCheckbox setState:(theFogFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 	[itsFogLengthSlider setDoubleValue:log2(theFogLength)];
-	[itsFogLengthSlider setEnabled:(theFogFlag && theCuesFlag)];
+	[itsFogLengthSlider setDimmedBecause:(theCuesReason != nil ? theCuesReason : theFogFlag ? nil : @"the fog is off")];
 	[itsFogLengthValue setStringValue:(theCuesFlag ?
 		[NSString stringWithFormat:@"λ = %.3g", theFogLength] : @"")];
 
 	[itsDimmingCheckbox setState:(theDimmingFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsDimmingCheckbox setEnabled:(theCuesFlag && theLaw != DistanceLawNone)];	//	version 6.1.1:  the law, not the geometry
+	[itsDimmingCheckbox setDimmedBecause:theLawReason];	//	version 6.1.1:  the law, not the geometry
 
 	[itsDistanceLawPopUp selectItemWithTag:theLaw];	//	version 6.1.1
-	[itsDistanceLawPopUp setEnabled:theCuesFlag];
+	[itsDistanceLawPopUp setDimmedBecause:theCuesReason];
 
 	//	Version 6.2:  the de Sitter view, which leaves flat spaces as they are
 	[itsDeSitterViewCheckbox setState:(theDeSitterFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsDeSitterViewCheckbox setEnabled:(theCuesFlag && (theSpaceType == SpaceHyperbolic || theSpaceType == SpaceSpherical))];
+	[itsDeSitterViewCheckbox setDimmedBecause:(theCuesReason != nil ? theCuesReason :
+		(theSpaceType == SpaceHyperbolic || theSpaceType == SpaceSpherical) ? nil :
+		theSpaceType == SpaceFlat ? @"de Sitter's universe isn't flat, so flat spaces stay as they are" : @"no space is open")];
 	if ( ! theCuesFlag )
 		theText = @"Needs the version 3 GPU functions.";
 	else
@@ -8279,26 +8549,27 @@ CleanUpOpenSpace:
 
 	//	Version 6.3.2:  "Limit at z = 255", for the de Sitter view of a hyperbolic space
 	[itsDeSitterLimitCheckbox setState:(theDeSitterLimitFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsDeSitterLimitCheckbox setEnabled:(theCuesFlag && theDeSitterFlag && theSpaceType == SpaceHyperbolic)];
+	[itsDeSitterLimitCheckbox setDimmedBecause:(theCuesReason != nil ? theCuesReason :
+		(theDeSitterFlag && theSpaceType == SpaceHyperbolic) ? nil : @"the de Sitter view is off")];
 	[itsDeSitterLimitCheckbox setHidden:(theSpaceType != SpaceHyperbolic)];
 
 	[itsRedshiftPopUp selectItemWithTag:theColoring];
-	[itsRedshiftPopUp setEnabled:(theCuesFlag && theLaw != DistanceLawNone)];
+	[itsRedshiftPopUp setDimmedBecause:theLawReason];
 	[itsRedshiftColorBar setColoring:((theCuesFlag && theLaw != DistanceLawNone) ? theColoring : RedshiftColoringNone)];
 	[itsRedshiftColorBar setNeedsDisplay:YES];
 
 	//	Version 6:  D₀ and z_max, with h = d and R = 1
 	[itsDimmingReferenceSlider setDoubleValue:log10(theDimmingReference)];
-	[itsDimmingReferenceSlider setEnabled:(theCuesFlag && theDimmingFlag && theLaw != DistanceLawNone)];
+	[itsDimmingReferenceSlider setDimmedBecause:(theLawReason != nil ? theLawReason : theDimmingFlag ? nil : @"inverse-square dimming is off")];
 	[itsDimmingReferenceValue setStringValue:[NSString stringWithFormat:@"D₀ = %.3g", theDimmingReference]];
 	[itsRedshiftRangeSlider setDoubleValue:log10(theRedshiftRange)];
-	[itsRedshiftRangeSlider setEnabled:(theCuesFlag && theColoring != RedshiftColoringNone && theLaw != DistanceLawNone)];
+	[itsRedshiftRangeSlider setDimmedBecause:(theLawReason != nil ? theLawReason : theColoring != RedshiftColoringNone ? nil : @"the redshift colors are off")];
 	[itsRedshiftRangeValue setStringValue:[NSString stringWithFormat:@"z ≤ %@", FormatRedshift(theRedshiftRange)]];
 	[itsRedshiftColorBar setRedshiftRange:theRedshiftRange];
 
 	//	Version 6.2:  "Black beyond the range", which goes with the redshift colors
 	[itsBlackBeyondRangeCheckbox setState:(theBlackFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsBlackBeyondRangeCheckbox setEnabled:(theCuesFlag && theColoring != RedshiftColoringNone && theLaw != DistanceLawNone)];
+	[itsBlackBeyondRangeCheckbox setDimmedBecause:(theLawReason != nil ? theLawReason : theColoring != RedshiftColoringNone ? nil : @"the redshift colors are off")];
 	[itsRedshiftColorBar setBlackBeyondRange:(theBlackFlag ? YES : NO)];
 	[itsRedshiftColorBar setLightBackground:(theLightFlag ? YES : NO)];
 	[itsRedshiftColorBar setNeedsDisplay:YES];
@@ -8349,19 +8620,19 @@ CleanUpOpenSpace:
 	[itsDimmingNote setStringValue:theText];
 
 	[itsBrightnessSlider setDoubleValue:log2(theBrightness)];
-	[itsBrightnessSlider setEnabled:theCuesFlag];
-	[itsBrightnessResetButton setEnabled:(theCuesFlag && theBrightness != 1.0)];
+	[itsBrightnessSlider setDimmedBecause:theCuesReason];
+	[itsBrightnessResetButton setDimmedBecause:(theCuesReason != nil ? theCuesReason : theBrightness != 1.0 ? nil : @"the brightness is 1× already")];
 	[itsBrightnessValue setStringValue:[NSString stringWithFormat:@"× %.3g", theBrightness]];
 
 	[itsLightBackgroundCheckbox setState:(theLightFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsLightBackgroundCheckbox setEnabled:theCuesFlag];
+	[itsLightBackgroundCheckbox setDimmedBecause:theCuesReason];
 
 	[itsDepthCueNote setStringValue:(theCuesFlag ? @"" :
 		@"Fog length, dimming, redshift colors, brightness, the light background, the elliptical galaxy and the galaxy cluster need the version 3 GPU functions, which did not compile on this Mac.")];
 
 	//	---- Below the tabs ----
 
-	[itsRestoreSpaceDefaultsButton setEnabled:(itsGeneratorFilePath != nil)];
+	[itsRestoreSpaceDefaultsButton setDimmedBecause:(itsGeneratorFilePath != nil ? nil : @"no space is open")];
 	[itsPanelModePopUp	selectItemWithTag:itsPanelMode];	//	version 6.0.1
 	[itsSimpleModePopUp	selectItemWithTag:itsPanelMode];
 
@@ -8761,6 +9032,7 @@ static double NarrowestFieldForDepth(
 
 	if (itsDeepTilingPanel == nil || ! [itsDeepTilingPanel isVisible])
 		return;
+	[self refreshOnOffButtons];	//	version 6.3.15:  a window may have closed by its own close button
 
 	theViewSize = [itsCurvedSpacesView bounds].size;
 
@@ -8851,6 +9123,7 @@ static double NarrowestFieldForDepth(
 
 	[itsAutoDeepenStatus setStringValue:[self automaticDeepBuildStatus]];	//	version 5
 
+	[self refreshOnOffButtons];	//	version 6.3.15
 	[self refreshSimplePanel];	//	version 6.0.1
 }
 
@@ -8993,11 +9266,30 @@ static double NarrowestFieldForDepth(
 	//	The contents of a saved view of what is on display (see CurvedSpacesSavedViews.h), or nil
 	//	during a long computation, before a space is open, or during the flat comparison (whose
 	//	settings and view belong to the hyperbolic space it stands in for, as in -saveCurrentSpaceState).
+	NSMutableDictionary	*theContents;
+	NSData				*thePicture;
+
+	theContents = [self contentsOfDisplay];
+	if (theContents == nil)
+		return nil;
+
+	//	The picture, as Copy Image makes it, made small (the model's lock isn't held here:
+	//	the picture takes it).
+	thePicture	= SavedViewPicture([itsCurvedSpacesView imageAsPNGWithAlphaChannel:false]);
+	if (thePicture != nil)
+		[theContents setObject:thePicture									forKey:kSavedViewPicture];
+
+	return theContents;
+}
+
+- (NSMutableDictionary *)contentsOfDisplay
+{
+	//	The same without the picture.  (Since version 6.3.15 a part of its own, for the synthetic field,
+	//	which brings back the space that it took the place of.)
 	ModelData			*md		= NULL;
 	NSMutableDictionary	*theSettings,
 						*theContents;
 	NSDictionary		*theView;
-	NSData				*thePicture;
 	NSSize				theViewSize;
 	bool				theSpaceFlag,
 						theTelescopeFlag;
@@ -9026,10 +9318,7 @@ static double NarrowestFieldForDepth(
 		[theSettings setObject:@(itsTrimBeforeTelescope)	forKey:kSettingDepthTrim];
 	}
 
-	//	The picture, as Copy Image makes it, made small (the model's lock isn't held here:
-	//	the picture takes it).
 	theViewSize	= [itsCurvedSpacesView bounds].size;
-	thePicture	= SavedViewPicture([itsCurvedSpacesView imageAsPNGWithAlphaChannel:false]);
 
 	theContents = [NSMutableDictionary dictionaryWithCapacity:8];
 	[theContents setObject:SpaceFileForPath(itsGeneratorFilePath)			forKey:kSavedViewSpace];
@@ -9039,8 +9328,6 @@ static double NarrowestFieldForDepth(
 	[theContents setObject:@[@(theViewSize.width), @(theViewSize.height)]	forKey:kSavedViewViewSize];
 	if (theTelescopeFlag)
 		[theContents setObject:@(theTelescopeDepth)							forKey:kSavedViewTelescopeDepth];
-	if (thePicture != nil)
-		[theContents setObject:thePicture									forKey:kSavedViewPicture];
 
 	return theContents;
 }
@@ -9061,7 +9348,9 @@ static double NarrowestFieldForDepth(
 
 - (void)commandSavedViews:(id)sender
 {
-	[[CurvedSpacesSavedViews sharedViews] showWindowForOwner:self];
+	//	Since version 6.3.15 the command and the Space tab's button close the window too.
+	[[CurvedSpacesSavedViews sharedViews] showOrCloseWindowForOwner:self];
+	[self refreshDeepTilingPanel];
 }
 
 - (void)commandOpenSavedView:(id)sender
@@ -9096,10 +9385,20 @@ static double NarrowestFieldForDepth(
 
 - (bool)openSavedView:(NSDictionary *)aContents named:(NSString *)aName
 {
+	if ( ! [self openContents:aContents named:aName] )
+		return false;
+	[itsWindow makeKeyAndOrderFront:nil];
+
+	return true;
+}
+
+- (bool)openContents:(NSDictionary *)aContents named:(NSString *)aName
+{
 	//	Opens the view's space with its settings, in its place, and builds its telescope tiling
 	//	again if it had one.  As with Change Space, the space on display keeps its own state, and
 	//	a long build shows its progress and may be stopped, which leaves the space on display as
-	//	it was.  Returns false if the view didn't open.
+	//	it was.  Returns false if the view didn't open.  (Since version 6.3.15 apart from
+	//	-openSavedView:named:, which also brings the main window to the front.)
 	NSString			*thePath;
 	NSMutableDictionary	*theSettings;
 	id					theTelescopeDepth;
@@ -9149,8 +9448,6 @@ static double NarrowestFieldForDepth(
 						@"The Tiling tab builds the telescope tilings that can be.", theDepth]];
 	}
 
-	[itsWindow makeKeyAndOrderFront:nil];
-
 	return true;
 }
 
@@ -9169,6 +9466,7 @@ static double NarrowestFieldForDepth(
 	theAlert = [[NSAlert alloc] init];
 	[theAlert setMessageText:aTitle];
 	[theAlert setInformativeText:aText];
+	AddAlertOKButton(theAlert);	//	version 6.3.15
 	[theAlert beginSheetModalForWindow:itsWindow completionHandler:nil];
 }
 
@@ -9537,8 +9835,9 @@ static double NarrowestFieldForDepth(
 	theAlert = [[NSAlert alloc] init];
 	[theAlert setMessageText:@"Restore all defaults?"];
 	[theAlert setInformativeText:@"Every space's settings and view go back to their defaults, and the current space is shown with them now."];
-	[theAlert addButtonWithTitle:@"Restore All Defaults"];
-	[theAlert addButtonWithTitle:@"Cancel"];
+	(void) AddAlertButton(theAlert, @"Restore All Defaults",
+				@"Puts the settings and the view of every space back to their defaults. This can't be undone; your saved views stay.");	//	version 6.3.15
+	(void) AddAlertButton(theAlert, @"Cancel", @"Leaves every space's settings and view as they are. Nothing changes.");
 	if ([theAlert runModal] != NSAlertFirstButtonReturn)
 		return;
 
@@ -9672,12 +9971,26 @@ static double NarrowestFieldForDepth(
 	theMode = ([sender isKindOfClass:[NSPopUpButton class]] ? [[(NSPopUpButton *) sender selectedItem] tag] : [sender tag]);
 	if (theMode < DTP_PANEL_SIMPLE || theMode > DTP_PANEL_ALL)
 		return;
-	itsPanelMode = theMode;
-	[[NSUserDefaults standardUserDefaults] setInteger:itsPanelMode forKey:kPrefPanelMode];
+	[self setDeepTilingPanelForm:theMode];
 	[[NSUserDefaults standardUserDefaults] setBool:NO forKey:kPrefPanelHidden];	//	version 6.3.1:  shown below
-
-	[self layOutDeepTilingPanel];
 	[self showDeepTilingPanel];	//	refreshes it too
+}
+
+- (NSInteger)deepTilingPanelForm
+{
+	return itsPanelMode;
+}
+
+- (void)setDeepTilingPanelForm:(NSInteger)aForm
+{
+	//	Added January 2027 (version 6.3.15):  for the Preferences page too, where a hidden panel stays hidden.
+	if (aForm < DTP_PANEL_SIMPLE || aForm > DTP_PANEL_ALL)
+		return;
+	itsPanelMode = aForm;
+	itsBeforeSyntheticSettings = nil;
+	[[NSUserDefaults standardUserDefaults] setInteger:itsPanelMode forKey:kPrefPanelMode];
+	[self layOutDeepTilingPanel];
+	[self refreshDeepTilingPanel];
 }
 
 - (void)deepTilingSpaceChosen:(id)sender
@@ -10232,28 +10545,44 @@ static double NarrowestFieldForDepth(
 	//	Turns the synthetic field on or off, and returns whether the view now shows what was asked.
 	//	The field needs a hyperbolic space.  The flat comparison gives way to the space that it stands
 	//	in for, and any other space to Hyperbolic First, if the user agrees (when anAskFlag says to ask).
-	ModelData	*md	= NULL;
-	SpaceType	theSpaceType;
-	NSAlert		*theAlert;
+	//	Since version 6.3.15 the field turned off brings the comparison or the other space back, as
+	//	they were, while the space that the field opened is still the one on display.
+	ModelData			*md			= NULL;
+	SpaceType			theSpaceType;
+	NSAlert				*theAlert;
+	NSMutableDictionary	*theBefore	= nil;
+	bool				theOnFlag;
 
 	if (itsBusyFlag)
 		return false;
+	if ( ! aFlag )
+		return [self hideSyntheticField];
+	theOnFlag = [self syntheticFieldShows];
 
-	if (aFlag && itsHyperbolicFilePath != nil)
+	if (itsHyperbolicFilePath != nil)
+	{
+		theBefore = [NSMutableDictionary dictionary];
+		[itsModel lockModelData:&md];
+		[theBefore setObject:ViewOfModelData(md)	forKey:@"Comparison"];
+		[theBefore setObject:@(md->itsTelescopeFlag ? itsTrimBeforeTelescope : md->itsDepthTrim)	forKey:@"Trim"];
+		[theBefore setObject:@(md->itsTelescopeFlag ? md->itsTelescopeDepth : 0.0)					forKey:@"Telescope"];
+		[itsModel unlockModelData:&md];
 		[self commandFlatComparison:self];
+	}
 
 	[itsModel lockModelData:&md];
 	theSpaceType = md->itsSpaceType;
 	[itsModel unlockModelData:&md];
-	if (aFlag && theSpaceType != SpaceHyperbolic)
+	if (theSpaceType != SpaceHyperbolic)
 	{
 		if (anAskFlag && itsHyperbolicFilePath == nil)	//	(not when the user has just stopped the way back)
 		{
 			theAlert = [[NSAlert alloc] init];
 			[theAlert setMessageText:@"The synthetic deep field needs a hyperbolic space."];
-			[theAlert setInformativeText:@"It shows de Sitter's universe, which this program draws in hyperbolic spaces.  Open Hyperbolic First with it?"];
-			[theAlert addButtonWithTitle:@"Open Hyperbolic First"];
-			[theAlert addButtonWithTitle:@"Cancel"];
+			[theAlert setInformativeText:@"It shows de Sitter's universe, which this program draws in hyperbolic spaces.  Open Hyperbolic First with it?  Turning the field off brings this space back."];
+			(void) AddAlertButton(theAlert, @"Open Hyperbolic First",
+				@"Opens the space Hyperbolic First with the synthetic field in it. This space comes back, as it is now, when you turn the field off.");
+			(void) AddAlertButton(theAlert, @"Cancel", @"Leaves this space on display. Nothing changes.");
 			if ([theAlert runModal] != NSAlertFirstButtonReturn)
 			{
 				[self refreshDeepTilingPanel];
@@ -10261,7 +10590,12 @@ static double NarrowestFieldForDepth(
 			}
 		}
 		if (itsHyperbolicFilePath == nil)
+		{
+			theBefore = [NSMutableDictionary dictionary];
+			if ([self contentsOfDisplay] != nil)
+				[theBefore setObject:[self contentsOfDisplay]	forKey:@"Contents"];
 			[self openSpaceWithSavedState:[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:kSyntheticFieldSpace]];
+		}
 		[itsModel lockModelData:&md];
 		theSpaceType = md->itsSpaceType;
 		[itsModel unlockModelData:&md];
@@ -10273,9 +10607,73 @@ static double NarrowestFieldForDepth(
 	}
 
 	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
-		{ someSettings->itsFlag = aFlag; }];
+		{ someSettings->itsFlag = true; }];
+	if (theBefore != nil)
+	{
+		[theBefore setObject:SpaceKeyForPath(itsGeneratorFilePath) forKey:@"Space"];
+		itsBeforeSynthetic = theBefore;
+	}
+	else
+	if ( ! theOnFlag )
+		itsBeforeSynthetic = nil;	//	turned on where the user was:  nothing to bring back
 
-	return ([self syntheticFieldShows] == aFlag);
+	return [self syntheticFieldShows];
+}
+
+- (bool)hideSyntheticField
+{
+	//	Added January 2027 (version 6.3.15):  the field off, and what it took the place of back.  If the user
+	//	stops that space's build, the field is off and its own space stays.
+	ModelData		*md			= NULL;
+	NSDictionary	*theBefore	= itsBeforeSynthetic;
+	Matrix			thePlacement;
+	bool			theTelescopeFlag;
+	double			theDepth;
+
+	itsBeforeSynthetic = nil;
+	if (itsGeneratorFilePath == nil || itsHyperbolicFilePath != nil
+	 || ! [[theBefore objectForKey:@"Space"] isEqual:SpaceKeyForPath(itsGeneratorFilePath)])
+		theBefore = nil;
+
+	//	(The field's space remembers its settings, so the field goes off in it first.)
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+		{ someSettings->itsFlag = false; }];
+
+	if ([theBefore objectForKey:@"Contents"] != nil)
+		(void) [self openContents:[theBefore objectForKey:@"Contents"]
+						named:[[theBefore objectForKey:@"Contents"] objectForKey:kSavedViewSpaceName]];
+	else
+	if ([theBefore objectForKey:@"Comparison"] != nil)
+	{
+		[itsModel lockModelData:&md];
+		theTelescopeFlag = md->itsTelescopeFlag;
+		[itsModel unlockModelData:&md];
+		if (theTelescopeFlag)	//	(the comparison replaces the full tiling only)
+			[self telescopeBack:self];
+		[self commandFlatComparison:self];
+		if (itsHyperbolicFilePath != nil)
+		{
+			[itsModel lockModelData:&md];
+			SetDepthTrim(md, [[theBefore objectForKey:@"Trim"] doubleValue]);
+			if (PlacementFromView([theBefore objectForKey:@"Comparison"], &thePlacement))
+			{
+				md->itsUserBodyPlacement	= thePlacement;
+				md->itsUserSpeed			= 0.0;
+				md->itsPrePauseUserSpeed	= 0.0;
+			}
+			md->itsChangeCount++;
+			[itsModel unlockModelData:&md];
+			theDepth = [[theBefore objectForKey:@"Telescope"] doubleValue];
+			if (theDepth > 0.0)
+				itsTelescopeDepthChoice = theDepth;
+			[self refreshDeepTilingPanel];
+			if (theDepth > 0.0 && [[itsTelescopeDepthPopUp selectedItem] tag] == (NSInteger) lround(10.0 * theDepth)
+			 && [itsTelescopeBuildButton isEnabled])
+				[self telescopeBuild:self];
+		}
+	}
+
+	return ( ! [self syntheticFieldShows] );
 }
 
 - (void)commandSyntheticField:(id)sender
@@ -10286,16 +10684,69 @@ static double NarrowestFieldForDepth(
 
 - (void)commandBesideRealField:(id)sender
 {
-	//	Window > Deep Fields Side by Side, and the buttons of the Synthetic tab and of the Deep Field window:
-	//	the synthetic field in the main window, on the left half of its screen, and a real one in the Deep Field
+	//	Window > Deep Fields Side by Side, and the Synthetic tab's Side by Side.  Since version 6.3.15 each
+	//	turns it on, and off again.  (The Deep Field window's button calls -deepFieldShowSideBySide:.)
+	[self showSideBySide: ! [self sideBySideShows]];
+}
+
+- (bool)sideBySideShows
+{
+	//	Added January 2027 (version 6.3.15):  whether Side by Side is on.  When the user has ended one of its
+	//	two halves by hand (the synthetic field, or its space, or the Deep Field window), it's off:  the
+	//	rest then stays as it is, and there's nothing left to bring back.
+	NSWindow	*theField	= [itsDeepField window];
+
+	if (itsBeforeSideBySide != nil && ! itsBusyFlag
+	 && ( ! ([theField isVisible] || [theField isMiniaturized])
+	   || ! [self syntheticFieldShows]
+	   || ! [[itsBeforeSideBySide objectForKey:@"Space"] isEqual:SpaceKeyForPath(itsGeneratorFilePath)]))
+		itsBeforeSideBySide = nil;
+
+	return (itsBeforeSideBySide != nil);
+}
+
+- (void)showSideBySide:(bool)aFlag
+{
+	//	The synthetic field in the main window, on the left half of its screen, and a real one in the Deep Field
 	//	window, on the right half, both at the real one's width, and with that window's brightness and stretch.
 	//	The Deep Tiling panel would cover one of them, so it hides until the user brings it back (Command-D),
 	//	and so does the Maps window (since version 6.3.14).  A window that fills the screen stays as it is.
-	NSScreen	*theScreen;
-	NSRect		theHalf;
+	//	Since version 6.3.15, turned off, it brings back all that it changed.
+	ModelData			*md			= NULL;
+	NSMutableDictionary	*theBefore;
+	NSScreen			*theScreen;
+	NSRect				theHalf;
+
+	if (itsBusyFlag || aFlag == [self sideBySideShows])
+		return;
+	if ( ! aFlag )
+	{
+		[self endSideBySide];
+		return;
+	}
+
+	[self makeDeepFieldWindowIfNeeded];
+	theBefore = [NSMutableDictionary dictionary];
+	[theBefore setObject:[itsDeepField windowState]				forKey:@"Field window"];
+	[theBefore setObject:@([self syntheticFieldShows])			forKey:@"Synthetic"];
+	[theBefore setObject:@([itsWindow isMiniaturized])			forKey:@"Docked"];
+	[theBefore setObject:@([itsDeepTilingPanel isVisible] || [itsPanelMinder panelSteppedAside])	forKey:@"Panel"];
+	[theBefore setObject:@([itsMaps isOpen])					forKey:@"Maps"];
+	[theBefore setObject:@([[itsDeepField window] isKeyWindow] && [itsDeepTilingPanel isVisible] && ! [itsPanelMinder panelSteppedAside])
+																forKey:@"Panel in front"];
 
 	if ( ! [self showSyntheticField:true asking:true] )
 		return;
+
+	//	The width, the brightness and the stretch of the space that shows the field, which may have just opened
+	[itsModel lockModelData:&md];
+	[theBefore setObject:@(md->itsFieldOfView)					forKey:@"Width"];
+	[theBefore setObject:@(md->itsBrightness)					forKey:@"Brightness"];
+	[theBefore setObject:@(GetSyntheticSetting(&md->itsSynthetic, SyntheticSettingStretch))	forKey:@"Stretch"];
+	[itsModel unlockModelData:&md];
+	[theBefore setObject:@(gDeepFieldWidthMemory.itsWidthBefore)	forKey:@"Width before"];
+	[theBefore setObject:@(gDeepFieldWidthMemory.itsMatchedWidth)	forKey:@"Matched width"];
+	[theBefore setObject:SpaceKeyForPath(itsGeneratorFilePath)	forKey:@"Space"];
 
 	[itsPanelMinder panelToggledByUser];
 	[itsDeepTilingPanel orderOut:nil];
@@ -10304,12 +10755,12 @@ static double NarrowestFieldForDepth(
 	if ([itsWindow isMiniaturized])
 		[itsWindow deminiaturize:nil];
 	[itsWindow orderFront:nil];
-	[self makeDeepFieldWindowIfNeeded];
 	[itsDeepField openOnFieldWithKey:kSyntheticFieldPicture];
 	[itsDeepField setViewerMode:false];	//	in which it doesn't follow the main view's scale
 	[itsDeepField showWindow];
 	if ( ! (([itsWindow styleMask] | [[itsDeepField window] styleMask]) & NSWindowStyleMaskFullScreen) )
 	{
+		[theBefore setObject:[NSValue valueWithRect:[itsWindow frame]]	forKey:@"Frame"];
 		theScreen = ([itsWindow screen] != nil ? [itsWindow screen] : [NSScreen mainScreen]);
 		theHalf = [theScreen visibleFrame];
 		theHalf.size.width = floor(0.5 * theHalf.size.width);
@@ -10317,8 +10768,58 @@ static double NarrowestFieldForDepth(
 		theHalf.origin.x = NSMaxX([theScreen visibleFrame]) - theHalf.size.width;
 		[[itsDeepField window] setFrame:theHalf display:YES];
 	}
-	[itsDeepField matchFieldOfView:sender];
+	[itsDeepField matchFieldOfView:nil];
 	[self deepFieldSetBrightness:[[itsDeepField fieldView] brightness] logStretch:[[itsDeepField fieldView] logStretch]];
+
+	itsBeforeSideBySide = theBefore;	//	from now on it's on
+	[self refreshDeepTilingPanel];
+}
+
+- (void)endSideBySide
+{
+	//	Added January 2027 (version 6.3.15):  all that Side by Side changed, back as it was.  A panel or a Maps
+	//	window that the user has brought back meanwhile stays where it is.
+	ModelData		*md			= NULL;
+	NSDictionary	*theBefore	= itsBeforeSideBySide;
+	double			theStretch	= [[theBefore objectForKey:@"Stretch"] doubleValue];
+
+	itsBeforeSideBySide = nil;
+
+	//	The view, in the space that shows the field.  The field itself goes last:  it may bring another
+	//	space back, which has kept its own settings.
+	[itsModel lockModelData:&md];
+	SetFieldOfView(md, [[theBefore objectForKey:@"Width"] doubleValue]);
+	SetBrightness(md, [[theBefore objectForKey:@"Brightness"] doubleValue]);
+	[itsModel unlockModelData:&md];
+	[self changeSyntheticSettings:^(SyntheticSettings *someSettings)
+		{ PutSyntheticSetting(someSettings, SyntheticSettingStretch, theStretch); }];
+	gDeepFieldWidthMemory.itsWidthBefore	= [[theBefore objectForKey:@"Width before"] doubleValue];
+	gDeepFieldWidthMemory.itsMatchedWidth	= [[theBefore objectForKey:@"Matched width"] doubleValue];
+	if ( ! [[theBefore objectForKey:@"Synthetic"] boolValue] )
+		(void) [self showSyntheticField:false asking:false];
+
+	//	The windows
+	if ([theBefore objectForKey:@"Frame"] != nil && ! ([itsWindow styleMask] & NSWindowStyleMaskFullScreen))
+	{
+		itsRestoredMainFrame = [[theBefore objectForKey:@"Frame"] rectValue];
+		[itsWindow setFrame:itsRestoredMainFrame display:YES];
+	}
+	[itsDeepField restoreWindowState:[theBefore objectForKey:@"Field window"]];
+	if ([[theBefore objectForKey:@"Panel"] boolValue] && ! [itsDeepTilingPanel isVisible])
+		[self showDeepTilingPanel];
+	if ([[theBefore objectForKey:@"Maps"] boolValue] && ! [itsMaps isOpen])
+		[self showMaps];
+	if ([[theBefore objectForKey:@"Docked"] boolValue])
+		[itsWindow miniaturize:nil];
+	else
+	if ( ! [itsDeepField isVisible] )
+		[itsWindow makeKeyAndOrderFront:nil];
+	if ([[itsDeepField window] isKeyWindow] && ! [[theBefore objectForKey:@"Panel in front"] boolValue])
+	{
+		[itsPanelMinder fieldWindowBecameKey];	//	they step aside for it, as they had
+		[itsMapsMinder fieldWindowBecameKey];
+	}
+	[self refreshDeepTilingPanel];
 }
 
 - (void)syntheticCheckboxChanged:(id)sender
@@ -10403,11 +10904,32 @@ static double NarrowestFieldForDepth(
 		}];
 }
 
-- (void)syntheticHubbleWidth:(id)sender
+- (double)hubbleWidth
 {
+	//	The field of view at which the Hubble Ultra Deep Field would fill the main view
 	NSSize	theSize = [itsCurvedSpacesView bounds].size;
 
-	[self deepFieldSetMainFieldOfView:DeepFieldMatchingFieldOfView(DeepFieldWithKey(kSyntheticFieldPicture), theSize.width, theSize.height)];
+	return DeepFieldMatchingFieldOfView(DeepFieldWithKey(kSyntheticFieldPicture), theSize.width, theSize.height);
+}
+
+- (void)syntheticHubbleWidth:(id)sender
+{
+	//	Since version 6.3.15 the button also takes the view back to the width that it had, which it shares
+	//	with the Deep Field window's Match Field of View (see gDeepFieldWidthMemory).
+	double	theWidth	= [self deepFieldMainFieldOfView],
+			theHubble	= [self hubbleWidth];
+
+	if (DeepFieldWidthIsMatched(theWidth, theHubble))
+	{
+		theWidth				= DeepFieldWidthToGoBackTo();
+		gDeepFieldWidthMemory	= (DeepFieldWidthMemory) {0.0, 0.0};
+		[self deepFieldSetMainFieldOfView:theWidth];
+	}
+	else
+	{
+		DeepFieldRememberWidth(theWidth, theHubble);
+		[self deepFieldSetMainFieldOfView:theHubble];
+	}
 }
 
 - (void)refreshSyntheticTab
@@ -10421,7 +10943,9 @@ static double NarrowestFieldForDepth(
 	int					theStart;
 	char				theRadiusText[32];
 	unsigned int		k;
-	NSString			*theText;
+	NSString			*theText,
+						*theBusyReason,
+						*theOffReason;
 
 	if (itsSyntheticCheckbox == nil)
 		return;
@@ -10435,7 +10959,9 @@ static double NarrowestFieldForDepth(
 	[itsModel unlockModelData:&md];
 
 	[itsSyntheticCheckbox setState:(theActiveFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsSyntheticCheckbox setEnabled:( ! itsBusyFlag )];
+	theBusyReason	= (itsBusyFlag ? @"a long computation is running" : nil);	//	version 6.3.15:  why controls are dimmed
+	theOffReason	= (theActiveFlag ? nil : @"the synthetic field is off");
+	[itsSyntheticCheckbox setDimmedBecause:theBusyReason];
 	if (theHyperbolicFlag)
 		theText = @"Galaxies by the billion, made only where you look.";
 	else
@@ -10447,7 +10973,7 @@ static double NarrowestFieldForDepth(
 
 	theStart = SyntheticStartOf(&s);
 	[itsSyntheticStartPopUp selectItemWithTag:theStart];
-	[itsSyntheticStartPopUp setEnabled:theActiveFlag];
+	[itsSyntheticStartPopUp setDimmedBecause:theOffReason];
 	if (s.itsNumberFactor == 1.0 && s.itsSizeFactor == 1.0 && s.itsYoungShare == 0.0)
 		theText = @"Numbers, sizes and colors as measured nearby.";
 	else
@@ -10459,9 +10985,9 @@ static double NarrowestFieldForDepth(
 	[itsSyntheticStartNote setStringValue:theText];
 
 	[itsSyntheticRadiusPopUp selectItemWithTag:s.itsRadiusChoice];
-	[itsSyntheticRadiusPopUp setEnabled:theActiveFlag];
+	[itsSyntheticRadiusPopUp setDimmedBecause:theOffReason];
 	[itsSyntheticDensityPopUp selectItemWithTag:s.itsDensityRule];
-	[itsSyntheticDensityPopUp setEnabled:theActiveFlag];
+	[itsSyntheticDensityPopUp setDimmedBecause:theOffReason];
 
 	for (k = 0; k < NUM_SYNTHETIC_SLIDERS; k++)
 	{
@@ -10475,29 +11001,30 @@ static double NarrowestFieldForDepth(
 				SyntheticRadiusText(v, theRadiusText, sizeof(theRadiusText));
 			}
 			theText = @(theRadiusText);
-			[itsSyntheticSliders[k] setEnabled:(theActiveFlag && s.itsRadiusChoice == SyntheticRadiusCustom)];
+			[itsSyntheticSliders[k] setDimmedBecause:(theOffReason != nil ? theOffReason :
+													  s.itsRadiusChoice == SyntheticRadiusCustom ? nil : @"the radius above isn't Custom")];
 		}
 		else
 		{
 			theText = [[NSString stringWithFormat:@(gSyntheticSliders[k].itsFormat), gSyntheticSliders[k].itsUnit * v]
 						stringByReplacingOccurrencesOfString:@"-" withString:@"\u2212"];
-			[itsSyntheticSliders[k] setEnabled:theActiveFlag];
+			[itsSyntheticSliders[k] setDimmedBecause:theOffReason];
 		}
 		[itsSyntheticSliders[k] setDoubleValue:(gSyntheticSliders[k].itsLogFlag ? log10(v) : v)];
 		[itsSyntheticValues[k] setStringValue:theText];
 	}
 
 	[itsSyntheticBlurCheckbox setState:(s.itsBlurFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsSyntheticBlurCheckbox setEnabled:theActiveFlag];
+	[itsSyntheticBlurCheckbox setDimmedBecause:theOffReason];
 	[itsSyntheticSkyCheckbox setState:(s.itsSkyFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsSyntheticSkyCheckbox setEnabled:theActiveFlag];
+	[itsSyntheticSkyCheckbox setDimmedBecause:theOffReason];
 
 	if ([itsSyntheticNumberText currentEditor] == nil)	//	not while the user types
 		[itsSyntheticNumberText setStringValue:[NSString stringWithFormat:@"%u", s.itsFieldNumber]];
-	[itsSyntheticNumberText setEnabled:theActiveFlag];
-	[itsSyntheticNewFieldButton setEnabled:theActiveFlag];
-	[itsSyntheticWidthButton setEnabled:theActiveFlag];
-	[itsSyntheticBesideButton setEnabled:( ! itsBusyFlag )];
+	[itsSyntheticNumberText setDimmedBecause:theOffReason];
+	[itsSyntheticNewFieldButton setDimmedBecause:theOffReason];
+	[itsSyntheticBesideButton setDimmedBecause:theBusyReason];
+	[self refreshOnOffButtons];	//	version 6.3.15
 }
 
 - (void)commandWireframes:(id)sender
@@ -10853,7 +11380,8 @@ static NSString *FillPopoverTitle(
 	AttachRestoreDefaultMenu(theLabel, Key(kObjectFillPercent), self);
 	itsRowFillSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), 0.0, 100.0,
 						self, @selector(deepTilingRowFillPercentChanged:), Key(kObjectFillPercent));
-	[itsRowFillSlider setToolTip:@"The percentage of the tiles that show the objects, at the start if it changes with distance.  Double-click to restore the default."];
+	[itsRowFillSlider setExplanation:@"Sets how many of the tiles show this row's objects, near the start if it changes with distance. Lower it to leave some tiles empty; "
+		@"double-click it for the usual share."];
 	itsRowFillValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
 	y -= FILL_POPOVER_PITCH;
 	AddLabel(theView, @"Chosen:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
@@ -10862,17 +11390,22 @@ static NSString *FillPopoverTitle(
 	[[itsRowFillEvenlyPopUp lastItem] setTag:0];
 	[itsRowFillEvenlyPopUp addItemWithTitle:@"Evenly"];
 	[[itsRowFillEvenlyPopUp lastItem] setTag:1];
-	[itsRowFillEvenlyPopUp setToolTip:@"Each tile at random, or by a fixed rule that spreads the filled tiles more evenly than chance, so that fewer of them are neighbors.  Either way a tile's choice depends on the tile alone, so it is the same in every tiling the program builds."];
+	[[itsRowFillEvenlyPopUp itemAtIndex:0] setExplanation:@"Fills each tile by chance."];	//	version 6.3.15
+	[[itsRowFillEvenlyPopUp itemAtIndex:1] setExplanation:@"Spreads the filled tiles out by a rule, so that fewer of them are neighbors."];
+	[itsRowFillEvenlyPopUp setExplanation:@"Chooses which tiles are filled: each by chance, or by a rule that spreads the filled tiles out so that fewer of them are neighbors. "
+		@"It matters only when less than 100% are filled."];
 	itsRowFillTilesPopUp = nil;
 	if ( ! theAllFlag )
 	{
 		y -= FILL_POPOVER_PITCH;
-		AddLabel(theView, @"Tile numbers:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+		AddLabel(theView, @"Which tiles:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 		itsRowFillTilesPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowFillTilesChanged:));
 		[itsRowFillTilesPopUp addItemWithTitle:@"Shared with the other rows"];
 		[[itsRowFillTilesPopUp lastItem] setTag:FILL_TILES_SHARED];
+		[[itsRowFillTilesPopUp lastItem] setExplanation:@"Fills the same tiles as the other rows. A row with a lower percentage shows only in tiles where the fuller rows show."];
 		[itsRowFillTilesPopUp addItemWithTitle:@"Its own"];
 		[[itsRowFillTilesPopUp lastItem] setTag:FILL_TILES_OWN];
+		[[itsRowFillTilesPopUp lastItem] setExplanation:@"Fills tiles of its own, whatever the other rows fill."];
 		[[itsRowFillTilesPopUp menu] addItem:[NSMenuItem separatorItem]];
 		for (t = 0; t < NUM_OBJECT_SLOTS; t++)
 		{
@@ -10880,25 +11413,30 @@ static NSString *FillPopoverTitle(
 				continue;
 			[itsRowFillTilesPopUp addItemWithTitle:[NSString stringWithFormat:@"The same as %@", RowName(theObjects, t)]];
 			[[itsRowFillTilesPopUp lastItem] setTag:(NSInteger) t];
+			[[itsRowFillTilesPopUp lastItem] setExplanation:@"Chooses tiles just as that row does. At the same percentage both show in the same tiles."];
 		}
-		[itsRowFillTilesPopUp setToolTip:@"The numbers that decide which tiles show this row.  Rows that share numbers and choose the same way fill nested sets of tiles:  a row at a lower percentage shows only in tiles that a row at a higher percentage shows in.  A row with its own numbers fills its tiles independently of the others.  The same as another row:  its numbers and its choice, at random or evenly."];
+		[itsRowFillTilesPopUp setExplanation:@"Chooses whether this row fills the same tiles as the other rows or tiles of its own. Use its own to make the row independent "
+			@"of them."];	//	version 6.3.15 (the label above was "Tile numbers:")
 	}
 	y -= FILL_POPOVER_PITCH;
 	AddLabel(theView, @"Trend:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 	itsFillTrendPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingFillTrendChanged:));
-	[itsFillTrendPopUp setToolTip:@"From the percentage above at d = 0 to the percentage below at d = D, and that percentage beyond D."];
+	[itsFillTrendPopUp setExplanation:@"Makes the share of filled tiles change with distance from the start, up to the distance D below. Beyond D the share stays as it is at D."];
 	y -= FILL_POPOVER_PITCH;
 	theLabel = AddLabel(theView, @"Filled at D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 	AttachRestoreDefaultMenu(theLabel, Key(kObjectFillFarPercent), self);
 	itsFillFarSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), 0.0, 100.0,
 						self, @selector(deepTilingFillFarChanged:), Key(kObjectFillFarPercent));
+	[itsFillFarSlider setExplanation:@"Sets how many of the tiles are filled at the distance D and beyond. Use it with a trend, for a universe that thins out or fills up with "
+		@"distance."];
 	itsFillFarValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
 	y -= FILL_POPOVER_PITCH;
-	theLabel = AddLabel(theView, @"D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+	theLabel = AddLabel(theView, @"Distance D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 	AttachRestoreDefaultMenu(theLabel, Key(kObjectFillDistance), self);
 	itsFillDistanceSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), log2(MIN_FILL_DISTANCE), log2(MAX_FILL_DISTANCE),
 						self, @selector(deepTilingFillDistanceChanged:), Key(kObjectFillDistance));
-	[itsFillDistanceSlider setToolTip:@"The distance from the start at which the percentage filled reaches its far value.  Double-click to restore the default."];
+	[itsFillDistanceSlider setExplanation:@"Sets the distance D from the start at which the share of filled tiles reaches its far value. Double-click it to bring back the "
+		@"usual distance."];
 	itsFillDistanceValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
 
 	//	the numbers several per tile
@@ -10917,20 +11455,23 @@ static NSString *FillPopoverTitle(
 		y -= FILL_POPOVER_PITCH;
 		AddLabel(theView, @"Trend:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 		itsCountTrendPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingCountTrendChanged:));
-		[itsCountTrendPopUp setToolTip:@"The number in the Objects tab at d = 0, times the factor below at d = D, and that factor beyond D."];
+		[itsCountTrendPopUp setExplanation:@"Makes the number of objects in a tile change with distance from the start, up to the distance D below. Beyond D the number stays as it "
+			@"is at D."];
 		y -= FILL_POPOVER_PITCH;
 		theLabel = AddLabel(theView, @"Factor at D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 		AttachRestoreDefaultMenu(theLabel, Key(kObjectCountFarFactor), self);
 		itsCountFarSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), -6.0, log2(MAX_COUNT_FAR_FACTOR),
 							self, @selector(deepTilingCountFarChanged:), Key(kObjectCountFarFactor));
-		[itsCountFarSlider setToolTip:@"What the number is multiplied by at d = D and beyond, from 1/64 to 8.  Double-click to restore the default."];
+		[itsCountFarSlider setExplanation:@"Sets what the number of objects is multiplied by at the distance D and beyond, from 1/64 to 8. Use it with a trend, for a universe that "
+			@"is richer or poorer far away."];
 		itsCountFarValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
 		y -= FILL_POPOVER_PITCH;
-		theLabel = AddLabel(theView, @"D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
+		theLabel = AddLabel(theView, @"Distance D:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 		AttachRestoreDefaultMenu(theLabel, Key(kObjectCountDistance), self);
 		itsCountDistanceSlider = AddSlider(theView, NSMakeRect(x, y - 1.0, theSliderW, 24.0), log2(MIN_FILL_DISTANCE), log2(MAX_FILL_DISTANCE),
 							self, @selector(deepTilingCountDistanceChanged:), Key(kObjectCountDistance));
-		[itsCountDistanceSlider setToolTip:@"The distance from the start at which the factor reaches its far value.  Double-click to restore the default."];
+		[itsCountDistanceSlider setExplanation:@"Sets the distance D from the start at which the number of objects reaches its far value. Double-click it to bring back the "
+			@"usual distance."];
 		itsCountDistanceValue = AddLabel(theView, @"", NSMakeRect(x + theSliderW + 4.0, y + 3.0, FILL_POPOVER_VALUE_W, 18.0), true);
 		y -= FILL_POPOVER_PITCH;
 		AddLabel(theView, @"Scatter:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
@@ -10941,7 +11482,10 @@ static NSString *FillPopoverTitle(
 		[[itsCountScatterPopUp lastItem] setTag:ScatterUniform];
 		[itsCountScatterPopUp addItemWithTitle:@"Exponential, mean 1"];
 		[[itsCountScatterPopUp lastItem] setTag:ScatterExponential];
-		[itsCountScatterPopUp setToolTip:@"Each tile's number times a factor of its own, of mean 1:  uniform from 0 to 2, or exponential (cut off at 4.8).  Rows that share tile numbers share each tile's factor, so a rich tile is rich in all of them;  a row with its own numbers has factors of its own."];
+		[[itsCountScatterPopUp itemAtIndex:0] setExplanation:@"Gives every tile at the same distance the same number."];	//	version 6.3.15
+		[[itsCountScatterPopUp itemAtIndex:1] setExplanation:@"Multiplies each tile's number by a factor of its own, anywhere from 0 to 2."];
+		[[itsCountScatterPopUp itemAtIndex:2] setExplanation:@"Gives many poor tiles and a few rich ones, up to nearly 5 times the number."];
+		[itsCountScatterPopUp setExplanation:@"Makes some tiles richer in objects than others, while the average stays the same. Use it for a sky with rich and poor regions."];
 	}
 
 	//	the points, for a row of several per tile after the first
@@ -10962,7 +11506,10 @@ static NSString *FillPopoverTitle(
 		[[itsRowPointsPopUp lastItem] setTag:0];
 		[itsRowPointsPopUp addItemWithTitle:@"Its own"];
 		[[itsRowPointsPopUp lastItem] setTag:1];
-		[itsRowPointsPopUp setToolTip:@"The points the rows share, set in the Objects tab, with at most 1024 objects in all;  or points of its own, with up to 1024 objects of its own.  Objects with points of their own may sit on another row's."];	//	version 6.3.12:  1024 in every view
+		[[itsRowPointsPopUp itemAtIndex:0] setExplanation:@"Uses the points that the rows share, so that no two objects stand in the same place."];	//	version 6.3.15
+		[[itsRowPointsPopUp itemAtIndex:1] setExplanation:@"Gives the row points of its own. Use it when the shared points are all taken."];
+		[itsRowPointsPopUp setExplanation:@"Chooses whether this row's objects stand at points that the rows share, or at points of its own. With its own, the row may hold "
+			@"1,024 objects, and some may stand on another row's."];	//	version 6.3.12:  1024 in every view
 		y -= FILL_POPOVER_PITCH;
 		AddLabel(theView, @"Spread:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 		itsRowSpreadPopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowSpreadChanged:));
@@ -10970,6 +11517,7 @@ static NSString *FillPopoverTitle(
 		[[itsRowSpreadPopUp lastItem] setTag:0];
 		[itsRowSpreadPopUp addItemWithTitle:@"Evenly spread"];
 		[[itsRowSpreadPopUp lastItem] setTag:1];
+		[itsRowSpreadPopUp setExplanation:@"Chooses whether this row's own points are random or spread evenly through the tile."];	//	version 6.3.15
 		y -= FILL_POPOVER_PITCH;
 		AddLabel(theView, @"Each tile:", NSMakeRect(FILL_POPOVER_MARGIN, y + 2.0, FILL_POPOVER_LABEL_W, 20.0), false);
 		itsRowEachTilePopUp = AddPopUp(theView, NSMakeRect(x - 3.0, y - 3.0, w + 6.0, 28.0), self, @selector(deepTilingRowEachTileChanged:));
@@ -10977,10 +11525,11 @@ static NSString *FillPopoverTitle(
 		[[itsRowEachTilePopUp lastItem] setTag:0];
 		[itsRowEachTilePopUp addItemWithTitle:@"Different in each tile"];
 		[[itsRowEachTilePopUp lastItem] setTag:1];
+		[itsRowEachTilePopUp setExplanation:@"Chooses whether this row's own points are the same in every tile or different in each tile."];	//	version 6.3.15
 		y -= FILL_POPOVER_PITCH + 4.0;
 		itsRowNewPositionsButton = [NSButton buttonWithTitle:@"New positions" target:self action:@selector(deepTilingRowNewPositions:)];
 		[itsRowNewPositionsButton setFrame:NSMakeRect(x - 6.0, y - 3.0, 140.0, 32.0)];
-		[itsRowNewPositionsButton setToolTip:@"Chooses new points of its own."];
+		[itsRowNewPositionsButton setExplanation:@"Moves this row's objects to new points of its own. Press it until you like the arrangement."];
 		[theView addSubview:itsRowNewPositionsButton];
 	}
 
@@ -11037,8 +11586,7 @@ static NSString *FillPopoverTitle(
 													gVarietySliders[aSlider].itsMin, gVarietySliders[aSlider].itsMax,
 													self, @selector(deepTilingVarietySliderChanged:), theKey);
 								[itsVarietySliders[aSlider] setTag:(NSInteger) aSlider];
-								[itsVarietySliders[aSlider] setToolTip:[@(gVarietySliders[aSlider].itsToolTip)
-													stringByAppendingString:@"  Double-click to restore the default."]];
+								[itsVarietySliders[aSlider] setExplanation:@(gVarietySliders[aSlider].itsExplanation)];
 								itsVarietyValues[aSlider] = AddLabel(theView, @"", NSMakeRect(x2 + theSliderW + 4.0, y2 + 3.0, FILL_POPOVER_VALUE_W + 8.0, 18.0), true);
 							};
 
@@ -11049,41 +11597,44 @@ static NSString *FillPopoverTitle(
 
 		itsVarietyOrientationPopUp = AddVarietyPopUp(@"Orientation:", kObjectOrientation, @selector(deepTilingVarietyOrientationChanged:),
 										@[@"As drawn", @"Random"]);
-		[itsVarietyOrientationPopUp setToolTip:@"As drawn (Weeks' tilt), or each object turned at random, uniformly over all rotations.  "
-										@"Random also flattens elliptical galaxies, from E0 (round) to E7, each seen at its own angle."];
+		[itsVarietyOrientationPopUp setExplanation:@"Chooses how this row's objects are turned: all as drawn, or each one its own way. Random also gives elliptical galaxies "
+										@"different shapes, from round to flat."];
 
 		itsVarietyBrightnessPopUp = AddVarietyPopUp(@"Brightness:", kObjectBrightnessLaw, @selector(deepTilingVarietyBrightnessChanged:),
 										@[@"All alike", @"Log-normal", @"Schechter's law"]);
-		[itsVarietyBrightnessPopUp setToolTip:@"Each object's luminosity times a factor of its own:  log-normal about the row's luminosity, "
-										@"or Schechter's law with L* the row's luminosity, down to a faint limit.  The Objects tab's luminosity "
-										@"slider sets the median or L*."];
+		[[itsVarietyBrightnessPopUp itemAtIndex:1] setExplanation:@"Varies the brightness about the row's luminosity, as often above it as below."];	//	version 6.3.15
+		[[itsVarietyBrightnessPopUp itemAtIndex:2] setExplanation:@"Gives many faint objects and a few luminous ones, as real galaxies have."];
+		[itsVarietyBrightnessPopUp setExplanation:@"Chooses whether this row's objects all give the same light or differ. Use Schechter's law for galaxies, which has many faint "
+										@"ones and a few luminous ones."];
 		AddVarietySlider(VarietySliderBrightnessSpread);
 		AddVarietySlider(VarietySliderSchechterAlpha);
 		AddVarietySlider(VarietySliderSchechterFaint);
 
 		itsVarietySizePopUp = AddVarietyPopUp(@"Size:", kObjectSizeLaw, @selector(deepTilingVarietySizeChanged:),
 										@[@"All alike", @"Random", @"Tied to brightness"]);
-		[itsVarietySizePopUp setToolTip:@"Each object's size times a factor of its own:  log-normal about the row's size, or the row's size "
-										@"times (L/L_row)^\u03B2 times a log-normal spread.  Point sources keep their size on the screen."];
+		[[itsVarietySizePopUp itemAtIndex:1] setExplanation:@"Varies the sizes at random about the row's size."];	//	version 6.3.15
+		[[itsVarietySizePopUp itemAtIndex:2] setExplanation:@"Makes the more luminous objects larger, as real galaxies are."];
+		[itsVarietySizePopUp setExplanation:@"Chooses whether this row's objects are all the same size or differ, at random or with their brightness. Point sources keep their "
+										@"size on the screen."];
 		AddVarietySlider(VarietySliderSizeSpread);
 		AddVarietySlider(VarietySliderSizeExponent);
 
 		itsVarietyColorPopUp = AddVarietyPopUp(@"Color:", kObjectColorLaw, @selector(deepTilingVarietyColorChanged:),
 										@[@"Their own colors", @"Random tint", @"Two populations"]);
-		[itsVarietyColorPopUp setToolTip:@"A tint towards red or blue, of the same brightness:  at random about none, or a red population "
-										@"and a blue one.  With the redshift colors on, the tint shifts the redshift's color."];
+		[[itsVarietyColorPopUp itemAtIndex:1] setExplanation:@"Tints each object a little redder or bluer, at random."];	//	version 6.3.15
+		[[itsVarietyColorPopUp itemAtIndex:2] setExplanation:@"Makes some objects red and the others blue, as real galaxies are."];
+		[itsVarietyColorPopUp setExplanation:@"Chooses whether this row's objects keep their own colors or differ: a random tint, or a red population and a blue one, as real "
+										@"galaxies have."];
 		AddVarietySlider(VarietySliderColorSpread);
 		AddVarietySlider(VarietySliderRedFraction);
 
 		itsVarietyEachTilePopUp = AddVarietyPopUp(@"Each tile:", kObjectOwnObjects, @selector(deepTilingVarietyEachTileChanged:),
 										@[@"The same objects", @"Its own objects"]);
-		[itsVarietyEachTilePopUp setToolTip:(IsSeveralSlot((ObjectSlot) aSlot) ?
-										@"Several per tile take their objects with their points:  the same in every tile, or different in each tile "
-										@"(see Points in the tile, or the Objects tab for the shared points)." :
-										@"The same objects in every tile, so that every image of an object matches, or each tile its own objects.")];
+		[itsVarietyEachTilePopUp setExplanation:@"Chooses whether every tile shows the same objects or each tile has its own. With the same ones, every image of an object "
+										@"matches the others."];
 
 		//	Added December 2026 (version 6.1, step 8):  the irregular galaxy's images:  all of them, one type,
-		//	or one galaxy.  Each item's tooltip gives the galaxy and its credit.
+		//	or one galaxy.
 		itsVarietyImagesPopUp = AddVarietyPopUp(@"Images:", kObjectIrregularImages, @selector(deepTilingVarietyImagesChanged:), @[]);
 		{
 			NSMenu			*theMenu = [itsVarietyImagesPopUp menu];
@@ -11094,12 +11645,13 @@ static NSString *FillPopoverTitle(
 			[theMenu setAutoenablesItems:NO];
 			theItem = [theMenu addItemWithTitle:@"All 24, mixed at random" action:NULL keyEquivalent:@""];
 			[theItem setTag:IRREGULAR_IMAGES_ALL];
+			[theItem setExplanation:@"Gives each object one of the 24 pictures, at random."];	//	version 6.3.15
 			[theMenu addItem:[NSMenuItem separatorItem]];
 			for (t = 0; t < NUM_IRREGULAR_TYPES; t++)
 			{
 				theItem = [theMenu addItemWithTitle:@(gIrregularTypes[t].itsName) action:NULL keyEquivalent:@""];
 				[theItem setTag:(NSInteger) t];
-				[theItem setToolTip:[NSString stringWithFormat:@"%s, %s and %s, mixed at random.",
+				[theItem setExplanation:[NSString stringWithFormat:@"Mixes the three galaxies of this type: %s, %s and %s.",	//	version 6.3.15
 					gIrregularGalaxies[IRREGULAR_PER_TYPE * t + 0].itsName,
 					gIrregularGalaxies[IRREGULAR_PER_TYPE * t + 1].itsName,
 					gIrregularGalaxies[IRREGULAR_PER_TYPE * t + 2].itsName]];
@@ -11110,19 +11662,19 @@ static NSString *FillPopoverTitle(
 				theItem = [theMenu addItemWithTitle:@(gIrregularGalaxies[g].itsName) action:NULL keyEquivalent:@""];
 				[theItem setTag:IRREGULAR_IMAGES_GALAXY(g)];
 				[theItem setIndentationLevel:1];
-				//	(%@ and UTF-8, not %s, which reads Mac Roman:  one credit has a dash.)
-				[theItem setToolTip:[NSString stringWithFormat:@"%@:  %@.  Credit:  %@.",
-					@(gIrregularGalaxies[g].itsName), @(gIrregularGalaxies[g].itsDescription), @(gIrregularGalaxies[g].itsCredit)]];
+				//	(Version 6.3.15:  the Read Me has each picture's credit in full;  many are too long for an explanation.)
+				[theItem setExplanation:[NSString stringWithFormat:@"Gives every object of this row the picture of %@: %@. Its credit is in the Read Me.",
+					@(gIrregularGalaxies[g].itsName),
+					[@(gIrregularGalaxies[g].itsDescription) stringByReplacingOccurrencesOfString:@"  " withString:@" "]]];
 			}
 		}
-		[itsVarietyImagesPopUp setToolTip:@"For irregular galaxies:  real Hubble and Webb images of peculiar galaxies, "
-										@"all 24 of them, the three of one type, or one galaxy.  Each object takes its image "
-										@"as it takes its other variety, and all the images give the same total light."];
+		[itsVarietyImagesPopUp setExplanation:@"Chooses which real pictures from Hubble and Webb the irregular galaxies use: all 24 mixed, the three of one type, or a "
+										@"single galaxy."];
 
 		y2 -= FILL_POPOVER_PITCH + 4.0;
-		itsVarietyNewDrawsButton = [NSButton buttonWithTitle:@"New draws" target:self action:@selector(deepTilingVarietyNewDraws:)];
+		itsVarietyNewDrawsButton = [NSButton buttonWithTitle:@"Vary again" target:self action:@selector(deepTilingVarietyNewDraws:)];	//	version 6.3.15:  was "New draws"
 		[itsVarietyNewDrawsButton setFrame:NSMakeRect(x2 - 6.0, y2 - 3.0, 140.0, 32.0)];
-		[itsVarietyNewDrawsButton setToolTip:@"Draws the row's orientations, brightnesses, sizes and colors again."];
+		[itsVarietyNewDrawsButton setExplanation:@"Gives this row's objects new random directions, brightnesses, sizes and colors. Press it until you like the result."];
 		[theView addSubview:itsVarietyNewDrawsButton];
 
 		if (y2 < y)
@@ -11137,10 +11689,13 @@ static NSString *FillPopoverTitle(
 			continue;
 		[theTrendPopUps[i] addItemWithTitle:@(theTrendTitles[0])];
 		[[theTrendPopUps[i] lastItem] setTag:TrendNone];
+		[[theTrendPopUps[i] lastItem] setExplanation:@"Keeps the same value at every distance from the start."];	//	version 6.3.15
 		[theTrendPopUps[i] addItemWithTitle:@(theTrendTitles[1])];
 		[[theTrendPopUps[i] lastItem] setTag:TrendLinear];
+		[[theTrendPopUps[i] lastItem] setExplanation:@"Changes the value by equal steps on the way from the start to the distance D."];
 		[theTrendPopUps[i] addItemWithTitle:@(theTrendTitles[2])];
 		[[theTrendPopUps[i] lastItem] setTag:TrendExponential];
+		[[theTrendPopUps[i] lastItem] setExplanation:@"Changes the value by equal factors on the way from the start to the distance D. Use it for large changes."];
 	}
 
 	//	a note and the Restore Defaults button
@@ -11170,8 +11725,11 @@ static NSString *FillPopoverTitle(
 	{
 		NSButton	*theButton;
 
-		theButton = [NSButton buttonWithTitle:(theAllFlag ? @"Every Row's Fill to Its Default" : @"Restore This Row's Defaults")
+		theButton = [NSButton buttonWithTitle:(theAllFlag ? @"Restore Every Row's Fill" : @"Restore This Row's Defaults")	//	version 6.3.15:  the first was "Every Row's Fill to Its Default"
 								target:self action:@selector(deepTilingRowFillRestore:)];
+		[theButton setExplanation:(theAllFlag ?
+			@"Puts the settings in this window back to their defaults, for every row. Use it to start over with how the tiles are filled." :
+			@"Puts this row's settings in this window back to their defaults. Use it to start over with the row.")];
 		[theButton setFrame:NSMakeRect(FILL_POPOVER_MARGIN - 6.0, y, 240.0, 32.0)];
 		[theView addSubview:theButton];
 	}
@@ -11190,12 +11748,15 @@ static NSString *FillPopoverTitle(
 		itsFillPopover = [[NSPopover alloc] init];
 		[itsFillPopover setBehavior:NSPopoverBehaviorTransient];
 	}
+	ExplainLabels(theView);	//	version 6.3.15:  a label explains the control beside it
 	[itsFillPopover setContentViewController:theController];
 	[itsFillPopover setContentSize:NSMakeSize(theWidth, theHeight)];
 }
 
 - (void)refreshFillControls:(const ObjectSettings *)someObjects numSeveralKinds:(unsigned int)aNumSeveralKinds
 {
+	static NSString * const	kNoTrend		= @"the trend is the same at every distance",	//	version 6.3.15:  why controls are dimmed
+					* const	kSharedPoints	= @"this row shares the first row's points";
 	//	The fill's controls in the Objects tab and, if it has been made, the popover.
 	//	The tab's slider and pop-up show the first row shown (the tile centers' if none),
 	//	the slider's value "mixed" when the rows shown differ.
@@ -11238,7 +11799,6 @@ static NSString *FillPopoverTitle(
 		if (@available(macOS 10.14, *))
 			[itsSlotFillButtons[s] setContentTintColor:(theDiffersFlag ? [NSColor controlAccentColor] : nil)];
 		[itsSlotFillButtons[s] setTitle:(theDiffersFlag ? @"✓" : @"…")];
-		[itsSlotFillButtons[s] setToolTip:DescribeRowFillForToolTip(someObjects, s)];
 	}
 
 	if (itsFillPopover == nil || itsRowFillSlider == nil)
@@ -11263,22 +11823,22 @@ static NSString *FillPopoverTitle(
 		}
 		theEvenly = someObjects[g].itsFillEvenlyFlag;
 		[itsRowFillEvenlyPopUp selectItemWithTag:(theEvenly ? 1 : 0)];
-		[itsRowFillEvenlyPopUp setEnabled:NO];
+		[itsRowFillEvenlyPopUp setDimmedBecause:@"this row fills its tiles as another row does"];	//	version 6.3.15
 	}
 	else
 	{
 		[itsRowFillEvenlyPopUp selectItemWithTag:(theRow->itsFillEvenlyFlag ? 1 : 0)];
-		[itsRowFillEvenlyPopUp setEnabled:YES];
+		[itsRowFillEvenlyPopUp setDimmedBecause:nil];
 	}
 	if (itsRowFillTilesPopUp != nil)
 		[itsRowFillTilesPopUp selectItemWithTag:(NSInteger) theRow->itsFillTiles];
 
 	[itsFillTrendPopUp selectItemWithTag:(NSInteger) theRow->itsFillTrend];
 	[itsFillFarSlider setDoubleValue:theRow->itsFillFarPercent];
-	[itsFillFarSlider setEnabled:(theRow->itsFillTrend != TrendNone)];
+	[itsFillFarSlider setDimmedBecause:(theRow->itsFillTrend != TrendNone ? nil : kNoTrend)];
 	[itsFillFarValue setStringValue:FormatFillPercent(theRow->itsFillFarPercent)];
 	[itsFillDistanceSlider setDoubleValue:log2(theRow->itsFillDistance)];
-	[itsFillDistanceSlider setEnabled:(theRow->itsFillTrend != TrendNone)];
+	[itsFillDistanceSlider setDimmedBecause:(theRow->itsFillTrend != TrendNone ? nil : kNoTrend)];
 	[itsFillDistanceValue setStringValue:FormatFillDistance(theRow->itsFillDistance)];
 
 	if (itsCountTrendPopUp != nil)
@@ -11287,10 +11847,10 @@ static NSString *FillPopoverTitle(
 			theRow = &someObjects[ObjectSlotSeveral];	//	all the rows:  the first row of several per tile
 		[itsCountTrendPopUp selectItemWithTag:(NSInteger) theRow->itsCountTrend];
 		[itsCountFarSlider setDoubleValue:log2(fmax(theRow->itsCountFarFactor, 1.0 / 64.0))];
-		[itsCountFarSlider setEnabled:(theRow->itsCountTrend != TrendNone)];
+		[itsCountFarSlider setDimmedBecause:(theRow->itsCountTrend != TrendNone ? nil : kNoTrend)];
 		[itsCountFarValue setStringValue:FormatCountFactor(theRow->itsCountFarFactor)];
 		[itsCountDistanceSlider setDoubleValue:log2(theRow->itsCountDistance)];
-		[itsCountDistanceSlider setEnabled:(theRow->itsCountTrend != TrendNone)];
+		[itsCountDistanceSlider setDimmedBecause:(theRow->itsCountTrend != TrendNone ? nil : kNoTrend)];
 		[itsCountDistanceValue setStringValue:FormatFillDistance(theRow->itsCountDistance)];
 		[itsCountScatterPopUp selectItemWithTag:(NSInteger) theRow->itsCountScatter];
 	}
@@ -11300,18 +11860,19 @@ static NSString *FillPopoverTitle(
 		theRow = &someObjects[itsFillPopoverSlot];
 		[itsRowPointsPopUp selectItemWithTag:(theRow->itsOwnPoints ? 1 : 0)];
 		[itsRowSpreadPopUp selectItemWithTag:((theRow->itsEvenlySpread && ! theRow->itsDifferentPerTile) ? 1 : 0)];
-		[itsRowSpreadPopUp setEnabled:(theRow->itsOwnPoints && ! theRow->itsDifferentPerTile)];
+		[itsRowSpreadPopUp setDimmedBecause:( ! theRow->itsOwnPoints ? kSharedPoints :
+												theRow->itsDifferentPerTile ? @"each tile has its own random points" : nil)];
 		[itsRowEachTilePopUp selectItemWithTag:(theRow->itsDifferentPerTile ? 1 : 0)];
-		[itsRowEachTilePopUp setEnabled:theRow->itsOwnPoints];
-		[itsRowNewPositionsButton setEnabled:theRow->itsOwnPoints];
+		[itsRowEachTilePopUp setDimmedBecause:(theRow->itsOwnPoints ? nil : kSharedPoints)];
+		[itsRowNewPositionsButton setDimmedBecause:(theRow->itsOwnPoints ? nil : kSharedPoints)];
 	}
 
 	//	Added December 2026 (version 6.1):  the row's variety.
 	if (itsVarietyOrientationPopUp != nil && itsFillPopoverSlot < NUM_OBJECT_SLOTS)
 	{
 		double			theValues[NUM_VARIETY_SLIDERS];
-		bool			theEnabled[NUM_VARIETY_SLIDERS],
-						theOwnFlag;
+		NSString		*theReasons[NUM_VARIETY_SLIDERS];	//	version 6.3.15:  why a slider is dimmed, or nil
+		bool			theOwnFlag;
 		NSString		*theText;
 		unsigned int	k;
 
@@ -11327,25 +11888,25 @@ static NSString *FillPopoverTitle(
 		theValues[VarietySliderSizeExponent]		= theRow->itsSizeExponent;
 		theValues[VarietySliderColorSpread]			= theRow->itsColorSpread;
 		theValues[VarietySliderRedFraction]			= theRow->itsRedFraction;
-		theEnabled[VarietySliderBrightnessSpread]	= (theRow->itsBrightnessLaw == BrightnessLogNormal);
-		theEnabled[VarietySliderSchechterAlpha]		= (theRow->itsBrightnessLaw == BrightnessSchechter);
-		theEnabled[VarietySliderSchechterFaint]		= (theRow->itsBrightnessLaw == BrightnessSchechter);
-		theEnabled[VarietySliderSizeSpread]			= (theRow->itsSizeLaw != SizeNone);
-		theEnabled[VarietySliderSizeExponent]		= (theRow->itsSizeLaw == SizeTied);
-		theEnabled[VarietySliderColorSpread]		= (theRow->itsColorLaw != ColorNone);
-		theEnabled[VarietySliderRedFraction]		= (theRow->itsColorLaw == ColorTwoPopulations);
+		theReasons[VarietySliderBrightnessSpread]	= (theRow->itsBrightnessLaw == BrightnessLogNormal	? nil : @"the brightness isn't Log-normal");
+		theReasons[VarietySliderSchechterAlpha]		= (theRow->itsBrightnessLaw == BrightnessSchechter	? nil : @"the brightness doesn't follow Schechter's law");
+		theReasons[VarietySliderSchechterFaint]		= theReasons[VarietySliderSchechterAlpha];
+		theReasons[VarietySliderSizeSpread]			= (theRow->itsSizeLaw != SizeNone	? nil : @"the sizes are all alike");
+		theReasons[VarietySliderSizeExponent]		= (theRow->itsSizeLaw == SizeTied	? nil : @"the size isn't tied to the brightness");
+		theReasons[VarietySliderColorSpread]		= (theRow->itsColorLaw != ColorNone	? nil : @"the objects keep their own colors");
+		theReasons[VarietySliderRedFraction]		= (theRow->itsColorLaw == ColorTwoPopulations ? nil : @"the colors aren't Two populations");
 		for (k = 0; k < NUM_VARIETY_SLIDERS; k++)
 		{
 			if (itsVarietySliders[k] == nil)
 				continue;
 			[itsVarietySliders[k] setDoubleValue:theValues[k]];
-			[itsVarietySliders[k] setEnabled:theEnabled[k]];
+			[itsVarietySliders[k] setDimmedBecause:theReasons[k]];
 			if (strcmp(gVarietySliders[k].itsUnits, "%") == 0)
 				theText = FormatFillPercent(100.0 * theValues[k]);
 			else
 				theText = [FormatSigned(theValues[k], gVarietySliders[k].itsDecimals) stringByAppendingString:@(gVarietySliders[k].itsUnits)];
 			[itsVarietyValues[k] setStringValue:theText];
-			[itsVarietyValues[k] setTextColor:(theEnabled[k] ? [NSColor labelColor] : [NSColor disabledControlTextColor])];
+			[itsVarietyValues[k] setTextColor:(theReasons[k] == nil ? [NSColor labelColor] : [NSColor disabledControlTextColor])];
 		}
 		if (IsSeveralSlot((ObjectSlot) itsFillPopoverSlot))
 		{
@@ -11353,16 +11914,17 @@ static NSString *FillPopoverTitle(
 			theOwnFlag = ((itsFillPopoverSlot == ObjectSlotSeveral || ! theRow->itsOwnPoints) ?
 							someObjects[ObjectSlotSeveral].itsDifferentPerTile : theRow->itsDifferentPerTile);
 			[itsVarietyEachTilePopUp selectItemWithTag:(theOwnFlag ? 1 : 0)];
-			[itsVarietyEachTilePopUp setEnabled:NO];
+			[itsVarietyEachTilePopUp setDimmedBecause:@"several objects per tile vary as their points do"];
 		}
 		else
 		{
 			[itsVarietyEachTilePopUp selectItemWithTag:(theRow->itsOwnObjects ? 1 : 0)];
-			[itsVarietyEachTilePopUp setEnabled:RowVarietyActive(theRow)];
+			[itsVarietyEachTilePopUp setDimmedBecause:(RowVarietyActive(theRow) ? nil : @"this row's objects are all alike")];
 		}
-		[itsVarietyNewDrawsButton setEnabled:(RowVarietyActive(theRow) || theRow->itsKind == CenterpieceIrregularGalaxy)];
+		[itsVarietyNewDrawsButton setDimmedBecause:((RowVarietyActive(theRow) || theRow->itsKind == CenterpieceIrregularGalaxy) ? nil :
+													@"this row's objects are all alike")];
 		[itsVarietyImagesPopUp selectItemWithTag:(NSInteger) theRow->itsIrregularImages];	//	version 6.1, step 8
-		[itsVarietyImagesPopUp setEnabled:(theRow->itsKind == CenterpieceIrregularGalaxy)];
+		[itsVarietyImagesPopUp setDimmedBecause:(theRow->itsKind == CenterpieceIrregularGalaxy ? nil : @"this row's objects aren't irregular galaxies")];
 	}
 }
 
@@ -11607,6 +12169,23 @@ static NSString *FillPopoverTitle(
 	[self refreshDeepTilingPanel];
 }
 
+- (void)telescopeOnOrOff:(id)sender
+{
+	//	Added January 2027 (version 6.3.15):  the button that builds the telescope tiling also takes it away again.
+	ModelData	*md	= NULL;
+	bool		theTelescopeFlag;
+
+	[itsModel lockModelData:&md];
+	theTelescopeFlag = md->itsTelescopeFlag;
+	[itsModel unlockModelData:&md];
+
+	if (theTelescopeFlag)
+		[self telescopeBack:sender];
+	else
+		[self telescopeBuild:sender];
+	[self refreshDeepTilingPanel];	//	(the Mac has turned the button's color already, whether or not something was built)
+}
+
 - (void)telescopeBuild:(id)sender
 {
 	//	Modified November 2026 (version 4):  the telescope tiling is built without
@@ -11790,7 +12369,9 @@ static NSString *FillPopoverTitle(
 	[[theSizePopUp lastItem] setTag:3840];
 	theSavedSize = [[NSUserDefaults standardUserDefaults] integerForKey:kPrefMovieSize];
 	[theSizePopUp selectItemWithTag:(theSavedSize == 3840 ? 3840 : 1920)];
+	[theSizePopUp setExplanation:@"Chooses how wide the movie is. 4K has four times as many pixels, for large screens, and makes a larger file."];	//	version 6.3.15
 	[theAccessory addSubview:theSizePopUp];
+	ExplainLabels(theAccessory);
 	[thePanel setAccessoryView:theAccessory];
 
 	[thePanel beginSheetModalForWindow:itsWindow completionHandler:^(NSModalResponse aResponse)
@@ -11811,9 +12392,11 @@ static NSString *FillPopoverTitle(
 								width:(unsigned int) theMovieSize.width height:(unsigned int) theMovieSize.height error:&theError];
 		if (theRecorder == nil)
 		{
-			[[NSAlert alertWithError:(theError != nil ? theError :
-				[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil])]
-				beginSheetModalForWindow:self->itsWindow completionHandler:nil];
+			NSAlert	*theAlert	= [NSAlert alertWithError:(theError != nil ? theError :
+									[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil])];
+
+			AddAlertOKButton(theAlert);	//	version 6.3.15
+			[theAlert beginSheetModalForWindow:self->itsWindow completionHandler:nil];
 			return;
 		}
 		self->itsMovieRecorder = theRecorder;
@@ -11848,7 +12431,10 @@ static NSString *FillPopoverTitle(
 	{
 		if (anError != nil && ! aWaitFlag)
 			dispatch_async(dispatch_get_main_queue(), ^{
-				[[NSAlert alertWithError:anError] beginSheetModalForWindow:theWindow completionHandler:nil];
+				NSAlert	*theAlert	= [NSAlert alertWithError:anError];
+
+				AddAlertOKButton(theAlert);	//	version 6.3.15
+				[theAlert beginSheetModalForWindow:theWindow completionHandler:nil];
 			});
 		dispatch_semaphore_signal(theDone);
 	}];
@@ -12696,9 +13282,13 @@ static NSPopUpButton *AddPanelModePopUp(
 
 	thePopUp = AddPopUp(aParentView, aFrame, aTarget, @selector(commandDeepTilingPanelMode:));
 	[thePopUp addItemWithTitle:@"Simple"];				[[thePopUp lastItem] setTag:DTP_PANEL_SIMPLE];
+	[[thePopUp lastItem] setExplanation:@"Shows the controls used most, in one column."];
 	[thePopUp addItemWithTitle:@"Tabs"];				[[thePopUp lastItem] setTag:DTP_PANEL_TABS];
+	[[thePopUp lastItem] setExplanation:@"Shows every control, one tab at a time."];
 	[thePopUp addItemWithTitle:@"All tabs at once"];	[[thePopUp lastItem] setTag:DTP_PANEL_ALL];
-	[thePopUp setToolTip:@"Simple shows the controls used most;  Tabs shows every control, one tab at a time;  All tabs at once shows every tab side by side.  The View menu has the same choices."];
+	[[thePopUp lastItem] setExplanation:@"Shows every control at once, with the tabs side by side. It needs a large screen."];
+	[thePopUp setExplanation:@"Chooses how much this panel shows. Simple has the controls used most, Tabs has all of them one tab at a time, and "
+		@"All tabs at once shows them side by side."];
 
 	return thePopUp;
 }
@@ -12728,11 +13318,13 @@ static void MirrorControl(
 	NSInteger	i;
 
 	[aCopy setHidden:[anOriginal isHidden]];
-	[aCopy setToolTip:[anOriginal toolTip]];
+	CopyExplanation(aCopy, anOriginal);	//	version 6.3.15 (the tool tip, up to version 6.3.14)
 	if ([anOriginal isKindOfClass:[NSPopUpButton class]])
 	{
 		NSPopUpButton	*theCopy		= (NSPopUpButton *) aCopy,
 						*theOriginal	= (NSPopUpButton *) anOriginal;
+		NSMenuItem		*theOriginalItem,
+						*theCopiedItem;
 
 		if ([theCopy numberOfItems] != [theOriginal numberOfItems])
 		{
@@ -12745,6 +13337,9 @@ static void MirrorControl(
 		{
 			[[theCopy itemAtIndex:i] setTitle:[[theOriginal itemAtIndex:i] title]];
 			[[theCopy itemAtIndex:i] setEnabled:[[theOriginal itemAtIndex:i] isEnabled]];
+			theOriginalItem	= [theOriginal itemAtIndex:i];	//	version 6.3.15
+			theCopiedItem	= [theCopy itemAtIndex:i];
+			[theCopiedItem setExplanation:[theOriginalItem explanation]];
 		}
 		[theCopy selectItemAtIndex:[theOriginal indexOfSelectedItem]];
 		[theCopy setEnabled:[theOriginal isEnabled]];
@@ -12816,7 +13411,6 @@ static NSSlider *AddSlider(
 	if (aSettingKey != nil)
 	{
 		[theSlider setIdentifier:aSettingKey];
-		[theSlider setToolTip:@"Double-click to restore the default."];
 		AttachRestoreDefaultMenu(theSlider, aSettingKey, aTarget);
 	}
 	[aParentView addSubview:theSlider];
@@ -13037,6 +13631,7 @@ static void AttachRestoreDefaultMenu(
 	theItem	= [theMenu addItemWithTitle:@"Restore Default" action:@selector(deepTilingRestoreDefault:) keyEquivalent:@""];
 	[theItem setTarget:aTarget];
 	[theItem setRepresentedObject:aKey];
+	[theItem setExplanation:@"Puts this one setting back to its default."];	//	version 6.3.15
 	[aControl setMenu:theMenu];
 }
 

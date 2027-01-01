@@ -864,14 +864,61 @@ static void TestTexts(void)
 }
 
 
+static int CheckTextsOfSource(const char *aPath)
+{
+	//	The program's own explanations, as support/explanations.py finds them in its source:
+	//	a place, a tab and a text on each line.
+	FILE			*theFile;
+	char			theLine[4096],
+					*theText;
+	const char		*theFault;
+	unsigned int	theNumTexts		= 0,
+					theNumFaults	= 0;
+	size_t			theLongest		= 0;
+
+	theFile = fopen(aPath, "r");
+	if (theFile == NULL)
+	{
+		fprintf(stderr, "FAILED  can't read %s\n", aPath);
+		return 2;
+	}
+	while (fgets(theLine, sizeof(theLine), theFile) != NULL)
+	{
+		theLine[strcspn(theLine, "\n")] = 0;
+		theText = strchr(theLine, '\t');
+		if (theText == NULL)
+			continue;
+		*theText++ = 0;
+		theNumTexts++;
+		if (strlen(theText) > theLongest)
+			theLongest = strlen(theText);
+		theFault = WhatIsWrongWithExplanation(theText);
+		if (theFault != NULL)
+		{
+			theNumFaults++;
+			printf("FAILED  %s:  %s:  %s\n", theLine, theFault, theText);
+		}
+	}
+	fclose(theFile);
+
+	if (theNumTexts == 0)
+		printf("FAILED  no texts in %s\n", aPath);
+	printf("%u explanations read, the longest of %zu bytes, %u with a fault\n", theNumTexts, theLongest, theNumFaults);
+	return (theNumTexts > 0 && theNumFaults == 0 ? 0 : 1);
+}
+
 int main(int argc, char **argv)
 {
 	unsigned int	theNumRuns,
 					theNumScreens;
 
+	if (argc == 3 && strcmp(argv[1], "--texts") == 0)
+		return CheckTextsOfSource(argv[2]);
+
 	if (argc != 3 || (theNumRuns = (unsigned int) atoi(argv[1])) == 0 || (theNumScreens = (unsigned int) atoi(argv[2])) == 0)
 	{
-		fprintf(stderr, "usage:  test-explanations <number of random runs> <number of random screens>\n");
+		fprintf(stderr, "usage:  test-explanations <number of random runs> <number of random screens>\n"
+						"        test-explanations --texts <file that support/explanations.py wrote>\n");
 		return 2;
 	}
 

@@ -8,33 +8,59 @@
 
 //	Each one's address is the key of an associated object.
 static char	gExplanationKey,
+			gDimmedKey,
+			gNamedControlKey,	//	of a label's block that returns the control it names, or nil once that is gone
 			gTabExplanationsKey;
 
 @implementation NSView (CurvedSpacesExplanation)
 
 - (void)setExplanation:(NSString *)anExplanation
 {
-	if (anExplanation != nil && [anExplanation isEqualToString:[self explanation]])
+	NSString	*theOld	= objc_getAssociatedObject(self, &gExplanationKey);
+
+	if (anExplanation == theOld || [anExplanation isEqualToString:theOld])
 		return;
 	objc_setAssociatedObject(self, &gExplanationKey, anExplanation, OBJC_ASSOCIATION_COPY_NONATOMIC);
-	[self setAccessibilityHelp:anExplanation];
+	[self setAccessibilityHelp:[self explanation]];
 }
 
 - (NSString *)explanation
 {
-	return objc_getAssociatedObject(self, &gExplanationKey);
+	NSView	*(^theNamedControl)(void)	= objc_getAssociatedObject(self, &gNamedControlKey);
+
+	return (theNamedControl != nil ? [theNamedControl() explanation] : objc_getAssociatedObject(self, &gExplanationKey));
 }
 
 @end
 
 @implementation NSControl (CurvedSpacesExplanation)
 
-- (void)setExplanation:(NSString *)anExplanation dimmedBecause:(NSString *)aReason
+- (void)setDimmedBecause:(NSString *)aReason
 {
+	NSString	*theReason	= objc_getAssociatedObject(self, &gDimmedKey);
+
 	if ([self isEnabled] != (aReason == nil))
 		[self setEnabled:(aReason == nil)];
-	[self setExplanation:(aReason == nil ? anExplanation :
-							[NSString stringWithFormat:@"%@ Now dimmed, because %@.", anExplanation, aReason])];
+	if (aReason == theReason || [aReason isEqualToString:theReason])
+		return;
+	objc_setAssociatedObject(self, &gDimmedKey, aReason, OBJC_ASSOCIATION_COPY_NONATOMIC);
+	[self setAccessibilityHelp:[self explanation]];
+}
+
+- (void)setExplanation:(NSString *)anExplanation dimmedBecause:(NSString *)aReason
+{
+	[self setExplanation:anExplanation];
+	[self setDimmedBecause:aReason];
+}
+
+- (NSString *)explanation
+{
+	NSString	*theText	= [super explanation],	//	NSView's, above
+				*theReason	= objc_getAssociatedObject(self, &gDimmedKey);
+
+	if (theText == nil || theReason == nil)
+		return theText;
+	return [NSString stringWithFormat:@"%@ Now dimmed, because %@.", theText, theReason];
 }
 
 @end
@@ -53,6 +79,60 @@ static char	gExplanationKey,
 
 @end
 
+static bool IsLabel(
+	NSView	*aView)
+{
+	return [aView isKindOfClass:[NSTextField class]] && ! [(NSTextField *) aView isEditable];
+}
+
+void ExplainLabels(
+	NSView	*aView)
+{
+	for (NSView *theLabel in [aView subviews])
+	{
+		const NSRect	theFrame	= [theLabel frame];
+		NSView			*theNearest	= nil;
+
+		if ( ! IsLabel(theLabel) || ! [[(NSTextField *) theLabel stringValue] hasSuffix:@":"] )
+			continue;
+		for (NSView *theControl in [aView subviews])
+			if ([theControl isKindOfClass:[NSControl class]] && ! IsLabel(theControl)
+			 && NSMidX([theControl frame]) > NSMidX(theFrame)
+			 && NSMinY([theControl frame]) < NSMidY(theFrame) && NSMaxY([theControl frame]) > NSMidY(theFrame)
+			 && (theNearest == nil || NSMinX([theControl frame]) < NSMinX([theNearest frame])))
+				theNearest = theControl;
+		if (theNearest != nil)
+		{
+			__weak NSView	*theNamed	= theNearest;
+
+			objc_setAssociatedObject(theLabel, &gNamedControlKey, ^{ return theNamed; }, OBJC_ASSOCIATION_COPY_NONATOMIC);
+		}
+	}
+}
+
+void ExplainTextCutShort(
+	NSTextField	*aLabel)
+{
+	const NSSize	theRoom		= [aLabel bounds].size,
+					theNeed		= [[aLabel cell] cellSizeForBounds:
+									NSMakeRect(0.0, 0.0, ([[aLabel cell] wraps] ? theRoom.width : 1.0e5), 1.0e5)];
+
+	[aLabel setExplanation:((theNeed.width > theRoom.width + 0.5 || theNeed.height > theRoom.height + 0.5) ?
+								[aLabel stringValue] : nil)];
+}
+
+void CopyExplanation(
+	NSView	*aCopy,
+	NSView	*anOriginal)
+{
+	NSString	*theReason	= objc_getAssociatedObject(anOriginal, &gDimmedKey);
+
+	[aCopy setExplanation:objc_getAssociatedObject(anOriginal, &gExplanationKey)];
+	if ([aCopy isKindOfClass:[NSControl class]]	//	(one that is dimmed without a reason keeps to -setEnabled:)
+	 && (theReason != nil || objc_getAssociatedObject(aCopy, &gDimmedKey) != nil))
+		[(NSControl *) aCopy setDimmedBecause:theReason];
+}
+
 void SetOnOffButton(
 	NSButton	*aButton,
 	bool		anOnFlag,
@@ -69,6 +149,37 @@ void SetOnOffButton(
 		[aButton setTitle:aTitle];
 	if (anExplanation != nil)
 		[aButton setExplanation:anExplanation];
+}
+
+NSMenu *CopyMenuWithExplanations(
+	NSMenu	*aMenu)
+{
+	NSMenu		*theCopy	= [aMenu copy];
+	NSMenuItem	*theOriginalItem,
+				*theCopiedItem;
+	NSInteger	i;
+
+	for (i = 0; i < [aMenu numberOfItems]; i++)
+	{
+		theOriginalItem	= [aMenu itemAtIndex:i];
+		theCopiedItem	= [theCopy itemAtIndex:i];
+		[theCopiedItem setExplanation:[theOriginalItem explanation]];
+		if ([theOriginalItem submenu] != nil)
+			[theCopiedItem setSubmenu:CopyMenuWithExplanations([theOriginalItem submenu])];
+	}
+
+	return theCopy;
+}
+
+bool WindowIsInSight(
+	NSWindow	*aWindow)
+{
+	//	(up to version 6.3.14, the Deep Field window's own -isInSight)
+	return aWindow != nil
+		&& [aWindow isVisible]
+		&& ! [aWindow isMiniaturized]
+		&& [aWindow isOnActiveSpace]
+		&& ([aWindow occlusionState] & NSWindowOcclusionStateVisible) != 0;
 }
 
 void SetTabExplanations(
@@ -98,5 +209,6 @@ NSButton *AddAlertButton(
 void AddAlertOKButton(
 	NSAlert	*anAlert)
 {
-	(void) AddAlertButton(anAlert, @"OK", @"Closes this message. Nothing else changes.");
+	if ([[anAlert buttons] count] == 0)	//	(an error's alert may bring buttons of its own)
+		(void) AddAlertButton(anAlert, @"OK", @"Closes this message. Nothing else changes.");
 }

@@ -348,6 +348,19 @@ and decide what if anything to do with the following code.
 	theViewSizePx = [itsMainView convertSizeToBacking:theViewSizePt];
 	[theImageWidthValue  setIntValue:theViewSizePx.width];
 	[theImageHeightValue setIntValue:theViewSizePx.height];
+
+	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.15):  hover explanations,
+	//	in a program that has them (see CurvedSpacesExplained.h).
+	if ([theImageWidthValue respondsToSelector:NSSelectorFromString(@"setExplanation:")])
+	{
+		for (NSTextField *theField in @[theImageWidthLabel, theImageWidthValue])
+			[theField setValue:@"Sets the picture's width in pixels. It starts as the size of the view on your screen; type more for a print."
+						forKey:@"explanation"];
+		for (NSTextField *theField in @[theImageHeightLabel, theImageHeightValue])
+			[theField setValue:@"Sets the picture's height in pixels. Change it together with the width to keep the view's shape."
+						forKey:@"explanation"];
+	}
+
 	[theSavePanel setAccessoryView:theImageSizeView];
 
 	//	The completion handler is an Objective-C “block”.

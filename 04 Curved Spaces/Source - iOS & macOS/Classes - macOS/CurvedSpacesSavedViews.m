@@ -4,6 +4,7 @@
 //	See CurvedSpacesSavedViews.h and "Saved views" in "Read Me - Deep Tiling.txt".
 
 #import "CurvedSpacesSavedViews.h"
+#import "CurvedSpacesExplained.h"	//	version 6.3.15
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -510,8 +511,10 @@ static NSString *SpaceNameOfContents(
 	[theAlert setMessageText:@"Save This View"];
 	[theAlert setInformativeText:@"The space, all its settings, and where you are and which way you look are saved with this picture."
 		@"  Space \u203A Open Saved View, or Saved Views\u2026, brings the view back."];
-	[theAlert addButtonWithTitle:@"Save"];
-	[theAlert addButtonWithTitle:@"Cancel"];
+	[theField setExplanation:@"The name under which the view is saved. Change it to one that you will recognize in the list of saved views."];
+	AddAlertButton(theAlert, @"Save", @"Saves the view under this name. The Space menu then lists it under Open Saved View.");
+	AddAlertButton(theAlert, @"Cancel", @"Closes this box without saving the view.");
+	ExplainLabels(theAccessory);
 	[theAlert setAccessoryView:theAccessory];
 	[theAlert layout];
 	[[theAlert window] setInitialFirstResponder:theField];
@@ -536,6 +539,7 @@ static NSString *SpaceNameOfContents(
 				NSAlert	*theFailure = [[NSAlert alloc] init];
 				[theFailure setMessageText:@"The view wasn't saved."];
 				[theFailure setInformativeText:(theError != nil ? [theError localizedDescription] : @"")];
+				AddAlertOKButton(theFailure);
 				[theFailure beginSheetModalForWindow:aWindow completionHandler:nil];
 			});
 			return;
@@ -560,7 +564,8 @@ static NSString *SpaceNameOfContents(
 	[aMenu removeAllItems];
 	if ([theList count] == 0)
 	{
-		[aMenu addItemWithTitle:@"No Saved Views" action:NULL keyEquivalent:@""];
+		theItem = [aMenu addItemWithTitle:@"No Saved Views" action:NULL keyEquivalent:@""];
+		[theItem setExplanation:@"The views that you save with Save This View are listed here. There are none yet."];
 		return;
 	}
 	for (i = 0; i < [theList count] && i < SAVED_VIEWS_IN_MENU; i++)
@@ -568,7 +573,7 @@ static NSString *SpaceNameOfContents(
 		theItem = [[NSMenuItem alloc] initWithTitle:[[theList objectAtIndex:i] objectForKey:kSavedViewEntryName]
 					action:NSSelectorFromString(@"commandOpenSavedView:") keyEquivalent:@""];
 		[theItem setRepresentedObject:[[theList objectAtIndex:i] objectForKey:kSavedViewEntryPath]];
-		[theItem setToolTip:[NSString stringWithFormat:@"%@, saved %@",
+		[theItem setExplanation:[NSString stringWithFormat:@"Opens this view of %@ with all its settings. It was saved on %@.",
 			[[theList objectAtIndex:i] objectForKey:kSavedViewEntrySpaceName],
 			[itsDateFormatter stringFromDate:[[theList objectAtIndex:i] objectForKey:kSavedViewEntryDate]]]];
 		[aMenu addItem:theItem];
@@ -576,9 +581,10 @@ static NSString *SpaceNameOfContents(
 	if ([theList count] > SAVED_VIEWS_IN_MENU)
 	{
 		[aMenu addItem:[NSMenuItem separatorItem]];
-		[aMenu addItemWithTitle:[NSString stringWithFormat:@"%lu More in Saved Views\u2026",
+		theItem = [aMenu addItemWithTitle:[NSString stringWithFormat:@"%lu More in Saved Views\u2026",
 									(unsigned long) ([theList count] - SAVED_VIEWS_IN_MENU)]
 			action:NSSelectorFromString(@"commandSavedViews:") keyEquivalent:@""];
+		[theItem setExplanation:@"Opens the Saved Views window, which lists every saved view with its picture."];
 	}
 }
 
@@ -597,7 +603,8 @@ static NSString *SpaceNameOfContents(
 	return itsWindow;
 }
 
-static NSButton *AddBarButton(NSView *aView, NSString *aTitle, CGFloat *x, CGFloat aWidth, bool aRightFlag, id aTarget, SEL anAction)
+static NSButton *AddBarButton(NSView *aView, NSString *aTitle, CGFloat *x, CGFloat aWidth, bool aRightFlag, id aTarget, SEL anAction,
+								NSString *anExplanation)
 {
 	NSButton	*theButton;
 
@@ -616,6 +623,7 @@ static NSButton *AddBarButton(NSView *aView, NSString *aTitle, CGFloat *x, CGFlo
 		[theButton setAutoresizingMask:NSViewMaxXMargin | NSViewMaxYMargin];
 		*x += aWidth + 8.0;
 	}
+	[theButton setExplanation:anExplanation];	//	version 6.3.15
 	[aView addSubview:theButton];
 	return theButton;
 }
@@ -664,13 +672,20 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	[theBar setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
 	[theContent addSubview:theBar];
 	x = SV_MARGIN;
-	itsOpenButton	= AddBarButton(theBar, @"Open",			&x, 100.0, false, self, @selector(openSelectedView:));
-	itsRenameButton	= AddBarButton(theBar, @"Rename\u2026",	&x, 110.0, false, self, @selector(renameSelectedView:));
-	itsTrashButton	= AddBarButton(theBar, @"Move to Trash",	&x, 140.0, false, self, @selector(trashSelectedViews:));
+	itsOpenButton	= AddBarButton(theBar, @"Open",			&x, 100.0, false, self, @selector(openSelectedView:),
+		@"Opens the selected view: its space, with the settings, the place and the direction that were saved. Use it to come back to a view; "
+		@"double-clicking the view does the same.");
+	itsRenameButton	= AddBarButton(theBar, @"Rename\u2026",	&x, 110.0, false, self, @selector(renameSelectedView:),
+		@"Gives the selected view another name. Its file in the Saved Views folder gets that name too.");
+	itsTrashButton	= AddBarButton(theBar, @"Move to Trash",	&x, 140.0, false, self, @selector(trashSelectedViews:),
+		@"Puts the selected views into the Trash, for views that you no longer need. The Finder can put them back from there.");
 	x = SV_WIDTH - SV_MARGIN;
-	(void) AddBarButton(theBar, @"Show in Finder",			&x, 140.0, true, self, @selector(showSelectedViewsInFinder:));
-	(void) AddBarButton(theBar, @"Import\u2026",			&x, 104.0, true, self, @selector(importViews:));
-	itsExportButton	= AddBarButton(theBar, @"Export\u2026",	&x, 104.0, true, self, @selector(exportSelectedViews:));
+	(void) AddBarButton(theBar, @"Show in Finder",			&x, 140.0, true, self, @selector(showSelectedViewsInFinder:),
+		@"Shows the selected views' files in the Finder, or the folder that holds them all. Use it to copy or back up the files themselves.");
+	(void) AddBarButton(theBar, @"Import\u2026",			&x, 104.0, true, self, @selector(importViews:),
+		@"Adds view files (.csview) from elsewhere to this list. Use it for views that someone gave you or that come from another Mac.");
+	itsExportButton	= AddBarButton(theBar, @"Export\u2026",	&x, 104.0, true, self, @selector(exportSelectedViews:),
+		@"Saves copies of the selected views wherever you choose, to keep them elsewhere or to give them to someone who has this program.");
 	[itsOpenButton setKeyEquivalent:@"\r"];	//	Return opens the selected view
 	[itsTrashButton setKeyEquivalent:@"\b"];	//	Command-Delete, as in the Finder
 	[itsTrashButton setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
@@ -680,6 +695,8 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	[theScrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
 	[theScrollView setHasVerticalScroller:YES];
 	[theScrollView setBorderType:NSNoBorder];
+	[theScrollView setExplanation:@"Lists the views you have saved, with their pictures. Click one to select it, double-click it to open it, "
+		@"or click a heading to sort by it."];	//	version 6.3.15
 	itsTable = [[NSTableView alloc] initWithFrame:[[theScrollView contentView] bounds]];
 	[itsTable setStyle:NSTableViewStyleFullWidth];
 	[itsTable setRowHeight:SV_ROW_HEIGHT];
@@ -721,6 +738,16 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 		[self makeWindow];
 	[self reloadWindowSelecting:nil];
 	[itsWindow makeKeyAndOrderFront:nil];
+}
+
+- (void)showOrCloseWindowForOwner:(id<CurvedSpacesSavedViewsOwner>)anOwner
+{
+	//	Added January 2027 (version 6.3.15):  Space > Saved Views... and the Space tab's button close the
+	//	window when they're chosen again while it's in sight.  (A question that it asks comes first.)
+	if (WindowIsInSight(itsWindow) && [itsWindow attachedSheet] == nil)
+		[itsWindow close];
+	else
+		[self showWindowForOwner:anOwner];
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)aNotification
@@ -777,12 +804,14 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 
 - (void)updateButtons
 {
-	NSUInteger	n	= [[itsTable selectedRowIndexes] count];
+	const NSUInteger	n				= [[itsTable selectedRowIndexes] count];
+	NSString			*theNoneReason	= (n == 0 ? @"no view is selected" : nil),
+						*theOneReason	= (n > 1 ? @"more than one view is selected" : theNoneReason);
 
-	[itsOpenButton		setEnabled:(n == 1)];
-	[itsRenameButton	setEnabled:(n == 1)];
-	[itsTrashButton		setEnabled:(n >= 1)];
-	[itsExportButton	setEnabled:(n >= 1)];
+	[itsOpenButton		setDimmedBecause:theOneReason];
+	[itsRenameButton	setDimmedBecause:theOneReason];
+	[itsTrashButton		setDimmedBecause:theNoneReason];
+	[itsExportButton	setDimmedBecause:theNoneReason];
 }
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)aTableView
@@ -821,13 +850,15 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 		}
 		else
 		{
-			//	One line, centered in the row;  a long name ends with "…", and its tooltip gives all of it.
+			//	One line, centered in the row;  a long name ends with "…", and while the pointer rests on it
+			//	the Mac shows all of it in its place.  (Up to version 6.3.14 a tip did.)
 			theFontSize = ([theIdentifier isEqualToString:@"Name"] ? SV_NAME_FONT_SIZE : SV_TEXT_FONT_SIZE);
 			theText = [NSTextField labelWithString:@""];
 			[theText setFont:([theIdentifier isEqualToString:@"Name"] ?
 								[NSFont systemFontOfSize:theFontSize weight:NSFontWeightMedium] :
 								[NSFont systemFontOfSize:theFontSize])];
 			[theText setLineBreakMode:NSLineBreakByTruncatingTail];
+			[theText setAllowsExpansionToolTips:YES];
 			[theText setFrame:NSMakeRect(2.0, 0.5*(SV_ROW_HEIGHT - (theFontSize + 8.0)), [aColumn width] - 4.0, theFontSize + 8.0)];
 			[theText setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin | NSViewMaxYMargin];
 			[theCell addSubview:theText];
@@ -848,7 +879,6 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 			[[theCell textField] setStringValue:[theEntry objectForKey:kSavedViewEntrySpaceName]];
 		else
 			[[theCell textField] setStringValue:[itsDateFormatter stringFromDate:[theEntry objectForKey:kSavedViewEntryDate]]];
-		[[theCell textField] setToolTip:[[theCell textField] stringValue]];
 	}
 
 	return theCell;
@@ -873,6 +903,7 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	theAlert = [[NSAlert alloc] init];
 	[theAlert setMessageText:aTitle];
 	[theAlert setInformativeText:[someFailures componentsJoinedByString:@"\n\n"]];
+	AddAlertOKButton(theAlert);
 	[theAlert beginSheetModalForWindow:itsWindow completionHandler:nil];
 }
 
@@ -926,8 +957,9 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	theAlert = [[NSAlert alloc] init];
 	[theAlert setMessageText:@"Rename the view"];
 	[theAlert setInformativeText:@"The view's file in the Saved Views folder gets the new name too."];
-	[theAlert addButtonWithTitle:@"Rename"];
-	[theAlert addButtonWithTitle:@"Cancel"];
+	[theField setExplanation:@"The view's new name. Its file in the Saved Views folder gets the same name."];
+	AddAlertButton(theAlert, @"Rename", @"Gives the view the name in the box.");
+	AddAlertButton(theAlert, @"Cancel", @"Keeps the name that the view has.");
 	[theAlert setAccessoryView:theField];
 	[theAlert layout];
 	[[theAlert window] setInitialFirstResponder:theField];

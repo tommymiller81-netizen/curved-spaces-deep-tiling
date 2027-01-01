@@ -56,6 +56,22 @@ extern const DeepFieldInfo	*DeepFieldWithKey(NSString *aKey);
 extern double				DeepFieldPointsPerDegree(double aViewWidth, double aViewHeight, double aFieldOfView);
 extern double				DeepFieldPointsPerImagePixel(const DeepFieldInfo *aField, double aViewWidth, double aViewHeight, double aFieldOfView);
 extern double				DeepFieldMatchingFieldOfView(const DeepFieldInfo *aField, double aViewWidth, double aViewHeight);
+
+//	Since version 6.3.15:  Match Field of View, and the Synthetic tab's Ultra Deep Field's Width, are on/off
+//	buttons:  each takes the main view to a width, and pressed again takes it back to the width before.
+//	The two share the memory of that width (0 for none:  then it's 90 degrees, where the program starts).
+//	DeepFieldRememberWidth() is called before a match;  DeepFieldWidthIsMatched() says whether the main view
+//	is at the width of a match with another width to go back to.  Widths are in degrees.
+typedef struct
+{
+	double	itsWidthBefore,
+			itsMatchedWidth;
+} DeepFieldWidthMemory;
+extern DeepFieldWidthMemory	gDeepFieldWidthMemory;
+extern void					DeepFieldRememberWidth(double aWidth, double aMatchingWidth);
+extern bool					DeepFieldWidthIsMatched(double aWidth, double aMatchingWidth);
+extern double				DeepFieldWidthToGoBackTo(void);
+extern NSString				*DeepFieldBackToWidthTitle(void);		//	"Back to 90° Wide"
 extern NSString				*DeepFieldSizeText(const DeepFieldInfo *aField);
 extern NSString				*DeepFieldAngleText(double anArcseconds);
 extern NSString				*DeepFieldSHA256OfFile(NSString *aPath);
@@ -216,9 +232,11 @@ extern NSArray<DeepFieldMark *>			*DeepFieldFarthestMarks(NSArray<DeepFieldMark 
 //	(see CurvedSpacesSynthetic.c).  A host has all of these methods or none.
 - (bool)deepFieldSyntheticFieldShows;
 - (void)deepFieldShowSyntheticField:(bool)aFlag;	//	in a space that isn't hyperbolic, it asks before it opens another
-- (void)deepFieldShowSideBySide;					//	with this window, at one scale
+- (bool)deepFieldSideBySideShows;					//	since version 6.3.15:  whether it's on
+- (void)deepFieldShowSideBySide:(bool)aFlag;		//	with this window, at one scale;  off, everything goes back to how it was before
 - (void)deepFieldNewSyntheticField;					//	other galaxies
-- (void)deepFieldShowSyntheticSettings;				//	the Deep Tiling panel's Synthetic tab
+- (bool)deepFieldSyntheticSettingsShow;				//	since version 6.3.15:  whether the button below opened them, and they show
+- (void)deepFieldShowSyntheticSettings:(bool)aFlag;	//	the Deep Tiling panel's Synthetic tab;  off, the panel goes back to how it was
 - (void)deepFieldSetBrightness:(double)aBrightness logStretch:(double)aLogStretch;	//	as DeepFieldStretchTable() takes them
 @end
 
@@ -308,7 +326,7 @@ extern CGImageRef			DeepFieldCreateStretchedImage(CGImageRef anImage, const uint
 #define DEEP_FIELD_MIN_ZOOM_SPEED			0.05	//	doublings per second
 #define DEEP_FIELD_MAX_ZOOM_SPEED			2.0
 #define DEEP_FIELD_DEFAULT_ZOOM_SPEED		0.5
-#define DEEP_FIELD_ZOOM_SPEED_STEP			1.5		//	the factor of [ and ]
+#define DEEP_FIELD_ZOOM_SPEED_STEP			1.5		//	the factor of > and <  ([ and ] up to version 6.3.14)
 extern bool		DeepFieldZoomLimits(double anImageWidth, double anImageHeight, double aViewWidth, double aViewHeight,
 									double aBackingScale, double *aMinPointsPerPixel, double *aMaxPointsPerPixel);
 extern double	DeepFieldZoomStep(double aPointsPerPixel, double aSpeed, double aSeconds, double aMin, double aMax, bool *aLimitReached);
@@ -361,7 +379,7 @@ extern NSPoint	DeepFieldCenterKeeping(NSPoint anImagePoint, NSPoint aViewPoint, 
 //	pointer, + and - zoom it by a factor of 1.25, 0 shows the whole field and 1 one image pixel to a screen
 //	pixel;  and the field zooms continuously about the view's middle at zoomSpeed (doublings per second,
 //	0 for none, held to the limits above), until it reaches a limit of its scale.  Space stops the zoom and
-//	starts it again at lastZoomSpeed, R reverses it, and ] and [ make it faster and slower by
+//	starts it again at lastZoomSpeed, R reverses it, and > and < make it faster and slower by
 //	DEEP_FIELD_ZOOM_SPEED_STEP.  Out of the viewer mode the zoom stops, and the scroll wheel zooms the
 //	main view as before.  lastZoomSpeed is the last speed other than 0 (DEEP_FIELD_DEFAULT_ZOOM_SPEED at
 //	first), which the zoom goes on at.
@@ -410,7 +428,13 @@ extern bool	DeepFieldWindowIsReachable(NSWindow *aWindow);
 - (void)chooseFieldWithKey:(NSString *)aKey;
 - (void)openOnFieldWithKey:(NSString *)aKey;		//	since version 6.3.13:  for a window that isn't open yet:  the field
 													//		to open on, unless another is pinned or this one isn't on this Mac
-- (void)matchFieldOfView:(id)sender;
+- (void)matchFieldOfView:(id)sender;				//	to this field's width, whatever the main view shows now
+- (bool)mainViewMatches;							//	since version 6.3.15:  whether the button for it is on,
+- (void)matchButtonPressed:(id)sender;				//		and the button, which then brings the earlier width back
+//	Since version 6.3.15:  how the window is (whether it's open or in the Dock, its frame, the field it shows,
+//	the viewer mode, and the field's scale and place), for Side by Side, which brings it back as it was.
+- (NSDictionary *)windowState;
+- (void)restoreWindowState:(NSDictionary *)aState;
 - (void)followMainView;
 - (void)openImageFile:(id)sender;					//	asks for an image file, then shows it
 - (NSString *)openImageAtPath:(NSString *)aPath;	//	nil when shown (asking for its scale if need be), or the reason not
@@ -530,19 +554,30 @@ extern NSString *DeepFieldAddFile(const DeepFieldInfo *aField, NSString *aPath, 
 - (void)downloadMissingFieldsKeepingFree:(double)aKeepFree;	//	every field not on this Mac, one after another, each
 															//		if it leaves aKeepFree free on the disk
 - (bool)isDownloadingEverything;							//	those downloads are under way
+//	Since version 6.3.15 Get Everything Ready is an on/off button:  pressed again, it stops those downloads and
+//	turns the two switches below back to how they were.
+- (bool)everythingIsOn;
+- (void)stopGettingEverythingReady;
+//	And the window's commands and buttons show it, or close it when it's in sight.
+- (void)showOrCloseWindow;
+- (bool)isInSight;
 @end
 
 
 //	Since version 6.3.11:  the fields ready at once.  The Deep Field Downloads window's Get Everything Ready
 //	downloads every field that isn't on this Mac and prepares every field's image ahead of time, so that each
-//	field shows the moment it's chosen.  Two switches hold back what it costs:  Save downloads (a field is
-//	downloaded only when you choose it) and Save disk space (a field is prepared only when it's shown, and only
-//	the prepared images of the fields shown last are kept, up to DeepFieldMacLimits' itsSavedPrepared).  Get
-//	Everything Ready turns both off;  with both off, the program keeps every field downloaded and prepared.
+//	field shows the moment it's chosen.  Two switches hold back what it costs:  Download only when I ask (up to
+//	version 6.3.14 Save downloads:  a field is downloaded only when you choose it) and Save disk space (a field
+//	is prepared only when it's shown, and only the prepared images of the fields shown last are kept, up to
+//	DeepFieldMacLimits' itsSavedPrepared).  Get Everything Ready turns both off;  with both off, the program
+//	keeps every field downloaded and prepared.  Since version 6.3.15 it notes the switches as they were, and
+//	pressed again brings them back (kPrefBeforeEverything).
 //	Until you set a switch, it is chosen for this Mac (DeepFieldLimitsForMac()), and the settings are this
 //	Mac's own, as every setting of the program is.
 #define kPrefSaveDiskSpace		@"DeepField.SaveDiskSpace"		//	absent until set:  then the choice for this Mac
 #define kPrefSaveDownloads		@"DeepField.SaveDownloads"
+#define kPrefBeforeEverything	@"DeepField.BeforeEverythingReady"	//	a dictionary of the two above as they were (those that were
+																	//		set), while Get Everything Ready is on
 #define kPrefWindowUsed			@"DeepField.WindowUsed"			//	the Deep Field window has been shown on this Mac
 
 //	What the limits are chosen from:  this Mac's memory, and the size of the disk that holds the downloaded
@@ -562,7 +597,7 @@ typedef struct
 //	preparations) leaves itsKeepFree free on the disk:  10 GB or 5% of the disk, whichever is more.  (A field
 //	downloaded alone, when you ask for it, must still leave DL_KEEP_FREE.)  Save disk space keeps
 //	itsSavedPrepared of prepared images, 1 GB.  The switches' defaults:  Save disk space is on when the disk
-//	has less than 50 GB free or less than 10% of it free (or when that isn't known), and Save downloads is on.
+//	has less than 50 GB free or less than 10% of it free (or when that isn't known), and the other is on.
 typedef struct
 {
 	double	itsAheadMemory,

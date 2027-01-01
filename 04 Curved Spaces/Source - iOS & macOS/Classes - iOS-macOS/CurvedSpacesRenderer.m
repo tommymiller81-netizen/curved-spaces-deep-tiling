@@ -7243,6 +7243,7 @@ static void ReportGPUFunctionFallback(
 		NSAlert			*theAlert;
 		NSScrollView	*theScrollView;
 		NSTextView		*theTextView;
+		NSButton		*theButton;
 
 		theScrollView	= [NSTextView scrollableTextView];
 		[theScrollView setFrame:NSMakeRect(0.0, 0.0, 640.0, 320.0)];
@@ -7256,7 +7257,13 @@ static void ReportGPUFunctionFallback(
 		[theAlert setMessageText:@"The version 3 GPU functions did not compile."];
 		[theAlert setInformativeText:@"The program will run with its version 2.1 GPU functions, without fog length, inverse-square dimming, brightness and the light background.  The compiler's messages are below.  You can select and copy them."];
 		[theAlert setAccessoryView:theScrollView];
-		[theAlert addButtonWithTitle:@"Continue"];
+		//	Since version 6.3.15:  hover explanations (see CurvedSpacesExplained.h, which the tests that compile this file don't have).
+		theButton = [theAlert addButtonWithTitle:@"Continue"];
+		if ([theButton respondsToSelector:NSSelectorFromString(@"setExplanation:")])
+		{
+			[theButton		setValue:@"Goes on without those parts of the drawing. The rest of the program works as usual." forKey:@"explanation"];
+			[theScrollView	setValue:@"Shows the compiler's messages. Select and copy them if you want to ask someone about them." forKey:@"explanation"];
+		}
 		[theAlert runModal];
 	});
 #endif

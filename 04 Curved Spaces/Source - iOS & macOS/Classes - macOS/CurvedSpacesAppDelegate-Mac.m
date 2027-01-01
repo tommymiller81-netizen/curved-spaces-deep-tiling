@@ -9,7 +9,9 @@
 //	Modified December 2026 (version 6.3.7):  added the Space menu's saved views (CurvedSpacesSavedViews.m).
 //	Modified December 2026 (version 6.3.14):  added Window > Maps (CurvedSpacesMapsWindow.m).
 //	Modified January 2027 (version 6.3.15):  added the hover explanations (CurvedSpacesExplainer.m)
-//	and Help > Hover Explanations, which turns them on or off, as the "\" key does.
+//	and Help > Hover Explanations, which turns them on or off, as the "\" key does;  the Preferences page's
+//	choices (CurvedSpacesPreferences.m);  and a Help page or the cheat sheet, chosen again while it's in
+//	sight, closes.
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
@@ -18,6 +20,7 @@
 #import "CurvedSpacesGamepad.h"			//	version 6.3.3
 #import "CurvedSpacesSavedViews.h"		//	version 6.3.7
 #import "CurvedSpacesExplainer.h"		//	version 6.3.15
+#import "CurvedSpacesPreferences.h"		//	version 6.3.15
 #import "GeometryGamesUtilities-Mac.h"
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -52,6 +55,7 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 //	Privately-declared methods
 @interface CurvedSpacesAppDelegate()
 - (NSMenu *)buildLocalizedMenuBar;
+- (void)addPreferences;	//	version 6.3.15
 @end
 
 
@@ -86,6 +90,9 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	inserts a Show Tab Bar item at the top of the View menu.)
 	[NSWindow setAllowsAutomaticWindowTabbing:NO];
 
+	//	Added January 2027 (version 6.3.15):  light or dark windows, as the Preferences page has it.
+	ApplyColorsChoice();
+
 	//	Create a window.
 	//	Typically the window created here will be the only one,
 	//	but if ALLOW_MULTIPLE_WINDOWS is defined,
@@ -111,10 +118,69 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	Added January 2027 (version 6.3.15):  what each button, list and box does, when the pointer rests on it.
 	[[CurvedSpacesExplainer sharedExplainer] setMenuItem:MenuItemForCommand([NSApp mainMenu], CommandHoverExplanations)];
 	[[CurvedSpacesExplainer sharedExplainer] start];
+	[self addPreferences];
 	
 	//	Modified November 2026 (version 6):  How to Fly opens at every launch,
 	//	just after the Deep Tiling panel, beside it.
 	[self performSelector:@selector(showHowToFlyAtLaunch) withObject:nil afterDelay:0.75];
+}
+
+- (void)addPreferences
+{
+	//	Added January 2027 (version 6.3.15):  the choices on the Preferences page that belong to other parts
+	//	of the program.  Each of them can be made elsewhere too, in the menus or on the panel.
+	CurvedSpacesPreferencesPage				*thePage		= [CurvedSpacesPreferencesPage sharedPage];
+	__weak CurvedSpacesWindowController		*theController	= nil;
+	DeepFieldProgramIcon					*theIcon		= [DeepFieldProgramIcon sharedIcon];
+	NSMenu									*theForms,
+											*theFieldMenu,
+											*theIconMenu;
+	CurvedSpacesPreference					*theForm,
+											*theField,
+											*theHowToFly,
+											*theDock;
+
+	if ([[itsWindowControllers lastObject] isKindOfClass:[CurvedSpacesWindowController class]])
+		theController = (CurvedSpacesWindowController *) [itsWindowControllers lastObject];
+
+	theForms	= MenuWithExplanations(
+					@[@(gCommandInfo[CommandPanelLayoutSimple].itsTitle), @(gCommandInfo[CommandPanelLayoutTabs].itsTitle), @(gCommandInfo[CommandPanelLayoutAll].itsTitle)],
+					@[@(gCommandExplanation[CommandPanelLayoutSimple]), @(gCommandExplanation[CommandPanelLayoutTabs]), @(gCommandExplanation[CommandPanelLayoutAll])]);
+	theForm		= [CurvedSpacesPreference listWithTitle:@"How much it shows:"
+					explanation:@"Chooses how much the Deep Tiling panel shows: the controls used most, or all of them. The panel's own list at its bottom does the same."
+					menu:theForms
+					usualValue:1	//	Tabs
+					getter:^NSInteger { return [theController deepTilingPanelForm]; }
+					setter:^(NSInteger aValue) { [theController setDeepTilingPanelForm:aValue]; }];
+
+	theFieldMenu	= [[NSMenu alloc] initWithTitle:@""];
+	[DeepFieldPanelMinder addItemsToMenu:theFieldMenu];
+	theField	= [CurvedSpacesPreference listWithTitle:@"With the Deep Field window in front:"
+					explanation:@"Chooses what the Deep Tiling panel and the maps do while the Deep Field window is in front of the main one."
+					menu:theFieldMenu
+					usualValue:[theFieldMenu indexOfItemWithTag:DeepFieldPanelHides]
+					getter:^NSInteger { return [theFieldMenu indexOfItemWithTag:DeepFieldPanelChoiceSetting()]; }
+					setter:^(NSInteger aValue) { DeepFieldSetPanelChoice((DeepFieldPanelChoice) [[theFieldMenu itemAtIndex:aValue] tag]); }];
+
+	theHowToFly	= [CurvedSpacesPreference boxWithTitle:@"Show How to Fly when the program opens"
+					explanation:@"Opens the page that tells how to steer, each time the program opens. Turn it off once you know how; the Help menu always has the page."
+					usualValue:1
+					getter:^NSInteger { return HowToFlyOpensAtLaunch() ? 1 : 0; }
+					setter:^(NSInteger aValue) { SetHowToFlyOpensAtLaunch(aValue != 0); }];
+
+	theIconMenu	= [[NSMenu alloc] initWithTitle:@""];
+	[theIcon addItemsToMenu:theIconMenu];
+	for (NSMenuItem *theItem in [theIconMenu itemArray])
+		[theItem setEnabled:([theItem isSeparatorItem] || [theIcon validateMenuItem:theItem])];	//	(pictures that this copy of the program lacks)
+	theDock		= [CurvedSpacesPreference listWithTitle:@"Picture in the Dock:"
+					explanation:@"Chooses the deep field that the Dock shows as the program's icon."
+					menu:theIconMenu
+					usualValue:[theIconMenu indexOfItemWithRepresentedObject:DEEP_FIELD_BUILT_IN_ICON]
+					getter:^NSInteger { return [theIconMenu indexOfItemWithRepresentedObject:[theIcon choice]]; }
+					setter:^(NSInteger aValue) { [theIcon chooseIcon:[theIconMenu itemAtIndex:aValue]]; }];
+
+	[thePage addSection:@"Deep Tiling panel" preferences:@[theForm, theField]];
+	[thePage addSection:@"The program" preferences:@[theHowToFly, theDock]];
 }
 
 - (void)showHowToFlyAtLaunch
@@ -122,7 +188,9 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	id			theController;
 
 	//	Added November 2026 (version 6).
-	[self showHelpPageWithIndex:HelpHowToFly];
+	//	Since version 6.3.15 the Preferences page can turn it off.
+	if (HowToFlyOpensAtLaunch())
+		[self showHelpPageWithIndex:HelpHowToFly];
 
 	//	Modified November 2026 (version 6.0.1):  the keyboard goes to the main window
 	//	(the window whose delegate is the window controller), so the arrow keys fly at once,
@@ -136,17 +204,33 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 - (void)commandSettings:(id)sender
 {
 	//	Added December 2026 (version 6.3.3):  the keys and the game controller's buttons.
+	//	Since version 6.3.15 the Preferences too, and Command-comma once more closes the window.
 	UNUSED_PARAMETER(sender);
 
-	[[CurvedSpacesSettingsWindowController sharedController] showSettings];
+	[[CurvedSpacesSettingsWindowController sharedController] showOrCloseSettings];
 }
 
 - (void)commandCheatSheet:(id)sender
 {
 	//	Added December 2026 (version 6.3.3):  the one-page cheat sheet, with the keys as they are set, to print.
+	//	Since version 6.3.15 it closes when it's chosen again.
 	UNUSED_PARAMETER(sender);
 
-	[[CurvedSpacesCheatSheetController sharedController] showCheatSheet];
+	[[CurvedSpacesCheatSheetController sharedController] showOrCloseCheatSheet];
+}
+
+- (void)commandHelp:(id)sender
+{
+	//	Added January 2027 (version 6.3.15):  a Help page chosen again while it's in sight closes.
+	if ([self helpPageIsInSight:(unsigned int) [sender tag]])
+		[[self helpWindow] close];
+	else
+		[super commandHelp:sender];
+}
+
+- (bool)helpPageIsInSight:(unsigned int)aHelpPageIndex
+{
+	return itsHelpPageIndex == aHelpPageIndex && WindowIsInSight([self helpWindow]);
 }
 
 - (void)commandHoverExplanations:(id)sender
@@ -239,6 +323,7 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 					*thePanelChoiceItem,	//	version 6.3.11
 					*theLayoutItem,	//	version 6.3.1
 					*theHiddenItem,	//	version 6.3.3
+					*theCenterpieceItem,	//	version 6.3.15
 					*theSavedViewsItem;	//	version 6.3.7
 	unsigned int	i;
 	
@@ -364,6 +449,7 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	theMenu = AddSubmenuWithTitle(theMenuBar, u"View");
 
 		theSubmenu = AddSubmenuWithTitle(theMenu, u"Centerpiece");
+		theCenterpieceItem = [theMenu itemAtIndex:([theMenu numberOfItems] - 1)];	//	version 6.3.15
 			for (i = 0; i < BUFFER_LENGTH(theCenterpieceList); i++)
 			{
 				[theSubmenu addItem:MenuItemWithTitleActionTag(
@@ -570,6 +656,15 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	Added December 2026 (version 6.3.3):  every key above comes from the settings
 	//	(the defaults, unless the user has changed them in the Settings window).
 	ApplyKeysToMenu(theMenuBar, [[CurvedSpacesControlSettings sharedSettings] keys]);
+
+	//	Added January 2027 (version 6.3.15):  what each item does, shown beside the open menu.
+	//	(The items of Program Icon and of When the Deep Field Window Is in Front bring their own.)
+	ExplainMenuItems(theMenuBar);
+	[theCenterpieceItem		setExplanation:@"Chooses what stands at the center of each tile. The Deep Tiling panel's Objects tab has more kinds, and more places for them."];
+	[theSavedViewsItem		setExplanation:@"Lists the views that you saved last. Choose one to go back to it, with its space and settings."];
+	[theLayoutItem			setExplanation:@"Chooses how much the Deep Tiling panel shows: the controls used most, or all of them."];
+	[thePanelChoiceItem		setExplanation:@"Chooses what the Deep Tiling panel and the maps do while the Deep Field window is in front of the main one."];
+	[theIconItem			setExplanation:@"Chooses the deep field that the Dock shows as the program's icon."];
 	
 	return theMenuBar;
 }
@@ -594,9 +689,16 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		return YES;
 
 	//	Added December 2026 (version 6.3.3)
-	if (theAction == @selector(commandSettings:)
-	 || theAction == @selector(commandCheatSheet:))
+	if (theAction == @selector(commandSettings:))
 		return YES;
+	//	Since version 6.3.15 a Help page and the cheat sheet have a check mark while they're in sight.
+	if (theAction == @selector(commandCheatSheet:))
+	{
+		[aMenuItem setState:([[CurvedSpacesCheatSheetController sharedController] isInSight] ? NSControlStateValueOn : NSControlStateValueOff)];
+		return YES;
+	}
+	if (theAction == @selector(commandHelp:))
+		[aMenuItem setState:([self helpPageIsInSight:(unsigned int) [aMenuItem tag]] ? NSControlStateValueOn : NSControlStateValueOff)];
 
 	//	Added January 2027 (version 6.3.15)
 	if (theAction == @selector(commandHoverExplanations:))

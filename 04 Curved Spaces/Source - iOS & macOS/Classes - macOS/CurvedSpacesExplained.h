@@ -22,12 +22,27 @@
 - (NSString *)explanation;
 @end
 
-//	The same for a control that is dimmed at times, with the reason while it is, as the explanation's
-//	last sentence:  "... Now dimmed, because Viewer mode is off."  The reason is nil while the control
-//	can be used.  It sets only what differs, so that a timer may call it.
+//	A control that is dimmed at times gives the reason while it is, as its explanation's last sentence:
+//	"... Now dimmed, because Viewer mode is off."  -setDimmedBecause: dims the control, or, with nil,
+//	lets it be used;  it takes the place of -setEnabled:.  Both set only what differs, so that a timer
+//	may call them.
 @interface NSControl (CurvedSpacesExplanation)
+- (void)setDimmedBecause:(NSString *)aReason;
 - (void)setExplanation:(NSString *)anExplanation dimmedBecause:(NSString *)aReason;
 @end
+
+//	A label such as "Field of view:" shows the explanation of the control that it names, the nearest one to
+//	its right on its line.  Call this for a view once all of its controls are there and have their texts
+//	(a text that changes later changes for the label too).
+extern void										ExplainLabels(NSView *aView);
+
+//	Any other label explains itself, except that one whose text has no room in its frame gives the whole text
+//	as its explanation.  Call this when the text has changed.
+extern void										ExplainTextCutShort(NSTextField *aLabel);
+
+//	A control that stands for another one (the Simple form's for the tabs') takes its explanation,
+//	with the reason if it's dimmed.
+extern void										CopyExplanation(NSView *aCopy, NSView *anOriginal);
 
 //	A menu's item, in the menu bar or in a control's own menu:  its explanation stands beside
 //	the open menu while the item is highlighted.
@@ -36,12 +51,20 @@
 - (NSString *)explanation;
 @end
 
+//	A copy of a menu whose items bring their explanations along.  (-copy leaves them behind.)
+extern NSMenu									*CopyMenuWithExplanations(NSMenu *aMenu);
+
 //	A button that turns something on, and off again when it's pressed again.  It is colored while the
 //	thing is on, and where its name can say what pressing it does, the name changes too.  The Mac itself
 //	turns the color at a click, before the button's action:  so each action ends by setting the button
 //	from what is really on.  This too sets only what differs;  without an explanation (nil) the button
 //	keeps the one it has.
 extern void										SetOnOffButton(NSButton *aButton, bool anOnFlag, NSString *aTitle, NSString *anExplanation);
+
+//	Whether a window is in sight:  open, not minimized into the Dock, on the desktop (Space) shown now, and
+//	not wholly behind other windows.  A button or a menu's item that shows a window closes it when it's
+//	chosen again while the window is in sight, and otherwise brings it to the front.
+extern bool										WindowIsInSight(NSWindow *aWindow);
 
 //	One explanation for each tab of a tab view, by the tab's identifier.
 extern void										SetTabExplanations(NSTabView *aTabView, NSDictionary<NSString *, NSString *> *someExplanations);

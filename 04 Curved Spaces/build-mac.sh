@@ -52,7 +52,7 @@ echo "Building \"$APP_NAME\" for $ARCH"
 echo "  compiler: $CLANG"
 echo "  SDK:      $MACOS_SDK"
 
-#	The same 46 source files as the CurvedSpaces-forMac target in the Xcode project.
+#	The same 48 source files as the CurvedSpaces-forMac target in the Xcode project.
 #	(The two .metal files go into Resources/Shaders instead, see below.)
 SOURCES=(
 	"$COMMON/C code/CurvedSpacesColors.c"
@@ -79,6 +79,8 @@ SOURCES=(
 	"$APPLE/Classes - macOS/CurvedSpacesDeepField.m"
 	"$APPLE/Classes - macOS/CurvedSpacesExplained.m"
 	"$APPLE/Classes - macOS/CurvedSpacesExplainer.m"
+	"$APPLE/Classes - macOS/CurvedSpacesPreferences.m"
+	"$APPLE/Classes - macOS/CurvedSpacesExplanationsTest.m"
 	"$APPLE/Classes - macOS/CurvedSpacesGamepad.m"
 	"$APPLE/Classes - macOS/CurvedSpacesGraphicsViewMac.m"
 	"$APPLE/Classes - macOS/CurvedSpacesMain-Mac.m"

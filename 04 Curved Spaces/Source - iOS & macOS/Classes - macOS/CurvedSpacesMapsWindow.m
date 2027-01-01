@@ -4,6 +4,7 @@
 //	See CurvedSpacesMapsWindow.h, CurvedSpacesMaps.h and "The maps" in "Read Me - Deep Tiling.txt".
 
 #import "CurvedSpacesMapsWindow.h"
+#import "CurvedSpacesExplained.h"
 
 
 #define MAPS_REFRESH_INTERVAL	(1.0 / 30.0)	//	seconds
@@ -407,11 +408,11 @@ static bool SetText(	//	returns true if the text has changed
 	return theText;
 }
 
-- (NSButton *)addButton:(NSString *)aTitle action:(SEL)anAction toolTip:(NSString *)aToolTip
+- (NSButton *)addButton:(NSString *)aTitle action:(SEL)anAction explanation:(NSString *)anExplanation
 {
 	NSButton	*theButton	= [NSButton buttonWithTitle:aTitle target:self action:anAction];
 
-	[theButton setToolTip:aToolTip];
+	[theButton setExplanation:anExplanation];	//	version 6.3.15 (a tool tip in version 6.3.14)
 	[itsView addSubview:theButton];
 	return theButton;
 }
@@ -455,13 +456,14 @@ static bool SetText(	//	returns true if the text has changed
 	[itsWallBar setCornerRadius:0.5*MAPS_WALL_BAR_WIDTH];
 	[itsView addSubview:itsWallBar];
 	itsColorsCheckbox	= [NSButton checkboxWithTitle:@"Same wall colors in the view" target:self action:@selector(changeColors:)];
-	[itsColorsCheckbox setToolTip:@"Gives the walls in the main view the colors that they have on the maps, as View \u203A Color Coding does.  Without it they are of plain wood.  (Dimmed while the view shows no walls.)"];
+	[itsColorsCheckbox setExplanation:@"Gives the walls in the main view the colors that they have on the maps. Use it to find in the view a wall that you see on a map."];
 	[itsView addSubview:itsColorsCheckbox];
 	itsBackButton	= [self addButton:@"Back" action:@selector(goBack:)
-							toolTip:@"Takes you to where you were before the last click, drag or scroll on the maps."];
+							explanation:@"Takes you back to where you were before the last click, drag or scroll on the maps. Press it again to go back farther."];
 	itsLevelButton	= [self addButton:@"Level View" action:@selector(levelView:)
-							toolTip:@"Rolls the view, so that the tile's top is up again."];
-	itsHelpButton	= [self addButton:@"" action:@selector(showHelp:) toolTip:@"What the maps show, and how to move with them."];
+							explanation:@"Rolls the view, so that the tile's top is up again. Use it when you have lost track of which way is up."];
+	itsHelpButton	= [self addButton:@"" action:@selector(showHelp:)
+							explanation:@"Tells what the maps show and how to move with them. Press it again to close the text."];
 	[itsHelpButton setBezelStyle:NSBezelStyleHelpButton];
 
 	itsPlacedFlag = [itsWindow setFrameUsingName:kMapsFrameName];
@@ -599,6 +601,7 @@ static bool SetText(	//	returns true if the text has changed
 	MapsPicture			*theSwap;
 	NSSize				theViewSize;
 	NSColor				*theColor;
+	NSString			*theReason;
 
 	if (itsWindow == nil || ! itsOpenFlag || ! [itsHost mapsAreReady])
 		return;
@@ -640,10 +643,11 @@ static bool SetText(	//	returns true if the text has changed
 	if (theTexts.itsWallFlag && ! [[itsWallBar fillColor] isEqual:theColor])
 		[itsWallBar setFillColor:theColor];
 	[itsWallBar setHidden:( ! theTexts.itsWallFlag )];
-	[itsBackButton setEnabled:theTexts.itsBackFlag];
-	[itsLevelButton setEnabled:(itsPicture->itsState == MapsDrawn)];
+	theReason = (itsPicture->itsState == MapsDrawn ? nil : @"no maps are drawn in this space");	//	version 6.3.15:  why controls are dimmed
+	[itsBackButton setDimmedBecause:(theTexts.itsBackFlag ? nil : @"you haven't moved with the maps yet")];
+	[itsLevelButton setDimmedBecause:theReason];
 	[itsColorsCheckbox setState:(theTexts.itsColorsFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsColorsCheckbox setEnabled:(theTexts.itsWallsFlag && itsPicture->itsState == MapsDrawn)];
+	[itsColorsCheckbox setDimmedBecause:(theReason != nil ? theReason : theTexts.itsWallsFlag ? nil : @"the view shows no walls")];
 }
 
 - (void)pointAtMap:(MapKind)aMap place:(NSPoint)aPoint look:(bool)aLookFlag start:(bool)aStartFlag

@@ -14,6 +14,8 @@
 		A7D0C35E1B6F4A2291E84D13 /* CurvedSpacesMapsWindow.m in Sources */ = {isa = PBXBuildFile; fileRef = A7D0C35E1B6F4A2291E84D12 /* CurvedSpacesMapsWindow.m */; };
 		A7D0C35E1B6F4A2291E84E23 /* CurvedSpacesExplained.m in Sources */ = {isa = PBXBuildFile; fileRef = A7D0C35E1B6F4A2291E84E22 /* CurvedSpacesExplained.m */; };
 		A7D0C35E1B6F4A2291E84E13 /* CurvedSpacesExplainer.m in Sources */ = {isa = PBXBuildFile; fileRef = A7D0C35E1B6F4A2291E84E12 /* CurvedSpacesExplainer.m */; };
+		A7D0C35E1B6F4A2291E84E33 /* CurvedSpacesPreferences.m in Sources */ = {isa = PBXBuildFile; fileRef = A7D0C35E1B6F4A2291E84E32 /* CurvedSpacesPreferences.m */; };
+		A7D0C35E1B6F4A2291E84E43 /* CurvedSpacesExplanationsTest.m in Sources */ = {isa = PBXBuildFile; fileRef = A7D0C35E1B6F4A2291E84E42 /* CurvedSpacesExplanationsTest.m */; };
 		22D06DF566F6DAAD7DCDF5E3 /* CurvedSpacesControls.c in Sources */ = {isa = PBXBuildFile; fileRef = 753F84FFC8A131B5C09C0BB1 /* CurvedSpacesControls.c */; };
 		B10B662A34E28093269FF683 /* CurvedSpacesSettings.m in Sources */ = {isa = PBXBuildFile; fileRef = E30680D823E690F1670AD3A5 /* CurvedSpacesSettings.m */; };
 		5FD7E45FDAE66F2FDAA35D4D /* CurvedSpacesGamepad.m in Sources */ = {isa = PBXBuildFile; fileRef = A2D20F17A1D15F5BEB79CA8E /* CurvedSpacesGamepad.m */; };
@@ -129,9 +131,12 @@
 		A7D0C35E1B6F4A2291E84D11 /* CurvedSpacesMapsWindow.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesMapsWindow.h; sourceTree = "<group>"; };
 		A7D0C35E1B6F4A2291E84E21 /* CurvedSpacesExplained.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesExplained.h; sourceTree = "<group>"; };
 		A7D0C35E1B6F4A2291E84E11 /* CurvedSpacesExplainer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesExplainer.h; sourceTree = "<group>"; };
+		A7D0C35E1B6F4A2291E84E31 /* CurvedSpacesPreferences.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesPreferences.h; sourceTree = "<group>"; };
 		A7D0C35E1B6F4A2291E84D12 /* CurvedSpacesMapsWindow.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesMapsWindow.m; sourceTree = "<group>"; };
 		A7D0C35E1B6F4A2291E84E22 /* CurvedSpacesExplained.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesExplained.m; sourceTree = "<group>"; };
 		A7D0C35E1B6F4A2291E84E12 /* CurvedSpacesExplainer.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesExplainer.m; sourceTree = "<group>"; };
+		A7D0C35E1B6F4A2291E84E32 /* CurvedSpacesPreferences.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesPreferences.m; sourceTree = "<group>"; };
+		A7D0C35E1B6F4A2291E84E42 /* CurvedSpacesExplanationsTest.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesExplanationsTest.m; sourceTree = "<group>"; };
 		206D80309F7406C3B08DA2F9 /* CurvedSpacesSettings.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesSettings.h; sourceTree = "<group>"; };
 		E30680D823E690F1670AD3A5 /* CurvedSpacesSettings.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = CurvedSpacesSettings.m; sourceTree = "<group>"; };
 		B1638BCDC69F75CC613CBE68 /* CurvedSpacesGamepad.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CurvedSpacesGamepad.h; sourceTree = "<group>"; };
@@ -317,9 +322,12 @@
 				A7D0C35E1B6F4A2291E84D11 /* CurvedSpacesMapsWindow.h */,
 				A7D0C35E1B6F4A2291E84E21 /* CurvedSpacesExplained.h */,
 				A7D0C35E1B6F4A2291E84E11 /* CurvedSpacesExplainer.h */,
+				A7D0C35E1B6F4A2291E84E31 /* CurvedSpacesPreferences.h */,
 				A7D0C35E1B6F4A2291E84D12 /* CurvedSpacesMapsWindow.m */,
 				A7D0C35E1B6F4A2291E84E22 /* CurvedSpacesExplained.m */,
 				A7D0C35E1B6F4A2291E84E12 /* CurvedSpacesExplainer.m */,
+				A7D0C35E1B6F4A2291E84E32 /* CurvedSpacesPreferences.m */,
+				A7D0C35E1B6F4A2291E84E42 /* CurvedSpacesExplanationsTest.m */,
 				206D80309F7406C3B08DA2F9 /* CurvedSpacesSettings.h */,
 				E30680D823E690F1670AD3A5 /* CurvedSpacesSettings.m */,
 				B1638BCDC69F75CC613CBE68 /* CurvedSpacesGamepad.h */,
@@ -744,6 +752,8 @@
 				A7D0C35E1B6F4A2291E84D13 /* CurvedSpacesMapsWindow.m in Sources */,
 				A7D0C35E1B6F4A2291E84E23 /* CurvedSpacesExplained.m in Sources */,
 				A7D0C35E1B6F4A2291E84E13 /* CurvedSpacesExplainer.m in Sources */,
+				A7D0C35E1B6F4A2291E84E33 /* CurvedSpacesPreferences.m in Sources */,
+				A7D0C35E1B6F4A2291E84E43 /* CurvedSpacesExplanationsTest.m in Sources */,
 				22D06DF566F6DAAD7DCDF5E3 /* CurvedSpacesControls.c in Sources */,
 				B10B662A34E28093269FF683 /* CurvedSpacesSettings.m in Sources */,
 				5FD7E45FDAE66F2FDAA35D4D /* CurvedSpacesGamepad.m in Sources */,

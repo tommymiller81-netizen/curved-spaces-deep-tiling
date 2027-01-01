@@ -63,6 +63,7 @@ C_SOURCES=(
 OBJC_SOURCES=(
 	"$APPLE/Classes - macOS/CurvedSpacesExplained.m"
 	"$APPLE/Classes - macOS/CurvedSpacesExplainer.m"
+	"$APPLE/Classes - macOS/CurvedSpacesPreferences.m"
 	"$APPLE/Classes - macOS/CurvedSpacesSettings.m"
 	"$APPLE/Classes - macOS/CurvedSpacesGamepad.m"
 	"$HERE/test-explainer.m"
@@ -159,12 +160,27 @@ run()	#	<the test's arguments>:  sets theStatus
 }
 
 run ${ARGUMENTS[@]+"${ARGUMENTS[@]}"}
-theFirstStatus="$theStatus"
-echo
-echo "With the Tab key let to every control before the program starts:"
-run --tab-key
-if [ "$theFirstStatus" -ne 0 ]
+
+#	Which controls the Tab key reaches is the whole Mac's setting, so only GitHub's Mac, which
+#	nobody uses, tests the other one too:  with KEYBOARD_NAVIGATION set, the script turns the
+#	setting on, runs the test's part about the Tab key again, and puts the setting back.
+if [ -n "${KEYBOARD_NAVIGATION:-}" ]
 then
-	theStatus="$theFirstStatus"
+	theFirstStatus="$theStatus"
+	theSetting="$(defaults read -g AppleKeyboardUIMode 2>/dev/null)"
+	defaults write -g AppleKeyboardUIMode -int 2
+	echo
+	echo "With the Mac's Keyboard navigation on:"
+	run --tab-key
+	if [ -n "$theSetting" ]
+	then
+		defaults write -g AppleKeyboardUIMode -int "$theSetting"
+	else
+		defaults delete -g AppleKeyboardUIMode
+	fi
+	if [ "$theFirstStatus" -ne 0 ]
+	then
+		theStatus="$theFirstStatus"
+	fi
 fi
 exit "$theStatus"

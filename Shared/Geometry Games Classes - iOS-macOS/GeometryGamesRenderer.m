@@ -55,6 +55,7 @@ static void ReportGPUFunctionLibraryFailure(
 	NSAlert			*theAlert;
 	NSScrollView	*theScrollView;
 	NSTextView		*theTextView;
+	NSButton		*theButton;
 
 	theScrollView	= [NSTextView scrollableTextView];
 	[theScrollView setFrame:NSMakeRect(0.0, 0.0, 640.0, 320.0)];
@@ -68,7 +69,12 @@ static void ReportGPUFunctionLibraryFailure(
 	[theAlert setMessageText:[NSString stringWithFormat:@"The GPU functions in %@.metal did not compile.", aSourceFileName]];
 	[theAlert setInformativeText:@"The compiler's messages are below.  You can select and copy them."];
 	[theAlert setAccessoryView:theScrollView];
-	[theAlert addButtonWithTitle:@"Quit"];
+	theButton = [theAlert addButtonWithTitle:@"Quit"];
+	if ([theButton respondsToSelector:NSSelectorFromString(@"setExplanation:")])	//	version 6.3.15:  hover explanations (see CurvedSpacesExplained.h)
+	{
+		[theButton		setValue:@"Closes the program, which can't draw without these functions." forKey:@"explanation"];
+		[theScrollView	setValue:@"Shows the compiler's messages. Select and copy them if you want to ask someone about them." forKey:@"explanation"];
+	}
 	[theAlert runModal];
 
 	exit(1);

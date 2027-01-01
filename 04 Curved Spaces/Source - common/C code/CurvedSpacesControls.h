@@ -170,6 +170,12 @@ typedef struct
 } CommandInfo;
 
 extern const CommandInfo	gCommandInfo[NumCommands];
+
+//	Added January 2027 (version 6.3.15):  the hover explanation of each command, one or two plain
+//	sentences that say what it does and when to use it.  The menus, the Settings window's table
+//	of keys and the controller's lists of commands all show it (see CurvedSpacesExplained.h).
+extern const char * const	gCommandExplanation[NumCommands];
+
 extern const char			*gMenuTitle[NumMenus];	//	"Flying", "Curved Spaces Deep Tiling", "Space", ...
 
 extern Command		CommandWithName(const char *aName, size_t aLength);	//	CommandNone if none

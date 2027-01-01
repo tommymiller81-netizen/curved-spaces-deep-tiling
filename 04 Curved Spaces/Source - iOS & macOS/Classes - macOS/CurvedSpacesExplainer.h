@@ -57,6 +57,7 @@ extern NSNotificationName const	CurvedSpacesExplanationsDidChangeNotification;
 //	For the tests:  what shows now (nil for nothing), and where.
 - (NSString *)shownExplanation;
 - (NSRect)shownFrame;
+- (NSRect)shownControlFrame;	//	what it explains, on the screen;  NSZeroRect when nothing shows, or for a menu's item
 - (NSString *)shownMessage;
 - (NSRect)shownMessageFrame;
 //	and the explanation that a control has at a point of the screen, with the control's place there

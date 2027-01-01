@@ -7,6 +7,7 @@
 //	Jeff Weeks' Curved Spaces;  GNU General Public License, version 2 or later.
 
 #import "CurvedSpacesDeepField.h"
+#import "CurvedSpacesExplained.h"	//	since version 6.3.15:  each control's hover explanation, and the on/off buttons
 #import "CurvedSpaces-Common.h"		//	MIN_FIELD_OF_VIEW and DEFAULT_FIELD_OF_VIEW
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	the open panel of images opened from files
@@ -250,6 +251,51 @@ double DeepFieldMatchingFieldOfView(
 	theHalfAngle	= atan(0.5 * thePixels * aField->itsArcsecPerPx * M_PI / (180.0 * 3600.0));
 
 	return fmin(fmax(2.0 * theHalfAngle * 180.0 / M_PI, MIN_FIELD_OF_VIEW), DEFAULT_FIELD_OF_VIEW);
+}
+
+//	Since version 6.3.15 (see the header):  the width to go back to, and the one that the last match set.
+DeepFieldWidthMemory	gDeepFieldWidthMemory	= {0.0, 0.0};
+
+static bool WidthsAreEqual(
+	double	aWidth,
+	double	anotherWidth)
+{
+	return fabs(aWidth - anotherWidth) <= 1e-6 * fabs(anotherWidth);
+}
+
+double DeepFieldWidthToGoBackTo(void)
+{
+	return (gDeepFieldWidthMemory.itsWidthBefore > 0.0 ? gDeepFieldWidthMemory.itsWidthBefore : DEFAULT_FIELD_OF_VIEW);
+}
+
+bool DeepFieldWidthIsMatched(
+	double	aWidth,
+	double	aMatchingWidth)
+{
+	return WidthsAreEqual(aWidth, aMatchingWidth) && ! WidthsAreEqual(DeepFieldWidthToGoBackTo(), aWidth);
+}
+
+void DeepFieldRememberWidth(
+	double	aWidth,
+	double	aMatchingWidth)
+{
+	//	The width before the first of several matches is kept, as long as nothing else has changed the
+	//	width meanwhile.
+	if (WidthsAreEqual(aWidth, aMatchingWidth))
+		return;
+	if ( ! (gDeepFieldWidthMemory.itsWidthBefore > 0.0 && WidthsAreEqual(aWidth, gDeepFieldWidthMemory.itsMatchedWidth)) )
+		gDeepFieldWidthMemory.itsWidthBefore = aWidth;
+	gDeepFieldWidthMemory.itsMatchedWidth = aMatchingWidth;
+}
+
+NSString *DeepFieldBackToWidthTitle(void)
+{
+	//	"Back to 90° Wide":  the angle to three digits, which a button has room for
+	double	theArcseconds	= 3600.0 * DeepFieldWidthToGoBackTo();
+
+	return (theArcseconds >= 3600.0 ? [NSString stringWithFormat:@"Back to %.3g\u00B0 Wide", theArcseconds / 3600.0] :
+			theArcseconds >= 60.0   ? [NSString stringWithFormat:@"Back to %.3g\u2032 Wide", theArcseconds / 60.0] :
+									  [NSString stringWithFormat:@"Back to %.3g\u2033 Wide", theArcseconds]);
 }
 
 static NSString *DeepFieldText(
@@ -4469,6 +4515,7 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 #define DEEP_FIELD_BOTTOM_BAR	46.0
 #define kPrefDeepField			@"DeepField.Field"
 #define kPrefOpeningField		@"DeepField.OpeningField"	//	since version 6.2.2:  the field pinned, or none
+#define kPrefOpeningFieldBefore	@"DeepField.OpeningFieldBefore"	//	since version 6.3.15:  the one pinned before it, or none
 
 //	The items of the menu of fields that aren't fields (step A of the image-viewer plan).
 #define kItemOpenImage			@"#OpenImageFile"
@@ -4622,6 +4669,19 @@ bool DeepFieldWindowIsReachable(
 	return DeepFieldFrameIsReachable([aWindow frame], theFrames, theCount);
 }
 
+static NSString *ShortFileName(
+	const char	*aPath)
+{
+	//	Since version 6.3.15:  a file's name for an explanation, cut in its middle if it's long
+	NSString	*theName	= [DeepFieldText(aPath) lastPathComponent];
+
+	if ([theName length] <= 60)
+		return theName;
+	return [NSString stringWithFormat:@"%@\u2026%@",
+				[theName substringToIndex:[theName rangeOfComposedCharacterSequenceAtIndex:30].location],
+				[theName substringFromIndex:[theName rangeOfComposedCharacterSequenceAtIndex:[theName length] - 29].location]];
+}
+
 @implementation DeepFieldWindowController
 {
 	__weak id<DeepFieldHost>	itsHost;
@@ -4660,6 +4720,11 @@ bool DeepFieldWindowIsReachable(
 								*itsSideBySideButton,
 								*itsNewFieldButton,
 								*itsSyntheticSettingsButton;
+	NSString					*itsMatchKey,			//	since version 6.3.15:  the field that Match Field of View matched last,
+								*itsKeyBeforeViewer;	//		the field shown when the viewer mode went on,
+	NSPoint						itsCenterBeforeMatch,	//		and where this window looked in each of them before
+								itsCenterBeforeViewer;
+	unsigned int				itsBlinkMapNumber;		//	the sky map that the field blinks with, counted from 1, or 0
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -4686,26 +4751,26 @@ bool DeepFieldWindowIsReachable(
 		[_fieldPopUp setTarget:self];
 		[_fieldPopUp setAction:@selector(fieldChosen:)];
 		[_fieldPopUp setAutoresizingMask:NSViewMinYMargin];
-		[_fieldPopUp setToolTip:@"The deep field to show, at the same angular scale as the main view."];
+		[_fieldPopUp setExplanation:@"Chooses the deep field to show: one of Hubble's, Webb's or Roman's, an image of your own, or a picture "
+									@"of any place on the sky. Use it to compare other galaxies with the main view."];
 		[theContent addSubview:_fieldPopUp];
 
-		itsMatchButton = [NSButton buttonWithTitle:@"Match Field of View" target:self action:@selector(matchFieldOfView:)];
+		itsMatchButton = [NSButton buttonWithTitle:@"Match Field of View" target:self action:@selector(matchButtonPressed:)];
 		[itsMatchButton setFrame:NSMakeRect(346.0, NSHeight(theFrame) - 34.0, 160.0, 28.0)];
 		[itsMatchButton setAutoresizingMask:NSViewMinYMargin];
-		[itsMatchButton setToolTip:@"Sets the main view's field of view to the field's width, so that the field fills both views alike."];
 		[theContent addSubview:itsMatchButton];
 
 		itsDownloadsButton = [NSButton buttonWithTitle:@"Downloads\u2026" target:self action:@selector(showDownloads:)];
-		[itsDownloadsButton setFrame:NSMakeRect(512.0, NSHeight(theFrame) - 34.0, 120.0, 28.0)];
+		[itsDownloadsButton setFrame:NSMakeRect(512.0, NSHeight(theFrame) - 34.0, 108.0, 28.0)];	//	(120 wide up to version 6.3.14)
 		[itsDownloadsButton setAutoresizingMask:NSViewMinYMargin];
-		[itsDownloadsButton setToolTip:@"Fields that aren't in this copy of the program:  download them, or add them from files."];
 		[theContent addSubview:itsDownloadsButton];
+		[self refreshDownloadsButton];
 
 		itsRedshiftLists = [NSMutableDictionary dictionary];	//	step C
-		_marksButton = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(638.0, NSHeight(theFrame) - 34.0, 76.0, 28.0) pullsDown:YES];
+		_marksButton = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(622.0, NSHeight(theFrame) - 34.0, 92.0, 28.0) pullsDown:YES];
 		[_marksButton setAutoresizingMask:NSViewMinYMargin];
-		[_marksButton setToolTip:@"Marks on the field for the objects whose redshifts NED, the NASA/IPAC Extragalactic Database, "
-								 @"gives, in the colors that the main view gives redshifts.  The pointer on a mark shows what NED says of it."];
+		[_marksButton setExplanation:@"Marks the objects in the field whose redshifts are known, in the main view's redshift colors. "
+									 @"Use it to see which of the galaxies are far away, and how far."];
 		[theContent addSubview:_marksButton];
 		[self rebuildMarksMenu];
 
@@ -4732,6 +4797,8 @@ bool DeepFieldWindowIsReachable(
 		[_infoText setTextColor:[NSColor secondaryLabelColor]];
 		[_infoText setAutoresizingMask:NSViewWidthSizable];
 		[_infoText setSelectable:YES];
+		[_infoText setExplanation:@"Says what the picture shows, how large it is on the sky and who made it. Copy the credit from here when "
+								  @"you use the picture elsewhere."];
 		[theContent addSubview:_infoText];
 
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
@@ -4786,8 +4853,12 @@ bool DeepFieldWindowIsReachable(
 								 action:NULL keyEquivalent:@""];
 			[theItem setRepresentedObject:@(gDeepFields[i].itsKey)];
 			[theItem setIndentationLevel:1];
-			[theItem setToolTip:[NSString stringWithFormat:@"%@.  %@, %.3f\u2033 per pixel.", DeepFieldText(gDeepFields[i].itsLongName),
-									DeepFieldSizeText(&gDeepFields[i]), gDeepFields[i].itsArcsecPerPx]];
+			[theItem setExplanation:([theLibrary pathForField:&gDeepFields[i]] != nil ?
+				[NSString stringWithFormat:@"Shows %@. It covers %@ of the sky, with %.3f\u2033 per pixel.", DeepFieldText(gDeepFields[i].itsLongName),
+									DeepFieldSizeText(&gDeepFields[i]), gDeepFields[i].itsArcsecPerPx] :
+				[NSString stringWithFormat:@"Shows how to get %@, which isn't on this Mac yet. It covers %@ of the sky and takes %@.",
+									DeepFieldText(gDeepFields[i].itsName), DeepFieldSizeText(&gDeepFields[i]),
+									DeepFieldBytesText(1e6 * gDeepFields[i].itsMegabytes)])];
 			[[_fieldPopUp menu] addItem:theItem];
 		}
 	}
@@ -4815,7 +4886,13 @@ bool DeepFieldWindowIsReachable(
 								 action:NULL keyEquivalent:@""];
 			[theItem setRepresentedObject:theKey];
 			[theItem setIndentationLevel:1];
-			[theItem setToolTip:[NSString stringWithFormat:@"%@.  %@, %.4g\u2033 per pixel.", DeepFieldText(f->itsFile), DeepFieldSizeText(f), f->itsArcsecPerPx]];
+			[theItem setExplanation:([theLibrary pathForField:f] != nil ?
+				[NSString stringWithFormat:([theCutoutsFlag boolValue] ?
+									@"Shows the cutout %@. It covers %@ of the sky, with %.4g\u2033 per pixel." :
+									@"Shows your own image %@. It covers %@ of the sky, with %.4g\u2033 per pixel."),
+									ShortFileName(f->itsFile), DeepFieldSizeText(f), f->itsArcsecPerPx] :
+				[NSString stringWithFormat:@"Says where the file %@ was, which isn't there now. Use Open Image File to open it again.",
+									ShortFileName(f->itsFile)])];
 			[[_fieldPopUp menu] addItem:theItem];
 		}
 	}
@@ -4828,7 +4905,10 @@ bool DeepFieldWindowIsReachable(
 	if (_field != NULL && thePinned != nil && [thePinned isEqualToString:@(_field->itsKey)])
 	{
 		theItem = [[NSMenuItem alloc] initWithTitle:@"Stop Always Opening on This Field" action:NULL keyEquivalent:@""];
-		[theItem setToolTip:@"The window opens on this field each time.  Choose this to have it open on the field shown last instead."];
+		[theItem setExplanation:([self keyPinnedBefore] != nil ?
+			[NSString stringWithFormat:@"Makes the window open on %@ each time again, as before. Use it when you no longer want to start here.",
+										DeepFieldText(DeepFieldWithKey([self keyPinnedBefore])->itsName)] :
+			@"Lets the window open on the field shown last again, instead of always on this one. Use it when you no longer want to start here.")];
 	}
 	else
 	{
@@ -4836,9 +4916,9 @@ bool DeepFieldWindowIsReachable(
 									[NSString stringWithFormat:@"Always Open on This Field (Not %@)", DeepFieldText(DeepFieldWithKey(thePinned)->itsName)] :
 									@"Always Open on This Field")
 							action:NULL keyEquivalent:@""];
-		[theItem setToolTip:(thePinned != nil ?
-			@"The window opens on the field named here each time.  Choose this to have it open on the field shown now instead." :
-			@"The window opens on the field shown last.  Choose this to have it open on the field shown now each time.")];
+		[theItem setExplanation:(thePinned != nil ?
+			@"Makes the window open on the field shown now each time, instead of on the one named here. Choose it again to undo it." :
+			@"Makes the window open on the field shown now each time, whichever field you looked at last. Choose it again to undo it.")];
 	}
 	[theItem setRepresentedObject:kItemPinField];
 	[[_fieldPopUp menu] addItem:theItem];
@@ -4846,11 +4926,13 @@ bool DeepFieldWindowIsReachable(
 	[[_fieldPopUp menu] addItem:[NSMenuItem separatorItem]];
 	theItem = [[NSMenuItem alloc] initWithTitle:@"Open Image File\u2026" action:NULL keyEquivalent:@""];
 	[theItem setRepresentedObject:kItemOpenImage];
-	[theItem setToolTip:@"Shows an image of your own (JPEG, TIFF, PNG or other) at the main view's scale."];
+	[theItem setExplanation:@"Shows an image of your own, such as a JPEG, TIFF or PNG file, at the main view's scale. Use it to compare a picture "
+							@"that this list doesn't have."];
 	[[_fieldPopUp menu] addItem:theItem];
 	theItem = [[NSMenuItem alloc] initWithTitle:@"Sky Cutout\u2026" action:NULL keyEquivalent:@""];
 	[theItem setRepresentedObject:kItemSkyCutout];
-	[theItem setToolTip:@"A picture of any place on the sky, from a sky map at CDS (Euclid, Webb, Rubin, the Legacy Surveys or the Digitized Sky Survey), at the main view's scale."];
+	[theItem setExplanation:@"Gets a picture of any place on the sky from one of the big sky surveys, at the main view's scale. Use it to look at a "
+							@"galaxy or a place that this list doesn't have."];
 	[[_fieldPopUp menu] addItem:theItem];
 	if (_field != NULL && _field->itsSource == DeepFieldOpened)
 	{
@@ -4859,13 +4941,16 @@ bool DeepFieldWindowIsReachable(
 		{
 			theItem = [[NSMenuItem alloc] initWithTitle:@"Scale and North of This Image\u2026" action:NULL keyEquivalent:@""];
 			[theItem setRepresentedObject:kItemScaleAndNorth];
+			[theItem setExplanation:@"Changes the scale and the north that the program has for this image. Use it when the image is drawn too large, "
+									@"too small or turned."];
 			[[_fieldPopUp menu] addItem:theItem];
 		}
 		theItem = [[NSMenuItem alloc] initWithTitle:(theCutoutFlag ? @"Remove This Cutout from the Menu" : @"Remove This Image from the Menu")
 							action:NULL keyEquivalent:@""];
 		[theItem setRepresentedObject:kItemRemoveImage];
-		[theItem setToolTip:(theCutoutFlag ? @"Its file goes to the Trash." :
-							 @"The file itself stays where it is;  only its prepared images are removed.")];
+		[theItem setExplanation:(theCutoutFlag ?
+			@"Takes this cutout out of the list and moves its file to the Trash. Use it when you no longer need the picture." :
+			@"Takes this image out of the list; the file itself stays where it is. Use it when you no longer need the picture here.")];
 		[[_fieldPopUp menu] addItem:theItem];
 	}
 	[self selectFieldItem];
@@ -4898,16 +4983,38 @@ bool DeepFieldWindowIsReachable(
 - (void)pinField
 {
 	//	Since version 6.2.2:  "Always Open on This Field", or "Stop Always Opening on This Field".
+	//	Since version 6.3.15 the second brings back the field pinned before this one, if another was.
 	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
-	NSString		*thePinned		= [theDefaults stringForKey:kPrefOpeningField];
+	NSString		*thePinned		= [theDefaults stringForKey:kPrefOpeningField],
+					*theBefore;
 
 	if (_field == NULL)
 		return;
 	if (thePinned != nil && [thePinned isEqualToString:@(_field->itsKey)])
+		theBefore = [self keyPinnedBefore];
+	else
+		theBefore = nil;
+	if (theBefore != nil)
+		[theDefaults setObject:theBefore forKey:kPrefOpeningField];
+	else
+	if (thePinned != nil && [thePinned isEqualToString:@(_field->itsKey)])
 		[theDefaults removeObjectForKey:kPrefOpeningField];
 	else
 		[theDefaults setObject:@(_field->itsKey) forKey:kPrefOpeningField];
+	if (thePinned != nil && ! [thePinned isEqualToString:@(_field->itsKey)] && DeepFieldWithKey(thePinned) != NULL)
+		[theDefaults setObject:thePinned forKey:kPrefOpeningFieldBefore];
+	else
+		[theDefaults removeObjectForKey:kPrefOpeningFieldBefore];
 	[self rebuildPopUp];
+}
+
+- (NSString *)keyPinnedBefore
+{
+	//	Since version 6.3.15:  the field that was pinned when the one shown was, or nil
+	NSString	*theBefore	= [[NSUserDefaults standardUserDefaults] stringForKey:kPrefOpeningFieldBefore];
+
+	return (theBefore != nil && DeepFieldWithKey(theBefore) != NULL && _field != NULL && ! [theBefore isEqualToString:@(_field->itsKey)] ?
+			theBefore : nil);
 }
 
 - (void)fieldChosen:(id)sender
@@ -5154,7 +5261,6 @@ bool DeepFieldWindowIsReachable(
 		[_infoText setStringValue:[NSString stringWithFormat:@"%@\n%@", [_infoText stringValue], _marksNote]];
 	if (itsBlinkNote != nil)	//	step F
 		[_infoText setStringValue:[NSString stringWithFormat:@"%@\n%@", [_infoText stringValue], itsBlinkNote]];
-	[_infoText setToolTip:[_infoText stringValue]];
 	[self layOutBars];
 }
 
@@ -5184,6 +5290,7 @@ bool DeepFieldWindowIsReachable(
 	double	theFieldOfView;
 	NSSize	theSize;
 
+	[self refreshMatchButton];	//	since version 6.3.15
 	if (itsHost == nil || _field == NULL)
 		return;
 	if ([_fieldView viewerMode])
@@ -5210,18 +5317,77 @@ bool DeepFieldWindowIsReachable(
 - (void)matchFieldOfView:(id)sender
 {
 	NSSize	theSize;
+	double	theMatchingWidth;
 
 	if (itsHost == nil || _field == NULL || [_fieldView viewerMode])	//	(it sets the main view)
 		return;
-	theSize = [itsHost deepFieldMainViewSize];
-	[itsHost deepFieldSetMainFieldOfView:DeepFieldMatchingFieldOfView(_field, theSize.width, theSize.height)];
+	theSize				= [itsHost deepFieldMainViewSize];
+	theMatchingWidth	= DeepFieldMatchingFieldOfView(_field, theSize.width, theSize.height);
+	if ( ! [self mainViewMatches] )	//	since version 6.3.15:  what Match Field of View brings back when it's pressed again
+	{
+		DeepFieldRememberWidth([itsHost deepFieldMainFieldOfView], theMatchingWidth);
+		itsMatchKey				= @(_field->itsKey);
+		itsCenterBeforeMatch	= [_fieldView center];
+	}
+	[itsHost deepFieldSetMainFieldOfView:theMatchingWidth];
 	[_fieldView setCenter:NSMakePoint(0.5 * _field->itsWidthPx, 0.5 * _field->itsHeightPx)];
 	[self followMainView];
 }
 
+//	Since version 6.3.15:  Match Field of View is an on/off button.  It's on while the main view shows as
+//	much sky as this field, whichever way it came to, and there is another width to go back to.
+
+- (bool)mainViewMatches
+{
+	NSSize	theSize;
+
+	if (itsHost == nil || _field == NULL || [_fieldView viewerMode])
+		return false;
+	theSize = [itsHost deepFieldMainViewSize];
+	return DeepFieldWidthIsMatched([itsHost deepFieldMainFieldOfView], DeepFieldMatchingFieldOfView(_field, theSize.width, theSize.height));
+}
+
+- (void)matchButtonPressed:(id)sender
+{
+	if ( ! [self mainViewMatches] )
+		[self matchFieldOfView:sender];
+	else
+	{
+		[itsHost deepFieldSetMainFieldOfView:DeepFieldWidthToGoBackTo()];
+		gDeepFieldWidthMemory = (DeepFieldWidthMemory) {0.0, 0.0};
+		if ([itsMatchKey isEqualToString:@(_field->itsKey)])
+			[_fieldView setCenter:itsCenterBeforeMatch];
+		itsMatchKey = nil;
+		[self followMainView];
+	}
+	[self refreshMatchButton];
+}
+
+- (void)refreshMatchButton
+{
+	bool	theOnFlag	= [self mainViewMatches];
+
+	SetOnOffButton(itsMatchButton, theOnFlag, (theOnFlag ? DeepFieldBackToWidthTitle() : @"Match Field of View"), nil);
+	[itsMatchButton setExplanation:(theOnFlag ?
+					@"Takes the main view back to how wide it was before it matched this field. Use it when you have finished comparing." :
+					@"Zooms the main view until it shows as much sky as this field. Use it to compare the two at the same scale.")
+					 dimmedBecause:([_fieldView viewerMode] ? @"the viewer mode zooms this field on its own" : nil)];
+}
+
 - (void)showDownloads:(id)sender
 {
-	[[DeepFieldDownloadsController sharedController] showWindow];
+	//	Since version 6.3.15 the button, and Window > Deep Field Downloads, also close the window.
+	[[DeepFieldDownloadsController sharedController] showOrCloseWindow];
+	[self refreshDownloadsButton];
+}
+
+- (void)refreshDownloadsButton
+{
+	bool	theOnFlag	= [[DeepFieldDownloadsController sharedController] isInSight];
+
+	SetOnOffButton(itsDownloadsButton, theOnFlag, @"Downloads\u2026", (theOnFlag ?
+		@"Closes the Downloads window, which is open now. Downloads under way go on without it." :
+		@"Opens the list of the fields that aren't on this Mac yet. Use it to download them, or to add files that you downloaded yourself."));
 }
 
 //	Since version 6.3.8:  the card for a field that isn't on this Mac (DeepFieldMissingCard()).
@@ -5357,6 +5523,8 @@ bool DeepFieldWindowIsReachable(
 		return ([theHost respondsToSelector:@selector(validateMenuItem:)] ? [theHost validateMenuItem:aMenuItem] : NO);
 	if ([aMenuItem action] == @selector(commandDeepField:))
 		[aMenuItem setState:NSControlStateValueOn];
+	if ([aMenuItem action] == @selector(commandDeepFieldDownloads:))	//	since version 6.3.15
+		[aMenuItem setState:([[DeepFieldDownloadsController sharedController] isInSight] ? NSControlStateValueOn : NSControlStateValueOff)];
 	return YES;
 }
 
@@ -5396,6 +5564,7 @@ bool DeepFieldWindowIsReachable(
 			theAlert = [[NSAlert alloc] init];
 			[theAlert setMessageText:[NSString stringWithFormat:@"%@ can't be shown.", [thePath lastPathComponent]]];
 			[theAlert setInformativeText:theError];
+			AddAlertOKButton(theAlert);
 			[theAlert beginSheetModalForWindow:self->_window completionHandler:nil];
 		}
 	}];
@@ -5493,8 +5662,16 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		@"A scale or north typed here replaces the one that the program has for this image.");
 	[theAlert setMessageText:[NSString stringWithFormat:@"The scale of %@", [aPath lastPathComponent]]];
 	[theAlert setInformativeText:theText];
-	[theAlert addButtonWithTitle:(aReason != nil ? @"Open" : @"OK")];
-	[theAlert addButtonWithTitle:@"Cancel"];
+	if (aReason != nil)
+	{
+		AddAlertButton(theAlert, @"Open", @"Shows the image at the scale typed here, and remembers the scale for this file.");
+		AddAlertButton(theAlert, @"Cancel", @"Closes this question without opening the image.");
+	}
+	else
+	{
+		AddAlertButton(theAlert, @"OK", @"Uses the name, scale and north typed here for this image, and remembers them.");
+		AddAlertButton(theAlert, @"Cancel", @"Closes this question and changes nothing.");
+	}
 
 	for (i = 0; i < 3; i++)
 	{
@@ -5505,24 +5682,31 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	}
 	theNameField = [NSTextField textFieldWithString:(*aName != nil ? *aName : @"")];
 	[theNameField setFrame:NSMakeRect(62.0, 74.0, 350.0, 22.0)];
+	[theNameField setExplanation:@"The name that the image gets in the list of fields. Type anything you will recognize."];
 	[theView addSubview:theNameField];
 
 	theScaleField = [NSTextField textFieldWithString:(*aScale > 0.0 ? [NSString stringWithFormat:@"%.6g", *aScale] : @"")];
 	[theScaleField setFrame:NSMakeRect(62.0, 40.0, 110.0, 22.0)];
 	[theScaleField setPlaceholderString:@"0.03"];
+	[theScaleField setExplanation:@"How much of the sky the image shows, as a number in the unit chosen at the right. The image's release page or its "
+								  @"scale bar gives it."];
 	[theView addSubview:theScaleField];
 	theUnits = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(178.0, 37.0, 236.0, 28.0) pullsDown:NO];
 	[theUnits addItemsWithTitles:@[@"arcseconds a pixel", @"arcminutes across its width", @"degrees across its width"]];
+	[theUnits setExplanation:@"Chooses what the number at the left means: the size of one pixel, or the angle that the whole width spans. Use "
+							 @"whichever the image's source gives."];
 	[theView addSubview:theUnits];
 
 	theNorthField = [NSTextField textFieldWithString:(isfinite(*aNorth) ? [NSString stringWithFormat:@"%.2f", *aNorth] : @"")];
 	[theNorthField setFrame:NSMakeRect(62.0, 6.0, 110.0, 22.0)];
 	[theNorthField setPlaceholderString:@"not known"];
+	[theNorthField setExplanation:@"How far north is turned from the top of the image, in degrees counterclockwise. Leave it empty if you don't know it."];
 	[theView addSubview:theNorthField];
 	theLabel = [NSTextField labelWithString:@"degrees counterclockwise from up"];
 	[theLabel setFrame:NSMakeRect(180.0, 6.0, 236.0, 22.0)];
 	[theView addSubview:theLabel];
 
+	ExplainLabels(theView);	//	version 6.3.15:  a label explains the control beside it
 	[theAlert setAccessoryView:theView];
 	[[theAlert window] setInitialFirstResponder:theScaleField];
 
@@ -5665,8 +5849,8 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[theAlert setInformativeText:@"A picture of any place on the sky, cut with north up from one of the sky maps of CDS (the "
 		@"Strasbourg astronomical Data Center) by its hips2fits service.  The program needs the network for it.  "
 		@"Euclid, Webb and Rubin's maps cover only some parts of the sky;  the Digitized Sky Survey covers all of it."];
-	[theAlert addButtonWithTitle:@"Cut Out"];
-	[theAlert addButtonWithTitle:@"Cancel"];
+	AddAlertButton(theAlert, @"Cut Out", @"Asks CDS for the picture and shows it here when it comes. It is kept in the list of fields.");
+	AddAlertButton(theAlert, @"Cancel", @"Closes this question and asks for nothing.");
 
 	for (i = 0; i < 5; i++)
 	{
@@ -5682,28 +5866,34 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[[d mapPopUp] selectItemAtIndex:theMapIndex];
 	[[d mapPopUp] setTarget:d];
 	[[d mapPopUp] setAction:@selector(mapChosen:)];
+	[[d mapPopUp] setExplanation:@"Chooses the sky survey that the picture comes from. Euclid's, Webb's and Rubin's maps show fainter galaxies but cover "
+								 @"only parts of the sky; the Digitized Sky Survey covers all of it."];
 	[theView addSubview:[d mapPopUp]];
 
 	[d setIdentifierField:[NSTextField textFieldWithString:(theMapIndex == NUM_DEEP_FIELD_SKY_MAPS ? theMap : @"")]];
 	[[d identifierField] setFrame:NSMakeRect(78.0, 108.0, 390.0, 22.0)];
 	[[d identifierField] setPlaceholderString:@"such as CDS/P/PanSTARRS/DR1/color-z-zg-g"];
-	[[d identifierField] setToolTip:@"The identifier of any sky map (HiPS) at CDS;  the list of them is at https://aladin.cds.unistra.fr/hips/list"];
+	[[d identifierField] setExplanation:@"The name of any other sky map at CDS, the astronomical data center in Strasbourg. Use it with the list's last "
+										@"choice; the maps are listed at aladin.cds.unistra.fr/hips/list."];
 	[theView addSubview:[d identifierField]];
 	[d mapChosen:nil];
 
 	[d setPlaceField:[NSTextField textFieldWithString:(thePlace != nil ? thePlace : @"")]];
 	[[d placeField] setFrame:NSMakeRect(78.0, 74.0, 390.0, 22.0)];
 	[[d placeField] setPlaceholderString:@"a name, such as M 51, or coordinates, such as 202.47 +47.20 or 13 29 52.7 +47 11 43"];
-	[[d placeField] setToolTip:@"A name that SIMBAD, NED or VizieR knows (found by CDS's Sesame), or right ascension and declination (ICRS):  "
-							   @"two numbers in degrees, or hours, minutes and seconds and degrees, minutes and seconds."];
+	[[d placeField] setExplanation:@"The place to show: a name, such as M 51, or its right ascension and declination. Names are looked up in SIMBAD, "
+								   @"NED and VizieR."];
 	[theView addSubview:[d placeField]];
 
 	[d setAngleField:[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.4g", theDegrees >= 1.0 ? theDegrees : 60.0 * theDegrees]]];
 	[[d angleField] setFrame:NSMakeRect(78.0, 40.0, 90.0, 22.0)];
+	[[d angleField] setExplanation:@"How much sky the picture's larger side spans, in the unit chosen at the right. A smaller number shows a smaller "
+								   @"place in more detail."];
 	[theView addSubview:[d angleField]];
 	[d setUnitsPopUp:[[NSPopUpButton alloc] initWithFrame:NSMakeRect(174.0, 37.0, 296.0, 28.0) pullsDown:NO]];
 	[[d unitsPopUp] addItemsWithTitles:@[@"arcminutes across the larger side", @"degrees across the larger side"]];
 	[[d unitsPopUp] selectItemAtIndex:(theDegrees >= 1.0 ? 1 : 0)];
+	[[d unitsPopUp] setExplanation:@"Chooses whether the width is in arcminutes or in degrees. A degree has 60 arcminutes."];
 	[theView addSubview:[d unitsPopUp]];
 
 	//	(Since step F's try:  narrower fields, so that the note fits, and each follows the other in the
@@ -5712,6 +5902,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[d setWidthField:[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.0f", round(theWidth)]]];
 	[[d widthField] setFrame:NSMakeRect(78.0, 6.0, 64.0, 22.0)];
 	[[d widthField] setDelegate:d];
+	[[d widthField] setExplanation:@"The picture's width in pixels. More pixels show more detail and take longer to come."];
 	[theView addSubview:[d widthField]];
 	theLabel = [NSTextField labelWithString:@"×"];
 	[theLabel setFrame:NSMakeRect(146.0, 6.0, 14.0, 22.0)];
@@ -5719,11 +5910,13 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[d setHeightField:[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.0f", round(theHeight)]]];
 	[[d heightField] setFrame:NSMakeRect(162.0, 6.0, 64.0, 22.0)];
 	[[d heightField] setDelegate:d];
+	[[d heightField] setExplanation:@"The picture's height in pixels. It follows the width until you type it yourself."];
 	[theView addSubview:[d heightField]];
 	theLabel = [NSTextField labelWithString:@"wide by high, at most 50 million"];
 	[theLabel setFrame:NSMakeRect(232.0, 6.0, 238.0, 22.0)];
 	[theView addSubview:theLabel];
 
+	ExplainLabels(theView);	//	version 6.3.15:  a label explains the control beside it
 	[theAlert setAccessoryView:theView];
 	[[theAlert window] setInitialFirstResponder:[d placeField]];
 
@@ -5790,6 +5983,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[theSpinner startAnimation:nil];
 	[theCancel setFrame:NSMakeRect(310.0, 8.0, 96.0, 32.0)];
 	[theCancel setKeyEquivalent:@"\033"];	//	the escape key
+	[theCancel setExplanation:@"Stops asking for the picture. Nothing is saved."];
 	[[theSheet contentView] addSubview:theCancel];
 	[d setCancelAction:^{ [theRequest cancel]; [theController endCutoutSheet]; }];
 	itsCutoutRequest	= theRequest;	//	(kept, with the sheet's controls' target, until the sheet ends)
@@ -5869,6 +6063,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		theAlert = [[NSAlert alloc] init];
 		[theAlert setMessageText:@"The sky cutout couldn't be made."];
 		[theAlert setInformativeText:anError];
+		AddAlertOKButton(theAlert);
 		[theAlert beginSheetModalForWindow:_window completionHandler:nil];
 		return;
 	}
@@ -5890,11 +6085,17 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	NSTextField		*theLabel;
 	NSButton		*theButton;
 	NSSlider		*theSlider;
+	NSString		*theExplanation;
 	unsigned int	i;
 
 	for (i = 0; i < 2; i++)
 	{
-		theLabel = [NSTextField labelWithString:(i == 0 ? @"Brightness:" : @"Faint parts (log):")];
+		theExplanation = (i == 0 ?
+			@"Makes the picture here brighter or darker, and a synthetic field in the main view with it. Use it to bring out faint galaxies; the file "
+			@"itself doesn't change." :
+			@"Lifts the faint parts of the picture without turning the bright ones white. Use it when Brightness alone washes the bright galaxies out.");
+		theLabel = [NSTextField labelWithString:(i == 0 ? @"Brightness:" : @"Faint parts:")];	//	("Faint parts (log):" up to version 6.3.14)
+		[theLabel setExplanation:theExplanation];
 		[theLabel setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
 		[theLabel setAlignment:NSTextAlignmentRight];
 		[theLabel setFrame:NSMakeRect(i == 0 ? 8.0 : 222.0, aTop - 20.0, i == 0 ? 74.0 : 104.0, 16.0)];
@@ -5909,11 +6110,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 		[theSlider setContinuous:YES];
 		[theSlider setAutoresizingMask:NSViewMinYMargin];
 		[theSlider setDoubleValue:[theDefaults doubleForKey:(i == 0 ? kPrefBrightness : kPrefLogStretch)]];
-		[theSlider setToolTip:(i == 0 ?
-			@"Multiplies the image's values, from a quarter to 16 times;  the brightest parts turn white.  Only the display changes.  "
-			@"While the main view shows a synthetic field, that gets the same." :
-			@"A logarithmic stretch, which lifts the faint parts and keeps the bright ones below white.  At the left, none.  Only the display changes.  "
-			@"While the main view shows a synthetic field, that gets the same.")];
+		[theSlider setExplanation:theExplanation];
 		[aView addSubview:theSlider];
 		if (i == 0)
 			itsBrightnessSlider = theSlider;
@@ -5921,12 +6118,13 @@ static bool ReadNumber(NSString *aText, double *aValue)
 			itsStretchSlider = theSlider;
 	}
 
-	theButton = [NSButton buttonWithTitle:@"As in the File" target:self action:@selector(resetStretch:)];
+	theButton = [NSButton buttonWithTitle:@"Original Look" target:self action:@selector(resetStretch:)];	//	("As in the File" up to version 6.3.14)
 	[theButton setControlSize:NSControlSizeSmall];
 	[theButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
 	[theButton setFrame:NSMakeRect(466.0, aTop - 23.0, 104.0, 22.0)];
 	[theButton setAutoresizingMask:NSViewMinYMargin];
-	[theButton setToolTip:@"Shows the image as its file has it:  no brightness and no stretch."];
+	[theButton setExplanation:@"Puts Brightness and Faint parts back to zero, so that the picture looks as its file has it. Use it when you have lost "
+							  @"track of the two sliders."];
 	[aView addSubview:theButton];
 
 	[_fieldView setBrightness:[itsBrightnessSlider doubleValue]];
@@ -5937,8 +6135,8 @@ static bool ReadNumber(NSString *aText, double *aValue)
 	[itsBlinkButton setControlSize:NSControlSizeSmall];
 	[itsBlinkButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
 	[itsBlinkButton setAutoresizingMask:NSViewMinYMargin];
-	[itsBlinkButton setToolTip:@"Shows the field and a picture of the same place from one of CDS's sky maps in turn, "
-							   @"to compare the telescopes.  The picture is asked of CDS's hips2fits;  only the field's place is sent."];
+	[itsBlinkButton setExplanation:@"Shows this field and a sky survey's picture of the same place by turns. Use it to see what this telescope shows "
+								   @"that another one doesn't."];
 	[aView addSubview:itsBlinkButton];
 	[self rebuildBlinkMenu];
 }
@@ -5953,21 +6151,15 @@ static bool ReadNumber(NSString *aText, double *aValue)
 {
 	itsSyntheticCheckbox = [NSButton checkboxWithTitle:@"Synthetic field in the main view" target:self action:@selector(syntheticFieldChanged:)];
 	[itsSyntheticCheckbox setFrame:NSMakeRect(12.0, aTop - 24.0, 234.0, 20.0)];
-	[itsSyntheticCheckbox setToolTip:@"Galaxies made by the program in the main view, at the numbers and sizes set in the Deep Tiling panel's "
-									 @"Synthetic tab, to compare with the real ones here."];
 
 	itsSideBySideButton = [NSButton buttonWithTitle:@"Side by Side" target:self action:@selector(sideBySide:)];
-	[itsSideBySideButton setFrame:NSMakeRect(250.0, aTop - 28.0, 116.0, 28.0)];
-	[itsSideBySideButton setToolTip:@"Shows a synthetic field in the main window on the left half of the screen, and this window on the right half, "
-									@"both at this field's width, with the same brightness and stretch."];
+	[itsSideBySideButton setFrame:NSMakeRect(250.0, aTop - 28.0, 140.0, 28.0)];	//	(since version 6.3.15 with room for "End Side by Side")
 
 	itsNewFieldButton = [NSButton buttonWithTitle:@"New Field" target:self action:@selector(newSyntheticField:)];
-	[itsNewFieldButton setFrame:NSMakeRect(370.0, aTop - 28.0, 104.0, 28.0)];
-	[itsNewFieldButton setToolTip:@"Another synthetic field in the main view, with other galaxies"];
+	[itsNewFieldButton setFrame:NSMakeRect(394.0, aTop - 28.0, 104.0, 28.0)];
 
 	itsSyntheticSettingsButton = [NSButton buttonWithTitle:@"Settings\u2026" target:self action:@selector(syntheticSettings:)];
-	[itsSyntheticSettingsButton setFrame:NSMakeRect(478.0, aTop - 28.0, 104.0, 28.0)];
-	[itsSyntheticSettingsButton setToolTip:@"The synthetic field's settings, in the Deep Tiling panel"];
+	[itsSyntheticSettingsButton setFrame:NSMakeRect(502.0, aTop - 28.0, 104.0, 28.0)];
 
 	for (NSButton *theButton in @[itsSyntheticCheckbox, itsSideBySideButton, itsNewFieldButton, itsSyntheticSettingsButton])
 	{
@@ -5979,15 +6171,34 @@ static bool ReadNumber(NSString *aText, double *aValue)
 
 - (void)refreshSyntheticControls
 {
-	id<DeepFieldHost>	theHost			= itsHost;
-	bool				theHostFlag		= [theHost respondsToSelector:@selector(deepFieldSyntheticFieldShows)],
-						theShowsFlag	= (theHostFlag && [theHost deepFieldSyntheticFieldShows]);
+	//	Since version 6.3.15 Side by Side and Settings are on/off buttons.  (A host without a synthetic field is
+	//	a test's.)
+	id<DeepFieldHost>	theHost				= itsHost;
+	bool				theHostFlag			= [theHost respondsToSelector:@selector(deepFieldSyntheticFieldShows)],
+						theShowsFlag		= (theHostFlag && [theHost deepFieldSyntheticFieldShows]),
+						theSideBySideFlag	= (theHostFlag && [theHost deepFieldSideBySideShows]),
+						theSettingsFlag		= (theHostFlag && [theHost deepFieldSyntheticSettingsShow]);
+	NSString			*theReason			= (theHostFlag ? nil : @"there is no main view");
 
 	[itsSyntheticCheckbox setState:(theShowsFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	[itsSyntheticCheckbox setEnabled:theHostFlag];
-	[itsSideBySideButton setEnabled:theHostFlag];
-	[itsNewFieldButton setEnabled:theShowsFlag];
-	[itsSyntheticSettingsButton setEnabled:theHostFlag];
+	[itsSyntheticCheckbox setExplanation:@"Fills the main view with galaxies made by the program, for comparison with the real ones here. Clear the box "
+										 @"to bring back what the main view showed." dimmedBecause:theReason];
+
+	SetOnOffButton(itsSideBySideButton, theSideBySideFlag, (theSideBySideFlag ? @"End Side by Side" : @"Side by Side"), nil);
+	[itsSideBySideButton setExplanation:(theSideBySideFlag ?
+		@"Puts the windows and the main view back as they were before Side by Side. Use it when you have finished comparing." :
+		@"Puts a synthetic field on the left half of the screen and this one on the right, at the same scale. Use it to see how alike the two are.")
+		dimmedBecause:theReason];
+
+	[itsNewFieldButton setExplanation:@"Fills the synthetic field with other galaxies of the same kinds. Use it to see how much one such field differs "
+									  @"from the next."
+						dimmedBecause:(theReason != nil ? theReason : theShowsFlag ? nil : @"the main view shows no synthetic field")];
+
+	SetOnOffButton(itsSyntheticSettingsButton, theSettingsFlag, @"Settings\u2026", nil);
+	[itsSyntheticSettingsButton setExplanation:(theSettingsFlag ?
+		@"Puts the Deep Tiling panel back as it was before it showed the synthetic field's settings." :
+		@"Shows the synthetic field's settings in the Deep Tiling panel: how many galaxies, how large and how bright. Use it to bring the two fields "
+		@"closer together.") dimmedBecause:theReason];
 }
 
 - (void)syntheticFieldChanged:(id)sender
@@ -5999,7 +6210,7 @@ static bool ReadNumber(NSString *aText, double *aValue)
 
 - (void)sideBySide:(id)sender
 {
-	[itsHost deepFieldShowSideBySide];
+	[itsHost deepFieldShowSideBySide: ! [itsHost deepFieldSideBySideShows]];
 	[self refreshSyntheticControls];
 }
 
@@ -6010,7 +6221,8 @@ static bool ReadNumber(NSString *aText, double *aValue)
 
 - (void)syntheticSettings:(id)sender
 {
-	[itsHost deepFieldShowSyntheticSettings];
+	[itsHost deepFieldShowSyntheticSettings: ! [itsHost deepFieldSyntheticSettingsShow]];
+	[self refreshSyntheticControls];
 }
 
 - (void)matchSyntheticField
@@ -6045,13 +6257,7 @@ static NSString *ZoomPercentText(double aPercent)
 {
 	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
 	NSFont			*theFont		= [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
-	NSString		*theOutTip		= @"Zooms out continuously at the speed set, until the whole field is half the size of the view.  "
-									  @"Space or Stop stops it, and R reverses it.",
-					*theStopTip		= @"Stops the zoom.  Space starts it again.",
-					*theInTip		= @"Zooms in continuously at the speed set, up to 16 pixels of the screen for each pixel of the image.  "
-									  @"Space or Stop stops it, and R reverses it.";
-	NSArray			*theTitles		= @[@"Zoom Out", @"Stop", @"Zoom In"],
-					*theTips		= @[theOutTip, theStopTip, theInTip];
+	NSArray			*theTitles		= @[@"Zoom Out", @"Stop", @"Zoom In"];
 	const double	theLefts[3]		= {112.0, 190.0, 238.0},
 					theWidths[3]	= {76.0, 46.0, 66.0};	//	version 6.3.13:  the first was 72, a point too narrow
 	NSMutableArray	*theButtons		= [NSMutableArray arrayWithCapacity:3];
@@ -6065,10 +6271,8 @@ static NSString *ZoomPercentText(double aPercent)
 	[itsViewerCheckbox setFont:theFont];
 	[itsViewerCheckbox setFrame:NSMakeRect(10.0, aTop - 22.0, 98.0, 18.0)];
 	[itsViewerCheckbox setAutoresizingMask:NSViewMinYMargin];
-	[itsViewerCheckbox setToolTip:@"The field zooms on its own, apart from the main view:  scroll or pinch to zoom about the pointer, "
-								  @"drag to move it, and zoom continuously with the buttons.  Keys:  Space stops and goes on, R reverses, "
-								  @"> and < speed up and slow down, + and - zoom a step, 0 shows the whole field, and 1 one pixel of the "
-								  @"image to a pixel of the screen."];
+	[itsViewerCheckbox setExplanation:@"Lets this field zoom on its own, apart from the main view: scroll or pinch to zoom, and drag to move it. Use it to "
+									  @"look around the field itself; clear the box to follow the main view again."];
 	[aView addSubview:itsViewerCheckbox];
 
 	for (i = 0; i < 3; i++)
@@ -6079,13 +6283,14 @@ static NSString *ZoomPercentText(double aPercent)
 		[theButton setFrame:NSMakeRect(theLefts[i], aTop - 23.0, theWidths[i], 22.0)];
 		[theButton setAutoresizingMask:NSViewMinYMargin];
 		[theButton setTag:i];	//	0 out, 1 stop, 2 in
-		[theButton setToolTip:theTips[i]];
 		[aView addSubview:theButton];
 		[theButtons addObject:theButton];
 	}
 	itsZoomButtons = theButtons;
 
 	theLabel = [NSTextField labelWithString:@"Speed:"];
+	[theLabel setExplanation:@"Sets how fast the zoom goes, from a doubling of the size every 20 seconds to two doublings a second. The keys > and "
+							 @"< change it too."];
 	[theLabel setFont:theFont];
 	[theLabel setAlignment:NSTextAlignmentRight];
 	[theLabel setFrame:NSMakeRect(304.0, aTop - 20.0, 42.0, 16.0)];
@@ -6101,8 +6306,6 @@ static NSString *ZoomPercentText(double aPercent)
 	[itsSpeedSlider setFrame:NSMakeRect(350.0, aTop - 22.0, 100.0, 20.0)];
 	[itsSpeedSlider setContinuous:YES];
 	[itsSpeedSlider setAutoresizingMask:NSViewMinYMargin];
-	[itsSpeedSlider setToolTip:@"How fast the field zooms:  from a doubling of its size every 20 seconds to two doublings a second.  "
-							   @"> and < change it too."];
 	[aView addSubview:itsSpeedSlider];
 
 	itsWholeFieldButton = [NSButton buttonWithTitle:@"Whole Field" target:self action:@selector(showWholeField:)];
@@ -6110,7 +6313,6 @@ static NSString *ZoomPercentText(double aPercent)
 	[itsWholeFieldButton setFont:theFont];
 	[itsWholeFieldButton setFrame:NSMakeRect(456.0, aTop - 23.0, 92.0, 22.0)];
 	[itsWholeFieldButton setAutoresizingMask:NSViewMinYMargin];
-	[itsWholeFieldButton setToolTip:@"Shows the whole field in the view (the key 0)."];
 	[aView addSubview:itsWholeFieldButton];
 
 	itsZoomText = [NSTextField labelWithString:@""];
@@ -6118,7 +6320,7 @@ static NSString *ZoomPercentText(double aPercent)
 	[itsZoomText setTextColor:[NSColor secondaryLabelColor]];
 	[itsZoomText setFrame:NSMakeRect(554.0, aTop - 20.0, 160.0, 16.0)];
 	[itsZoomText setAutoresizingMask:NSViewMinYMargin];
-	[itsZoomText setToolTip:@"The field's scale:  at 100%, one pixel of the image to one pixel of the screen."];
+	[itsZoomText setExplanation:@"Shows how large the field is drawn: at 100%, one pixel of the image fills one pixel of the screen."];
 	[aView addSubview:itsZoomText];
 }
 
@@ -6129,11 +6331,26 @@ static NSString *ZoomPercentText(double aPercent)
 
 - (void)setViewerMode:(bool)aFlag
 {
+	//	Since version 6.3.15 the window looks again where it did before the viewer mode when that is turned
+	//	off, if it still shows the same field.
+	bool	theWasOnFlag	= [_fieldView viewerMode];
+
+	if (aFlag && ! theWasOnFlag)
+	{
+		itsKeyBeforeViewer		= (_field != NULL && [_fieldView pyramid] != nil ? @(_field->itsKey) : nil);
+		itsCenterBeforeViewer	= [_fieldView center];
+	}
 	[[NSUserDefaults standardUserDefaults] setBool:aFlag forKey:kPrefViewerMode];
 	[_fieldView setViewerMode:aFlag];
 	itsViewerPyramid	= [_fieldView pyramid];	//	the field shown keeps its scale and place
 	itsLastFieldOfView	= -1.0;					//	and out of the viewer mode follows the main view again at once
 	[self followMainView];
+	if ( ! aFlag )
+	{
+		if (theWasOnFlag && _field != NULL && [itsKeyBeforeViewer isEqualToString:@(_field->itsKey)])
+			[_fieldView setCenter:itsCenterBeforeViewer];
+		itsKeyBeforeViewer = nil;
+	}
 	[self refreshViewerControls];
 }
 
@@ -6145,13 +6362,15 @@ static NSString *ZoomPercentText(double aPercent)
 
 - (void)zoomButtonPressed:(id)sender
 {
-	double	theSize	= fabs([_fieldView lastZoomSpeed]);
+	//	Since version 6.3.15, Zoom Out and Zoom In stop the zoom that they started when they're pressed again.
+	double	theSize		= fabs([_fieldView lastZoomSpeed]),
+			theSpeed	= [_fieldView zoomSpeed];
 
 	switch ([sender tag])
 	{
-		case 0:		[_fieldView setZoomSpeed:-theSize];	break;
-		case 2:		[_fieldView setZoomSpeed:+theSize];	break;
-		default:	[_fieldView setZoomSpeed:0.0];		break;
+		case 0:		[_fieldView setZoomSpeed:(theSpeed < 0.0 ? 0.0 : -theSize)];	break;
+		case 2:		[_fieldView setZoomSpeed:(theSpeed > 0.0 ? 0.0 : +theSize)];	break;
+		default:	[_fieldView setZoomSpeed:0.0];									break;
 	}
 	[self refreshViewerControls];
 	[_window makeFirstResponder:_fieldView];
@@ -6184,14 +6403,24 @@ static NSString *ZoomPercentText(double aPercent)
 				theSize			= fabs([_fieldView lastZoomSpeed]),
 				thePercent		= 100.0 * [_fieldView pointsPerPixel] * ([_window backingScaleFactor] > 0.0 ? [_window backingScaleFactor] : 1.0),
 				theValue		= ZoomSliderValue(theSize);
-	NSString	*theText;
+	NSString	*theText,
+				*theReason		= (theViewerFlag ? nil : @"Viewer mode is off");
 
+	//	Since version 6.3.15 Zoom Out and Zoom In are on while they zoom, and Stop is dimmed while nothing does.
 	[itsViewerCheckbox setState:(theViewerFlag ? NSControlStateValueOn : NSControlStateValueOff)];
-	for (NSButton *theButton in itsZoomButtons)
-		[theButton setEnabled:theViewerFlag];
-	[itsSpeedSlider setEnabled:theViewerFlag];
-	[itsWholeFieldButton setEnabled:theViewerFlag];
-	[itsMatchButton setEnabled: ! theViewerFlag];
+	SetOnOffButton(itsZoomButtons[0], theSpeed < 0.0, @"Zoom Out", nil);
+	[itsZoomButtons[0] setExplanation:@"Zooms out steadily until the whole field is half as large as the window. Press it again to stop; R turns the "
+									  @"zoom around." dimmedBecause:theReason];
+	[itsZoomButtons[1] setExplanation:@"Stops the zoom where it is. Space does the same, and pressed again it goes on."
+						dimmedBecause:(theReason != nil ? theReason : theSpeed == 0.0 ? @"nothing is zooming" : nil)];
+	SetOnOffButton(itsZoomButtons[2], theSpeed > 0.0, @"Zoom In", nil);
+	[itsZoomButtons[2] setExplanation:@"Zooms in steadily, until each pixel of the image covers 16 pixels of the screen. Press it again to stop; R turns "
+									  @"the zoom around." dimmedBecause:theReason];
+	[itsSpeedSlider setExplanation:@"Sets how fast the zoom goes, from a doubling of the size every 20 seconds to two doublings a second. The keys > and "
+								   @"< change it too." dimmedBecause:theReason];
+	[itsWholeFieldButton setExplanation:@"Fits the whole field into the window. Use it when you have lost your place; the 0 key does the same."
+						  dimmedBecause:theReason];
+	[self refreshMatchButton];
 	if (fabs([itsSpeedSlider doubleValue] - theValue) > 1e-6 && ([NSEvent pressedMouseButtons] & 1) == 0)
 		[itsSpeedSlider setDoubleValue:theValue];
 
@@ -6241,14 +6470,16 @@ static NSString *ZoomPercentText(double aPercent)
 
 - (void)rebuildBlinkMenu
 {
-	//	Step F:  Blink with each sky map, and Stop Blinking.
+	//	Step F:  Blink with each sky map, and Stop Blinking.  Since version 6.3.15 the map that the field
+	//	blinks with is checked, and choosing it again stops;  and the pull-down's name says that it blinks.
 	NSMenu			*theMenu		= [[NSMenu alloc] initWithTitle:@"Blink"];
 	NSMenuItem		*theItem;
-	bool			theKnownFlag	= [_fieldView hasSkyMapping];
+	bool			theKnownFlag	= [_fieldView hasSkyMapping],
+					theOnFlag		= ([_fieldView blinking] || itsBlinkRequest != nil);
 	unsigned int	i;
 
 	[theMenu setAutoenablesItems:NO];
-	[theMenu addItemWithTitle:@"Blink" action:NULL keyEquivalent:@""];	//	the pull-down's own title
+	[theMenu addItemWithTitle:(theOnFlag ? @"Blinking" : @"Blink") action:NULL keyEquivalent:@""];	//	the pull-down's own title
 	for (i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
 	{
 		theItem = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"Blink with %@", DeepFieldText(gDeepFieldSkyMaps[i].itsName)]
@@ -6256,6 +6487,9 @@ static NSString *ZoomPercentText(double aPercent)
 		[theItem setTarget:self];
 		[theItem setTag:(NSInteger) i];
 		[theItem setEnabled:theKnownFlag];
+		[theItem setState:(theOnFlag && itsBlinkMapNumber == i + 1 ? NSControlStateValueOn : NSControlStateValueOff)];
+		[theItem setExplanation:[NSString stringWithFormat:@"Shows the field and %@'s picture of the same place by turns. Only the field's place on the "
+									@"sky is sent; choose it again to stop.", DeepFieldText(gDeepFieldSkyMaps[i].itsShortName)]];
 		[theMenu addItem:theItem];
 	}
 	if ( ! theKnownFlag )
@@ -6268,7 +6502,8 @@ static NSString *ZoomPercentText(double aPercent)
 	theItem = [[NSMenuItem alloc] initWithTitle:@"Stop Blinking" action:@selector(blinkChosen:) keyEquivalent:@""];
 	[theItem setTarget:self];
 	[theItem setTag:-1];
-	[theItem setEnabled:([_fieldView blinking] || itsBlinkRequest != nil)];
+	[theItem setEnabled:theOnFlag];
+	[theItem setExplanation:@"Shows the field alone again. Use it when you have finished comparing the two pictures."];
 	[theMenu addItem:theItem];
 	[itsBlinkButton setMenu:theMenu];
 	[itsBlinkButton setAutoenablesItems:NO];
@@ -6276,7 +6511,8 @@ static NSString *ZoomPercentText(double aPercent)
 
 - (void)blinkChosen:(NSMenuItem *)sender
 {
-	if ([sender tag] >= 0 && [sender tag] < NUM_DEEP_FIELD_SKY_MAPS)
+	if ([sender tag] >= 0 && [sender tag] < NUM_DEEP_FIELD_SKY_MAPS
+	 && ! (([_fieldView blinking] || itsBlinkRequest != nil) && itsBlinkMapNumber == (unsigned int) [sender tag] + 1))
 		[self startBlinkingWithMap:(unsigned int) [sender tag]];
 	else
 	{
@@ -6338,7 +6574,8 @@ static NSString *ZoomPercentText(double aPercent)
 	theRequest = [[DeepFieldCutoutRequest alloc] initWithMap:@(gDeepFieldSkyMaps[aMap].itsID)
 													   place:[NSString stringWithFormat:@"%.8f %+.8f", theRA, theDec]
 												 fieldOfView:theFieldOfView width:n height:n];
-	itsBlinkRequest	= theRequest;
+	itsBlinkRequest		= theRequest;
+	itsBlinkMapNumber	= aMap + 1;	//	since version 6.3.15
 	itsBlinkNote	= [NSString stringWithFormat:@"Blink:  asking CDS for %@'s picture of this place\u2026", DeepFieldText(gDeepFieldSkyMaps[aMap].itsShortName)];
 	[self refreshInfo];
 	[theRequest startWithStatus:^(NSString *aStatus){}
@@ -6380,6 +6617,7 @@ static NSString *ZoomPercentText(double aPercent)
 	{
 		if (theImage != NULL)
 			CGImageRelease(theImage);
+		itsBlinkMapNumber = 0;
 		itsBlinkNote = [NSString stringWithFormat:@"No blinking:  %@", anError != nil ? anError : @"CDS's picture couldn't be read or placed."];
 		[self refreshInfo];
 		[self rebuildBlinkMenu];
@@ -6408,8 +6646,9 @@ static NSString *ZoomPercentText(double aPercent)
 	[itsBlinkTimer invalidate];
 	itsBlinkTimer	= nil;
 	[itsBlinkRequest cancel];
-	itsBlinkRequest	= nil;
-	itsBlinkNote	= nil;
+	itsBlinkRequest		= nil;
+	itsBlinkMapNumber	= 0;
+	itsBlinkNote		= nil;
 	[_fieldView setBlinkImage:NULL transform:CGAffineTransformIdentity labels:nil];
 }
 
@@ -6440,16 +6679,17 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	NSMenuItem		*theItem;
 	NSArray			*theItems		= @[
 		@[@"Redshifts from NED",							kItemMarksOnOff,	@(theOnFlag),
-		  @"Asks NED once for each field shown while this is on:  only the field's place on the sky is sent."],
+		  @"Rings each object whose redshift NED, the NASA/IPAC Extragalactic Database, knows; choose it again to remove the rings. Only the field's place on the sky is sent."],
 		@[@"Include Uncertain and Photometric Redshifts",	kItemMarksAll,		@([theDefaults boolForKey:kPrefMarksAll]),
-		  @"Also marks, with dashed rings, the redshifts that NED flags as uncertain, photometric or estimated."],
+		  @"Adds dashed rings for the redshifts that NED calls uncertain, photometric or estimated. Use it when you want every object that has any redshift at all."],
 		@[@"Write Each Redshift beside Its Mark",			kItemMarksNumbers,	@([theDefaults boolForKey:kPrefMarksNumbers]),
-		  @"Up to 400 marks in sight;  the pointer on a mark always shows what NED says of it."],
+		  @"Writes the redshift beside each ring, for up to 400 rings in sight. Without it, the pointer on a ring shows what NED says of it."],
 		@[@"Ask NED Again",									kItemMarksAgain,	@NO,
-		  @"Forgets NED's answer for this field, and asks again."]];
+		  @"Forgets NED's answer for this field and asks once more. Use it when NED could not be reached, or to get newer redshifts."]];
 
 	[theMenu setAutoenablesItems:NO];
-	[theMenu addItemWithTitle:@"Marks" action:NULL keyEquivalent:@""];	//	the pull-down's own title
+	[theMenu addItemWithTitle:(theOnFlag ? @"Marks \u2713" : @"Marks") action:NULL keyEquivalent:@""];	//	the pull-down's own title,
+																									//		since version 6.3.15 checked while they're on
 	for (NSArray *theEntry in theItems)
 	{
 		if ([theEntry[1] isEqualToString:kItemMarksAgain])
@@ -6466,7 +6706,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 							 [theEntry[1] isEqualToString:kItemMarksAgain] ? (theOnFlag && _field != NULL
 								&& (itsRedshiftLists[RedshiftListKey(@(_field->itsKey), false)] != nil || itsRedshiftLists[RedshiftListKey(@(_field->itsKey), true)] != nil)) :
 							 theOnFlag)];
-		[theItem setToolTip:theEntry[3]];
+		[theItem setExplanation:theEntry[3]];
 		[theMenu addItem:theItem];
 	}
 	[_marksButton setMenu:theMenu];
@@ -6497,7 +6737,8 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		[theItem setTarget:self];
 		[theItem setRepresentedObject:m];
 		[theItem setIndentationLevel:1];
-		[theItem setToolTip:@"Brings this object to the middle of the window, at the same scale, and shows what NED says of it."];
+		[theItem setExplanation:@"Brings this object to the middle of the window, at the same scale, and shows what NED says of it. Use it to look at the "
+								@"most distant galaxies one by one."];
 		[aMenu addItem:theItem];
 	}
 }
@@ -6868,6 +7109,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		[self refreshMarkColors];
 	[self refreshViewerControls];	//	since version 6.2.2
 	[self refreshSyntheticControls];	//	since version 6.3.13
+	[self refreshDownloadsButton];	//	since version 6.3.15
 }
 
 - (void)closeWindow
@@ -6882,10 +7124,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 
 - (bool)isInSight	//	since version 6.3.9
 {
-	return [_window isVisible]
-		&& ! [_window isMiniaturized]
-		&& [_window isOnActiveSpace]
-		&& ([_window occlusionState] & NSWindowOcclusionStateVisible) != 0;
+	return WindowIsInSight(_window);
 }
 
 - (void)showOrCloseWindow	//	since version 6.3.9
@@ -6894,6 +7133,64 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		[self closeWindow];
 	else
 		[self showWindow];
+}
+
+- (NSDictionary *)windowState	//	since version 6.3.15
+{
+	NSMutableDictionary	*theState	= [NSMutableDictionary dictionary];
+
+	theState[@"open"]			= @([_window isVisible] || [_window isMiniaturized]);
+	theState[@"docked"]			= @([_window isMiniaturized]);
+	theState[@"placed"]			= @(itsPlacedFlag);
+	theState[@"frame"]			= [NSValue valueWithRect:[_window frame]];
+	theState[@"viewer"]			= @([_fieldView viewerMode]);
+	theState[@"scale"]			= @([_fieldView pointsPerPixel]);
+	theState[@"center"]			= [NSValue valueWithPoint:[_fieldView center]];
+	theState[@"match center"]	= [NSValue valueWithPoint:itsCenterBeforeMatch];
+	theState[@"viewer center"]	= [NSValue valueWithPoint:itsCenterBeforeViewer];
+	if (_field != NULL)
+		theState[@"field"]		= @(_field->itsKey);
+	if (itsMatchKey != nil)
+		theState[@"match field"]	= itsMatchKey;
+	if (itsKeyBeforeViewer != nil)
+		theState[@"viewer field"]	= itsKeyBeforeViewer;
+	return theState;
+}
+
+- (void)restoreWindowState:(NSDictionary *)aState	//	since version 6.3.15
+{
+	//	The main view's width has gone back to what it was already, so that this window's scale, which
+	//	follows it but in the viewer mode, goes back too.
+	NSString	*theKey	= aState[@"field"];
+
+	if (aState == nil)
+		return;
+	if (theKey != nil && DeepFieldWithKey(theKey) != NULL && (_field == NULL || ! [theKey isEqualToString:@(_field->itsKey)]))
+		[self chooseFieldWithKey:theKey];
+	if ([aState[@"viewer"] boolValue] != [_fieldView viewerMode])
+		[self setViewerMode:[aState[@"viewer"] boolValue]];
+	[self followMainView];
+	if ([_fieldView pyramid] != nil && _field != NULL && [theKey isEqualToString:@(_field->itsKey)])
+	{
+		if ([_fieldView viewerMode])
+			[_fieldView setPointsPerPixel:[aState[@"scale"] doubleValue]];
+		[_fieldView setCenter:[aState[@"center"] pointValue]];
+	}
+	itsMatchKey				= aState[@"match field"];
+	itsCenterBeforeMatch	= [aState[@"match center"] pointValue];
+	itsKeyBeforeViewer		= aState[@"viewer field"];
+	itsCenterBeforeViewer	= [aState[@"viewer center"] pointValue];
+
+	if ( ! [aState[@"open"] boolValue] )
+		[self closeWindow];
+	if ( ! ([_window styleMask] & NSWindowStyleMaskFullScreen) )
+	{
+		[_window setFrame:[aState[@"frame"] rectValue] display:[_window isVisible]];
+		itsPlacedFlag = [aState[@"placed"] boolValue];
+	}
+	if ([aState[@"docked"] boolValue])
+		[_window miniaturize:nil];
+	[self refreshViewerControls];
 }
 
 - (void)windowWillClose:(NSNotification *)aNotification
@@ -7893,7 +8190,7 @@ static bool DeepFieldWindowWasUsed(void)
 	NSCountedSet<NSString *>	*itsMemoryStops;	//	the fields whose preparation a shortage of memory stopped
 	NSMutableDictionary<NSString *, NSString *>	*itsFailures;	//	the fields whose preparation failed, with why:
 														//		not tried again ahead of time while the program runs
-	bool						itsDownloadsAskedFlag;	//	with Save downloads off, the fields not on this Mac were asked for
+	bool						itsDownloadsAskedFlag;	//	with "Download only when I ask" off, the fields not on this Mac were asked for
 }
 
 + (DeepFieldPreparer *)sharedPreparer
@@ -8638,11 +8935,11 @@ void DeepFieldSetPanelChoice(
 	NSArray<NSArray *>	*theChoices	=
 	@[
 		@[@(DeepFieldPanelHides),		@"Hide the Deep Tiling Panel",
-			@"The panel hides while the Deep Field window is in front, and comes back when you click the main window.  The Maps window does as the panel does."],
+			@"Hides the panel and the maps while the Deep Field window is in front. Click the main window to bring them back."],
 		@[@(DeepFieldPanelGoesBehind),	@"Put the Deep Tiling Panel Behind It",
-			@"The panel goes behind the Deep Field window while that is in front, and comes back in front when you click the main window.  The Maps window does as the panel does."],
+			@"Puts the panel and the maps behind the Deep Field window while that is in front. Click the main window to bring them to the front again."],
 		@[@(DeepFieldPanelStays),		@"Keep the Deep Tiling Panel in Front",
-			@"The panel stays in front of every window of the program, as up to version 6.3.10.  The Maps window does as the panel does."]
+			@"Keeps the panel and the maps in front of every window of the program. Use it to change settings while you look at a field."]
 	];
 	NSMenuItem	*theItem;
 
@@ -8651,7 +8948,7 @@ void DeepFieldSetPanelChoice(
 		theItem = [[NSMenuItem alloc] initWithTitle:theChoice[1] action:@selector(choosePanelChoice:) keyEquivalent:@""];
 		[theItem setTarget:(id)[DeepFieldPanelMinder class]];
 		[theItem setTag:[theChoice[0] integerValue]];
-		[theItem setToolTip:theChoice[2]];
+		[theItem setExplanation:theChoice[2]];
 		[aMenu addItem:theItem];
 	}
 }
@@ -8710,7 +9007,7 @@ static NSTextField *DLText(NSString *aText, CGFloat aSize, bool aBoldFlag, bool 
 static CGFloat DLPlace(NSView *aView, NSTextField *aLabel, CGFloat x, CGFloat y, CGFloat aWidth, NSUInteger aMaxLines)
 {
 	//	Puts the label at (x, y) from the top of aView, aWidth wide, its text wrapped on at most aMaxLines lines
-	//	(0 for any number, else the last one cut short, the whole text in its tip);  returns its height.
+	//	(0 for any number, else the last one cut short, and then its explanation is the whole text);  returns its height.
 	CGFloat	h,
 			theLine;
 
@@ -8723,7 +9020,7 @@ static CGFloat DLPlace(NSView *aView, NSTextField *aLabel, CGFloat x, CGFloat y,
 		{
 			[aLabel setMaximumNumberOfLines:(NSInteger) aMaxLines];
 			[[aLabel cell] setTruncatesLastVisibleLine:YES];
-			[aLabel setToolTip:[aLabel stringValue]];
+			[aLabel setExplanation:[aLabel stringValue]];	//	version 6.3.15 (a tool tip, up to version 6.3.14)
 			h = aMaxLines * theLine + 2.0;
 		}
 	}
@@ -8735,6 +9032,24 @@ static CGFloat DLPlace(NSView *aView, NSTextField *aLabel, CGFloat x, CGFloat y,
 static bool FieldComesByDownload(const DeepFieldInfo *aField)	//	from its address, by this program
 {
 	return aField->itsSource != DeepFieldManual && aField->itsSource != DeepFieldOpened && aField->itsURL[0] != 0;
+}
+
+static NSString *FieldButtonExplanation(NSString *aTitle)
+{
+	//	Since version 6.3.15:  what a field's button does, by its name, in this window's rows and on the card
+	//	that the Deep Field window shows for a field that isn't on this Mac.
+	NSDictionary<NSString *, NSString *>	*theTexts	=
+	@{
+		@"Download"			: @"Downloads this field's file, checks it and keeps it on this Mac. Use it to look at the field in the Deep Field window.",
+		@"Resume"			: @"Goes on with this field's download from where it stopped. What has come so far isn't downloaded again.",
+		@"Try Again"		: @"Tries this field's download once more. A website that refused the file now may give it later.",
+		@"Cancel"			: @"Stops this field's download and removes what has come of it. You can start it again at any time.",
+		@"Remove"			: @"Deletes this field's downloaded file from this Mac to free disk space. You can download it again at any time.",
+		@"Add File\u2026"	: @"Adds this field from a file on this Mac, which is checked and copied. Use it when you have the file already, from a web browser or another Mac.",
+		@"Open Page"		: @"Shows the field's page in your web browser. Download the file there, then add it here with Add File."
+	};
+
+	return theTexts[aTitle];
 }
 
 static unsigned int CountPreparedFields(unsigned int *aPresent)
@@ -8773,6 +9088,10 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	double						itsSetKeepFree;		//	since version 6.3.11:  what each of the set's downloads leaves free on the disk,
 	bool						itsEverythingFlag;	//		and whether it's every field's, ahead of time:  a field that doesn't
 	NSMutableArray<NSString *>	*itsPassedOver;		//		come is passed over (these), and the others come
+	bool						itsOwnDownloadFlag;	//	since version 6.3.15:  the set waits for a field that its own row's Download brings,
+													//		which goes on when the set is cancelled
+	NSInteger					itsSetBefore;		//	since version 6.3.15:  the set that Get Everything Ready found being downloaded, -1 when
+													//		none:  it goes on when Get Everything Ready is turned off
 	DeepFieldSpeedTest			*itsSpeedTest;
 	NSString					*itsSpeedMessage;
 	double						itsPreparedBytes;	//	the prepared images' size, as last measured (since version 6.3.11),
@@ -8800,6 +9119,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		itsRefused		= [NSMutableSet set];
 		itsQueue		= [NSMutableArray array];
 		itsPassedOver	= [NSMutableArray array];
+		itsSetBefore	= -1;
 		itsSetKeepFree	= DL_KEEP_FREE;
 		//	Since version 6.3.11 a window like the program's others, which doesn't float over them (a panel
 		//	still, for the tests, which ask for -panel).
@@ -8829,6 +9149,19 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	if ( ! [_panel isVisible] || ! DeepFieldWindowIsReachable(_panel) )	//	since version 6.3.9:  or off the screens
 		[_panel center];
 	[_panel makeKeyAndOrderFront:nil];
+}
+
+- (bool)isInSight	//	since version 6.3.15
+{
+	return WindowIsInSight(_panel);
+}
+
+- (void)showOrCloseWindow	//	since version 6.3.15:  the command and the Deep Field window's button turn the window on and off
+{
+	if ([self isInSight])
+		[_panel close];
+	else
+		[self showWindow];
 }
 
 - (void)libraryChanged:(NSNotification *)aNotification
@@ -8969,7 +9302,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 
 - (NSString *)everythingText:(bool *)aReadyFlag
 {
-	//	What Get Everything Ready would do, or that everything is ready.
+	//	What Get Everything Ready would do, or what it does, or that everything is ready.
 	NSMutableArray<NSString *>	*theKeys	= [NSMutableArray array];
 	unsigned int				thePresent,
 								thePrepared	= CountPreparedFields(&thePresent);
@@ -8985,6 +9318,11 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	if (itsEverythingFlag)
 		return @"Getting everything ready:  the fields not on this Mac are downloading, one after another (see \u201CAll\u201D "
 				@"below), and each field's image is prepared once it's here.";
+	if ([self everythingIsOn])	//	since version 6.3.15
+		return ([[DeepFieldPreparer sharedPreparer] preparingKey] != nil ?
+			[NSString stringWithFormat:@"Getting everything ready:  the fields' images are being prepared, one after another "
+				@"(%u of the %u on this Mac are).", thePrepared, thePresent] :
+			@"Get Everything Ready is on, and nothing is under way now.  The lines below say what isn't ready, and why.");
 	theTime = ([theKeys count] > 0 ? [self timeText:theBytes] : nil);
 	return [NSString stringWithFormat:@"%@prepares the image of every field ahead of time (%u of the %u on this Mac are "
 				@"prepared), so that each field shows the moment you choose it.  It turns both switches below off.",
@@ -8995,8 +9333,8 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 				thePrepared, thePresent];
 }
 
-- (CGFloat)addSwitch:(NSString *)aTitle key:(NSString *)aKey on:(bool)anOnFlag text:(NSString *)aText tag:(NSInteger)aTag
-				  to:(NSView *)aView top:(CGFloat)y
+- (CGFloat)addSwitch:(NSString *)aTitle key:(NSString *)aKey on:(bool)anOnFlag text:(NSString *)aText
+		 explanation:(NSString *)anExplanation tag:(NSInteger)aTag to:(NSView *)aView top:(CGFloat)y
 {
 	//	A switch with its title, "(chosen for this Mac)" until you set it, and what it does below;  returns its height.
 	NSButton	*theBox		= [NSButton checkboxWithTitle:aTitle target:self action:@selector(switchChanged:)];
@@ -9007,13 +9345,14 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	[theBox setFont:[NSFont boldSystemFontOfSize:DL_HEADING_SIZE]];
 	[theBox setState:(anOnFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 	[theBox setTag:aTag];
+	[theBox setExplanation:anExplanation];
 	[theBox sizeToFit];
 	[theBox setFrameOrigin:NSMakePoint(DL_MARGIN, y)];
 	[aView addSubview:theBox];
 	if (DeepFieldSwitchIsChosenForMac(aKey))
 	{
 		theNote = DLText(@"(chosen for this Mac)", DL_TEXT_SIZE, false, true);
-		[theNote setToolTip:@"Chosen from this Mac's memory and the space free on its disk.  Click the switch to choose for yourself."];
+		[theNote setExplanation:@"The program chose this from the space free on this Mac's disk. Click the switch to choose for yourself."];
 		(void) DLPlace(aView, theNote, NSMaxX([theBox frame]) + 8.0, y + 0.5 * (NSHeight([theBox frame]) - 18.0), 260.0, 1);
 	}
 	h = NSHeight([theBox frame]) + 2.0;
@@ -9039,7 +9378,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	NSString			*theStatus,
 						*theKey,
 						*theTime,
-						*theTip;
+						*theText;
 	NSDate				*theSpeedDate;
 	NSMutableArray<NSString *>	*theKeys;
 	NSMutableArray<NSButton *>	*theButtons;
@@ -9060,6 +9399,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	bool				theHereFlag,
 						theDownloadingFlag,
 						theReadyFlag,
+						theOnFlag,
 						thePageFlag;
 	NSRect				theFrame,
 						theNewFrame;
@@ -9072,12 +9412,20 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	theContent = [[DeepFieldFlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, 2000.0)];
 	y = DL_MARGIN;
 
-	//	Since version 6.3.11:  Get Everything Ready, ...
-	theStatus = [self everythingText:&theReadyFlag];
-	theButton = [self button:@"Get Everything Ready" action:@selector(getEverythingReady:) key:nil];
-	[theButton setEnabled:( ! theReadyFlag )];
-	[theButton setToolTip:@"Turns Save downloads and Save disk space off, downloads every field that isn't on this Mac, "
-						  @"and prepares every field's image, as far as the limits for this Mac allow."];
+	//	Since version 6.3.11:  Get Everything Ready, since version 6.3.15 an on/off button, ...
+	theStatus	= [self everythingText:&theReadyFlag];
+	theOnFlag	= [self everythingIsOn];
+	theText		= ( ! theOnFlag ? @"Get Everything Ready" : theReadyFlag ? @"Stop Keeping Everything Ready" : @"Stop Getting Everything Ready");
+	theButton	= [self button:theText action:@selector(everythingPressed:) key:nil];
+	if (theOnFlag)
+		SetOnOffButton(theButton, true, theText,
+			@"Stops these downloads and turns the two switches below back to how they were. Use it when this takes too long or too much room.");
+	else
+	{
+		SetOnOffButton(theButton, false, theText, nil);
+		[theButton setExplanation:@"Downloads every field that isn't on this Mac and prepares every picture ahead of time. Use it so that each field shows the moment you choose it."
+				   dimmedBecause:(theReadyFlag ? @"everything is ready" : nil)];
+	}
 	[theButton setFrameOrigin:NSMakePoint(DL_MARGIN, y)];
 	[theContent addSubview:theButton];
 	x = NSMaxX([theButton frame]) + 14.0;
@@ -9085,15 +9433,18 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	y += fmax(NSHeight([theButton frame]), h + 2.0) + DL_GAP;
 
 	//	... the two switches, ...
-	y += [self addSwitch:@"Save downloads" key:kPrefSaveDownloads on:DeepFieldSaveDownloads()
+	//	(up to version 6.3.14 the first was named "Save downloads")
+	y += [self addSwitch:@"Download only when I ask" key:kPrefSaveDownloads on:DeepFieldSaveDownloads()
 				text:[NSString stringWithFormat:@"On:  a field is downloaded only when you ask for it.  Off:  every field that "
 						@"isn't on this Mac is downloaded ahead of time, as far as that leaves %@ free on the disk.",
 						DiskSizeText(theLimits.itsKeepFree)]
+		 explanation:@"On, a field is downloaded only when you ask for it. Turn it off to have every field downloaded ahead of time."
 				 tag:0 to:theContent top:y] + DL_GAP;
 	y += [self addSwitch:@"Save disk space" key:kPrefSaveDiskSpace on:DeepFieldSaveDiskSpace()
 				text:[NSString stringWithFormat:@"On:  a field's image is prepared when it's first shown, which takes a moment, and only "
 						@"the prepared images of the fields shown last are kept, up to %@.  Off:  every field's image is prepared "
 						@"ahead of time and kept.", DiskSizeText(theLimits.itsSavedPrepared)]
+		 explanation:@"On, a field's picture is prepared when you first show it, and only the latest few are kept. Turn it off to have every picture ready and kept."
 				 tag:1 to:theContent top:y] + DL_GAP;
 
 	//	... this Mac's memory and disk, and the limits they give, ...
@@ -9124,29 +9475,30 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	{
 		theKeys		= [NSMutableArray array];
 		theStatus	= [self textOfSet:&gDeepFieldSets[i] toDownload:theKeys bytes:&theBytes];
-		theTip		= [NSString stringWithFormat:@"%@:  %@.\n%@\n", DeepFieldText(gDeepFieldSets[i].itsName), DeepFieldText(gDeepFieldSets[i].itsDescription), theStatus];
-		for (NSValue *theValue in DeepFieldSetFields(&gDeepFieldSets[i]))
-			theTip = [theTip stringByAppendingFormat:@"\n%@, %@", DeepFieldText(((const DeepFieldInfo *) [theValue pointerValue])->itsName),
-							DeepFieldBytesText(1e6 * ((const DeepFieldInfo *) [theValue pointerValue])->itsMegabytes)];
+		theText		= [NSString stringWithFormat:@"This set holds %@. Its Download button brings those that aren't on this Mac, one after another.",
+							DeepFieldText(gDeepFieldSets[i].itsDescription)];
 		if (itsSetName != nil && [itsSetName isEqualToString:@(gDeepFieldSets[i].itsName)])
+		{
 			theButton = [self button:@"Cancel" action:@selector(cancelSet:) key:nil];
+			[theButton setExplanation:@"Stops this set's downloads. The fields that have come stay on this Mac."];
+		}
 		else
 		{
 			theButton = [self button:@"Download" action:@selector(downloadSet:) key:nil];
-			[theButton setEnabled:([theKeys count] > 0 && itsSetName == nil)];
+			[theButton setExplanation:[NSString stringWithFormat:@"Downloads, one after another, the fields of this set that aren't on this Mac. "
+										@"The set holds %@.", DeepFieldText(gDeepFieldSets[i].itsDescription)]
+					   dimmedBecause:([theKeys count] == 0 ? @"they are all here" : itsSetName != nil ? @"another set is being downloaded" : nil)];
 		}
 		[theButton setTag:(NSInteger) i];
-		[theButton setToolTip:theTip];
 		[theButton setFrameOrigin:NSMakePoint(DL_MARGIN + w - NSWidth([theButton frame]), y)];
 		[theContent addSubview:theButton];
 		h = NSHeight([theButton frame]);
 		theLabel = DLText(@(gDeepFieldSets[i].itsName), DL_TEXT_SIZE, true, false);
-		[theLabel setToolTip:theTip];
+		[theLabel setExplanation:theText];
 		(void) DLPlace(theContent, theLabel, DL_MARGIN, y + 0.5 * h - 9.0, 64.0, 1);
 		theLabel = DLText(theStatus, DL_TEXT_SIZE, false, false);
+		[theLabel setExplanation:theText];
 		(void) DLPlace(theContent, theLabel, DL_MARGIN + 70.0, y + 0.5 * h - 9.0, w - 70.0 - NSWidth([theButton frame]) - 10.0, 1);
-		if ([theLabel toolTip] == nil)
-			[theLabel setToolTip:theTip];
 		y += h + 4.0;
 	}
 
@@ -9161,7 +9513,9 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 																dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle] : @"before"] :
 				 @"Speed:  not measured yet, so no times are given.");
 	theButton = [self button:(itsSpeedTest != nil ? @"Stop" : @"Measure Speed") action:@selector(measureSpeed:) key:nil];
-	[theButton setToolTip:@"Downloads up to 16 MB of a field from NASA, for at most 10 seconds, and keeps nothing of it."];
+	[theButton setExplanation:(itsSpeedTest != nil ?
+		@"Stops measuring. A speed measured before stays as it was." :
+		@"Times a download from NASA, at most 16 MB in 10 seconds, of which nothing is kept. Use it to see about how long each field would take.")];
 	[theButton setFrameOrigin:NSMakePoint(DL_MARGIN + w - NSWidth([theButton frame]), y)];
 	[theContent addSubview:theButton];
 	h = DLPlace(theContent, DLText(theStatus, DL_TEXT_SIZE, false, false), DL_MARGIN, y + 2.0, w - NSWidth([theButton frame]) - 10.0, 2);
@@ -9240,13 +9594,8 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 				theButton = [self button:([itsRefused containsObject:theKey] ? @"Try Again" : thePart > 0 ? @"Resume" : @"Download")
 								  action:@selector(download:) key:theKey];
 			theSecond = [self button:@"Add File\u2026" action:@selector(addFile:) key:theKey];
-			[theSecond setToolTip:(thePageFlag ? @"Adds the file that you downloaded from the field's page.  The file is checked, and copied." :
-									@"Adds the field's file from this Mac, if it was downloaded before.  The file is checked, and copied.")];
 			if (thePageFlag)
-			{
 				theThird = [self button:@"Open Page" action:@selector(openPage:) key:theKey];
-				[theThird setToolTip:@"Shows the field's page in your web browser."];
-			}
 		}
 		for (NSButton *b in @[theButton != nil ? theButton : [NSNull null], theSecond != nil ? theSecond : [NSNull null],
 							  theThird != nil ? theThird : [NSNull null]])
@@ -9255,6 +9604,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		x = DL_MARGIN + w;
 		for (NSButton *b in theButtons)
 		{
+			[b setExplanation:FieldButtonExplanation([b title])];
 			x -= NSWidth([b frame]);
 			[b setFrameOrigin:NSMakePoint(x, h + 0.5 * (DL_ROW_HEIGHT - NSHeight([b frame])))];
 			[theDocument addSubview:b];
@@ -9296,8 +9646,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		itsPreparedDate		= [NSDate date];
 	}
 	theButton = [self button:@"Clear Prepared Images" action:@selector(clearPrepared:) key:nil];
-	[theButton setToolTip:@"Frees the disk space of the prepared images;  each field is prepared again when it's next shown, "
-						  @"or ahead of time if Save disk space is off."];
+	[theButton setExplanation:@"Deletes the prepared pictures to free disk space; the fields themselves stay. A picture is made again when its field is next shown, or ahead of time unless Save disk space is on."];
 	[theButton setFrameOrigin:NSMakePoint(DL_MARGIN + w - NSWidth([theButton frame]), y)];
 	[theContent addSubview:theButton];
 	h = DLPlace(theContent, DLText([NSString stringWithFormat:@"Downloaded and added fields are kept in %@.  Prepared images, "
@@ -9450,10 +9799,21 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		itsSetName			= @(gDeepFieldSets[theIndex].itsName);
 		itsSetKeepFree		= DL_KEEP_FREE;
 		itsEverythingFlag	= false;
+		itsSetBefore		= -1;
 		[itsQueue setArray:theKeys];
 		[self downloadNextOfSet];
 	}
 	[self refreshSoon];
+}
+
+- (NSInteger)setBeingDownloaded	//	since version 6.3.15:  its number, -1 when none is
+{
+	NSInteger	i;
+
+	for (i = 0; i < NUM_DEEP_FIELD_SETS; i++)
+		if (itsSetName != nil && [itsSetName isEqualToString:@(gDeepFieldSets[i].itsName)])
+			return i;
+	return -1;
 }
 
 - (void)downloadMissingFieldsKeepingFree:(double)aKeepFree	//	since version 6.3.11
@@ -9465,6 +9825,8 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	double						theBytes;
 
 	(void) [self textOfSet:&gDeepFieldSets[NUM_DEEP_FIELD_SETS - 1] toDownload:theKeys bytes:&theBytes];
+	if ( ! itsEverythingFlag )
+		itsSetBefore = [self setBeingDownloaded];	//	since version 6.3.15
 	if (itsSetName == nil)
 	{
 		if ([theKeys count] == 0)
@@ -9505,7 +9867,8 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 			continue;	//	here by now
 		if (itsDownloaders[theKey] != nil)
 		{
-			itsSetKey = theKey;	//	being downloaded by its own row's Download:  the set waits for it
+			itsSetKey			= theKey;	//	being downloaded by its own row's Download:  the set waits for it
+			itsOwnDownloadFlag	= true;
 			return;
 		}
 		theProblem = [self startDownloadOfField:f keepingFree:itsSetKeepFree];
@@ -9524,13 +9887,15 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 			itsSetName = nil;
 			return;
 		}
-		itsSetKey = theKey;
+		itsSetKey			= theKey;
+		itsOwnDownloadFlag	= false;
 		return;
 	}
 	if (itsSetName != nil)
 		itsSetMessage = (itsEverythingFlag ? [self everythingEndText] : [NSString stringWithFormat:@"\u201C%@\u201D is downloaded.", itsSetName]);
 	itsSetName			= nil;
 	itsSetKey			= nil;
+	itsSetBefore		= -1;
 	itsEverythingFlag	= false;
 }
 
@@ -9569,13 +9934,14 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 							itsSetName, DeepFieldText(f != NULL ? f->itsName : "a field"), anError];
 		[itsQueue removeAllObjects];
 		itsSetName			= nil;
+		itsSetBefore		= -1;
 		itsEverythingFlag	= false;
 	}
 }
 
 - (void)cancelSet:(id)sender
 {
-	NSString	*theKey	= itsSetKey;
+	NSString	*theKey	= (itsOwnDownloadFlag ? nil : itsSetKey);	//	(since version 6.3.15 a download that its own row began goes on)
 
 	if (itsSetName == nil)
 		return;
@@ -9583,33 +9949,87 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	[itsQueue removeAllObjects];
 	itsSetName			= nil;
 	itsSetKey			= nil;
+	itsSetBefore		= -1;
 	itsEverythingFlag	= false;
 	if (theKey != nil)
 		[itsDownloaders[theKey] cancel];
 	[self refreshSoon];
 }
 
-- (void)stopDownloadingAhead	//	since version 6.3.11:  Save downloads was turned on
+- (void)stopDownloadingAhead	//	since version 6.3.11:  "Download only when I ask" was turned on
 {
+	//	Since version 6.3.15 a download under way that the program had begun by itself stops too, since the
+	//	switch turns off what it had turned on.  (Before, that one was the last.)  What you asked for goes on.
+	NSString	*theKey	= (itsOwnDownloadFlag ? nil : itsSetKey);
+
+	if ( ! itsEverythingFlag )
+		return;
+	[self cancelDownloadsOfEverything];
+	itsSetMessage = (theKey != nil && ! [itsSetKey isEqualToString:theKey] ?
+		@"Fields are downloaded only when you ask now, so the download ahead of time has stopped." : nil);
+}
+
+- (void)cancelDownloadsOfEverything	//	since version 6.3.15:  Get Everything Ready was turned off
+{
+	//	The downloads stop at once.  A set that Get Everything Ready found being downloaded goes on, and so does
+	//	a field that its own row's Download brings.
+	NSMutableArray<NSString *>	*theKeys	= [NSMutableArray array];
+	NSString					*theKey		= itsSetKey;
+	double						theBytes;
+
 	if ( ! itsEverythingFlag )
 		return;
 	[itsQueue removeAllObjects];
-	itsSetMessage		= (itsSetKey != nil ? @"Save downloads is on:  the field being downloaded is the last." : nil);
-	itsSetName			= nil;		//	(the download under way ends as any other does)
-	itsSetKey			= nil;
+	itsSetName			= nil;
 	itsEverythingFlag	= false;
+	if (itsSetBefore >= 0)
+	{
+		(void) [self textOfSet:&gDeepFieldSets[itsSetBefore] toDownload:theKeys bytes:&theBytes];
+		itsSetName		= @(gDeepFieldSets[itsSetBefore].itsName);
+		itsSetKeepFree	= DL_KEEP_FREE;
+		itsSetBefore	= -1;
+		if (theKey != nil && [theKeys containsObject:theKey])
+		{
+			[theKeys removeObject:theKey];	//	the field being downloaded is the set's:  it goes on
+			[itsQueue setArray:theKeys];
+			return;
+		}
+		[itsQueue setArray:theKeys];
+	}
+	itsSetKey = nil;
+	if (theKey != nil && ! itsOwnDownloadFlag)
+		[itsDownloaders[theKey] cancel];
+	if (itsSetName != nil)
+		[self downloadNextOfSet];
 }
 
-- (void)getEverythingReady:(id)sender	//	since version 6.3.11
+- (bool)everythingIsOn	//	since version 6.3.15:  Get Everything Ready was turned on, and not off again
 {
-	[self getEverythingReady];
+	return [[NSUserDefaults standardUserDefaults] dictionaryForKey:kPrefBeforeEverything] != nil;
+}
+
+- (void)everythingPressed:(id)sender	//	since version 6.3.15 an on/off button
+{
+	if ([self everythingIsOn])
+		[self stopGettingEverythingReady];
+	else
+		[self getEverythingReady];
 }
 
 - (void)getEverythingReady
 {
 	//	Both switches off, and every field downloaded and prepared, as far as this Mac's limits allow.
-	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSMutableDictionary	*theBefore		= [NSMutableDictionary dictionary];
 
+	if ( ! [self everythingIsOn] )
+	{
+		//	since version 6.3.15:  the switches as they are, for when it's turned off (one that you haven't set isn't among them)
+		for (NSString *theKey in @[kPrefSaveDownloads, kPrefSaveDiskSpace])
+			if ( ! DeepFieldSwitchIsChosenForMac(theKey) )
+				theBefore[theKey] = @([theDefaults boolForKey:theKey]);
+		[theDefaults setObject:theBefore forKey:kPrefBeforeEverything];
+	}
 	[theDefaults setBool:NO  forKey:kPrefSaveDownloads];
 	[theDefaults setBool:NO  forKey:kPrefSaveDiskSpace];
 	[theDefaults setBool:YES forKey:kPrefWindowUsed];
@@ -9618,12 +10038,48 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	[self refreshSoon];
 }
 
+- (void)stopGettingEverythingReady	//	since version 6.3.15
+{
+	//	The downloads stop, and the two switches are as they were.  Fields downloaded stay.  With Save disk space
+	//	off again, as it was, images are still prepared ahead of time, and the message says so.
+	NSUserDefaults	*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSDictionary	*theBefore		= [theDefaults dictionaryForKey:kPrefBeforeEverything];
+
+	if (theBefore == nil)
+		return;
+	for (NSString *theKey in @[kPrefSaveDownloads, kPrefSaveDiskSpace])
+		if ([theBefore[theKey] isKindOfClass:[NSNumber class]])
+			[theDefaults setBool:[theBefore[theKey] boolValue] forKey:theKey];
+		else
+			[theDefaults removeObjectForKey:theKey];
+	[theDefaults removeObjectForKey:kPrefBeforeEverything];
+	[self cancelDownloadsOfEverything];
+	if (DeepFieldSaveDiskSpace())
+		[self savedDiskSpaceTurnedOn];
+	[[DeepFieldPreparer sharedPreparer] passNow];
+	itsSetMessage = (DeepFieldSaveDiskSpace() ? @"The two switches are as they were before Get Everything Ready." :
+						@"The two switches are as they were before Get Everything Ready.  Images are still prepared ahead of time, because "
+						@"Save disk space is off.");
+	[self refreshSoon];
+}
+
+- (void)savedDiskSpaceTurnedOn
+{
+	//	Nothing more is prepared ahead of time, and only the prepared images of the fields shown last are kept.
+	[[DeepFieldPreparer sharedPreparer] stop];
+	(void) [[DeepFieldLibrary sharedLibrary] trimPreparedImagesTo:DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsSavedPrepared
+														  keeping:nil];
+	itsPreparedDate = nil;
+}
+
 - (void)switchChanged:(NSButton *)sender	//	since version 6.3.11
 {
 	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
 	DeepFieldPreparer	*thePreparer	= [DeepFieldPreparer sharedPreparer];
 	bool				theOnFlag		= ([sender state] == NSControlStateValueOn);
 
+	//	Since version 6.3.15:  the switches are your own choice now, so Get Everything Ready is no longer on.
+	[theDefaults removeObjectForKey:kPrefBeforeEverything];
 	if ([sender tag] == 0)
 	{
 		[theDefaults setBool:theOnFlag forKey:kPrefSaveDownloads];
@@ -9636,13 +10092,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	{
 		[theDefaults setBool:theOnFlag forKey:kPrefSaveDiskSpace];
 		if (theOnFlag)
-		{
-			//	nothing more is prepared ahead of time, and only the prepared images of the fields shown last are kept
-			[thePreparer stop];
-			(void) [[DeepFieldLibrary sharedLibrary] trimPreparedImagesTo:DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsSavedPrepared
-																  keeping:nil];
-			itsPreparedDate = nil;
-		}
+			[self savedDiskSpaceTurnedOn];
 		[thePreparer passNow];
 	}
 	[self refreshSoon];
@@ -9674,7 +10124,8 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 									DeepFieldDownloadsController	*c	= theController;
 
 									c->itsSpeedTest		= nil;
-									c->itsSpeedMessage	= (anError != nil ? [NSString stringWithFormat:@"not measured:  %@", anError] : nil);
+									c->itsSpeedMessage	= (anError != nil && ! [anError isEqualToString:@"Cancelled."] ?	//	(stopped, since version
+										[NSString stringWithFormat:@"not measured:  %@", anError] : nil);				//		6.3.15:  the speed measured before shows)
 									[c refreshSoon];
 								}];
 	[itsSpeedTest start];
@@ -10085,6 +10536,7 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 	[theButton setControlSize:NSControlSizeLarge];
 	[theButton setFont:[NSFont systemFontOfSize:DEEP_FIELD_CARD_TEXT_SIZE]];
 	[theButton setTag:[anAction integerValue]];
+	[theButton setExplanation:FieldButtonExplanation(aTitle)];
 	[theButton sizeToFit];
 	[theButton setFrameSize:NSMakeSize(fmax(NSWidth([theButton frame]) + 16.0, 120.0), NSHeight([theButton frame]))];
 	return theButton;
@@ -10550,19 +11002,16 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField)
 
 - (void)addItemsToMenu:(NSMenu *)aMenu
 {
-	NSString	*theHubbleTip	= @"A part of the Hubble Ultra Deep Field (2014) without stars.  "
-								  @"Credit:  NASA, ESA, H. Teplitz and M. Rafelski (IPAC/Caltech), A. Koekemoer (STScI), "
-								  @"R. Windhorst (Arizona State University), and Z. Levay (STScI).",
-				*theGLIMPSETip	= @"The center of Webb\u2019s GLIMPSE field (Abell S1063, 2026), the deepest of the program\u2019s fields.  "
-								  @"Credit:  NASA, ESA, CSA, Vasily Kokorev (UT Austin); Image Processing:  Alyssa Pagan (STScI).",
-				*theRomanTip	= @"A part of Roman\u2019s deep field of Abell 3128 (2026), one of the Roman Space Telescope\u2019s first images.  "
-								  @"Credit:  NASA, Caltech/IPAC, STScI; Image Processing:  Robert Hurt (Caltech/IPAC), Alyssa Pagan (STScI), "
-								  @"Joseph DePasquale (STScI), Dario Fadda (STScI), Vihang Mehta (Caltech/IPAC), Maxime Rizzo (NASA-GSFC).";
+	//	(The pictures' credits are in the Read Me, under The program's icon.  Up to version 6.3.14 they were in
+	//	these items' tips too.)
 	NSArray<NSArray<NSString *> *>	*theChoices	=
 	@[
-		@[DeepFieldIconHubble,	@"Hubble Ultra Deep Field",		theHubbleTip],
-		@[DeepFieldIconGLIMPSE,	@"Webb\u2019s GLIMPSE Field",	theGLIMPSETip],
-		@[DeepFieldIconRoman,	@"Roman\u2019s Deep Field",		theRomanTip],
+		@[DeepFieldIconHubble,	@"Hubble Ultra Deep Field",
+			@"Shows a part of the Hubble Ultra Deep Field as the program's icon in the Dock. The Read Me gives the picture's credit."],
+		@[DeepFieldIconGLIMPSE,	@"Webb\u2019s GLIMPSE Field",
+			@"Shows the center of Webb's GLIMPSE field, the deepest of the program's fields, as its icon in the Dock. The Read Me gives the picture's credit."],
+		@[DeepFieldIconRoman,	@"Roman\u2019s Deep Field",
+			@"Shows a part of Roman's deep field of Abell 3128 as the program's icon in the Dock. The Read Me gives the picture's credit."],
 	];
 	NSMenuItem	*theItem;
 
@@ -10573,16 +11022,14 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField)
 							action:@selector(chooseIcon:) keyEquivalent:@""];
 		[theItem setTarget:self];
 		[theItem setRepresentedObject:theChoice[0]];
-		[theItem setToolTip:theChoice[2]];
+		[theItem setExplanation:theChoice[2]];
 		[aMenu addItem:theItem];
 	}
 	[aMenu addItem:[NSMenuItem separatorItem]];
 	theItem = [[NSMenuItem alloc] initWithTitle:@"Same as the Deep Field Window" action:@selector(chooseIcon:) keyEquivalent:@""];
 	[theItem setTarget:self];
 	[theItem setRepresentedObject:DeepFieldIconMatch];
-	[theItem setToolTip:@"A picture of the field that the Deep Field window shows, or opens on:  the part above for "
-						@"the three fields those come from, and the middle of the image for the others, where a star may show.  "
-						@"A field\u2019s picture comes once the window has prepared its image."];
+	[theItem setExplanation:@"Shows a part of the field that the Deep Field window shows as the program's icon in the Dock. It follows the window once a field's picture is prepared."];
 	[aMenu addItem:theItem];
 }
 

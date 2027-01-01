@@ -17,8 +17,8 @@
 //		moves on the button again;  so does a scroll, and so does any key;
 //	4.	the key "\" turns the explanations off and on with a message that goes by itself, and types a
 //		"\" in a box that is being typed in;
-//	5.	the Tab key, which brings up the explanation of the control that it reaches, and the program's
-//		own setting that lets it reach every control, set while the program runs or before it starts;
+//	5.	the Tab key, which brings up the explanation of the control that it reaches:  boxes and lists,
+//		or every control where the Mac is set so (System Settings > Keyboard > Keyboard navigation);
 //	6.	a popover, a sheet, an alert and an open menu, and what lies under them;
 //	7.	the corners of the screen, with a long text in the largest type;
 //	8.	the choices of the Preferences, kept in the program's preferences;
@@ -27,7 +27,7 @@
 //	11.	how long a look at the pointer takes;  and a program that is hidden explains nothing.
 //
 //	With --pictures <folder> it writes pictures of the explanations in light and dark colors.  With
-//	--tab-key it lets the Tab key reach every control before the program starts, and makes only part 5's checks.
+//	--tab-key it makes only part 5's checks, for a second run with the Mac's Keyboard navigation on.
 //
 //	It needs no network.  For about a minute it moves the pointer and shows its windows in front
 //	of the others, so on a Mac that somebody is using it gets in the way.  It writes only its own settings
@@ -802,25 +802,11 @@ static void TestKey(void)
 #pragma mark -
 #pragma mark 5.  the Tab key
 
-//	macOS lets the Tab key reach every control, not only boxes and lists, if "Keyboard navigation"
-//	is on in System Settings, or if the program's own preferences have the same setting.  AppKit reads it
-//	when the program starts, and again when System Settings announces that it has changed.
-static void LetTabReachAll(bool anOnFlag, bool anAnnounceFlag)
+static void TestTabKey(bool anEveryControlFlag)	//	has the Mac been told to let the Tab key reach every control?
 {
-	[[NSUserDefaults standardUserDefaults] setInteger:(anOnFlag ? 3 : 0) forKey:@"AppleKeyboardUIMode"];
-	if (anAnnounceFlag)
-		[[NSDistributedNotificationCenter defaultCenter] postNotificationName:@"com.apple.KeyboardUIModeDidChange"
-			object:nil userInfo:nil deliverImmediately:YES];
-	RunFor(0.5);
-}
-
-static const char *TabReaches(void)
-{
-	return ([NSApp isFullKeyboardAccessEnabled] ? "every control" : "boxes and lists");
-}
-
-static void TestTabKey(bool aSetBeforeFlag)	//	was the setting made before the program started?
-{
+	//	Which controls the Tab key reaches is the Mac's own setting (System Settings > Keyboard > Keyboard
+	//	navigation), which a program can't make for itself:  as GitHub's Mac showed, AppleKeyboardUIMode in
+	//	the program's own preferences changes nothing, whether it's made before the program starts or later.
 	NSMutableSet		*theReached		= [NSMutableSet set];
 	NSString			*theText,
 						*theExpected;
@@ -831,19 +817,9 @@ static void TestTabKey(bool aSetBeforeFlag)	//	was the setting made before the p
 	printf("5.  The Tab key\n");
 	gStep = "the Tab key";
 
-	printf("    the Tab key reaches %s%s", TabReaches(), aSetBeforeFlag ? ", with the program's own setting made before it started" : " at first");
-	if (aSetBeforeFlag)
-		CHECK([NSApp isFullKeyboardAccessEnabled], @"\n    the program's own setting, made before it starts, lets the Tab key reach every control");
-	LetTabReachAll(false, false);
-	printf(";  with the setting off, %s", TabReaches());
-	LetTabReachAll(false, true);
-	printf(";  announced, %s", TabReaches());
-	CHECK( ! [NSApp isFullKeyboardAccessEnabled], @"\n    turned off while the program runs, the setting holds at once");
-	LetTabReachAll(true, false);
-	printf(";  with the setting on, %s", TabReaches());
-	LetTabReachAll(true, true);
-	printf(";  announced, %s\n", TabReaches());
-	CHECK([NSApp isFullKeyboardAccessEnabled], @"turned on while the program runs, the setting holds at once");
+	printf("    the Tab key reaches %s\n", [NSApp isFullKeyboardAccessEnabled] ? "every control" : "boxes and lists");
+	if (anEveryControlFlag && ! [NSApp isFullKeyboardAccessEnabled])
+		printf("    note:  the Mac's setting for the Tab key didn't reach this program, so only boxes and lists are tested\n");
 
 	//	Can a button have the keys all the same?
 	CHECK([gWindow makeFirstResponder:gButton] && [gWindow firstResponder] == gButton, @"a button can be given the keys");
@@ -884,9 +860,6 @@ static void TestTabKey(bool aSetBeforeFlag)	//	was the setting made before the p
 	PressKey('x', 7, 0);
 	CHECK([Explainer() shownExplanation] == nil, @"another key hides the explanation (%@)", Shown());
 
-	[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"AppleKeyboardUIMode"];
-	LetTabReachAll(false, true);
-	[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"AppleKeyboardUIMode"];
 	[gWindow makeFirstResponder:nil];
 	RunFor(0.2);
 }
@@ -1449,8 +1422,6 @@ int main(int argc, const char *argv[])
 		setvbuf(stdout, NULL, _IOLBF, 0);
 
 		[[NSUserDefaults standardUserDefaults] removePersistentDomainForName:theDomain];
-		if (theTabKeyFlag)
-			[[NSUserDefaults standardUserDefaults] setInteger:3 forKey:@"AppleKeyboardUIMode"];
 		[NSApplication sharedApplication];
 		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
 		[NSApp finishLaunching];
