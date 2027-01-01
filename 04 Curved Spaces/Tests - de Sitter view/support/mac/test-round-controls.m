@@ -2447,7 +2447,9 @@ typedef struct
 
 static ScrollMoment		gMoments[MAX_MOMENTS];
 static unsigned int		gNumMoments	= 0;
-static NSMutableString	*gTrace		= nil;
+static NSMutableString	*gTrace		= nil,
+						*gNotes		= nil;
+static double			gNotesStart	= 0.0;
 
 @interface TracedClipView : CurvedSpacesClipView
 @end
@@ -2521,6 +2523,33 @@ static void UseMacsOwnClipView(NSScrollView *aScroll)
 	[aScroll setDocumentView:theDocument];
 }
 
+static void NoteWhatGoesOn(void)
+{
+	NSTimer	*theTimer	= [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *aTimer)
+	{
+		static NSString	*theLast	= @"";
+		NSString		*theMode	= [[NSRunLoop currentRunLoop] currentMode];
+
+		if (theMode == nil)
+			theMode = @"none";
+		if ( ! [theMode isEqualToString:theLast])
+			[gNotes appendFormat:@" %.0f:%@", 1000.0*(Now() - gNotesStart), theMode];
+		theLast = theMode;
+	}];
+
+	[[NSRunLoop mainRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
+	(void) [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel handler:^NSEvent *(NSEvent *anEvent)
+	{
+		[gNotes appendFormat:@" %.0f:e%lu/%lu%+g", 1000.0*(Now() - gNotesStart), (unsigned long) [anEvent phase], (unsigned long) [anEvent momentumPhase], [anEvent scrollingDeltaY]];
+		return anEvent;
+	}];
+	for (NSString *theName in @[NSScrollViewWillStartLiveScrollNotification, NSScrollViewDidEndLiveScrollNotification])
+		(void) [[NSNotificationCenter defaultCenter] addObserverForName:theName object:nil queue:nil usingBlock:^(NSNotification *aNotification)
+		{
+			[gNotes appendFormat:@" %.0f:%@", 1000.0*(Now() - gNotesStart), ([[aNotification name] isEqualToString:NSScrollViewDidEndLiveScrollNotification] ? @"ENDS" : @"STARTS")];
+		}];
+}
+
 static void TestFingers(NSString *aFolder)
 {
 	//	With two fingers on a trackpad, or one on a Magic Mouse, the contents follow the fingers, run on once they have lifted,
@@ -2544,6 +2573,7 @@ static void TestFingers(NSString *aFolder)
 	int						w;
 	NSInteger				t;
 
+	NoteWhatGoesOn();
 	printf("two fingers on a trackpad, where scroll bars show %s\n", ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
 	for (f = 0; f < sizeof(theFactors)/sizeof(theFactors[0]); f++)
 	for (t = 0; t < 2; t++)
@@ -2589,6 +2619,8 @@ static void TestFingers(NSString *aFolder)
 			theStart	= [theClip bounds].origin.y;
 			gNumMoments	= 0;
 			gTrace		= [NSMutableString string];
+			gNotes		= [NSMutableString string];
+			gNotesStart	= Now();
 			[theWindow setNumLayouts:0];
 			theStatus	= MoveFingers(aFolder, theScroll, theGestures[g].itsSteps);
 			if (theStatus != 0)
@@ -2609,6 +2641,7 @@ static void TestFingers(NSString *aFolder)
 				(gNumMoments > 0 ? gMoments[gNumMoments - 1].itsTime - gMoments[0].itsTime : 0.0), [theWindow numLayouts],
 				[[LayoutProblems([theWindow contentView]) componentsJoinedByString:@";  "] UTF8String]);
 			printf("      moments%s\n", [theSeries UTF8String]);
+			printf("      notes (from %.0f)%s\n", (gNumMoments > 0 ? 1000.0*(gMoments[0].itsTime - gNotesStart) : 0.0), [gNotes UTF8String]);
 			if (w == 1)
 				printf("      trace%s\n", [gTrace UTF8String]);
 		}
