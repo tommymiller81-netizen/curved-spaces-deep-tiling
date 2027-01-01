@@ -36,9 +36,9 @@ static NSString * const	kEntryModDate	= @"ModDate";	//	the file's, to know when 
 static NSString * const	kEntrySize		= @"Size";
 
 //	(Version 6.3.18:  the window shows them larger, in the size that the user chose.)
-#define SV_WIDTH			720.0
+#define SV_WIDTH			816.0	//	the whole name that the program suggests for a view of the Poincaré dodecahedral space shows
 #define SV_HEIGHT			520.0
-#define SV_MIN_WIDTH		688.0
+#define SV_MIN_WIDTH		724.0
 #define SV_MIN_HEIGHT		290.0
 #define SV_BAR_HEIGHT		56.0	//	the buttons along the bottom, under a thin line
 #define SV_MARGIN			16.0
@@ -716,6 +716,8 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	(void) AddColumn(itsTable, @"Name",		@"Name",	200.0,	kSavedViewEntryName);
 	(void) AddColumn(itsTable, @"Space",	@"Space",	140.0,	kSavedViewEntrySpaceName);
 	(void) AddColumn(itsTable, @"Saved",	@"Saved",	160.0,	kSavedViewEntryDate);
+	for (NSString *theIdentifier in @[@"Space", @"Saved"])	//	version 6.3.18:  the names alone follow the window's width
+		[[itsTable tableColumnWithIdentifier:theIdentifier] setResizingMask:NSTableColumnUserResizingMask];
 	[itsTable setSortDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:kSavedViewEntryDate ascending:NO selector:@selector(compare:)]]];
 	[itsTable setDataSource:self];
 	[itsTable setDelegate:self];

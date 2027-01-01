@@ -87,6 +87,12 @@ CGFloat ScaleOfView(
 	return (theWidth > 1.0 ? 0.01 * theWidth : 1.0);
 }
 
+static CGFloat WholePixel(	//	the nearest one.  From the middle between two it's always the upper one, whatever the last digits are
+	CGFloat	x)
+{
+	return floor(x + 0.5 + 1.0e-6);
+}
+
 NSRect RectOnPixels(
 	NSRect	aRect,
 	NSView	*aView)
@@ -98,10 +104,10 @@ NSRect RectOnPixels(
 	if ([aView window] == nil || thePixels <= 0.0 || NSIsEmptyRect(aRect))
 		return aRect;
 	thePlace				= [aView convertRect:aRect toView:nil];
-	thePlace.origin.x		= round(thePixels * NSMinX(thePlace)) / thePixels;
-	thePlace.origin.y		= round(thePixels * NSMinY(thePlace)) / thePixels;
-	thePlace.size.width		= fmax(1.0, round(thePixels * NSWidth(thePlace))) / thePixels;
-	thePlace.size.height	= fmax(1.0, round(thePixels * NSHeight(thePlace))) / thePixels;
+	thePlace.origin.x		= WholePixel(thePixels * NSMinX(thePlace)) / thePixels;
+	thePlace.origin.y		= WholePixel(thePixels * NSMinY(thePlace)) / thePixels;
+	thePlace.size.width		= fmax(1.0, WholePixel(thePixels * NSWidth(thePlace))) / thePixels;
+	thePlace.size.height	= fmax(1.0, WholePixel(thePixels * NSHeight(thePlace))) / thePixels;
 	return [aView convertRect:thePlace fromView:nil];
 }
 
@@ -1215,6 +1221,20 @@ static void FillPressed(
 static char			gPlaceKey;
 static unsigned int	gPlacing	= 0;	//	positive while the functions below move views
 
+static bool IsSameNumber(	//	but for the last digits, which the Mac may change
+	CGFloat	a,
+	CGFloat	b)
+{
+	return fabs(a - b) < 1.0e-6;
+}
+
+static bool IsSameFrame(
+	NSRect	a,
+	NSRect	b)
+{
+	return (IsSameNumber(NSMinX(a), NSMinX(b)) && IsSameNumber(NSMinY(a), NSMinY(b)) && IsSameNumber(NSWidth(a), NSWidth(b)) && IsSameNumber(NSHeight(a), NSHeight(b)));
+}
+
 NSRect OwnFrame(
 	NSView	*aView)
 {
@@ -1224,13 +1244,13 @@ NSRect OwnFrame(
 
 	if (thePlace == nil)
 		return theFrame;
-	if (theFrame.origin.x == [thePlace pixelFrame].origin.x)
+	if (IsSameNumber(theFrame.origin.x, [thePlace pixelFrame].origin.x))
 		theFrame.origin.x = [thePlace ownFrame].origin.x;
-	if (theFrame.origin.y == [thePlace pixelFrame].origin.y)
+	if (IsSameNumber(theFrame.origin.y, [thePlace pixelFrame].origin.y))
 		theFrame.origin.y = [thePlace ownFrame].origin.y;
-	if (theFrame.size.width == [thePlace pixelFrame].size.width)
+	if (IsSameNumber(theFrame.size.width, [thePlace pixelFrame].size.width))
 		theFrame.size.width = [thePlace ownFrame].size.width;
-	if (theFrame.size.height == [thePlace pixelFrame].size.height)
+	if (IsSameNumber(theFrame.size.height, [thePlace pixelFrame].size.height))
 		theFrame.size.height = [thePlace ownFrame].size.height;
 	return theFrame;
 }
@@ -1335,10 +1355,10 @@ static NSRect FrameOnPixels(
 					x1,
 					y1;
 
-	x0	= round(thePixels * NSMinX(thePlace));
-	y0	= round(thePixels * NSMinY(thePlace));
-	x1	= (theRoomFlag ? x0 + ceil(theWidth - 0.01) : (theWidth < 4.0 ? x0 + round(theWidth) : round(thePixels * NSMaxX(thePlace))));	//	(a thin line is always as thick)
-	y1	= (theRoomFlag ? y0 + ceil(theHeight - 0.01) : (theHeight < 4.0 ? y0 + round(theHeight) : round(thePixels * NSMaxY(thePlace))));
+	x0	= WholePixel(thePixels * NSMinX(thePlace));
+	y0	= WholePixel(thePixels * NSMinY(thePlace));
+	x1	= (theRoomFlag ? x0 + ceil(theWidth - 0.01) : (theWidth < 4.0 ? x0 + WholePixel(theWidth) : WholePixel(thePixels * NSMaxX(thePlace))));	//	(a thin line is always as thick)
+	y1	= (theRoomFlag ? y0 + ceil(theHeight - 0.01) : (theHeight < 4.0 ? y0 + WholePixel(theHeight) : WholePixel(thePixels * NSMaxY(thePlace))));
 	return [[aView superview] convertRect:NSMakeRect(x0 / thePixels, y0 / thePixels, fmax(1.0, x1 - x0) / thePixels, fmax(1.0, y1 - y0) / thePixels) fromView:nil];
 }
 
@@ -1366,9 +1386,7 @@ static void PutOnPixels(
 	if ([aView window] == nil || [[aView window] backingScaleFactor] <= 0.0 || NSIsEmptyRect(theOwnFrame))
 		return;
 	thePixelFrame = FrameOnPixels(aView, theOwnFrame);
-	if (thePlace != nil && NSEqualRects(theOwnFrame, [thePlace ownFrame]) && NSEqualRects([aView frame], [thePlace pixelFrame])
-	 && fabs(NSMinX(thePixelFrame) - NSMinX([aView frame])) < 1.0e-6 && fabs(NSMinY(thePixelFrame) - NSMinY([aView frame])) < 1.0e-6
-	 && fabs(NSWidth(thePixelFrame) - NSWidth([aView frame])) < 1.0e-6 && fabs(NSHeight(thePixelFrame) - NSHeight([aView frame])) < 1.0e-6)
+	if (thePlace != nil && IsSameFrame(theOwnFrame, [thePlace ownFrame]) && IsSameFrame([aView frame], [thePlace pixelFrame]) && IsSameFrame(thePixelFrame, [aView frame]))
 		return;	//	it stands there already
 	gPlacing++;
 	SetFrameAlone(aView, thePixelFrame);
@@ -1382,6 +1400,29 @@ static void PutOnPixels(
 	[thePlace setPixelFrame:[aView frame]];
 }
 
+static void	KeepColumnFitted(NSTableView *aTable);	//	see FitColumn()
+
+static void PutWhatScrollsOnPixels(
+	NSScrollView	*aScrollView)
+{
+	//	The Mac puts the parts of a scroll view, and a list's headings, on the pixels where the scroll view stands at that
+	//	moment.  Moved by less than a pixel since, it would take them along to between two, so they're laid out once more.
+	NSTableView	*theTable		= ([[aScrollView documentView] isKindOfClass:[NSTableView class]] ? (NSTableView *) [aScrollView documentView] : nil);
+	NSView		*theHeadings	= [[theTable headerView] superview];
+	NSRect		theFrame;
+
+	[aScrollView tile];
+	if (theTable != nil)
+		KeepColumnFitted(theTable);
+	if ([theHeadings superview] != nil)
+	{
+		theFrame = RectOnPixels([theHeadings frame], [theHeadings superview]);
+		if ( ! IsSameNumber(NSMinX(theFrame), NSMinX([theHeadings frame])) || ! IsSameNumber(NSMinY(theFrame), NSMinY([theHeadings frame])) )
+			[theHeadings setFrameOrigin:theFrame.origin];
+	}
+	[(CurvedSpacesClipView *) [aScrollView contentView] putOnPixels];
+}
+
 void PutPartsOnPixels(
 	NSView	*aView)
 {
@@ -1392,7 +1433,7 @@ void PutPartsOnPixels(
 	if ([aView isKindOfClass:[CurvedSpacesScrollCard class]])
 		[(CurvedSpacesScrollCard *) aView placeWhatScrolls];
 	if ([aView isKindOfClass:[NSScrollView class]] && [[(NSScrollView *) aView contentView] isKindOfClass:[CurvedSpacesClipView class]])
-		[(CurvedSpacesClipView *) [(NSScrollView *) aView contentView] putOnPixels];
+		PutWhatScrollsOnPixels((NSScrollView *) aView);
 	for (NSView *theView in PartsOfView(aView, false))
 	{
 		if ( ! [theView postsFrameChangedNotifications])	//	(see -frameDidChange: below)
@@ -1422,6 +1463,123 @@ void TakePartsOffPixels(
 }
 
 
+#pragma mark -
+#pragma mark parts that follow another size
+
+//	When a view gets another size, the Mac gives those in it another place or size by their autoresizing masks, and puts
+//	each edge on the next pixel below it.  A point isn't a whole number of pixels at 125 percent, so that costs a part of
+//	a pixel at every other step:  a button tied to a window's right edge would creep away from it while the user drags
+//	the window's corner, and a tab's buttons would creep down whenever the panel gets another height.  So this program
+//	does it itself, by the same masks and without rounding.  The places on the screen's pixels come after that.
+
+static void ChangeAlongAxis(	//	shares out how much the view around it has grown or shrunk
+	CGFloat	*aStart,
+	CGFloat	*aLength,
+	CGFloat	aChange,
+	bool	aStartFlag,		//	what may change:  the room before the view,
+	bool	aLengthFlag,	//	the view itself,
+	bool	anEndFlag)		//	and the room after it
+{
+	const CGFloat	theShare	= aChange / fmax(1.0, (CGFloat) aStartFlag + (CGFloat) aLengthFlag + (CGFloat) anEndFlag);
+
+	if (aStartFlag)
+		*aStart += theShare;
+	if (aLengthFlag)
+		*aLength = fmax(0.0, *aLength + theShare);
+}
+
+static NSRect FrameThatFollows(
+	NSView	*aView,
+	NSSize	anOldSize,	//	of the view around it
+	NSSize	aNewSize)
+{
+	const NSAutoresizingMaskOptions	theMask		= [aView autoresizingMask];
+	NSRect							theFrame	= [aView frame];
+
+	ChangeAlongAxis(&theFrame.origin.x, &theFrame.size.width, aNewSize.width - anOldSize.width,
+		(theMask & NSViewMinXMargin) != 0, (theMask & NSViewWidthSizable) != 0, (theMask & NSViewMaxXMargin) != 0);
+	ChangeAlongAxis(&theFrame.origin.y, &theFrame.size.height, aNewSize.height - anOldSize.height,
+		(theMask & NSViewMinYMargin) != 0, (theMask & NSViewHeightSizable) != 0, (theMask & NSViewMaxYMargin) != 0);
+	return theFrame;
+}
+
+static bool MovesItsPartsItself(
+	NSView	*aView)
+{
+	//	A control, most views of the Mac's own, and those of this program that have a way of their own
+	return ([aView isKindOfClass:[NSControl class]] || IsMacsOwnView(aView)
+		 || [aView methodForSelector:@selector(resizeSubviewsWithOldSize:)] != [NSView instanceMethodForSelector:@selector(resizeSubviewsWithOldSize:)]);
+}
+
+static void LetPartsFollow(
+	NSView	*aView,		//	which has another size now
+	NSSize	anOldSize)
+{
+	for (NSView *theView in [NSArray arrayWithArray:[aView subviews]])
+		if ([theView autoresizingMask] != NSViewNotSizable)
+			SetFrameExactly(theView, FrameThatFollows(theView, anOldSize, [aView bounds].size));
+}
+
+static void SetFrameOfTabView(
+	NSTabView	*aTabView,
+	NSRect		aFrame)
+{
+	//	The Mac gives the page that shows its new room.  Meanwhile what is in the page stays as it is, and the page then goes
+	//	back, so that it can follow exactly.  The pages that don't show get the same room, or the Mac would do it when they're
+	//	chosen.
+	NSView			*thePage		= [[aTabView selectedTabViewItem] view];
+	const NSRect	theOldFrame		= [thePage frame];
+	const NSSize	theOldSize		= [aTabView frame].size;
+	const BOOL		theFlag			= [thePage autoresizesSubviews];
+	const bool		theStillFlag	= (thePage != nil && ! MovesItsPartsItself(thePage));
+	NSRect			theRoom;
+
+	if (theStillFlag)
+		[thePage setAutoresizesSubviews:NO];
+	[aTabView setFrame:aFrame];
+	theRoom = (thePage != nil ? [thePage frame] : [aTabView contentRect]);
+	if (thePage != nil && NSEqualRects(theRoom, theOldFrame))	//	(it may do so later, or there's nothing to do)
+	{
+		theRoom.size.width	+= aFrame.size.width - theOldSize.width;
+		theRoom.size.height	+= aFrame.size.height - theOldSize.height;
+	}
+	if (theStillFlag)
+	{
+		[thePage setFrame:theOldFrame];
+		[thePage setAutoresizesSubviews:theFlag];
+	}
+	for (NSTabViewItem *theItem in [aTabView tabViewItems])
+		if ([theItem view] != nil)
+			SetFrameExactly([theItem view], theRoom);
+}
+
+void SetFrameExactly(
+	NSView	*aView,
+	NSRect	aFrame)
+{
+	const NSSize	theOldSize	= [aView bounds].size;
+
+	gPlacing++;
+	if ([aView isKindOfClass:[NSTabView class]])
+		SetFrameOfTabView((NSTabView *) aView, aFrame);
+	else
+	if ( ! [aView autoresizesSubviews] || MovesItsPartsItself(aView))
+		[aView setFrame:aFrame];
+	else
+	if ( ! NSEqualRects(aFrame, [aView frame]))
+	{
+		[aView setAutoresizesSubviews:NO];
+		[aView setFrame:aFrame];
+		[aView setAutoresizesSubviews:YES];
+		LetPartsFollow(aView, theOldSize);
+	}
+	gPlacing--;
+}
+
+
+#pragma mark -
+#pragma mark what scrolls by whole pixels
+
 @implementation CurvedSpacesClipView
 
 - (void)dealloc
@@ -1434,13 +1592,46 @@ void TakePartsOffPixels(
 	[self putOnPixels];	//	(in case the Mac has scrolled in a way of its own)
 }
 
+- (void)resizeSubviewsWithOldSize:(NSSize)anOldSize
+{
+	//	What scrolls follows exactly, unless it's a list or a text, which the Mac lays out in its own way.
+	NSView	*theDocument	= [self documentView];
+
+	if (theDocument == nil || IsMacsOwnView(theDocument))
+	{
+		[super resizeSubviewsWithOldSize:anOldSize];
+		if ([theDocument isKindOfClass:[NSTableView class]])
+			KeepColumnFitted((NSTableView *) theDocument);
+		return;
+	}
+	if ([theDocument autoresizingMask] == NSViewNotSizable)
+		return;
+	TakePartsOffPixels(self);
+	SetFrameExactly(theDocument, FrameThatFollows(theDocument, anOldSize, [self bounds].size));
+	if (gPlacing == 0)	//	The Mac has done it by itself, for a scroll bar that no longer shows, say.
+		for (NSView *theView = [self superview]; theView != nil; theView = [theView superview])
+			if ([theView isKindOfClass:[CurvedSpacesScaledView class]])
+			{
+				[(CurvedSpacesScaledView *) theView putPartsOnPixelsOf:self];
+				break;
+			}
+}
+
 - (NSPoint)pointOnPixels:(NSPoint)aPoint
 {
-	const CGFloat	thePixels	= [[self window] backingScaleFactor] * ScaleOfView(self);	//	for a point of what scrolls
+	//	Where the corner of what scrolls would be in the window, and from there to the next pixel.  (This view itself may
+	//	stand between two pixels, so that aPoint alone doesn't tell.)
+	const CGFloat	thePixels	= [[self window] backingScaleFactor],	//	for a point of the window
+					theScale	= ScaleOfView(self);
+	const NSPoint	theOld		= [self bounds].origin,
+					theCorner	= [[self documentView] frame].origin;
+	NSPoint			thePlace;
 
-	if ([self window] == nil || thePixels <= 0.0)
+	if ([self window] == nil || [self documentView] == nil || thePixels * theScale <= 0.0)
 		return aPoint;
-	return NSMakePoint(round(thePixels * aPoint.x) / thePixels, round(thePixels * aPoint.y) / thePixels);
+	thePlace = [self convertPoint:NSMakePoint(theCorner.x - aPoint.x + theOld.x, theCorner.y - aPoint.y + theOld.y) toView:nil];
+	return NSMakePoint(	aPoint.x - (WholePixel(thePixels * thePlace.x) / thePixels - thePlace.x) / theScale,
+						aPoint.y + (WholePixel(thePixels * thePlace.y) / thePixels - thePlace.y) / ([self isFlipped] ? theScale : -theScale));
 }
 
 - (NSRect)constrainBoundsRect:(NSRect)aBounds
@@ -1461,7 +1652,7 @@ void TakePartsOffPixels(
 	const NSPoint	theOld	= [self bounds].origin,
 					theNew	= [self pointOnPixels:theOld];
 
-	if (fabs(theNew.x - theOld.x) < 1.0e-6 && fabs(theNew.y - theOld.y) < 1.0e-6)
+	if (IsSameNumber(theNew.x, theOld.x) && IsSameNumber(theNew.y, theOld.y))
 		return;
 	[super scrollToPoint:theNew];
 	[[self enclosingScrollView] reflectScrolledClipView:self];
@@ -1529,7 +1720,7 @@ void ScrollByWholePixels(
 	if (_keepsSize)
 		[_scaledView setFrameOrigin:NSMakePoint(0.0, NSHeight([self bounds]) - NSHeight([_scaledView frame]))];
 	else
-		[_scaledView setFrame:[self bounds]];
+		SetFrameExactly(_scaledView, [self bounds]);
 	if ( ! theOffFlag )
 		[self putOnPixels];
 }
@@ -1982,8 +2173,11 @@ CGFloat HeightOfLabel(
 
 - (void)placeWhatScrolls
 {
-	//	(on the screen's pixels, see above)
-	[itsScrollView setFrame:RectOnPixels(NSInsetRect([self bounds], SCROLL_CARD_MARGIN, SCROLL_CARD_MARGIN), self)];
+	//	On the screen's pixels, see above.  The place comes before the size, at which the Mac lays out the scroll view's parts.
+	const NSRect	theFrame	= RectOnPixels(NSInsetRect([self bounds], SCROLL_CARD_MARGIN, SCROLL_CARD_MARGIN), self);
+
+	[itsScrollView setFrameOrigin:theFrame.origin];
+	[itsScrollView setFrameSize:theFrame.size];
 }
 
 - (void)setFrameOrigin:(NSPoint)anOrigin
@@ -2127,6 +2321,11 @@ CGFloat HeightOfLabel(
 	PutPartsOnPixels(self);
 }
 
+- (void)resizeSubviewsWithOldSize:(NSSize)anOldSize
+{
+	LetPartsFollow(self, anOldSize);	//	(the Mac would round their places)
+}
+
 - (void)setFrameOrigin:(NSPoint)anOrigin
 {
 	[super setFrameOrigin:anOrigin];
@@ -2172,14 +2371,27 @@ static CGFloat RoomBesideColumns(	//	negative if the list is wider than its plac
 	return NSWidth([[[aTable enclosingScrollView] contentView] bounds]) - NSMaxX([aTable rectOfColumn:[aTable numberOfColumns] - 1]);
 }
 
+static char	gFittedColumnKey;
+
 void FitColumn(
 	NSTableView	*aTable,
 	NSUInteger	aColumn)
 {
-	NSTableColumn	*theColumn	= [[aTable tableColumns] objectAtIndex:aColumn];
-
+	objc_setAssociatedObject(aTable, &gFittedColumnKey, [[aTable tableColumns] objectAtIndex:aColumn], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	[[aTable enclosingScrollView] tile];
-	[theColumn setWidth:fmax([theColumn minWidth], [theColumn width] + RoomBesideColumns(aTable))];
+	KeepColumnFitted(aTable);
+}
+
+static void KeepColumnFitted(
+	NSTableView	*aTable)
+{
+	//	The Mac does it by itself when the list gets another width, but in whole points, which may be a little more than
+	//	there is, and maybe not at all if the columns didn't fill the list before.  Less than a point may stay empty.
+	NSTableColumn	*theColumn	= objc_getAssociatedObject(aTable, &gFittedColumnKey);
+	const CGFloat	theRoom		= RoomBesideColumns(aTable);
+
+	if (theColumn != nil && (theRoom < -1.0e-6 || theRoom > 1.0))
+		[theColumn setWidth:fmax([theColumn minWidth], [theColumn width] + theRoom)];
 }
 
 
@@ -2299,12 +2511,20 @@ static void CheckPictureOfView(
 
 static void	CheckLayout(NSView *aView, NSMutableArray<NSString *> *someProblems);
 
+static NSString *PlaceInWindow(
+	NSView	*aView)
+{
+	return NSStringFromRect([aView convertRect:[aView bounds] toView:nil]);
+}
+
 static void CheckRowsOfList(
 	NSTableView					*aTable,
 	NSMutableArray<NSString *>	*someProblems)
 {
-	const NSRange	theRows	= [aTable rowsInRect:[aTable visibleRect]];
-	NSUInteger		theRow;
+	const NSRange		theRows		= [aTable rowsInRect:[aTable visibleRect]];
+	const NSUInteger	theOldCount	= [someProblems count];
+	NSClipView			*theClip	= [[aTable enclosingScrollView] contentView];
+	NSUInteger			theRow;
 	NSInteger		theColumn;
 	NSView			*theView;
 
@@ -2312,6 +2532,8 @@ static void CheckRowsOfList(
 		CheckPictureOfView([aTable headerView], someProblems);
 	if (RoomBesideColumns(aTable) < -0.5)
 		[someProblems addObject:[NSString stringWithFormat:@"a list is %g points wider than its place", -RoomBesideColumns(aTable)]];
+	if (RoomBesideColumns(aTable) > 1.5 && objc_getAssociatedObject(aTable, &gFittedColumnKey) != nil)
+		[someProblems addObject:[NSString stringWithFormat:@"a list's columns leave %g points of its place empty", RoomBesideColumns(aTable)]];
 	for (NSTableColumn *theTableColumn in ([aTable headerView] != nil ? [aTable tableColumns] : @[]))
 	{
 		//	(as CurvedSpacesListHeader draws a heading, and the arrow beside the one that the list is sorted by)
@@ -2334,6 +2556,11 @@ static void CheckRowsOfList(
 				CheckLayout(theView, someProblems);
 		}
 	}
+	if ([someProblems count] > theOldCount)	//	where the parts of the list are, with the first of its problems
+		[someProblems replaceObjectAtIndex:theOldCount withObject:[[someProblems objectAtIndex:theOldCount] stringByAppendingFormat:
+			@" (in the window that list scrolls in %@, its clip view is at %@ and scrolled to %@, its headings are at %@ in %@, and the list is at %@)",
+			PlaceInWindow([aTable enclosingScrollView]), PlaceInWindow(theClip), NSStringFromPoint([theClip bounds].origin), PlaceInWindow([aTable headerView]),
+			PlaceInWindow([[aTable headerView] superview]), PlaceInWindow(aTable)]];
 }
 
 static void CheckLayout(

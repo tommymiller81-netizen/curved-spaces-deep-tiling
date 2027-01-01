@@ -19,7 +19,9 @@
 //	7.	the windows:  they take the size that one chooses, or the largest for which the screen has room, keep
 //		their place, and open again where they were;
 //	8.	that every control stands on whole pixels of the screen in each size, without losing the place that the
-//		program gave it, also in what scrolls.
+//		program gave it, also in what scrolls;
+//	9.	that what is in a window follows its size exactly, over hundreds of steps as the user draws its corner,
+//		on every page of its tabs, and that a list on one of them has its headings and rows on whole pixels too.
 //
 //	With --pictures <folder> it writes a picture of all the controls for each of the six.  It changes no
 //	setting of the Mac or of the program:  the size that it chooses is saved with this test's own name.
@@ -40,7 +42,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define HANG_TIME		180.0	//	seconds
+#define HANG_TIME		300.0	//	seconds
 #define SHEET_WIDTH		500.0
 #define SHEET_HEIGHT	400.0
 
@@ -835,7 +837,6 @@ static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
 	//	A longer list, scrolled by the wheel and by the program:  its letters lie on the screen's pixels all the same.
 	{
 		NSScrollView	*theScroll	= [theTable enclosingScrollView];
-		NSTableColumn	*theNames;
 		const CGFloat	thePixels	= aFactor * [theWindow backingScaleFactor];
 		CGFloat			theOld,
 						theDown;
@@ -872,8 +873,7 @@ static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
 		CHECK(fabs(NSMaxX([theTable rectOfColumn:1]) - NSWidth([[theScroll contentView] bounds])) < 1.0, @"%@:  the columns fill the list's width (%g of %g)", theWhen,
 			NSMaxX([theTable rectOfColumn:1]), NSWidth([[theScroll contentView] bounds]));
 		CHECK([LayoutProblems(theSheet) count] == 0, @"%@:  and nothing is wrong with it (%@)", theWhen, [LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
-		theNames = [[theTable tableColumns] objectAtIndex:0];
-		[theNames setWidth:500.0];
+		[[[theTable tableColumns] objectAtIndex:1] setWidth:500.0];
 		RunFor(0.1);
 		CHECK([LayoutProblems(theSheet) count] == 1 && [[LayoutProblems(theSheet) firstObject] containsString:@"wider than its place"], @"%@:  a wider one is noticed (%@)", theWhen,
 			[LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
@@ -1219,6 +1219,312 @@ static void TestPlaces(void)
 	[theWindow orderOut:nil];
 }
 
+@interface RowSheet : NSObject <NSTableViewDataSource, NSTableViewDelegate>	//	a list with a name and a list to choose from in each row
+@end
+
+@implementation RowSheet
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)aTable
+{
+	(void) aTable;
+	return 30;
+}
+
+- (NSTableRowView *)tableView:(NSTableView *)aTable rowViewForRow:(NSInteger)aRow
+{
+	(void) aTable;
+	(void) aRow;
+	return [[CurvedSpacesRowView alloc] initWithFrame:NSZeroRect];
+}
+
+- (NSView *)tableView:(NSTableView *)aTable viewForTableColumn:(NSTableColumn *)aColumn row:(NSInteger)aRow
+{
+	CurvedSpacesPopUpButton	*theList;
+
+	(void) aTable;
+	if ([[aColumn identifier] isEqualToString:@"name"])
+		return [CurvedSpacesRowCell cellWithControl:LookRowLabel([NSString stringWithFormat:@"Row %ld", (long) aRow + 1], LookText)];
+	theList = [[CurvedSpacesPopUpButton alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, LOOK_PILL_HEIGHT) pullsDown:NO];
+	[theList addItemsWithTitles:@[@"Fly forward", @"Stop"]];
+	return [CurvedSpacesRowCell cellWithControl:theList];
+}
+
+@end
+
+@interface Margins : NSObject	//	how far a view is from the edges of the one around it, as the program placed it
+@property (strong) NSView	*view,
+							*holder;
+@property CGFloat			left,
+							right,
+							bottom,
+							top,
+							width,
+							height;
+@end
+
+@implementation Margins
+
++ (instancetype)of:(NSView *)aView in:(NSView *)aHolder
+{
+	Margins			*theMargins	= [[Margins alloc] init];
+	const NSRect	theFrame	= OwnFrame(aView);
+	const NSSize	theRoom		= OwnFrame(aHolder).size;
+
+	[theMargins setView:aView];
+	[theMargins setHolder:aHolder];
+	[theMargins setLeft:NSMinX(theFrame)];
+	[theMargins setRight:theRoom.width - NSMaxX(theFrame)];
+	[theMargins setBottom:NSMinY(theFrame)];
+	[theMargins setTop:theRoom.height - NSMaxY(theFrame)];
+	[theMargins setWidth:NSWidth(theFrame)];
+	[theMargins setHeight:NSHeight(theFrame)];
+	return theMargins;
+}
+
+- (CGFloat)change	//	the largest of those that may not change by the view's autoresizing mask, in points
+{
+	Margins							*theNew		= [Margins of:[self view] in:[self holder]];
+	const NSAutoresizingMaskOptions	theMask		= [[self view] autoresizingMask];
+	CGFloat							theChange	= 0.0;
+
+	if ((theMask & NSViewMinXMargin) == 0)
+		theChange = fmax(theChange, fabs([theNew left] - [self left]));
+	if ((theMask & NSViewMaxXMargin) == 0 && theMask != NSViewNotSizable)
+		theChange = fmax(theChange, fabs([theNew right] - [self right]));
+	if ((theMask & NSViewWidthSizable) == 0)
+		theChange = fmax(theChange, fabs([theNew width] - [self width]));
+	if ((theMask & NSViewMinYMargin) == 0)
+		theChange = fmax(theChange, fabs([theNew bottom] - [self bottom]));
+	if ((theMask & NSViewMaxYMargin) == 0 && theMask != NSViewNotSizable)
+		theChange = fmax(theChange, fabs([theNew top] - [self top]));
+	if ((theMask & NSViewHeightSizable) == 0)
+		theChange = fmax(theChange, fabs([theNew height] - [self height]));
+	return theChange;
+}
+
+@end
+
+static NSView *Put(NSView *aView, NSView *aHolder, CGFloat x, CGFloat y, CGFloat aWidth, CGFloat aHeight, NSAutoresizingMaskOptions aMask)
+{
+	[aView setFrame:NSMakeRect(x, y, aWidth, aHeight)];
+	[aView setAutoresizingMask:aMask];
+	[aHolder addSubview:aView];
+	return aView;
+}
+
+static CurvedSpacesButton *NamedButton(NSString *aTitle)
+{
+	return [CurvedSpacesButton buttonWithTitle:aTitle target:nil action:NULL];
+}
+
+static void TestFollowing(void)
+{
+	//	A window with tabs, as the program's Settings:  a list with headings and a button, a page that scrolls, and a part with
+	//	a title.  Drawn by its corner over hundreds of steps, in each size, it keeps every margin that has to stay, to a
+	//	millionth of a point, also on the pages that don't show.  (The Mac's own way rounds each place down to a pixel.)
+	enum { theNumSteps = 120 };
+	static const CGFloat		theFactors[]	= {1.25, 1.0, 1.5, 1.25};
+	const unsigned int			theWide			= NSViewWidthSizable,
+								theTall			= NSViewHeightSizable,
+								theAtRight		= NSViewMinXMargin,
+								theAtLeft		= NSViewMaxXMargin,
+								theAtTop		= NSViewMinYMargin,
+								theAtBottom		= NSViewMaxYMargin;
+	NSWindow					*theWindow		= EmptyWindow(100.0, 100.0);
+	NSView						*theContents	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 480.0, 360.0)],
+								*theListPage	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 480.0, 258.0)],
+								*thePartPage	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 480.0, 258.0)],
+								*theDocument	= [[FlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 480.0, 262.0)],		//	(its scroll bar comes and goes)
+								*theMacs		= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 480.0, 360.0)],
+								*theMacsView;
+	NSTabView					*theTabs		= [[NSTabView alloc] initWithFrame:NSMakeRect(0.0, 50.0, 480.0, 258.0)];
+	NSScrollView				*thePage		= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 480.0, 258.0)],
+								*theScroll		= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 448.0, 190.0)];
+	NSTableView					*theTable		= [[NSTableView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 448.0, 190.0)];
+	CurvedSpacesScrollCard		*theCard;
+	CurvedSpacesCard			*thePart;
+	CurvedSpacesTabBar			*theBar;
+	CurvedSpacesWindowView		*theWindowView;
+	RowSheet					*theRows		= [[RowSheet alloc] init];
+	NSMutableArray<Margins *>	*theMargins;
+	Margins						*theMacsMargins;
+	NSSize						theStart;
+	NSString					*theWhen,
+								*theMoved;
+	NSArray<NSString *>			*theProblems;
+	uint32_t					theRandom		= 20270101;
+	unsigned int				theNumMacsOff	= 0;
+	CGFloat						theChange,
+								theRoom,
+								theMacsWorst	= 0.0;
+	size_t						f;
+	int							i,
+								theNumWrongPages,
+								theNumWrongCells;
+
+	printf("what follows a window's size\n");
+
+	//	the page with the list
+	for (NSArray *theName in @[@[@"name", @"Name", @150.0], @[@"does", @"What it does", @180.0]])
+	{
+		NSTableColumn	*theColumn	= [[NSTableColumn alloc] initWithIdentifier:theName[0]];
+
+		[theColumn setTitle:theName[1]];
+		[theColumn setWidth:[theName[2] doubleValue]];
+		[theTable addTableColumn:theColumn];
+	}
+	[theTable setColumnAutoresizingStyle:NSTableViewFirstColumnOnlyAutoresizingStyle];
+	[theTable setRowHeight:42.0];
+	[theScroll setHasVerticalScroller:YES];
+	theCard = [[CurvedSpacesScrollCard alloc] initWithFrame:NSMakeRect(16.0, 60.0, 448.0, 190.0) scrollView:theScroll corner:LOOK_CARD_CORNER];
+	[theScroll setDocumentView:theTable];
+	SetPlainList(theTable);
+	(void) Put(theCard, theListPage, 16.0, 60.0, 448.0, 190.0, theWide | theTall);
+	FitColumn(theTable, 0);
+	(void) Put(NamedButton(@"Use This Key"), theListPage, 337.0, 11.0, 127.0, LOOK_PILL_HEIGHT, theAtRight | theAtBottom);
+
+	//	the page that scrolls:  as wide as its scroll view
+	[thePage setHasVerticalScroller:YES];
+	[thePage setAutohidesScrollers:YES];
+	[thePage setDrawsBackground:NO];
+	ScrollByWholePixels(thePage);
+	(void) Put(NamedButton(@"Usual Settings"), theDocument, 331.0, 211.0, 133.0, LOOK_PILL_HEIGHT, theAtRight | theAtBottom);
+	(void) Put(LookLabel(@"A line of text as wide as the page", LOOK_TEXT_SIZE, LookText, false), theDocument, 16.0, 11.0, 448.0, 18.0, theWide | theAtBottom);
+	[theDocument setAutoresizingMask:theWide];
+	[thePage setDocumentView:theDocument];
+	[thePage tile];
+	SetFrameExactly(theDocument, NSMakeRect(0.0, 0.0, [thePage contentSize].width, 262.0));
+
+	//	the page with the part that has a title
+	thePart = [[CurvedSpacesCard alloc] initWithFrame:NSMakeRect(16.0, 11.0, 448.0, 231.0) title:@"A part with a title"];
+	(void) Put(thePart, thePartPage, 16.0, 11.0, 448.0, 231.0, theWide | theTall);
+	(void) Put(NamedButton(@"Import\u2026"), [thePart body], 347.0, 151.0, 91.0, LOOK_PILL_HEIGHT, theAtRight | theAtTop);
+
+	[theTabs setTabViewType:NSNoTabsNoBorder];
+	for (NSArray *theTab in @[@[@"List", theListPage], @[@"Page", thePage], @[@"Part", thePartPage]])
+	{
+		NSTabViewItem	*theItem	= [[NSTabViewItem alloc] initWithIdentifier:theTab[0]];
+
+		[theItem setLabel:theTab[0]];
+		[theItem setView:theTab[1]];
+		[theTabs addTabViewItem:theItem];
+	}
+	(void) Put(theTabs, theContents, 0.0, 50.0, 480.0, 258.0, theWide | theTall);
+	theBar = [[CurvedSpacesTabBar alloc] initWithFrame:NSMakeRect(16.0, 316.0, 448.0, LOOK_PILL_HEIGHT) tabView:theTabs];
+	(void) Put(theBar, theContents, 16.0, 316.0, 448.0, LOOK_PILL_HEIGHT, theWide | theAtTop);
+	(void) Put([[CurvedSpacesThinLine alloc] initWithFrame:NSZeroRect], theContents, 0.0, 49.0, 480.0, 1.0, theWide | theAtBottom);
+	(void) Put(NamedButton(@"Export Keys\u2026"), theContents, 16.0, 7.0, 127.0, LOOK_PILL_HEIGHT, theAtLeft | theAtBottom);
+	(void) Put(NamedButton(@"Show in Finder"), theContents, 331.0, 7.0, 133.0, LOOK_PILL_HEIGHT, theAtRight | theAtBottom);
+	[theTable setDelegate:theRows];
+	[theTable setDataSource:theRows];
+
+	ChooseLookFactor(1.25);
+	theWindowView = [CurvedSpacesWindowView putView:theContents inWindow:theWindow smallestSize:NSMakeSize(400.0, 260.0)];
+	[theWindow center];
+	[theWindow orderFront:nil];
+	RunFor(0.2);
+	theMargins = [NSMutableArray array];
+	for (NSView *theHolder in @[theContents, theListPage, thePartPage, thePart, [thePart body], theDocument])
+		for (NSView *theView in [theHolder subviews])
+			[theMargins addObject:[Margins of:theView in:theHolder]];
+	CHECK([theMargins count] == 13, @"13 views follow the window's size (%lu)", (unsigned long) [theMargins count]);
+
+	for (f = 0; f < sizeof(theFactors)/sizeof(theFactors[0]); f++)
+	{
+		ChooseLookFactor(theFactors[f]);
+		RunFor(0.05);
+		theStart = [[theWindow contentView] frame].size;
+
+		//	beside them a view that nobody sees and that the Mac moves in its own way, for comparison
+		[theMacs setFrame:NSMakeRect(0.0, 0.0, 480.0, 360.0)];
+		[[theWindow contentView] addSubview:theMacs];
+		theMacsView		= Put([[NSView alloc] initWithFrame:NSZeroRect], theMacs, 331.0, 7.0, 133.0, LOOK_PILL_HEIGHT, theAtRight | theAtBottom);
+		theMacsMargins	= [Margins of:theMacsView in:theMacs];
+
+		for (i = 0; i <= theNumSteps; i++)
+		{
+			NSSize	theSize	= theStart;
+
+			if (i < theNumSteps)
+			{
+				theRandom			= 1664525u * theRandom + 1013904223u;
+				theSize.width		+= (CGFloat) ((theRandom >> 8) % 131u) - 70.0;
+				theSize.height		+= (CGFloat) ((theRandom >> 18) % 101u) - 60.0;
+			}
+			[theWindow setContentSize:theSize];
+			theSize = [[theWindow contentView] frame].size;
+			theWhen = [NSString stringWithFormat:@"%g percent, step %d, %g by %g", 100.0*theFactors[f], i, theSize.width, theSize.height];
+
+			theMoved	= nil;
+			theChange	= 0.0;
+			for (Margins *theOld in theMargins)
+				if ([theOld change] > theChange)
+				{
+					theChange	= [theOld change];
+					theMoved	= [NSString stringWithFormat:@"%@ %@", [[theOld view] className], NSStringFromRect(OwnFrame([theOld view]))];
+				}
+			CHECK(theChange < 1.0e-6, @"%@:  every margin that has to stay does (%g points for %@)", theWhen, theChange, theMoved);
+			theNumWrongPages = 0;
+			for (NSTabViewItem *theItem in [theTabs tabViewItems])
+				if (fabs(NSWidth([[theItem view] frame]) - NSWidth([theTabs frame])) > 1.0e-6 || fabs(NSHeight([[theItem view] frame]) - NSHeight([theTabs frame])) > 1.0e-6)
+					theNumWrongPages++;
+			CHECK(theNumWrongPages == 0, @"%@:  the pages that don't show have the room of the one that does (%d haven't)", theWhen, theNumWrongPages);
+			CHECK(fabs(NSWidth([theDocument frame]) - NSWidth([[thePage contentView] bounds])) < 1.0e-6, @"%@:  the page that scrolls is as wide as its place (%g, %g)", theWhen,
+				NSWidth([theDocument frame]), NSWidth([[thePage contentView] bounds]));
+			CHECK(fabs(NSWidth([theContents frame]) * theFactors[f] - theSize.width) < 1.0e-6 && fabs(NSHeight([theContents frame]) * theFactors[f] - theSize.height) < 1.0e-6,
+				@"%@:  the contents fill the window (%@)", theWhen, NSStringFromSize([theContents frame].size));
+
+			theRoom = NSWidth([[theScroll contentView] bounds]) - NSMaxX([theTable rectOfColumn:1]);
+			CHECK(theRoom > -1.0e-6 && theRoom < 1.001, @"%@:  the list's columns fill its width to within a point (%g are left)", theWhen, theRoom);
+
+			[theMacs setFrameSize:[theContents frame].size];
+			if ([theMacsMargins change] > 1.0e-3)
+				theNumMacsOff++;
+			theMacsWorst = fmax(theMacsWorst, [theMacsMargins change]);
+
+			if (i % 8 == 7 || i == theNumSteps)
+			{
+				[theMacs removeFromSuperview];
+				[theTabs selectTabViewItemAtIndex:(i / 8) % 3];
+				[theBar refresh];
+				if ((i / 8) % 3 == 0)
+					TurnWheel(theScroll, (i / 8) % 2 == 0 ? 37 : -23);
+				RunFor(0.03);
+				theProblems = LayoutProblems([theWindow contentView]);
+				CHECK([theProblems count] == 0, @"%@, %@:  nothing is wrong (%@)", theWhen, [[theTabs selectedTabViewItem] label], [theProblems componentsJoinedByString:@";  "]);
+				if ((i / 8) % 3 == 0)
+				{
+					theNumWrongCells = 0;
+					for (NSInteger theRow = 0; theRow < [theTable numberOfRows]; theRow++)
+						for (NSInteger theColumn = 0; theColumn < [theTable numberOfColumns]; theColumn++)
+						{
+							NSView	*theCell	= [theTable viewAtColumn:theColumn row:theRow makeIfNecessary:NO];
+
+							if ([[theCell subviews] count] > 0 && [[Margins of:[theCell subviews][0] in:theCell] width] > 0.0)
+							{
+								Margins	*theInner	= [Margins of:[theCell subviews][0] in:theCell];
+
+								if (fabs([theInner left]) + fabs([theInner right]) + fabs([theInner bottom]) + fabs([theInner top]) > 1.0e-6)
+									theNumWrongCells++;
+							}
+						}
+					CHECK(theNumWrongCells == 0, @"%@:  what is in a cell of the list fills it (%d don't)", theWhen, theNumWrongCells);
+					CHECK(LiesOnPixels(theScroll) && LiesOnPixels([theTable headerView]), @"%@:  the list and its headings lie on the screen's pixels (%@, %@)", theWhen,
+						NSStringFromRect([theScroll convertRect:[theScroll bounds] toView:nil]), NSStringFromRect([[theTable headerView] convertRect:[[theTable headerView] bounds] toView:nil]));
+				}
+				[[theWindow contentView] addSubview:theMacs];
+			}
+			if (i == theNumSteps / 2)	//	the user draws the second column's edge:  from the next size on the first one takes what is left
+				[[[theTable tableColumns] objectAtIndex:1] setWidth:(f % 2 == 0 ? 210.0 : 180.0)];
+		}
+		[theMacsView removeFromSuperview];
+		[theMacs removeFromSuperview];
+	}
+	printf("    (by the Mac's own way a button's margin would have been off in %u of %lu steps, by up to %.3f points)\n", theNumMacsOff,
+		(unsigned long) (sizeof(theFactors)/sizeof(theFactors[0]) * (theNumSteps + 1)), theMacsWorst);
+	[theWindow orderOut:nil];
+}
+
 static void TestWindows(void)
 {
 	static NSString * const	kName		= @"Test 33";
@@ -1438,6 +1744,7 @@ int main(int argc, const char *argv[])
 		CheckSecondSheet(1.25, false, thePictures);
 		TestRoom();
 		TestPlaces();
+		TestFollowing();
 		TestWindows();
 
 		printf("the round controls on a Mac:  %u checks, %u failed\n", gChecks, gFailures);

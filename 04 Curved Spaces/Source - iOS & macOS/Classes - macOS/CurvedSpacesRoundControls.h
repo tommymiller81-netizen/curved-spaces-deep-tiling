@@ -115,6 +115,12 @@ extern NSRect	OwnFrame(NSView *aView);
 extern void		PutPartsOnPixels(NSView *aView);
 extern void		TakePartsOffPixels(NSView *aView);
 
+//	Gives a view another frame, and those in it follow by their autoresizing masks.  The Mac's own -setFrame: does so too,
+//	but rounds each place down to the screen's pixels, so that in a CurvedSpacesScaledView a button would creep by a part of
+//	a point with each change.  The pages of a tab view follow too, if they don't show.  To be called while the views have
+//	their own frames (-takeOffPixels).
+extern void		SetFrameExactly(NSView *aView, NSRect aFrame);
+
 //	What is in such a view and scrolls, scrolls by whole pixels.  (A CurvedSpacesScrollCard sees to it itself.)
 extern void		ScrollByWholePixels(NSScrollView *aScrollView);
 @interface CurvedSpacesClipView : NSClipView
@@ -182,8 +188,9 @@ extern void	SetPlainList(NSTableView *aTable);
 @interface CurvedSpacesRowView : NSTableRowView
 @end
 
-//	Makes one column of a list as wide as its others leave room for, beside a scroll bar that always shows too.  (A list
-//	that is wider than its place would scroll sideways, and the chosen row's round end would be out of sight.)
+//	Makes one column of a list as wide as its others leave room for, beside a scroll bar that always shows too, and keeps
+//	it so when the list gets another width.  (A list that is wider than its place would scroll sideways, and the chosen
+//	row's round end would be out of sight.)
 extern void	FitColumn(NSTableView *aTable, NSUInteger aColumn);
 
 //	One cell of a row.  What is in it stands on the screen's pixels wherever the list puts the row.

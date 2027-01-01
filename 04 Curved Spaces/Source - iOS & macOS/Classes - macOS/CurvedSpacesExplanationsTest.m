@@ -830,6 +830,8 @@ static bool RestOn(NSView *aView)	//	false if the control has gone, because its 
 		CHECK(false, @"%@:  the pointer can't touch it (%@)", theName, WhatLiesAt(aView));
 		return true;
 	}
+	if (hypot([NSEvent mouseLocation].x - thePoint.x, [NSEvent mouseLocation].y - thePoint.y) < 8.0)
+		PutPointerAway();	//	(what comes under a pointer that rests, as by scrolling, is explained only once the pointer moves)
 	PutPointer(thePoint);
 	if ([Explainer() explanationAtPoint:thePoint controlFrame:NULL] == nil)
 	{
@@ -1012,16 +1014,97 @@ static void CheckAllInReach(NSView *aView)	//	the pointer can touch each control
 	}
 }
 
+static bool IsMadeByTheMac(NSView *aView)	//	a web page, a button or the like, as against a plain view and the classes of this program
+{
+	NSString	*theClass	= [aView className];
+
+	for (NSString *thePrefix in @[@"NS", @"_NS", @"WK", @"_WK", @"_Tt", @"MTK"])
+		if ([theClass hasPrefix:thePrefix])
+			return ! [theClass isEqualToString:@"NSView"];
+	return false;
+}
+
+static void NotePlaces(NSView *aView, NSString *aPath, NSMutableDictionary<NSString *, NSValue *> *somePlaces)
+{
+	//	Where the program has put each part of a view, measured from the top of the one around it, also on the pages of its
+	//	tabs that don't show.  (The parts that the Mac makes, and the rows of lists, are left out.)
+	NSArray<NSView *>	*theParts	= @[];
+	const CGFloat		theHeight	= NSHeight(OwnFrame(aView));
+	NSUInteger			i;
+
+	if ([aView isKindOfClass:[NSTabView class]])
+		theParts = [[(NSTabView *) aView tabViewItems] valueForKey:@"view"];
+	else
+	if ([aView isKindOfClass:[NSScrollView class]])
+		theParts = ([(NSScrollView *) aView documentView] != nil ? @[[(NSScrollView *) aView documentView]] : @[]);
+	else
+	if ( ! [aView isKindOfClass:[NSControl class]] && ! IsMadeByTheMac(aView) )
+		theParts = [NSArray arrayWithArray:[aView subviews]];
+	for (i = 0; i < [theParts count]; i++)
+	{
+		NSView		*thePart	= [theParts objectAtIndex:i];
+		NSRect		theFrame	= OwnFrame(thePart);
+		NSString	*thePath	= [NSString stringWithFormat:@"%@/%@ %lu", aPath, ([thePart isKindOfClass:[NSControl class]] ? NameOf(thePart) : [thePart className]), (unsigned long) i];
+
+		if ([aView isKindOfClass:[NSScrollView class]])	//	(how far it's scrolled doesn't count)
+			theFrame.origin = NSZeroPoint;
+		else
+		if ( ! [aView isFlipped] )
+			theFrame.origin.y = theHeight - NSMaxY(theFrame);
+		[somePlaces setObject:[NSValue valueWithRect:theFrame] forKey:thePath];
+		NotePlaces(thePart, thePath, somePlaces);
+	}
+}
+
+static void CheckPlaces(NSDictionary<NSString *, NSValue *> *aBefore, NSDictionary<NSString *, NSValue *> *anAfter, NSString *aWhen)
+{
+	//	They're the same, to a thousandth of a point.
+	NSMutableArray<NSString *>	*theDifferences	= [NSMutableArray array];
+
+	for (NSString *thePath in [[aBefore allKeys] sortedArrayUsingSelector:@selector(compare:)])
+	{
+		const NSRect	theOld	= [[aBefore objectForKey:thePath] rectValue],
+						theNew	= ([anAfter objectForKey:thePath] != nil ? [[anAfter objectForKey:thePath] rectValue] : NSZeroRect);
+
+		if (fabs(NSMinX(theNew) - NSMinX(theOld)) > 1.0e-3 || fabs(NSMinY(theNew) - NSMinY(theOld)) > 1.0e-3
+		 || fabs(NSWidth(theNew) - NSWidth(theOld)) > 1.0e-3 || fabs(NSHeight(theNew) - NSHeight(theOld)) > 1.0e-3)
+			[theDifferences addObject:[NSString stringWithFormat:@"%@ was at %@ and is at %@", thePath, NSStringFromRect(theOld), NSStringFromRect(theNew)]];
+	}
+	CHECK([aBefore count] > 0 && [anAfter count] == [aBefore count] && [theDifferences count] == 0, @"%@ %lu of %lu parts aren't where they were:  %@", aWhen,
+		(unsigned long) [theDifferences count], (unsigned long) [aBefore count], FirstOf(theDifferences));
+}
+
+static void DrawCorner(NSWindow *aWindow, NSSize aSize)	//	as the user does, in small steps that aren't alike
+{
+	enum { theNumSteps = 24 };
+	const NSSize	theOld	= [[aWindow contentView] frame].size;
+	int				i;
+
+	for (i = 1; i <= theNumSteps; i++)
+	{
+		const double	theShare	= pow((double) i / theNumSteps, 1.3);
+
+		[aWindow setContentSize:NSMakeSize(round(theOld.width + theShare*(aSize.width - theOld.width)), round(theOld.height + theShare*(aSize.height - theOld.height)))];
+		RunFor(0.005);
+	}
+	[aWindow setContentSize:aSize];
+}
+
 static void CheckSmallest(NSWindow *aWindow, NSTabView *aTabView)	//	aTabView:  its tabs, or nil
 {
-	//	In the smallest window that the user can make, each control is still there and whole.
-	NSString	*theOldWhere	= gWhere;
-	NSRect		theOldFrame		= [aWindow frame];
-	NSInteger	theTab			= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0),
-				i;
+	//	In the smallest window that the user can make, each control is still there and whole.  And once the window has its old
+	//	size again, each is where it was.
+	NSString										*theOldWhere	= gWhere;
+	NSRect											theOldFrame		= [aWindow frame];
+	const NSSize									theOldSize		= [[aWindow contentView] frame].size;
+	NSMutableDictionary<NSString *, NSValue *>		*theOldPlaces	= [NSMutableDictionary dictionary],
+													*theNewPlaces	= [NSMutableDictionary dictionary];
+	NSInteger										theTab			= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0),
+													i;
 
 	gWhere = [NSString stringWithFormat:@"“%@”, as small as it can be", [aWindow title]];
-	[aWindow setContentSize:[aWindow contentMinSize]];
+	NotePlaces([aWindow contentView], @"", theOldPlaces);
+	DrawCorner(aWindow, [aWindow contentMinSize]);
 	FitOnScreen(aWindow);
 	RunFor(0.3);
 	CheckOnScreen(aWindow);
@@ -1037,8 +1120,11 @@ static void CheckSmallest(NSWindow *aWindow, NSTabView *aTabView)	//	aTabView:  
 	}
 	if (aTabView != nil)
 		[aTabView selectTabViewItemAtIndex:theTab];
+	DrawCorner(aWindow, theOldSize);
 	[aWindow setFrame:theOldFrame display:YES];
 	RunFor(0.2);
+	NotePlaces([aWindow contentView], @"", theNewPlaces);
+	CheckPlaces(theOldPlaces, theNewPlaces, @"with its old size again");
 	gWhere = theOldWhere;
 }
 
@@ -2380,6 +2466,81 @@ static void TestPanelSizes(void)
 	[gController setValue:@0.0 forKey:@"itsPanelTestHeight"];
 	ChooseLookFactor(theUsual);
 	[gController setDeepTilingPanelForm:1];
+	[theTabs selectTabViewItemAtIndex:0];
+	RunFor(0.3);
+}
+
+static void NotePanel(NSTabView *aTabView, NSMutableDictionary<NSString *, NSValue *> *somePlaces)	//	with each of its tabs
+{
+	NSInteger	i;
+
+	for (i = 0; i < [aTabView numberOfTabViewItems]; i++)
+	{
+		NSTabViewItem	*theItem	= [aTabView tabViewItemAtIndex:i];
+
+		[aTabView selectTabViewItemAtIndex:i];
+		RunFor(0.1);
+		NotePlaces([theItem view], [theItem label], somePlaces);
+		[somePlaces setObject:[NSValue valueWithRect:(NSRect){NSZeroPoint, OwnFrame(aTabView).size}] forKey:[[theItem label] stringByAppendingString:@", the room that it gets"]];
+	}
+}
+
+static void TestPanelStaysPut(void)
+{
+	//	In the larger sizes a point is one and a quarter of the screen's pixels, or one and a half.  A place that was rounded to
+	//	a pixel at each step would creep along.  So after many changes of the tab, the form and the size each control of the
+	//	panel is where it was, and each tab as tall.
+	static const int		theForms[]		= {2, 1, 0, 1, 2, 0, 1};	//	0:  Simple,  1:  Tabs,  2:  All
+	static const CGFloat	theFactors[]	= {1.5, 1.0, 1.25};
+	NSTabView				*theTabs		= [gController valueForKey:@"itsTabView"];
+	const CGFloat			theUsual		= ChosenLookFactor();
+	NSMutableDictionary<NSString *, NSValue *>	*theOldPlaces	= [NSMutableDictionary dictionary],
+												*theNewPlaces;
+	size_t					j;
+	int						theRound;
+	NSInteger				i;
+
+	gWhere = @"the panel, after many changes";
+	[gController setValue:@1230.0 forKey:@"itsPanelTestHeight"];
+	ChooseLookFactor(1.25);
+	[gController setDeepTilingPanelForm:1];
+	[gController layOutDeepTilingPanel];
+	RunFor(0.3);
+	CHECK(fabs(FactorIn([PanelNow() contentView]) - 1.25) < 1.0e-6, @"it shows at 125 percent (%g)", 100.0*FactorIn([PanelNow() contentView]));
+	NotePanel(theTabs, theOldPlaces);
+	CHECK([theOldPlaces count] > 100, @"it has more than 100 parts (%lu)", (unsigned long) [theOldPlaces count]);
+
+	for (theRound = 0; theRound < 5; theRound++)
+		for (i = 0; i < [theTabs numberOfTabViewItems]; i++)
+		{
+			[theTabs selectTabViewItemAtIndex:(theRound % 2 == 0 ? i : [theTabs numberOfTabViewItems] - 1 - i)];
+			RunFor(0.01);
+		}
+	theNewPlaces = [NSMutableDictionary dictionary];
+	NotePanel(theTabs, theNewPlaces);
+	CheckPlaces(theOldPlaces, theNewPlaces, @"after 30 changes of the tab");
+
+	for (j = 0; j < sizeof(theForms)/sizeof(theForms[0]); j++)
+	{
+		[gController setDeepTilingPanelForm:theForms[j]];
+		RunFor(0.1);
+	}
+	theNewPlaces = [NSMutableDictionary dictionary];
+	NotePanel(theTabs, theNewPlaces);
+	CheckPlaces(theOldPlaces, theNewPlaces, @"after seven changes of the form");
+
+	for (j = 0; j < sizeof(theFactors)/sizeof(theFactors[0]); j++)
+	{
+		ChooseLookFactor(theFactors[j]);
+		RunFor(0.1);
+	}
+	theNewPlaces = [NSMutableDictionary dictionary];
+	NotePanel(theTabs, theNewPlaces);
+	CheckPlaces(theOldPlaces, theNewPlaces, @"after three changes of the size");
+
+	[gController setValue:@0.0 forKey:@"itsPanelTestHeight"];
+	ChooseLookFactor(theUsual);
+	[gController layOutDeepTilingPanel];
 	[theTabs selectTabViewItemAtIndex:0];
 	RunFor(0.3);
 }
@@ -4423,6 +4584,7 @@ static void WatchForHang(void)
 		{1, "the panel",				TestPanel},
 		{1, "the panel on low screens",	TestPanelOnLowScreens},
 		{1, "the panel's sizes",		TestPanelSizes},
+		{1, "the panel stays put",		TestPanelStaysPut},
 		{1, "the Deep Field window",	TestDeepField},
 		{1, "the downloads",			TestDownloads},
 		{1, "the saved views",			TestSavedViews},

@@ -508,14 +508,28 @@ static NSView *HitInField(DeepFieldWindowController *c, DeepFieldMissingView *v,
 static void WritePicture(DeepFieldWindowController *c, NSString *aFolder, NSString *aName)
 {
 	//	A PNG picture of the window's contents as drawn now, for the run's log (see support/ci/print-pictures.sh).
+	//	(Since version 6.3.18 on the window's background, without which dark letters can't be read.)
 	NSView				*theView	= [[c window] contentView];
-	NSBitmapImageRep	*theBitmap;
+	NSBitmapImageRep	*theBitmap,
+						*thePicture;
 
 	if (aFolder == nil)
 		return;
-	theBitmap = [theView bitmapImageRepForCachingDisplayInRect:[theView bounds]];
+	theBitmap	= [theView bitmapImageRepForCachingDisplayInRect:[theView bounds]];
+	thePicture	= [theView bitmapImageRepForCachingDisplayInRect:[theView bounds]];
 	[theView cacheDisplayInRect:[theView bounds] toBitmapImageRep:theBitmap];
-	Check([[theBitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+	[[theView effectiveAppearance] performAsCurrentDrawingAppearance:^
+	{
+		const NSRect	theWhole	= (NSRect){NSZeroPoint, [thePicture size]};
+
+		[NSGraphicsContext saveGraphicsState];
+		[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:thePicture]];
+		[[[c window] backgroundColor] setFill];
+		NSRectFill(theWhole);
+		[theBitmap drawInRect:theWhole fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:NO hints:nil];
+		[NSGraphicsContext restoreGraphicsState];
+	}];
+	Check([[thePicture representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
 				writeToFile:[aFolder stringByAppendingPathComponent:aName] atomically:YES],
 		[NSString stringWithFormat:@"the picture %@ is written", aName]);
 }

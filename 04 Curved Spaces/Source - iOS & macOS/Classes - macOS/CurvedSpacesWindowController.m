@@ -7792,6 +7792,7 @@ CleanUpOpenSpace:
 		for (i = 0; i < DTP_NUM_TABS; i++)
 		{
 			[itsTabContents[i] removeFromSuperview];
+			SetFrameExactly(itsTabContents[i], [[[itsTabView tabViewItemAtIndex:i] view] frame]);	//	(that of its placeholder)
 			[[itsTabView tabViewItemAtIndex:i] setView:itsTabContents[i]];
 			itsTabBoxes[i] = nil;
 		}
@@ -7857,7 +7858,7 @@ CleanUpOpenSpace:
 				[[itsTabView tabViewItemAtIndex:i] setView:[[NSView alloc] initWithFrame:[itsTabView bounds]]];
 			theCard = [[CurvedSpacesCard alloc] initWithFrame:NSMakeRect(x, y, DTP_WIDTH, CARD_HEADING_HEIGHT + theUsed[i]) title:theTitles[i]];
 			[itsTabContents[i] removeFromSuperview];
-			[itsTabContents[i] setFrame:[[theCard body] bounds]];	//	(its views stay at its top)
+			SetFrameExactly(itsTabContents[i], [[theCard body] bounds]);	//	(its views stay at its top)
 			[[theCard body] addSubview:itsTabContents[i]];
 			[itsAllTabsView addSubview:theCard];
 			itsTabBoxes[i] = theCard;
@@ -7959,7 +7960,7 @@ CleanUpOpenSpace:
 
 	[itsTabsView	setFrameSize:NSMakeSize(DTP_WIDTH, theFoot + theTab + DTP_TAB_BAR_ROOM)];
 	[itsBottomView	setFrameOrigin:NSZeroPoint];
-	[itsTabView		setFrame:NSMakeRect(0.0, theFoot, DTP_WIDTH, theTab)];
+	SetFrameExactly(itsTabView, NSMakeRect(0.0, theFoot, DTP_WIDTH, theTab));	//	(the tabs that don't show get that height too)
 	[itsTabBar		setFrame:NSMakeRect(DTP_TAB_BAR_MARGIN, theFoot + theTab + DTP_TAB_BAR_ROOM - 4.0 - DTP_TAB_BAR_HEIGHT,
 								DTP_WIDTH - 2.0*DTP_TAB_BAR_MARGIN, DTP_TAB_BAR_HEIGHT)];
 }
