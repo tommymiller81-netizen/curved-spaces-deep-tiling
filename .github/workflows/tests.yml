@@ -40,6 +40,14 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options:
+          - everything
+          - only macOS 27
+        default: everything
 
 permissions:
   contents: read
@@ -62,7 +70,7 @@ jobs:
   linux:
     name: Tests on Linux
     #   A pull request from a branch of this repository is already tested by its push.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    if: inputs.what != 'only macOS 27' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -94,10 +102,17 @@ jobs:
           bash "$TESTS/support/ci/report.sh" "The steady dots' light table" "${PIPESTATUS[0]}" "$RUNNER_TEMP/dot-light.txt" \
               'system:|FAILED|the header:'
 
+  #   Since version 6.3.18 two Macs do this, one with the macOS that GitHub gives when none is
+  #   named (macOS 26) and one with macOS 27 (GitHub's name for it is xcode-27), because how the
+  #   windows look depends on much that the Mac itself does, and that may change with each macOS.
   macos:
-    name: Tests and build on macOS
+    name: Tests and build on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: macos-latest
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.what == 'only macOS 27' && '["xcode-27"]' || '["macos-latest", "xcode-27"]') }}
     timeout-minutes: 45
     steps:
       - name: Get the source
@@ -422,14 +437,15 @@ jobs:
   #   Version 6.3.15.  This test takes about twenty minutes in the program itself, so it has a
   #   Mac of its own, and can be run again alone.  Its pictures go into the log only, to look at.
   #   Since version 6.3.18 a second Mac does the same on a larger screen with finer pixels, as
-  #   most people have one.
+  #   most people have one, and two more do both on macOS 27.
   explanations:
-    name: Every button in the program on macOS${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}
+    name: Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: macos-latest
+    runs-on: ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
+        system: ${{ fromJSON(inputs.what == 'only macOS 27' && '["xcode-27"]' || '["macos-latest", "xcode-27"]') }}
         screen: ["", larger]
     timeout-minutes: 75
     steps:
@@ -450,12 +466,12 @@ jobs:
           set +e
           bash "$TESTS/support/ci/explanations.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
               "$RUNNER_TEMP/explanations" ${{ matrix.screen }} 2>&1 | tee "$RUNNER_TEMP/output.txt"
-          bash "$TESTS/support/ci/report.sh" "Every button in the program on macOS${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+          bash "$TESTS/support/ci/report.sh" "Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'explanations:  [0-9]+ checks|explanations:  FAILED|the pointer rested on|ran for about|pictures written|larger screen|warning:'
 
   breakages:
     name: Deliberate breakages (part ${{ matrix.part }} of 6)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    if: inputs.what != 'only macOS 27' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-24.04
     #   The 111 breakages, four at a time, took 34 to 37 minutes on 21 December
     #   2026, and the 212 of version 6.3.12 took 93.  The 279 of version 6.3.13, with
