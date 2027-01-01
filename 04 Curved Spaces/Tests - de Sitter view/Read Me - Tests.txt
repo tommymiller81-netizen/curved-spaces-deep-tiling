@@ -2298,6 +2298,10 @@ What the tests check
     it must be whole.  The tabs of the Deep Tiling panel are tried in the same
     way.
 
+    If the Mac ever wants a part of a window where the program doesn't, the
+    program gives in before the Mac ends it (see test 33).  In the whole test
+    it must never have to.
+
     The sizes of buttons and letters (since version 6.3.18).  Each of the three
     is chosen in turn, with every window open:  each window, the panel in each
     of its forms and tabs, the panels of Fill and Color and the pages of Help
@@ -2311,6 +2315,12 @@ What the tests check
     for them, and the script that started it, which the Mac lets do so on
     GitHub's computers, takes them.  Where it may not, the windows draw
     themselves into the pictures.
+
+    The columns of a list (since version 6.3.18).  In the list of saved views
+    the pointer draws the edge of one column to the right, and that of another
+    to the left.  Then the window takes four sizes in each size of the letters,
+    two of them as small as it goes.  After that each column must be as wide as
+    the pointer has left it, until the pointer draws both edges back.
 
     A larger screen (since version 6.3.18).  The only screen of GitHub's Macs
     has 1,024 by 768 points with one pixel each, where the Deep Tiling panel
@@ -2534,8 +2544,8 @@ What the tests check
     It writes ten pictures of the two windows into the job's log (see "Tests
     on GitHub").
 
-32. The plain, round look:  its colors and its sizes (test-look.c;  since
-    version 6.3.18).
+32. The plain, round look:  its colors, its sizes and the columns of its lists
+    (test-look.c;  since version 6.3.18).
 
     The program's own C code for them (CurvedSpacesLook.c), which draws
     nothing.  The colors must be those of the look's table, in light and in
@@ -2552,11 +2562,18 @@ What the tests check
     and never a larger one than was chosen;  the test finds it by rules of its
     own.  A saved number that makes no sense must give the usual size.
 
+    In a list one column takes what the others leave.  The program works out
+    all the widths anew each time.  The test does so in another way, a point at
+    a time, for random columns and lists, in every second one with an edge that
+    the user has just drawn:  both ways must agree, and the columns must fill
+    the list to a point.  After five other widths of the list, some of them far
+    too small, each column must be as wide as before.
+
     The pages of Help and the thanks must have the same colors, a dark one
     wherever there is a light one, letters of 12 to 24 points in the system's
     own typeface, and no texture.
 
-    The full set makes 1,200,240 checks and the short set 80,240, and all
+    The full set makes 2,001,697 checks and the short set 133,724, and all
     pass.  The least contrast of a text on its ground is 5.94, and 3.04 while
     it's dimmed.
 
@@ -2604,10 +2621,13 @@ What the tests check
     which ends 0.6 points from its place.)  No tab may move when another one is
     chosen, and a page must be as wide as its window leaves it, with scroll
     bars that always show too.
-    (10) In a list one column takes what the others leave.  The test draws the
+    (10) In a list one column takes what the others leave.  The mouse draws the
     edge of another one, its own edge, and one far too wide:  each time the
-    columns must fill the list, none may be smaller than its least width, and a
-    list whose columns can't fit must be noticed.
+    columns must fill the list, and none may be smaller than its least width.
+    Then the list takes 40 other widths, some of them far too small for its
+    columns, after which each column must be as wide as the mouse has left it.
+    A width that anything else than the mouse has changed must go back by
+    itself.  And a list whose columns can't fit must be noticed.
     (11) The Mac's layouts of a window must come to rest (see test 27).  A
     window like Settings, with a page on one tab and a list with headings on
     another, takes 150 sizes, tabs and scrolled places at random in each size
@@ -2615,6 +2635,24 @@ What the tests check
     comparison the test does the same in three other ways, the last of them the
     program's own until the fourth run on GitHub's Mac, and prints how often
     the Mac laid out the window in each.
+
+    In that run the Mac ended the program.  In each layout it scrolls a list
+    once more to the place where it is, and the program answered with the
+    nearest whole pixel, worked out anew.  In some places the answers went to
+    and fro by less than a trillionth of a point, in the last digit of a
+    number.  Each time the Mac laid out the window once more.  Now the program
+    answers with the old place, to the last digit.  The test scrolls the list
+    to 2,880 places and asks for each four times more:  it must stay there to
+    the last digit.  With the answers of before it doesn't, which the test must
+    notice.
+
+    Should the Mac and the program ever want a part of a window in two places
+    for another reason, the program gives in.  It puts a part that the Mac has
+    moved back on its pixel 8 times, leaves it where the Mac wants it the next
+    time, and tries once more when the Mac has done with the window.  The test
+    plays a Mac that wants a button 0.3 points beside its place:  the layouts
+    must come to an end, and the button must be back on whole pixels once the
+    Mac lets it.
 
     It writes six pictures of all the controls into the job's log, in dark and
     in light and in each size (see "Tests on GitHub").  Its first run there,
@@ -2798,7 +2836,7 @@ every sixth one, beginning with the second, as GitHub's six computers share
 the list out (three in version 6.3.13, and four from version 6.3.14 to version
 6.3.17), and with the names of breakages (A07 P48) only those.
 
-The list has 472 breakages.  31 are of what version 6.2 added on 9 December
+The list has 477 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -3059,7 +3097,7 @@ had characters that are cut off and settings that are on by several numbers.
 The windows, the files and the copying are Objective-C:  tests 31 and 27 run
 them on GitHub's Mac.
 
-31 (U01 to U31) are of version 6.3.18's look.  The colors:  a light one a shade
+36 (U01 to U36) are of version 6.3.18's look.  The colors:  a light one a shade
 off the table, a dark page in light windows, quiet text too quiet, the text on
 the main button in the wrong color, the main color a red, and marks that hardly
 show.  What is held down:  tinted too much for its name, or not at all.  What
@@ -3071,11 +3109,14 @@ room that is exactly large enough refused, and the size that fits rounded up,
 not in whole percents, or beyond its limits.  The pages:  a light color among
 the dark ones of How to Fly, letters of 10 points there, a page that stays
 light in dark windows, a texture behind the thanks, and another typeface for
-the translators.  The explanation of the new choice in three sentences.  And
-the cheat sheet light in dark windows, and its colors for a screen on paper
-too.  Tests 32, 25 and 14 noticed all 31 on 1 January 2027, U10 once test 32
-looked at dimmed names too.  The windows themselves are Objective-C:  tests 33
-and 27 run them on GitHub's Mac.
+the translators.  The explanation of the new choice in three sentences.  The
+cheat sheet light in dark windows, and its colors for a screen on paper too.
+And the columns of a list:  narrow ever after once the list was too narrow, an
+edge that forgets where the user has drawn it, columns up to a point too wide
+in all, the first one giving way in place of the last, and the fitted one's own
+edge springing back.  Tests 32, 25 and 14 noticed all 36 on 1 January 2027, U10
+once test 32 looked at dimmed names too.  The windows themselves are
+Objective-C:  tests 33 and 27 run them on GitHub's Mac.
 
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of

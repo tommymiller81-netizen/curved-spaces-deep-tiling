@@ -461,7 +461,7 @@ jobs:
     #   2026, and the 212 of version 6.3.12 took 93.  The 279 of version 6.3.13, with
     #   a longer test, took three computers 50 to 94 minutes each.  Version 6.3.14
     #   made them 338, which took four computers 47 to 76 minutes each, and version
-    #   6.3.15 made them 385, which took 54 to 81.  Version 6.3.18 makes them 472,
+    #   6.3.15 made them 385, which took 54 to 81.  Version 6.3.18 makes them 477,
     #   for six computers.  The limit only ends a run that hangs.
     strategy:
       fail-fast: false

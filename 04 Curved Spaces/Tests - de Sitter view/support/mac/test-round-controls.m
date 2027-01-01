@@ -23,7 +23,12 @@
 //	9.	that what is in a window follows its size exactly, over hundreds of steps as the user draws its corner,
 //		on every page of its tabs, that no tab moves when another is chosen, and that a list on one of them has its
 //		headings and rows on whole pixels too;
-//	10.	that one column of a list takes what the others leave, whichever edge the user draws.
+//	10.	that one column of a list takes what the others leave, whichever edge the user draws with the mouse, and
+//		that a moment in which the list has too little room leaves no trace in its columns (test 32 tests the
+//		arithmetic);
+//	11.	how soon the Mac's layouts of a window come to rest, in sizes, tabs and scrolled places at random;  that a
+//		list which the Mac asks for its place again and again stays there to the last digit;  and that the program
+//		gives in if the Mac wants a part where it doesn't, before the Mac ends the program for that.
 //
 //	With --pictures <folder> it writes a picture of all the controls for each of the six.  It changes no
 //	setting of the Mac or of the program:  the size that it chooses is saved with this test's own name.
@@ -432,6 +437,27 @@ static void ClickAt(NSView *aView, CGFloat x, CGFloat y)	//	in the view's own co
 	RunFor(0.15);
 }
 
+static void Drag(NSWindow *aWindow, NSPoint aStart, NSPoint anEnd)	//	with the mouse button held, in the window's coordinates
+{
+	const NSPoint	theMiddle	= NSMakePoint(0.5*(aStart.x + anEnd.x), 0.5*(aStart.y + anEnd.y));
+
+	[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDown,	 aWindow, aStart,	 1) atStart:NO];
+	[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDragged, aWindow, theMiddle, 1) atStart:NO];
+	[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDragged, aWindow, anEnd,	 1) atStart:NO];
+	[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseUp,		 aWindow, anEnd,	 1) atStart:NO];
+	RunFor(0.2);
+}
+
+static void DrawEdge(NSTableView *aTable, NSInteger aColumn, CGFloat aChange)	//	the right edge of a column's heading
+{
+	NSTableHeaderView	*theHeader	= [aTable headerView];
+	const NSRect		theHeading	= [theHeader headerRectOfColumn:aColumn];
+	const CGFloat		x			= NSMaxX(theHeading) - 1.0,
+						y			= NSMidY(theHeading);
+
+	Drag([aTable window], [theHeader convertPoint:NSMakePoint(x, y) toView:nil], [theHeader convertPoint:NSMakePoint(x + aChange, y) toView:nil]);
+}
+
 static void TurnWheel(NSScrollView *aScroll, int32_t aNumPixels)	//	positive:  towards the end
 {
 	CGEventRef	theEvent	= CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, -aNumPixels);
@@ -547,17 +573,8 @@ static void CheckClicks(Sheet *aSheet, bool aDarkFlag, NSString *aWhen)
 	ClickAt([aSheet slider], 0.75*w, 12.0);
 	theValue = [[aSheet slider] doubleValue];
 	CHECK(fabs(theValue - 0.77) < 0.05, @"%@:  a click at three quarters of the slider sets %g", aWhen, theValue);
-	{
-		NSWindow		*theWindow	= [aSheet window];
-		const NSPoint	theFrom		= [[aSheet slider] convertPoint:NSMakePoint(9.0 + theValue*(w - 18.0), 12.0) toView:nil],
-						theTo		= [[aSheet slider] convertPoint:NSMakePoint(9.0 + 0.3*(w - 18.0), 12.0) toView:nil];
-
-		[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDown, theWindow, theFrom, 1) atStart:NO];
-		[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDragged, theWindow, NSMakePoint(0.5*(theFrom.x + theTo.x), theTo.y), 1) atStart:NO];
-		[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDragged, theWindow, theTo, 1) atStart:NO];
-		[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseUp, theWindow, theTo, 1) atStart:NO];
-		RunFor(0.2);
-	}
+	Drag([aSheet window], [[aSheet slider] convertPoint:NSMakePoint(9.0 + theValue*(w - 18.0), 12.0) toView:nil],
+		[[aSheet slider] convertPoint:NSMakePoint(9.0 + 0.3*(w - 18.0), 12.0) toView:nil]);
 	CHECK(fabs([[aSheet slider] doubleValue] - 0.3) < 0.03, @"%@:  dragged back to 0.3 it's at %g", aWhen, [[aSheet slider] doubleValue]);
 	[[aSheet slider] setDoubleValue:0.3];
 
@@ -762,32 +779,68 @@ static void CheckColumnsFill(SecondSheet *aSheet, CGFloat aFirst, CGFloat aSecon
 	RunFor(0.1);	//	(the columns follow as soon as the program has nothing else to do)
 	theRoom = NSWidth([[[theTable enclosingScrollView] contentView] bounds]) - NSMaxX([theTable rectOfColumn:1]);
 	CHECK(theRoom > -1.0e-6 && theRoom < 1.0 + 1.0e-6, @"%@:  the columns fill the list's place, and no more (%g points are left)", aWhen, theRoom);
-	CHECK((aFirst <= 0.0 || fabs([theFirst width] - aFirst) < 1.0e-6) && (aSecond <= 0.0 || fabs([theSecond width] - aSecond) < 1.0e-6),
+	CHECK((aFirst <= 0.0 || fabs([theFirst width] - aFirst) < 1.01) && (aSecond <= 0.0 || fabs([theSecond width] - aSecond) < 1.01),	//	(the mouse moves by whole points of the window)
 		@"%@:  they have the widths that they should (%g and %g, not %g and %g)", aWhen, [theFirst width], [theSecond width], aFirst, aSecond);
 	CHECK([LayoutProblems(aSheet) count] == 0, @"%@:  nothing is wrong with it (%@)", aWhen, [LayoutProblems(aSheet) componentsJoinedByString:@";  "]);
 }
 
 static void CheckColumns(SecondSheet *aSheet, NSString *aWhen)
 {
-	//	One column takes what the others leave, also once the user has drawn the edge of one.  (Here the program gives it
-	//	the width, which tells the same to those who want to know.)  None gets less than its least width.
+	//	One column takes what the others leave, also once the user has drawn the edge of one with the mouse.  None gets less
+	//	than its least width.  And other widths that the list has meanwhile, far too narrow ones among them, leave no trace.
 	NSTableView		*theTable	= [aSheet table];
 	NSTableColumn	*theFirst	= [[theTable tableColumns] objectAtIndex:0],
 					*theSecond	= [[theTable tableColumns] objectAtIndex:1];
-	CGFloat			theWidth;
+	const NSRect	theFrame	= OwnFrame([aSheet card]);
+	NSRect			theOther;
+	CGFloat			theFirstWidth,
+					theSecondWidth,
+					theRoom,
+					theWant;
+	int				i,
+					theNumWrong	= 0;
 
 	[theFirst setMinWidth:160.0];
+	[theSecond setMinWidth:60.0];
 	FitColumn(theTable, 0);
-	CheckColumnsFill(aSheet, 0.0, 0.0, [aWhen stringByAppendingString:@", a column that is fitted"]);
-	[theSecond setWidth:180.0];
-	CheckColumnsFill(aSheet, 0.0, 180.0, [aWhen stringByAppendingString:@", the other one wider"]);
-	[theSecond setWidth:95.0];
-	CheckColumnsFill(aSheet, 0.0, 95.0, [aWhen stringByAppendingString:@", the other one narrower"]);
-	theWidth = [theFirst width] - 40.0;
-	[theFirst setWidth:theWidth];
-	CheckColumnsFill(aSheet, theWidth, 135.0, [aWhen stringByAppendingString:@", its own edge drawn to the left"]);
-	[theSecond setWidth:500.0];
-	CheckColumnsFill(aSheet, 160.0, 0.0, [aWhen stringByAppendingString:@", the other one wider than there is room"]);
+	CheckColumnsFill(aSheet, 0.0, 120.0, [aWhen stringByAppendingString:@", a column that is fitted"]);
+	DrawEdge(theTable, 1, 60.0);
+	CheckColumnsFill(aSheet, 0.0, 180.0, [aWhen stringByAppendingString:@", the other one drawn wider"]);
+	DrawEdge(theTable, 1, -84.0);
+	CheckColumnsFill(aSheet, 0.0, 96.0, [aWhen stringByAppendingString:@", the other one drawn narrower"]);
+	theFirstWidth = [theFirst width] - 40.0;
+	DrawEdge(theTable, 0, -40.0);
+	CheckColumnsFill(aSheet, theFirstWidth, 136.0, [aWhen stringByAppendingString:@", its own edge drawn to the left"]);
+
+	theFirstWidth	= [theFirst width];
+	theSecondWidth	= [theSecond width];
+	for (i = 0; i < 40; i++)
+	{
+		theOther			= theFrame;
+		theOther.size.width	= 60.0 + (CGFloat) ((197*i) % 409);	//	(in no order)
+		[[aSheet card] setFrame:theOther];
+		if (i % 5 == 4)
+			RunFor(0.02);
+		theRoom	= NSWidth([[[theTable enclosingScrollView] contentView] bounds]) - NSMaxX([theTable rectOfColumn:1]) + [theFirst width] + [theSecond width];
+		theWant	= fmax(60.0, fmin(theSecondWidth, floor(theRoom - 160.0 + 1.0e-6)));	//	it gives way only where it must
+		if (fabs([theSecond width] - theWant) > 1.0e-6 || fabs([theFirst width] - fmax(160.0, floor(theRoom - theWant + 1.0e-6))) > 1.0e-6)
+			if (theNumWrong++ == 0)
+				printf("    %s:  the first wrong widths are %g and %g, in %g points for both\n", [aWhen UTF8String], [theFirst width], [theSecond width], theRoom);
+	}
+	CHECK(theNumWrong == 0, @"%@:  in each of 40 other widths of the list the columns share it as they should (%d don't)", aWhen, theNumWrong);
+	[[aSheet card] setFrame:theFrame];
+	CHECK(fabs([theFirst width] - theFirstWidth) < 1.0e-6 && fabs([theSecond width] - theSecondWidth) < 1.0e-6,
+		@"%@:  after that they are as wide as before (%g and %g, were %g and %g)", aWhen, [theFirst width], [theSecond width], theFirstWidth, theSecondWidth);
+	CheckColumnsFill(aSheet, theFirstWidth, theSecondWidth, [aWhen stringByAppendingString:@", after other widths of the list"]);
+	for (NSTableColumn *theColumn in @[theFirst, theSecond])
+	{
+		[theColumn setWidth:[theColumn width] + 30.0];
+		RunFor(0.1);
+		CHECK(fabs([theFirst width] - theFirstWidth) < 1.0e-6 && fabs([theSecond width] - theSecondWidth) < 1.0e-6,
+			@"%@:  a width that the user hasn't drawn doesn't stay (%g and %g, were %g and %g)", aWhen, [theFirst width], [theSecond width], theFirstWidth, theSecondWidth);
+	}
+	DrawEdge(theTable, 1, 400.0);
+	CheckColumnsFill(aSheet, 160.0, 0.0, [aWhen stringByAppendingString:@", the other one drawn wider than there is room"]);
 
 	//	Where none can give way, each keeps its least width.  (For such a list see TestLists().)
 	[theSecond setMinWidth:500.0];
@@ -1716,8 +1769,22 @@ static void TestFollowing(void)
 				}
 				[[theWindow contentView] addSubview:theMacs];
 			}
-			if (i == theNumSteps / 2)	//	the user draws the second column's edge:  from the next size on the first one takes what is left
-				[theSecond setWidth:(f % 2 == 0 ? 210.0 : 180.0)];
+			if (i == theNumSteps / 2)
+			{
+				//	The user draws the second column's edge.  From then on the first one takes what that leaves.
+				const NSInteger	theTab		= [theTabs indexOfTabViewItem:[theTabs selectedTabViewItem]];
+				const CGFloat	theWidth	= (f % 2 == 0 ? 210.0 : 180.0);
+
+				[theMacs removeFromSuperview];
+				[theTabs selectTabViewItemAtIndex:0];
+				[theBar refresh];
+				RunFor(0.05);
+				DrawEdge(theTable, 1, theWidth - [theSecond width]);
+				CHECK(fabs([theSecond width] - theWidth) < 1.01, @"%@:  the second column is as wide as the user has drawn it (%g, should be %g)", theWhen, [theSecond width], theWidth);
+				[theTabs selectTabViewItemAtIndex:theTab];
+				[theBar refresh];
+				[[theWindow contentView] addSubview:theMacs];
+			}
 		}
 		[theMacsView removeFromSuperview];
 		[theMacs removeFromSuperview];
@@ -1798,6 +1865,11 @@ static void TestFollowing(void)
 
 @end
 
+static bool PointsMatch(NSPoint a, NSPoint b)	//	but for the last digits
+{
+	return (fabs(a.x - b.x) < 1.0e-6 && fabs(a.y - b.y) < 1.0e-6);
+}
+
 #define NUM_OTHER_VIEWS		500
 #define MANY_LAYOUTS		100		//	in a row
 
@@ -1812,8 +1884,11 @@ static NSView *ManyViews(void)	//	which let the Mac lay out a window more often 
 }
 
 @interface CountingWindow : NSWindow
-@property unsigned int	numLayouts;		//	how often the Mac has laid it out since the test last set this to 0
-@property bool			endless;		//	it didn't come to an end by itself
+@property (weak) CurvedSpacesTabBar	*tabs;
+@property unsigned int				numLayouts;		//	how often the Mac has laid it out since the test last set this to 0
+@property bool						endless;		//	it didn't come to an end by itself
+@property (weak) NSView				*wantedPart;	//	In each layout this goes to its wantedPlace, as if the Mac wanted
+@property NSPoint					wantedPlace;	//		it there, and the window is laid out once more after that.
 @end
 
 @implementation CountingWindow
@@ -1828,6 +1903,11 @@ static NSView *ManyViews(void)	//	which let the Mac lay out a window more often 
 		[self setContentView:ManyViews()];
 	}
 	[super layoutIfNeeded];
+	if ([self wantedPart] != nil && ! PointsMatch([[self wantedPart] frame].origin, [self wantedPlace]))
+	{
+		[[self wantedPart] setFrameOrigin:[self wantedPlace]];
+		[[self contentView] setNeedsLayout:YES];
+	}
 }
 
 @end
@@ -1854,6 +1934,7 @@ static CountingWindow *WindowWithTabs(const LayoutWay *aWay, GroupedRows *someRo
 	NSScrollView			*thePage		= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 560.0, 300.0)],
 							*theScroll		= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 516.0, 228.0)];
 	CurvedSpacesScrollCard	*theCard;
+	CurvedSpacesTabBar		*theBar;
 	int						i;
 
 	[theWindow setReleasedWhenClosed:NO];
@@ -1871,6 +1952,7 @@ static CountingWindow *WindowWithTabs(const LayoutWay *aWay, GroupedRows *someRo
 	[thePage tile];
 	SetFrameExactly(theDocument, NSMakeRect(0.0, 0.0, [thePage contentSize].width, 655.0));
 	theTab = [[NSTabViewItem alloc] initWithIdentifier:@"page"];
+	[theTab setLabel:@"Page"];
 	[theTab setView:thePage];
 	[theTabs addTabViewItem:theTab];
 
@@ -1879,10 +1961,14 @@ static CountingWindow *WindowWithTabs(const LayoutWay *aWay, GroupedRows *someRo
 	(void) Put(theCard, theListPage, 16.0, 16.0, 528.0, 240.0, NSViewWidthSizable | NSViewHeightSizable);
 	(void) Put(NamedButton(@"Reset"), theListPage, 16.0, 260.0, 90.0, LOOK_PILL_HEIGHT, NSViewMaxXMargin | NSViewMinYMargin);
 	theTab = [[NSTabViewItem alloc] initWithIdentifier:@"list"];
+	[theTab setLabel:@"List"];
 	[theTab setView:theListPage];
 	[theTabs addTabViewItem:theTab];
 
 	(void) Put(theTabs, theContents, 0.0, 56.0, 560.0, 300.0, NSViewWidthSizable | NSViewHeightSizable);
+	theBar = [[CurvedSpacesTabBar alloc] initWithFrame:NSMakeRect(16.0, 360.0, 528.0, LOOK_PILL_HEIGHT) tabView:theTabs];
+	(void) Put(theBar, theContents, 16.0, 360.0, 528.0, LOOK_PILL_HEIGHT, NSViewWidthSizable | NSViewMinYMargin);
+	[theWindow setTabs:theBar];
 	(void) Put(NamedButton(@"Reset"), theContents, 16.0, 10.0, 90.0, LOOK_PILL_HEIGHT, NSViewMaxXMargin | NSViewMaxYMargin);
 	[theContents addSubview:ManyViews()];
 	(void) [CurvedSpacesWindowView putView:theContents inWindow:theWindow smallestSize:NSMakeSize(560.0, 400.0)];
@@ -1898,6 +1984,19 @@ static uint32_t AtRandom(uint32_t aLimit)	//	less than aLimit, and the same numb
 
 	theNumber = 1664525u * theNumber + 1013904223u;
 	return (theNumber >> 8) % aLimit;
+}
+
+static NSScrollView *ScrollViewOn(NSTabView *aTabView)	//	of the tab that is chosen:  the page itself, or the list in its panel
+{
+	NSView	*thePage	= [[aTabView selectedTabViewItem] view];
+
+	if ([thePage isKindOfClass:[NSScrollView class]])
+		return (NSScrollView *) thePage;
+	for (NSView *theView in [thePage subviews])
+		for (NSView *thePart in [theView subviews])
+			if ([thePart isKindOfClass:[NSScrollView class]])
+				return (NSScrollView *) thePart;
+	return nil;
 }
 
 static void TestRest(void)
@@ -1938,20 +2037,15 @@ static void TestRest(void)
 			{
 				const NSSize	theSize		= NSMakeSize(840.0 + (CGFloat) AtRandom(140), 600.0 + (CGFloat) AtRandom(45));
 				const NSInteger	theTab		= (NSInteger) AtRandom(2);
-				NSScrollView	*theScroll	= nil;
+				NSScrollView	*theScroll;
 				NSClipView		*theClip;
 				NSPoint			thePlace;
 
 				[theWindow setNumLayouts:0];
 				[theWindow setContentSize:theSize];
 				[theTabs selectTabViewItemAtIndex:theTab];
-				if (theTab == 0)
-					theScroll = (NSScrollView *) [[theTabs selectedTabViewItem] view];
-				else
-					for (NSView *theView in [[[theTabs selectedTabViewItem] view] subviews])
-						for (NSView *thePart in [theView subviews])
-							if ([thePart isKindOfClass:[NSScrollView class]])
-								theScroll = (NSScrollView *) thePart;
+				[[theWindow tabs] refresh];	//	(as the program does whenever a tab is chosen)
+				theScroll	= ScrollViewOn(theTabs);
 				theClip		= [theScroll contentView];
 				//	(to the top, to the very end, which needn't be a whole pixel, or between them)
 				thePlace	= NSMakePoint(0.0, (CGFloat[4]){0.0, 1.0, 0.001*(CGFloat) AtRandom(1001), 0.001*(CGFloat) AtRandom(1001)}[AtRandom(4)]
@@ -1977,6 +2071,126 @@ static void TestRest(void)
 		if (theWays[w].itsProgramsFlag)
 			CHECK(theMost >= 1 && theMost <= 20, @"the Mac lays out a window a few times in a row, and no more (%u)", theMost);
 	}
+	ChooseLookFactor(1.0);
+}
+
+static void TestSamePlace(void)
+{
+	//	In each layout the Mac scrolls a list once more to the place where it is, and then lays out the window again if that has
+	//	changed, be it in the last digit.  So it must stay there to the last digit.  Until the fourth run on GitHub's Mac it went
+	//	to and fro by less than a trillionth of a point, for which the Mac laid out the Settings window without an end.  The
+	//	answers of before show that this test would notice it.
+	enum { theNumSizes = 12, theNumPlaces = 80, theNumTimes = 4 };
+	const LayoutWay	theWays[]	=
+	{
+		{"as the program does it",		[CurvedSpacesClipView class],	[CurvedSpacesScrollCard class],	[EvenRows class],	true},
+		{"with the answers of before",	[OldClipView class],			[OldScrollCard class],			[EvenRows class],	false}
+	};
+	static const CGFloat	theFactors[]	= {1.25, 1.5, 1.0};
+	size_t					w,
+							f;
+	int						i,
+							j,
+							k;
+
+	printf("whether a list stays where it is to the last digit\n");
+	for (w = 0; w < sizeof(theWays)/sizeof(theWays[0]); w++)
+	{
+		unsigned int	theNumPlacesTried	= 0,
+						theNumMoved			= 0;
+		CGFloat			theFarthest			= 0.0;
+
+		for (f = 0; f < sizeof(theFactors)/sizeof(theFactors[0]); f++)
+		{
+			GroupedRows		*theRows	= [[theWays[w].itsRowsClass alloc] init];
+			NSTabView		*theTabs	= nil;
+			CountingWindow	*theWindow;
+			NSClipView		*theClip;
+
+			ChooseLookFactor(theFactors[f]);
+			theWindow = WindowWithTabs(&theWays[w], theRows, &theTabs);
+			[theTabs selectTabViewItemAtIndex:1];
+			[[theWindow tabs] refresh];
+			theClip = [ScrollViewOn(theTabs) contentView];
+			for (i = 0; i < theNumSizes; i++)
+			{
+				[theWindow setContentSize:NSMakeSize(840.0 + (CGFloat) AtRandom(140), 600.0 + (CGFloat) AtRandom(45))];
+				RunFor(0.02);
+				for (j = 0; j < theNumPlaces; j++)
+				{
+					const CGFloat	theLength	= fmax(0.0, NSHeight([[theClip documentView] frame]) - NSHeight([theClip bounds]));
+					NSPoint			thePlace;
+					bool			theMovedFlag	= false;
+
+					[theClip scrollToPoint:NSMakePoint(0.0, 0.001*(CGFloat) AtRandom(1001) * theLength)];
+					thePlace = [theClip bounds].origin;
+					for (k = 0; k < theNumTimes; k++)
+					{
+						[theClip scrollToPoint:[theClip constrainBoundsRect:[theClip bounds]].origin];
+						if ( ! NSEqualPoints([theClip bounds].origin, thePlace))
+							theMovedFlag = true;
+						theFarthest = fmax(theFarthest, fabs([theClip bounds].origin.y - thePlace.y));
+					}
+					theNumPlacesTried++;
+					theNumMoved += (theMovedFlag ? 1 : 0);
+				}
+			}
+			[theWindow orderOut:nil];
+		}
+		printf("    %s:  from %u of %u places the list moved, by %g points at most\n", theWays[w].itsName, theNumMoved, theNumPlacesTried, (double) theFarthest);
+		if (theWays[w].itsProgramsFlag)
+			CHECK(theNumMoved == 0, @"the list stays where it is, to the last digit (it moved from %u of %u places, by %g points at most)", theNumMoved, theNumPlacesTried, theFarthest);
+		else
+			CHECK(theNumMoved > 0, @"with the answers of before it doesn't, which this test notices");
+	}
+	ChooseLookFactor(1.0);
+}
+
+static void TestGivingIn(void)
+{
+	//	If the Mac should ever want a part of a window where the program doesn't, the two would move it to and fro.  The program
+	//	then has to give in before the Mac ends it.  It may try once more, and has to put the part right when the Mac lets it.
+	const LayoutWay		theWay			= {"as the program does it", [CurvedSpacesClipView class], [CurvedSpacesScrollCard class], [EvenRows class], true};
+	GroupedRows			*theRows		= [[EvenRows alloc] init];
+	NSTabView			*theTabs		= nil;
+	CountingWindow		*theWindow;
+	NSView				*thePart		= nil;
+	id					theObserver;
+	const unsigned int	theOldNumber	= NumTimesGivenIn();
+
+	printf("when the Mac and the program want a part of a window in two places\n");
+	printf("    so far the Mac has moved one part %u times in a row at most, and the program has given in %u times\n", MostMovesInARow(), theOldNumber);
+	ChooseLookFactor(1.25);
+	theWindow = WindowWithTabs(&theWay, theRows, &theTabs);
+	for (NSView *theView in [[theTabs superview] subviews])
+		if ([theView isKindOfClass:[CurvedSpacesButton class]])
+			thePart = theView;
+	CHECK(thePart != nil && LiesOnPixels(thePart), @"at first the button below the tabs stands on whole pixels");
+	if (thePart == nil)
+		return;
+
+	theObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSViewFrameDidChangeNotification object:thePart queue:nil usingBlock:^(NSNotification *aNotification)
+	{
+		[[[(NSView *) [aNotification object] window] contentView] setNeedsLayout:YES];
+	}];
+	[theWindow setNumLayouts:0];
+	[theWindow setWantedPlace:NSMakePoint(NSMinX([thePart frame]) + 0.3, NSMinY([thePart frame]))];
+	[theWindow setWantedPart:thePart];
+	[[theWindow contentView] setNeedsLayout:YES];
+	RunFor(0.5);
+	printf("    the Mac laid out the window %u times, and the program gave in %u times\n", [theWindow numLayouts], NumTimesGivenIn() - theOldNumber);
+	CHECK( ! [theWindow endless] && [theWindow numLayouts] > 10 && [theWindow numLayouts] < 50, @"the layouts come to an end, after some time (%u)", [theWindow numLayouts]);
+	CHECK(NumTimesGivenIn() == theOldNumber + 2, @"the program gives in, and once more after another try (%u times)", NumTimesGivenIn() - theOldNumber);
+	CHECK(PointsMatch([thePart frame].origin, [theWindow wantedPlace]), @"the button stays where the Mac wants it");
+
+	[theWindow setWantedPart:nil];
+	[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
+	RunFor(0.1);
+	[theWindow setContentSize:NSMakeSize(NSWidth([[theWindow contentView] frame]) + 20.0, NSHeight([[theWindow contentView] frame]))];
+	RunFor(0.2);
+	CHECK(LiesOnPixels(thePart), @"once the Mac lets it, it stands on whole pixels again");
+	CHECK(NumTimesGivenIn() == theOldNumber + 2, @"and the program has nothing to give in to (%u times)", NumTimesGivenIn() - theOldNumber);
+	[theWindow orderOut:nil];
 	ChooseLookFactor(1.0);
 }
 
@@ -2224,6 +2438,8 @@ int main(int argc, const char *argv[])
 		TestPlaces();
 		TestFollowing();
 		TestRest();
+		TestSamePlace();
+		TestGivingIn();
 		TestWindows();
 
 		printf("the round controls on a Mac:  %u checks, %u failed\n", gChecks, gFailures);

@@ -128,10 +128,11 @@
 #	key, the view that stands still while you write, and the explanations of the notes' windows.  Test 30 notices
 #	them, test 14 those of the keys and the view, and test 25 the last.  The windows, the files and the clipboard
 #	are Objective-C, which tests 31 and 27 test on GitHub's Mac.
-#	Version 6.3.18 (January 2027) adds the plain round look (U01 to U31):  its table of colors, light and dark,
+#	Version 6.3.18 (January 2027) adds the plain round look (U01 to U36):  its table of colors, light and dark,
 #	how well one color reads on another, a button that is held down and a control that is dimmed, the sizes of
 #	the buttons and letters, which of them a window takes in the room that it has, the colors and letters of
-#	the Help pages and the thanks, the explanation of the new choice, and the cheat sheet's colors on a screen.
+#	the Help pages and the thanks, the explanation of the new choice, the cheat sheet's colors on a screen, and
+#	the widths of a list's columns.
 #	Test 32 notices them, test 25 the explanation, and test 14 the cheat sheet.  The controls and the windows
 #	are Objective-C, which tests 33 and 27 test on GitHub's Mac.
 #
@@ -679,6 +680,12 @@ BREAKAGES = [
 #	the cheat sheet on a screen
  ("U30 the cheat sheet with light colors in dark windows", CTRL, "AppendLookColors(&theSheet.itsText, true);", "AppendLookColors(&theSheet.itsText, false);", 1),
  ("U31 the cheat sheet's colors for a screen on paper too", CTRL, "@media screen {\\n:root {", "@media all {\\n:root {", 1),
+#	the widths of a list's columns
+ ("U32 a list's columns stay narrow after a moment with too little room", LOOK, "fmax(someColumns[i].itsLeastWidth, someColumns[i].itsOwnWidth);", "fmax(someColumns[i].itsLeastWidth, fmin(someColumns[i].itsWidth, someColumns[i].itsOwnWidth));", 1),
+ ("U33 a column forgets the edge that the user has drawn", LOOK, "\t\t\tif (i == aDrawnOne)\n\t\t\t\tsomeColumns[i].itsOwnWidth = floor(someColumns[i].itsWidth + 1.0e-6);\n", "", 1),
+ ("U34 a list's columns up to a point wider than its place", LOOK, "floor(theRest + 1.0e-6)", "ceil(theRest)", 1),
+ ("U35 the first of a list's columns gives way, not the last", LOOK, "for (i = aNumColumns; i-- > 0; )", "for (i = 0; i < aNumColumns; i++)", 1),
+ ("U36 the fitted column's own edge springs back", LOOK, "\tif (aDrawnOne == aFittedOne)\n", "\tif (false)\n", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

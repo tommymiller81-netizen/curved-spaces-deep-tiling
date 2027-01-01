@@ -5825,7 +5825,9 @@ Version 6.3.18 (not yet released):
     buttons, lists, boxes, sliders, boxes to type in, bars of tabs, cards and
     labels, drawn in those colors, and the views that show a window's contents
     larger, with each control on whole pixels of the screen, so that no letter
-    looks soft.
+    looks soft.  If the Mac ever wants a part of a window in another place, the
+    program gives in after a few tries, since the Mac ends a program that
+    doesn't.
 -   CurvedSpacesWindowController.m (the Deep Tiling panel, its popovers, the
     list of spaces and the progress window), CurvedSpacesPreferences.m (and
     .h), CurvedSpacesSettings.m (with the Cheat Sheet window),

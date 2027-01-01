@@ -105,6 +105,7 @@ static unsigned int					gNumChecks		= 0,
 									gNumItems		= 0,	//	how many menu items have explained themselves
 									gNumPressed		= 0,	//	how many on/off buttons were pressed twice
 									gNumLayouts		= 0,	//	how often a window's layout was looked through
+									gFewestViews	= 0,	//	that a window had whose layout was looked through
 									gNumRandomSteps	= 0;	//	how many sizes, tabs and scrolled places of windows were tried at random
 static NSHashTable<NSView *>		*gVisited		= nil;	//	the controls that the pointer has rested on
 static NSMutableSet<NSString *>		*gVisitedKinds	= nil;	//		and what they were (see KindOf()), for a window that makes its controls anew
@@ -185,18 +186,23 @@ static void PutPointerAway(void)	//	to a corner of the screen, where no control 
 	RunFor(0.12);
 }
 
+static void PostMouse(NSEventType aType, NSWindow *aWindow, NSPoint aScreenPoint, NSInteger aClickCount)
+{
+	[NSApp postEvent:[NSEvent mouseEventWithType:aType location:[aWindow convertPointFromScreen:aScreenPoint] modifierFlags:0
+						timestamp:Now() windowNumber:[aWindow windowNumber] context:nil eventNumber:0 clickCount:aClickCount
+						pressure:(aType == NSEventTypeLeftMouseUp ? 0.0 : 1.0)] atStart:NO];
+}
+
 static void PostClicks(NSWindow *aWindow, NSPoint aScreenPoint, NSInteger aNumClicks)	//	2:  a double click
 {
 	//	The events wait in the queue, so that the button finds the mouse-up after the mouse-down.
-	NSEventType		theTypes[2]	= {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp};
-	NSInteger		theClick;
-	unsigned int	i;
+	NSInteger	theClick;
 
 	for (theClick = 1; theClick <= aNumClicks; theClick++)
-		for (i = 0; i < 2; i++)
-			[NSApp postEvent:[NSEvent mouseEventWithType:theTypes[i] location:[aWindow convertPointFromScreen:aScreenPoint] modifierFlags:0
-								timestamp:Now() windowNumber:[aWindow windowNumber] context:nil eventNumber:0 clickCount:theClick
-								pressure:(i == 0 ? 1.0 : 0.0)] atStart:NO];
+	{
+		PostMouse(NSEventTypeLeftMouseDown, aWindow, aScreenPoint, theClick);
+		PostMouse(NSEventTypeLeftMouseUp, aWindow, aScreenPoint, theClick);
+	}
 }
 
 static void PostClick(NSWindow *aWindow, NSPoint aScreenPoint)
@@ -550,14 +556,26 @@ static bool HasRoundLook(NSView *aView)	//	as against the Mac's own questions an
 	return FactorIn(aView) > 0.0;
 }
 
+static unsigned int NumViews(NSView *aView)	//	it and all the views in it
+{
+	unsigned int	theNumber	= 1;
+
+	for (NSView *theView in [aView subviews])
+		theNumber += NumViews(theView);
+	return theNumber;
+}
+
 static void CheckLayoutOf(NSView *aView, NSString *aWhen)	//	aWhen:  what has been done to it, or @""
 {
 	//	Nothing sticks out of its place, covers something else, is cut off or blurred.
 	NSArray<NSString *>	*theProblems;
+	unsigned int		theNumViews;
 
 	if ( ! HasRoundLook(aView) )
 		return;
 	gNumLayouts++;
+	theNumViews		= NumViews([[[aView window] contentView] superview]);
+	gFewestViews	= (gFewestViews == 0 ? theNumViews : MIN(gFewestViews, theNumViews));
 	theProblems = LayoutProblems(aView);
 	CHECK([theProblems count] == 0, @"%@%lu things are out of place:  %@", aWhen, (unsigned long) [theProblems count], FirstOf(theProblems));
 }
@@ -2777,6 +2795,96 @@ static void TestDownloads(void)
 	RunFor(0.3);
 }
 
+static void DrawEdge(NSTableView *aTable, NSInteger aColumn, CGFloat aChange)
+{
+	//	The pointer goes to the right edge of the column's heading, and moves it with the mouse button held.
+	NSTableHeaderView	*theHeader	= [aTable headerView];
+	NSWindow			*theWindow	= [aTable window];
+	const NSRect		theHeading	= [theHeader headerRectOfColumn:aColumn];
+	NSPoint				thePoints[3];	//	of the screen
+	int					i;
+
+	for (i = 0; i < 3; i++)
+		thePoints[i] = [theWindow convertPointToScreen:[theHeader convertPoint:NSMakePoint(NSMaxX(theHeading) - 1.0 + 0.5*(CGFloat) i*aChange, NSMidY(theHeading)) toView:nil]];
+	PutPointer(thePoints[0]);
+	RunFor(0.1);
+	CHECK(PointerTouches(theHeader, thePoints[0]), @"the pointer can touch the edge of the heading %ld (%@)", (long) aColumn, WhatLiesAt(theHeader));
+	PostMouse(NSEventTypeLeftMouseDown, theWindow, thePoints[0], 1);
+	PostMouse(NSEventTypeLeftMouseDragged, theWindow, thePoints[1], 1);
+	PostMouse(NSEventTypeLeftMouseDragged, theWindow, thePoints[2], 1);
+	PostMouse(NSEventTypeLeftMouseUp, theWindow, thePoints[2], 1);
+	RunFor(0.3);
+	PutPointerAway();
+}
+
+static void ReadColumnWidths(NSTableView *aTable, CGFloat *someWidths)	//	with a place for each column
+{
+	for (NSTableColumn *theColumn in [aTable tableColumns])
+		*someWidths++ = [theColumn width];
+}
+
+static void CheckColumnWidths(NSTableView *aTable, const CGFloat *someWidths, CGFloat aTolerance, NSString *aWhen)
+{
+	NSMutableArray<NSString *>	*theWidths	= [NSMutableArray array],
+								*theWants	= [NSMutableArray array];
+	bool						theFlag		= true;
+	NSUInteger					i			= 0;
+
+	for (NSTableColumn *theColumn in [aTable tableColumns])
+	{
+		theFlag = theFlag && fabs([theColumn width] - someWidths[i]) <= aTolerance;
+		[theWidths addObject:[NSString stringWithFormat:@"%g", [theColumn width]]];
+		[theWants addObject:[NSString stringWithFormat:@"%g", someWidths[i]]];
+		i++;
+	}
+	CHECK(theFlag, @"%@:  the columns are %@ wide, and should be %@", aWhen, [theWidths componentsJoinedByString:@", "], [theWants componentsJoinedByString:@", "]);
+	CheckLayoutOf([[aTable window] contentView], [aWhen stringByAppendingString:@":  "]);
+}
+
+static void TestColumnEdges(NSTableView *aTable)	//	of the saved views:  the picture, the name, the space and the date
+{
+	//	The user draws the edge between two headings with the mouse.  The names take what the others leave, and every column
+	//	keeps its width, whatever sizes the window and its letters have meanwhile, also those without the room for all.
+	NSWindow		*theWindow		= [aTable window];
+	const NSRect	theFrame		= [theWindow frame];
+	const CGFloat	theFactor		= ChosenLookFactor();
+	NSString		*theOldWhere	= gWhere;
+	CGFloat			theFirst[4],
+					theWidths[4];
+	unsigned int	s;
+	int				i;
+
+	gWhere = @"Saved Views, the edges of its columns";
+	CHECK([aTable numberOfColumns] == 4, @"there are four (%ld)", (long) [aTable numberOfColumns]);
+	if ([aTable numberOfColumns] != 4)
+		return;
+	ReadColumnWidths(aTable, theFirst);
+	DrawEdge(aTable, 2, 20.0);
+	CheckColumnWidths(aTable, (CGFloat[4]) {theFirst[0], theFirst[1] - 20.0, theFirst[2] + 20.0, theFirst[3]}, 1.01, @"the space's edge drawn to the right");
+	DrawEdge(aTable, 1, -20.0);
+	CheckColumnWidths(aTable, (CGFloat[4]) {theFirst[0], theFirst[1] - 40.0, theFirst[2] + 40.0, theFirst[3]}, 2.01, @"and the name's to the left");
+
+	ReadColumnWidths(aTable, theWidths);
+	for (s = 0; s < NUM_LOOK_SIZES; s++)
+	{
+		ChooseLookFactor(gLookSizes[s].itsFactor);
+		for (i = 0; i < 4; i++)
+		{
+			[theWindow setContentSize:NSMakeSize([theWindow contentMinSize].width * (1.0 + 0.1*(CGFloat) (i % 2)), [theWindow contentMinSize].height + 40.0*(CGFloat) i)];
+			RunFor(0.02);
+		}
+	}
+	ChooseLookFactor(theFactor);
+	[theWindow setFrame:theFrame display:YES];
+	RunFor(0.3);
+	CheckColumnWidths(aTable, theWidths, 1.0e-6, @"after other sizes of the window and its letters");
+
+	DrawEdge(aTable, 1, 20.0);
+	DrawEdge(aTable, 2, -20.0);
+	CheckColumnWidths(aTable, theFirst, 4.01, @"and drawn back again");
+	gWhere = theOldWhere;
+}
+
 static void TestSavedViews(void)
 {
 	CurvedSpacesSavedViews	*theViews	= [CurvedSpacesSavedViews sharedViews];
@@ -2813,6 +2921,7 @@ static void TestSavedViews(void)
 			[gVisited removeObject:theControl];
 		RestOnAllIn([theWindow contentView], @"Saved Views, with one chosen");
 		WritePicture(@"explanation-saved-views.jpg", theWindow);
+		TestColumnEdges(theTable);
 		WalkSheet(theWindow, @"the question for a saved view's new name", @"Cancel", ^{ Press(ButtonTitled([theWindow contentView], @"Rename…")); });
 	}
 	CheckSmallest(theWindow, nil);
@@ -4781,7 +4890,7 @@ static void WriteLastChanges(void)
 		const NSRect	r	= gChanges[i % NUM_CHANGES].itsFrame;
 		const NSPoint	c	= gChanges[i % NUM_CHANGES].itsCorner;
 
-		fprintf(stderr, "explanations:      %lu  %s %p  {{%.15g, %.15g}, {%.15g, %.15g}}, corner {%.15g, %.15g}\n", gChanges[i % NUM_CHANGES].itsTurn,
+		fprintf(stderr, "explanations:      %lu  %s %p  {{%.17g, %.17g}, {%.17g, %.17g}}, corner {%.17g, %.17g}\n", gChanges[i % NUM_CHANGES].itsTurn,
 			class_getName(gChanges[i % NUM_CHANGES].itsClass), gChanges[i % NUM_CHANGES].itsView, r.origin.x, r.origin.y, r.size.width, r.size.height, c.x, c.y);
 	}
 }
@@ -4930,10 +5039,14 @@ static void WatchLayouts(void)
 		fprintf(stderr, "explanations:  %s:  %.0f seconds;  so far %u checks, %u failed\n", theParts[i].itsName, Now() - thePartStart, gNumChecks, gNumFailures);
 	}
 
+	gWhere = @"the whole launch";
+	CHECK(NumTimesGivenIn() == 0, @"the Mac and the program have never moved a part of a window to and fro (%u times)", NumTimesGivenIn());
+	CHECK(gFewestViews == 0 || gFewestViews > MAX_MOVES_IN_A_ROW + 4, @"each window has enough views for the program to give in before the Mac ends it (the smallest has %u)", gFewestViews);
 	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "
 		"%u layouts of windows, and %u more at random;  %u requests of the internet, none of them sent;  %.0f seconds\n", gNumRests, gNumDimmed, gNumItems, gNumPressed,
 		gNumLayouts, gNumRandomSteps, atomic_load(&gNumRequests), Now() - theStart);
-	fprintf(stderr, "explanations:  note:  the Mac laid out a window %u times in a row at most, %s\n", gMostLayouts, [gMostLayoutsWhere UTF8String]);
+	fprintf(stderr, "explanations:  note:  the Mac laid out a window %u times in a row at most, %s, and moved one part of a window %u times in a row at most;  the smallest window had %u views\n",
+		gMostLayouts, [gMostLayoutsWhere UTF8String], MostMovesInARow(), gFewestViews);
 	fprintf(stderr, "explanations:  %u checks, %u failed\n", gNumChecks, gNumFailures);
 	[NSApp terminate:nil];
 }

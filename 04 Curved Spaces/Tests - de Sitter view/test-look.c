@@ -6,8 +6,10 @@
 //	Every text must read well on its ground, in light and in dark, also on a button that is held down,
 //	and every mark that one has to see must stand out.  The colors are those of the look's table, and no
 //	red is among them.  Of the three sizes the program must take the largest that has the room, and never
-//	a larger one than the user has chosen;  the test finds it by rules of its own.  The Help pages and the
-//	thanks must have the same colors, light and dark, and letters of a fair size in the system's typeface.
+//	a larger one than the user has chosen;  the test finds it by rules of its own.  A list's columns must
+//	share its width as another way of working them out has it, a point at a time, whichever edge the user
+//	draws, and a moment with too little room may leave no trace in them.  The Help pages and the thanks
+//	must have the same colors, light and dark, and letters of a fair size in the system's typeface.
 //
 //	test-look <number of random cases> [<page or style sheet> ...]
 
@@ -230,6 +232,180 @@ static void TestSizes(unsigned int aNumCases)
 	}
 }
 
+#define MOST_COLUMNS	6
+
+static void FitColumnsByPoints(ListColumn *someColumns, unsigned int aNumColumns, unsigned int aFittedOne, unsigned int aDrawnOne, double aRoom)
+{
+	//	The same by another way:  a point at a time, from whichever column has to give way next.
+	unsigned int	theFirst	= (aDrawnOne == aFittedOne ? aFittedOne + 1 : aDrawnOne),	//	to give way
+					i;
+	int				theRest		= (int) floor(aRoom),	//	for the fitted one
+					theChange	= 0;
+
+	if (theFirst >= aNumColumns || ! someColumns[theFirst].itsUserFlag)
+		theFirst = NO_COLUMN;
+	for (i = 0; i < aNumColumns; i++)
+		if (i != aFittedOne)
+		{
+			if (i == aDrawnOne)
+				someColumns[i].itsOwnWidth = someColumns[i].itsWidth;
+			if (someColumns[i].itsUserFlag)
+				someColumns[i].itsWidth = (someColumns[i].itsOwnWidth > someColumns[i].itsLeastWidth ? someColumns[i].itsOwnWidth : someColumns[i].itsLeastWidth);
+			theRest -= (int) someColumns[i].itsWidth;
+		}
+	if (aDrawnOne == aFittedOne && theFirst != NO_COLUMN)
+		theChange = theRest - (int) someColumns[aFittedOne].itsWidth;	//	what the next one gets, or gives
+	for ( ; theChange > 0; theChange--, theRest--)
+		someColumns[theFirst].itsWidth += 1.0;
+	for ( ; theChange < 0 && someColumns[theFirst].itsWidth > someColumns[theFirst].itsLeastWidth; theChange++, theRest++)
+		someColumns[theFirst].itsWidth -= 1.0;
+
+	while (theRest < (int) someColumns[aFittedOne].itsLeastWidth)
+	{
+		if (theFirst == NO_COLUMN || someColumns[theFirst].itsWidth <= someColumns[theFirst].itsLeastWidth)
+		{
+			for (i = aNumColumns; i > 0; i--)
+				if (i - 1 != aFittedOne && someColumns[i - 1].itsUserFlag && someColumns[i - 1].itsWidth > someColumns[i - 1].itsLeastWidth)
+					break;
+			if (i == 0)
+				break;	//	nobody has anything to give
+			someColumns[i - 1].itsWidth -= 1.0;
+		}
+		else
+			someColumns[theFirst].itsWidth -= 1.0;
+		theRest++;
+	}
+	someColumns[aFittedOne].itsWidth = (theRest > (int) someColumns[aFittedOne].itsLeastWidth ? (double) theRest : someColumns[aFittedOne].itsLeastWidth);
+	if (theFirst != NO_COLUMN)
+		someColumns[theFirst].itsOwnWidth = someColumns[theFirst].itsWidth;
+}
+
+static bool SameWidths(const ListColumn *someColumns, const ListColumn *theOthers, unsigned int aNumColumns)
+{
+	unsigned int	i;
+
+	for (i = 0; i < aNumColumns; i++)
+		if (someColumns[i].itsWidth != theOthers[i].itsWidth || someColumns[i].itsOwnWidth != theOthers[i].itsOwnWidth)
+			return false;
+	return true;
+}
+
+static const char *WidthsInWords(const ListColumn *someColumns, unsigned int aNumColumns)
+{
+	static char		theWords[4][200];
+	static int		theNext	= 0;
+	unsigned int	i;
+	size_t			theLength	= 0;
+
+	theNext = (theNext + 1) % 4;
+	theWords[theNext][0] = 0;
+	for (i = 0; i < aNumColumns && theLength < sizeof(theWords[0]) - 40; i++)
+		theLength += (size_t) snprintf(theWords[theNext] + theLength, sizeof(theWords[0]) - theLength, "%s%g", (i > 0 ? ", " : ""), someColumns[i].itsWidth);
+	return theWords[theNext];
+}
+
+static void TestSavedViewsColumns(void)
+{
+	//	The list of saved views:  the pictures, the names (fitted), the space and the date.
+	const double	theRoom		= 687.0;
+	ListColumn		theColumns[4]	= {{140.0, 140.0, 140.0, false}, {200.0, 200.0, 100.0, true}, {140.0, 140.0, 100.0, true}, {160.0, 160.0, 100.0, true}};
+
+	#define CHECK_WIDTHS(a, b, c, d, aWhat)																														\
+		CHECK(theColumns[0].itsWidth == (a) && theColumns[1].itsWidth == (b) && theColumns[2].itsWidth == (c) && theColumns[3].itsWidth == (d), "%s:  %s", aWhat,	\
+			WidthsInWords(theColumns, 4))
+
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, theRoom);
+	CHECK_WIDTHS(140.0, 247.0, 140.0, 160.0, "the names take what the others leave");
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, 500.0);
+	CHECK_WIDTHS(140.0, 100.0, 140.0, 120.0, "with too little room the last one gives way first");
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, 300.0);
+	CHECK_WIDTHS(140.0, 100.0, 100.0, 100.0, "none gets less than its least width");
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, -20.0);
+	CHECK_WIDTHS(140.0, 100.0, 100.0, 100.0, "not even where there is no room at all");
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, theRoom);
+	CHECK_WIDTHS(140.0, 247.0, 140.0, 160.0, "with room again each is as wide as before");
+
+	theColumns[2].itsWidth = 180.0;
+	FitColumnsInRoom(theColumns, 4, 1, 2, theRoom);
+	CHECK_WIDTHS(140.0, 207.0, 180.0, 160.0, "the space's edge drawn to the right");
+	theColumns[1].itsWidth = 150.0;
+	FitColumnsInRoom(theColumns, 4, 1, 1, theRoom);
+	CHECK_WIDTHS(140.0, 150.0, 237.0, 160.0, "the names' own edge drawn to the left:  the next column begins there");
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, 400.0);
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, theRoom + 300.5);
+	CHECK_WIDTHS(140.0, 450.0, 237.0, 160.0, "in a wider list both keep what the user has drawn");
+	FitColumnsInRoom(theColumns, 4, 1, NO_COLUMN, theRoom);
+	theColumns[3].itsWidth = 900.0;
+	FitColumnsInRoom(theColumns, 4, 1, 3, theRoom);
+	CHECK_WIDTHS(140.0, 100.0, 237.0, 210.0, "the date's edge drawn beyond the list's end:  it alone gives way");
+	theColumns[1].itsWidth = 900.0;
+	FitColumnsInRoom(theColumns, 4, 1, 1, theRoom);
+	CHECK_WIDTHS(140.0, 237.0, 100.0, 210.0, "and the names' own:  the next column keeps its least width");
+
+	#undef CHECK_WIDTHS
+}
+
+static void TestColumns(unsigned int aNumCases)
+{
+	ListColumn		theColumns[MOST_COLUMNS],
+					theOthers[MOST_COLUMNS];
+	unsigned int	theCount,
+					theFittedOne,
+					theDrawnOne,
+					i,
+					j;
+	double			theRoom,
+					theSum;
+
+	TestSavedViewsColumns();
+	for (i = 0; i < aNumCases; i++)
+	{
+		theCount		= (unsigned int) Random(1.0, MOST_COLUMNS + 0.999);
+		theFittedOne	= (unsigned int) Random(0.0, theCount - 0.001);
+		theDrawnOne		= (Random(0.0, 1.0) < 0.5 ? NO_COLUMN : (unsigned int) Random(0.0, theCount - 0.001));
+		for (j = 0; j < theCount; j++)
+		{
+			theColumns[j].itsLeastWidth	= floor(Random(10.0, 140.0));
+			theColumns[j].itsUserFlag	= (Random(0.0, 1.0) < 0.8);
+			theColumns[j].itsOwnWidth	= floor(Random(10.0, 300.0));
+			theColumns[j].itsWidth		= (theColumns[j].itsUserFlag ? theColumns[j].itsLeastWidth + floor(Random(0.0, 300.0)) : theColumns[j].itsOwnWidth);
+		}
+		theRoom = (i % 2 == 0 ? floor(Random(0.0, 1500.0)) : Random(0.0, 1500.0));
+		memcpy(theOthers, theColumns, sizeof(theOthers));
+		FitColumnsInRoom(theColumns, theCount, theFittedOne, theDrawnOne, theRoom);
+		FitColumnsByPoints(theOthers, theCount, theFittedOne, theDrawnOne, theRoom);
+		CHECK(SameWidths(theColumns, theOthers, theCount), "%u columns, %u fitted, %u drawn, in %g:  %s (%s by points)", theCount, theFittedOne, theDrawnOne, theRoom,
+			WidthsInWords(theColumns, theCount), WidthsInWords(theOthers, theCount));
+
+		//	They fill the room to within a point, unless they are all as narrow as they may be.
+		for (theSum = 0.0, j = 0; j < theCount; j++)
+			theSum += theColumns[j].itsWidth;
+		if (theColumns[theFittedOne].itsWidth > theColumns[theFittedOne].itsLeastWidth)
+			CHECK(theSum <= theRoom + 1.0e-5 && theSum > theRoom - 1.00001, "%u columns in %g take %g", theCount, theRoom, theSum);
+
+		//	Nothing of other rooms that the list had meanwhile is left in them, be it far too little.
+		memcpy(theOthers, theColumns, sizeof(theOthers));
+		for (j = 0; j < 5; j++)
+			FitColumnsInRoom(theColumns, theCount, theFittedOne, NO_COLUMN, Random(-50.0, 1500.0));
+		FitColumnsInRoom(theColumns, theCount, theFittedOne, NO_COLUMN, theRoom);
+		CHECK(SameWidths(theColumns, theOthers, theCount), "after five other rooms, in %g again:  %s (were %s)", theRoom, WidthsInWords(theColumns, theCount), WidthsInWords(theOthers, theCount));
+	}
+
+	//	A part of a point that the Mac's numbers lose doesn't cost a whole one, and no list without a fitted column is touched.
+	theColumns[0] = (ListColumn) {100.0, 100.0, 50.0, true};
+	theColumns[1] = (ListColumn) {80.0, 80.0, 50.0, true};
+	FitColumnsInRoom(theColumns, 2, 0, NO_COLUMN, 300.0 - 1.0e-9);
+	CHECK(theColumns[0].itsWidth == 220.0 && theColumns[1].itsWidth == 80.0, "in a little less than 300 points:  %s", WidthsInWords(theColumns, 2));
+	FitColumnsInRoom(theColumns, 2, 2, NO_COLUMN, 500.0);
+	CHECK(theColumns[0].itsWidth == 220.0 && theColumns[1].itsWidth == 80.0, "a fitted column that isn't there:  %s", WidthsInWords(theColumns, 2));
+	theColumns[1].itsWidth = 120.4;
+	FitColumnsInRoom(theColumns, 2, 0, 1, 300.0);
+	CHECK(theColumns[0].itsWidth == 180.0 && theColumns[1].itsWidth == 120.0 && theColumns[1].itsOwnWidth == 120.0, "drawn to a part of a point:  %s", WidthsInWords(theColumns, 2));
+}
+
+
+#pragma mark pages
+
 static void TestPage(const char *aPath)
 {
 	//	Each color code of the page is one of the look's:  a dark one in its block for dark windows, a light one
@@ -323,6 +499,7 @@ int main(int argc, char **argv)
 
 	TestColors(theNumCases);
 	TestSizes(theNumCases);
+	TestColumns(theNumCases);
 	for (i = 2; i < argc; i++)
 		TestPage(argv[i]);
 

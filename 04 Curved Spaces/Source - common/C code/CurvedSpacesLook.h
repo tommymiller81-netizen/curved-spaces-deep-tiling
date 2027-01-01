@@ -2,7 +2,8 @@
 //
 //	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
 //
-//	The plain round look of the program's windows:  their colors, in light and dark, and their sizes.
+//	The plain round look of the program's windows:  their colors, in light and dark, their sizes, and the
+//	widths of a list's columns.
 //	It's plain C, without a window, so that the tests can check it on any computer.
 //	CurvedSpacesRoundControls.m draws the buttons, lists, boxes and sliders with it.
 
@@ -82,5 +83,21 @@ extern unsigned int	LookSizeIndex(double aFactor);
 //	smaller than scroll:  any factor from aSmallestFactor up to aChosenFactor, in whole percents.
 extern double	LookFactorInSteps(double aWidth, double aHeight, double aRoomWidth, double aRoomHeight, double aChosenFactor);
 extern double	LookFactorToFit(double aWidth, double aHeight, double aRoomWidth, double aRoomHeight, double aSmallestFactor, double aChosenFactor);
+
+
+//	The columns of a list.  One of them, the fitted one, takes what the others leave.
+typedef struct
+{
+	double	itsWidth,		//	as it is now
+			itsOwnWidth,	//	as it should be:  its first one, or the one that the user has drawn since
+			itsLeastWidth;
+	bool	itsUserFlag;	//	the user may draw its edge, and it gives way where there's too little room
+} ListColumn;
+#define NO_COLUMN	0xFFFFFFFFu
+
+//	Gives the columns their widths in aRoom points for all of them together.  aDrawnOne is the one whose edge the user
+//	has just drawn, or NO_COLUMN.  Each of the others has its own width wherever that leaves the fitted one its least.
+//	If not even the least widths have the room, the columns are wider than that.
+extern void	FitColumnsInRoom(ListColumn *someColumns, unsigned int aNumColumns, unsigned int aFittedOne, unsigned int aDrawnOne, double aRoom);
 
 #endif

@@ -189,8 +189,9 @@ extern void	SetPlainList(NSTableView *aTable);
 @end
 
 //	Makes one column of a list as wide as its others leave room for, beside a scroll bar that always shows too, and keeps
-//	it so when the list gets another width or the user draws the edge of a column.  Each keeps its least width.  (A list
-//	that is wider than its place would scroll sideways, and the chosen row's round end would be out of sight.)
+//	it so when the list gets another width or the user draws the edge of a column.  The others have the widths of now, or
+//	those that the user has drawn since, see FitColumnsInRoom().  (A list that is wider than its place would scroll
+//	sideways, and the chosen row's round end would be out of sight.)
 extern void	FitColumn(NSTableView *aTable, NSUInteger aColumn);
 
 //	One cell of a row.  What is in it stands on the screen's pixels wherever the list puts the row.
@@ -207,6 +208,16 @@ extern NSString	*TextCutOff(NSView *aControl);
 //	screen has for it or lies between them, so that its letters are blurred.  A sentence for each, and an empty list if
 //	all is well.  Of a list that scrolls, the rows in sight.  (For the tests, of every window.)
 extern NSArray<NSString *>	*LayoutProblems(NSView *aView);
+
+//	How often the program puts one part of a window back where it wants it before the run loop has gone round.  If the Mac
+//	then moves it once more, the program gives in.  (Every window needs a few views more than this, because the Mac ends a
+//	program whose window it has laid out more often in a row than that has views.)
+#define MAX_MOVES_IN_A_ROW	8
+
+//	How often the Mac has moved one part of a window at most before the run loop went round, and how often the program has
+//	given in and left a part where the Mac wants it.  (For the tests:  it should never have to.)
+extern unsigned int	MostMovesInARow(void);
+extern unsigned int	NumTimesGivenIn(void);
 
 //	A view for a window or a popover that has aRoom for it:  in the size that the user chose, or the largest one
 //	below it for which there is room.  Without room for the smallest it scrolls.

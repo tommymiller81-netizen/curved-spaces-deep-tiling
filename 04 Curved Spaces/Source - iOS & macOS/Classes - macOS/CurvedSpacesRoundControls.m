@@ -977,6 +977,8 @@ static void FillPressed(
 
 @interface CurvedSpacesScaledView ()
 - (void)putPartsOnPixelsOf:(NSView *)aView;	//	unless the program is laying them out now
+- (void)countMoveOf:(NSView *)aView;		//	by the Mac, see MAX_MOVES_IN_A_ROW
+- (bool)hasGivenIn;
 @end
 
 static void	LetPartsFollow(NSView *aView, NSSize anOldSize);	//	see "parts that follow another size" below
@@ -1639,6 +1641,20 @@ void SetFrameExactly(
 #pragma mark what scrolls by whole pixels
 
 @implementation CurvedSpacesClipView
+{
+	NSPoint	itsLastPlace;	//	how far its contents were scrolled last
+}
+
+- (instancetype)initWithFrame:(NSRect)aFrame
+{
+	self = [super initWithFrame:aFrame];
+	if (self != nil)
+	{
+		[self setPostsBoundsChangedNotifications:YES];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(boundsDidChange:) name:NSViewBoundsDidChangeNotification object:self];
+	}
+	return self;
+}
 
 - (void)dealloc
 {
@@ -1648,6 +1664,32 @@ void SetFrameExactly(
 - (void)liveScrollDidEnd:(NSNotification *)aNotification
 {
 	[self putOnPixels];	//	(in case the Mac has scrolled in a way of its own)
+}
+
+- (void)boundsDidChange:(NSNotification *)aNotification
+{
+	//	Nobody scrolls by less than a pixel.  That was the Mac, which puts the contents right when it lays out the window.
+	const NSPoint	theOldPlace	= itsLastPlace;
+
+	itsLastPlace = [self bounds].origin;
+	if (gPlacing == 0 && [self window] != nil && ! NSEqualPoints(itsLastPlace, theOldPlace) && [self isWithinPixel:itsLastPlace of:theOldPlace])
+		[[self scaledViewAround] countMoveOf:self];
+}
+
+- (bool)isWithinPixel:(NSPoint)aPoint of:(NSPoint)anotherPoint
+{
+	const CGFloat	thePixels	= [[self window] backingScaleFactor] * ScaleOfView(self);	//	for a point of this view
+
+	return (thePixels * fabs(aPoint.x - anotherPoint.x) < 0.999 && thePixels * fabs(aPoint.y - anotherPoint.y) < 0.999);
+}
+
+- (CurvedSpacesScaledView *)scaledViewAround
+{
+	NSView	*theView	= [self superview];
+
+	while (theView != nil && ! [theView isKindOfClass:[CurvedSpacesScaledView class]])
+		theView = [theView superview];
+	return (CurvedSpacesScaledView *) theView;
 }
 
 - (CGFloat)widthOfPage
@@ -1669,7 +1711,7 @@ void SetFrameExactly(
 	if (theDocument == nil || IsListOrText(theDocument))
 	{
 		[super resizeSubviewsWithOldSize:anOldSize];
-		if ([theDocument isKindOfClass:[NSTableView class]])
+		if ([theDocument isKindOfClass:[NSTableView class]] && (gPlacing > 0 || ! [[self scaledViewAround] hasGivenIn]))
 			KeepColumnFitted((NSTableView *) theDocument);
 		return;
 	}
@@ -1686,14 +1728,8 @@ void SetFrameExactly(
 - (void)putPartsOnPixels
 {
 	//	The Mac has given this view another place or size by itself, for a scroll bar that no longer shows, say.
-	if (gPlacing > 0 || [self window] == nil)
-		return;
-	for (NSView *theView = [self superview]; theView != nil; theView = [theView superview])
-		if ([theView isKindOfClass:[CurvedSpacesScaledView class]])
-		{
-			[(CurvedSpacesScaledView *) theView putPartsOnPixelsOf:self];
-			break;
-		}
+	if (gPlacing == 0 && [self window] != nil)
+		[[self scaledViewAround] putPartsOnPixelsOf:self];
 }
 
 - (void)setFrame:(NSRect)aFrame
@@ -1730,6 +1766,8 @@ void SetFrameExactly(
 
 	if ([self window] == nil || [self documentView] == nil || thePixels * theScale <= 0.0)
 		return aPoint;
+	if (gPlacing == 0 && [[self scaledViewAround] hasGivenIn] && [self isWithinPixel:aPoint of:theOld])
+		return theOld;
 	thePlace = [self convertPoint:NSMakePoint(theCorner.x - aPoint.x + theOld.x, theCorner.y - aPoint.y + theOld.y) toView:nil];
 	theNew = NSMakePoint(	aPoint.x - (WholePixel(thePixels * thePlace.x) / thePixels - thePlace.x) / theScale,
 							aPoint.y + (WholePixel(thePixels * thePlace.y) / thePixels - thePlace.y) / ([self isFlipped] ? theScale : -theScale));
@@ -1796,9 +1834,33 @@ void ScrollByWholePixels(
 #pragma mark -
 #pragma mark a view shown larger
 
+//	The Mac lays out a window once more after each layout in which something has moved.  If it ever wanted a part where this
+//	program doesn't, the two would move that to and fro, and the Mac ends a program whose window it has laid out more often
+//	in a row than that has views.  So the program gives in first.  It puts right what the Mac has moved only so often, and
+//	tries it once more when the run loop has gone round.  What then stays where the Mac wants it may look a little soft
+//	there, and that's all.
+
+#define RETRY_PAUSE			1.0		//	seconds
+
+static unsigned int	gMostMovesInARow	= 0,	//	for the tests
+					gNumTimesGivenIn	= 0;
+
+unsigned int MostMovesInARow(void)
+{
+	return gMostMovesInARow;
+}
+
+unsigned int NumTimesGivenIn(void)
+{
+	return gNumTimesGivenIn;
+}
+
 @implementation CurvedSpacesScaledView
 {
-	bool	itsPartsAreOff;	//	their own frames hold, while the program lays them out
+	bool								itsPartsAreOff;	//	their own frames hold, while the program lays them out
+	NSMapTable<NSView *, NSNumber *>	*itsMoves;		//	how often the Mac has moved each part since the run loop last went round
+	bool								itsGivenInFlag;	//	the program has given in since then
+	NSTimeInterval						itsRetryTime;	//	when it last tried once more
 }
 
 - (instancetype)initWithView:(NSView *)aView factor:(CGFloat)aFactor
@@ -1855,8 +1917,44 @@ void ScrollByWholePixels(
 
 - (void)putPartsOnPixelsOf:(NSView *)aView
 {
-	if ( ! itsPartsAreOff )
+	if ( ! itsPartsAreOff && ! itsGivenInFlag )
 		PutPartsOnPixels(aView);
+}
+
+- (bool)hasGivenIn
+{
+	return itsGivenInFlag;
+}
+
+- (void)countMoveOf:(NSView *)aView
+{
+	const unsigned int	theCount	= [[itsMoves objectForKey:aView] unsignedIntValue] + 1;
+
+	if (itsMoves == nil)
+		itsMoves = [NSMapTable strongToStrongObjectsMapTable];
+	if ([itsMoves count] == 0)
+		[self performSelector:@selector(forgetMoves) withObject:nil afterDelay:0.0 inModes:@[NSRunLoopCommonModes]];	//	(when the Mac has done with the window)
+	[itsMoves setObject:@(theCount) forKey:aView];
+	gMostMovesInARow = MAX(gMostMovesInARow, theCount);
+	if (theCount > MAX_MOVES_IN_A_ROW && ! itsGivenInFlag)
+	{
+		itsGivenInFlag = true;
+		gNumTimesGivenIn++;
+	}
+}
+
+- (void)forgetMoves
+{
+	const bool				theFlag	= itsGivenInFlag;
+	const NSTimeInterval	theTime	= [[NSProcessInfo processInfo] systemUptime];
+
+	[itsMoves removeAllObjects];
+	itsGivenInFlag = false;
+	if (theFlag && ! itsPartsAreOff && theTime > itsRetryTime + RETRY_PAUSE)
+	{
+		itsRetryTime = theTime;
+		[self putOnPixels];
+	}
 }
 
 - (void)frameDidChange:(NSNotification *)aNotification
@@ -1865,6 +1963,9 @@ void ScrollByWholePixels(
 	NSView	*theView	= [aNotification object];
 
 	if (gPlacing > 0 || itsPartsAreOff || [self window] == nil || [theView window] != [self window] || ! IsPartOfView(theView, self))
+		return;
+	[self countMoveOf:theView];
+	if (itsGivenInFlag)
 		return;
 	if (IsPutOnPixels(theView))
 		PutOnPixels(theView);
@@ -2376,10 +2477,22 @@ static CGFloat HeadingMargin(	//	from a column's edge to where its heading begin
 	return floor(0.5 * [aTable intercellSpacing].width) + LABEL_MARGIN;
 }
 
+static void	HoldColumns(NSTableView *aTable, bool aHoldFlag);	//	see FitColumn()
+
 @interface CurvedSpacesListHeader : NSTableHeaderView
 @end
 
 @implementation CurvedSpacesListHeader
+
+- (void)mouseDown:(NSEvent *)anEvent
+{
+	//	For a click, or to draw the edge between two headings.  The Mac follows the pointer in here until the button is up.
+	NSTableView	*theTable	= [self tableView];
+
+	HoldColumns(theTable, true);
+	[super mouseDown:anEvent];
+	HoldColumns(theTable, false);
+}
 
 - (void)drawRect:(NSRect)aDirtyRect
 {
@@ -2533,25 +2646,22 @@ static CGFloat RoomBesideColumns(	//	negative if the list is wider than its plac
 	return NSWidth([[[aTable enclosingScrollView] contentView] bounds]) - NSMaxX([aTable rectOfColumn:[aTable numberOfColumns] - 1]);
 }
 
-static void WidenColumn(	//	or make it narrower, if the user may do so too
-	NSTableColumn	*aColumn,
-	CGFloat			aChange)
-{
-	if (([aColumn resizingMask] & NSTableColumnUserResizingMask) != 0 && ! [aColumn isHidden])
-		[aColumn setWidth:fmax([aColumn minWidth], floor([aColumn width] + aChange + 1.0e-6))];
-}
+#define MAX_LIST_COLUMNS	16
 
 @interface CurvedSpacesColumnFitter : NSObject
 - (instancetype)initWithTable:(NSTableView *)aTable column:(NSTableColumn *)aColumn;
+- (void)hold;
+- (void)letGo;
 - (void)fit;
 @end
 
 @implementation CurvedSpacesColumnFitter
 {
-	NSTableView		*__weak itsTable;		//	(which keeps this object)
-	NSTableColumn	*__weak itsColumn,		//	takes what the others leave
-					*__weak itsDrawnOne;	//	the user has drawn this one's edge since
-	bool			itsFittingFlag;
+	NSTableView									*__weak itsTable;	//	(which keeps this object)
+	NSTableColumn								*__weak itsColumn;	//	takes what the others leave
+	NSMapTable<NSTableColumn *, NSNumber *>		*itsOwnWidths,		//	that the columns should have, see FitColumnsInRoom()
+												*itsWidthsBefore;	//	that they had, while the user holds the mouse button on a heading
+	bool										itsFittingFlag;
 }
 
 - (instancetype)initWithTable:(NSTableView *)aTable column:(NSTableColumn *)aColumn
@@ -2559,8 +2669,9 @@ static void WidenColumn(	//	or make it narrower, if the user may do so too
 	self = [super init];
 	if (self != nil)
 	{
-		itsTable	= aTable;
-		itsColumn	= aColumn;
+		itsTable		= aTable;
+		itsColumn		= aColumn;
+		itsOwnWidths	= [self widthsOfColumns];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(columnDidResize:) name:NSTableViewColumnDidResizeNotification object:aTable];
 	}
 	return self;
@@ -2571,48 +2682,89 @@ static void WidenColumn(	//	or make it narrower, if the user may do so too
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (NSMapTable<NSTableColumn *, NSNumber *> *)widthsOfColumns
+{
+	NSMapTable<NSTableColumn *, NSNumber *>	*theWidths	= [NSMapTable weakToStrongObjectsMapTable];
+
+	for (NSTableColumn *theColumn in [itsTable tableColumns])
+		[theWidths setObject:@([theColumn width]) forKey:theColumn];
+	return theWidths;
+}
+
 - (void)columnDidResize:(NSNotification *)aNotification
 {
-	//	The user draws the edge between two headings.  The other columns follow once the mouse button is up, or the edge
-	//	would run away from the pointer.  (Meanwhile the Mac's run loop is in another mode, in which this waits.)
-	if (itsFittingFlag)
+	//	Neither this object nor the user has changed that width.  It's put right as soon as whoever did is done.
+	if (itsFittingFlag || itsWidthsBefore != nil)
 		return;
-	itsDrawnOne = [[aNotification userInfo] objectForKey:@"NSTableColumn"];
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fit) object:nil];
 	[self performSelector:@selector(fit) withObject:nil afterDelay:0.0];
 }
 
+- (void)hold
+{
+	//	The user may draw the edge between two headings now.  The other columns stay as they are until the mouse button is
+	//	up, or the edge would run away from the pointer.
+	itsWidthsBefore = [self widthsOfColumns];
+}
+
+- (void)letGo
+{
+	NSMapTable<NSTableColumn *, NSNumber *>	*theWidthsBefore	= itsWidthsBefore;
+	NSTableColumn							*theDrawnOne		= nil;
+
+	itsWidthsBefore = nil;
+	for (NSTableColumn *theColumn in [itsTable tableColumns])
+		if ( ! IsSameNumber([theColumn width], [[theWidthsBefore objectForKey:theColumn] doubleValue]) )
+			theDrawnOne = theColumn;
+	[self fitAfterDrawing:theDrawnOne];
+}
+
 - (void)fit
 {
-	//	In whole points, and never more than there are:  less than a point may stay empty.
+	[self fitAfterDrawing:nil];
+}
+
+- (void)fitAfterDrawing:(NSTableColumn *)aDrawnOne	//	whose edge the user has just drawn, or nil
+{
 	NSTableView					*theTable		= itsTable;
-	NSTableColumn				*theColumn		= itsColumn,
-								*theDrawnOne	= itsDrawnOne;
+	NSTableColumn				*theFittedOne	= itsColumn;
 	NSArray<NSTableColumn *>	*theColumns		= [theTable tableColumns];
-	const NSUInteger			theIndex		= (theColumn != nil && theColumns != nil ? [theColumns indexOfObject:theColumn] : NSNotFound);
-	CGFloat						theWidth;
+	const NSUInteger			theCount		= [theColumns count],
+								theIndex		= (theFittedOne != nil && theColumns != nil ? [theColumns indexOfObject:theFittedOne] : NSNotFound);
+	ListColumn					theWidths[MAX_LIST_COLUMNS];
+	CGFloat						theRoom;		//	for all of them together
 	NSUInteger					i;
+	int							thePass;
 
-	itsDrawnOne = nil;
-	if (itsFittingFlag || theIndex == NSNotFound || [[theTable enclosingScrollView] contentView] == nil)
+	if (itsFittingFlag || itsWidthsBefore != nil || theIndex == NSNotFound || theCount > MAX_LIST_COLUMNS || [[theTable enclosingScrollView] contentView] == nil)
 		return;
+	theRoom = RoomBesideColumns(theTable);
+	for (i = 0; i < theCount; i++)
+	{
+		NSTableColumn	*theColumn	= [theColumns objectAtIndex:i];
+		NSNumber		*theWidth	= [itsOwnWidths objectForKey:theColumn];
+
+		theWidths[i].itsWidth		= ([theColumn isHidden] ? 0.0 : [theColumn width]);
+		theWidths[i].itsOwnWidth	= (theWidth != nil ? [theWidth doubleValue] : [theColumn width]);
+		theWidths[i].itsLeastWidth	= [theColumn minWidth];
+		theWidths[i].itsUserFlag	= (([theColumn resizingMask] & NSTableColumnUserResizingMask) != 0 && ! [theColumn isHidden]);
+		theRoom += theWidths[i].itsWidth;
+	}
+
+	FitColumnsInRoom(theWidths, (unsigned int) theCount, (unsigned int) theIndex, (aDrawnOne != nil ? (unsigned int) [theColumns indexOfObject:aDrawnOne] : NO_COLUMN), theRoom);
+
+	//	Those that get narrower come first, so that the list is never wider than its place meanwhile.
 	itsFittingFlag = true;
+	for (thePass = 0; thePass < 2; thePass++)
+		for (i = 0; i < theCount; i++)
+		{
+			NSTableColumn	*theColumn	= [theColumns objectAtIndex:i];
 
-	//	Where the user has drawn this column's own edge, the next one begins there now.
-	if (theDrawnOne == theColumn && theIndex + 1 < [theColumns count])
-		WidenColumn([theColumns objectAtIndex:theIndex + 1], RoomBesideColumns(theTable));
-
-	theWidth = fmax([theColumn minWidth], floor([theColumn width] + RoomBesideColumns(theTable) + 1.0e-6));
-	if ( ! IsSameNumber(theWidth, [theColumn width]) )
-		[theColumn setWidth:theWidth];
-
-	//	If it has no more to give, the others have:  first the one whose edge was drawn, then from the last one on.
-	if (theDrawnOne != nil && theDrawnOne != theColumn && RoomBesideColumns(theTable) < -1.0e-6)
-		WidenColumn(theDrawnOne, RoomBesideColumns(theTable));
-	for (i = [theColumns count]; i-- > 0; )
-		if (i != theIndex && RoomBesideColumns(theTable) < -1.0e-6)
-			WidenColumn([theColumns objectAtIndex:i], RoomBesideColumns(theTable));
-
+			if ( ! [theColumn isHidden] && ! IsSameNumber(theWidths[i].itsWidth, [theColumn width])
+			 && (theWidths[i].itsWidth < [theColumn width]) == (thePass == 0))
+				[theColumn setWidth:theWidths[i].itsWidth];
+			[itsOwnWidths setObject:@(theWidths[i].itsOwnWidth) forKey:theColumn];
+		}
 	itsFittingFlag = false;
 }
 
@@ -2637,6 +2789,18 @@ static void KeepColumnFitted(
 	NSTableView	*aTable)
 {
 	[(CurvedSpacesColumnFitter *) objc_getAssociatedObject(aTable, &gFittedColumnKey) fit];
+}
+
+static void HoldColumns(
+	NSTableView	*aTable,
+	bool		aHoldFlag)	//	while the user holds the mouse button on a heading
+{
+	CurvedSpacesColumnFitter	*theFitter	= objc_getAssociatedObject(aTable, &gFittedColumnKey);
+
+	if (aHoldFlag)
+		[theFitter hold];
+	else
+		[theFitter letGo];
 }
 
 
