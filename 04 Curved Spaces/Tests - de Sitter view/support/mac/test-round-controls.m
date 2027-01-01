@@ -49,7 +49,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define HANG_TIME		300.0	//	seconds
+#define HANG_TIME		900.0	//	seconds
 #define SHEET_WIDTH		500.0
 #define SHEET_HEIGHT	400.0
 
@@ -2149,17 +2149,22 @@ static void TestSamePlace(void)
 static void TestGivingIn(void)
 {
 	//	If the Mac should ever want a part of a window where the program doesn't, the two would move it to and fro.  The program
-	//	then has to give in before the Mac ends it.  It may try once more, and has to put the part right when the Mac lets it.
+	//	then has to give in before the Mac ends it.  It tries again when the run loop has gone round and then after longer and
+	//	longer pauses, the first of a second, so it puts the part right when the Mac lets it.  But it may not give in for what
+	//	it does itself, however often before the Mac's next layout, nor because a window takes many sizes at once.
 	const LayoutWay		theWay			= {"as the program does it", [CurvedSpacesClipView class], [CurvedSpacesScrollCard class], [EvenRows class], true};
 	GroupedRows			*theRows		= [[EvenRows alloc] init];
 	NSTabView			*theTabs		= nil;
 	CountingWindow		*theWindow;
 	NSView				*thePart		= nil;
 	id					theObserver;
-	const unsigned int	theOldNumber	= NumTimesGivenIn();
+	unsigned int		theOldNumber	= NumTimesGivenIn(),
+						theNumOff		= 0;
+	double				theStart;
+	int					i;
 
 	printf("when the Mac and the program want a part of a window in two places\n");
-	printf("    so far the Mac has moved one part %u times in a row at most, and the program has given in %u times\n", MostMovesInARow(), theOldNumber);
+	printf("    so far the Mac has moved one part in %u layouts in a row at most, and the program has given in %u times\n", MostMovesInARow(), theOldNumber);
 	ChooseLookFactor(1.25);
 	theWindow = WindowWithTabs(&theWay, theRows, &theTabs);
 	for (NSView *theView in [[theTabs superview] subviews])
@@ -2169,6 +2174,31 @@ static void TestGivingIn(void)
 	if (thePart == nil)
 		return;
 
+	//	the program itself, many times before the Mac's next layout
+	for (i = 0; i < 50; i++)
+	{
+		[thePart setFrameOrigin:NSMakePoint(16.0 + 0.3*(CGFloat) (i % 3), 10.0 + 0.3*(CGFloat) (i % 2))];
+		if ( ! LiesOnPixels(thePart))
+			theNumOff++;
+	}
+	CHECK(theNumOff == 0, @"wherever the program puts the button, 50 times in a row, it stands on whole pixels (%u times it didn't)", theNumOff);
+
+	//	many sizes of the window, and the Mac's layouts of each, before the run loop goes round
+	for (theNumOff = 0, i = 0; i < 50; i++)
+	{
+		[theWindow setNumLayouts:0];
+		[theTabs selectTabViewItemAtIndex:(i / 10) % 2];
+		[[theWindow tabs] refresh];
+		[theWindow setContentSize:NSMakeSize(560.0 + (CGFloat) ((37*i) % 101), 400.0 + (CGFloat) ((23*i) % 53))];
+		[theWindow layoutIfNeeded];
+		if ([LayoutProblems([theWindow contentView]) count] > 0)
+			theNumOff++;
+	}
+	CHECK(theNumOff == 0, @"in each of 50 sizes of the window in a row everything is in its place (in %u of them it isn't)", theNumOff);
+	CHECK(NumTimesGivenIn() == theOldNumber, @"and for that the program doesn't give in (%u times)", NumTimesGivenIn() - theOldNumber);
+	RunFor(0.1);
+	theOldNumber = NumTimesGivenIn();
+
 	theObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSViewFrameDidChangeNotification object:thePart queue:nil usingBlock:^(NSNotification *aNotification)
 	{
 		[[[(NSView *) [aNotification object] window] contentView] setNeedsLayout:YES];
@@ -2177,19 +2207,24 @@ static void TestGivingIn(void)
 	[theWindow setWantedPlace:NSMakePoint(NSMinX([thePart frame]) + 0.3, NSMinY([thePart frame]))];
 	[theWindow setWantedPart:thePart];
 	[[theWindow contentView] setNeedsLayout:YES];
+	theStart = Now();
 	RunFor(0.5);
 	printf("    the Mac laid out the window %u times, and the program gave in %u times\n", [theWindow numLayouts], NumTimesGivenIn() - theOldNumber);
-	CHECK( ! [theWindow endless] && [theWindow numLayouts] > 10 && [theWindow numLayouts] < 50, @"the layouts come to an end, after some time (%u)", [theWindow numLayouts]);
-	CHECK(NumTimesGivenIn() == theOldNumber + 2, @"the program gives in, and once more after another try (%u times)", NumTimesGivenIn() - theOldNumber);
+	CHECK( ! [theWindow endless] && [theWindow numLayouts] > 2*MAX_MOVES_IN_A_ROW && [theWindow numLayouts] < 50, @"the layouts come to an end, after some time (%u)", [theWindow numLayouts]);
+	CHECK(NumTimesGivenIn() == theOldNumber + 2 || (NumTimesGivenIn() == theOldNumber + 3 && Now() > theStart + 0.95),
+		@"the program gives in, and once more after another try (%u times)", NumTimesGivenIn() - theOldNumber);
 	CHECK(PointsMatch([thePart frame].origin, [theWindow wantedPlace]), @"the button stays where the Mac wants it");
 
 	[theWindow setWantedPart:nil];
 	[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
-	RunFor(0.1);
-	[theWindow setContentSize:NSMakeSize(NSWidth([[theWindow contentView] frame]) + 20.0, NSHeight([[theWindow contentView] frame]))];
-	RunFor(0.2);
-	CHECK(LiesOnPixels(thePart), @"once the Mac lets it, it stands on whole pixels again");
-	CHECK(NumTimesGivenIn() == theOldNumber + 2, @"and the program has nothing to give in to (%u times)", NumTimesGivenIn() - theOldNumber);
+	theOldNumber	= NumTimesGivenIn();
+	theStart		= Now();
+	while ( ! LiesOnPixels(thePart) && Now() < theStart + 3.5)
+		RunFor(0.1);
+	printf("    %.1f seconds after the Mac has let it go the button is in its place\n", Now() - theStart);
+	CHECK(LiesOnPixels(thePart), @"once the Mac lets it, it stands on whole pixels again, and the window needs no other size for that");
+	RunFor(0.3);
+	CHECK(NumTimesGivenIn() == theOldNumber, @"and the program has nothing to give in to (%u times)", NumTimesGivenIn() - theOldNumber);
 	[theWindow orderOut:nil];
 	ChooseLookFactor(1.0);
 }
@@ -2351,6 +2386,154 @@ static void TestWindows(void)
 
 #pragma mark -
 
+#include <objc/runtime.h>
+
+static NSTableView	*gEdgeTable			= nil;
+static int			gNumResizes			= 0;
+static void			(*gOldHold)(id, SEL)	= NULL,
+					(*gOldLetGo)(id, SEL)	= NULL;
+
+static NSString *Widths(NSTableView *aTable)
+{
+	NSMutableArray	*theTexts	= [NSMutableArray array];
+
+	for (NSTableColumn *theColumn in [aTable tableColumns])
+		[theTexts addObject:[NSString stringWithFormat:@"%@ %g", [theColumn identifier], [theColumn width]]];
+	return [NSString stringWithFormat:@"%@;  table %@, clip %@, header %@, its clip %@", [theTexts componentsJoinedByString:@", "], NSStringFromRect([aTable frame]),
+		NSStringFromRect([[[aTable enclosingScrollView] contentView] bounds]), NSStringFromRect([[aTable headerView] frame]), NSStringFromRect([[[aTable headerView] superview] bounds])];
+}
+
+static void LoggedHold(id aSelf, SEL aCommand)
+{
+	printf("        held:     %s\n", [Widths(gEdgeTable) UTF8String]);
+	gOldHold(aSelf, aCommand);
+}
+
+static void LoggedLetGo(id aSelf, SEL aCommand)
+{
+	printf("        let go:   %s\n", [Widths(gEdgeTable) UTF8String]);
+	gOldLetGo(aSelf, aCommand);
+	printf("        fitted:   %s\n", [Widths(gEdgeTable) UTF8String]);
+}
+
+static void DrawLogged(NSInteger aColumn, CGFloat anOffset, CGFloat aChange, bool aBriefFlag)
+{
+	NSTableHeaderView	*theHeader	= [gEdgeTable headerView];
+	const NSRect		theHeading	= [theHeader headerRectOfColumn:aColumn];
+	const CGFloat		x			= NSMaxX(theHeading) + anOffset,
+						y			= NSMidY(theHeading);
+	NSString			*theBefore	= Widths(gEdgeTable);
+
+	gNumResizes = (aBriefFlag ? 1000 : 0);
+	if (aBriefFlag)
+	{
+		NSMutableArray	*theOld	= [NSMutableArray array],
+						*theNew	= [NSMutableArray array];
+
+		for (NSTableColumn *theColumn in [gEdgeTable tableColumns])
+			[theOld addObject:@([theColumn width])];
+		Drag([gEdgeTable window], [theHeader convertPoint:NSMakePoint(x, y) toView:nil], [theHeader convertPoint:NSMakePoint(x + aChange, y) toView:nil]);
+		for (NSTableColumn *theColumn in [gEdgeTable tableColumns])
+			[theNew addObject:@([theColumn width])];
+		printf("      column %ld, pressed at %+g, drawn by %+g:  %s  ->  %s\n", (long) aColumn, anOffset, aChange, [[theOld componentsJoinedByString:@" "] UTF8String], [[theNew componentsJoinedByString:@" "] UTF8String]);
+		return;
+	}
+	printf("      column %ld, pressed at %+g, drawn by %+g, heading %s, header's visible part %s\n        before:   %s\n", (long) aColumn, anOffset, aChange, [NSStringFromRect(theHeading) UTF8String],
+		[NSStringFromRect([theHeader visibleRect]) UTF8String], [theBefore UTF8String]);
+	Drag([gEdgeTable window], [theHeader convertPoint:NSMakePoint(x, y) toView:nil], [theHeader convertPoint:NSMakePoint(x + aChange, y) toView:nil]);
+	RunFor(0.1);
+	printf("        after:    %s\n", [Widths(gEdgeTable) UTF8String]);
+}
+
+static void TestEdges(CGFloat aFactor, bool aFourFlag)
+{
+	SecondSheet				*theSheet	= [[SecondSheet alloc] init];
+	NSWindow				*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(40.0, 60.0, 300.0, 200.0) styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable)
+											backing:NSBackingStoreBuffered defer:NO];
+	NSTableView				*theTable	= [theSheet table];
+	Class					theClass	= NSClassFromString(@"CurvedSpacesColumnFitter");
+	id						theObserver;
+	NSInteger				i,
+							j,
+							k;
+
+	printf("EXPERIMENT:  %s columns at %g percent\n", (aFourFlag ? "four" : "two"), 100.0*aFactor);
+	gEdgeTable = theTable;
+	if (gOldHold == NULL)
+	{
+		gOldHold	= (void (*)(id, SEL)) method_setImplementation(class_getInstanceMethod(theClass, @selector(hold)), (IMP) LoggedHold);
+		gOldLetGo	= (void (*)(id, SEL)) method_setImplementation(class_getInstanceMethod(theClass, NSSelectorFromString(@"letGo")), (IMP) LoggedLetGo);
+	}
+	ChooseLookFactor(aFactor);
+	[theWindow setReleasedWhenClosed:NO];
+	[theWindow setTitle:@"The edges"];
+	(void) [CurvedSpacesWindowView putView:theSheet inWindow:theWindow smallestSize:[theSheet frame].size];
+	[theWindow makeKeyAndOrderFront:nil];
+	if (aFourFlag)
+	{
+		NSTableColumn	*thePicture	= [[NSTableColumn alloc] initWithIdentifier:@"picture"],
+						*theSpace	= [[NSTableColumn alloc] initWithIdentifier:@"space"];
+
+		[thePicture setWidth:70.0];
+		[thePicture setMinWidth:70.0];
+		[thePicture setResizingMask:NSTableColumnNoResizing];
+		[theTable addTableColumn:thePicture];
+		[theTable moveColumn:2 toColumn:0];
+		[theSpace setTitle:@"Space"];
+		[theSpace setWidth:90.0];
+		[theSpace setMinWidth:60.0];
+		[theTable addTableColumn:theSpace];
+		[theTable moveColumn:3 toColumn:2];
+		[[[theTable tableColumns] objectAtIndex:2] setResizingMask:NSTableColumnUserResizingMask];
+		[[[theTable tableColumns] objectAtIndex:3] setResizingMask:NSTableColumnUserResizingMask];
+		[[[theTable tableColumns] objectAtIndex:1] setMinWidth:60.0];
+		[[[theTable tableColumns] objectAtIndex:3] setMinWidth:60.0];
+		[theTable reloadData];
+	}
+	FitColumn(theTable, (aFourFlag ? 1 : 0));
+	RunFor(0.3);
+	theObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSTableViewColumnDidResizeNotification object:theTable queue:nil usingBlock:^(NSNotification *aNotification)
+	{
+		NSEvent	*theEvent	= [NSApp currentEvent];
+
+		if (gNumResizes++ < 6)
+		{
+			printf("        resized:  %s from %g;  event %ld at %s;  %s\n", [[[[aNotification userInfo] objectForKey:@"NSTableColumn"] identifier] UTF8String],
+				[[[aNotification userInfo] objectForKey:@"NSOldWidth"] doubleValue], (long) [theEvent type],
+				([theEvent type] <= 9 ? [NSStringFromPoint([theEvent locationInWindow]) UTF8String] : "-"), [Widths(theTable) UTF8String]);
+			if (gNumResizes == 1)
+				for (NSString *theLine in [[NSThread callStackSymbols] subarrayWithRange:NSMakeRange(0, MIN((NSUInteger) 22, [[NSThread callStackSymbols] count]))])
+					printf("            %s\n", [theLine UTF8String]);
+		}
+	}];
+	if (aFourFlag)
+	{
+		static const int	theColumns[]	= {2, 1, 1, 2, 3, 3, 0},
+							theChanges[]	= {20, -20, 20, -20, 20, -20, 20};
+
+		for (i = 0; i < 7; i++)
+			DrawLogged(theColumns[i], -1.0, theChanges[i], false);
+		for (i = 1; i < 4; i++)
+			for (j = -5; j <= 5; j++)
+				for (k = 0; k < 2; k++)
+					DrawLogged(i, (CGFloat) j, (k == 0 ? 20.0 : -20.0), true);
+	}
+	else
+	{
+		static const int	theColumns[]	= {1, 1, 0, 0, 1, 1, 1},
+							theChanges[]	= {60, -84, -40, 40, 20, 5, 400};
+
+		for (i = 0; i < 7; i++)
+			DrawLogged(theColumns[i], -1.0, theChanges[i], false);
+		[[theTable enclosingScrollView] setHasHorizontalScroller:YES];
+		printf("      with a horizontal scroll bar:\n");
+		DrawLogged(1, -1.0, 20.0, false);
+		DrawLogged(1, -1.0, -20.0, false);
+	}
+	[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
+	[theWindow orderOut:nil];
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
@@ -2388,6 +2571,11 @@ int main(int argc, const char *argv[])
 		printf("the round controls on a Mac:  a screen of %s points, %g pixels for a point;  the program is %s\n",
 			[NSStringFromSize([[NSScreen mainScreen] frame].size) UTF8String], [[NSScreen mainScreen] backingScaleFactor], ([NSApp isActive] ? "in front" : "not in front"));
 
+		TestEdges(1.0, false);
+		TestEdges(1.25, false);
+		TestEdges(1.0, true);
+		TestEdges(1.25, true);
+		TestEdges(1.5, true);
 		for (theDark = 0; theDark < 2; theDark++)
 			for (i = 0; i < 3; i++)
 			{
@@ -2437,6 +2625,7 @@ int main(int argc, const char *argv[])
 		TestLists();
 		TestPlaces();
 		TestFollowing();
+		CHECK(NumTimesGivenIn() == 0, @"so far the program has never given in (%u times)", NumTimesGivenIn());	//	(the next ones let it)
 		TestRest();
 		TestSamePlace();
 		TestGivingIn();

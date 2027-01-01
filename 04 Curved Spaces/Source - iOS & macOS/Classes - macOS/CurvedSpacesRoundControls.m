@@ -977,7 +977,7 @@ static void FillPressed(
 
 @interface CurvedSpacesScaledView ()
 - (void)putPartsOnPixelsOf:(NSView *)aView;	//	unless the program is laying them out now
-- (void)countMoveOf:(NSView *)aView;		//	by the Mac, see MAX_MOVES_IN_A_ROW
+- (void)countMoveOf:(NSView *)aView;		//	that this class hasn't made, see MAX_MOVES_IN_A_ROW
 - (bool)hasGivenIn;
 @end
 
@@ -1836,11 +1836,12 @@ void ScrollByWholePixels(
 
 //	The Mac lays out a window once more after each layout in which something has moved.  If it ever wanted a part where this
 //	program doesn't, the two would move that to and fro, and the Mac ends a program whose window it has laid out more often
-//	in a row than that has views.  So the program gives in first.  It puts right what the Mac has moved only so often, and
-//	tries it once more when the run loop has gone round.  What then stays where the Mac wants it may look a little soft
-//	there, and that's all.
+//	in a row than that has views.  So the program gives in first.  It puts a part right in so many layouts in a row, and then
+//	leaves it where the Mac wants it until the run loop has gone round.  Then it tries again, and after longer and longer
+//	pauses if the Mac still wants it there.  Meanwhile that part may look a little soft, and that's all.
+//	(It counts the Mac's layouts, not the moves:  the program itself may lay out a bar many times before the Mac's next one.)
 
-#define RETRY_PAUSE			1.0		//	seconds
+#define FIRST_PAUSE			1.0		//	seconds from the second try to the third, and twice as long after each further one
 
 static unsigned int	gMostMovesInARow	= 0,	//	for the tests
 					gNumTimesGivenIn	= 0;
@@ -1857,10 +1858,11 @@ unsigned int NumTimesGivenIn(void)
 
 @implementation CurvedSpacesScaledView
 {
-	bool								itsPartsAreOff;	//	their own frames hold, while the program lays them out
-	NSMapTable<NSView *, NSNumber *>	*itsMoves;		//	how often the Mac has moved each part since the run loop last went round
-	bool								itsGivenInFlag;	//	the program has given in since then
-	NSTimeInterval						itsRetryTime;	//	when it last tried once more
+	bool					itsPartsAreOff;		//	their own frames hold, while the program lays them out
+	NSCountedSet<NSView *>	*itsMovedParts;		//	each as often as the Mac has laid out the window and moved it, since the run loop last went round
+	NSMutableSet<NSView *>	*itsMovedNow;		//	those moved since the last of these layouts began
+	bool					itsGivenInFlag;		//	the program has given in, until the run loop goes round
+	NSTimeInterval			itsPause;			//	before it tries again, should it give in once more
 }
 
 - (instancetype)initWithView:(NSView *)aView factor:(CGFloat)aFactor
@@ -1892,6 +1894,7 @@ unsigned int NumTimesGivenIn(void)
 
 	if (_factor <= 0.0)
 		return;
+	[self forgetMoves];	//	(The places for another size have nothing to do with those.)
 	[self takeOffPixels];
 	[self setBoundsSize:NSMakeSize(theSize.width / _factor, theSize.height / _factor)];
 	[self setBoundsOrigin:NSZeroPoint];
@@ -1926,16 +1929,34 @@ unsigned int NumTimesGivenIn(void)
 	return itsGivenInFlag;
 }
 
+- (void)layout
+{
+	//	The Mac lays out the window, or does so once more.
+	[itsMovedNow removeAllObjects];
+	[super layout];
+}
+
 - (void)countMoveOf:(NSView *)aView
 {
-	const unsigned int	theCount	= [[itsMoves objectForKey:aView] unsignedIntValue] + 1;
+	unsigned int	theCount;
 
-	if (itsMoves == nil)
-		itsMoves = [NSMapTable strongToStrongObjectsMapTable];
-	if ([itsMoves count] == 0)
-		[self performSelector:@selector(forgetMoves) withObject:nil afterDelay:0.0 inModes:@[NSRunLoopCommonModes]];	//	(when the Mac has done with the window)
-	[itsMoves setObject:@(theCount) forKey:aView];
-	gMostMovesInARow = MAX(gMostMovesInARow, theCount);
+	if ([itsMovedNow containsObject:aView])
+		return;
+	if (itsMovedParts == nil)
+	{
+		itsMovedParts	= [NSCountedSet set];
+		itsMovedNow		= [NSMutableSet set];
+	}
+	if ([itsMovedParts count] == 0)	//	To be called when the Mac has done with the window.
+	{
+		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(runLoopHasGoneRound) object:nil];
+		[self performSelector:@selector(runLoopHasGoneRound) withObject:nil afterDelay:0.0 inModes:@[NSRunLoopCommonModes]];
+	}
+	[itsMovedParts addObject:aView];
+	[itsMovedNow addObject:aView];
+	[self setNeedsLayout:YES];	//	so that -layout is called, if the Mac lays out the window once more
+	theCount			= (unsigned int) [itsMovedParts countForObject:aView];
+	gMostMovesInARow	= MAX(gMostMovesInARow, theCount);
 	if (theCount > MAX_MOVES_IN_A_ROW && ! itsGivenInFlag)
 	{
 		itsGivenInFlag = true;
@@ -1945,16 +1966,25 @@ unsigned int NumTimesGivenIn(void)
 
 - (void)forgetMoves
 {
-	const bool				theFlag	= itsGivenInFlag;
-	const NSTimeInterval	theTime	= [[NSProcessInfo processInfo] systemUptime];
-
-	[itsMoves removeAllObjects];
+	[itsMovedParts removeAllObjects];
+	[itsMovedNow removeAllObjects];
 	itsGivenInFlag = false;
-	if (theFlag && ! itsPartsAreOff && theTime > itsRetryTime + RETRY_PAUSE)
-	{
-		itsRetryTime = theTime;
+}
+
+- (void)runLoopHasGoneRound
+{
+	const bool	theFlag	= itsGivenInFlag;
+
+	[self forgetMoves];
+	if (theFlag)
+		[self performSelector:@selector(tryAgain) withObject:nil afterDelay:itsPause inModes:@[NSRunLoopCommonModes]];
+	itsPause = ( ! theFlag ? 0.0 : (itsPause > 0.0 ? 2.0*itsPause : FIRST_PAUSE));
+}
+
+- (void)tryAgain
+{
+	if ( ! itsPartsAreOff )
 		[self putOnPixels];
-	}
 }
 
 - (void)frameDidChange:(NSNotification *)aNotification

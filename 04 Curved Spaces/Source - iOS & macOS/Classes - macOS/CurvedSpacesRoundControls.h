@@ -209,13 +209,13 @@ extern NSString	*TextCutOff(NSView *aControl);
 //	all is well.  Of a list that scrolls, the rows in sight.  (For the tests, of every window.)
 extern NSArray<NSString *>	*LayoutProblems(NSView *aView);
 
-//	How often the program puts one part of a window back where it wants it before the run loop has gone round.  If the Mac
-//	then moves it once more, the program gives in.  (Every window needs a few views more than this, because the Mac ends a
+//	In how many layouts in a row the program puts a part of a window back where it wants it.  If the Mac moves it in the next
+//	one too, the program gives in for the moment.  (Every window needs some views more than this, because the Mac ends a
 //	program whose window it has laid out more often in a row than that has views.)
-#define MAX_MOVES_IN_A_ROW	8
+#define MAX_MOVES_IN_A_ROW	5
 
-//	How often the Mac has moved one part of a window at most before the run loop went round, and how often the program has
-//	given in and left a part where the Mac wants it.  (For the tests:  it should never have to.)
+//	In how many layouts in a row the Mac has moved the same part of a window at most, and how often the program has given in
+//	and left one where the Mac wants it.  (For the tests:  it should never have to.)
 extern unsigned int	MostMovesInARow(void);
 extern unsigned int	NumTimesGivenIn(void);
 

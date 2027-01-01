@@ -5041,11 +5041,11 @@ static void WatchLayouts(void)
 
 	gWhere = @"the whole launch";
 	CHECK(NumTimesGivenIn() == 0, @"the Mac and the program have never moved a part of a window to and fro (%u times)", NumTimesGivenIn());
-	CHECK(gFewestViews == 0 || gFewestViews > MAX_MOVES_IN_A_ROW + 4, @"each window has enough views for the program to give in before the Mac ends it (the smallest has %u)", gFewestViews);
+	CHECK(gFewestViews == 0 || gFewestViews > MAX_MOVES_IN_A_ROW + 6, @"each window has enough views for the program to give in before the Mac ends it (the smallest has %u)", gFewestViews);
 	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "
 		"%u layouts of windows, and %u more at random;  %u requests of the internet, none of them sent;  %.0f seconds\n", gNumRests, gNumDimmed, gNumItems, gNumPressed,
 		gNumLayouts, gNumRandomSteps, atomic_load(&gNumRequests), Now() - theStart);
-	fprintf(stderr, "explanations:  note:  the Mac laid out a window %u times in a row at most, %s, and moved one part of a window %u times in a row at most;  the smallest window had %u views\n",
+	fprintf(stderr, "explanations:  note:  the Mac laid out a window %u times in a row at most, %s, and moved one part of a window in %u layouts in a row at most;  the smallest window had %u views\n",
 		gMostLayouts, [gMostLayoutsWhere UTF8String], MostMovesInARow(), gFewestViews);
 	fprintf(stderr, "explanations:  %u checks, %u failed\n", gNumChecks, gNumFailures);
 	[NSApp terminate:nil];
