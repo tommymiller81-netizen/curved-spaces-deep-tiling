@@ -3649,6 +3649,14 @@ static double AtRandom(void)	//	from 0 to 1, the same numbers in each run
 	return (double) (theNumber >> 8) / 16777216.0;
 }
 
+static CGFloat ScrolledAtRandom(NSScrollView *aView)	//	a quarter of the time to the top, and a quarter to the very end, which needn't be a whole pixel
+{
+	const CGFloat	theEnd		= fmax(0.0, NSHeight([[aView documentView] frame]) - NSHeight([[aView contentView] bounds]));
+	const double	theNumber	= AtRandom();
+
+	return (theNumber < 0.25 ? 0.0 : theNumber < 0.5 ? theEnd : 2.0 * (theNumber - 0.5) * theEnd);
+}
+
 static void FindWhatScrolls(NSView *aView, NSMutableArray<NSScrollView *> *someViews)	//	in sight, but for a web page
 {
 	if ([aView isHidden] || [aView isKindOfClass:[WKWebView class]])
@@ -3696,7 +3704,7 @@ static void TryAtRandom(NSWindow *aWindow, NSTabView *aTabView, int aNumSteps)	/
 
 			if ([theOldPlaces objectForKey:theView] == nil)
 				[theOldPlaces setObject:[NSValue valueWithPoint:[theClip bounds].origin] forKey:theView];
-			[theClip scrollToPoint:NSMakePoint(NSMinX([theClip bounds]), AtRandom() * fmax(0.0, NSHeight([[theView documentView] frame]) - NSHeight([theClip bounds])))];
+			[theClip scrollToPoint:NSMakePoint(NSMinX([theClip bounds]), ScrolledAtRandom(theView))];
 			[theView reflectScrolledClipView:theClip];
 		}
 		RunFor(0.02);
@@ -3787,6 +3795,8 @@ static void WriteLooks(NSWindow *aWindow, NSString *aName)	//	in dark and in lig
 	PutPointerAway();
 }
 
+static WKWebView	*PageIn(NSView *aView);	//	(below)
+
 static void TestLargerScreen(void)
 {
 	//	The program as it comes up on a screen like those that most people have:  two pictures of it are for a person to look
@@ -3797,6 +3807,9 @@ static void TestLargerScreen(void)
 	gWhere = @"the larger screen";
 	CHECK(NSWidth(ScreenRoom()) > 1400.0 && NSHeight(ScreenRoom()) > 900.0, @"it's a larger one (%@)", NSStringFromRect(ScreenRoom()));
 	CHECK([[[NSScreen screens] objectAtIndex:0] backingScaleFactor] > 1.5, @"its pixels are finer");
+	for (NSWindow *theWindow in [NSApp windows])	//	(How to Fly comes up with the program, and its page takes a moment to load)
+		if ([theWindow isVisible] && PageIn([theWindow contentView]) != nil)
+			CHECK(WaitUntil(20.0, ^bool(void) { return [PageIn([theWindow contentView]) alphaValue] == 1.0; }), @"the page of the window \u201C%@\u201D shows", [theWindow title]);
 	for (i = 0; i < 2; i++)
 	{
 		SetColorsChoice(i == 0 ? ColorsDark : ColorsLight);

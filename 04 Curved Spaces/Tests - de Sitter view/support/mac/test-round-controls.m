@@ -1953,7 +1953,9 @@ static void TestRest(void)
 							if ([thePart isKindOfClass:[NSScrollView class]])
 								theScroll = (NSScrollView *) thePart;
 				theClip		= [theScroll contentView];
-				thePlace	= NSMakePoint(0.0, 0.001 * (CGFloat) AtRandom(1001) * fmax(0.0, NSHeight([[theScroll documentView] frame]) - NSHeight([theClip bounds])));
+				//	(to the top, to the very end, which needn't be a whole pixel, or between them)
+				thePlace	= NSMakePoint(0.0, (CGFloat[4]){0.0, 1.0, 0.001*(CGFloat) AtRandom(1001), 0.001*(CGFloat) AtRandom(1001)}[AtRandom(4)]
+												* fmax(0.0, NSHeight([[theScroll documentView] frame]) - NSHeight([theClip bounds])));
 				[theClip scrollToPoint:thePlace];
 				[theScroll reflectScrolledClipView:theClip];
 				RunFor(0.02);
