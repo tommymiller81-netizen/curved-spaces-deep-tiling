@@ -27,18 +27,7 @@
 @implementation CurvedSpacesAboutPanel
 - (void)cancelOperation:(id)sender
 {
-	printf("        (cancelOperation: of the About window)\n");
 	[self performClose:sender];
-}
-- (void)performClose:(id)sender
-{
-	printf("        (performClose: of the About window, its close button %s)\n", [[self standardWindowButton:NSWindowCloseButton] isEnabled] ? "enabled" : "DIMMED");
-	[super performClose:sender];
-}
-- (void)keyDown:(NSEvent *)anEvent
-{
-	printf("        (keyDown: of the About window)\n");
-	[super keyDown:anEvent];
 }
 @end
 

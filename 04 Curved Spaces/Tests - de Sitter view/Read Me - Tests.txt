@@ -2319,12 +2319,13 @@ What the tests check
 
     The pages (since version 6.3.18).  How to Fly, as it opens with the
     program, and it and the cheat sheet in dark and in light colors must be on
-    the screen itself, and not only their ground:  in the script's picture of
-    it at least 1 percent of a page's pixels must be text (they are about 8).
-    On GitHub's Macs with macOS 27 the screen shows the text of no web page,
-    not even of one as plain as can be in a window of its own.  So where the
-    test finds a page empty it tries such a plain one, and if that is empty too
-    it only says that it can't tell.
+    the screen itself, and not only their ground:  within 5 seconds at least 1
+    percent of a page's pixels in the script's picture of it must be text (they
+    are about 8).  Each page must have its text in WebKit's own picture of it
+    too.  GitHub's Macs are virtual ones, and since macOS 27 the screen of such
+    a one shows the text of web pages only now and then, be they as plain as
+    can be.  So there the test only says how much of each page was on the
+    screen.
 
     The columns of a list (since version 6.3.18).  In the list of saved views,
     the list of keys and that of the controller's buttons the pointer draws the
@@ -2479,7 +2480,9 @@ What the tests check
     and its license;  answer in words, and show Get It when there is something
     to get;  have everything in it whole and nothing over anything else, also
     with the longest answer and, since version 6.3.18, in each size of buttons
-    and letters;  and close with Esc.  Its two links must open their pages.
+    and letters;  and close with Esc.  (For that the test makes the program the
+    active one, since on macOS 27 a window hands Esc on only while it gets the
+    keys.)  Its two links must open their pages.
     (6) Once the test asks the real GitHub, which must name version 6.2.2 or a
     later one.  If GitHub doesn't answer, the test only says so.
 

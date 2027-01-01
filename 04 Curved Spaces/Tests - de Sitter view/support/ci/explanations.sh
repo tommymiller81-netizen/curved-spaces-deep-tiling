@@ -31,9 +31,9 @@
 #		explanations:  N checks, M failed
 #
 #	This script prints what the program printed, then the pictures (of its windows with an
-#	explanation, and of each window in dark and in light, which this script takes of the
-#	screen itself when the program asks for them;  those of the larger screen have names
-#	that begin with "large-") in base64, between the lines
+#	explanation, of each window in dark and in light, and of the web pages, which this
+#	script takes of the screen itself when the program asks for them;  those of the larger
+#	screen have names that begin with "large-") in base64, between the lines
 #
 #		PANEL PICTURE <name>.jpg
 #		END OF PANEL PICTURE
@@ -99,7 +99,7 @@ print_pictures()	#	<what their names begin with in the log>
 {
 	local theCount=0
 	local thePicture
-	for thePicture in "$FOLDER"/explanation-*.jpg "$FOLDER"/look-*.jpg		#	(beside them are two that the test itself opens)
+	for thePicture in "$FOLDER"/explanation-*.jpg "$FOLDER"/look-*.jpg "$FOLDER"/check-*.jpg	#	(beside them are two that the test itself opens)
 	do
 		[ -f "$thePicture" ] || continue
 		theCount=$((theCount + 1))

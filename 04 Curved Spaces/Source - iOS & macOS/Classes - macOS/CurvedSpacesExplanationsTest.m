@@ -56,6 +56,7 @@
 #import "CurvedSpacesVersionWatcher.h"
 #import "GeometryGamesAppDelegateMac.h"
 #import "GeometryGamesModel.h"
+#import <Metal/Metal.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 #import <stdatomic.h>
@@ -725,50 +726,36 @@ static double InkOnScreen(WKWebView *aPage, NSString *aName)	//	less than 0.0 if
 	return InkIn([NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:[gFolder stringByAppendingPathComponent:aName]]], aName);
 }
 
-static bool PlainPageShows(void)	//	whether the screen shows the text of any web page at all
+static bool ScreenShowsPages(void)
 {
-	static bool	theKnownFlag	= false,
-				theAnswer		= false;
-	NSWindow	*theWindow;
-	WKWebView	*thePage;
-
-	if (theKnownFlag)
-		return theAnswer;
-	theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMidX(ScreenRoom()) - 200.0, NSMidY(ScreenRoom()) - 150.0, 400.0, 300.0)
-						styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-	thePage		= [[WKWebView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 300.0) configuration:[[WKWebViewConfiguration alloc] init]];
-	[theWindow setReleasedWhenClosed:NO];
-	[theWindow setTitle:@"A plain page"];
-	[theWindow setLevel:NSStatusWindowLevel];
-	[[theWindow contentView] addSubview:thePage];
-	[theWindow orderFront:nil];
-	[thePage loadHTMLString:@"<html><body style=\"font: 24px sans-serif\"><p>A page with a few words in large letters, as plain as can be, on a white ground.</p></body></html>" baseURL:nil];
-	RunFor(0.5);
-	(void) WaitUntil(20.0, ^bool(void) { return ! [thePage isLoading]; });
-	RunFor(1.0);
-	theAnswer		= (InkOnScreen(thePage, @"check-plain-page.jpg") >= PAGE_INK);
-	theKnownFlag	= true;
-	[theWindow close];
-	return theAnswer;
+	//	GitHub's Macs are virtual ones.  Since macOS 27 the screen of such a one shows the text of web pages only now and
+	//	then, be they as plain as can be, while WebKit's own pictures of them have it.
+	return ! [[MTLCreateSystemDefaultDevice() name] containsString:@"Paravirtual"]
+		|| ! [[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){27, 0, 0}];
 }
 
 static void CheckPageOnScreen(WKWebView *aPage, NSString *aName)
 {
-	//	The page must be on the screen itself, and not only its ground.  (WebKit's own picture of a page doesn't tell.)  On
-	//	GitHub's Macs with macOS 27 the screen shows the text of no page, not even of the plainest one, so it can't be seen there.
+	//	The page must be on the screen itself, and not only its ground.  (WebKit's own picture of a page doesn't tell.)
 	NSWindow		*theWindow	= [aPage window];
 	const NSInteger	theLevel	= [theWindow level];
+	const double	theStart	= Now();
 	double			theInk;
 
 	[theWindow setLevel:NSStatusWindowLevel];	//	(in front of the panels, which float over the other windows)
 	[theWindow orderFront:nil];
-	RunFor(0.3);
-	theInk = InkOnScreen(aPage, [NSString stringWithFormat:@"check-page-%@.jpg", aName]);
+	do
+	{
+		RunFor(0.3);
+		theInk = InkOnScreen(aPage, [NSString stringWithFormat:@"check-page-%@.jpg", aName]);
+	}
+	while (theInk >= 0.0 && theInk < PAGE_INK && Now() - theStart < 5.0);
 	[theWindow setLevel:theLevel];
 	if (theInk < 0.0)
 		return;
-	if (theInk < PAGE_INK && ! PlainPageShows())
-		fprintf(stderr, "explanations:  note:  whether the page %s is on the screen can't be told, since this Mac's screen shows the text of no page\n", [aName UTF8String]);
+	fprintf(stderr, "explanations:  note:  after %.1f seconds %.1f percent of the page %s is text on the screen\n", Now() - theStart, 100.0*theInk, [aName UTF8String]);
+	if (theInk < PAGE_INK && ! ScreenShowsPages())
+		fprintf(stderr, "explanations:  note:  (a virtual Mac with macOS 27 shows web pages there only now and then)\n");
 	else
 		CHECK(theInk >= PAGE_INK, @"the page %@ is on the screen, with its text (%.1f percent of it)", aName, 100.0*theInk);
 }
@@ -5111,99 +5098,6 @@ static void WatchLayouts(void)
 	method_setImplementation(theMethod, (IMP) &CountLayout);
 }
 
-static void TryPage(WKWebView *aPage, NSString *aName)
-{
-	static const double			theTimes[]		= {0.3, 1.0, 2.0, 4.0, 8.0};
-	static const char *const	theActions[]	= {"drawn again", "scrolled by a pixel", "a point higher and back", "hidden and back", "its window out and in again", "scrolled by 40 pixels and back"};
-	NSWindow					*theWindow		= [aPage window];
-	const double				theStart		= Now();
-	const NSRect				theFrame		= [aPage frame];
-	NSRect						theOther		= theFrame;
-	size_t						i;
-
-	[theWindow setLevel:NSStatusWindowLevel];
-	[theWindow makeKeyAndOrderFront:nil];
-	fprintf(stderr, "pages:  %s:  loading %d, covered %d, %g by %g points, the zoom %g, layer scale %g, the screen's %g\n", [aName UTF8String], [aPage isLoading], ! PageShows(aPage),
-		NSWidth(theFrame), NSHeight(theFrame), [aPage pageZoom], [[aPage layer] contentsScale], [theWindow backingScaleFactor]);
-	for (i = 0; i < sizeof(theTimes)/sizeof(theTimes[0]); i++)
-	{
-		RunFor(theTimes[i] - (Now() - theStart));
-		fprintf(stderr, "pages:  %s, after %g seconds:  %.2f percent of ink\n", [aName UTF8String], Now() - theStart,
-			100.0*InkOnScreen(aPage, [NSString stringWithFormat:@"look-page-%@-time-%zu.jpg", aName, i]));
-	}
-	for (i = 0; i < sizeof(theActions)/sizeof(theActions[0]); i++)
-	{
-		switch (i)
-		{
-			case 0:	[aPage setNeedsDisplay:YES];	[theWindow display];										break;
-			case 1:	[aPage evaluateJavaScript:@"window.scrollBy(0, 1)" completionHandler:nil];				break;
-			case 2:	theOther.size.height -= 1.0;	[aPage setFrame:theOther];	RunFor(0.2);	[aPage setFrame:theFrame];	break;
-			case 3:	[aPage setHidden:YES];			RunFor(0.2);	[aPage setHidden:NO];						break;
-			case 4:	[theWindow orderOut:nil];		RunFor(0.2);	[theWindow makeKeyAndOrderFront:nil];		break;
-			case 5:	[aPage evaluateJavaScript:@"window.scrollBy(0, 40)" completionHandler:nil];	RunFor(0.5);
-					[aPage evaluateJavaScript:@"window.scrollBy(0, -41)" completionHandler:nil];				break;
-		}
-		RunFor(1.0);
-		fprintf(stderr, "pages:  %s, %s:  %.2f percent of ink\n", [aName UTF8String], theActions[i],
-			100.0*InkOnScreen(aPage, [NSString stringWithFormat:@"look-page-%@-way-%zu.jpg", aName, i]));
-	}
-	{
-		NSString	*theFile	= [NSString stringWithFormat:@"look-page-%@-own.jpg", aName];
-
-		[[OwnPictureOf(aPage) representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.75}]
-			writeToFile:[gFolder stringByAppendingPathComponent:theFile] atomically:YES];
-		fprintf(stderr, "pages:  %s, WebKit's own picture:  %.2f percent of ink\n", [aName UTF8String],
-			100.0*InkIn([NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:[gFolder stringByAppendingPathComponent:theFile]]], theFile));
-	}
-	[theWindow setLevel:NSNormalWindowLevel];
-}
-
-static void TryPages(void)
-{
-	NSWindow	*theWindow	= [(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow];
-	WKWebView	*thePage;
-	int			i;
-
-	gWhere = @"web pages";
-	if ( ! [NSApp isActive] )
-		[NSApp activateIgnoringOtherApps:YES];
-	(void) WaitUntil(8.0, ^bool(void) { return [NSApp isActive]; });
-	(void) WaitUntil(20.0, ^bool(void) { return PageShows(PageIn([theWindow contentView])); });
-	TryPage(PageIn([theWindow contentView]), @"1-how-to-fly");
-	SetColorsChoice(ColorsDark);
-	RunFor(0.3);
-	TryPage(PageIn([theWindow contentView]), @"2-how-to-fly-dark");
-	SetColorsChoice(ColorsLight);
-	for (i = 0; i < 2; i++)
-	{
-		NSWindow	*thePlainWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMidX(ScreenRoom()) - 200.0, NSMidY(ScreenRoom()) - 150.0, 400.0, 300.0)
-										styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-
-		thePage = [[WKWebView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 300.0) configuration:[[WKWebViewConfiguration alloc] init]];
-		[thePlainWindow setReleasedWhenClosed:NO];
-		[[thePlainWindow contentView] addSubview:thePage];
-		[thePlainWindow orderFront:nil];
-		if (i == 0)
-			[thePage loadHTMLString:@"<html><body style=\"font: 24px sans-serif\"><p>A page with a few words in large letters, as plain as can be, on a white ground.</p></body></html>" baseURL:nil];
-		else
-			[thePage loadHTMLString:@"<html><body style=\"font: 24px Courier; background: #17191c; color: #e6e8ea\"><p>Other letters, on a dark ground.</p><div style=\"background: #9cc9e8; width: 200px; height: 20px\"></div></body></html>" baseURL:nil];
-		(void) WaitUntil(20.0, ^bool(void) { return ! [thePage isLoading]; });
-		TryPage(thePage, [NSString stringWithFormat:@"%d-plain-%d", 3 + i, i + 1]);
-		[thePlainWindow close];
-	}
-	[MainWindow() makeKeyAndOrderFront:nil];
-	RunFor(0.3);
-	ChooseCommand(@selector(commandCheatSheet:));
-	RunFor(0.3);
-	for (theWindow in [NSApp windows])
-		if ([theWindow isVisible] && [[theWindow title] containsString:@"Cheat"] && PageIn([theWindow contentView]) != nil)
-		{
-			thePage = PageIn([theWindow contentView]);
-			(void) WaitUntil(20.0, ^bool(void) { return PageShows(thePage); });
-			TryPage(thePage, @"5-cheat-sheet");
-		}
-}
-
 @implementation CurvedSpacesWindowController (ExplanationsTest)
 
 - (void)runExplanationsTest
@@ -5211,8 +5105,6 @@ static void TryPages(void)
 	enum { theFirst = 1, theNext = 2, theLarger = 4 };	//	launches:  the last one is on a larger screen
 	const struct { int itsLaunches; const char *itsName; void (*itsPart)(void); }	theParts[]	=
 	{
-		{theFirst + theLarger,	"web pages",				TryPages},
-#if 0
 		{theLarger,				"the larger screen",		TestLargerScreen},
 		{theFirst + theLarger,	"the start",				TestStart},
 		{theFirst + theLarger,	"the stand-in field",		MakeStandInField},
@@ -5239,7 +5131,6 @@ static void TryPages(void)
 		{theFirst,				"the user's work",			TestLeaveWork},		//	(the last one, so that nothing changes after it)
 		{theNext,				"the user's work",			TestWorkIsThere},	//	(the first one)
 		{theNext,				"the next launch",			TestSecondLaunch}
-#endif
 	};
 	NSDictionary	*theArguments	= [[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain];
 	id				theFolder		= [theArguments objectForKey:@"ExplanationsTestFolder"];
