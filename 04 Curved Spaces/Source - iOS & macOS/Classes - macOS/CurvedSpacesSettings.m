@@ -733,13 +733,22 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		[theColumn setEditable:NO];
 		[theTable addTableColumn:theColumn];
 	}
-	[theTable setDataSource:self];
-	[theTable setDelegate:self];
 
 	[theScrollView setDocumentView:theTable];
 	[aSuperview addSubview:theScrollView];
 
 	return theTable;
+}
+
+- (void)fillTable:(NSTableView *)aTable
+{
+	//	Added January 2027 (version 6.3.15).  A table counts its rows once it has a source for them, and keeps that
+	//	number until it's told to read them anew.  So it gets its source only when it's known here as itsKeyTable
+	//	or itsPadTable, by which -numberOfRowsInTableView: tells the two apart.  Before, the source came first, and
+	//	the list of keys stayed empty until a key changed (on GitHub's Mac, macOS 26).
+	[aTable setDataSource:self];
+	[aTable setDelegate:self];
+	[aTable reloadData];
 }
 
 - (void)makePanel
@@ -803,6 +812,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 						of:theKeysView];
 	[itsKeyTable setTarget:self];
 	[itsKeyTable setDoubleAction:@selector(setKey:)];
+	[self fillTable:itsKeyTable];	//	version 6.3.15
 	[[itsKeyTable enclosingScrollView] setExplanation:@"Lists every command with its key, menu by menu. Double-click a command to give it another key."];
 	itsKeyMessage = WrappingLabel(@"", NSMakeRect(SW_MARGIN, 46.0, w - 2.0*SW_MARGIN, 38.0), NSViewWidthSizable | NSViewMaxYMargin);
 	[itsKeyMessage setTextColor:[NSColor systemRedColor]];
@@ -840,6 +850,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, 200.0, w - 2.0*SW_MARGIN, h - 74.0 - 200.0 - 6.0)
 						of:thePadView];
 	[itsPadTable setColumnAutoresizingStyle:NSTableViewLastColumnOnlyAutoresizingStyle];
+	[self fillTable:itsPadTable];	//	version 6.3.15
 	[[itsPadTable enclosingScrollView] setExplanation:@"Lists the game controller's buttons and what each one does. Press a button on the controller to find its row."];
 
 	[thePadView addSubview:Label(@"Left stick:",	NSMakeRect(SW_MARGIN, 164.0, 120.0, 20.0), NSViewMaxXMargin | NSViewMaxYMargin)];
@@ -1067,8 +1078,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 - (void)refreshKeyOfCommand:(Command)aCommand
 {
 	//	Since version 6.3.15 the label in the command's row changes where it stands.  Up to version 6.3.14 the table
-	//	read its rows anew, which took the label away from under the pointer, and may have taken the choice of the
-	//	row with it.
+	//	read its rows anew, which took the label away from under the pointer.
 	NSUInteger	theRow		= [itsKeyRows indexOfObject:@(aCommand)];
 	NSView		*theLabel	= nil;
 

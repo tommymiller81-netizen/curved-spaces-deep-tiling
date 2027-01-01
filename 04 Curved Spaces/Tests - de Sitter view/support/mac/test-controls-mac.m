@@ -1854,6 +1854,7 @@ static void TestKeysWindow(void)
 {
 	CurvedSpacesControlSettings	*theSettings	= [CurvedSpacesControlSettings sharedSettings];
 	NSTabView					*theTabs;
+	NSTableView					*thePadTable;
 	const Command				theCommand		= CommandWireframes,		//	has no key as the program comes
 								theOther		= CommandFlatComparison;	//	has Command-F
 	const KeyShortcut			theFreeKey		= Key('y', CMD | OPT);
@@ -1872,11 +1873,16 @@ static void TestKeysWindow(void)
 	gNoKeyButton	= [gKeysWindow valueForKey:@"itsNoKeyButton"];
 	gDefaultButton	= [gKeysWindow valueForKey:@"itsDefaultKeyButton"];
 	theTabs			= [gKeysWindow valueForKey:@"itsTabView"];
+	thePadTable		= [gKeysWindow valueForKey:@"itsPadTable"];
+	CHECK([gKeyTable numberOfRows] == NumCommands + NumMenus && [thePadTable numberOfRows] == NumPadButtons,
+		@"the two lists have their rows before the window shows (%ld and %ld rows)", (long) [gKeyTable numberOfRows], (long) [thePadTable numberOfRows]);
 	[gKeysWindow showSettings];
 	[theTabs selectTabViewItemWithIdentifier:@"keys"];
 	(void) WaitFor(^bool(void) { return false; }, 0.3);
 	CHECK([gKeyTable numberOfRows] == NumCommands + NumMenus && RowOf(theCommand) >= 0 && RowOf(theOther) >= 0, @"the list has every command and the menus' names (%ld rows)",
 		(long) [gKeyTable numberOfRows]);
+	if (RowOf(theCommand) < 0 || RowOf(theCommand) >= [gKeyTable numberOfRows])
+		return;	//	(a row that isn't there can't be asked for its text)
 	CHECK([theSettings keys]->itsKeys[theCommand].itsKey == 0 && CommandWithShortcut([theSettings keys], Key('f', CMD), CommandNone) == theOther
 	   && CommandWithShortcut([theSettings keys], theFreeKey, CommandNone) == theNone, @"the keys are as the test needs them");
 	CHECK([gKeyTable selectedRow] < 0 && ! [gSetKeyButton isEnabled] && ! [gNoKeyButton isEnabled] && ! [gDefaultButton isEnabled],

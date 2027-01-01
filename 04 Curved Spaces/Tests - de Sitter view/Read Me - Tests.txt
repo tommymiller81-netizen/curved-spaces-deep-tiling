@@ -1258,12 +1258,13 @@ What the tests check
     under the box must name the key as it is set, or say that there is none.
     Back to the Usual Settings must bring back the page's choices, and leave
     the keys and what other parts of the program have saved as they are.
-    (7) A key set in the Settings window (since version 6.3.15).  For a
-    command chosen in the list, Set Key... must wait for a key, with the
-    command's row, the button and the line below saying so, and stop when it's
-    pressed again.  The modifiers held must show in the row.  A free key must
-    become the command's, a key that macOS keeps must be refused with the
-    reason, and for a key that another command has the question must come,
+    (7) A key set in the Settings window (since version 6.3.15).  The list of
+    keys and the controller's must have all their rows before the window
+    shows.  For a command chosen in the list, Set Key... must wait for a key,
+    with the command's row, the button and the line below saying so, and stop
+    when it's pressed again.  The modifiers held must show in the row.  A free
+    key must become the command's, a key that macOS keeps must be refused with
+    the reason, and for a key that another command has the question must come,
     whose Cancel leaves both as they are and whose Give It moves the key.
     Escape must leave the key, Delete and No Key must take it away, and
     Default Key must bring it back.  All the while the command must stay
@@ -2231,13 +2232,14 @@ What the tests check
     sideways with tabs or in the Simple form, stay as far down as it was when
     it's laid out again, and follow when the screen changes.
 
-    The list of keys.  The real pointer clicks a command in the Settings
-    window, which must be chosen and stay so while the pointer goes over every
-    control and Set Key... is pressed twice.  Two clicks on the command must
-    do what Set Key... does, and Escape must stop it.  A key that another
-    command has must bring the question, whose Cancel leaves everything as it
-    was.  If one of these checks fails, the test prints what the list was told
-    of its chosen row, and by whom.
+    The list of keys.  It must show every command as soon as the Settings
+    window opens, and the controller's list every button.  The real pointer
+    clicks a command, which must be chosen and stay so while the pointer goes
+    over every control and Set Key... is pressed twice.  Two clicks on the
+    command must do what Set Key... does, and Escape must stop it.  A key that
+    another command has must bring the question, whose Cancel leaves
+    everything as it was.  If one of these checks fails, the test prints what
+    the list was told of its chosen row, and by whom.
 
     The Preferences.  Each choice on the page is made, and looked for in the
     program.  Then the program is started once more:  the choices must be as
@@ -2255,7 +2257,11 @@ What the tests check
     Downloads window, whose lowest rows and last button lay below the edge of
     a small screen.  The fourth failed 5 of 7,957.  One was the Deep Tiling
     panel, which reached below the edge of a small screen too.  In the other
-    four Set Key... had lost the command that was chosen in the list.
+    four no command stayed chosen in the list of keys.  The fifth failed 7 of
+    8,406 and showed why:  the list was empty until a key changed.  Two more
+    of its failures were the test's own, whose pointer looked for tabs that
+    were scrolled half out of sight, and the rest followed from the empty
+    list.
 
 
 What the tests cannot check

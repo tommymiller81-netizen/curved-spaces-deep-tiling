@@ -572,12 +572,17 @@ static void MoveCoversAway(NSView *aView)
 	RunFor(0.1);
 }
 
-static void ScrollIntoSight(NSView *aView)	//	in every scroll view around it (-scrollRectToVisible: scrolls only the closest one)
+static void ScrollRectIntoSight(NSView *aView, NSRect aRect)	//	in every scroll view around it (-scrollRectToVisible: scrolls only the closest one)
 {
 	NSScrollView	*theScroll;
 
 	for (theScroll = [aView enclosingScrollView]; theScroll != nil; theScroll = [theScroll enclosingScrollView])
-		(void) [[theScroll documentView] scrollRectToVisible:[aView convertRect:[aView bounds] toView:[theScroll documentView]]];
+		(void) [[theScroll documentView] scrollRectToVisible:[aView convertRect:aRect toView:[theScroll documentView]]];
+}
+
+static void ScrollIntoSight(NSView *aView)
+{
+	ScrollRectIntoSight(aView, [aView bounds]);
 }
 
 static bool FindPlaceOn(NSView *aView, NSPoint *aPoint)
@@ -706,26 +711,46 @@ static bool RestOn(NSView *aView)	//	false if the control has gone, because its 
 	return true;
 }
 
-static void RestOnTabs(NSTabView *aTabView)
+static NSArray<NSValue *> *PointsOnTab(NSTabView *aTabView, NSTabViewItem *anItem)	//	where a click would choose it, from left to right;  nil for any tab
 {
-	//	The tabs themselves, each in the middle of the part of the strip where a click would choose it
-	NSRect						theBounds	= [aTabView bounds],
+	const NSRect				theBounds	= [aTabView bounds],
 								theContent	= [aTabView contentRect];
-	NSMutableArray<NSValue *>	*thePoints;
-	NSPoint						thePoint;
+	NSMutableArray<NSValue *>	*thePoints	= [NSMutableArray array];
+	NSTabViewItem				*theItem;
 	CGFloat						x,
 								y;
-	NSString					*theName,
-								*theText;
+
+	for (x = NSMinX(theBounds) + 2.0; x < NSMaxX(theBounds); x += 4.0)
+		for (y = NSMinY(theBounds) + 2.0; y < NSMaxY(theBounds); y += 4.0)
+		{
+			theItem = (NSPointInRect(NSMakePoint(x, y), theContent) ? nil : [aTabView tabViewItemAtPoint:NSMakePoint(x, y)]);
+			if (theItem != nil && (anItem == nil || theItem == anItem))
+				[thePoints addObject:[NSValue valueWithPoint:NSMakePoint(x, y)]];
+		}
+	return thePoints;
+}
+
+static void RestOnTabs(NSTabView *aTabView)
+{
+	//	The tabs themselves, each in the middle of the part of the strip where a click would choose it.  In a window
+	//	that is too low for all of its contents the strip may be scrolled out of sight, and comes back first.
+	NSArray<NSValue *>	*thePoints;
+	NSRect				theStrip	= NSZeroRect;
+	NSPoint				thePoint;
+	NSString			*theName,
+						*theText;
+
+	for (NSValue *theValue in PointsOnTab(aTabView, nil))
+		theStrip = NSUnionRect(theStrip, NSMakeRect([theValue pointValue].x - 2.0, [theValue pointValue].y - 2.0, 4.0, 4.0));
+	ScrollRectIntoSight(aTabView, theStrip);
+	RunFor(0.1);
+	CHECK( ! NSIsEmptyRect(theStrip) && NSContainsRect(NSInsetRect([aTabView visibleRect], -1.0, -1.0), theStrip), @"the tabs are in sight (%@ of %@)",
+		NSStringFromRect(theStrip), NSStringFromRect([aTabView visibleRect]));
 
 	for (NSTabViewItem *theItem in [aTabView tabViewItems])
 	{
 		theName		= [NSString stringWithFormat:@"the tab “%@”", [theItem label]];
-		thePoints	= [NSMutableArray array];
-		for (x = NSMinX(theBounds) + 2.0; x < NSMaxX(theBounds); x += 4.0)
-			for (y = NSMinY(theBounds) + 2.0; y < NSMaxY(theBounds); y += 4.0)
-				if ( ! NSPointInRect(NSMakePoint(x, y), theContent) && [aTabView tabViewItemAtPoint:NSMakePoint(x, y)] == theItem)
-					[thePoints addObject:[NSValue valueWithPoint:NSMakePoint(x, y)]];
+		thePoints	= PointsOnTab(aTabView, theItem);
 		CHECK([thePoints count] > 0, @"%@ has a place", theName);
 		if ([thePoints count] == 0)
 			continue;
@@ -2396,7 +2421,7 @@ static void TestMaps(void)
 }
 
 //	What a table is told of its chosen row and of its rows, and who changes the choice:  for the messages when a
-//	check fails.  (In this test's first runs on GitHub's Mac the chosen command was lost before Set Key… was pressed.)
+//	check fails.  (In this test's first runs on GitHub's Mac no command stayed chosen:  the list had no rows.)
 static __weak NSTableView			*gWatchedTable	= nil;
 static NSMutableArray<NSString *>	*gTableStory	= nil;
 
@@ -2545,7 +2570,9 @@ static void TestKeysTab(NSWindow *aWindow, NSView *aTab, NSString *aWhere)
 
 	gWhere = aWhere;
 	CHECK([ControlsIn(aTab) containsObject:theTable] && theRow != NSNotFound, @"its list has the command Wireframes");
-	if (theRow == NSNotFound)
+	CHECK([theTable numberOfRows] == NumCommands + NumMenus, @"the list shows every command and the menus' names as soon as it's opened (%ld rows, not %d)",
+		(long) [theTable numberOfRows], (int) NumCommands + (int) NumMenus);
+	if (theRow == NSNotFound || (NSInteger) theRow >= [theTable numberOfRows])
 		return;
 	WatchTable(theTable);
 	ClickOnRow(theTable, theRow, 1);
@@ -2605,6 +2632,10 @@ static void TestSettings(void)
 		theText = [NSString stringWithFormat:@"the Settings window's %@ tab", [[theTabs selectedTabViewItem] label]];
 		if (i == 1)
 			TestKeysTab(theWindow, [[theTabs selectedTabViewItem] view], theText);
+		if ([[[theTabs selectedTabViewItem] identifier] isEqual:@"pad"])
+			CHECK([(NSTableView *) [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsPadTable"] numberOfRows] == NumPadButtons,
+				@"%@ shows every button of the controller as soon as it's opened (%ld)", theText,
+				(long) [(NSTableView *) [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsPadTable"] numberOfRows]);
 		RestOnAllIn([[theTabs selectedTabViewItem] view], theText);
 		if (i == 0)
 		{

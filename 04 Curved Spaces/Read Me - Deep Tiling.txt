@@ -2293,11 +2293,12 @@ front.
 
 The Settings window has three tabs.  Preferences, the first (since version
 6.3.15), is described in the next section.  Keys lists every command, those
-for flying first, then each menu's.  Double-click a command, or select it and
-click Set Key..., and press its new key, with any of Command, Option, Control
-and Shift.  Meanwhile the button is colored and reads Stop.  Delete takes the
-key away and Escape stops.  A key that belongs to another command is offered
-to the new one, and the other then has none.  Some keys are refused, with the
+for flying first, then each menu's.  (Up to version 6.3.14 the list could stay
+empty until a key changed.)  Double-click a command, or select it and click
+Set Key..., and press its new key, with any of Command, Option, Control and
+Shift.  Meanwhile the button is colored and reads Stop.  Delete takes the key
+away and Escape stops.  A key that belongs to another command is offered to
+the new one, and the other then has none.  Some keys are refused, with the
 reason:  a menu command's key needs Command or Control (an F key may stand
 alone);  a flying key can't use Command, since the menus take those keys;
 Escape and Tab stay the program's;  and macOS keeps some keys for itself
@@ -5399,9 +5400,10 @@ Version 6.3.15 (not yet released):
     Preferences page, in the Settings window;  light or dark windows
     ("WindowColors"), and whether How to Fly opens at launch
     ("HowToFlyAtLaunch").  CurvedSpacesSettings.m:  the page as the window's
-    first tab;  Set Key..., which stops when pressed again;  and the list of
-    keys, where a key's label changes in its place (-refreshKeyOfCommand:) and
-    the rows are no longer read anew.
+    first tab;  Set Key..., which stops when pressed again;  the lists of keys
+    and of the controller's buttons, which have their rows from the start
+    (-fillTable:);  and a key's label in the list, which changes in its place
+    (-refreshKeyOfCommand:).
 -   Windows on a small screen (see "Windows").  CurvedSpacesExplained.m:
     FrameInRoom() and FitWindowOnScreen(), with which the Deep Field window,
     Downloads, Saved Views, Maps, Settings, the cheat sheet and the Help pages
