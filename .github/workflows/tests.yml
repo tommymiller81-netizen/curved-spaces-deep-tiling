@@ -370,6 +370,18 @@ jobs:
           bash "$TESTS/support/ci/report.sh" "Newer version on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
               'whether a newer version is out, on a Mac:|ALL OF THE CHECKS PASSED|to version 1.0|warning:'
 
+      #   Version 6.3.17.  Its pictures go into the log only, to look at.
+      - name: Test the notes' windows, files and keys (test 31)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-notebook.sh" "$RUNNER_TEMP/test-notebook" "$RUNNER_TEMP/note-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/note-pictures" "note pictures"
+          bash "$TESTS/support/ci/report.sh" "Notes on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'notes on a Mac:|ALL OF THE CHECKS PASSED|note:|warning:'
+
       - name: Make the release files, with stand-ins for the fields' images
         if: ${{ !cancelled() }}
         run: |

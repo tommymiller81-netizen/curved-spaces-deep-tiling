@@ -175,6 +175,16 @@ static void TestCommands(void)
 		&& strcmp(gCommandInfo[CommandSavedViews].itsName, "space.saved-views") == 0,
 		"the saved views' commands aren't named space.save-view and space.saved-views");
 
+	//	Version 6.3.17:  the notes' commands, in the Help menu.
+	CHECK(ShortcutsAreEqual(theKeys.itsKeys[CommandWriteNote], Key('n', CMD)), "Write a Note isn't Command-N");
+	CHECK(ShortcutsAreEqual(theKeys.itsKeys[CommandMyNotes], Key('n', OPT | CMD)), "My Notes isn't Option-Command-N");
+	CHECK(gCommandInfo[CommandWriteNote].itsMenu == MenuHelp && gCommandInfo[CommandMyNotes].itsMenu == MenuHelp
+		&& strcmp(gCommandInfo[CommandWriteNote].itsName, "help.write-note") == 0
+		&& strcmp(gCommandInfo[CommandWriteNote].itsAction, "commandWriteNote:") == 0
+		&& strcmp(gCommandInfo[CommandMyNotes].itsName, "help.my-notes") == 0
+		&& strcmp(gCommandInfo[CommandMyNotes].itsAction, "commandMyNotes:") == 0,
+		"the notes' commands aren't the Help menu's commandWriteNote: and commandMyNotes:");
+
 	//	Version 6.3.15:  each command has an explanation of its own, for the menus, the Settings window and
 	//	the buttons that do the same.
 	for (i = 0; i < NumCommands; i++)
@@ -338,6 +348,33 @@ static void CheckParse(const char *aText, bool anOK, KeyShortcut anExpected)
 	if (theOK && anOK)
 		CHECK(theShortcut.itsKey == anExpected.itsKey && theShortcut.itsModifiers == anExpected.itsModifiers,
 			"\"%s\" reads as %s", aText, Saved(theShortcut));
+}
+
+static void TestEditingKeys(void)
+{
+	//	Added January 2027 (version 6.3.17):  six keys edit text, each with its own modifiers and no others,
+	//	and none that a command needs without them.
+	unsigned int	i,
+					m,
+					theNum	= 0;
+	EditingKey		theMeaning,
+					theRule;
+
+	for (i = 1; i <= 0xFFFF; i++)
+		for (m = 0; m < 16; m++)
+		{
+			theMeaning	= EditingKeyForShortcut(Key((uint16_t) i, m));
+			theRule		= (m == CMD ? (	i == 'x' ? EditCut : i == 'c' ? EditCopy : i == 'v' ? EditPaste
+									  : i == 'a' ? EditSelectAll : i == 'z' ? EditUndo : EditNothing)
+						 : m == (SHIFT | CMD) && i == 'z' ? EditRedo : EditNothing);
+			if (theMeaning != theRule)
+				CHECK(false, "key %04X with the modifiers %X edits as %d, not %d", i, m, (int) theMeaning, (int) theRule);
+			theNum += (theMeaning != EditNothing ? 1 : 0);
+		}
+	CHECK(theNum == 6, "%u keys edit text, not 6", theNum);
+	CHECK(EditingKeyForShortcut(NO_SHORTCUT) == EditNothing, "no key edits text");
+	CHECK(EditingKeyForShortcut(ShortcutFromKeyPress('C', true, CMD)) == EditCopy, "Command-C with Caps Lock doesn't copy");
+	CHECK(EditingKeyForShortcut(ShortcutFromKeyPress('Z', true, SHIFT | CMD)) == EditRedo, "Shift-Command-Z doesn't bring back");
 }
 
 static void TestShortcutText(void)
@@ -1075,6 +1112,7 @@ static void TestMotions(const char *aPath)
 	double			c,
 					theFactor,
 					theAngle,
+					theOldAngle,
 					theSpeed,
 					thePoint[4],
 					x0,
@@ -1082,6 +1120,7 @@ static void TestMotions(const char *aPath)
 					x,
 					y,
 					theWorst	= 0.0;
+	uint64_t		theChangeCount;
 	const char		*theName;
 	unsigned int	i,
 					k;
@@ -1192,6 +1231,39 @@ static void TestMotions(const char *aPath)
 			theName, theSpeed * 0.05, MatrixDistance(&theMouse, &thePad));
 	}
 	printf("    turning, sliding, rolling and moving forward:  the same as the mouse, the trackpad and flying, to %.1e\n", theWorst);
+
+	//	While a note is being written (version 6.3.17) the flight and the centerpiece's turning rest,
+	//	also when the view is drawn again because its window's size has changed.  Afterwards both go on,
+	//	as if there had been no note.
+	md->itsUserBodyPlacement	= theStart;
+	md->itsUserSpeed			= 0.1;
+	md->itsPrePauseUserSpeed	= 0.07;
+	theOldAngle					= md->itsRotationAngle;
+	theChangeCount				= md->itsChangeCount;
+	CHECK(SimulationWantsUpdates(md), "%s:  in flight, the view asks for no new frames", theName);
+	md->itsMotionHeldFlag = true;
+	CHECK( ! SimulationWantsUpdates(md), "%s:  while a note is being written, the view asks for frame after frame", theName);
+	SimulationUpdate(md, 0.05);
+	CHECK(MatrixDistance(&md->itsUserBodyPlacement, &theStart) < 1.0e-13, "%s:  while a note is being written, the observer moves by %g",
+		theName, MatrixDistance(&md->itsUserBodyPlacement, &theStart));
+	CHECK(md->itsRotationAngle == theOldAngle, "%s:  while a note is being written, the centerpiece turns", theName);
+	CHECK(md->itsChangeCount != theChangeCount, "%s:  while a note is being written, a window of another size isn't drawn again", theName);
+	CHECK(md->itsUserSpeed == 0.1 && md->itsPrePauseUserSpeed == 0.07, "%s:  a note changes the speeds, to %g and %g",
+		theName, md->itsUserSpeed, md->itsPrePauseUserSpeed);
+	md->itsMotionHeldFlag = false;
+	CHECK(SimulationWantsUpdates(md), "%s:  after a note, the view asks for no new frames", theName);
+	SimulationUpdate(md, 0.05);
+	theMouse = md->itsUserBodyPlacement;
+	CHECK(md->itsRotationAngle != theOldAngle, "%s:  after a note, the centerpiece doesn't turn", theName);
+	md->itsUserBodyPlacement	= theStart;
+	md->itsUserSpeed			= 0.0;
+	md->itsPrePauseUserSpeed	= 0.0;
+	o = NoOutput();
+	o.itsMoveForward = 0.1 * 0.05;
+	ApplyPadOutput(md, &o);
+	thePad = md->itsUserBodyPlacement;
+	CHECK(MatrixDistance(&theMouse, &thePad) < 1.0e-13, "%s:  after a note, the flight doesn't go on as before:  it differs by %g",
+		theName, MatrixDistance(&theMouse, &thePad));
 
 	//	What the view shows:  from the origin, looking along +z.
 	MatrixIdentity(&theStart);
@@ -1619,6 +1691,7 @@ int main(int argc, char **argv)
 
 	TestCommands();
 	TestKeyPresses();
+	TestEditingKeys();	//	version 6.3.17
 	TestShortcutText();
 	TestSettingsText();
 	TestPadSteps();

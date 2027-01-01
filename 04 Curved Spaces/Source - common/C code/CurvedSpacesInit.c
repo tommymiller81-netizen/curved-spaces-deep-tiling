@@ -32,6 +32,7 @@ void SetUpModelData(ModelData *md)
 	MatrixIdentity(&md->itsUserBodyPlacement);
 	md->itsUserSpeed			= 0.0;	//	LoadGenerators() will set the speed.
 	md->itsPrePauseUserSpeed	= 0.0;
+	md->itsMotionHeldFlag		= false;	//	added January 2027 (version 6.3.17)
 	md->itsStartingPlacementFlag	= false;	//	version 6
 	MatrixIdentity(&md->itsStartingPlacement);
 

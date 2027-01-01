@@ -122,6 +122,12 @@
 #	versions, how two are compared, the version in the address of a release's file, when the program looks by
 #	itself, and the answer in words.  Test 28 notices them.  How the program asks GitHub and what it shows is
 #	Objective-C, which tests 29 and 27 test on GitHub's Mac.
+#	Version 6.3.17 (January 2027) adds the notes (T01 to T31):  which bytes are characters and which characters
+#	are blanks, a note in one line for the list, the settings that aren't the usual ones, the place, the note as
+#	it is copied, the title that counts the notes that wait, the keys that edit in a text box, the new command's
+#	key, the view that stands still while you write, and the explanations of the notes' windows.  Test 30 notices
+#	them, test 14 those of the keys and the view, and test 25 the last.  The windows, the files and the clipboard
+#	are Objective-C, which tests 31 and 27 test on GitHub's Mac.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -149,6 +155,9 @@ MAPS   = "04 Curved Spaces/Source - common/C code/CurvedSpacesMaps.c"
 EXPL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesExplanations.c"
 VERS   = "04 Curved Spaces/Source - common/C code/CurvedSpacesVersions.c"
 VERSH  = "04 Curved Spaces/Source - common/C code/CurvedSpacesVersions.h"
+NOTES  = "04 Curved Spaces/Source - common/C code/CurvedSpacesNotes.c"
+INIT   = "04 Curved Spaces/Source - common/C code/CurvedSpacesInit.c"
+NOTEBOOK = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesNotebook.m"
 MAPWIN = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesMapsWindow.m"
 VIEWS  = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesSavedViews.m"
 HOWTO  = "04 Curved Spaces/Source - common/Resources/Help - legacy format/HowToFly-macOS-en.html"
@@ -581,6 +590,45 @@ BREAKAGES = [
  ("S23 any text from the web taken for a version", VERS, "if ( ! IsVersion(anOwnVersion) || ! IsVersion(aVersionFound) )", "if (anOwnVersion == NULL || aVersionFound == NULL)", 1),
  ("S24 the two versions changed round in the words", VERS, "You have version %s.\", aVersionFound, anOwnVersion);", "You have version %s.\", anOwnVersion, aVersionFound);", 1),
  ("S25 the words keep quiet about an older version on the web", VERS, "if (CompareVersions(aVersionFound, anOwnVersion) == 0)", "if (true)", 1),
+#	version 6.3.17:  notes
+#	which bytes are characters, and which characters are blanks
+ ("T01 half of a character taken for a whole one", NOTES, "\t\tif ((b[i] & 0xC0) != 0x80)\t//\t(the text's end too)\n\t\t\treturn WRONG_CHARACTER;\n", "\t\tif (b[i] == 0)\n\t\t\treturn WRONG_CHARACTER;\n", 1),
+ ("T02 a character written with more bytes than it needs", NOTES, "if (c < theLeast[n] || c > 0x10FFFF", "if (c > 0x10FFFF", 1),
+ ("T03 half of a pair, as U+D800, taken for a character", NOTES, " || (c >= 0xD800 && c <= 0xDFFF))", ")", 1),
+ ("T04 the space that doesn't break taken for a word", NOTES, "(c >= 0x007F && c <= 0x00A0)", "(c >= 0x007F && c <= 0x009F)", 1),
+ ("T05 the space without a width taken for a word", NOTES, "(c >= 0x2000 && c <= 0x200B)", "(c >= 0x2000 && c <= 0x200A)", 1),
+#	a note in one line
+ ("T06 the sign for a line cut short counts as no character", NOTES, "if (theSpaceFlag && theNumCharacters < aMaxCharacters", "if (theSpaceFlag && theNumCharacters <= aMaxCharacters", 1),
+ ("T07 that sign written past the room for the line", NOTES, "if (theSpaceFlag && theNumCharacters < aMaxCharacters && theLength + ELLIPSIS_LENGTH < aSize)", "if (theSpaceFlag && theNumCharacters < aMaxCharacters)", 1),
+ ("T08 a line cut within a word, though a whole one fits", NOTES, "theLength = (theWordEnd > 0 ? theWordEnd : theCharacterEnd);", "theLength = theCharacterEnd;", 1),
+#	the settings that aren't the usual ones
+ ("T09 a last digit that changed in a file told as a setting", NOTES, "return a == b || fabs(a - b) <= 1.0e-9 * fmax(fabs(a), fabs(b));", "return a == b;", 1),
+ ("T10 a setting that is on counted as changed by its number", NOTES, "return (aSetting->itsValue != 0.0) == (aSetting->itsUsualValue != 0.0);", "return aSetting->itsValue == aSetting->itsUsualValue;", 1),
+ ("T11 a setting told by the same number as its usual one", NOTES, "if (strcmp(theValue, theUsualValue) == 0)", "if (false)", 1),
+ ("T12 no room kept to count the settings left out", NOTES, "if (theNumDescribed + 1 < theNumUnusual)", "if (false)", 1),
+ ("T13 the settings told counted among those left out", NOTES, "\"%u settings\"), theNumUnusual - theNumDescribed);", "\"%u settings\"), theNumUnusual);", 1),
+#	the place
+ ("T14 the place's rows taken for its columns", NOTES, "v = aPlace[i][j];", "v = aPlace[j][i];", 1),
+ ("T15 a trace of rounding told as a number of the place", NOTES, "if (fabs(v) < 1.0e-13)", "if (false)", 1),
+ ("T16 the place told in six digits", NOTES, "\"%s%.12g\"", "\"%s%.6g\"", 1),
+ ("T17 a mirrored observer told as a plain one", NOTES, "(aMirroredFlag ? \", mirrored\" : \"\")", "(aMirroredFlag ? \"\" : \"\")", 1),
+#	the note as it is copied
+ ("T18 a line's end in the way of Windows taken for two", NOTES, "if ( ! (c == 0x000A && thePrevious == 0x000D) )", "if (true)", 1),
+ ("T19 control characters copied", NOTES, "\t\tif ((c < 0x0020 && c != 0x0009) || (c >= 0x007F && c <= 0x009F))\n\t\t\tcontinue;\n", "", 1),
+ ("T20 the blanks after the words copied", NOTES, "\t\tif ( ! IsBlank(c) )\n\t\t\ttheEnd = aText->itsLength;", "\t\ttheEnd = aText->itsLength;", 1),
+ ("T21 the blanks before the words copied", NOTES, "\t\tif ( ! theFlag && IsBlank(c) )\n\t\t\tcontinue;\n", "", 1),
+ ("T22 a guest's note copied as the owner's", NOTES, "if (NoteHasWords(someParts->itsGuest))", "if (false)", 1),
+ ("T23 a guest's name that goes on for several lines", NOTES, "NoteInOneLine(someParts->itsGuest, 80, theGuest, sizeof(theGuest));", "snprintf(theGuest, sizeof(theGuest), \"%s\", someParts->itsGuest);", 1),
+ ("T24 one note that waits isn't counted", NOTES, "if (aNumWaiting == 0)", "if (aNumWaiting <= 1)", 1),
+#	the keys, and the view that stands still
+ ("T25 Shift-Command-Z undoes instead of doing it again", CTRL, "{{'z', SHIFT | CMD},\tEditRedo\t\t}", "{{'z', SHIFT | CMD},\tEditUndo\t\t}", 1),
+ ("T26 Option-Command-V, Saved Views' kind of key, pastes", CTRL, "if (ShortcutsAreEqual(aShortcut, theKeys[i].itsShortcut))\n\t\t\treturn theKeys[i].itsMeaning;", "if (aShortcut.itsKey == theKeys[i].itsShortcut.itsKey)\n\t\t\treturn theKeys[i].itsMeaning;", 1),
+ ("T27 Write a Note has Save Image's key", CTRL, "\"commandWriteNote:\",\t\t\t-1,\t{'n', CMD}\t\t},", "\"commandWriteNote:\",\t\t\t-1,\t{'s', CMD}\t\t},", 1),
+ ("T28 the view flies on while a note is being written", SIMULATION, "\tif (md->itsMotionHeldFlag)\n\t\taFramePeriod = 0.0;\n", "", 1),
+ ("T29 new pictures asked for while the view stands still", SIMULATION, "\tif (md->itsMotionHeldFlag)\n\t\treturn false;\n", "", 1),
+ ("T30 the program starts with the view held", INIT, "md->itsMotionHeldFlag\t\t= false;", "md->itsMotionHeldFlag\t\t= true;", 1),
+#	the texts of the notes' windows
+ ("T31 a button of Write a Note explained in three sentences", NOTEBOOK, "A note keeps the moment when you began to write it.\"", "A note keeps the moment when you began to write it. Press it at any time.\"", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

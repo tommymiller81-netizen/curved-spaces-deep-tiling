@@ -90,6 +90,8 @@ const CommandInfo	gCommandInfo[NumCommands] =
 	{"help.how-to-fly",				"How to Fly",							MenuHelp,	NULL,	"commandHelp:",					1,	NONE			},
 	{"help.cheat-sheet",			"Cheat Sheet",							MenuHelp,	NULL,	"commandCheatSheet:",			-1,	{'/', CMD}		},
 	{"help.hover-explanations",		"Hover Explanations",					MenuHelp,	NULL,	"commandHoverExplanations:",	-1,	{'\\', 0}		},	//	version 6.3.15
+	{"help.write-note",				"Write a Note\u2026",					MenuHelp,	NULL,	"commandWriteNote:",			-1,	{'n', CMD}		},	//	version 6.3.17
+	{"help.my-notes",				"My Notes\u2026",						MenuHelp,	NULL,	"commandMyNotes:",				-1,	{'n', OPT | CMD}},	//	version 6.3.17
 	{"help.contact",				"Contact",								MenuHelp,	NULL,	"commandHelp:",					2,	NONE			},
 	{"help.translators",			"Translators",							MenuHelp,	NULL,	"commandHelp:",					3,	NONE			},
 	{"help.nsf",					"NSF",									MenuHelp,	NULL,	"commandHelp:",					4,	NONE			}
@@ -161,6 +163,8 @@ const char * const	gCommandExplanation[NumCommands] =
 	[CommandHowToFly]						= "Shows how to steer, how to speed up and slow down, and how to look around, or closes that page. Read it when you start.",
 	[CommandCheatSheet]						= "Shows every key and every button of the game controller on one page, which you can print. Choose it again to close the page.",
 	[CommandHoverExplanations]				= "Turns explanations like this one off, or on again. They show when the pointer rests on a button, a list or a box.",
+	[CommandWriteNote]						= "Opens a window to write down what you see or think, while the view stands still. The program adds the space, its settings, your place and a picture.",
+	[CommandMyNotes]						= "Opens the list of all the notes you have written, or closes it. Use it to copy one that waits, or to go back to where you wrote it.",
 	[CommandContact]						= "Shows how to reach Jeff Weeks, who made Curved Spaces, on which this program is built.",
 	[CommandThankTranslators]				= "Names the people who put Weeks' Curved Spaces into other languages.",
 	[CommandThankNSF]						= "Shows Weeks' thanks to the National Science Foundation, which paid for part of his work on Curved Spaces."
@@ -392,6 +396,32 @@ const char *ShortcutCheckText(
 		case ShortcutKeptByMacOS:		return "macOS keeps that key for itself.";
 	}
 	return "";
+}
+
+EditingKey EditingKeyForShortcut(
+	KeyShortcut	aShortcut)
+{
+	//	Added January 2027 (version 6.3.17)
+	static const struct
+	{
+		KeyShortcut	itsShortcut;
+		EditingKey	itsMeaning;
+	} theKeys[] =
+	{
+		{{'x', CMD},			EditCut			},
+		{{'c', CMD},			EditCopy		},
+		{{'v', CMD},			EditPaste		},
+		{{'a', CMD},			EditSelectAll	},
+		{{'z', CMD},			EditUndo		},
+		{{'z', SHIFT | CMD},	EditRedo		}
+	};
+	unsigned int	i;
+
+	for (i = 0; i < BUFFER_LENGTH(theKeys); i++)
+		if (ShortcutsAreEqual(aShortcut, theKeys[i].itsShortcut))
+			return theKeys[i].itsMeaning;
+
+	return EditNothing;
 }
 
 Command CommandWithShortcut(
@@ -1532,8 +1562,8 @@ unsigned int ReadSettingsText(
 //	wouldn't fit on one page at that size.  CheatSheetScale() writes the page's two columns once
 //	only to estimate how many lines each takes;  WriteCheatSheet() then writes the page at a size
 //	that fits.  Every other size on the page is in em, so the body's font size alone sets the scale.
-//	The estimate errs on the long side:  with the default settings it comes to 52.1 lines, where
-//	Chromium lays out 50.1 (January 2027, version 6.3.15, Liberation Sans, a letter page with
+//	The estimate errs on the long side:  with the default settings it comes to 51.7 lines, where
+//	Chromium lays out 49.8 (January 2027, version 6.3.17, Liberation Sans, a letter page with
 //	half-inch margins, the page then 87% full).  WebKit's type on a Mac is wider:  there the page of
 //	version 6.3.13, 50.7 lines as estimated, left room for 3.8 more.  On a Mac, test 15 prints the
 //	page with WebKit, as the program does, and checks that it takes one sheet, with the default
@@ -1816,11 +1846,8 @@ static void WriteSheetColumns(
 	Append(&aSheet->itsText, " shows your tile from above, the front and the side.  Drag to go there, Option-drag"
 							 " to look there, scroll to move the cut.");
 	SheetEndParagraph(aSheet);
-	SheetStartParagraph(aSheet, NULL);
-	Append(&aSheet->itsText, "Window \u203A Deep Field");
-	SheetKeyInText(aSheet, aKeys, CommandDeepField);
-	Append(&aSheet->itsText, " shows a telescope\u2019s field at the view\u2019s scale.");
-	SheetEndParagraph(aSheet);
+	//	(Up to version 6.3.16 a last paragraph said what Window > Deep Field shows, as its explanation does
+	//	now.  The notes' two rows, in the Help menu's table, have its room since version 6.3.17.)
 
 	Append(&aSheet->itsText, "</div>\n</div>\n");
 }

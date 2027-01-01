@@ -14,6 +14,9 @@
 //	C, in CurvedSpacesExplanations.c, which test 25 checks on Linux too.  Test 26 rests the
 //	real pointer on every control of the program on a Mac (see "Tests - de Sitter view/
 //	Read Me - Tests.txt").
+//
+//	It sees every key before the menus do, so since version 6.3.17 it also hands those that edit text,
+//	such as Command-V, to the text that is being written (EditWithShortcut() in CurvedSpacesSettings.h).
 
 #import <Cocoa/Cocoa.h>
 #import "CurvedSpacesExplained.h"

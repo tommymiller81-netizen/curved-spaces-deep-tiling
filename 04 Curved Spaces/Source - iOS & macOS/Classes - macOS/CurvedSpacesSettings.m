@@ -328,6 +328,61 @@ NSString *ShortcutDisplayString(
 	return [NSString stringWithUTF8String:theText];
 }
 
+bool EditWithShortcut(
+	KeyShortcut	aShortcut,
+	NSWindow	*aWindow)
+{
+	//	Added January 2027 (version 6.3.17)
+	const EditingKey	theKey			= EditingKeyForShortcut(aShortcut);
+	NSResponder			*theResponder	= [aWindow firstResponder];
+	NSText				*theText;
+	NSUndoManager		*theUndoManager;
+
+	if (theKey == EditNothing || ! [theResponder isKindOfClass:[NSText class]])
+		return false;
+	theText = (NSText *) theResponder;
+
+	//	Text that can only be read:  its selection can be copied.  Without one, the key does what it does
+	//	everywhere else.
+	if ( ! [theText isEditable] )
+	{
+		if ( ! [theText isSelectable] )
+			return false;
+		if (theKey == EditSelectAll)
+			[theText selectAll:nil];
+		else if (theKey == EditCopy && [theText selectedRange].length > 0)
+			[theText copy:nil];
+		else
+			return false;
+		return true;
+	}
+
+	switch (theKey)
+	{
+		case EditCut:		[theText cut:nil];			break;
+		case EditCopy:		[theText copy:nil];			break;
+		case EditPaste:		[theText paste:nil];		break;
+		case EditSelectAll:	[theText selectAll:nil];	break;
+
+		case EditUndo:
+			theUndoManager = [theText undoManager];
+			if ([theUndoManager canUndo])
+				[theUndoManager undo];
+			break;
+
+		case EditRedo:
+			theUndoManager = [theText undoManager];
+			if ([theUndoManager canRedo])
+				[theUndoManager redo];
+			break;
+
+		case EditNothing:
+			return false;
+	}
+
+	return true;	//	also when there was nothing to copy, paste or undo:  the key belongs to the text
+}
+
 static NSMenuItem *FindMenuItem(
 	NSMenu	*aMenu,
 	BOOL	(^aTest)(NSMenuItem *anItem))

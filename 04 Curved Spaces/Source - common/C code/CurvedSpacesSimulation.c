@@ -4,6 +4,7 @@
 //	See TermsOfUse.txt
 //	Modified November 2026: no motion during a telescope build (see "Read Me - Deep Tiling.txt").
 //	Modified December 2026: no updates while the synthetic deep field is at rest (version 6.3.13).
+//	Modified January 2027: nothing moves while a note is being written (version 6.3.17).
 
 #include "CurvedSpaces-Common.h"
 #include <math.h>
@@ -49,6 +50,10 @@ static void		UpdateViewpoint(ModelData *md, double aFramePeriod);
 bool SimulationWantsUpdates(
 	ModelData	*md)
 {
+	//	Added January 2027 (version 6.3.17):  the view stands still while a note is being written.
+	if (md->itsMotionHeldFlag)
+		return false;
+
 	//	Added December 2026 (version 6.3.13):  the synthetic deep field shows no centerpiece, so nothing
 	//	turns there, and its picture stays as it is for as long as the observer rests.
 	if (SyntheticFieldActive(md) && md->itsUserSpeed == 0.0)
@@ -89,6 +94,11 @@ void SimulationUpdate(
 	//	on systems with humble GPUs and very slow frame rates.
 	if (aFramePeriod > MAX_FRAME_PERIOD)
 		aFramePeriod = MAX_FRAME_PERIOD;
+
+	//	Added January 2027 (version 6.3.17):  while a note is being written the view comes here only
+	//	when its window's size has changed.  It's drawn again then, but nothing moves.
+	if (md->itsMotionHeldFlag)
+		aFramePeriod = 0.0;
 
 	//	Added November 2026 (version 5):  the full tiling comes back before the observer
 	//	moves, or as soon as the automatic deep build's horn is of no more use

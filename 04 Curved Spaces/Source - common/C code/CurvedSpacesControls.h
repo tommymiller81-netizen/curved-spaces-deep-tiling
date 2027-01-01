@@ -135,6 +135,8 @@ typedef enum
 	CommandHowToFly,
 	CommandCheatSheet,
 	CommandHoverExplanations,		//	version 6.3.15
+	CommandWriteNote,				//	version 6.3.17
+	CommandMyNotes,					//	version 6.3.17
 	CommandContact,
 	CommandThankTranslators,
 	CommandThankNSF,
@@ -208,6 +210,21 @@ extern ShortcutCheck	CheckShortcut(Command aCommand, KeyShortcut aShortcut);
 extern const char	*ShortcutCheckText(ShortcutCheck aCheck);	//	a sentence for the Settings window
 extern Command		CommandWithShortcut(const KeySettings *aSettings, KeyShortcut aShortcut, Command anExcludedCommand);
 extern Command		FlyingCommandForKeyPress(const KeySettings *aSettings, KeyShortcut aShortcut);
+
+//	Added January 2027 (version 6.3.17):  the keys that edit text while you write in a box, as they do in
+//	every other program:  Command-X, C, V, A and Z, and Shift-Command-Z.  There they come before the
+//	commands, one of which copies the image with Command-C.
+typedef enum
+{
+	EditNothing,
+	EditCut,
+	EditCopy,
+	EditPaste,
+	EditSelectAll,
+	EditUndo,
+	EditRedo
+} EditingKey;
+extern EditingKey	EditingKeyForShortcut(KeyShortcut aShortcut);	//	as ShortcutFromKeyPress() gives it
 
 //	A shortcut as the menus show it, "⌥⌘F", in UTF-8;  "" for none.
 extern void			ShortcutDisplayText(KeyShortcut aShortcut, char *aBuffer, size_t aBufferSize);

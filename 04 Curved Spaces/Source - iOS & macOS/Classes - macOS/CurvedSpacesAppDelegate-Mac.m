@@ -14,6 +14,7 @@
 //	sight, closes.
 //	Modified January 2027 (version 6.3.16):  the About window is the program's own (CurvedSpacesAbout.m), and
 //	a menu item tells of a newer version (CurvedSpacesVersionWatcher.m).
+//	Modified January 2027 (version 6.3.17):  added Help > Write a Note… and My Notes… (CurvedSpacesNotebook.m).
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
@@ -25,6 +26,7 @@
 #import "CurvedSpacesSavedViews.h"		//	version 6.3.7
 #import "CurvedSpacesExplainer.h"		//	version 6.3.15
 #import "CurvedSpacesPreferences.h"		//	version 6.3.15
+#import "CurvedSpacesNotebook.h"		//	version 6.3.17
 #import "GeometryGamesUtilities-Mac.h"
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -137,6 +139,10 @@ static bool IsTestLaunch(void)
 	[[CurvedSpacesExplainer sharedExplainer] setMenuItem:MenuItemForCommand([NSApp mainMenu], CommandHoverExplanations)];
 	[[CurvedSpacesExplainer sharedExplainer] start];
 	[self addPreferences];
+
+	//	Added January 2027 (version 6.3.17):  notes, about what the main window shows.
+	if ([[itsWindowControllers lastObject] conformsToProtocol:@protocol(CurvedSpacesNotesOwner)])
+		[[CurvedSpacesNotebook sharedNotebook] startWithOwner:(id<CurvedSpacesNotesOwner>)[itsWindowControllers lastObject]];
 
 	//	Added January 2027 (version 6.3.16):  look whether a newer version of the program is out.
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(versionNoticeDidChange:)
@@ -273,6 +279,23 @@ static bool IsTestLaunch(void)
 	UNUSED_PARAMETER(sender);
 
 	[[CurvedSpacesExplainer sharedExplainer] switchOnOrOff];
+}
+
+- (void)commandWriteNote:(id)sender
+{
+	//	Added January 2027 (version 6.3.17):  a note on what the program shows now.  Chosen again while its window
+	//	is in front, it closes the window.
+	UNUSED_PARAMETER(sender);
+
+	[[CurvedSpacesNotebook sharedNotebook] showOrCloseNoteWindow];
+}
+
+- (void)commandMyNotes:(id)sender
+{
+	//	Added January 2027 (version 6.3.17):  the list of all notes.  Chosen again, it closes.
+	UNUSED_PARAMETER(sender);
+
+	[[CurvedSpacesNotebook sharedNotebook] showOrCloseListWindow];
 }
 
 - (void)controlsDidChange:(NSNotification *)aNotification
@@ -671,6 +694,11 @@ static bool IsTestLaunch(void)
 		//	while the menu is open (see -setMenuItem: in CurvedSpacesExplainer.h).
 		[theMenu addItemWithTitle:@"Hover Explanations"
 			action:@selector(commandHoverExplanations:) keyEquivalent:@""];
+		//	Added January 2027 (version 6.3.17, English only)
+		[theMenu addItemWithTitle:@"Write a Note\u2026"
+			action:@selector(commandWriteNote:) keyEquivalent:@""];
+		[theMenu addItemWithTitle:@"My Notes\u2026"	//	("My Notes (3 Waiting)…", while notes wait to be copied)
+			action:@selector(commandMyNotes:) keyEquivalent:@""];
 		[theMenu addItem:MenuItemWithTitleActionTag(
 					GetLocalizedTextAsNSString(gHelpInfo[HelpContact].itsTitleKey),
 					@selector(commandHelp:),
@@ -742,6 +770,19 @@ static bool IsTestLaunch(void)
 	{
 		[aMenuItem setState:([[CurvedSpacesExplainer sharedExplainer] isOn] ? NSControlStateValueOn : NSControlStateValueOff)];
 		return YES;
+	}
+
+	//	Added January 2027 (version 6.3.17):  a long computation has to end first.
+	if (theAction == @selector(commandWriteNote:))
+	{
+		[aMenuItem setState:([[CurvedSpacesNotebook sharedNotebook] noteWindowIsInFront] ? NSControlStateValueOn : NSControlStateValueOff)];
+		return [[CurvedSpacesNotebook sharedNotebook] canOpenWindows];
+	}
+	if (theAction == @selector(commandMyNotes:))
+	{
+		[aMenuItem setTitle:[[CurvedSpacesNotebook sharedNotebook] listTitle]];
+		[aMenuItem setState:([[CurvedSpacesNotebook sharedNotebook] listWindowIsInSight] ? NSControlStateValueOn : NSControlStateValueOff)];
+		return [[CurvedSpacesNotebook sharedNotebook] canOpenWindows];
 	}
 
 	return [super validateMenuItem:aMenuItem];

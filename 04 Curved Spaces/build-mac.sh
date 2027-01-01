@@ -20,6 +20,11 @@
 #
 #		Build (without Xcode)/Curved Spaces Deep Tiling.app
 #
+#	For a copy whose notes go to Claude (Help > Write a Note... then says "Copy for Claude"
+#	instead of "Copy Note"), since version 6.3.17:
+#
+#		NOTES_FOR_CLAUDE=1 bash build-mac.sh
+#
 #	Added November 2026.
 
 set -eo pipefail
@@ -27,8 +32,8 @@ set -eo pipefail
 APP_NAME="Curved Spaces Deep Tiling"
 EXECUTABLE_NAME="CurvedSpaces-DeepTiling"
 BUNDLE_ID="org.example.CurvedSpaces-DeepTiling"
-MARKETING_VERSION="6.3.16"
-BUILD_NUMBER="39"
+MARKETING_VERSION="6.3.17"
+BUILD_NUMBER="40"
 MIN_MACOS="11.0"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"			#	.../04 Curved Spaces
@@ -52,7 +57,7 @@ echo "Building \"$APP_NAME\" for $ARCH"
 echo "  compiler: $CLANG"
 echo "  SDK:      $MACOS_SDK"
 
-#	The same 51 source files as the CurvedSpaces-forMac target in the Xcode project.
+#	The same 53 source files as the CurvedSpaces-forMac target in the Xcode project.
 #	(The two .metal files go into Resources/Shaders instead, see below.)
 SOURCES=(
 	"$COMMON/C code/CurvedSpacesColors.c"
@@ -67,6 +72,7 @@ SOURCES=(
 	"$COMMON/C code/CurvedSpacesMaps.c"
 	"$COMMON/C code/CurvedSpacesMatrices.c"
 	"$COMMON/C code/CurvedSpacesMouse.c"
+	"$COMMON/C code/CurvedSpacesNotes.c"
 	"$COMMON/C code/CurvedSpacesOptions.c"
 	"$COMMON/C code/CurvedSpacesProjection.c"
 	"$COMMON/C code/CurvedSpacesSafeMath.c"
@@ -88,6 +94,7 @@ SOURCES=(
 	"$APPLE/Classes - macOS/CurvedSpacesMain-Mac.m"
 	"$APPLE/Classes - macOS/CurvedSpacesMapsWindow.m"
 	"$APPLE/Classes - macOS/CurvedSpacesMovieRecorder.m"
+	"$APPLE/Classes - macOS/CurvedSpacesNotebook.m"
 	"$APPLE/Classes - macOS/CurvedSpacesSavedViews.m"
 	"$APPLE/Classes - macOS/CurvedSpacesSettings.m"
 	"$APPLE/Classes - macOS/CurvedSpacesVersionWatcher.m"
@@ -263,6 +270,10 @@ plutil -replace CFBundleVersion				-string "$BUILD_NUMBER"			"$thePlist"
 plutil -replace LSMinimumSystemVersion		-string "$MIN_MACOS"			"$thePlist"
 plutil -replace CFBundleIconFile			-string "AppIcon"				"$thePlist"
 plutil -replace NSHighResolutionCapable		-bool   YES						"$thePlist"
+if [ "${NOTES_FOR_CLAUDE:-}" = "1" ]; then	#	version 6.3.17:  never in a release (see make-release-files.sh)
+	plutil -replace NotesForClaude			-bool   YES						"$thePlist"
+	echo "  notes:  for Claude"
+fi
 plutil -lint "$thePlist" > /dev/null
 printf "APPL????" > "$APP/Contents/PkgInfo"
 

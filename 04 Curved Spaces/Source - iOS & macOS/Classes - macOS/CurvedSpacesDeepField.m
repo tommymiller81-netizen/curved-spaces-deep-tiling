@@ -4445,6 +4445,11 @@ static NSString *ObjectTypeText(NSString *aType)
 		[self setZoomSpeed:0.0];	//	no field shown
 		return;
 	}
+	if (_motionHeld)	//	since version 6.3.17:  a note is being written
+	{
+		itsZoomTime = theTime;
+		return;
+	}
 	s = DeepFieldZoomStep(_pointsPerPixel, _zoomSpeed, fmin(theTime - itsZoomTime, 0.1), theMin, theMax, &theLimitFlag);
 	itsZoomTime = theTime;
 	[self setPointsPerPixel:s];
@@ -7268,6 +7273,51 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		theState[@"viewer center"]	= [NSValue valueWithPoint:itsCenterBeforeViewer];
 	}
 	return theState;
+}
+
+- (void)setMotionHeld:(bool)aFlag	//	since version 6.3.17
+{
+	[_fieldView setMotionHeld:aFlag];
+}
+
+- (NSString *)lineForNote	//	since version 6.3.17
+{
+	//	"Deep Field: Hubble Ultra Deep Field 2014; centered on ...; 0.06″ a point; 900 × 700 points; viewer mode"
+	const NSRect				theBounds	= [_fieldView bounds];
+	NSMutableArray<NSString *>	*theFacts	= [NSMutableArray array];
+	NSString					*thePlace;
+
+	if ( ! [_window isVisible] && ! [_window isMiniaturized])
+		return nil;
+	if (_field == NULL)
+		return @"Deep Field: no field chosen";
+
+	[theFacts addObject:DeepFieldText(_field->itsName)];
+	if ([_fieldView pyramid] == nil)
+		[theFacts addObject:@"its picture isn't here, or isn't ready yet"];
+	else
+	{
+		thePlace = [_fieldView pointerTextAtViewPoint:NSMakePoint(NSMidX(theBounds), NSMidY(theBounds))];
+		if (thePlace != nil)
+			[theFacts addObject:[NSString stringWithFormat:@"centered on %@", thePlace]];
+		if ([_fieldView pointsPerPixel] > 0.0)
+			[theFacts addObject:[NSString stringWithFormat:@"%.3g\u2033 a point", [_fieldView arcsecPerPixel] / [_fieldView pointsPerPixel]]];
+	}
+	[theFacts addObject:[NSString stringWithFormat:@"%.0f \u00D7 %.0f points", NSWidth(theBounds), NSHeight(theBounds)]];
+	if ([_fieldView viewerMode])
+		[theFacts addObject:([_fieldView zoomSpeed] == 0.0 ? @"viewer mode" :
+			[NSString stringWithFormat:@"viewer mode, zooming %@ at %.2g doublings a second",
+				([_fieldView zoomSpeed] > 0.0 ? @"in" : @"out"), fabs([_fieldView zoomSpeed])])];
+	if ([_fieldView adjusted])
+		[theFacts addObject:[NSString stringWithFormat:@"brightness %.2g, faint parts %.2f", [_fieldView brightness], [_fieldView logStretch]]];
+	if ([_fieldView marks] != nil)
+		[theFacts addObject:[NSString stringWithFormat:@"%lu redshift marks", (unsigned long) [[_fieldView marks] count]]];
+	if ([_fieldView blinking] && itsBlinkMapNumber >= 1 && itsBlinkMapNumber <= NUM_DEEP_FIELD_SKY_MAPS)
+		[theFacts addObject:[NSString stringWithFormat:@"blinking with %@", DeepFieldText(gDeepFieldSkyMaps[itsBlinkMapNumber - 1].itsName)]];
+	if ([_window isMiniaturized])
+		[theFacts addObject:@"in the Dock"];
+
+	return [NSString stringWithFormat:@"Deep Field: %@", [theFacts componentsJoinedByString:@"; "]];
 }
 
 - (void)restoreWindowState:(NSDictionary *)aState	//	since version 6.3.15

@@ -8,8 +8,10 @@
 #	tab, sheet, question and menu, rests the Mac's real pointer on every button, list and
 #	box until its explanation shows, clicks every on/off button twice and compares all
 #	settings, windows and the view before and after, and makes every choice on the
-#	Preferences page.  At the end it leaves some work behind:  a place in a space, with
-#	settings of its own, a saved view and a key.  Then the program quits.
+#	Preferences page.  It writes notes too, in a folder and with a clipboard of the test's
+#	own.  At the end it leaves some work behind:  a place in a space, with settings of its
+#	own, a saved view, a key, a note, and words in the note window, which is open when the
+#	program quits.
 #
 #	The next launch is made with -ExplanationsTestStage 2, as after an update, by a copy of
 #	the program that says it is a later version (since version 6.3.16).  It must find the

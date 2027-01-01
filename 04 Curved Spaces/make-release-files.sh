@@ -20,7 +20,8 @@
 #	fields' images ("Deep Fields" beside this script's folder by default), checks that the
 #	build holds the 11 images, and makes the program-only copy by removing them and signing
 #	the copy again (ad hoc, as build-mac.sh signs).  The version is build-mac.sh's.  It
-#	uploads nothing:  a release is made by hand, on GitHub.
+#	uploads nothing:  a release is made by hand, on GitHub.  A released copy's notes say
+#	"Copy Note", and don't mention Claude (see NOTES_FOR_CLAUDE in build-mac.sh).
 #
 #	Usage, in Terminal:
 #
@@ -46,7 +47,7 @@ FULL_ZIP="$FILES/Curved.Spaces.Deep.Tiling.v$VERSION.zip"
 ALONE_ZIP="$FILES/Curved.Spaces.Deep.Tiling.v$VERSION.program.only.zip"
 
 echo "Building version $VERSION with the fields' images..."
-BUILD_DIR="$OUT" bash "$HERE/build-mac.sh"
+BUILD_DIR="$OUT" NOTES_FOR_CLAUDE="" bash "$HERE/build-mac.sh"
 APP="$OUT/$APP_NAME.app"
 
 #	The build must hold the 11 fields' images, and nothing else in their folder.

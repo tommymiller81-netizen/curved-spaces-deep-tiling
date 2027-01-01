@@ -18,6 +18,9 @@
 //	a Deep Tiling panel that scrolls on a screen too low for it (-showInPanel:).
 //	Modified January 2027 (version 6.3.16):  a button in the title bar while a newer version
 //	is out (see CurvedSpacesVersionWatcher.h).
+//	Modified January 2027 (version 6.3.17):  what the program adds to a note, and a view that
+//	stands still while one is being written (-displayForNote and the rest;  see
+//	CurvedSpacesNotebook.h).
 
 #include <stdatomic.h>	//	added November 2026 (version 5)
 #import "CurvedSpacesWindowController.h"
@@ -33,6 +36,9 @@
 #import "CurvedSpacesMapsWindow.h"		//	version 6.3.14:  the Maps window
 #import "CurvedSpacesExplainer.h"		//	version 6.3.15:  the hover explanations, and the on/off buttons
 #import "CurvedSpacesVersionWatcher.h"	//	version 6.3.16:  whether a newer version is out
+#import "CurvedSpacesNotebook.h"		//	version 6.3.17:  notes
+#include "CurvedSpacesNotes.h"
+#include <sys/sysctl.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -2058,10 +2064,11 @@ static bool HornBuildProgress(
 }
 
 
-@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget, CurvedSpacesSavedViewsOwner, CurvedSpacesMapsHost>
+@interface CurvedSpacesWindowController() <DeepFieldHost, CurvedSpacesGamepadTarget, CurvedSpacesNotesOwner, CurvedSpacesMapsHost>
 																						//	version 6.1:  the Deep Field window's host;
 																						//	version 6.3.3:  the game controller's target;
 																						//	version 6.3.7:  what opens saved views
+																						//	(version 6.3.17:  and what notes are about)
 
 - (void)showSpaceSelectionWindow;
 - (NSFont *)spaceSelectionTitleFont;
@@ -2155,6 +2162,7 @@ static bool HornBuildProgress(
 	DeepFieldPanelMinder		*itsPanelMinder;	//	version 6.3.11:  the panel steps aside while the Deep Field window is in front
 	CurvedSpacesMapsWindowController	*itsMaps;	//	version 6.3.14:  the Maps window, nil until it's first asked for
 	CurvedSpacesVersionNotice			*itsVersionNotice;	//	version 6.3.16:  the button "Newer version available" in the title bar
+	bool						itsNoteHoldFlag;	//	version 6.3.17:  a note is being written
 	DeepFieldPanelMinder		*itsMapsMinder;		//		which steps aside as the panel does
 
 	//	-showSpaceSelectionWindow creates a temporary tree
@@ -3018,6 +3026,7 @@ static bool HornBuildProgress(
 {
 	ModelData		*md			= NULL;
 	PadOutput		theOutput;
+	bool			theHeldFlag;
 	unsigned int	i;
 	NSMenuItem		*theItem;
 	NSMenu			*theMenu;
@@ -3030,15 +3039,21 @@ static bool HornBuildProgress(
 		return;
 	}
 
+	//	Since version 6.3.17:  while the view stands still for a note the controller doesn't fly either.  A button
+	//	set to one of the notes' commands works all the same, so that it can close the window that it opened.
 	[itsModel lockModelData:&md];
+	theHeldFlag = md->itsMotionHeldFlag;
 	StepPad([[CurvedSpacesControlSettings sharedSettings] pad], aMemory, aState,
-			md->itsFieldOfView, md->itsUserSpeed, aTimeStep, &theOutput);
-	ApplyPadOutput(md, &theOutput);
+			(theHeldFlag ? DEFAULT_FIELD_OF_VIEW : md->itsFieldOfView), (theHeldFlag ? 0.0 : md->itsUserSpeed), aTimeStep, &theOutput);
+	if ( ! theHeldFlag )
+		ApplyPadOutput(md, &theOutput);
 	[itsModel unlockModelData:&md];
 
 	//	The menu commands, in the order their buttons were pressed.
 	for (i = 0; i < theOutput.itsNumCommands; i++)
 	{
+		if (theHeldFlag && theOutput.itsCommands[i] != CommandWriteNote && theOutput.itsCommands[i] != CommandMyNotes)
+			continue;
 		theItem = MenuItemForCommand([NSApp mainMenu], theOutput.itsCommands[i]);
 		theMenu = [theItem menu];
 		if (theItem == nil || theMenu == nil)
@@ -3790,6 +3805,7 @@ CleanUpOpenSpace:
 	if (itsDeepField == nil)
 	{
 		itsDeepField = [[DeepFieldWindowController alloc] initWithHost:self];
+		[itsDeepField setMotionHeld:itsNoteHoldFlag];	//	version 6.3.17
 		[itsPanelMinder setFieldWindow:[itsDeepField window]];
 		[itsMapsMinder setFieldWindow:[itsDeepField window]];	//	version 6.3.14
 	}
@@ -9700,6 +9716,297 @@ static double NarrowestFieldForDepth(
 	return true;
 }
 
+- (NSDictionary *)displayForNote
+{
+	//	Added January 2027 (version 6.3.17):  what goes with a note besides its words (see CurvedSpacesNotebook.h):
+	//	the space's name, the view as a saved view keeps it, and the main view's picture.  A flat comparison
+	//	has no view that could be opened again, as with saved views, but it has a name and a picture.
+	NSMutableDictionary	*theDisplay	= [NSMutableDictionary dictionaryWithCapacity:3];
+	NSDictionary		*theView;
+	NSData				*thePicture;
+
+	if (itsBusyFlag || itsGeneratorFilePath == nil)
+		return theDisplay;
+
+	[theDisplay setObject:[self baseWindowTitle]	forKey:kNoteSpaceName];
+	theView = [self contentsOfDisplay];
+	if (theView != nil)
+		[theDisplay setObject:theView				forKey:kNoteView];
+	thePicture = SavedViewPicture([itsCurvedSpacesView imageAsPNGWithAlphaChannel:false]);	//	(the model's lock isn't held here)
+	if (thePicture != nil)
+		[theDisplay setObject:thePicture			forKey:kNotePicture];
+
+	return theDisplay;
+}
+
+- (NSArray<NSString *> *)linesForNoteWithWindowInFront:(NSWindow *)aWindow
+{
+	//	Added January 2027 (version 6.3.17):  what the program adds to a note by itself, a line for each fact:
+	//	enough to know what the user saw, and to bring it back.  Neither the user's name nor the Mac's is in
+	//	it, and of a file of the user's own only its name, not where it is.
+	NSMutableArray<NSString *>	*theLines		= [NSMutableArray arrayWithCapacity:8];
+	const bool					theSpaceFlag	= (itsGeneratorFilePath != nil && ! itsBusyFlag);
+	NSString					*theFieldLine	= [itsDeepField lineForNote];
+
+	if (theSpaceFlag)
+		[theLines addObject:[self noteLineOnSpace]];
+	[theLines addObject:[self noteLineOnWindows:aWindow]];
+	if (theSpaceFlag)
+	{
+		[theLines addObject:[self noteLineOnView]];
+		[theLines addObject:[self noteLineOnSettings]];
+		[theLines addObject:[self noteLineOnPlace]];
+	}
+	if (theFieldLine != nil)
+		[theLines addObject:theFieldLine];
+	[theLines addObject:[self noteLineOnComputer]];
+
+	return theLines;
+}
+
+- (NSString *)noteLineOnSpace
+{
+	//	"Space: 3-Torus (flat), Deep Tiling/3-Torus.gen"
+	ModelData	*md			= NULL;
+	SpaceType	theType;
+	NSString	*theFile	= SpaceFileForPath(itsHyperbolicFilePath != nil ? itsHyperbolicFilePath : itsGeneratorFilePath);
+
+	[itsModel lockModelData:&md];
+	theType = md->itsSpaceType;
+	[itsModel unlockModelData:&md];
+
+	if ([theFile isAbsolutePath])
+		theFile = [[theFile lastPathComponent] stringByAppendingString:@", a file that isn't one of the sample spaces"];
+
+	return [NSString stringWithFormat:@"Space: %@ (%@), %@", [self baseWindowTitle],
+		(theType == SpaceSpherical ? @"spherical" : theType == SpaceFlat ? @"flat" : theType == SpaceHyperbolic ? @"hyperbolic" : @"none open"),
+		theFile];
+}
+
+- (NSString *)noteLineOnWindows:(NSWindow *)aWindowInFront
+{
+	//	"Windows: Deep Field:  Hubble Ultra Deep Field (in front), main view, Deep Tiling (tab Colors)"
+	CurvedSpacesNotebook		*theNotebook	= [CurvedSpacesNotebook sharedNotebook];
+	NSMutableArray<NSString *>	*theNames		= [NSMutableArray array];
+	NSString					*theName;
+
+	for (NSWindow *theWindow in [NSApp windows])
+	{
+		if (( ! [theWindow isVisible] && ! [theWindow isMiniaturized])
+		 || theWindow == [theNotebook noteWindow] || theWindow == [theNotebook listWindow])
+			continue;
+		theName = [self nameForNoteOfWindow:theWindow];
+		if (theName == nil)
+			continue;
+		if (theWindow == aWindowInFront)
+			[theNames insertObject:[theName stringByAppendingString:@" (in front)"] atIndex:0];
+		else
+			[theNames addObject:theName];
+	}
+
+	return [NSString stringWithFormat:@"Windows: %@", ([theNames count] > 0 ? [theNames componentsJoinedByString:@", "] : @"none")];
+}
+
+- (NSString *)nameForNoteOfWindow:(NSWindow *)aWindow
+{
+	//	With the tab that shows, if the window has tabs, or the form of the Deep Tiling panel, if it has another.
+	//	nil for a window without a name, such as an explanation's box.
+	NSMutableArray<NSView *>	*theViews	= [NSMutableArray array];
+	NSString					*theName	= (aWindow == itsWindow ? @"main view" : [aWindow title]),
+								*theRemark	= nil;
+	NSView						*theView;
+
+	if ([theName length] == 0)
+		return nil;
+
+	if (aWindow == itsDeepTilingPanel && itsPanelMode != DTP_PANEL_TABS)
+		theRemark = (itsPanelMode == DTP_PANEL_SIMPLE ? @"Simple" : @"All");
+	else if (aWindow != itsWindow && [aWindow contentView] != nil)
+	{
+		[theViews addObject:[aWindow contentView]];
+		while (theRemark == nil && [theViews count] > 0)
+		{
+			theView = [theViews lastObject];
+			[theViews removeLastObject];
+			if ([theView isHidden])
+				continue;
+			if ([theView isKindOfClass:[NSTabView class]] && [(NSTabView *) theView selectedTabViewItem] != nil)
+				theRemark = [NSString stringWithFormat:@"tab %@", [[(NSTabView *) theView selectedTabViewItem] label]];
+			else
+				[theViews addObjectsFromArray:[theView subviews]];
+		}
+	}
+	if ([aWindow isMiniaturized])
+		theRemark = (theRemark != nil ? [theRemark stringByAppendingString:@", in the Dock"] : @"in the Dock");
+
+	return (theRemark != nil ? [NSString stringWithFormat:@"%@ (%@)", theName, theRemark] : theName);
+}
+
+- (NSString *)noteLineOnView
+{
+	//	What the legend would say with every item of it checked, after the flight and the view's size.
+	ModelData					*md				= NULL;
+	const NSSize				theSize			= [itsCurvedSpacesView bounds].size;
+	NSMutableArray<NSString *>	*theFacts		= [NSMutableArray array];
+	char						theLegend[LEGEND_TEXT_SIZE];
+	unsigned int				theLegendItems;
+	double						theSpeed,
+								theTelescopeDepth;
+	bool						theTelescopeFlag;
+
+	[itsModel lockModelData:&md];
+	theSpeed			= md->itsUserSpeed;
+	theTelescopeFlag	= md->itsTelescopeFlag;
+	theTelescopeDepth	= md->itsTelescopeDepth;
+	theLegendItems		= md->itsLegendItems;
+	md->itsLegendItems	= ALL_LEGEND_ITEMS & ~(LegendItemSpace | LegendItemVersion);	//	(while the lock is held, only for the words)
+	LegendText(md, (md->itsHoneycomb != NULL ? md->itsHoneycomb->itsNumVisibleCells : 0), theLegend, sizeof(theLegend));
+	md->itsLegendItems	= theLegendItems;
+	[itsModel unlockModelData:&md];
+
+	[theFacts addObject:(theSpeed == 0.0 ? @"at rest" :
+		[NSString stringWithFormat:@"flying %@ at speed %.2g", (theSpeed > 0.0 ? @"forward" : @"backward"), fabs(theSpeed)])];
+	[theFacts addObject:[NSString stringWithFormat:@"%.0f \u00D7 %.0f points", theSize.width, theSize.height]];
+	if (theTelescopeFlag)
+		[theFacts addObject:[NSString stringWithFormat:@"telescope tiling to %.3g", theTelescopeDepth]];
+	for (NSString *theFact in [@(theLegend) componentsSeparatedByString:@"\n"])
+		if ([theFact length] > 0)
+			[theFacts addObject:theFact];
+	if (itsMovieRecorder != nil)
+		[theFacts addObject:@"a movie being recorded"];
+
+	return [NSString stringWithFormat:@"View: %@", [theFacts componentsJoinedByString:@"; "]];
+}
+
+- (NSString *)noteLineOnSettings
+{
+	//	The space's settings that aren't the usual ones for it, by the names that the program saves them under:
+	//	the view's first, then the objects', then the synthetic deep field's.
+	NSDictionary			*theSettings	= [self currentSettings],
+							*theUsualOnes	= [self currentSpaceDefaultSettings];
+	NSArray<NSString *>		*theKeys;
+	NoteSetting				*theList;
+	unsigned int			theNumSettings,
+							theNumUnusual,
+							i;
+	char					theText[2000];
+
+	theKeys = [[theSettings allKeys] sortedArrayUsingComparator:^NSComparisonResult(id aKey, id anotherKey)
+	{
+		const int	a	= ([aKey hasPrefix:@"Synthetic."] ? 2 : [aKey hasPrefix:@"Object."] ? 1 : 0),
+					b	= ([anotherKey hasPrefix:@"Synthetic."] ? 2 : [anotherKey hasPrefix:@"Object."] ? 1 : 0);
+
+		return (a != b ? (a < b ? NSOrderedAscending : NSOrderedDescending) : [(NSString *) aKey compare:anotherKey]);
+	}];
+	theNumSettings	= (unsigned int) [theKeys count];
+	theList			= (NoteSetting *) calloc(MAX(theNumSettings, 1u), sizeof(NoteSetting));
+	if (theList == NULL)
+		return @"Settings: no memory to list them";
+
+	for (i = 0; i < theNumSettings; i++)
+	{
+		id		theValue	= [theSettings objectForKey:[theKeys objectAtIndex:i]],
+				theUsual	= [theUsualOnes objectForKey:[theKeys objectAtIndex:i]];
+
+		theList[i].itsKey = [[theKeys objectAtIndex:i] UTF8String];
+		if ([theValue isKindOfClass:[NSNumber class]] && [theUsual isKindOfClass:[NSNumber class]])
+		{
+			theList[i].itsOnOffFlag		= (CFGetTypeID((__bridge CFTypeRef) theValue) == CFBooleanGetTypeID());
+			theList[i].itsValue			= [theValue doubleValue];
+			theList[i].itsUsualValue	= [theUsual doubleValue];
+		}
+		else	//	a word, or a setting that the usual ones don't have, as the positions of a row that has its own
+		{
+			theList[i].itsWord			= [[theValue description] UTF8String];
+			theList[i].itsUsualWord		= (theUsual != nil ? [[theUsual description] UTF8String] : "not set");
+		}
+	}
+	theNumUnusual = DescribeSettings(theList, theNumSettings, theText, sizeof(theText));
+	free(theList);
+
+	return (theNumUnusual == 0 ? @"Settings: all as usual for this space" :
+			[NSString stringWithFormat:@"Settings that aren't the usual ones for this space: %@", @(theText)]);
+}
+
+- (NSString *)noteLineOnPlace
+{
+	//	The observer's place and direction, as a saved view keeps them.
+	ModelData		*md	= NULL;
+	double			thePlace[4][4];
+	bool			theMirroredFlag;
+	unsigned int	i,
+					j;
+	char			theText[NOTE_PLACE_LENGTH];
+
+	[itsModel lockModelData:&md];
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+			thePlace[i][j] = md->itsUserBodyPlacement.m[i][j];
+	theMirroredFlag = (md->itsUserBodyPlacement.itsParity == ImageNegative);
+	[itsModel unlockModelData:&md];
+
+	DescribePlace(thePlace, theMirroredFlag, theText);
+
+	return [NSString stringWithFormat:@"Place and direction (matrix, row by row): %@", @(theText)];
+}
+
+- (NSString *)noteLineOnComputer
+{
+	//	"Computer: macOS 26.7.3, Apple M1, 16 GB of memory; screen 2240 × 1260 points, 2 pixels a point; dark
+	//	colors; hover explanations on, 16-point type"
+	const NSOperatingSystemVersion	theSystem		= [[NSProcessInfo processInfo] operatingSystemVersion];
+	const double					theMemory		= (double) [[NSProcessInfo processInfo] physicalMemory] / (1024.0 * 1024.0 * 1024.0);
+	CurvedSpacesExplainer			*theExplainer	= [CurvedSpacesExplainer sharedExplainer];
+	NSScreen						*theScreen		= ([itsWindow screen] != nil ? [itsWindow screen] : [NSScreen mainScreen]);
+	const bool						theDarkFlag		= [[[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:
+														@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameDarkAqua];
+	char							theChip[128]	= "";
+	size_t							theLength		= sizeof(theChip);
+
+	if (sysctlbyname("machdep.cpu.brand_string", theChip, &theLength, NULL, 0) != 0)
+		theChip[0] = 0;
+	theChip[sizeof(theChip) - 1] = 0;
+
+	return [NSString stringWithFormat:@"Computer: macOS %ld.%ld.%ld, %@%.0f GB of memory; screen %.0f \u00D7 %.0f points, %g pixels a point%@; "
+			@"%@ colors; hover explanations %@, %g-point type",
+		(long) theSystem.majorVersion, (long) theSystem.minorVersion, (long) theSystem.patchVersion,
+		(theChip[0] != 0 ? [NSString stringWithFormat:@"%s, ", theChip] : @""), theMemory,
+		NSWidth([theScreen frame]), NSHeight([theScreen frame]), [theScreen backingScaleFactor],
+		([[NSScreen screens] count] > 1 ? [NSString stringWithFormat:@", one of %lu", (unsigned long) [[NSScreen screens] count]] : @""),
+		(theDarkFlag ? @"dark" : @"light"), ([theExplainer isOn] ? @"on" : @"off"), [theExplainer textSize]];
+}
+
+- (void)setMotionHeld:(bool)aFlag
+{
+	//	Added January 2027 (version 6.3.17):  while a note is being written nothing moves, neither the flight and
+	//	the turning objects of the main view nor the Deep Field's zoom, and the game controller rests.  All of it
+	//	goes on afterwards as it was.  A movie being recorded goes on meanwhile.
+	itsNoteHoldFlag = aFlag;
+	[itsDeepField setMotionHeld:aFlag];
+	[self applyNoteHold];
+}
+
+- (bool)motionIsHeld
+{
+	ModelData	*md	= NULL;
+	bool		theHeldFlag;
+
+	[itsModel lockModelData:&md];
+	theHeldFlag = md->itsMotionHeldFlag;
+	[itsModel unlockModelData:&md];
+
+	return theHeldFlag;
+}
+
+- (void)applyNoteHold
+{
+	ModelData	*md	= NULL;
+
+	[itsModel lockModelData:&md];
+	md->itsMotionHeldFlag = (itsNoteHoldFlag && itsMovieRecorder == nil);
+	[itsModel unlockModelData:&md];
+}
+
 - (void)showSavedViewProblem:(NSString *)aTitle text:(NSString *)aText
 {
 	NSAlert	*theAlert;
@@ -12651,6 +12958,8 @@ static NSString *FillPopoverTitle(
 			return;
 		}
 		self->itsMovieRecorder = theRecorder;
+		[self applyNoteHold];	//	version 6.3.17
+		[[CurvedSpacesNotebook sharedNotebook] motionDidChange];
 		[self->itsCurvedSpacesView setMovieRecorder:theRecorder];
 
 		//	Draw a frame now, so the movie starts even if nothing moves.
@@ -12675,6 +12984,8 @@ static NSString *FillPopoverTitle(
 
 	[itsCurvedSpacesView setMovieRecorder:nil];	//	no more frames
 	itsMovieRecorder = nil;
+	[self applyNoteHold];	//	version 6.3.17
+	[[CurvedSpacesNotebook sharedNotebook] motionDidChange];
 	[self refreshRecordingTitle];
 
 	theDone = dispatch_semaphore_create(0);

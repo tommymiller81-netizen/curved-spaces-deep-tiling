@@ -7,7 +7,8 @@
 #	fields' images:  each unzips to the program, signed;  the program with the fields holds the 11
 #	images, and the program alone holds none;  and both have the same executable, but for its
 #	signature.  Since version 6.3.16 it also checks the release's third file, version.json, which
-#	names the version that both copies of the program have.
+#	names the version that both copies of the program have, and since version 6.3.17 that neither
+#	copy is the kind whose notes go to Claude (NOTES_FOR_CLAUDE in build-mac.sh).
 #
 #	Usage:	bash check-release-files.sh <the folder of the release's files>
 #
@@ -64,10 +65,16 @@ for theCopy in full alone; do
 	[ -n "$theVersion" ] && [ "$theFile" = "{\"version\":\"$theVersion\"}" ] \
 		|| fail "$theCopy:  the program's version is $theVersion, and version.json holds:  $theFile"
 done
+for theCopy in full alone; do
+	if /usr/libexec/PlistBuddy -c "Print :NotesForClaude" "$theScratch/$theCopy/$APP_NAME.app/Contents/Info.plist" > /dev/null 2>&1; then
+		fail "$theCopy:  its notes are for Claude, which a released copy's aren't"
+	fi
+done
 [ "$(basename "$theFull")"  = "Curved.Spaces.Deep.Tiling.v$theVersion.zip" ]              || fail "the zip file with the fields is named $(basename "$theFull")"
 [ "$(basename "$theAlone")" = "Curved.Spaces.Deep.Tiling.v$theVersion.program.only.zip" ] || fail "the program-only zip file is named $(basename "$theAlone")"
 
 echo "release files:  $(basename "$theFull"), $(du -sk "$theFull" | cut -f1) KB, $theCount images;  $(basename "$theAlone"), $(du -sk "$theAlone" | cut -f1) KB, no images"
 [ "$FAILED" = "0" ] && echo "release files:  both unzip to the program, signed, with the same executable"
 [ "$FAILED" = "0" ] && echo "release files:  version.json holds $theFile, the version of both"
+[ "$FAILED" = "0" ] && echo "release files:  neither copy's notes mention Claude"
 exit "$FAILED"

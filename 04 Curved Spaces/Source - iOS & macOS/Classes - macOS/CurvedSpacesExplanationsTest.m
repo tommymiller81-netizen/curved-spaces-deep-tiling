@@ -17,6 +17,8 @@
 //			name shows that;  the second brings every setting, every window and the view back to what they
 //			were.  Each click hides the explanation, and a move of the pointer brings it back;
 //		-	gives a command another key in the Settings window, step by step;
+//		-	writes notes, while the view stands still, keeps one for later and copies another, and goes back
+//			to the view of the first (version 6.3.17);
 //		-	lays the Deep Tiling panel out for screens too low for it, where its contents scroll;
 //		-	makes every choice on the Preferences page, and looks for it in the program.
 //
@@ -36,6 +38,7 @@
 #import "CurvedSpacesDeepField.h"
 #import "CurvedSpacesExplainer.h"
 #import "CurvedSpacesMapsWindow.h"
+#import "CurvedSpacesNotebook.h"
 #import "CurvedSpacesPreferences.h"
 #import "CurvedSpacesSavedViews.h"
 #import "CurvedSpacesSettings.h"
@@ -65,6 +68,7 @@
 - (void)applySettingInPlace:(NSString *)aKey value:(id)aValue;
 - (NSDictionary *)contentsForSavedView;
 - (bool)openSavedView:(NSDictionary *)aContents named:(NSString *)aName;
+- (bool)motionIsHeld;
 @end
 @interface DeepFieldWindowController (ExplanationsTestNeeds)
 - (void)changeScaleAndNorth;
@@ -294,15 +298,23 @@ static NSWindow *PanelNow(void)				{ return [gController valueForKey:@"itsDeepTi
 static DeepFieldWindowController *Field(void)	{ return [gController valueForKey:@"itsDeepField"]; }
 static CurvedSpacesMapsWindowController *Maps(void)	{ return [gController valueForKey:@"itsMaps"]; }
 static NSWindow *MainWindow(void)			{ return [gController valueForKey:@"itsWindow"]; }
+static CurvedSpacesNotebook *Notebook(void)	{ return [CurvedSpacesNotebook sharedNotebook]; }
+
+static NSString *OwnExplanation(NSView *aView)	//	a box of several lines has its scroll view's
+{
+	return [([aView isKindOfClass:[NSTextView class]] ? [aView enclosingScrollView] : aView) explanation];
+}
 
 static bool IsControl(NSView *aView)
 {
 	//	A button, a list, a box, a slider or a field to type in;  a label that names one ("Field of view:");
-	//	and whatever else has been given an explanation.
+	//	and whatever else has been given an explanation, as a box of several lines and a picture may be.
 	NSString	*theText;
 
-	if ([aView isKindOfClass:[NSScroller class]] || [aView isKindOfClass:[NSImageView class]])
+	if ([aView isKindOfClass:[NSScroller class]])
 		return false;
+	if ([aView isKindOfClass:[NSImageView class]] || [aView isKindOfClass:[NSTextView class]])
+		return OwnExplanation(aView) != nil;
 	if ([aView isKindOfClass:[NSTextField class]])
 	{
 		theText = [(NSTextField *) aView stringValue];
@@ -378,6 +390,9 @@ static NSString *NameOf(NSView *aView)	//	for messages
 	else
 	if ([aView isKindOfClass:[NSTextField class]])
 		theText = [(NSTextField *) aView stringValue];
+	else
+	if ([aView isKindOfClass:[NSTextView class]] || [aView isKindOfClass:[NSImageView class]])
+		theText = OwnExplanation(aView);
 	if ([theText length] > 60)
 		theText = [[theText substringToIndex:60] stringByAppendingString:@"…"];
 	return [NSString stringWithFormat:@"%@%@“%@”%@", (theLabel != nil && ! [theText hasSuffix:@":"] ? theLabel : @""),
@@ -433,7 +448,7 @@ static NSString *KindOf(NSView *aView)
 	//	The same for a control that a window has made anew:  the window, the class, the name and the explanation,
 	//	without what changes meanwhile (the field in the Deep Field window's title, and what the explanation says of now)
 	NSString	*theWindow		= [[[[aView window] title] componentsSeparatedByString:@":"] firstObject],
-				*theExplanation	= [[[aView explanation] componentsSeparatedByString:@" Now "] firstObject];
+				*theExplanation	= [[OwnExplanation(aView) componentsSeparatedByString:@" Now "] firstObject];
 
 	return [NSString stringWithFormat:@"%@ | %@ | %@", theWindow, NameOf(aView), theExplanation];
 }
@@ -679,6 +694,11 @@ static bool ExplanationShows(NSPoint aPoint)	//	that of the control at the point
 	});
 }
 
+static bool IsListOrTextBox(NSView *aView)	//	which may be larger than its explanation, and than the window that shows it
+{
+	return [aView isKindOfClass:[NSTableView class]] || [aView isKindOfClass:[NSTextView class]];
+}
+
 static void CheckShownExplanation(NSString *aName, NSPoint aPoint, bool aListFlag, bool aWholeLabelFlag)
 {
 	//	It's one or two plain sentences (or a label's own words, where the label has no room for them), its
@@ -733,11 +753,11 @@ static bool RestOn(NSView *aView)	//	false if the control has gone, because its 
 			[Explainer() explanationAtPoint:thePoint controlFrame:NULL], [Explainer() shownExplanation], NSStringFromPoint([NSEvent mouseLocation]));
 		return true;
 	}
-	theOwn = [aView explanation];
+	theOwn = OwnExplanation(aView);
 	if (theOwn != nil && ! [aView isKindOfClass:[NSTableView class]])
 		CHECK([[Explainer() shownExplanation] hasPrefix:theOwn], @"%@:  another text shows (“%@” for “%@”)", theName, [Explainer() shownExplanation], theOwn);
 	theLabelFlag = [aView isKindOfClass:[NSTextField class]] && ! [(NSTextField *) aView isEditable] && [theOwn isEqualToString:[(NSTextField *) aView stringValue]];
-	CheckShownExplanation(theName, thePoint, [aView isKindOfClass:[NSTableView class]], theLabelFlag);
+	CheckShownExplanation(theName, thePoint, IsListOrTextBox(aView), theLabelFlag);
 	return true;
 }
 
@@ -891,7 +911,7 @@ static void CheckAllInReach(NSView *aView)	//	the pointer can touch each control
 		}
 		CHECK([Explainer() explanationAtPoint:thePoint controlFrame:NULL] != nil, @"%@:  it has no explanation there", NameOf(theControl));
 		thePart = NSIntersectionRect([theControl visibleRect], [theControl bounds]);
-		if ( ! [theControl isKindOfClass:[NSTableView class]] )
+		if ( ! IsListOrTextBox(theControl) )
 			CHECK(NSWidth(thePart) >= NSWidth([theControl bounds]) - 1.0 && NSHeight(thePart) >= NSHeight([theControl bounds]) - 1.0,
 				@"%@:  a part of it is cut off (%@ of %@ show)", NameOf(theControl), NSStringFromRect(thePart), NSStringFromRect([theControl bounds]));
 	}
@@ -1753,9 +1773,12 @@ static void TestStart(void)
 	[theHelp close];
 	RunFor(0.3);
 
-	//	The test's own folder for saved views;  and the Deep Field's two switches on, so that the program does
-	//	nothing ahead of time, and the windows change only by the test's own clicks.
+	//	The test's own folders for saved views and notes, and a clipboard of its own;  and the Deep Field's two
+	//	switches on, so that the program does nothing ahead of time, and the windows change only by the test's own
+	//	clicks.
 	[[CurvedSpacesSavedViews sharedViews] setFolder:[gFolder stringByAppendingPathComponent:@"Saved Views"]];
+	[Notebook() setFolder:[gFolder stringByAppendingPathComponent:@"Notes"]];
+	[Notebook() setPasteboard:[NSPasteboard pasteboardWithUniqueName]];
 	[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kPrefSaveDownloads];
 	[[NSUserDefaults standardUserDefaults] setBool:YES forKey:kPrefSaveDiskSpace];
 }
@@ -2450,6 +2473,256 @@ static void TestMaps(void)
 	RunFor(0.2);
 }
 
+static NSString *PathOfSpace(NSString *aFile)	//	within the program's Sample Spaces
+{
+	return [[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"] stringByAppendingPathComponent:aFile];
+}
+
+static bool OpenSpaceHere(NSString *aFile)
+{
+	[gController openSpaceWithSavedState:PathOfSpace(aFile)];
+	return WaitUntil(60.0, ^bool(void) { return ! IsBusy() && [[gController valueForKey:@"itsGeneratorFilePath"] isEqual:PathOfSpace(aFile)]; });
+}
+
+static void SetSpeed(double aSpeed)	//	0 to rest
+{
+	GeometryGamesModel	*theModel	= [gController valueForKey:@"itsModel"];
+	ModelData			*md			= NULL;
+
+	[theModel lockModelData:&md];
+	md->itsUserSpeed = aSpeed;
+	md->itsChangeCount++;
+	[theModel unlockModelData:&md];
+}
+
+static double Flight(double aSeconds)	//	how far the view gets meanwhile:  the largest change of a number of its placement
+{
+	GeometryGamesModel	*theModel	= [gController valueForKey:@"itsModel"];
+	ModelData			*md			= NULL;
+	Matrix				theOld,
+						theNew;
+	double				theFlight	= 0.0;
+	unsigned int		i,
+						j;
+
+	[theModel lockModelData:&md];
+	theOld = md->itsUserBodyPlacement;
+	[theModel unlockModelData:&md];
+	RunFor(aSeconds);
+	[theModel lockModelData:&md];
+	theNew = md->itsUserBodyPlacement;
+	[theModel unlockModelData:&md];
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+			theFlight = fmax(theFlight, fabs(theNew.m[i][j] - theOld.m[i][j]));
+	return theFlight;
+}
+
+static NSTextView *NoteWords(void)	//	the box in the window Write a Note
+{
+	return [Notebook() valueForKey:@"itsWords"];
+}
+
+static void WriteNote(NSString *aText)	//	in that window, which opens if need be, after what is there
+{
+	if ( ! [[Notebook() noteWindow] isVisible] )
+		ChooseCommand(@selector(commandWriteNote:));
+	[[Notebook() noteWindow] makeKeyAndOrderFront:nil];
+	[[Notebook() noteWindow] makeFirstResponder:NoteWords()];
+	[NoteWords() setSelectedRange:NSMakeRange([[NoteWords() string] length], 0)];
+	[NoteWords() insertText:aText replacementRange:NSMakeRange(NSNotFound, 0)];
+	RunFor(0.2);
+}
+
+static NSString *MomentOfNote(void)	//	what the program adds to the note in that window by itself
+{
+	return [(NSDictionary *) [Notebook() valueForKey:@"itsMoment"] objectForKey:kNoteMoment];
+}
+
+static NSString *LineThatBegins(NSString *aText, NSString *aBeginning)	//	or nil
+{
+	for (NSString *theLine in [aText componentsSeparatedByString:@"\n"])
+		if ([theLine hasPrefix:aBeginning])
+			return theLine;
+	return nil;
+}
+
+static NSString *CopiedText(void)	//	from the test's own clipboard
+{
+	return [[Notebook() pasteboard] stringForType:NSPasteboardTypeString];
+}
+
+static void TestMotionOfNotes(void)
+{
+	//	Nothing moves while the keyboard writes to the note window, and the view flies on as soon as it doesn't.
+	double	theFlight;
+
+	gWhere = @"Write a Note, in flight";
+	[MainWindow() makeKeyAndOrderFront:nil];
+	SetSpeed(0.05);
+	RunFor(0.2);
+	theFlight = Flight(0.5);
+	CHECK(theFlight > 1.0e-4 && ! [gController motionIsHeld], @"the view flies before (by %g in half a second)", theFlight);
+	ChooseCommand(@selector(commandWriteNote:));
+	theFlight = Flight(0.5);
+	CHECK([[Notebook() noteWindow] isKeyWindow] && theFlight < 1.0e-9 && [gController motionIsHeld], @"it stands still once the window opens (%g)", theFlight);
+	CHECK([LineThatBegins(MomentOfNote(), @"View: flying forward at speed 0.05") length] > 0, @"the note says how fast it flew (“%@”)", LineThatBegins(MomentOfNote(), @"View: "));
+	[MainWindow() makeKeyWindow];
+	theFlight = Flight(0.5);
+	CHECK(theFlight > 1.0e-4, @"it flies on while the main window has the keyboard (by %g)", theFlight);
+	[[Notebook() noteWindow] makeKeyWindow];
+	theFlight = Flight(0.5);
+	CHECK(theFlight < 1.0e-9, @"and stands still again back at the note (%g)", theFlight);
+	ChooseCommand(@selector(commandWriteNote:));
+	theFlight = Flight(0.5);
+	CHECK( ! [[Notebook() noteWindow] isVisible] && theFlight > 1.0e-4 && ! [gController motionIsHeld], @"chosen again, the command closes the window, and the view flies on (by %g)", theFlight);
+	SetSpeed(0.0);
+	RunFor(0.2);
+}
+
+static NSDictionary *ViewNowShown(void)	//	the space's file, its settings, your place and direction
+{
+	NSDictionary	*theWhole	= Snapshot();
+
+	return @{@"space": [[theWhole[@"space"] description] lastPathComponent], @"view": theWhole[@"view"], @"settings": theWhole[@"settings"]};
+}
+
+static void TestNotes(void)
+{
+	//	Write a Note and My Notes, with the program's own view behind them, where the test of the two windows alone
+	//	(test 31) has only a stand-in.
+	NSString			*theSpace	= [gController valueForKey:@"itsGeneratorFilePath"],
+						*theMoment,
+						*theLine;
+	id					theUsualField	= [gController currentSettings][@"FieldOfView"];
+	const bool			theClaudeFlag	= [Notebook() forClaude];
+	NSWindow			*theList,
+						*theWindow;
+	NSTableView			*theTable;
+	NSButton			*theButton;
+	NSDictionary		*theBefore;
+	NSArray<NSString *>	*theDifferences;
+
+	gWhere = @"My Notes";
+	[Notebook() setForClaude:false];	//	at first as in any other copy of the program
+	HidePanels(true);
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	ChooseCommand(@selector(commandMyNotes:));
+	theList = [Notebook() listWindow];
+	CHECK([theList isVisible] && [theList isKeyWindow] && [[Notebook() noteList] count] == 0, @"it opens, with no note in it");
+	CheckOnScreen(theList);
+	FitOnScreen(theList);
+	RestOnAllIn([theList contentView], @"My Notes, with none written");
+	CheckSmallest(theList, nil);
+	[theList close];
+	RunFor(0.3);
+
+	TestMotionOfNotes();
+
+	//	The window, with nothing written, and what the program notes by itself
+	gWhere = @"Write a Note";
+	[gController applySettingInPlace:@"FieldOfView" value:@71.0];
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	ChooseCommand(@selector(commandWriteNote:));
+	theWindow = [Notebook() noteWindow];
+	CHECK([theWindow isVisible] && [theWindow isKeyWindow] && [theWindow firstResponder] == NoteWords(), @"it opens, ready to write in");
+	CheckOnScreen(theWindow);
+	theMoment = MomentOfNote();
+	for (NSString *theBeginning in @[@"Written: ", @"Space: ", @"Windows: main view (in front)", @"View: at rest; ", @"Settings that aren't the usual ones for this space: ",
+										@"Place and direction", @"Computer: macOS "])
+		CHECK(LineThatBegins(theMoment, theBeginning) != nil, @"the program notes “%@…” (“%@”)", theBeginning, theMoment);
+	theLine = LineThatBegins(theMoment, @"Space: ");
+	CHECK([theLine hasSuffix:[theSpace lastPathComponent]] && [theLine rangeOfString:NSHomeDirectory()].location == NSNotFound, @"it names the space by its file within the sample spaces (“%@”)", theLine);
+	theLine = LineThatBegins(theMoment, @"Settings ");
+	CHECK([theLine rangeOfString:@"FieldOfView"].location != NSNotFound && [theLine rangeOfString:@"71"].location != NSNotFound, @"and the field of view that was changed (“%@”)", theLine);
+	for (NSString *theName in @[NSUserName(), NSFullUserName(), NSHomeDirectory()])
+		CHECK([theName length] < 5 || [theMoment rangeOfString:theName].location == NSNotFound, @"and neither the user nor a folder of the user's");
+	CHECK([[Notebook() valueForKey:@"itsMoment"] objectForKey:kNotePicture] != nil && [[Notebook() valueForKey:@"itsMoment"] objectForKey:kNoteView] != nil,
+		@"with a picture, and the view itself");
+	FitOnScreen(theWindow);
+	RestOnAllIn([theWindow contentView], @"Write a Note, with nothing written");
+	PressAllTwice([theWindow contentView], @"Write a Note");	//	(My Notes…, which is colored while the list is in sight)
+
+	//	With words in it, and a key that types there and does nothing else.  From here on as in a copy of the program
+	//	whose notes go to Claude, whose two buttons for copying have another name and another explanation.
+	[Notebook() setForClaude:true];
+	WriteNote(@"The first note, which waits");
+	PressBackslash();
+	CHECK([[NoteWords() string] isEqualToString:@"The first note, which waits\\"] && [Explainer() isOn], @"\\ is typed there, and the explanations stay on (“%@”)", [NoteWords() string]);
+	for (NSView *theControl in ControlsIn([theWindow contentView]))	//	now they can all be used, and say so
+		[gVisited removeObject:theControl];
+	RestOnAllIn([theWindow contentView], @"Write a Note, with some words");
+	theButton = ButtonTitled([theWindow contentView], @"Copy for Claude");
+	CHECK(theButton != nil && ButtonTitled([theWindow contentView], @"Copy Note") == nil && RestOn(theButton), @"the button says “Copy for Claude”");
+	WritePicture(@"explanation-note.jpg", theWindow);
+	CheckSmallest(theWindow, nil);
+
+	//	Defer keeps the note and copies nothing.
+	gWhere = @"Write a Note";
+	theBefore	= ViewNowShown();
+	theButton	= ButtonTitled([theWindow contentView], @"Defer");
+	ClickWithPointer(theButton, NameOf(theButton), @"first");
+	CHECK( ! [theWindow isVisible] && [[Notebook() noteList] count] == 1 && [Notebook() numberWaiting] == 1 && CopiedText() == nil,
+		@"Defer keeps the note, which waits, and copies nothing (%lu, %u, “%@”)", (unsigned long) [[Notebook() noteList] count], [Notebook() numberWaiting], CopiedText());
+
+	//	Another one, in another space, is copied at once.
+	CHECK(OpenSpaceHere(@"Flat/Torus Hexagonal.gen"), @"another space opens");
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	WriteNote(@"The second note, which is copied");
+	theButton = ButtonTitled([theWindow contentView], @"Copy for Claude");
+	ClickWithPointer(theButton, NameOf(theButton), @"first");
+	CHECK([CopiedText() rangeOfString:@"The second note, which is copied"].location != NSNotFound && [CopiedText() rangeOfString:@"Torus Hexagonal.gen"].location != NSNotFound
+	   && [CopiedText() rangeOfString:@"The first note"].location == NSNotFound, @"one press copies the note with its moment, and no other (“%@”)", CopiedText());
+	CHECK( ! [theWindow isVisible] && [[Notebook() noteList] count] == 2 && [Notebook() numberWaiting] == 1, @"and it's kept, as one that doesn't wait");
+
+	//	The list, with the older note selected, the one that waits
+	gWhere = @"My Notes";
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	ChooseCommand(@selector(commandMyNotes:));
+	theTable = [Notebook() valueForKey:@"itsTable"];
+	CHECK([theTable numberOfRows] == 2, @"both notes are in the list (%ld rows)", (long) [theTable numberOfRows]);
+	[theTable selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+	RunFor(0.3);
+	for (NSView *theControl in ControlsIn([theList contentView]))
+		[gVisited removeObject:theControl];
+	RestOnAllIn([theList contentView], @"My Notes, with one selected");
+	theButton = ButtonTitled([theList contentView], @"Show This View");
+	CHECK(theButton != nil && ButtonTitled([theList contentView], @"Copy for Claude") != nil && RestOn(theButton), @"the list has both buttons");
+	WritePicture(@"explanation-my-notes.jpg", theList);
+	CheckSmallest(theList, nil);
+
+	//	Its view comes back:  the other space, with the settings, the place and the direction.
+	gWhere = @"My Notes";
+	theButton = ButtonTitled([theList contentView], @"Show This View");
+	ClickWithPointer(theButton, NameOf(theButton), @"first");
+	CHECK(WaitUntil(60.0, ^bool(void) { return ! IsBusy(); }), @"the space of its view is built");
+	RunFor(0.3);
+	theDifferences = Differences(theBefore, ViewNowShown());
+	CHECK([theDifferences count] == 0, @"Show This View brings back the space, the settings, the place and the direction (%@)", FirstOf(theDifferences));
+
+	//	And it's copied later, from here.
+	[theList makeKeyAndOrderFront:nil];
+	RunFor(0.3);
+	theButton = ButtonTitled([theList contentView], @"Copy All Waiting");
+	ClickWithPointer(theButton, NameOf(theButton), @"first");
+	CHECK([CopiedText() rangeOfString:@"The first note, which waits"].location != NSNotFound && [CopiedText() rangeOfString:@"The second note"].location == NSNotFound
+	   && [Notebook() numberWaiting] == 0, @"Copy All Waiting copies the note that waits, and it alone (“%@”)", CopiedText());
+	PutPointerAway();
+	[theList close];
+	RunFor(0.3);
+
+	[gController applySettingInPlace:@"FieldOfView" value:theUsualField];
+	[[Notebook() pasteboard] releaseGlobally];
+	[Notebook() setPasteboard:nil];	//	(the rest of the test copies no note)
+	[Notebook() setForClaude:theClaudeFlag];
+	[MainWindow() makeKeyAndOrderFront:nil];
+	HidePanels(false);
+}
+
 //	What a table is told of its chosen row and of its rows, and who changes the choice:  for the messages when a
 //	check fails.  (In this test's first runs on GitHub's Mac no command stayed chosen:  the list had no rows.)
 static __weak NSTableView			*gWatchedTable	= nil;
@@ -3015,7 +3288,7 @@ static void TestMenus(void)
 		@selector(commandWireframes:), @selector(commandDimming:), @selector(commandLightBackground:), @selector(commandFlatComparison:),
 		@selector(commandSyntheticField:), @selector(commandBesideRealField:), @selector(commandMaps:), @selector(commandSavedViews:),
 		@selector(commandDeepField:), @selector(commandDeepFieldDownloads:), @selector(commandCheatSheet:), @selector(commandSettings:),
-		@selector(commandDeepTilingPanel:), @selector(commandHoverExplanations:)
+		@selector(commandDeepTilingPanel:), @selector(commandHoverExplanations:), @selector(commandWriteNote:), @selector(commandMyNotes:)
 	};
 	NSMenu				*theMenu;
 	NSMutableArray		*theHelpTags	= [NSMutableArray array];
@@ -3051,7 +3324,7 @@ static bool IsOfThisProgram(NSView *aView)	//	as against the controls in macOS's
 {
 	id	theTarget;
 
-	if ([aView explanation] != nil)
+	if (OwnExplanation(aView) != nil)
 		return true;
 	theTarget = ([aView isKindOfClass:[NSControl class]] ? [(NSControl *) aView target] : nil);
 	return theTarget != nil && [NSBundle bundleForClass:[theTarget class]] == [NSBundle mainBundle];
@@ -3385,37 +3658,33 @@ static void TestSecondLaunch(void)
 #pragma mark the user's work, kept through an update
 
 //	A later version takes the place of the program's file, and what the user has made is kept apart from that file.  The
-//	first launch ends with some work:  a place in a space, with settings of its own, a saved view and a key of one's own,
-//	beside the choices on the Preferences page.  A copy of the program with a later version makes the next launch (see
+//	first launch ends with some work:  a place in a space, with settings of its own, a saved view, a key of one's own, a
+//	note that waits, and since the program quits while the next one is being written, words that aren't finished, beside
+//	the choices on the Preferences page.  A copy of the program with a later version makes the next launch (see
 //	explanations.sh), and must find all of it.
 
 #define WORK_VIEW_NAME	@"Before the update"
+#define WORK_NOTE		@"A note from before the update"
+#define WORK_NEXT_NOTE	@"Words that weren't finished before the update"
 
 static NSString *OwnVersion(void)
 {
 	return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
 }
 
-static NSString *PathOfSpace(NSString *aFile)	//	within the program's Sample Spaces
-{
-	return [[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"] stringByAppendingPathComponent:aFile];
-}
-
-static bool OpenSpaceHere(NSString *aFile)
-{
-	[gController openSpaceWithSavedState:PathOfSpace(aFile)];
-	return WaitUntil(60.0, ^bool(void) { return ! IsBusy() && [[gController valueForKey:@"itsGeneratorFilePath"] isEqual:PathOfSpace(aFile)]; });
-}
-
 static NSDictionary *WorkNow(void)	//	as a property list, which the next launch can read
 {
 	NSDictionary		*theWhole	= Snapshot();
-	NSMutableDictionary	*theViews	= [NSMutableDictionary dictionary];
+	NSMutableDictionary	*theViews	= [NSMutableDictionary dictionary],
+						*theNotes	= [NSMutableDictionary dictionary];
 
 	for (NSDictionary *theView in [[CurvedSpacesSavedViews sharedViews] savedViewList])
 		theViews[theView[kSavedViewEntryName]] = [NSString stringWithFormat:@"%@, %@", theView[kSavedViewEntrySpaceName], theView[kSavedViewEntryDate]];
+	for (NSDictionary *theNote in [Notebook() noteList])
+		theNotes[[theNote[kNotePath] lastPathComponent]] = [NSString stringWithFormat:@"%@ | %@ | %@ | %@", theNote[kNoteWords], theNote[kNoteMoment], theNote[kNoteWritten],
+																(theNote[kNoteCopied] != nil ? @"copied" : @"waits")];
 	return @{@"space":	[[theWhole[@"space"] description] lastPathComponent],	@"place":	theWhole[@"view"],	@"settings":	theWhole[@"settings"],
-			@"panel":	theWhole[@"panel"],		@"choices and keys":	theWhole[@"saved"],		@"saved views":	theViews};
+			@"panel":	theWhole[@"panel"],		@"choices and keys":	theWhole[@"saved"],		@"saved views":	theViews,		@"notes":	theNotes};
 }
 
 static void TestLeaveWork(void)
@@ -3457,7 +3726,13 @@ static void TestLeaveWork(void)
 	[[CurvedSpacesControlSettings sharedSettings] setShortcut:theKey forCommand:CommandWireframes];
 	RunFor(0.3);
 
-	theWork = @{@"version": OwnVersion(), @"program": [[NSBundle mainBundle] bundlePath], @"work": WorkNow()};
+	WriteNote(WORK_NOTE);
+	Press(ButtonTitled([[Notebook() noteWindow] contentView], @"Defer"));
+	CHECK([Notebook() numberWaiting] == 1, @"a note waits (%u)", [Notebook() numberWaiting]);
+	WriteNote(WORK_NEXT_NOTE);	//	(and the program quits while its window is open)
+	CHECK([[NoteWords() string] isEqualToString:WORK_NEXT_NOTE] && MomentOfNote() != nil, @"the next one is being written");
+
+	theWork = @{@"version": OwnVersion(), @"program": [[NSBundle mainBundle] bundlePath], @"work": WorkNow(), @"moment": MomentOfNote()};
 	CHECK([theWork writeToFile:[gFolder stringByAppendingPathComponent:@"work.plist"] atomically:YES], @"the work is noted for the next launch");
 }
 
@@ -3486,9 +3761,22 @@ static void TestWorkIsThere(void)
 		[NSApp activateIgnoringOtherApps:YES];
 	CHECK(WaitUntil(8.0, ^bool(void) { return [NSApp isActive]; }), @"the program is in front");
 	[[CurvedSpacesSavedViews sharedViews] setFolder:[gFolder stringByAppendingPathComponent:@"Saved Views"]];
+	[Notebook() setFolder:[gFolder stringByAppendingPathComponent:@"Notes"]];
 	CHECK(WaitUntil(60.0, ^bool(void) { return ! IsBusy() && [gController valueForKey:@"itsGeneratorFilePath"] != nil; }), @"a space opens");
 	theDifferences = Differences(theWork, WorkNow());
-	CHECK([theDifferences count] == 0, @"the space, the place in it, its settings, the panel, the keys, the choices and the saved views are as they were left (%@)", FirstOf(theDifferences));
+	CHECK([theDifferences count] == 0, @"the space, the place in it, its settings, the panel, the keys, the choices, the saved views and the notes are as they were left (%@)",
+		FirstOf(theDifferences));
+	CHECK([(NSDictionary *) theWork[@"notes"] count] == 3 && [Notebook() numberWaiting] == 1, @"three notes, one of which waits (%lu, %u)",
+		(unsigned long) [(NSDictionary *) theWork[@"notes"] count], [Notebook() numberWaiting]);
+
+	//	The words that weren't finished are in their window again, with the moment at which they were begun.
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.3);
+	ChooseCommand(@selector(commandWriteNote:));
+	CHECK([[NoteWords() string] isEqualToString:WORK_NEXT_NOTE], @"the words that weren't finished are there (“%@”)", [NoteWords() string]);
+	CHECK([MomentOfNote() isEqual:theNote[@"moment"]], @"with their moment (“%@”)", MomentOfNote());
+	ChooseCommand(@selector(commandWriteNote:));
+	CHECK( ! [[Notebook() noteWindow] isVisible], @"the window closes again");
 
 	//	The key of one's own works, and works again.
 	[MainWindow() makeKeyAndOrderFront:nil];
@@ -3570,6 +3858,7 @@ static void WatchForHang(void)
 		{1, "the downloads",			TestDownloads},
 		{1, "the saved views",			TestSavedViews},
 		{1, "the maps",					TestMaps},
+		{1, "the notes",				TestNotes},
 		{1, "the settings",				TestSettings},
 		{1, "the sheets",				TestSheets},
 		{1, "the About window",			TestAbout},

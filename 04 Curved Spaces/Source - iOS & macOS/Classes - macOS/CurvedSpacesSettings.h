@@ -64,6 +64,12 @@ extern KeyShortcut	ShortcutFromEvent(NSEvent *anEvent);
 extern NSString		*KeyEquivalentForShortcut(KeyShortcut aShortcut, NSEventModifierFlags *aModifierMask);
 extern NSString		*ShortcutDisplayString(KeyShortcut aShortcut);	//	"⌥⌘F", or "" for none
 
+//	Since version 6.3.17:  Command-X, C, V, A and Z, and Shift-Command-Z, edit the text that is being written in
+//	aWindow, or copy what is selected there.  (The program has no Edit menu, whose keys do this in other
+//	programs, and Command-C alone copies the main view's picture.)  Returns false, and does nothing, for any
+//	other key and when no text is being edited.  CurvedSpacesExplainer.m sees every key first, and asks this.
+extern bool			EditWithShortcut(KeyShortcut aShortcut, NSWindow *aWindow);
+
 //	The menu bar's item for a command (CommandInfo's action and tag), or nil;
 //	and the menu bar's keys set from the settings.
 extern NSMenuItem	*MenuItemForCommand(NSMenu *aMenu, Command aCommand);

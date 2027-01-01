@@ -677,9 +677,9 @@ static NSSize TextSize(
 
 - (NSEvent *)eventArrives:(NSEvent *)anEvent
 {
-	ExplanationPressKind	theKind	= PressClick;
+	ExplanationPressKind	theKind		= PressClick;
 	ExplanationKeyPlace		thePlace;
-	KeyShortcut				theKey;
+	KeyShortcut				theKey		= NO_SHORTCUT;
 
 	if ([anEvent type] == NSEventTypeKeyDown)
 	{
@@ -709,6 +709,12 @@ static NSSize TextSize(
 		PressForExplanations(&itsMemory, theKind);
 		[self hideBox];
 	}
+
+	//	Added January 2027 (version 6.3.17):  the keys that edit text, such as Command-V, go to the text that is
+	//	being written, before the menus see them.
+	if ([anEvent type] == NSEventTypeKeyDown && ! itsWaitsForKeyFlag && EditWithShortcut(theKey, [NSApp keyWindow]))
+		return nil;
+
 	return anEvent;
 }
 

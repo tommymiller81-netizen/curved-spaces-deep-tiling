@@ -1064,6 +1064,11 @@ struct ModelData
 	//	When the user pauses the motion, remember the previous speed.
 	double			itsPrePauseUserSpeed;
 
+	//	Added January 2027 (version 6.3.17):  while a note is being written the view stands still.
+	//	The flight and the centerpiece's turning rest, but keep their speeds, so that they go on
+	//	afterwards as before.
+	bool			itsMotionHeldFlag;
+
 	//	Added November 2026 (version 6):  the starting view of the Space tab's spaces,
 	//	computed by ComputeStartingPlacement() when such a space is loaded
 	//	(see SetStartingPlacement()).  Other spaces start where Weeks' program does.

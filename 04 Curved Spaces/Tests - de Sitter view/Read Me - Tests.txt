@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.16)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.17)
 =========================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -17,9 +17,10 @@ the view shows (test 22), and since version 6.3.14 the maps (test 23) and, in
 the program itself on GitHub's Mac, their window (test 24), and since version
 6.3.15 the hover explanations (tests 25 and 26) and, in the program itself on
 GitHub's Mac, every button, list and box, with the Mac's real pointer (test
-27), and since version 6.3.16 whether a newer version is out:  the comparison
+27), since version 6.3.16 whether a newer version is out:  the comparison
 (test 28) and, on GitHub's Mac, the look for one and what the program shows of
-it (test 29).
+it (test 29), and since version 6.3.17 the notes:  their words (test 30) and,
+on GitHub's Mac, their windows, their files and the copying (test 31).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -71,9 +72,11 @@ minutes 4 seconds, on the same computer the same day.  With version 6.3.15,
 which adds test 25, the full set took 9 minutes 26 seconds and the short set 2
 minutes 27 seconds, on the same kind of computer on 1 January 2027.  With
 version 6.3.16, which adds test 28, the full set took 9 minutes 18 seconds and
-the short set 2 minutes 29 seconds, on the same computer the same day.  Tests
-17, 22, 24, 26, 27 and 29 run on GitHub's Mac only, and give their own dates
-too.  On macOS the numbers differ a little (see "Tests on GitHub").
+the short set 2 minutes 29 seconds, on the same computer the same day.  With
+version 6.3.17, which adds test 30, the full set took 9 minutes 48 seconds and
+the short set 2 minutes 39 seconds, on the same computer the same day.  Tests
+17, 22, 24, 26, 27, 29 and 31 run on GitHub's Mac only, and give their own
+dates too.  On macOS the numbers differ a little (see "Tests on GitHub").
 
 Since version 6.3.13 run-tests.sh fills new memory with a pattern before a
 test gets it (MALLOC_PERTURB_ on Linux, MallocPreScribble on macOS).
@@ -1147,12 +1150,17 @@ What the tests check
     their actions and their keys, Shift-Command-S and Option-Command-S.  Since
     version 6.3.15 each command has an explanation, which the menus and the
     Settings show:  a good one by the rules of test 25, and no two the same.
+    Since version 6.3.17 Write a Note... and My Notes... are in the Help menu,
+    with Command-N and Option-Command-N.
     (2) Key presses:  Shift with a letter, Caps Lock, Shift-Command-/ taken as
-    Command-?, Shift-Tab, Shift with an arrow, an F key or Space;  the
-    reasons a key is refused (no Command or Control for a menu command,
-    Command for a flying key, Escape and Tab, and each of the keys that macOS
-    keeps for itself, for every command);  which key flies, with Shift,
-    Option and Control held or set, and that Command never flies.
+    Command-?, Shift-Tab, Shift with an arrow, an F key or Space;  the reasons
+    a key is refused (no Command or Control for a menu command, Command for a
+    flying key, Escape and Tab, and each of the keys that macOS keeps for
+    itself, for every command);  which key flies, with Shift, Option and
+    Control held or set, and that Command never flies.  Since version 6.3.17,
+    which keys edit text in a box:  Command-X, C, V, A and Z and
+    Shift-Command-Z, and no other of 65,535 keys with any of the 16
+    combinations of modifiers.
     (3) Keys as the menus show them and as the settings save them:  128 keys
     with all 16 combinations of modifiers must read back from their saved
     text.
@@ -1171,7 +1179,10 @@ What the tests check
     and flying do (to 2.2 x 10^-16), the scenery moves the right way on the
     screen, the observer turns but doesn't move during a telescope build,
     stays in the fundamental domain after a long move, and the keys do as
-    Weeks' keys and the trackpad did.
+    Weeks' keys and the trackpad did.  Since version 6.3.17 the flight and the
+    turning centerpiece stand still while a note is being written, also when
+    the window's size changes, and then go on from the same place at the same
+    speed.
     (7) The cheat sheet:  the same twice, its tables closed, Weeks named
     first, the version in the title and escaped, every key and button set,
     9.5-point type with the defaults and 6.175 points with every key and
@@ -1179,15 +1190,16 @@ What the tests check
     repository, "Cheat Sheet - Deep Tiling.html", must be the page that the
     program writes with the default settings.
 
-    In all, test 14 makes 24,273 checks (22,216 in version 6.3.14, 22,052 in
-    version 6.3.13, 21,732 in versions 6.3.10 to 6.3.12, 21,575 in version
-    6.3.9, 21,261 before version 6.3.7), and all pass.
+    In all, test 14 makes 24,770 checks (24,273 in versions 6.3.15 and 6.3.16,
+    22,216 in version 6.3.14, 22,052 in version 6.3.13, 21,732 in versions
+    6.3.10 to 6.3.12, 21,575 in version 6.3.9, 21,261 before version 6.3.7),
+    and all pass.
 
     To write the copy in the repository again, after a change to the page or
     to the defaults:  run the tests once (bash run-tests.sh quick), then
 
         "$TMPDIR/curved-spaces-de-sitter-tests/test-controls" cheat-sheet \
-            "../Cheat Sheet - Deep Tiling.html" 6.3.16
+            "../Cheat Sheet - Deep Tiling.html" 6.3.17
 
     with the version that build-mac.sh gives the program.  (With "all" at the
     end it writes the page with every key and button set.)  Then make the PDF
@@ -2130,7 +2142,7 @@ What the tests check
     the usual one.
 
     Last, every explanation in the program's source is read and must be such a
-    text.  (support/explanations.py finds 459, counting each side of a choice
+    text.  (support/explanations.py finds 481, counting each side of a choice
     between two.)  No control may have one of macOS's own tips, which the key
     couldn't turn off, no question's button may be without an explanation, and
     the page How to Fly must name the key.  A control that has none at all
@@ -2255,20 +2267,35 @@ What the tests check
     Once the user says no in the Preferences, or the web has the same version,
     nothing may tell of a newer one.
 
+    Notes (since version 6.3.17).  With the view in flight, Write a Note
+    opens:  the view must stand still until the main window has the keyboard,
+    or the note window closes, and then fly on.  The pointer rests on every
+    control of the two windows, with nothing written and with something, first
+    as in a copy of the program for anyone and then as in one for Claude.
+    What the program adds must name the space, the settings that were changed,
+    the windows and the speed, and neither the user nor a folder of the
+    user's.  One note is deferred, which must copy nothing;  another, in
+    another space, is copied, which must copy it alone.  Show This View must
+    bring back the first one's space, settings, place and direction, and Copy
+    All Waiting must copy it, and not the other again.  The notes' folder and
+    the clipboard are the test's own.
+
     The Preferences.  Each choice on the page is made, and looked for in the
     program.  Then the program is started once more:  the choices must be as
     they were left, and Back to the Usual Settings must bring all of them back
     and change nothing else.
 
     The user's work (since version 6.3.16).  The first launch ends with a
-    place in another space, with three settings of its own, a saved view and a
-    key set for a command.  The second launch is made by a copy of the program
-    in another folder, which says that it is version 99.0, as after an update.
-    It must open the same space, with the same settings and at the same place,
-    and have the same keys, choices and saved views;  the key must work, and
-    the saved view must open from another space.
+    place in another space, with three settings of its own, a saved view, a
+    key set for a command and, since version 6.3.17, a note that waits and
+    words in the note window, which is still open.  The second launch is made
+    by a copy of the program in another folder, which says that it is version
+    99.0, as after an update.  It must open the same space, with the same
+    settings and at the same place, and have the same keys, choices, saved
+    views, notes and unfinished words;  the key must work, and the saved view
+    must open from another space.
 
-    It writes 11 pictures into the job's log, as the panel's are (see "Tests
+    It writes 13 pictures into the job's log, as the panel's are (see "Tests
     on GitHub").  Its first run, on 1 January 2027, failed 207 of 4,911
     checks, all but one by faults of the test itself.  The second failed 19 of
     6,699 and found four small mistakes of the program:  the OK button of a
@@ -2358,6 +2385,76 @@ What the tests check
     It writes five pictures of the button and of the About window into the
     job's log (see "Tests on GitHub").
 
+30. A note in words (test-notes.c;  since version 6.3.17).
+
+    The program's own C code for it (CurvedSpacesNotes.c):  which notes have
+    words, a note in one line for the list, and the note as it's copied, with
+    what the program adds.  The test has rules of its own for each part,
+    written another way, and tries them on fixed cases and on random ones,
+    with characters of one to four bytes, blanks of many kinds, and bytes that
+    are no characters, each of which must become the sign for a character that
+    can't be shown.
+
+    A note has words unless it's all blanks.  In one line its words have one
+    space between them, and a line that's too long ends after a whole word,
+    with three dots, in the room that it has.
+
+    The settings:  only those that aren't the usual ones, each with both
+    values.  One that is on counts as on by whatever number, a last digit that
+    changed in a file doesn't count, and where the room ends the number of
+    those left out must be right.  The place must read back from its text to
+    10^-11, with the word mirrored for an observer who is a mirror image.
+
+    The note as it's copied:  the program's name first, then the guest's if a
+    guest wrote it, the words without the blanks around them, and the moment.
+    A line's end in the way of Windows or of old Macs becomes one of today's,
+    and control characters go.  And the title of My Notes, with the number
+    that wait.
+
+    The full set makes 8,075,220 checks and the short set 537,482, and all
+    pass.
+
+31. The notes on a Mac (support/mac/test-notebook.m, built and run by
+    test-notebook.sh;  since version 6.3.17).
+
+    The program's own macOS code for them (CurvedSpacesNotebook.m), with its
+    two windows.  A stand-in takes the place of the program's main window, and
+    mostly another that of the clipboard, so that the test can count the
+    copies and make one fail.  The notes are in a folder of the test's own.
+
+    (1) The window Write a Note must open ready to write in, in front, say
+    what goes with the note, and have the view stand still.
+    (2) The Return key and the button must each copy a note once, with its
+    moment, and keep it in a file of its own.
+    (3) Defer must copy nothing.  The note must wait in My Notes, be counted,
+    and be copied from there, and then wait no longer.
+    (4) Words that aren't finished must be there again after Esc, and after
+    the program was quit or had crashed, with the guest's name and their
+    moment.
+    (5) What fails must be said, and nothing may be lost:  a note that can't
+    be copied waits in My Notes, and one that can't be kept stays in the
+    window.
+    (6) My Notes must show the newest first, with picture, words and dates.
+    Words changed there must be kept;  several notes must be copied with the
+    oldest first;  Show This View must hand on the view of the note selected,
+    and Copy Picture its picture;  and a note put in the Trash must be in the
+    Trash.
+    (7) Other files in the folder, files that are damaged, and notes of a
+    later version's must be left as they are.
+    (8) In both windows Command-X, C, V, A and Z and Shift-Command-Z must edit
+    the words, Tab must go to the next box, and Esc must leave.
+    (9) The view must go on as soon as another window has the keyboard, and
+    stand still again when the note window has it back.
+    (10) A copy of the program for anyone must not mention Claude anywhere in
+    the two windows or in what it says.
+    (11) At several sizes, the smallest among them, both windows must show
+    everything whole, nothing over anything else, and an explanation for every
+    control, and they must have the size that you gave them at the next
+    launch.
+
+    It writes ten pictures of the two windows into the job's log (see "Tests
+    on GitHub").
+
 
 What the tests cannot check
 ---------------------------
@@ -2382,10 +2479,11 @@ moves on a Mac of one's own (check 24).  Test 24 gives the Maps window the
 mouse's and the trackpad's events, but can't say how well a person finds the
 way with it (check 25).  Test 27 rests the pointer on every control, but can't
 say whether a person finds the explanations clear (check 26).  Test 29 sees
-which page the program asks for, but opens none (check 27).  No test there
-checks what the view draws of the tiling.  Among what no test runs are the
-renderer's parts of version 6.3.9:  the mark on each draw of a placement's
-objects that spares them the inverse-square factor
+which page the program asks for, but opens none (check 27).  Tests 27 and 31
+see what a press copies, but not how it reads in the program where it's pasted
+(check 28).  No test there checks what the view draws of the tiling.  Among
+what no test runs are the renderer's parts of version 6.3.9:  the mark on each
+draw of a placement's objects that spares them the inverse-square factor
 (-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m), which check 18
 looks at, and the steady dots' pipelines, their light table's buffer, each
 mesh's light model, the objects' frames and radii, the faintest dot that the
@@ -2467,13 +2565,14 @@ computers:
     keys);  since version 6.3.15, test 26, the hover explanations, twice, the
     second time with the Mac's Keyboard navigation on;  since version 6.3.16,
     test 29, the look for a newer version, which asks GitHub itself once for
-    the version of the program's latest release;  then make-release-files.sh,
-    from a second build with stand-ins for the 11 fields' images, and
+    the version of the program's latest release;  since version 6.3.17, test
+    31, the notes;  then make-release-files.sh, from a second build with
+    stand-ins for the 11 fields' images, and
     support/ci/check-release-files.sh, which unzips the two files:  each must
     hold the program, signed, the one with the fields' 11 images and the other
     none, with the same executable but for its signature, and since version
     6.3.16 the release's third file, version.json, must name the version that
-    both have.
+    both have, and since version 6.3.17 neither may be a copy for Claude.
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
     own because it takes long and moves the pointer.
@@ -2526,7 +2625,7 @@ too, first, and fails if they don't pass there.  With --part 2/4 it takes the
 second quarter of the list, as GitHub's four computers share it out (three in
 version 6.3.13), and with the names of breakages (A07 P48) only those.
 
-The list has 410 breakages.  31 are of what version 6.2 added on 9 December
+The list has 441 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -2766,6 +2865,27 @@ addresses that hold a version and aren't a release's file.  How the program
 asks GitHub, and what it shows, is Objective-C:  tests 29 and 27 run it on
 GitHub's Mac.
 
+31 (T01 to T31) are of version 6.3.17's notes.  Which bytes are a character:
+half of one taken for a whole one, one written with more bytes than it needs,
+and half of a pair.  Which characters are blanks:  the space that doesn't
+break, and the one without a width.  A note in one line:  the three dots not
+counted, written past the line's room, or put within a word.  The settings:  a
+last digit that changed in a file, one that is on by another number, one told
+by the same number as its usual one, no room kept for the number of those left
+out, and that number wrong.  The place:  its rows for its columns, a trace of
+rounding, six digits, and a mirrored observer told as a plain one.  The copied
+note:  a line's end in the way of Windows taken for two, control characters,
+the blanks before or after the words, a guest's note copied as the owner's,
+and a guest's name over several lines.  Then a title that doesn't count one
+note that waits, Shift-Command-Z that undoes, Option-Command-V that pastes,
+Write a Note with the key of Save Image, a view that flies on while you write,
+one that asks for picture after picture while it stands still, one that stands
+still from the start, and an explanation of three sentences.  Tests 30, 14 and
+25 noticed all 31 on 1 January 2027, two of them (T01 and T10) once test 30
+had characters that are cut off and settings that are on by several numbers.
+The windows, the files and the copying are Objective-C:  tests 31 and 27 run
+them on GitHub's Mac.
+
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
 45 minutes, with 104 of them noticed and none missed, so since version 6.3.8
@@ -2868,7 +2988,8 @@ version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
 6.3.8), checks 18 to 20 (since version 6.3.9), check 21 (since version
 6.3.10), check 22 (since version 6.3.11), check 23 (since version 6.3.12),
 check 24 (since version 6.3.13), check 25 (since version 6.3.14), check 26
-(since version 6.3.15) and check 27 (since version 6.3.16).
+(since version 6.3.15), check 27 (since version 6.3.16) and check 28 (since
+version 6.3.17).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -3499,6 +3620,18 @@ until it is fixed.
         old one's place and open it:  the button is gone, and your saved
         views, keys, choices and the last place in the last space are there.
 
+28. Notes (since version 6.3.17).
+
+    -   While you fly, press Command-N.  The view stands still, and the window
+        is easy to read and to write in, in light and in dark.  Write a few
+        words and press Return:  the view flies on.  Paste in another program
+        (Command-V):  your words are there, and the moment below them.
+    -   Write another note and choose Defer.  Help > My Notes (1 Waiting)...
+        lists both, each with its picture.  Fly elsewhere, select the second
+        and click Show This View:  you're back where you wrote it.
+    -   Read what the program added to a note.  Say what you miss there, and
+        what is too much.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -3538,6 +3671,7 @@ test-maps.c                     test 23 (since version 6.3.14);  also draws the
                                 maps of any space
 test-explanations.c             test 25 (since version 6.3.15)
 test-versions.c                 test 28 (since version 6.3.16)
+test-notes.c                    test 30 (since version 6.3.17)
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
@@ -3607,6 +3741,8 @@ support/mac/test-version-watcher.m
                                 test 29 (macOS;  since version 6.3.16)
 support/mac/test-version-watcher.sh
                                 builds and runs test 29
+support/mac/test-notebook.m     test 31 (macOS;  since version 6.3.17)
+support/mac/test-notebook.sh    builds and runs test 31
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;
@@ -3622,8 +3758,9 @@ support/ci/saved-views.sh       test 17 (macOS;  since version 6.3.7)
 support/ci/synthetic-field.sh   test 22 (macOS;  since version 6.3.13)
 support/ci/maps-window.sh       test 24 (macOS;  since version 6.3.14)
 support/ci/explanations.sh      test 27 (macOS;  since version 6.3.15)
-support/ci/print-pictures.sh    puts the pictures of tests 12, 26 and 29 into
-                                the job's log (macOS;  since version 6.3.8)
+support/ci/print-pictures.sh    puts the pictures of tests 12, 26, 29 and 31
+                                into the job's log (macOS;  since version
+                                6.3.8)
 .github/workflows/tests.yml     (at the top of the repository) has GitHub
                                 run all of this at every push
 

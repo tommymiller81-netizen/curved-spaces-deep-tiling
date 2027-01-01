@@ -389,6 +389,7 @@ extern NSPoint	DeepFieldCenterKeeping(NSPoint anImagePoint, NSPoint aViewPoint, 
 - (bool)zoomLimitsMin:(double *)aMin max:(double *)aMax;	//	false with no image or a view of no size
 - (void)zoomBy:(double)aFactor aboutViewPoint:(NSPoint)aViewPoint;	//	held to the limits
 - (void)changeZoomSpeedBy:(double)aFactor;	//	the speed's size, or the last speed's while the zoom is stopped
+@property (nonatomic)			bool				motionHeld;	//	since version 6.3.17:  the zoom stands still, and goes on afterwards
 - (void)showWholeField;
 - (void)showActualPixels;
 @end
@@ -436,6 +437,10 @@ extern bool	DeepFieldWindowIsReachable(NSWindow *aWindow);
 - (NSDictionary *)windowState;
 - (void)restoreWindowState:(NSDictionary *)aState;
 - (void)refreshSyntheticControls;					//	since version 6.3.15:  the second row, when Side by Side goes on or off
+//	Since version 6.3.17:  for a note (see CurvedSpacesNotebook.h):  the zoom stands still while it's being
+//	written, and a line says what the window shows (nil while it's closed).
+- (void)setMotionHeld:(bool)aFlag;
+- (NSString *)lineForNote;
 - (void)followMainView;
 - (void)openImageFile:(id)sender;					//	asks for an image file, then shows it
 - (NSString *)openImageAtPath:(NSString *)aPath;	//	nil when shown (asking for its scale if need be), or the reason not
