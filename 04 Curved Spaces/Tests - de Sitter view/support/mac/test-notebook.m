@@ -1231,7 +1231,7 @@ static void TestKeys(void)
 	[[NSPasteboard generalPasteboard] writeObjects:@[[[NSAttributedString alloc] initWithString:@"large red" attributes:@{
 		NSFontAttributeName: [NSFont systemFontOfSize:40.0], NSForegroundColorAttributeName: [NSColor redColor]}]]];
 	PRESS_COMMAND(@"v", KEY_CODE_V);
-	CHECK([[Words() string] isEqualToString:@"large red"] && [[[Words() textStorage] attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] pointSize] == [NSFont systemFontSize] + 3.0,
+	CHECK([[Words() string] isEqualToString:@"large red"] && [[[Words() textStorage] attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] pointSize] == LOOK_TEXT_SIZE,
 		@"formatted text is pasted plain (“%@”, %g points)", [Words() string], [[[Words() textStorage] attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] pointSize]);
 
 	//	the Tab key

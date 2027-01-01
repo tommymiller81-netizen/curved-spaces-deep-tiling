@@ -1990,8 +1990,8 @@ static void CheckDownloadsHeights(DeepFieldDownloadsController *c, double aChose
 			Check(NSWidth([[theScroll documentView] frame]) <= NSWidth([[theScroll contentView] bounds]) + 0.5,
 				[NSString stringWithFormat:@"%@ nothing scrolls sideways (%g of %g points)", theWhat, NSWidth([[theScroll documentView] frame]),
 					NSWidth([[theScroll contentView] bounds])]);
-			Check(fabs(NSMinY([[theScroll contentView] bounds]) - (theMode == theLastMode ? theDown : 0.0)) < 1.0,
-				[NSString stringWithFormat:@"%@ it's %s (%g)", theWhat, (theMode == theLastMode ? "as far down as before" : "at its top at first"),
+			Check(fabs(NSMinY([[theScroll contentView] bounds]) - (theMode == theLastMode && theMode != '-' ? theDown : 0.0)) < 1.0,
+				[NSString stringWithFormat:@"%@ it's %s (%g)", theWhat, (theMode == '-' ? "at its top, all in sight" : theMode == theLastMode ? "as far down as before" : "at its top at first"),
 					NSMinY([[theScroll contentView] bounds])]);
 		}
 
@@ -2006,8 +2006,8 @@ static void CheckDownloadsHeights(DeepFieldDownloadsController *c, double aChose
 										NSStringFromRect(thePart), NSStringFromRect([theParts[j] bounds])]];
 			for (k = j + 1; k < [theParts count]; k++)
 				if ([theParts[k] superview] == [theParts[j] superview]
-				 && NSIntersectsRect(NSInsetRect([theParts[j] frame], 0.5, 0.5), NSInsetRect([theParts[k] frame], 0.5, 0.5)))
-					[theProblems addObject:[NSString stringWithFormat:@"%@ over %@", NSStringFromRect([theParts[j] frame]), NSStringFromRect([theParts[k] frame])]];
+				 && NSIntersectsRect(NSInsetRect(OwnFrame(theParts[j]), 0.5, 0.5), NSInsetRect(OwnFrame(theParts[k]), 0.5, 0.5)))
+					[theProblems addObject:[NSString stringWithFormat:@"%@ over %@", NSStringFromRect(OwnFrame(theParts[j])), NSStringFromRect(OwnFrame(theParts[k]))]];
 		}
 		Check([theProblems count] == 0, [NSString stringWithFormat:@"%@ each button and text can be seen whole, and none covers another (%lu:  %@)", theWhat,
 			(unsigned long) [theProblems count], [[theProblems subarrayWithRange:NSMakeRange(0, MIN([theProblems count], 4))] componentsJoinedByString:@";  "]]);

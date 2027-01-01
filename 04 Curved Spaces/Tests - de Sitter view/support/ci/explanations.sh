@@ -23,9 +23,9 @@
 #
 #		explanations:  N checks, M failed
 #
-#	This script prints what the program printed, then the pictures that it wrote (of its
-#	windows with an explanation, and of each window in dark and in light) in base64,
-#	between the lines
+#	This script prints what the program printed, then the pictures (of its windows with an
+#	explanation, and of each window in dark and in light, which this script takes of the
+#	screen itself when the program asks for them) in base64, between the lines
 #
 #		PANEL PICTURE <name>.jpg
 #		END OF PANEL PICTURE
@@ -86,11 +86,26 @@ put_preferences_back()
 trap put_preferences_back EXIT
 defaults delete "$DOMAIN" > /dev/null 2>&1
 
+take_pictures()
+{
+	#	The pictures of the screen itself, which the program asks for by files "<name>.take" that hold their
+	#	places.  Where the Mac doesn't allow this script to take them, the program draws them by its own views.
+	local theAsk
+	for theAsk in "$FOLDER"/*.take
+	do
+		[ -s "$theAsk" ] || continue
+		screencapture -x -t jpg -R"$(head -n 1 "$theAsk")" "${theAsk%.take}.jpg" \
+			|| echo "explanations:  no picture of the screen for $(basename "${theAsk%.take}")"
+		rm -f "$theAsk"
+	done
+}
+
 launch()	#	<its number> <the most seconds that it may take> <the program>
 {
 	local theOutput="$FOLDER/program-output-$1.txt"
 	local theLimit="$2"
 	local theApp="$3"
+	local theStart="$SECONDS"
 	local theSeconds=0
 	local theOpener
 	local theProgram
@@ -100,8 +115,9 @@ launch()	#	<its number> <the most seconds that it may take> <the program>
 	theOpener=$!
 	while kill -0 "$theOpener" 2> /dev/null && [ "$theSeconds" -lt "$theLimit" ]
 	do
-		sleep 1
-		theSeconds=$((theSeconds + 1))
+		take_pictures
+		sleep 0.2
+		theSeconds=$((SECONDS - theStart))
 	done
 	if kill -0 "$theOpener" 2> /dev/null
 	then

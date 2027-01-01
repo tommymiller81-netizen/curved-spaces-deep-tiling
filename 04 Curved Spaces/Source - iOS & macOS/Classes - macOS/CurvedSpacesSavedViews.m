@@ -723,6 +723,7 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	[itsTable setDoubleAction:@selector(openSelectedView:)];
 	[theScrollView setDocumentView:itsTable];
 	SetPlainList(itsTable);
+	FitColumn(itsTable, 1);	//	the names
 	[theContent addSubview:theCard];
 
 	//	A note in place of the list when there is nothing in it.
@@ -850,7 +851,7 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	theCell = [aTableView makeViewWithIdentifier:theIdentifier owner:self];
 	if (theCell == nil)
 	{
-		theCell = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0.0, 0.0, [aColumn width], SV_ROW_HEIGHT)];
+		theCell = [[CurvedSpacesRowCell alloc] initWithFrame:NSMakeRect(0.0, 0.0, [aColumn width], SV_ROW_HEIGHT)];
 		[theCell setIdentifier:theIdentifier];
 		if ([theIdentifier isEqualToString:@"Picture"])
 		{

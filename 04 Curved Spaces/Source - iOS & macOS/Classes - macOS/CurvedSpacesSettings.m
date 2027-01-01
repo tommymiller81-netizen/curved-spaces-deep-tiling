@@ -931,6 +931,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 						rowHeight:SW_KEY_ROW_HEIGHT
 						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, y, w, theNoteTop - 8.0 - y)
 						of:theView];
+	FitColumn(itsKeyTable, 0);		//	version 6.3.18
 	[itsKeyTable setTarget:self];
 	[itsKeyTable setDoubleAction:@selector(setKey:)];
 	[self fillTable:itsKeyTable];	//	version 6.3.15
@@ -1020,7 +1021,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, y, w, theStatusTop - 8.0 - y)
 						of:theView];
 	[itsPadTable setColumnAutoresizingStyle:NSTableViewLastColumnOnlyAutoresizingStyle];
-	[itsPadTable setIntercellSpacing:NSMakeSize([itsPadTable intercellSpacing].width, LOOK_PILL_ROW - LOOK_PILL_HEIGHT)];
+	[itsPadTable setIntercellSpacing:NSMakeSize([itsPadTable intercellSpacing].width, 44.0 - SW_PAD_ROW_HEIGHT)];	//	(a multiple of 4 points from row to row, see SetPlainList())
+	FitColumn(itsPadTable, 1);
 	[self fillTable:itsPadTable];	//	version 6.3.15
 	[[itsPadTable enclosingScrollView] setExplanation:@"Lists the game controller's buttons and what each one does. Press a button on the controller to find its row."];
 	itsPadStatus = WrappingLabel(@"", NSMakeRect(SW_MARGIN, theStatusTop, w, HeightOfNote(3)), NSViewWidthSizable | NSViewMinYMargin);
@@ -1086,7 +1088,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		{
 			theLabel = LookRowLabel(MenuTitle((CommandMenu)(-1 - theValue)), LookText);
 			[theLabel setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightSemibold]];
-			return theLabel;
+			return [CurvedSpacesRowCell cellWithControl:theLabel];
 		}
 		theCommand = (Command) theValue;
 
@@ -1094,20 +1096,20 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		{
 			theLabel = LookRowLabel(CommandTitle(theCommand), LookText);
 			[theLabel setExplanation:@(gCommandExplanation[theCommand])];	//	version 6.3.15:  what the command does
-			return theLabel;
+			return [CurvedSpacesRowCell cellWithControl:theLabel];
 		}
 
 		theLabel = LookRowLabel(@"", LookText);
 		[theLabel setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightMedium]];
 		[self showKeyOfCommand:theCommand in:theLabel];
-		return theLabel;
+		return [CurvedSpacesRowCell cellWithControl:theLabel];
 	}
 
 	if (aTableView == itsPadTable && aRow >= 0 && aRow < NumPadButtons)
 	{
 		if ([[aColumn identifier] isEqualToString:@"button"])
 		{
-			return LookRowLabel([NSString stringWithUTF8String:gPadButtonInfo[aRow].itsTitle], LookText);
+			return [CurvedSpacesRowCell cellWithControl:LookRowLabel([NSString stringWithUTF8String:gPadButtonInfo[aRow].itsTitle], LookText)];
 		}
 
 		thePad		= [[CurvedSpacesControlSettings sharedSettings] pad];
@@ -1119,7 +1121,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		[thePopUp setAction:@selector(padCommandChosen:)];
 		if ( ! [thePopUp selectItemWithTag:thePad->itsButtons[aRow]] )
 			[thePopUp selectItemWithTag:CommandNone];
-		return thePopUp;
+		return [CurvedSpacesRowCell cellWithControl:thePopUp];
 	}
 
 	return nil;
@@ -1180,12 +1182,12 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	//	Since version 6.3.15 the label in the command's row changes where it stands.  Up to version 6.3.14 the table
 	//	read its rows anew, which took the label away from under the pointer.
 	NSUInteger	theRow		= [itsKeyRows indexOfObject:@(aCommand)];
-	NSView		*theLabel	= nil;
+	NSView		*theCell	= nil;
 
 	if (theRow != NSNotFound && (NSInteger) theRow < [itsKeyTable numberOfRows])
-		theLabel = [itsKeyTable viewAtColumn:[itsKeyTable columnWithIdentifier:@"key"] row:(NSInteger) theRow makeIfNecessary:NO];
-	if ([theLabel isKindOfClass:[NSTextField class]])	//	(a row out of sight gets its label when it scrolls in)
-		[self showKeyOfCommand:aCommand in:(NSTextField *) theLabel];
+		theCell = [itsKeyTable viewAtColumn:[itsKeyTable columnWithIdentifier:@"key"] row:(NSInteger) theRow makeIfNecessary:NO];
+	if ([theCell isKindOfClass:[NSTableCellView class]])	//	(a row out of sight gets its label when it scrolls in)
+		[self showKeyOfCommand:aCommand in:[(NSTableCellView *) theCell textField]];
 }
 
 - (void)refreshKeyButtons

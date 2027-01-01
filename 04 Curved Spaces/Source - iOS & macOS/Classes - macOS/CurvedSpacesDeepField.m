@@ -9568,6 +9568,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	[theScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
 	[theScroll setDrawsBackground:NO];
 	[theScroll setBorderType:NSNoBorder];
+	ScrollByWholePixels(theScroll);	//	version 6.3.18
 	//	A scroll bar that always shows lies over the margin at the right, so nothing scrolls sideways.
 	[aDocument setFrameSize:NSMakeSize(fmin(NSWidth([aDocument frame]), [theScroll contentSize].width), NSHeight([aDocument frame]))];
 	[theScroll setDocumentView:aDocument];
@@ -9904,8 +9905,6 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		theNewFrame.origin.y = fmin(NSMinY(theRoom), NSMaxY(theRoom) - NSHeight(theNewFrame));
 	[_panel setFrame:theNewFrame display:NO];
 	[_panel setContentView:[[CurvedSpacesScaledView alloc] initWithView:(theWholeFlag && theScroll != nil ? theScroll : theContent) factor:theFactor]];
-	if (theScroll != nil && [theScroll superview] == theContent)	//	the rows, on the screen's pixels
-		[theScroll setFrame:RectOnPixels([theScroll frame], theContent)];
 	itsScroll = theScroll;
 }
 
@@ -10692,7 +10691,7 @@ DeepFieldCard *DeepFieldMissingCard(
 	if (NSIsEmptyRect(_cardRect))
 		return;
 	[LookNSColor(LookPanel) setFill];
-	[[NSBezierPath bezierPathWithRoundedRect:_cardRect xRadius:LOOK_CARD_CORNER yRadius:LOOK_CARD_CORNER] fill];
+	[[NSBezierPath bezierPathWithRoundedRect:RectOnPixels(_cardRect, self) xRadius:LOOK_CARD_CORNER yRadius:LOOK_CARD_CORNER] fill];
 }
 
 - (void)setOwnSize:(NSSize)aSize factor:(CGFloat)aFactor
@@ -10719,8 +10718,6 @@ DeepFieldCard *DeepFieldMissingCard(
 	{
 		[self setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];	//	light text and dark buttons on the black field
 		itsContent	= [[DeepFieldCardContent alloc] initWithFrame:[self bounds]];
-		[itsContent setWantsLayer:YES];				//	drawn in one picture, as CurvedSpacesScaledView does and for its reason
-		[itsContent setCanDrawSubviewsIntoLayer:YES];
 		itsScroll	= [[NSScrollView alloc] initWithFrame:[self bounds]];
 		[itsScroll setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 		[itsScroll setBorderType:NSNoBorder];
@@ -10729,6 +10726,7 @@ DeepFieldCard *DeepFieldMissingCard(
 		[itsScroll setAutohidesScrollers:YES];	//	(shown only when the card scrolls)
 		[itsScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
 		[itsScroll setVerticalScrollElasticity:NSScrollElasticityNone];
+		ScrollByWholePixels(itsScroll);			//	version 6.3.18
 		[itsScroll setDocumentView:itsContent];
 		[self addSubview:itsScroll];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(lookFactorChanged:)
@@ -10830,6 +10828,19 @@ static NSTextField *CardLabel(NSString *aText, CGFloat aSize, bool aBoldFlag, bo
 	[itsScroll setVerticalScrollElasticity:(_scrolls ? NSScrollElasticityAutomatic : NSScrollElasticityNone)];
 	if ( ! _scrolls )
 		[itsContent scrollPoint:NSZeroPoint];	//	(after a larger window, nothing left scrolled)
+	PutPartsOnPixels(itsScroll);				//	(each layout makes its parts anew)
+}
+
+- (void)viewDidMoveToWindow
+{
+	[super viewDidMoveToWindow];
+	PutPartsOnPixels(itsScroll);	//	since version 6.3.18, as in every other window
+}
+
+- (void)viewDidChangeBackingProperties	//	a screen with other pixels
+{
+	[super viewDidChangeBackingProperties];
+	PutPartsOnPixels(itsScroll);
 }
 
 - (CGFloat)layOutCardInWidth:(CGFloat)aWidth height:(CGFloat)aHeight

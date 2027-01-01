@@ -100,6 +100,7 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define DTP_TAB_BAR_HEIGHT	 36.0	//	version 6.3.18:  the bar of tabs,
 #define DTP_TAB_BAR_ROOM	 48.0	//	with 4 points above it and 8 below,
 #define DTP_TAB_BAR_MARGIN	 14.0	//	and its distance from the sides
+#define DTP_COUNT_X			228.0	//	where the count of tiles begins, beside the list of the panel's forms
 #define DTP_FOOT_MIN_HEIGHT	103.0	//	below the tabs:  the restore buttons, the panel's form and the count of tiles;
 #define DTP_FOOT_ROOM		152.0	//	with three lines about the space
 #define DTP_NUM_TABS		  6		//	version 6.0.1:  Space, Tiling (with the telescope), Objects, Light;
@@ -127,6 +128,7 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define DTP_LINE_HEIGHT		LOOK_LINE_HEIGHT	//	a slider, a box or a radio button, in a row of DTP_LINE_ROW
 #define DTP_BOX_INDENT		 27.0	//	where a box's name begins (LOOK_MARK_SIZE and LOOK_MARK_GAP), and what's said about it
 #define DTP_TAB_BOTTOM		  6.0	//	below the last row of a tab
+#define DTP_SETTLING_TIME	  2.5	//	seconds after a change for which the panel also shrinks;  its texts follow each half second
 #define DTP_HALF_WIDTH		234.0	//	two buttons side by side, the second one from here:
 #define DTP_HALF_X			260.0
 #define MAX_TELESCOPE_DEPTHS 16
@@ -134,7 +136,7 @@ static bool					OpenContainingDirectoriesAndSelectItem(NSOutlineView *anOutlineV
 #define SYNTHETIC_ROW_PITCH	 27.0
 #define TILING_PADDING		1.0			//	HYPERBOLIC_TILING_RADIUS_PADDING in CurvedSpacesFileIO.c
 static NSTextField			*AddLabel(NSView *aParentView, NSString *aString, NSRect aFrame, bool aSmallFontFlag);
-static NSString				*DescribeTileCount(double aNumTiles);
+static NSString				*DescribeBuild(double aNumTiles, double aNumBytes, double aNumSeconds, bool aFitsFlag);	//	version 6.3.18
 static NSString				*DescribeMemory(double aBytes);		//	version 6.0.1
 static bool					FitsInMemory(double aBytes);		//	version 6.0.1
 static NSString				*FormatCount(unsigned long aCount);
@@ -167,6 +169,7 @@ static double				PictureCorrelation(const uint8_t *aPicture, size_t aWidth, size
 static NSPopUpButton		*AddPopUp(NSView *aParentView, NSRect aFrame, id aTarget, SEL anAction);
 static NSPopUpButton		*AddPanelModePopUp(NSView *aParentView, NSRect aFrame, id aTarget);	//	version 6.0.1
 static CGFloat				UsedHeight(NSView *aTabContents);									//	version 6.0.1
+static bool					WantsOtherHeight(NSView *aView, CGFloat aHeight, bool aShrinkFlag);	//	version 6.3.18
 static void					MirrorControl(NSView *aCopy, NSView *anOriginal, bool aFirstLineOnly);	//	version 6.0.1
 static NSSlider				*AddSlider(NSView *aParentView, NSRect aFrame, double aMinValue, double aMaxValue, id aTarget, SEL anAction, NSString *aSettingKey);
 static NSButton				*AddCheckbox(NSView *aParentView, NSString *aTitle, NSRect aFrame, id aTarget, SEL anAction);
@@ -2379,6 +2382,7 @@ static bool HornBuildProgress(
 	NSPoint					itsPanelHome,			//	version 6.3.18:  the top left corner that the user gave the panel, while
 							itsPanelPushedTo;		//		it stands here instead, because it's too tall for that place
 	bool					itsPanelIsPushed;
+	double					itsPanelRefreshTime;	//	version 6.3.18:  when something last changed (see -panelTextsDidChange)
 	CGFloat					itsPanelTestHeight,		//	0.0, or in test 27 a screen's height, without the menu bar and the Dock, to lay the panel out for
 							itsPanelTestFactor;		//	0.0, or in a test the size to show the panel in, whether or not the screen has the room
 	NSMutableArray<NSString *>	*itsSavedViewsTestMessages;	//	version 6.3.7:  while -runSavedViewsTest runs, the messages
@@ -3437,7 +3441,7 @@ static bool OpenContainingDirectoriesAndSelectItem(
 	if ([item isKindOfClass:[NSArray class]])
 		[theName setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightMedium]];
 
-	return theName;
+	return [CurvedSpacesRowCell cellWithControl:theName];
 }
 
 - (NSTableRowView *)outlineView:(NSOutlineView *)outlineView rowViewForItem:(id)item
@@ -4870,8 +4874,9 @@ CleanUpOpenSpace:
 		&& [FindButtonTitled([[theViews window] contentView], @"Show in Finder") isEnabled],
 		@"its buttons, all enabled for one view");
 	theField = ([theTable numberOfRows] > 0 ? [(NSTableCellView *) [theTable viewAtColumn:1 row:0 makeIfNecessary:YES] textField] : nil);
-	Check([[theField font] pointSize] >= 15.0 && [[[(NSTableCellView *) [theTable viewAtColumn:2 row:0 makeIfNecessary:YES] textField] font] pointSize] >= 14.0,
-		@"its type is large:  15 points for the names, 14 for the rest");
+	Check(theField != nil && ScaleOfView(theField) * [[theField font] pointSize] >= ChosenLookFactor() * LOOK_TEXT_SIZE - 0.01
+		&& ScaleOfView(theField) * [[[(NSTableCellView *) [theTable viewAtColumn:2 row:0 makeIfNecessary:YES] textField] font] pointSize] >= ChosenLookFactor() * LOOK_TEXT_SIZE - 0.01,
+		[NSString stringWithFormat:@"its letters have the chosen size on the screen (%g points, %g times as large)", [[theField font] pointSize], ScaleOfView(theField)]);
 	WritePictureOfView([[theViews window] contentView], [theFolder stringByAppendingPathComponent:@"saved-views-2-list.png"]);
 
 	//	Move to Trash, in the window.
@@ -6272,7 +6277,7 @@ CleanUpOpenSpace:
 
 		Check([TextsThatDontFit(theMapsView) length] == 0, [NSString stringWithFormat:@"%@, every text has room:  %@", aWhen, TextsThatDontFit(theMapsView)]);
 		theTextRect		= NSInsetRect(NSMakeRect(theRects->itsTextRect.itsLeft, theRects->itsTextRect.itsTop,
-												 theRects->itsTextRect.itsWidth, theRects->itsTextRect.itsHeight), -0.5, -0.5);
+												 theRects->itsTextRect.itsWidth, theRects->itsTextRect.itsHeight), -1.5, -1.5);	//	(a control may stand a pixel over)
 		theNumOthers	= 0;
 		for (NSView *theSubview in [[FindButtonTitled(theMapsView, @"Back") superview] subviews])
 			if ( ! [theSubview isHidden] )
@@ -6281,7 +6286,7 @@ CleanUpOpenSpace:
 					theNumOthers++;
 				for (NSView *theOther in [[theSubview superview] subviews])
 					if (theOther != theSubview && ! [theOther isHidden]
-					 && NSIntersectsRect(NSInsetRect([theOther frame], 0.5, 0.5), NSInsetRect([theSubview frame], 0.5, 0.5)))
+					 && NSIntersectsRect(NSInsetRect(OwnFrame(theOther), 0.5, 0.5), NSInsetRect(OwnFrame(theSubview), 0.5, 0.5)))
 					{
 						theNumOthers++;
 					}
@@ -7255,15 +7260,16 @@ CleanUpOpenSpace:
 						theCountX		= 68.0,
 						theCountW		= 64.0,
 						theKindX		= 136.0,
-						theKindWidth	= 134.0,
-						theSizeX		= 276.0,
-						theSliderW		=  48.0,
-						theSizeValueX	= 326.0,
-						theLumX			= 372.0,
+						theKindWidth	= 142.0,
+						theSizeX		= 282.0,
+						theSliderW		=  46.0,
+						theSizeValueX	= 330.0,
+						theLumX			= 374.0,
 						theLumValueX	= 422.0,
-						theValueW		=  44.0,
+						theValueW		=  42.0,
 						theFillW		= LOOK_PILL_HEIGHT,	//	a round button
-						theFillX		= W - DTP_MARGIN - theFillW;
+						theFillX		= W - DTP_MARGIN - theFillW,
+						theButtonX		= 386.0;			//	New positions and Fill...
 		NSTextField		*theHeader;
 
 		//	column titles
@@ -7398,7 +7404,7 @@ CleanUpOpenSpace:
 		itsSeveralTotalLabel = AddLabel(theTab, @"", NoteInRow(theKindX + 2.0, y, 220.0, DTP_PILL_ROW), true);
 		itsObjectNewPositionsButton = [CurvedSpacesButton buttonWithTitle:@"New positions"
 								target:self action:@selector(deepTilingObjectNewPositions:)];
-		[itsObjectNewPositionsButton setFrame:InPillRow(theLumX - 8.0, y, W - DTP_MARGIN - theLumX + 8.0)];
+		[itsObjectNewPositionsButton setFrame:InPillRow(theButtonX, y, W - DTP_MARGIN - theButtonX)];
 		[itsObjectNewPositionsButton setExplanation:@"Moves the several objects of each tile to new points. Press it until you like the arrangement."];
 		[theTab addSubview:itsObjectNewPositionsButton];
 
@@ -7414,7 +7420,7 @@ CleanUpOpenSpace:
 		[itsFillSlider setExplanation:@"Sets how many of the tiles show their objects, for all the rows at once. Lower it to leave some tiles empty; the tile where you start "
 			@"always shows its own."];
 		itsFillValue = AddLabel(theTab, @"", NoteInRow(theKindX + theKindWidth - theValueW, y, theValueW, DTP_PILL_ROW), true);
-		itsFillEvenlyPopUp = AddPopUp(theTab, InPillRow(theSizeX - 2.0, y, theLumX - theSizeX - 6.0),
+		itsFillEvenlyPopUp = AddPopUp(theTab, InPillRow(theSizeX, y, theButtonX - 6.0 - theSizeX),
 								self, @selector(deepTilingFillEvenlyChanged:));
 		[itsFillEvenlyPopUp addItemWithTitle:@"Random"];
 		[[itsFillEvenlyPopUp lastItem] setTag:0];
@@ -7425,7 +7431,7 @@ CleanUpOpenSpace:
 		[itsFillEvenlyPopUp setExplanation:@"Chooses which tiles are filled: each by chance, or by a rule that spreads the filled tiles out so that fewer of them are neighbors. "
 			@"It matters only when less than 100% are filled."];
 		itsFillOptionsButton = [CurvedSpacesButton buttonWithTitle:@"Fill…" target:self action:@selector(deepTilingFillOptions:)];
-		[itsFillOptionsButton setFrame:InPillRow(theLumX - 8.0, y, W - DTP_MARGIN - theLumX + 8.0)];
+		[itsFillOptionsButton setFrame:InPillRow(theButtonX, y, W - DTP_MARGIN - theButtonX)];
 		[itsFillOptionsButton setExplanation:@"Opens more settings for all the rows at once: how the filled tiles and the numbers of objects change with distance from the start. "
 			@"A check mark here means that some differ from the usual."];
 		[theTab addSubview:itsFillOptionsButton];
@@ -7771,6 +7777,13 @@ CleanUpOpenSpace:
 		return;
 	itsPanelIsBeingLaidOut = true;	//	(the tab view tells its delegate about the tabs chosen below)
 
+	//	The views go back from the screen's pixels to their own places, in every form.
+	[itsPanelScale takeOffPixels];
+	for (NSView *theView in [NSArray arrayWithObjects:itsTabsView, itsBottomView, itsSimpleView, nil])	//	(the last one not made yet, perhaps)
+		TakePartsOffPixels(theView);
+	for (i = 0; i < DTP_NUM_TABS; i++)
+		TakePartsOffPixels(itsTabContents[i]);
+
 	theFootHeight = [self layOutBottomView];
 
 	//	Each tab's contents go back to their tab, except in the All view.
@@ -7814,10 +7827,8 @@ CleanUpOpenSpace:
 			theColumnHeight[theColumn] = 0.0;
 		for (i = 0; i < DTP_NUM_TABS; i++)
 		{
-			//	(Version 6.1:  room for four rows of several per tile, as before, or for all the rows
-			//	present when there are more;  -layOutObjectRows lays the panel out again when they change.)
-			theUsed[i] = [self heightOfTab:i]
-						+ (i == DTP_TAB_OBJECTS ? (MAX(4u, MAX(1u, itsObjectRowsLaidOut)) - MAX(1u, itsObjectRowsLaidOut)) * OBJECT_ROW_PITCH : 0.0);
+			//	(Version 6.1:  -layOutObjectRows lays the panel out again when the rows of several per tile change.)
+			theUsed[i] = [self heightInCardOfTab:i];
 			theColumn = theColumns[i];
 			theColumnHeight[theColumn] += (theColumnHeight[theColumn] > 0.0 ? DTP_GRID_GAP : 0.0) + CARD_HEADING_HEIGHT + theUsed[i];
 		}
@@ -7861,6 +7872,7 @@ CleanUpOpenSpace:
 	}
 
 	[self showInPanel:theRoot factor:[self panelFactor]];
+	[itsPanelScale putOnPixels];
 	[itsTabBar refresh];
 	[itsPanelModePopUp	selectItemWithTag:itsPanelMode];
 	[itsSimpleModePopUp	selectItemWithTag:itsPanelMode];
@@ -7883,18 +7895,42 @@ CleanUpOpenSpace:
 	return UsedHeight(itsTabContents[aTab]);
 }
 
+- (CGFloat)heightInCardOfTab:(unsigned int)aTab
+{
+	//	Added January 2027 (version 6.3.18):  the same with all the tabs at once, where the Objects tab has room for four
+	//	rows of several per tile, or for all the rows present when there are more.
+	return [self heightOfTab:aTab]
+		+ (aTab == DTP_TAB_OBJECTS ? (MAX(4u, MAX(1u, itsObjectRowsLaidOut)) - MAX(1u, itsObjectRowsLaidOut)) * OBJECT_ROW_PITCH : 0.0);
+}
+
+- (CGFloat)heightOfCountText
+{
+	return fmax(DTP_NOTE_LINE + 1.0, HeightOfLabel(itsCountLabel, DTP_WIDTH - DTP_MARGIN - DTP_COUNT_X));
+}
+
+- (CGFloat)heightOfSpaceText
+{
+	return ([[itsSpaceLabel stringValue] length] > 0 ? HeightOfLabel(itsSpaceLabel, DTP_WIDTH - 2.0*DTP_MARGIN) : 0.0);
+}
+
+- (CGFloat)heightOfBottomView
+{
+	//	Added January 2027 (version 6.3.18):  what the status area takes with its two texts as they are now.
+	const CGFloat	theSpaceHeight	= [self heightOfSpaceText];
+
+	return DTP_FOOT_MIN_HEIGHT + fmax(0.0, [self heightOfCountText] + 8.0 - DTP_PILL_ROW) + (theSpaceHeight > 0.0 ? theSpaceHeight + 3.0 : 0.0);
+}
+
 - (CGFloat)layOutBottomView
 {
 	//	Added January 2027 (version 6.3.18):  gives the restore buttons, the list of the panel's forms and the
 	//	two texts below them their places, from the top down, and returns the height that they take.  The texts,
 	//	the count of tiles and what's said about the space, take as many lines as they need.
 	const CGFloat	W				= DTP_WIDTH,
-					theCountX		= 228.0,
-					theCountWidth	= W - DTP_MARGIN - theCountX,
-					theCountHeight	= fmax(DTP_NOTE_LINE + 1.0, HeightOfLabel(itsCountLabel, theCountWidth)),
+					theCountHeight	= [self heightOfCountText],
 					thePanelRow		= fmax(DTP_PILL_ROW, theCountHeight + 8.0),
-					theSpaceHeight	= ([[itsSpaceLabel stringValue] length] > 0 ? HeightOfLabel(itsSpaceLabel, W - 2.0*DTP_MARGIN) : 0.0),
-					theHeight		= DTP_FOOT_MIN_HEIGHT + (thePanelRow - DTP_PILL_ROW) + (theSpaceHeight > 0.0 ? theSpaceHeight + 3.0 : 0.0);
+					theSpaceHeight	= [self heightOfSpaceText],
+					theHeight		= [self heightOfBottomView];
 	CGFloat			y				= theHeight;
 
 	[itsBottomView setFrameSize:NSMakeSize(W, theHeight)];
@@ -7906,7 +7942,7 @@ CleanUpOpenSpace:
 	y -= thePanelRow;
 	[itsPanelModeLabel	setFrame:LabelInRow(DTP_MARGIN, y, 46.0, thePanelRow)];
 	[itsPanelModePopUp	setFrame:InRow(DTP_MARGIN + 46.0, y, 150.0, LOOK_PILL_HEIGHT, thePanelRow)];
-	[itsCountLabel		setFrame:InRow(theCountX, y, theCountWidth, theCountHeight, thePanelRow)];
+	[itsCountLabel		setFrame:InRow(DTP_COUNT_X, y, W - DTP_MARGIN - DTP_COUNT_X, theCountHeight, thePanelRow)];
 	[itsSpaceLabel		setFrame:NSMakeRect(DTP_MARGIN, 8.0, W - 2.0*DTP_MARGIN, fmax(theSpaceHeight, 1.0))];
 	[itsSpaceLabel		setHidden:(theSpaceHeight == 0.0)];
 
@@ -7931,8 +7967,11 @@ CleanUpOpenSpace:
 - (void)panelTextsDidChange
 {
 	//	Added January 2027 (version 6.3.18):  the panel grows when one of its texts needs another line, or when a
-	//	note that was empty has something to say.  It doesn't shrink before it's laid out again for another
-	//	reason, so that it stands still while the numbers change, and it waits while a slider is being dragged.
+	//	note that was empty has something to say.  While the numbers change by themselves it doesn't shrink again, so
+	//	that it stands still.  Right after the user has changed something it does, so that a button pressed twice
+	//	brings the panel back to its size too.  It waits while a slider is being dragged.
+	const double	thePassed		= CFAbsoluteTimeGetCurrent() - itsPanelRefreshTime;	//	in seconds
+	const bool		theShrinkFlag	= (thePassed >= 0.0 && thePassed < DTP_SETTLING_TIME);
 	NSInteger		theIndex;
 	unsigned int	i;
 	bool			theFlag;
@@ -7940,20 +7979,28 @@ CleanUpOpenSpace:
 	if (itsPanelMode == DTP_PANEL_SIMPLE || itsPanelIsBeingLaidOut || itsPanelScale == nil || [NSEvent pressedMouseButtons] != 0)
 		return;
 
-	theFlag = (HeightOfLabel(itsCountLabel, NSWidth([itsCountLabel frame])) > NSHeight([itsCountLabel frame]) + 0.5
-			|| ([[itsSpaceLabel stringValue] length] > 0
-			 && ([itsSpaceLabel isHidden] || HeightOfLabel(itsSpaceLabel, NSWidth([itsSpaceLabel frame])) > NSHeight([itsSpaceLabel frame]) + 0.5)));
+	theFlag = WantsOtherHeight(itsBottomView, [self heightOfBottomView], theShrinkFlag);
 	if (itsPanelMode == DTP_PANEL_TABS)
 	{
 		theIndex	= [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]];
 		theFlag		= theFlag || (theIndex >= 0 && theIndex < DTP_NUM_TABS
-								&& [self heightOfTab:(unsigned int) theIndex] > NSHeight([itsTabView frame]) + 0.5);
+								&& WantsOtherHeight(itsTabView, [self heightOfTab:(unsigned int) theIndex], theShrinkFlag));
 	}
 	else
 		for (i = 0; i < DTP_NUM_TABS; i++)
-			theFlag = theFlag || (itsTabBoxes[i] != nil && [self heightOfTab:i] > NSHeight([[itsTabBoxes[i] body] frame]) + 0.5);
+			theFlag = theFlag || (itsTabBoxes[i] != nil && WantsOtherHeight([itsTabBoxes[i] body], [self heightInCardOfTab:i], theShrinkFlag));
 	if (theFlag)
 		[self layOutDeepTilingPanel];
+}
+
+static bool WantsOtherHeight(
+	NSView	*aView,
+	CGFloat	aHeight,		//	that its contents need now
+	bool	aShrinkFlag)	//	a smaller one counts, too
+{
+	const CGFloat	thePresent	= NSHeight([aView frame]);
+
+	return (aHeight > thePresent + 0.5 || (aShrinkFlag && aHeight < thePresent - 0.5));
 }
 
 - (NSRect)panelScreenRoom
@@ -8080,6 +8127,7 @@ CleanUpOpenSpace:
 		[theScroll setAutohidesScrollers:YES];
 		[theScroll setBorderType:NSNoBorder];
 		[theScroll setDrawsBackground:NO];
+		ScrollByWholePixels(theScroll);
 		[itsDeepTilingPanel setContentView:theScroll];
 		[itsPanelScale setAutoresizingMask:NSViewNotSizable];
 		[theScroll setDocumentView:itsPanelScale];
@@ -8208,12 +8256,12 @@ CleanUpOpenSpace:
 	{
 		const CGFloat	theTitleW		= 122.0,
 						theKindX		= 142.0,
-						theKindWidth	= 134.0,
-						theSizeX		= 282.0,
-						theSliderW		=  62.0,
-						theSizeValueX	= 346.0,
-						theLumX			= 392.0,
-						theLumValueX	= 456.0;
+						theKindWidth	= 142.0,
+						theSizeX		= 288.0,
+						theSliderW		=  58.0,
+						theSizeValueX	= 348.0,
+						theLumX			= 394.0,
+						theLumValueX	= 454.0;
 
 		y -= 22.0;
 		theLabel = AddLabel(v, @"Kind", NoteInRow(theKindX + 2.0, y, theKindWidth - 2.0, 22.0), true);
@@ -8443,7 +8491,8 @@ CleanUpOpenSpace:
 	bool				theBudgetedFlag;					//	version 6.3.12 (version 6.3:  theDenseFlag)
 	bool				theVerticesFlag,
 						theAutoDeepenFlag,
-						theAvailableFlag;
+						theAvailableFlag,
+						theFitsFlag;					//	version 6.3.18
 	unsigned int		theCount,
 						s;
 	NSArray<NSMenuItem *>	*theBuildItems;
@@ -8462,7 +8511,8 @@ CleanUpOpenSpace:
 	if (itsDeepTilingPanel == nil)
 		return;
 
-	theViewSize		= [itsCurvedSpacesView bounds].size;
+	itsPanelRefreshTime	= CFAbsoluteTimeGetCurrent();	//	version 6.3.18
+	theViewSize			= [itsCurvedSpacesView bounds].size;
 	theBuildItems	= [itsBuildRadiusPopUp itemArray];
 	theNumBuildItems = (unsigned int) MIN([theBuildItems count], (NSUInteger) MAX_BUILD_ITEMS);
 	[self layOutObjectRows];	//	version 6.0.1:  the rows of several per tile, as many as there are
@@ -8631,11 +8681,11 @@ CleanUpOpenSpace:
 		theRadius = 0.1 * theTag;
 		if (theSpaceType == SpaceHyperbolic && theVolume > 0.0)
 		{
-			theEstimate = theBuildTiles[k];
-			[theItem setTitle:[NSString stringWithFormat:@"%.1f  (%@ tiles, %@%@)", theRadius, DescribeTileCount(theEstimate),
-								DescribeMemory(theEstimate * BYTES_PER_TILE_FULL),	//	version 6.0.1
-								DescribeBuildTime(theFullCalibration * theBuildSeconds[k])]];
-			[theItem setEnabled:(theEstimate < MAX_HONEYCOMB_CELLS && FitsInMemory(theEstimate * BYTES_PER_TILE_FULL))];
+			theEstimate	= theBuildTiles[k];
+			theFitsFlag	= (theEstimate < MAX_HONEYCOMB_CELLS && FitsInMemory(theEstimate * BYTES_PER_TILE_FULL));
+			[theItem setTitle:[NSString stringWithFormat:@"%.1f  (%@)", theRadius,
+								DescribeBuild(theEstimate, theEstimate * BYTES_PER_TILE_FULL, theFullCalibration * theBuildSeconds[k], theFitsFlag)]];
+			[theItem setEnabled:theFitsFlag];
 		}
 		else
 		{
@@ -8714,18 +8764,18 @@ CleanUpOpenSpace:
 	[itsTelescopeDepthPopUp removeAllItems];
 	for (k = 0; k < theNumTelescopeDepths; k++)
 	{
+		theFitsFlag = (theTelescopeEstimates[k] > 0.0
+					&& theTelescopeEstimates[k] < MAX_TELESCOPE_TILES
+					&& FitsInMemory(theNumTiles * BYTES_PER_TILE_FULL	//	version 6.0.1:  the tiling already built
+								+ theTelescopeEstimates[k] * BYTES_PER_TILE_TELESCOPE));
 		if (theTelescopeEstimates[k] > 0.0)
-			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g  (%@ tiles, %@%@)",
-				theTelescopeDepths[k], DescribeTileCount(theTelescopeEstimates[k]),
-				DescribeMemory(theTelescopeEstimates[k] * BYTES_PER_TILE_TELESCOPE),	//	version 6.0.1
-				DescribeBuildTime(theTelescopeCalibration * theTelescopeSeconds[k])]];
+			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g  (%@)", theTelescopeDepths[k],
+				DescribeBuild(theTelescopeEstimates[k], theTelescopeEstimates[k] * BYTES_PER_TILE_TELESCOPE,
+							theTelescopeCalibration * theTelescopeSeconds[k], theFitsFlag)]];
 		else
 			[itsTelescopeDepthPopUp addItemWithTitle:[NSString stringWithFormat:@"%g", theTelescopeDepths[k]]];
 		[[itsTelescopeDepthPopUp lastItem] setTag:(NSInteger) lround(10.0 * theTelescopeDepths[k])];
-		[[itsTelescopeDepthPopUp lastItem] setEnabled:(theTelescopeEstimates[k] > 0.0
-													&& theTelescopeEstimates[k] < MAX_TELESCOPE_TILES
-													&& FitsInMemory(theNumTiles * BYTES_PER_TILE_FULL	//	version 6.0.1:  the tiling already built
-																+ theTelescopeEstimates[k] * BYTES_PER_TILE_TELESCOPE))];
+		[[itsTelescopeDepthPopUp lastItem] setEnabled:theFitsFlag];
 	}
 	if (theSelectedTag < 0 || ! [itsTelescopeDepthPopUp selectItemWithTag:theSelectedTag]
 	 || ! [[itsTelescopeDepthPopUp selectedItem] isEnabled])
@@ -11069,7 +11119,7 @@ static double NarrowestFieldForDepth(
 	}
 	for (i = 0; i < [itsObjectsLowerViews count]; i++)
 	{
-		theOrigin	= [[itsObjectsLowerViews objectAtIndex:i] frame].origin;
+		theOrigin	= OwnFrame([itsObjectsLowerViews objectAtIndex:i]).origin;
 		theOrigin.y	= NSHeight([itsTabContents[DTP_TAB_OBJECTS] frame]) - [[itsObjectsLowerDepths objectAtIndex:i] doubleValue]
 						+ (MAX_SEVERAL_KINDS - theNumKinds) * OBJECT_ROW_PITCH;	//	version 6.3.18:  from the tab's top
 		[[itsObjectsLowerViews objectAtIndex:i] setFrameOrigin:theOrigin];
@@ -13418,16 +13468,23 @@ static NSString *DescribeTileCount(
 		return [NSString stringWithFormat:@"%.0f", aNumTiles];
 	if (aNumTiles < 1.0e6)
 		return [NSString stringWithFormat:@"%.0f thousand", aNumTiles / 1.0e3];
-	return [NSString stringWithFormat:@"%.1f million", aNumTiles / 1.0e6];
+	if (aNumTiles < 1.0e8)
+		return [NSString stringWithFormat:@"%.1f million", aNumTiles / 1.0e6];
+	if (aNumTiles < 9.995e8)	//	the larger ones since version 6.3.18
+		return [NSString stringWithFormat:@"%.0f million", aNumTiles / 1.0e6];
+	if (aNumTiles < 9.995e11)
+		return [NSString stringWithFormat:@"%.0f billion", aNumTiles / 1.0e9];
+	return @"over a trillion";
 }
 
 static NSString *DescribeMemory(
 	double	aBytes)
 {
 	//	Added November 2026 (version 6.0.1):  a build's memory, for the Tiling tab's menus.
+	//	Modified January 2027 (version 6.3.18):  from 10 gigabytes on without a decimal, which says nothing there.
 	if (aBytes < 1.0e9)
 		return [NSString stringWithFormat:@"%.0f MB", fmax(1.0, aBytes / 1.0e6)];
-	return [NSString stringWithFormat:@"%.1f GB", aBytes / 1.0e9];
+	return [NSString stringWithFormat:(aBytes < 9.95e9 ? @"%.1f GB" : @"%.0f GB"), aBytes / 1.0e9];
 }
 
 static bool FitsInMemory(
@@ -13924,7 +13981,7 @@ static NSString *DescriptionOfView(
 {
 	//	Added December 2026 (version 6.3.6):  a view's kind, text and frame, for ReportLayoutOfView().
 	NSString	*theText	= @"";
-	NSRect		theFrame	= [aView frame];
+	NSRect		theFrame	= OwnFrame(aView);
 
 	if ([aView isKindOfClass:[NSPopUpButton class]])
 		theText = ([(NSPopUpButton *) aView pullsDown] ? [[(NSPopUpButton *) aView itemAtIndex:0] title] : [(NSPopUpButton *) aView titleOfSelectedItem]);
@@ -13970,7 +14027,7 @@ static unsigned int ReportLayoutOfView(
 	{
 		if ([[theViews objectAtIndex:i] isHidden])
 			continue;
-		a = [[theViews objectAtIndex:i] frame];
+		a = OwnFrame([theViews objectAtIndex:i]);
 		if ( ! NSContainsRect(NSInsetRect([aView bounds], -0.5, -0.5), a) )
 		{
 			fprintf(stderr, "    outside:  %s\n", [DescriptionOfView([theViews objectAtIndex:i]) UTF8String]);
@@ -13986,7 +14043,7 @@ static unsigned int ReportLayoutOfView(
 		{
 			if ([[theViews objectAtIndex:j] isHidden])
 				continue;
-			b = [[theViews objectAtIndex:j] frame];
+			b = OwnFrame([theViews objectAtIndex:j]);
 			if (NSIntersectsRect(NSInsetRect(a, 0.5, 0.5), NSInsetRect(b, 0.5, 0.5)))
 			{
 				fprintf(stderr, "    overlap:  %s\n              %s\n",
@@ -14031,7 +14088,7 @@ static CGFloat UsedHeight(
 	theLowest = NSHeight([aTabContents frame]);
 	for (NSView *theView in [aTabContents subviews])
 		if ( ! [theView isHidden] )
-			theLowest = fmin(theLowest, NSMinY([theView frame]));
+			theLowest = fmin(theLowest, NSMinY(OwnFrame(theView)));
 
 	return NSHeight([aTabContents frame]) - theLowest + DTP_TAB_BOTTOM;
 }
@@ -14378,6 +14435,19 @@ static NSString *DescribeBuildTime(
 		return @"";
 
 	return [NSString stringWithFormat:@", about %@", FormatDuration(aSeconds, true)];
+}
+
+static NSString *DescribeBuild(
+	double	aNumTiles,
+	double	aNumBytes,
+	double	aNumSeconds,
+	bool	aFitsFlag)
+{
+	//	Added January 2027 (version 6.3.18):  one line of the Tiling tab's menus.  A build that is too large for the
+	//	program or for this Mac says so in words instead of its memory and time, which may be numbers of 20 digits.
+	return (aFitsFlag ?
+		[NSString stringWithFormat:@"%@ tiles, %@%@", DescribeTileCount(aNumTiles), DescribeMemory(aNumBytes), DescribeBuildTime(aNumSeconds)] :
+		[NSString stringWithFormat:@"%@ tiles, too many to build", DescribeTileCount(aNumTiles)]);
 }
 
 static NSString *FormatRedshift(

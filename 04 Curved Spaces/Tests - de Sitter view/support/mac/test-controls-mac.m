@@ -1606,11 +1606,11 @@ static void TestPreferencesPage(void)
 	CHECK([thePage viewWithSize:NSMakeSize(640.0, 560.0)] == theView, @"it's made once");
 	for (NSView *theSubview in [theView subviews])
 	{
-		CHECK(NSContainsRect([theView bounds], [theSubview frame]), @"%@ is within the page", [theSubview explanation] != nil ? [theSubview explanation] : [theSubview className]);
+		CHECK(NSContainsRect([theView bounds], OwnFrame(theSubview)), @"%@ is within the page", [theSubview explanation] != nil ? [theSubview explanation] : [theSubview className]);
 		for (NSView *theOther in [theView subviews])
 			if (theOther != theSubview)
-				CHECK( ! NSIntersectsRect(NSInsetRect([theSubview frame], 2.0, 2.0), NSInsetRect([theOther frame], 2.0, 2.0)), @"nothing on the page covers another (%@ and %@)",
-					NSStringFromRect([theSubview frame]), NSStringFromRect([theOther frame]));
+				CHECK( ! NSIntersectsRect(NSInsetRect(OwnFrame(theSubview), 2.0, 2.0), NSInsetRect(OwnFrame(theOther), 2.0, 2.0)), @"nothing on the page covers another (%@ and %@)",
+					NSStringFromRect(OwnFrame(theSubview)), NSStringFromRect(OwnFrame(theOther)));
 		if ([theSubview isKindOfClass:[NSTextField class]])
 		{
 			if ( ! [[(NSTextField *) theSubview stringValue] hasSuffix:@":"] )
@@ -1750,13 +1750,13 @@ static void TestPreferencesScroll(void)
 		NSWidth([theDocument frame]), NSWidth([[theScroll contentView] bounds]));
 	for (NSView *theSubview in [theView subviews])
 	{
-		theHighest	= fmax(theHighest, NSMaxY([theSubview frame]));
-		theLowest	= fmin(theLowest, NSMinY([theSubview frame]));
-		CHECK(NSContainsRect([theView bounds], [theSubview frame]), @"%@ is within the page", [theSubview explanation] != nil ? [theSubview explanation] : [theSubview className]);
+		theHighest	= fmax(theHighest, NSMaxY(OwnFrame(theSubview)));
+		theLowest	= fmin(theLowest, NSMinY(OwnFrame(theSubview)));
+		CHECK(NSContainsRect([theView bounds], OwnFrame(theSubview)), @"%@ is within the page", [theSubview explanation] != nil ? [theSubview explanation] : [theSubview className]);
 		for (NSView *theOther in [theView subviews])
 			if (theOther != theSubview)
-				CHECK( ! NSIntersectsRect(NSInsetRect([theSubview frame], 2.0, 2.0), NSInsetRect([theOther frame], 2.0, 2.0)), @"nothing on the page covers another (%@ and %@)",
-					NSStringFromRect([theSubview frame]), NSStringFromRect([theOther frame]));
+				CHECK( ! NSIntersectsRect(NSInsetRect(OwnFrame(theSubview), 2.0, 2.0), NSInsetRect(OwnFrame(theOther), 2.0, 2.0)), @"nothing on the page covers another (%@ and %@)",
+					NSStringFromRect(OwnFrame(theSubview)), NSStringFromRect(OwnFrame(theOther)));
 		(void) [theSubview scrollRectToVisible:[theSubview bounds]];
 		thePart = NSIntersectionRect([theSubview visibleRect], [theSubview bounds]);
 		CHECK(NSWidth(thePart) >= NSWidth([theSubview bounds]) - 0.5 && NSHeight(thePart) >= NSHeight([theSubview bounds]) - 0.5, @"it scrolls into sight (%@ of %@)",
@@ -1801,9 +1801,9 @@ static NSInteger RowOf(Command aCommand)	//	-1 if the list doesn't have it
 
 static NSString *KeyShownFor(Command aCommand)	//	in its row
 {
-	NSView	*theLabel	= [gKeyTable viewAtColumn:1 row:RowOf(aCommand) makeIfNecessary:YES];
+	NSTableCellView	*theCell	= [gKeyTable viewAtColumn:1 row:RowOf(aCommand) makeIfNecessary:YES];
 
-	return ([theLabel isKindOfClass:[NSTextField class]] ? [(NSTextField *) theLabel stringValue] : @"no text");
+	return ([theCell isKindOfClass:[CurvedSpacesRowCell class]] && [theCell textField] != nil ? [[theCell textField] stringValue] : @"no text");
 }
 
 static void CheckKeysWindow(Command aChosen, bool aWaitsFlag, NSString *aKeyText, NSString *aMessagePart, NSString *aWhen)

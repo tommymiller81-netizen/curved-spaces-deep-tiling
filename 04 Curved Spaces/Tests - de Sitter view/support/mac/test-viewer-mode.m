@@ -457,8 +457,8 @@ static void CheckCardLayout(DeepFieldMissingView *v, NSString *aWhat)
 
 	for (NSView *thePart in theParts)
 	{
-		if ( ! NSContainsRect(theCard, [thePart frame]) )
-			[theOutside addObject:[NSString stringWithFormat:@"%@ %@", NSStringFromClass([thePart class]), NSStringFromRect([thePart frame])]];
+		if ( ! NSContainsRect(theCard, OwnFrame(thePart)) )	//	(it may stand up to a pixel beside it)
+			[theOutside addObject:[NSString stringWithFormat:@"%@ %@", NSStringFromClass([thePart class]), NSStringFromRect(OwnFrame(thePart))]];
 		if (([thePart isKindOfClass:[NSTextField class]] || [thePart isKindOfClass:[NSButton class]])
 		 && [[(NSControl *) thePart font] pointSize] < DEEP_FIELD_CARD_NOTE_SIZE)
 			[theSmall addObject:[NSString stringWithFormat:@"%@ in %.1f-point letters", NSStringFromClass([thePart class]), [[(NSControl *) thePart font] pointSize]]];
@@ -481,7 +481,7 @@ static void CheckCardLayout(DeepFieldMissingView *v, NSString *aWhat)
 			[NSString stringWithFormat:@"%@:  a card taller than the view (%.0f) starts at its top and scrolls (%@ in %@)", aWhat,
 				theViewHeight, NSStringFromRect(theCard), NSStringFromRect(theContent)]);
 	else
-		Check(fabs(NSMinY(theCard) - (theViewHeight - NSMaxY(theCard))) <= 1.0 && fabs(NSHeight(theContent) - theViewHeight) < 0.01,
+		Check(fabs(NSMinY(theCard) - (theViewHeight - NSMaxY(theCard))) < 2.0 && fabs(NSHeight(theContent) - theViewHeight) < 0.01,
 			[NSString stringWithFormat:@"%@:  the card in the middle of the view's height (%@ in %.0f)", aWhat, NSStringFromRect(theCard), theViewHeight]);
 	printf("    %s:  the card %.0f x %.0f in a view of %.0f x %.0f, at %g percent%s, %lu parts\n", [aWhat UTF8String], NSWidth(theCard), NSHeight(theCard),
 			NSWidth([v bounds]), NSHeight([v bounds]), 100.0*[v factor], [v scrolls] ? ", scrolling" : "", (unsigned long) [theParts count]);
@@ -597,7 +597,7 @@ static void TestCard(NSString *aPictures)
 	   && [[theButtons[1] title] isEqualToString:@"Add File\u2026"] && [theButtons[1] tag] == DeepFieldCardAddFile,
 		[NSString stringWithFormat:@"its buttons:  Download and Add File\u2026 (%@)", TitlesOf(theButtons)]);
 	Check(theTargets && [c respondsToSelector:theAction], @"each goes to the window's controller");
-	Check([theButtons count] > 0 && [[theButtons[0] font] pointSize] == DEEP_FIELD_CARD_TEXT_SIZE && NSHeight([theButtons[0] frame]) == LOOK_PILL_HEIGHT
+	Check([theButtons count] > 0 && [[theButtons[0] font] pointSize] == DEEP_FIELD_CARD_TEXT_SIZE && NSHeight(OwnFrame(theButtons[0])) == LOOK_PILL_HEIGHT
 	   && [v factor] == ChosenLookFactor() && [v factor] * LOOK_PILL_HEIGHT >= 44.0,
 		[NSString stringWithFormat:@"the buttons are %.0f points high, in %.1f-point letters", [v factor] * NSHeight([[theButtons firstObject] frame]),
 			[v factor] * [[[theButtons firstObject] font] pointSize]]);
@@ -693,8 +693,8 @@ static void TestCard(NSString *aPictures)
 		[NSString stringWithFormat:@"there the field's view lies between the bars (%@)", NSStringFromRect([[c fieldView] frame])]);
 	Check([v scrolls], @"there the card scrolls");
 	theTitle = ([[[v cardView] subviews] count] > 0 ? (NSTextField *) [[v cardView] subviews][0] : nil);
-	Check(theTitle != nil && NSWidth([theTitle frame]) >= 380.0 && NSWidth([theTitle frame]) <= 400.0,
-		[NSString stringWithFormat:@"the text is 400 points wide, or less a scroll bar (%.0f)", NSWidth([theTitle frame])]);
+	Check(theTitle != nil && NSWidth(OwnFrame(theTitle)) >= 380.0 && NSWidth(OwnFrame(theTitle)) <= 400.0,
+		[NSString stringWithFormat:@"the text is 400 points wide, or less a scroll bar (%.0f)", NSWidth(OwnFrame(theTitle))]);
 	CheckCardLayout(v, @"COSMOS-Web, refused, in the smallest window");
 	CheckWindowLayout(c, @"the smallest window");
 	theHit = HitInField(c, v, NSMakePoint(NSMinX([v cardRect]) + 6.0, NSMinY([v cardRect]) + 6.0));
@@ -713,8 +713,8 @@ static void TestCard(NSString *aPictures)
 		if (theButton != nil && theStep == nil && [theView isKindOfClass:[NSTextField class]])
 			theStep = (NSTextField *) theView;
 	}
-	Check( ! [v scrolls] && [v factor] > 1.0 && theButton != nil && theStep != nil && NSMinY([theStep frame]) >= NSMaxY([theButton frame])
-	   && NSMinX([theStep frame]) == NSMinX([theButton frame]),
+	Check( ! [v scrolls] && [v factor] > 1.0 && theButton != nil && theStep != nil && NSMinY(OwnFrame(theStep)) >= NSMaxY(OwnFrame(theButton))
+	   && NSMinX(OwnFrame(theStep)) == NSMinX(OwnFrame(theButton)),
 		[NSString stringWithFormat:@"in a narrow and tall window the first step's text is below its button (at %g percent)", 100.0*[v factor]]);
 	CheckCardLayout(v, @"COSMOS-Web, refused, in a narrow and tall window");
 
@@ -1213,8 +1213,8 @@ static void CheckNarrowWindows(DeepFieldWindowController *c, NSString *aPictures
 		//	from the top down, and from left to right among those whose middles are less than 12 points apart
 		return [someViews sortedArrayUsingComparator:^NSComparisonResult(NSView *a, NSView *b)
 		{
-			const double	theDrop	= NSMidY([b frame]) - NSMidY([a frame]),
-							theStep	= NSMinX([a frame]) - NSMinX([b frame]);
+			const double	theDrop	= NSMidY(OwnFrame(b)) - NSMidY(OwnFrame(a)),
+							theStep	= NSMinX(OwnFrame(a)) - NSMinX(OwnFrame(b));
 
 			if (fabs(theDrop) >= 12.0)
 				return (theDrop < 0.0 ? NSOrderedAscending : NSOrderedDescending);
@@ -1259,8 +1259,8 @@ static void CheckNarrowWindows(DeepFieldWindowController *c, NSString *aPictures
 			{
 				theLabelFlag = false;
 				for (NSView *theSlider in theViews)
-					if ([theSlider isKindOfClass:[NSSlider class]] && fabs(NSMidY([theSlider frame]) - NSMidY([theView frame])) < 2.0
-					 && NSMinX([theSlider frame]) >= NSMaxX([theView frame]) && NSMinX([theSlider frame]) < NSMaxX([theView frame]) + 8.0)
+					if ([theSlider isKindOfClass:[NSSlider class]] && fabs(NSMidY(OwnFrame(theSlider)) - NSMidY(OwnFrame(theView))) < 2.0
+					 && NSMinX(OwnFrame(theSlider)) >= NSMaxX(OwnFrame(theView)) && NSMinX(OwnFrame(theSlider)) < NSMaxX(OwnFrame(theView)) + 8.0)
 						theLabelFlag = true;
 				if ( ! theLabelFlag )
 					[theOnes addObject:[NSString stringWithFormat:@"\"%@\" without its slider", [(NSTextField *) theView stringValue]]];

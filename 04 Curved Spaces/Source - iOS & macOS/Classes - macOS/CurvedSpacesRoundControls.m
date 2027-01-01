@@ -9,6 +9,7 @@
 #import "CurvedSpacesRoundControls.h"
 #import "CurvedSpacesExplained.h"
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 
 #define PILL_TEXT_MARGIN	16.0	//	a button's name keeps this far from its ends,
 #define PILL_TIGHT_MARGIN	 8.0	//	or at least this far where the room is short
@@ -23,6 +24,8 @@
 #define POPOVER_MARGIN		40.0	//	a popover's contents leave this much of the screen free, each way
 #define ROW_CORNER			 9.0	//	a list's chosen row
 #define ROW_MARGIN			 4.0	//	between a list's column headings and the columns' edges
+#define LIST_HEADER_HEIGHT	28.0
+#define LIST_ROW_STEP		 4.0	//	from one row to the next is a multiple of this, which is a whole number of pixels in every size
 
 
 NSColor *LookNSColor(
@@ -100,6 +103,32 @@ NSRect RectOnPixels(
 	thePlace.size.width		= fmax(1.0, round(thePixels * NSWidth(thePlace))) / thePixels;
 	thePlace.size.height	= fmax(1.0, round(thePixels * NSHeight(thePlace))) / thePixels;
 	return [aView convertRect:thePlace fromView:nil];
+}
+
+static CGFloat ThinLineWidth(	//	about a point of the view, in whole pixels of the screen
+	NSView	*aView)
+{
+	const CGFloat	thePixels	= [[aView window] backingScaleFactor] * ScaleOfView(aView);	//	for a point of the view
+
+	return ([aView window] == nil || thePixels <= 0.0 ? 1.0 : fmax(1.0, floor(thePixels + 0.25)) / thePixels);
+}
+
+static void DrawThinOutline(	//	just inside aView's edge
+	NSView	*aView,
+	CGFloat	aCorner,
+	bool	aFillFlag)			//	in the panel's color
+{
+	const CGFloat	theWidth	= ThinLineWidth(aView);
+	NSBezierPath	*theShape	= [NSBezierPath bezierPathWithRoundedRect:NSInsetRect([aView bounds], 0.5*theWidth, 0.5*theWidth) xRadius:aCorner yRadius:aCorner];
+
+	if (aFillFlag)
+	{
+		[LookNSColor(LookPanel) setFill];
+		[theShape fill];
+	}
+	[theShape setLineWidth:theWidth];
+	[LookNSColor(LookThinLine) setStroke];
+	[theShape stroke];
 }
 
 static NSBezierPath *Pill(
@@ -924,6 +953,10 @@ static void FillPressed(
 #pragma mark -
 #pragma mark tabs, a line and the size
 
+@interface CurvedSpacesScaledView ()
+- (void)putPartsOnPixelsOf:(NSView *)aView;	//	unless the program is laying them out now
+@end
+
 @implementation CurvedSpacesTabBar
 {
 	NSTabView	*__weak itsTabView;
@@ -1007,6 +1040,14 @@ static void FillPressed(
 		if (([theTab state] == NSControlStateValueOn) != theFlag)
 			[theTab setState:(theFlag ? NSControlStateValueOn : NSControlStateValueOff)];
 	}
+
+	//	The page that shows now takes its place on the screen's pixels.
+	for (NSView *theView = [self superview]; theView != nil; theView = [theView superview])
+		if ([theView isKindOfClass:[CurvedSpacesScaledView class]])
+		{
+			[(CurvedSpacesScaledView *) theView putPartsOnPixelsOf:itsTabView];
+			break;
+		}
 }
 
 - (void)drawRect:(NSRect)aDirtyRect
@@ -1148,29 +1189,310 @@ static void FillPressed(
 
 - (void)drawRect:(NSRect)aDirtyRect
 {
-	//	(Half a point inside, so that the whole of the line shows.)
-	NSBezierPath	*theLine	= [NSBezierPath bezierPathWithRoundedRect:NSInsetRect([self bounds], 0.5, 0.5)
-										xRadius:LOOK_CARD_CORNER yRadius:LOOK_CARD_CORNER];
-
-	[theLine setLineWidth:1.0];
-	[LookNSColor(LookThinLine) setStroke];
-	[theLine stroke];
+	DrawThinOutline(self, LOOK_CARD_CORNER, false);
 }
 
 @end
 
 
-static void PlaceWhatScrolls(	//	when aView, which holds it, shows in another size
+#pragma mark -
+#pragma mark places on the screen's pixels
+
+//	The Mac gives each control, and each view that draws, a picture of its own.  At 125 percent many of their places
+//	would fall between two of the screen's pixels, and their letters would look soft there.  So each of them in a
+//	CurvedSpacesScaledView stands on whole pixels, less than a pixel away from where the program put it.  The frame
+//	that the program gave it, its own, is kept with it.  Every new layout begins with the own frames, or a view would
+//	drift by up to a pixel each time.
+
+@interface CurvedSpacesPlace : NSObject
+@property (nonatomic) NSRect	ownFrame;
+@property (nonatomic) NSRect	pixelFrame;		//	the one that it was given instead
+@end
+
+@implementation CurvedSpacesPlace
+@end
+
+static char			gPlaceKey;
+static unsigned int	gPlacing	= 0;	//	positive while the functions below move views
+
+NSRect OwnFrame(
 	NSView	*aView)
 {
-	if ([aView isKindOfClass:[CurvedSpacesScrollCard class]])
-		[(CurvedSpacesScrollCard *) aView placeWhatScrolls];
-	else
-		for (NSView *theView in [aView subviews])
-			PlaceWhatScrolls(theView);
+	//	What is no longer as it was on the pixels, the program has changed since.
+	CurvedSpacesPlace	*thePlace	= objc_getAssociatedObject(aView, &gPlaceKey);
+	NSRect				theFrame	= [aView frame];
+
+	if (thePlace == nil)
+		return theFrame;
+	if (theFrame.origin.x == [thePlace pixelFrame].origin.x)
+		theFrame.origin.x = [thePlace ownFrame].origin.x;
+	if (theFrame.origin.y == [thePlace pixelFrame].origin.y)
+		theFrame.origin.y = [thePlace ownFrame].origin.y;
+	if (theFrame.size.width == [thePlace pixelFrame].size.width)
+		theFrame.size.width = [thePlace ownFrame].size.width;
+	if (theFrame.size.height == [thePlace pixelFrame].size.height)
+		theFrame.size.height = [thePlace ownFrame].size.height;
+	return theFrame;
 }
 
+static bool IsMacsOwnView(
+	NSView	*aView)
+{
+	//	A web page, a text or another view whose parts are the Mac's business.
+	NSString	*theClass	= [aView className];
+
+	for (NSString *thePrefix in @[@"NS", @"_NS", @"WK", @"_WK", @"_Tt", @"MTK"])
+		if ([theClass hasPrefix:thePrefix])
+			return ! [theClass isEqualToString:@"NSView"];
+	return false;
+}
+
+static bool IsPutOnPixels(
+	NSView	*aView)
+{
+	//	The controls, and the views of this program that draw.  But the Mac itself places a tab view's page, what
+	//	scrolls, and a list's rows and cells, and a CurvedSpacesScrollCard the scroll view in it.
+	NSView	*theHolder	= [aView superview];
+
+	for (Class theClass in @[[NSTabView class], [NSScrollView class], [NSClipView class], [NSTableView class], [NSTableRowView class], [CurvedSpacesScrollCard class]])
+		if ([theHolder isKindOfClass:theClass])
+			return false;
+	return (theHolder != nil
+		 && ([aView isKindOfClass:[NSControl class]] || [aView isKindOfClass:[NSScrollView class]]
+		  || ( ! IsMacsOwnView(aView) && [aView methodForSelector:@selector(drawRect:)] != [NSView instanceMethodForSelector:@selector(drawRect:)])));
+}
+
+static NSArray<NSView *> *PartsOfView(
+	NSView	*aView,
+	bool	anEveryPageFlag)	//	of a tab view the pages that don't show, too
+{
+	//	What this program has put into a view, not the parts that the Mac makes for a control or another view of its own.
+	NSMutableArray<NSView *>	*theParts	= [NSMutableArray array];
+
+	if ([aView isKindOfClass:[NSTabView class]])
+	{
+		for (NSTabViewItem *theItem in [(NSTabView *) aView tabViewItems])
+			if ([theItem view] != nil && (anEveryPageFlag || theItem == [(NSTabView *) aView selectedTabViewItem]))
+				[theParts addObject:[theItem view]];
+	}
+	else if ([aView isKindOfClass:[NSScrollView class]] || [aView isKindOfClass:[NSClipView class]])
+	{
+		if ([(NSScrollView *) aView documentView] != nil)	//	(both have one)
+			[theParts addObject:[(NSScrollView *) aView documentView]];
+	}
+	else if ([aView isKindOfClass:[NSTableView class]])
+	{
+		[(NSTableView *) aView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *aRowView, NSInteger aRow)
+		{
+			(void) aRow;
+			[theParts addObject:aRowView];
+		}];
+	}
+	else if ([aView isKindOfClass:[NSTableRowView class]])
+	{
+		for (NSView *theView in [aView subviews])
+			if ([theView isKindOfClass:[CurvedSpacesRowCell class]])
+				[theParts addObject:theView];
+	}
+	else if ( ! [aView isKindOfClass:[NSControl class]] && ! [aView isKindOfClass:[NSTableHeaderView class]] && ! IsMacsOwnView(aView))
+	{
+		for (NSView *theView in [aView subviews])
+			if ( ! [theView isKindOfClass:[CurvedSpacesScaledView class]])	//	(which places its own)
+				[theParts addObject:theView];
+	}
+	return theParts;
+}
+
+static bool IsPartOfView(	//	whether PartsOfView() leads to aView
+	NSView	*aView,
+	NSView	*aWhole)
+{
+	NSView	*theView	= aView;
+
+	if ([aView isKindOfClass:[CurvedSpacesScaledView class]])
+		return false;
+	while (theView != nil && (theView = [theView superview]) != aWhole)
+		if ( ! [theView isKindOfClass:[NSTabView class]] && ! [theView isKindOfClass:[NSScrollView class]] && ! [theView isKindOfClass:[NSClipView class]]
+		 && ! [theView isKindOfClass:[NSTableView class]]
+		 && ([theView isKindOfClass:[NSControl class]] || [theView isKindOfClass:[CurvedSpacesScaledView class]] || IsMacsOwnView(theView)))
+			return false;
+	return (theView != nil);
+}
+
+static NSRect FrameOnPixels(
+	NSView	*aView,
+	NSRect	aFrame)
+{
+	//	The same place, as near as whole pixels allow.  A control gets no less room than it had, so that no name is cut
+	//	off and no text needs another line.
+	const CGFloat	thePixels	= [[aView window] backingScaleFactor];	//	for a point of the window
+	const NSRect	thePlace	= [[aView superview] convertRect:aFrame toView:nil];
+	const bool		theRoomFlag	= [aView isKindOfClass:[NSControl class]];
+	const CGFloat	theWidth	= thePixels * NSWidth(thePlace),
+					theHeight	= thePixels * NSHeight(thePlace);
+	CGFloat			x0,
+					y0,
+					x1,
+					y1;
+
+	x0	= round(thePixels * NSMinX(thePlace));
+	y0	= round(thePixels * NSMinY(thePlace));
+	x1	= (theRoomFlag ? x0 + ceil(theWidth - 0.01) : (theWidth < 4.0 ? x0 + round(theWidth) : round(thePixels * NSMaxX(thePlace))));	//	(a thin line is always as thick)
+	y1	= (theRoomFlag ? y0 + ceil(theHeight - 0.01) : (theHeight < 4.0 ? y0 + round(theHeight) : round(thePixels * NSMaxY(thePlace))));
+	return [[aView superview] convertRect:NSMakeRect(x0 / thePixels, y0 / thePixels, fmax(1.0, x1 - x0) / thePixels, fmax(1.0, y1 - y0) / thePixels) fromView:nil];
+}
+
+static void SetFrameAlone(	//	what is in the view keeps its place there
+	NSView	*aView,
+	NSRect	aFrame)
+{
+	const BOOL	theFlag	= [aView autoresizesSubviews];
+
+	if (NSEqualRects(aFrame, [aView frame]))
+		return;
+	if ( ! [aView isKindOfClass:[NSControl class]] && ! [aView isKindOfClass:[NSScrollView class]])	//	(their parts are the Mac's business)
+		[aView setAutoresizesSubviews:NO];
+	[aView setFrame:aFrame];
+	[aView setAutoresizesSubviews:theFlag];
+}
+
+static void PutOnPixels(
+	NSView	*aView)
+{
+	CurvedSpacesPlace	*thePlace		= objc_getAssociatedObject(aView, &gPlaceKey);
+	const NSRect		theOwnFrame		= OwnFrame(aView);
+	NSRect				thePixelFrame;
+
+	if ([aView window] == nil || [[aView window] backingScaleFactor] <= 0.0 || NSIsEmptyRect(theOwnFrame))
+		return;
+	thePixelFrame = FrameOnPixels(aView, theOwnFrame);
+	if (thePlace != nil && NSEqualRects(theOwnFrame, [thePlace ownFrame]) && NSEqualRects([aView frame], [thePlace pixelFrame])
+	 && fabs(NSMinX(thePixelFrame) - NSMinX([aView frame])) < 1.0e-6 && fabs(NSMinY(thePixelFrame) - NSMinY([aView frame])) < 1.0e-6
+	 && fabs(NSWidth(thePixelFrame) - NSWidth([aView frame])) < 1.0e-6 && fabs(NSHeight(thePixelFrame) - NSHeight([aView frame])) < 1.0e-6)
+		return;	//	it stands there already
+	gPlacing++;
+	SetFrameAlone(aView, thePixelFrame);
+	gPlacing--;
+	if (thePlace == nil)
+	{
+		thePlace = [[CurvedSpacesPlace alloc] init];
+		objc_setAssociatedObject(aView, &gPlaceKey, thePlace, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	}
+	[thePlace setOwnFrame:theOwnFrame];
+	[thePlace setPixelFrame:[aView frame]];
+}
+
+void PutPartsOnPixels(
+	NSView	*aView)
+{
+	//	From the outside in, because a view's place in the window depends on those around it
+	if ([aView window] == nil)
+		return;
+	gPlacing++;
+	if ([aView isKindOfClass:[CurvedSpacesScrollCard class]])
+		[(CurvedSpacesScrollCard *) aView placeWhatScrolls];
+	if ([aView isKindOfClass:[NSScrollView class]] && [[(NSScrollView *) aView contentView] isKindOfClass:[CurvedSpacesClipView class]])
+		[(CurvedSpacesClipView *) [(NSScrollView *) aView contentView] putOnPixels];
+	for (NSView *theView in PartsOfView(aView, false))
+	{
+		if ( ! [theView postsFrameChangedNotifications])	//	(see -frameDidChange: below)
+			[theView setPostsFrameChangedNotifications:YES];
+		if (IsPutOnPixels(theView))
+			PutOnPixels(theView);
+		PutPartsOnPixels(theView);
+	}
+	gPlacing--;
+}
+
+void TakePartsOffPixels(
+	NSView	*aView)
+{
+	//	From the inside out, because some views lay out their parts when their own size changes
+	gPlacing++;
+	for (NSView *theView in PartsOfView(aView, true))
+	{
+		TakePartsOffPixels(theView);
+		if (objc_getAssociatedObject(theView, &gPlaceKey) != nil)
+		{
+			SetFrameAlone(theView, OwnFrame(theView));
+			objc_setAssociatedObject(theView, &gPlaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+		}
+	}
+	gPlacing--;
+}
+
+
+@implementation CurvedSpacesClipView
+
+- (void)dealloc
+{
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)liveScrollDidEnd:(NSNotification *)aNotification
+{
+	[self putOnPixels];	//	(in case the Mac has scrolled in a way of its own)
+}
+
+- (NSPoint)pointOnPixels:(NSPoint)aPoint
+{
+	const CGFloat	thePixels	= [[self window] backingScaleFactor] * ScaleOfView(self);	//	for a point of what scrolls
+
+	if ([self window] == nil || thePixels <= 0.0)
+		return aPoint;
+	return NSMakePoint(round(thePixels * aPoint.x) / thePixels, round(thePixels * aPoint.y) / thePixels);
+}
+
+- (NSRect)constrainBoundsRect:(NSRect)aBounds
+{
+	NSRect	theBounds	= [super constrainBoundsRect:aBounds];
+
+	theBounds.origin = [self pointOnPixels:theBounds.origin];
+	return theBounds;
+}
+
+- (void)scrollToPoint:(NSPoint)aPoint
+{
+	[super scrollToPoint:[self pointOnPixels:aPoint]];
+}
+
+- (void)putOnPixels
+{
+	const NSPoint	theOld	= [self bounds].origin,
+					theNew	= [self pointOnPixels:theOld];
+
+	if (fabs(theNew.x - theOld.x) < 1.0e-6 && fabs(theNew.y - theOld.y) < 1.0e-6)
+		return;
+	[super scrollToPoint:theNew];
+	[[self enclosingScrollView] reflectScrolledClipView:self];
+}
+
+@end
+
+void ScrollByWholePixels(
+	NSScrollView	*aScrollView)
+{
+	NSView					*theDocument	= [aScrollView documentView];
+	CurvedSpacesClipView	*theClip;
+
+	if ([[aScrollView contentView] isKindOfClass:[CurvedSpacesClipView class]])
+		return;
+	theClip = [[CurvedSpacesClipView alloc] initWithFrame:[[aScrollView contentView] frame]];
+	[theClip setDrawsBackground:[aScrollView drawsBackground]];
+	[[NSNotificationCenter defaultCenter] addObserver:theClip selector:@selector(liveScrollDidEnd:) name:NSScrollViewDidEndLiveScrollNotification object:aScrollView];
+	[aScrollView setContentView:theClip];
+	if (theDocument != nil)
+		[aScrollView setDocumentView:theDocument];
+}
+
+
+#pragma mark -
+#pragma mark a view shown larger
+
 @implementation CurvedSpacesScaledView
+{
+	bool	itsPartsAreOff;	//	their own frames hold, while the program lays them out
+}
 
 - (instancetype)initWithView:(NSView *)aView factor:(CGFloat)aFactor
 {
@@ -1181,28 +1503,86 @@ static void PlaceWhatScrolls(	//	when aView, which holds it, shows in another si
 	{
 		_scaledView	= aView;
 		_factor		= aFactor;
-		//	All that is in it is drawn in one picture.  The Mac gives each control a picture of its own otherwise, and
-		//	at 125 percent many of their places fall between two of the screen's pixels, which would make them look soft.
-		[self setWantsLayer:YES];
-		[self setCanDrawSubviewsIntoLayer:YES];
 		[self addSubview:aView];
 		[self fit];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(frameDidChange:) name:NSViewFrameDidChangeNotification object:nil];
 	}
 	return self;
+}
+
+- (void)dealloc
+{
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)fit
 {
 	//	(-resizeSubviewsWithOldSize: would change the view's measures by the factor.)
-	const NSSize	theSize	= [self frame].size;
+	const NSSize	theSize		= [self frame].size;
+	const bool		theOffFlag	= itsPartsAreOff;
 
+	if (_factor <= 0.0)
+		return;
+	[self takeOffPixels];
 	[self setBoundsSize:NSMakeSize(theSize.width / _factor, theSize.height / _factor)];
 	[self setBoundsOrigin:NSZeroPoint];
 	if (_keepsSize)
 		[_scaledView setFrameOrigin:NSMakePoint(0.0, NSHeight([self bounds]) - NSHeight([_scaledView frame]))];
 	else
 		[_scaledView setFrame:[self bounds]];
-	PlaceWhatScrolls(_scaledView);
+	if ( ! theOffFlag )
+		[self putOnPixels];
+}
+
+- (void)takeOffPixels
+{
+	itsPartsAreOff = true;
+	TakePartsOffPixels(self);
+}
+
+- (void)putOnPixels
+{
+	itsPartsAreOff = false;
+	PutPartsOnPixels(self);
+}
+
+- (void)putPartsOnPixelsOf:(NSView *)aView
+{
+	if ( ! itsPartsAreOff )
+		PutPartsOnPixels(aView);
+}
+
+- (void)frameDidChange:(NSNotification *)aNotification
+{
+	//	The program, or the Mac for it, has given a view another place or size.
+	NSView	*theView	= [aNotification object];
+
+	if (gPlacing > 0 || itsPartsAreOff || [self window] == nil || [theView window] != [self window] || ! IsPartOfView(theView, self))
+		return;
+	if (IsPutOnPixels(theView))
+		PutOnPixels(theView);
+	PutPartsOnPixels(theView);
+}
+
+- (void)setFrameOrigin:(NSPoint)anOrigin
+{
+	[super setFrameOrigin:anOrigin];
+	if ( ! itsPartsAreOff )
+		[self putOnPixels];
+}
+
+- (void)viewDidMoveToWindow
+{
+	[super viewDidMoveToWindow];
+	if ( ! itsPartsAreOff )
+		[self putOnPixels];
+}
+
+- (void)viewDidChangeBackingProperties	//	a screen with other pixels
+{
+	[super viewDidChangeBackingProperties];
+	if ( ! itsPartsAreOff )
+		[self putOnPixels];
 }
 
 - (void)setKeepsSize:(BOOL)aKeepsFlag
@@ -1238,6 +1618,13 @@ static void PlaceWhatScrolls(	//	when aView, which holds it, shows in another si
 @implementation CurvedSpacesWindowView
 {
 	NSSize	itsSmallestSize;	//	the contents' own, before they are shown larger
+}
+
+- (void)drawRect:(NSRect)aDirtyRect
+{
+	//	The page's color.  A window has it already, but behind a sheet's contents the Mac puts a gray of its own.
+	[LookNSColor(LookPage) setFill];
+	NSRectFill([self bounds]);
 }
 
 static CGFloat FactorForWindow(
@@ -1586,6 +1973,7 @@ CGFloat HeightOfLabel(
 		itsScrollView	= aScrollView;
 		[aScrollView setBorderType:NSNoBorder];
 		[aScrollView setDrawsBackground:NO];
+		ScrollByWholePixels(aScrollView);
 		[self addSubview:aScrollView];
 		[self placeWhatScrolls];
 	}
@@ -1594,8 +1982,7 @@ CGFloat HeightOfLabel(
 
 - (void)placeWhatScrolls
 {
-	//	The Mac gives what scrolls a picture of its own.  At 125 percent, too, it has to lie on the screen's pixels,
-	//	not between them, or its letters would look soft.
+	//	(on the screen's pixels, see above)
 	[itsScrollView setFrame:RectOnPixels(NSInsetRect([self bounds], SCROLL_CARD_MARGIN, SCROLL_CARD_MARGIN), self)];
 }
 
@@ -1630,13 +2017,7 @@ CGFloat HeightOfLabel(
 
 - (void)drawRect:(NSRect)aDirtyRect
 {
-	NSBezierPath	*theShape	= [NSBezierPath bezierPathWithRoundedRect:NSInsetRect([self bounds], 0.5, 0.5) xRadius:itsCorner yRadius:itsCorner];
-
-	[LookNSColor(LookPanel) setFill];
-	[theShape fill];
-	[theShape setLineWidth:1.0];
-	[LookNSColor(LookThinLine) setStroke];
-	[theShape stroke];
+	DrawThinOutline(self, itsCorner, true);
 }
 
 @end
@@ -1711,7 +2092,7 @@ CGFloat HeightOfLabel(
 	const CGFloat	theCorner	= fmin(ROW_CORNER, 0.5*NSHeight([self bounds]) - 1.0);
 
 	[LookNSColor(LookChosen) setFill];
-	[[NSBezierPath bezierPathWithRoundedRect:NSInsetRect([self bounds], 1.0, 1.0) xRadius:theCorner yRadius:theCorner] fill];
+	[[NSBezierPath bezierPathWithRoundedRect:RectOnPixels(NSInsetRect([self bounds], 1.0, 1.0), self) xRadius:theCorner yRadius:theCorner] fill];
 }
 
 - (void)drawSeparatorInRect:(NSRect)aDirtyRect
@@ -1725,17 +2106,80 @@ CGFloat HeightOfLabel(
 
 @end
 
+@implementation CurvedSpacesRowCell
+
++ (instancetype)cellWithControl:(NSControl *)aControl
+{
+	CurvedSpacesRowCell	*theCell	= [[self alloc] initWithFrame:(NSRect){NSZeroPoint, [aControl frame].size}];
+
+	[aControl setFrame:[theCell bounds]];
+	[aControl setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+	[theCell addSubview:aControl];
+	if ([aControl isKindOfClass:[NSTextField class]])
+		[theCell setTextField:(NSTextField *) aControl];
+	return theCell;
+}
+
+- (void)setFrameSize:(NSSize)aSize
+{
+	TakePartsOffPixels(self);
+	[super setFrameSize:aSize];
+	PutPartsOnPixels(self);
+}
+
+- (void)setFrameOrigin:(NSPoint)anOrigin
+{
+	[super setFrameOrigin:anOrigin];
+	PutPartsOnPixels(self);
+}
+
+- (void)viewDidMoveToWindow
+{
+	[super viewDidMoveToWindow];
+	PutPartsOnPixels(self);
+}
+
+- (void)viewDidChangeBackingProperties
+{
+	[super viewDidChangeBackingProperties];
+	PutPartsOnPixels(self);
+}
+
+@end
+
 void SetPlainList(
 	NSTableView	*aTable)
 {
+	NSSize			theSpace	= [aTable intercellSpacing];
+	const CGFloat	theStep		= [aTable rowHeight] + theSpace.height;
+
+	//	From one row to the next is a whole number of pixels, in the larger sizes too.
+	theSpace.height += LIST_ROW_STEP * ceil(theStep / LIST_ROW_STEP - 1.0e-6) - theStep;
+	[aTable setIntercellSpacing:theSpace];
 	[aTable setStyle:NSTableViewStylePlain];
 	[aTable setUsesAlternatingRowBackgroundColors:NO];
 	[aTable setGridStyleMask:NSTableViewGridNone];
 	[aTable setBackgroundColor:[NSColor clearColor]];
 	if ([aTable headerView] != nil)
-		[aTable setHeaderView:[[CurvedSpacesListHeader alloc] initWithFrame:NSMakeRect(0.0, 0.0, NSWidth([aTable frame]), 26.0)]];
+		[aTable setHeaderView:[[CurvedSpacesListHeader alloc] initWithFrame:NSMakeRect(0.0, 0.0, NSWidth([aTable frame]), LIST_HEADER_HEIGHT)]];
 	[aTable setCornerView:nil];
 	[[aTable enclosingScrollView] setDrawsBackground:NO];
+}
+
+static CGFloat RoomBesideColumns(	//	negative if the list is wider than its place
+	NSTableView	*aTable)
+{
+	return NSWidth([[[aTable enclosingScrollView] contentView] bounds]) - NSMaxX([aTable rectOfColumn:[aTable numberOfColumns] - 1]);
+}
+
+void FitColumn(
+	NSTableView	*aTable,
+	NSUInteger	aColumn)
+{
+	NSTableColumn	*theColumn	= [[aTable tableColumns] objectAtIndex:aColumn];
+
+	[[aTable enclosingScrollView] tile];
+	[theColumn setWidth:fmax([theColumn minWidth], [theColumn width] + RoomBesideColumns(aTable))];
 }
 
 
@@ -1767,7 +2211,9 @@ NSString *TextCutOff(
 		CurvedSpacesButtonCell	*theCell	= (CurvedSpacesButtonCell *) [theButton cell];
 		NSSize					theNeed		= [theCell cellSizeForBounds:[theButton bounds]];
 
-		if ([theButton roundKind] == RoundButtonPush && [[theButton title] length] > 1)	//	(its margins may be smaller)
+		if ([theButton roundKind] == RoundButtonPush && [[theButton title] length] == 1)	//	a round button with a sign
+			theNeed.width = TextSize([theButton title], [theCell nameFont], 0.0).width;
+		else if ([theButton roundKind] == RoundButtonPush)	//	(its margins may be smaller)
 			theNeed.width += 2.0*PILL_TIGHT_MARGIN - 2.0*PILL_TEXT_MARGIN;
 		if ([theButton roundKind] == RoundButtonPush || [theButton roundKind] == RoundButtonTab)
 			theNeed.height = TextSize([theButton title], [theCell nameFont], 0.0).height;
@@ -1800,7 +2246,7 @@ static NSString *ViewInWords(
 		theText = [(CurvedSpacesCard *) aView title];
 	if ([theText length] > 50)
 		theText = [[theText substringToIndex:50] stringByAppendingString:@"\u2026"];
-	return [NSString stringWithFormat:@"%@ \u201C%@\u201D %@", [aView className], (theText != nil ? theText : @""), NSStringFromRect([aView frame])];
+	return [NSString stringWithFormat:@"%@ \u201C%@\u201D %@", [aView className], (theText != nil ? theText : @""), NSStringFromRect(OwnFrame(aView))];
 }
 
 static bool IsEmptyPanel(
@@ -1814,18 +2260,6 @@ static bool IsEmptyPanel(
 			theDocument = [(NSScrollView *) theView documentView];
 	return (([theDocument isKindOfClass:[NSTableView class]] && [(NSTableView *) theDocument numberOfRows] == 0)
 		 || ([theDocument isKindOfClass:[NSTextView class]] && [[(NSTextView *) theDocument string] length] == 0));
-}
-
-static bool IsMacsOwnView(
-	NSView	*aView)
-{
-	//	A web page, a text or another view whose parts are the Mac's business.
-	NSString	*theClass	= [aView className];
-
-	for (NSString *thePrefix in @[@"NS", @"_NS", @"WK", @"_WK", @"_Tt", @"MTK"])
-		if ([theClass hasPrefix:thePrefix])
-			return ! [theClass isEqualToString:@"NSView"];
-	return false;
 }
 
 static void CheckTextOfView(
@@ -1863,6 +2297,8 @@ static void CheckPictureOfView(
 		[someProblems addObject:[NSString stringWithFormat:@"%@ lies between the screen's pixels, at %g, %g", ViewInWords(aView), x, y]];
 }
 
+static void	CheckLayout(NSView *aView, NSMutableArray<NSString *> *someProblems);
+
 static void CheckRowsOfList(
 	NSTableView					*aTable,
 	NSMutableArray<NSString *>	*someProblems)
@@ -1872,6 +2308,10 @@ static void CheckRowsOfList(
 	NSInteger		theColumn;
 	NSView			*theView;
 
+	if ([aTable headerView] != nil)
+		CheckPictureOfView([aTable headerView], someProblems);
+	if (RoomBesideColumns(aTable) < -0.5)
+		[someProblems addObject:[NSString stringWithFormat:@"a list is %g points wider than its place", -RoomBesideColumns(aTable)]];
 	for (NSTableColumn *theTableColumn in ([aTable headerView] != nil ? [aTable tableColumns] : @[]))
 	{
 		//	(as CurvedSpacesListHeader draws a heading, and the arrow beside the one that the list is sorted by)
@@ -1883,14 +2323,17 @@ static void CheckRowsOfList(
 				[theTableColumn width], theNeed]];
 	}
 	for (theRow = theRows.location; theRow < NSMaxRange(theRows); theRow++)
+	{
+		theView = [aTable rowViewAtRow:(NSInteger) theRow makeIfNecessary:NO];
+		if (theView != nil)
+			CheckPictureOfView(theView, someProblems);	//	(the chosen row's color is in it)
 		for (theColumn = 0; theColumn < [aTable numberOfColumns]; theColumn++)
 		{
 			theView = [aTable viewAtColumn:theColumn row:(NSInteger) theRow makeIfNecessary:NO];
-			if (theView == nil)
-				continue;
-			CheckTextOfView(theView, someProblems);
-			CheckPictureOfView(theView, someProblems);
+			if (theView != nil)
+				CheckLayout(theView, someProblems);
 		}
+	}
 }
 
 static void CheckLayout(
@@ -1898,9 +2341,13 @@ static void CheckLayout(
 	NSMutableArray<NSString *>	*someProblems)
 {
 	NSArray<NSView *>	*theViews	= [aView subviews];
+	const NSSize		theOwnSize	= OwnFrame(aView).size;
+	NSRect				theRoom		= [aView bounds];
 	NSUInteger			i,
 						j;
 
+	theRoom.size.width	+= theOwnSize.width  - NSWidth([aView frame]);		//	(on the pixels it may be a little smaller)
+	theRoom.size.height	+= theOwnSize.height - NSHeight([aView frame]);
 	CheckPictureOfView(aView, someProblems);
 
 	//	what scrolls, or shows one of several pages, and what draws all of itself
@@ -1931,17 +2378,17 @@ static void CheckLayout(
 
 	for (i = 0; i < [theViews count]; i++)
 	{
-		NSView			*a		= [theViews objectAtIndex:i];
-		const NSRect	theFrame	= [a frame];
+		NSView			*a			= [theViews objectAtIndex:i];
+		const NSRect	theFrame	= OwnFrame(a);	//	(on the pixels it may be a little larger)
 
 		if ([a isHidden] || NSIsEmptyRect(theFrame))
 			continue;
-		if ( ! NSContainsRect(NSInsetRect([aView bounds], -0.5, -0.5), theFrame))
+		if ( ! NSContainsRect(NSInsetRect(theRoom, -0.5, -0.5), theFrame))
 			[someProblems addObject:[NSString stringWithFormat:@"%@ sticks out of %@", ViewInWords(a), ViewInWords(aView)]];
 		for (j = i + 1; j < [theViews count]; j++)
 		{
 			NSView			*b			= [theViews objectAtIndex:j];
-			const NSRect	theOther	= [b frame];
+			const NSRect	theOther	= OwnFrame(b);
 
 			if ([b isHidden] || ! NSIntersectsRect(NSInsetRect(theFrame, 1.0, 0.5), NSInsetRect(theOther, 1.0, 0.5)))
 				continue;
@@ -1958,6 +2405,8 @@ NSArray<NSString *> *LayoutProblems(
 {
 	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array];
 
+	[[aView window] layoutIfNeeded];
+	[[aView window] displayIfNeeded];	//	(after another size each view has its picture of before until it draws again)
 	CheckLayout(aView, theProblems);
 	return theProblems;
 }
@@ -1984,6 +2433,7 @@ NSView *ViewInLookSize(
 	[theScroll setAutohidesScrollers:YES];
 	[theScroll setBorderType:NSNoBorder];
 	[theScroll setDrawsBackground:NO];
+	ScrollByWholePixels(theScroll);
 	[theScroll setDocumentView:theView];
 	[theScroll tile];
 	[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, theWhole.height - NSHeight([[theScroll contentView] bounds]))];	//	its top first

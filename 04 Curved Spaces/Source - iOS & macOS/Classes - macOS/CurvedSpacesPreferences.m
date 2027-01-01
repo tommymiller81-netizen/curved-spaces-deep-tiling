@@ -423,6 +423,7 @@ static NSString *NoteOnKey(void)
 	[theScroll setHasVerticalScroller:YES];
 	[theScroll setAutohidesScrollers:YES];
 	[theScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
+	ScrollByWholePixels(theScroll);		//	version 6.3.18
 	[theScroll setDocumentView:thePage];
 	[theScroll tile];
 	[thePage setFrameSize:NSMakeSize([theScroll contentSize].width, NSHeight(theFrame))];	//	(and it follows from here on)

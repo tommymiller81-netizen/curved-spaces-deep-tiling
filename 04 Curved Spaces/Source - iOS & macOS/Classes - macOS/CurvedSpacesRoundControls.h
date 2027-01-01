@@ -96,6 +96,8 @@ typedef NS_ENUM(NSInteger, RoundButtonKind)
 @interface CurvedSpacesScaledView : NSView
 - (instancetype)initWithView:(NSView *)aView factor:(CGFloat)aFactor;
 - (void)fit;	//	after the view has taken another size by itself
+- (void)takeOffPixels;	//	before the program lays the views in it out anew, if it reads their frames or a view around them changes its size
+- (void)putOnPixels;	//	after that
 @property (nonatomic) CGFloat				factor;
 @property (nonatomic) BOOL					keepsSize;
 @property (nonatomic, readonly) NSView		*scaledView;
@@ -105,6 +107,19 @@ typedef NS_ENUM(NSInteger, RoundButtonKind)
 //	between them, closest to one of the view's
 extern CGFloat	ScaleOfView(NSView *aView);
 extern NSRect	RectOnPixels(NSRect aRect, NSView *aView);
+
+//	A CurvedSpacesScaledView puts every control in it, and every view that draws, on whole pixels of the screen, so that no
+//	letter looks soft.  A frame is then up to a pixel off the one that the program gave the view, which OwnFrame() tells.
+//	PutPartsOnPixels() does the same for another view's parts, and TakePartsOffPixels() gives them their own frames back.
+extern NSRect	OwnFrame(NSView *aView);
+extern void		PutPartsOnPixels(NSView *aView);
+extern void		TakePartsOffPixels(NSView *aView);
+
+//	What is in such a view and scrolls, scrolls by whole pixels.  (A CurvedSpacesScrollCard sees to it itself.)
+extern void		ScrollByWholePixels(NSScrollView *aScrollView);
+@interface CurvedSpacesClipView : NSClipView
+- (void)putOnPixels;	//	after its contents show in another size
+@end
 
 //	All of a window's contents in the plain round look.  They keep their own measures, and show in the size that
 //	the user chose, or the largest smaller one with which the window's smallest size, in the same measures, still
@@ -162,8 +177,18 @@ extern CGFloat	HeightOfLabel(NSTextField *aLabel, CGFloat aWidth);
 
 //	Takes the stripes, the lines and the Mac's own colors off a list in such a panel.  Its delegate returns a
 //	CurvedSpacesRowView for each row (-tableView:rowViewForRow:), which shows the chosen rows in the chosen color.
+//	Its rows' height is set before.
 extern void	SetPlainList(NSTableView *aTable);
 @interface CurvedSpacesRowView : NSTableRowView
+@end
+
+//	Makes one column of a list as wide as its others leave room for, beside a scroll bar that always shows too.  (A list
+//	that is wider than its place would scroll sideways, and the chosen row's round end would be out of sight.)
+extern void	FitColumn(NSTableView *aTable, NSUInteger aColumn);
+
+//	One cell of a row.  What is in it stands on the screen's pixels wherever the list puts the row.
+@interface CurvedSpacesRowCell : NSTableCellView
++ (instancetype)cellWithControl:(NSControl *)aControl;	//	a label, its textField then, or a list, which fills the cell
 @end
 
 //	What a button, a list or a label has no room to show:  its name, the list's longest item or the label's

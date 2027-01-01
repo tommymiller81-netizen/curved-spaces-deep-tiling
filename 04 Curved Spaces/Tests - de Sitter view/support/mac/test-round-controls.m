@@ -17,7 +17,9 @@
 //	6.	that the check which the other tests make of every window (LayoutProblems()) notices a name without
 //		room, a control over another one, and one that sticks out of its window;
 //	7.	the windows:  they take the size that one chooses, or the largest for which the screen has room, keep
-//		their place, and open again where they were.
+//		their place, and open again where they were;
+//	8.	that every control stands on whole pixels of the screen in each size, without losing the place that the
+//		program gave it, also in what scrolls.
 //
 //	With --pictures <folder> it writes a picture of all the controls for each of the six.  It changes no
 //	setting of the Mac or of the program:  the size that it chooses is saved with this test's own name.
@@ -38,7 +40,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define HANG_TIME		150.0	//	seconds
+#define HANG_TIME		180.0	//	seconds
 #define SHEET_WIDTH		500.0
 #define SHEET_HEIGHT	400.0
 
@@ -426,6 +428,18 @@ static void ClickAt(NSView *aView, CGFloat x, CGFloat y)	//	in the view's own co
 	RunFor(0.15);
 }
 
+static void TurnWheel(NSScrollView *aScroll, int32_t aNumPixels)	//	positive:  towards the end
+{
+	CGEventRef	theEvent	= CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, -aNumPixels);
+
+	if (theEvent != NULL)
+	{
+		[aScroll scrollWheel:[NSEvent eventWithCGEvent:theEvent]];
+		CFRelease(theEvent);
+	}
+	RunFor(0.4);
+}
+
 static void Click(NSView *aView)
 {
 	ClickAt(aView, NSMidX([aView bounds]), NSMidY([aView bounds]));
@@ -648,7 +662,8 @@ static void CheckKeys(Sheet *aSheet, NSString *aWhen, NSString *aFolder)
 - (NSView *)tableView:(NSTableView *)aTable viewForTableColumn:(NSTableColumn *)aColumn row:(NSInteger)aRow
 {
 	(void) aTable;
-	return LookRowLabel([[aColumn identifier] isEqualToString:@"name"] ? [NSString stringWithFormat:@"The view number %ld", (long) aRow + 1] : @"January 1", LookText);
+	return [CurvedSpacesRowCell cellWithControl:LookRowLabel([[aColumn identifier] isEqualToString:@"name"] ?
+				[NSString stringWithFormat:@"The view number %ld", (long) aRow + 1] : @"January 1", LookText)];
 }
 
 - (instancetype)init
@@ -816,6 +831,53 @@ static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
 	CheckClickOnLink(theSheet, theWhen);
 	WritePicture(aFolder, [NSString stringWithFormat:@"round-list-%@-%g.png", (aDarkFlag ? @"dark" : @"light"), 100.0*aFactor], [theWindow contentView]);
 	WriteScreenPicture(aFolder, [NSString stringWithFormat:@"round-screen-list-%@-%g.png", (aDarkFlag ? @"dark" : @"light"), 100.0*aFactor], theWindow);
+
+	//	A longer list, scrolled by the wheel and by the program:  its letters lie on the screen's pixels all the same.
+	{
+		NSScrollView	*theScroll	= [theTable enclosingScrollView];
+		NSTableColumn	*theNames;
+		const CGFloat	thePixels	= aFactor * [theWindow backingScaleFactor];
+		CGFloat			theOld,
+						theDown;
+		int				i;
+
+		[theScroll setHasVerticalScroller:YES];
+		[theSheet setNumRows:60];
+		[theTable reloadData];
+		RunFor(0.2);
+		for (i = 0; i < 4; i++)
+		{
+			theOld = NSMinY([[theScroll contentView] bounds]);
+			if (i < 2)
+				TurnWheel(theScroll, 37 + 100*i);
+			else
+			if (i == 2)
+			{
+				[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, theOld + 31.3)];
+				[theScroll reflectScrolledClipView:[theScroll contentView]];
+			}
+			else
+				[theTable scrollRowToVisible:59];
+			RunFor(0.2);
+			theDown = NSMinY([[theScroll contentView] bounds]);
+			CHECK(theDown > theOld + 5.0 && fabs(thePixels*theDown - round(thePixels*theDown)) < 0.01, @"%@:  the list scrolls by whole pixels (from %g to %g points, %g pixels down)", theWhen,
+				theOld, theDown, thePixels*theDown);
+			CHECK([LayoutProblems(theSheet) count] == 0, @"%@:  scrolled, its rows are in order (%@)", theWhen, [LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+		}
+		WriteScreenPicture(aFolder, [NSString stringWithFormat:@"round-screen-list-scrolled-%@-%g.png", (aDarkFlag ? @"dark" : @"light"), 100.0*aFactor], theWindow);
+
+		//	A column takes what the others leave, and a list wider than its place is noticed.
+		FitColumn(theTable, 0);
+		RunFor(0.1);
+		CHECK(fabs(NSMaxX([theTable rectOfColumn:1]) - NSWidth([[theScroll contentView] bounds])) < 1.0, @"%@:  the columns fill the list's width (%g of %g)", theWhen,
+			NSMaxX([theTable rectOfColumn:1]), NSWidth([[theScroll contentView] bounds]));
+		CHECK([LayoutProblems(theSheet) count] == 0, @"%@:  and nothing is wrong with it (%@)", theWhen, [LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+		theNames = [[theTable tableColumns] objectAtIndex:0];
+		[theNames setWidth:500.0];
+		RunFor(0.1);
+		CHECK([LayoutProblems(theSheet) count] == 1 && [[LayoutProblems(theSheet) firstObject] containsString:@"wider than its place"], @"%@:  a wider one is noticed (%@)", theWhen,
+			[LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+	}
 	[theWindow orderOut:nil];
 }
 
@@ -992,6 +1054,171 @@ static bool LiesOnPixels(NSView *aView)	//	each of its edges between two of the 
 	return true;
 }
 
+@interface FlippedView : NSView		//	with a button in the middle of its size, as it is
+@end
+@implementation FlippedView
+- (BOOL)isFlipped
+{
+	return YES;
+}
+@end
+
+static void TestPlaces(void)
+{
+	//	Every control, and every view that draws, stands on whole pixels of the screen, in each size and wherever the
+	//	window's contents are.  The program reads and sets the places in the contents' own measures as if nothing were
+	//	changed, if it takes the views off the pixels first or asks OwnFrame().
+	static const CGFloat		theFactors[]	= {1.25, 1.5, 0.91, 1.0, 1.25};
+	NSWindow					*theWindow		= EmptyWindow(700.0, 460.0);
+	NSView						*theContents	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 440.0, 290.0)],
+								*theHolder		= [[NSView alloc] initWithFrame:NSMakeRect(203.3, 85.0, 150.0, 75.0)],		//	(draws nothing, so it stays where it is)
+								*theDocument	= [[FlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 170.0, 600.0)];
+	CurvedSpacesButton			*theButton		= [CurvedSpacesButton buttonWithTitle:@"Reset" target:nil action:NULL],
+								*theBox			= [CurvedSpacesButton checkboxWithTitle:@"Maps" target:nil action:NULL],
+								*theInner		= [CurvedSpacesButton buttonWithTitle:@"Undo" target:nil action:NULL],
+								*theFirst		= [CurvedSpacesButton buttonWithTitle:@"First" target:nil action:NULL],
+								*theSecond		= [CurvedSpacesButton buttonWithTitle:@"Second" target:nil action:NULL],
+								*theLow			= [CurvedSpacesButton buttonWithTitle:@"Low" target:nil action:NULL];
+	NSTextField					*theLabel		= LookLabel(@"Field of view:", LOOK_TEXT_SIZE, LookText, false);
+	CurvedSpacesThinLine		*theLine		= [[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(0.0, 81.0, 440.0, 1.0)];
+	CurvedSpacesCard			*theCard		= [[CurvedSpacesCard alloc] initWithFrame:NSMakeRect(17.0, 3.0, 181.0, 75.0) title:@"A part"];
+	NSTabView					*theTabs		= [[NSTabView alloc] initWithFrame:NSMakeRect(13.0, 165.0, 170.0, 71.0)];
+	CurvedSpacesTabBar			*theBar;
+	NSScrollView				*theScroll		= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 170.0, 100.0)];
+	CurvedSpacesScrollCard		*theScrollCard;
+	CurvedSpacesScaledView		*theScaled;
+	NSArray<NSView *>			*theViews;
+	NSMutableArray<NSValue *>	*theOwnFrames	= [NSMutableArray array],
+								*thePixelFrames	= [NSMutableArray array];
+	NSUInteger					i,
+								j;
+	NSString					*theWhen;
+	void						(^CheckPlaces)(NSString *);
+
+	printf("the places on the screen's pixels\n");
+	[theButton setFrame:NSMakeRect(13.0, 101.0, 91.0, LOOK_PILL_HEIGHT)];
+	[theLabel setFrame:NSMakeRect(109.0, 109.5, 88.0, 18.0)];
+	[theBox setFrame:NSMakeRect(7.0, 9.0, 87.0, LOOK_LINE_HEIGHT)];
+	[theHolder addSubview:theBox];
+	[theInner setFrame:NSMakeRect(5.0, 3.0, 77.0, LOOK_PILL_HEIGHT)];
+	[[theCard body] addSubview:theInner];
+	for (NSButton *thePageButton in @[theFirst, theSecond])
+	{
+		NSTabViewItem	*theItem	= [[NSTabViewItem alloc] initWithIdentifier:[thePageButton title]];
+		NSView			*thePage	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 170.0, 71.0)];
+
+		[thePageButton setFrame:NSMakeRect(11.0, 7.0, 83.0, LOOK_PILL_HEIGHT)];
+		[thePage addSubview:thePageButton];
+		[theItem setLabel:[thePageButton title]];
+		[theItem setView:thePage];
+		[theTabs addTabViewItem:theItem];
+	}
+	[theTabs setTabViewType:NSNoTabsNoBorder];
+	theBar = [[CurvedSpacesTabBar alloc] initWithFrame:NSMakeRect(13.0, 241.0, 170.0, LOOK_PILL_HEIGHT) tabView:theTabs];
+	[theLow setFrame:NSMakeRect(9.0, 211.0, 75.0, LOOK_PILL_HEIGHT)];
+	[theDocument addSubview:theLow];
+	[theScroll setHasVerticalScroller:YES];
+	[theScroll setDocumentView:theDocument];
+	theScrollCard = [[CurvedSpacesScrollCard alloc] initWithFrame:NSMakeRect(229.0, 171.0, 187.0, 103.0) scrollView:theScroll corner:LOOK_CARD_CORNER];
+	for (NSView *theView in @[theButton, theLabel, theHolder, theLine, theCard, theTabs, theBar, theScrollCard])
+		[theContents addSubview:theView];
+	theViews = @[theButton, theLabel, theBox, theLine, theCard, theInner, theFirst, theBar, theScrollCard, theLow];
+	for (NSView *theView in theViews)
+		[theOwnFrames addObject:[NSValue valueWithRect:[theView frame]]];
+
+	theScaled = [[CurvedSpacesScaledView alloc] initWithView:theContents factor:1.25];
+	[theWindow setContentView:[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 700.0, 460.0)]];
+	[theScaled setFrameOrigin:NSMakePoint(11.0, 7.0)];
+	[[theWindow contentView] addSubview:theScaled];
+	[theWindow orderFront:nil];
+	RunFor(0.2);
+
+	CheckPlaces = ^(NSString *aWhen)
+	{
+		NSUInteger	k;
+
+		for (k = 0; k < [theViews count]; k++)
+		{
+			NSView			*theView	= theViews[k];
+			const NSRect	theOwn		= [theOwnFrames[k] rectValue];
+
+			CHECK(LiesOnPixels(theView), @"%@:  %@ lies on the screen's pixels (%@, at %@ of the window)", aWhen, [theView className], NSStringFromRect([theView frame]),
+				NSStringFromRect([theView convertRect:[theView bounds] toView:nil]));
+			CHECK(NSEqualRects(OwnFrame(theView), theOwn), @"%@:  and keeps its own place (%@ for %@)", aWhen, NSStringFromRect(OwnFrame(theView)), NSStringFromRect(theOwn));
+			CHECK(fabs(NSMinX([theView frame]) - NSMinX(theOwn)) * [theScaled factor] < 0.51 && fabs(NSMinY([theView frame]) - NSMinY(theOwn)) * [theScaled factor] < 0.51
+			   && NSWidth([theView frame]) * [theScaled factor] < NSWidth(theOwn) * [theScaled factor] + 1.01, @"%@:  which is less than a pixel away (%@ for %@)", aWhen,
+				NSStringFromRect([theView frame]), NSStringFromRect(theOwn));
+			if ([theView isKindOfClass:[NSControl class]])
+				CHECK(NSWidth([theView frame]) > NSWidth(theOwn) - 0.01 && NSHeight([theView frame]) > NSHeight(theOwn) - 0.01, @"%@:  a control has all of its room (%@ for %@)", aWhen,
+					NSStringFromRect([theView frame]), NSStringFromRect(theOwn));
+		}
+		CHECK([LayoutProblems([theWindow contentView]) count] == 0, @"%@:  nothing is wrong (%@)", aWhen, [LayoutProblems([theWindow contentView]) componentsJoinedByString:@";  "]);
+	};
+
+	//	each size, and the contents elsewhere in the window
+	for (i = 0; i < sizeof(theFactors)/sizeof(theFactors[0]); i++)
+	{
+		theWhen = [NSString stringWithFormat:@"%g percent", 100.0*theFactors[i]];
+		[theScaled setFactor:theFactors[i]];
+		[theScaled setFrameSize:NSMakeSize(theFactors[i] * 440.0, theFactors[i] * 290.0)];
+		RunFor(0.1);
+		CheckPlaces(theWhen);
+	}
+	[theScaled setFrameOrigin:NSMakePoint(20.4, 13.7)];
+	RunFor(0.1);
+	CheckPlaces(@"elsewhere in the window");
+
+	//	Layouts over and over move nothing.
+	for (NSView *theView in theViews)
+		[thePixelFrames addObject:[NSValue valueWithRect:[theView frame]]];
+	for (i = 0; i < 20; i++)
+	{
+		[theScaled takeOffPixels];
+		if (i == 0)
+			for (j = 0; j < [theViews count]; j++)
+				CHECK(NSEqualRects([theViews[j] frame], [theOwnFrames[j] rectValue]), @"taken off the pixels, each has its own frame (%@ for %@)", NSStringFromRect([theViews[j] frame]),
+					NSStringFromRect([theOwnFrames[j] rectValue]));
+		[theScaled putOnPixels];
+	}
+	for (j = 0; j < [theViews count]; j++)
+		CHECK(NSEqualRects([theViews[j] frame], [thePixelFrames[j] rectValue]), @"after 20 layouts it stands where it stood (%@, was %@)", NSStringFromRect([theViews[j] frame]),
+			NSStringFromRect([thePixelFrames[j] rectValue]));
+
+	//	What the program changes, it finds changed, and on the pixels.
+	[theButton setFrameOrigin:NSMakePoint(15.0, 103.0)];
+	[theLabel setFrameSize:NSMakeSize(91.0, 18.0)];
+	[theHolder setFrameOrigin:NSMakePoint(206.7, 87.0)];
+	[theCard setFrame:NSMakeRect(19.0, 1.0, 177.0, 77.0)];
+	[theOwnFrames replaceObjectAtIndex:0 withObject:[NSValue valueWithRect:NSMakeRect(15.0, 103.0, 91.0, LOOK_PILL_HEIGHT)]];
+	[theOwnFrames replaceObjectAtIndex:1 withObject:[NSValue valueWithRect:NSMakeRect(109.0, 109.5, 91.0, 18.0)]];
+	[theOwnFrames replaceObjectAtIndex:4 withObject:[NSValue valueWithRect:NSMakeRect(19.0, 1.0, 177.0, 77.0)]];
+	RunFor(0.1);
+	CheckPlaces(@"after the program has moved some");
+
+	//	another page of the tabs, and what scrolls
+	[theTabs selectTabViewItemAtIndex:1];
+	[theBar refresh];
+	RunFor(0.1);
+	CHECK(LiesOnPixels(theSecond) && NSEqualRects(OwnFrame(theSecond), NSMakeRect(11.0, 7.0, 83.0, LOOK_PILL_HEIGHT)), @"another page's button lies on them too (%@)",
+		NSStringFromRect([theSecond convertRect:[theSecond bounds] toView:nil]));
+	for (i = 0; i < 3; i++)
+	{
+		const CGFloat	theOld	= NSMinY([[theScroll contentView] bounds]);
+
+		if (i == 0)
+			TurnWheel(theScroll, 43);
+		else
+		if (i == 1)
+			(void) [theLow scrollRectToVisible:[theLow bounds]];
+		else
+			[theDocument scrollPoint:NSMakePoint(0.0, theOld + 17.77)];
+		RunFor(0.1);
+		CHECK(NSMinY([[theScroll contentView] bounds]) > theOld + 5.0 && LiesOnPixels(theLow), @"scrolled, what scrolls lies on them too (from %g to %g, the button at %@)", theOld,
+			NSMinY([[theScroll contentView] bounds]), NSStringFromRect([theLow convertRect:[theLow bounds] toView:nil]));
+	}
+	[theWindow orderOut:nil];
+}
+
 static void TestWindows(void)
 {
 	static NSString * const	kName		= @"Test 33";
@@ -1040,7 +1267,7 @@ static void TestWindows(void)
 		CHECK(NSMinX([theWindow frame]) == NSMinX(theFrame) && fabs(NSMaxY([theWindow frame]) - NSMaxY(theFrame)) < 1.01 && NSContainsRect(theRoom, [theWindow frame]),
 			@"its top left corner stays, on the screen (%@, was %@)", NSStringFromRect([theWindow frame]), NSStringFromRect(theFrame));
 		CHECK(LiesOnPixels(theScrolling) && NSContainsRect([theCard bounds], [theScrolling frame]) && NSWidth([theScrolling frame]) > NSWidth([theCard bounds]) - 20.0
-		   && NSEqualRects([theCard frame], NSMakeRect(23.0, 31.0, 187.0, 113.0)),
+		   && LiesOnPixels(theCard) && NSEqualRects(OwnFrame(theCard), NSMakeRect(23.0, 31.0, 187.0, 113.0)),
 			@"and what scrolls in it lies on the screen's pixels (%@, at %@ of the window)", NSStringFromRect([theScrolling frame]),
 			NSStringFromRect([theScrolling convertRect:[theScrolling bounds] toView:nil]));
 	}
@@ -1210,6 +1437,7 @@ int main(int argc, const char *argv[])
 		CheckSecondSheet(1.0, true, thePictures);
 		CheckSecondSheet(1.25, false, thePictures);
 		TestRoom();
+		TestPlaces();
 		TestWindows();
 
 		printf("the round controls on a Mac:  %u checks, %u failed\n", gChecks, gFailures);

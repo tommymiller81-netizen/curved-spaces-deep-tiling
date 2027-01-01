@@ -186,7 +186,7 @@ static CGFloat AddLink(NSView *aView, NSString *aText, id aTarget, SEL anAction,
 - (void)showAnswer:(NSString *)anAnswer newerVersion:(NSString *)aNewerVersion
 {
 	const CGFloat	theGap		= 10.0;
-	CGFloat			theWidth	= NSWidth([itsCheckButton frame]);
+	CGFloat			theWidth	= NSWidth(OwnFrame(itsCheckButton));
 
 	[itsAnswer setStringValue:anAnswer];
 	[itsCheckButton setDimmedBecause:nil];
@@ -194,9 +194,9 @@ static CGFloat AddLink(NSView *aView, NSString *aText, id aTarget, SEL anAction,
 
 	//	the buttons that show, in the middle
 	if (aNewerVersion != nil)
-		theWidth += theGap + NSWidth([itsGetButton frame]);
-	[itsCheckButton setFrameOrigin:NSMakePoint(round(0.5 * (AB_WIDTH - theWidth)), NSMinY([itsCheckButton frame]))];
-	[itsGetButton setFrameOrigin:NSMakePoint(NSMaxX([itsCheckButton frame]) + theGap, NSMinY([itsGetButton frame]))];
+		theWidth += theGap + NSWidth(OwnFrame(itsGetButton));
+	[itsCheckButton setFrameOrigin:NSMakePoint(round(0.5 * (AB_WIDTH - theWidth)), NSMinY(OwnFrame(itsCheckButton)))];
+	[itsGetButton setFrameOrigin:NSMakePoint(NSMaxX(OwnFrame(itsCheckButton)) + theGap, NSMinY(OwnFrame(itsGetButton)))];
 }
 
 - (void)get:(id)sender

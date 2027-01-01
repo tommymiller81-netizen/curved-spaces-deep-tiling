@@ -720,9 +720,10 @@ Tiling tab
                     requirements") and, when it is 2 s or more, the expected
                     time (see "Long computations"); items beyond the
                     honeycomb limit (see Limits), or that would need more than
-                    half of this Mac's memory, are dimmed.  Changing it
-                    rebuilds the tiling; you
-                    keep your position and direction, and the motion stops.
+                    half of this Mac's memory, are dimmed, with the words "too
+                    many to build" (since version 6.3.18).  Changing it
+                    rebuilds the tiling; you keep your position and direction,
+                    and the motion stops.
                     Each space keeps its own setting.  It applies to
                     hyperbolic spaces only.
 
@@ -2520,11 +2521,12 @@ you choose:  the view, the maps, the deep fields and the page of the cheat
 sheet.  How to Fly and the other Help pages grow with the letters.  The
 explanations have a size of their own (see "Explanations and Preferences").
 
-The Deep Tiling panel is as tall as the tab that shows needs.  All its tabs
-have letters of one size, the size in which every tab but the tallest has room
-on the screen;  the tallest then scrolls.  If a tall tab has no room below it,
-the panel moves up, and it goes back with a shorter one, unless you have moved
-it meanwhile.
+The Deep Tiling panel is as tall as the tab that shows needs.  It grows when
+one of its texts takes another line, and it goes back at your next change.  All
+its tabs have letters of one size, the size in which every tab but the tallest
+has room on the screen;  the tallest then scrolls.  If a tall tab has no room
+below it, the panel moves up, and it goes back with a shorter one, unless you
+have moved it meanwhile.
 
 Five windows need more room than before:  Settings, Cheat Sheet, Saved Views,
 Write a Note and My Notes.  Each opens the first time in the middle of the
@@ -5814,7 +5816,8 @@ Version 6.3.18 (not yet released):
     CurvedSpacesRoundControls.m and CurvedSpacesRoundControls.h (new):  the
     buttons, lists, boxes, sliders, boxes to type in, bars of tabs, cards and
     labels, drawn in those colors, and the views that show a window's contents
-    larger.
+    larger, with each control on whole pixels of the screen, so that no letter
+    looks soft.
 -   CurvedSpacesWindowController.m (the Deep Tiling panel, its popovers, the
     list of spaces and the progress window), CurvedSpacesPreferences.m (and
     .h), CurvedSpacesSettings.m (with the Cheat Sheet window),

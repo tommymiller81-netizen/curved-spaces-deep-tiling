@@ -559,13 +559,41 @@ static void CheckLayoutOf(NSView *aView, NSString *aWhen)	//	aWhen:  what has be
 #pragma mark -
 #pragma mark pictures
 
-//	The program's windows at their places, each drawn by its own views, with a gray surround.
-//	(The views that the graphics processor draws stay empty, and so do the web pages.)
+static NSRect PlaceOfPicture(NSWindow *aWindow)	//	the part of the screen around a window, or all of it (nil)
+{
+	NSRect	thePlace	= ScreenRoom();
+
+	if (aWindow != nil)
+		thePlace = NSIntersectionRect(thePlace, NSInsetRect(NSUnionRect([aWindow frame], [Explainer() shownFrame]), -16.0, -16.0));
+	return NSIntegralRect(thePlace);
+}
+
+static bool WriteScreenPicture(NSString *aName, NSWindow *aWindow)
+{
+	//	What the screen itself shows, since version 6.3.18.  The Mac doesn't let this program take that picture, but on
+	//	GitHub's computers the script that started it may:  it looks for a file "<name>.take" with the place, in points
+	//	from the screen's top left corner, and removes the file once the picture is there.
+	static bool		theNobodyFlag	= false;	//	no script answers
+	const NSRect	thePlace	= PlaceOfPicture(aWindow);
+	NSString		*theFile	= [gFolder stringByAppendingPathComponent:aName],
+					*theAsk		= [[theFile stringByDeletingPathExtension] stringByAppendingPathExtension:@"take"];
+
+	if (theNobodyFlag || NSWidth(thePlace) < 40.0 || NSHeight(thePlace) < 40.0)
+		return false;
+	[[NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f\n", NSMinX(thePlace), NSMaxY([[[NSScreen screens] objectAtIndex:0] frame]) - NSMaxY(thePlace), NSWidth(thePlace), NSHeight(thePlace)]
+		writeToFile:theAsk atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	theNobodyFlag = ! WaitUntil(10.0, ^bool(void) { return ! [[NSFileManager defaultManager] fileExistsAtPath:theAsk]; });
+	[[NSFileManager defaultManager] removeItemAtPath:theAsk error:NULL];
+	return [[NSFileManager defaultManager] fileExistsAtPath:theFile];
+}
+
+//	The program's windows at their places, as the screen shows them, or else each drawn by its own views, with a gray
+//	surround.  (Then the views that the graphics processor draws stay empty, and so do the web pages.)
 static void WritePicture(NSString *aName, NSWindow *aWindow)	//	the part of the screen around a window, or all of it (nil)
 {
 	//	(Two pixels to a point, as on a Mac with a Retina screen, whatever this one has.)
-	NSRect				theRoom		= ScreenRoom(),
-						thePlace;
+	const NSRect		theRoom		= PlaceOfPicture(aWindow);
+	NSRect				thePlace;
 	NSBitmapImageRep	*thePart,
 						*thePicture	= nil;
 	NSView				*theView;
@@ -575,10 +603,7 @@ static void WritePicture(NSString *aName, NSWindow *aWindow)	//	the part of the 
 	CGContextRef		theContext;
 	CGImageRef			theImage;
 
-	if (aWindow != nil)
-		theRoom = NSIntersectionRect(theRoom, NSInsetRect(NSUnionRect([aWindow frame], [Explainer() shownFrame]), -16.0, -16.0));
-	theRoom = NSIntegralRect(theRoom);
-	if (NSWidth(theRoom) < 40.0 || NSHeight(theRoom) < 40.0)
+	if (NSWidth(theRoom) < 40.0 || NSHeight(theRoom) < 40.0 || WriteScreenPicture(aName, aWindow))
 		return;
 	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 	theContext	= CGBitmapContextCreate(NULL, (size_t) (2.0 * NSWidth(theRoom)), (size_t) (2.0 * NSHeight(theRoom)), 8, 0, theSpace,
@@ -879,6 +904,15 @@ static void RestOnTriangles(NSOutlineView *aList)
 	CHECK(theNumTriangles > 2, @"its folders have a triangle each (%u)", theNumTriangles);
 }
 
+static NSView *PartOfCell(NSView *aCell)	//	the label, the button or the list that fills a cell of a list;  otherwise the cell itself
+{
+	if ([aCell isKindOfClass:[NSTableCellView class]])
+		for (NSView *thePart in [aCell subviews])
+			if ([thePart isKindOfClass:[NSTextField class]] || [thePart isKindOfClass:[NSButton class]])
+				return thePart;
+	return aCell;
+}
+
 static void RestOnRowsOf(NSTableView *aTable)
 {
 	//	The lists and buttons in a table's rows;  and of the names in them, those of the first three rows, while
@@ -892,7 +926,7 @@ static void RestOnRowsOf(NSTableView *aTable)
 		for (theColumn = 0; theColumn < [aTable numberOfColumns]; theColumn++)
 		{
 			[aTable scrollRowToVisible:theRow];
-			theCell = [aTable viewAtColumn:theColumn row:theRow makeIfNecessary:YES];
+			theCell = PartOfCell([aTable viewAtColumn:theColumn row:theRow makeIfNecessary:YES]);
 			if (theCell == nil || ([theCell explanation] == nil && ([theCell isKindOfClass:[NSTextField class]] || ! [theCell isKindOfClass:[NSControl class]])))
 				continue;
 			if ( ! [theCell isKindOfClass:[NSTextField class]] || theRow < 3)
@@ -2969,7 +3003,7 @@ static void ClickOnRow(NSTableView *aTable, NSUInteger aRow, NSInteger aNumClick
 
 	[aTable scrollRowToVisible:(NSInteger) aRow];
 	RunFor(0.1);
-	theName = [aTable viewAtColumn:0 row:(NSInteger) aRow makeIfNecessary:YES];
+	theName = PartOfCell([aTable viewAtColumn:0 row:(NSInteger) aRow makeIfNecessary:YES]);
 	if (theName == nil || ( ! FindPlaceOn(theName, &thePoint) && ! FindPlaceInRow(aTable, theName, &thePoint) ))
 	{
 		CHECK(false, @"the pointer can't touch the name in row %lu (%@)", (unsigned long) aRow, WhatLiesAt(theName));
@@ -3082,7 +3116,7 @@ static void TestKeysTab(NSWindow *aWindow, NSView *aTab, NSString *aWhere)
 	CheckChosenCommand(aWindow, theRow, CommandNone, @"after Escape,");
 	CHECK([aWindow isVisible], @"and Escape closes nothing");
 	//	After a press of a key too, each key in the list has its own explanation, not the list's.
-	theKey = [theTable viewAtColumn:1 row:(NSInteger) theRow makeIfNecessary:YES];
+	theKey = PartOfCell([theTable viewAtColumn:1 row:(NSInteger) theRow makeIfNecessary:YES]);
 	CHECK([theKey explanation] != nil && FindPlaceInRow(theTable, theKey, &thePoint)
 	   && [[Explainer() explanationAtPoint:thePoint controlFrame:NULL] isEqualToString:[theKey explanation]], @"after Escape the key in the row has its own explanation (“%@”, not “%@”)",
 		[theKey explanation], [Explainer() explanationAtPoint:thePoint controlFrame:NULL]);

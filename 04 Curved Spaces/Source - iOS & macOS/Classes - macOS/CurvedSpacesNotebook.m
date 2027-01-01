@@ -1303,6 +1303,7 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	[itsTable setDelegate:self];
 	[theScrollView setDocumentView:itsTable];
 	SetPlainList(itsTable);
+	FitColumn(itsTable, 1);	//	the notes
 	[theContent addSubview:theCard];
 
 	//	Words in place of the list when there is nothing in it, high enough to stay clear of the note below
@@ -1453,7 +1454,7 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	theCell	= [aTableView makeViewWithIdentifier:theIdentifier owner:self];
 	if (theCell == nil)
 	{
-		theCell = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0.0, 0.0, [aColumn width], MN_ROW_HEIGHT)];
+		theCell = [[CurvedSpacesRowCell alloc] initWithFrame:NSMakeRect(0.0, 0.0, [aColumn width], MN_ROW_HEIGHT)];
 		[theCell setIdentifier:theIdentifier];
 		if ([theIdentifier isEqualToString:@"Picture"])
 		{
