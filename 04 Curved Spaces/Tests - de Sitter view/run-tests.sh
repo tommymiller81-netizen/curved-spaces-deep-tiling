@@ -70,6 +70,9 @@ then
 	#	Not macOS:  blocks need a flag and a library, and support/linux stands in
 	#	for the four things of Apple's that the C code uses (see "Read Me - Tests.txt").
 	#	The tilings are then built on one core, with the same tiles in the same order.
+	#	Since version 6.3.15:  the two checks that Apple's compiler makes by itself, which stop a
+	#	test when it writes past the end of a buffer.
+	C_FLAGS+=(-D_FORTIFY_SOURCE=2 -fstack-protector-strong)
 	C_FLAGS+=(-fblocks -include "$SUPPORT/linux/prelude.h" -I "$SUPPORT/linux")
 	LIBRARIES=(-lBlocksRuntime -lm -lpthread)
 fi

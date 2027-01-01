@@ -64,6 +64,7 @@ OBJC_SOURCES=(
 	"$APPLE/Classes - macOS/CurvedSpacesExplained.m"
 	"$APPLE/Classes - macOS/CurvedSpacesExplainer.m"
 	"$APPLE/Classes - macOS/CurvedSpacesSettings.m"
+	"$APPLE/Classes - macOS/CurvedSpacesGamepad.m"
 	"$HERE/test-explainer.m"
 )
 

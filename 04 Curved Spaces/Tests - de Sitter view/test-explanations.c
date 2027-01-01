@@ -812,7 +812,7 @@ static void CheckText(const char *aText, const char *aFault)	//	aFault NULL:  a 
 
 static void TestTexts(void)
 {
-	char			theLong[400];
+	char			theLong[2 * EXPLANATION_MAX_CHARACTERS + 2];	//	(two bytes a character, a period and the end)
 	unsigned int	i;
 
 	CheckText(NULL, "there is none");
@@ -842,8 +842,10 @@ static void TestTexts(void)
 	for (i = 10; i < 10 + 2 * (EXPLANATION_MAX_CHARACTERS - 11); i += 2)	//	characters of two bytes count once
 		memcpy(theLong + i, "\u00B0", 2);
 	strcpy(theLong + i, ".");
-	if (strlen(theLong) < sizeof(theLong))
-		CheckText(theLong, NULL);
+	CHECK(strlen(theLong) > EXPLANATION_MAX_CHARACTERS, "the text of two-byte characters isn't longer in bytes than the limit");
+	CheckText(theLong, NULL);
+	strcpy(theLong + i, "A.");
+	CheckText(theLong, "it is too long");
 
 	//	The Preferences' choices:  in order, each one found again from its own number, and the defaults for nonsense
 	for (i = 0; i < NUM_EXPLANATION_DELAYS; i++)
