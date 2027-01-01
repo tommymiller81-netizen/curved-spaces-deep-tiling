@@ -13,7 +13,9 @@
 //	-	a part of a prepared image read from its tiles, across the tiles' edges and at a coarser level,
 //		the right way up;
 //	-	the Program Icon submenu's items, the setting they keep, and its two pictures' items dimmed in a
-//		program without the folder Program Icons.
+//		program without the folder Program Icons;
+//	-	since version 6.3.15, when it's given the path of "Read Me - Deep Tiling.txt", that the Read Me has the
+//		three pictures' credits, as the items' hover explanations say.
 //
 //	It opens no window and needs no network.  It writes a picture of 2600 x 1800 pixels and its prepared
 //	tiles into a folder of its own in the temporary folder, and removes them.
@@ -28,12 +30,13 @@
 //			"$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
 //			"Tests - de Sitter view/support/mac/test-program-icon.m" \
 //			-o /tmp/test-program-icon
-//		/tmp/test-program-icon
+//		/tmp/test-program-icon "Read Me - Deep Tiling.txt"
 //
 //	exit status:	0	every check passed
 //					1	a check failed (each failure is printed)
 
 #import "CurvedSpacesDeepField.h"
+#import "CurvedSpacesExplained.h"	//	since version 6.3.15
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <stdio.h>
@@ -367,8 +370,13 @@ static void TestMenu(void)
 		Check([[theItems[0] title] isEqualToString:@"Hubble Ultra Deep Field (Built In)"] && [[theItems[0] representedObject] isEqual:DeepFieldIconHubble]
 		   && [[theItems[1] representedObject] isEqual:DeepFieldIconGLIMPSE] && [[theItems[2] representedObject] isEqual:DeepFieldIconRoman]
 		   && [[theItems[4] representedObject] isEqual:DeepFieldIconMatch], @"the items' titles and choices");
-		Check([theItems[1] target] == theIcon && [theItems[1] action] == @selector(chooseIcon:) && [[theItems[2] toolTip] containsString:@"Caltech/IPAC"],
-			@"each item chooses, and says where its picture is from");
+		Check([theItems[1] target] == theIcon && [theItems[1] action] == @selector(chooseIcon:), @"each item chooses");
+		for (i = 0; i < 5; i++)	//	since version 6.3.15 (up to version 6.3.14 the credits were in the items' tips)
+			if ( ! [theItems[i] isSeparatorItem] )
+				Check([[theItems[i] explanation] length] > 0 && [theItems[i] toolTip] == nil
+				   && (i == 4 || [[theItems[i] explanation] containsString:@"The Read Me gives the picture's credit."]),
+					[NSString stringWithFormat:@"\"%@\" has its hover explanation, which says where a picture's credit is (%@)",
+						[theItems[i] title], [theItems[i] explanation]]);
 
 		theShown = [theIcon iconsShown];
 		[theIcon chooseIcon:theItems[2]];
@@ -397,14 +405,33 @@ static void TestMenu(void)
 		[theDefaults removeObjectForKey:@"ProgramIcon"];
 }
 
+static void TestCredits(NSString *aReadMe)
+{
+	//	Since version 6.3.15:  the three pictures' credits in the Read Me, whose lines are joined and whose
+	//	spaces are made one for the search.
+	NSString		*theText	= [NSString stringWithContentsOfFile:aReadMe encoding:NSUTF8StringEncoding error:NULL];
+	NSMutableArray	*theWords	= [NSMutableArray array];
+
+	printf("6.  The pictures' credits in the Read Me (since version 6.3.15)\n");
+	Check(theText != nil, [NSString stringWithFormat:@"the Read Me is there (%@)", aReadMe]);
+	for (NSString *theWord in [theText componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]])
+		if ([theWord length] > 0)
+			[theWords addObject:theWord];
+	theText = [theWords componentsJoinedByString:@" "];
+	for (NSString *theCredit in @[
+			@"NASA, ESA, H. Teplitz and M. Rafelski (IPAC/Caltech), A. Koekemoer (STScI), R. Windhorst (Arizona State University), and Z. Levay (STScI)",
+			@"NASA, ESA, CSA, Vasily Kokorev (UT Austin); Image Processing: Alyssa Pagan (STScI)",
+			(@"NASA, Caltech/IPAC, STScI; Image Processing: Robert Hurt (Caltech/IPAC), Alyssa Pagan (STScI), Joseph DePasquale (STScI), "
+			 @"Dario Fadda (STScI), Vihang Mehta (Caltech/IPAC), Maxime Rizzo (NASA-GSFC)")])
+		Check([theText containsString:theCredit], [NSString stringWithFormat:@"the Read Me gives the credit:  %@", theCredit]);
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
 	{
 		NSString	*theFolder;
 
-		(void) argc;
-		(void) argv;
 		theFolder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"test-program-icon-%d", getpid()]];
 		[[NSFileManager defaultManager] createDirectoryAtPath:theFolder withIntermediateDirectories:YES attributes:nil error:NULL];
 
@@ -414,6 +441,10 @@ int main(int argc, const char *argv[])
 		TestIconImage();
 		TestPyramidPart(theFolder);
 		TestMenu();
+		if (argc > 1)
+			TestCredits(@(argv[1]));
+		else
+			printf("    note:  no path of the Read Me was given, so its credits weren't checked\n");
 
 		[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];
 		printf("program icon:  %u checks, %u failed\n", gChecks, gFailures);

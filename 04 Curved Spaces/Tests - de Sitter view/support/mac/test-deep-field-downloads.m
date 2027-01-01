@@ -14,8 +14,9 @@
 //		first, ESA's two among them, which the program now downloads too, and the reading of GitHub's list
 //		of releases (DeepFieldReleaseAssetURL());
 //	-	since version 6.3.11, the limits chosen for each Mac from its memory and its disk
-//		(DeepFieldLimitsForMac()), the switches Save disk space and Save downloads, the estimates for a
-//		field's preparation, and the order and the choice of the preparations ahead of time;
+//		(DeepFieldLimitsForMac()), the switches Save disk space and Download only when I ask (until version
+//		6.3.14 Save downloads), the estimates for a field's preparation, and the order and the choice of the
+//		preparations ahead of time;
 //	-	since version 6.3.8, the card that the Deep Field window shows for a field that isn't on the Mac
 //		(DeepFieldMissingCard()):  its texts and buttons for a field that the program downloads, before,
 //		during and after a download that stopped, on a disk with too little room, for ESA's two fields,
@@ -34,14 +35,17 @@
 //		wrong or failing, when no release has it, and when GitHub's list can't be had;  GitHub asked
 //		once;  a broken download going on from the address it came from;  every source refused;  and
 //		a fetch cancelled during its download and while it waits for GitHub;
+//	-	since version 6.3.15, that Get Everything Ready is an on/off button, which brings the two switches back
+//		as they were when it's pressed again (set or not), with a stand-in for every field's file, so that
+//		nothing is downloaded or prepared;
 //	-	with --live, a request for the first byte of each file that the program downloads from
 //		NASA:  each must be there, of the size in the table, and served in parts (for resuming);
 //		since version 6.3.11 the same for ESA's two files (with warnings, not failures, since ESA's
 //		site is out of the program's hands), and a look at GitHub's list of the program's releases,
 //		with the same check of any of the four large files that a release has.
 //
-//	It opens no window.  It writes only in a temporary folder, which it removes, and in its own
-//	settings, whose keys it removes at the end.
+//	It opens no window (its last part makes the Downloads window, but doesn't show it).  It writes only in
+//	a temporary folder, which it removes, and in its own settings, whose keys it removes at the end.
 //
 //	To build and run it, in Terminal, from the folder "04 Curved Spaces":
 //
@@ -65,6 +69,7 @@
 //					3	with --live, NASA's server couldn't be reached:  the other checks passed
 
 #import "CurvedSpacesDeepField.h"
+#import "CurvedSpacesExplained.h"	//	since version 6.3.15
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <stdio.h>
@@ -629,7 +634,7 @@ static void CheckLimits(const char *aMac, DeepFieldMacFacts aFacts, double anAhe
 	CheckNear(l.itsKeepFree, aKeepFree, 1.0, [NSString stringWithFormat:@"%@:  the space that work ahead of time leaves free", theMac]);
 	CheckNear(l.itsSavedPrepared, 1e9, 1.0, [NSString stringWithFormat:@"%@:  the prepared images that Save disk space keeps", theMac]);
 	Check(l.itsSaveDiskSpace == aSaveDiskSpace && l.itsSaveDownloads,
-		[NSString stringWithFormat:@"%@:  Save disk space %s at first (%s), Save downloads on (%s)", theMac,
+		[NSString stringWithFormat:@"%@:  Save disk space %s at first (%s), Download only when I ask on (%s)", theMac,
 			aSaveDiskSpace ? "on" : "off", l.itsSaveDiskSpace ? "on" : "off", l.itsSaveDownloads ? "on" : "off"]);
 	CheckText(DeepFieldMacText(aFacts), aText, [NSString stringWithFormat:@"%@:  the text", theMac]);
 	printf("    %-20s %s:  ahead of time %.1f GB, shown %.1f GB, tiles %.0f MB;  leaves %.1f GB free;  Save disk space %s\n", aMac,
@@ -773,7 +778,7 @@ static void TestLimits(NSString *aFolder)
 	theOnFlag = DeepFieldLimitsForMac(DeepFieldFactsOfThisMac()).itsSaveDiskSpace;
 	Check(DeepFieldSwitchIsChosenForMac(kPrefSaveDownloads) && DeepFieldSwitchIsChosenForMac(kPrefSaveDiskSpace)
 	   && DeepFieldSaveDownloads() && DeepFieldSaveDiskSpace() == theOnFlag,
-		@"until set, the switches are as chosen for this Mac:  Save downloads on, Save disk space as this Mac's disk has it");
+		@"until set, the switches are as chosen for this Mac:  Download only when I ask on, Save disk space as this Mac's disk has it");
 	[theDefaults setBool:NO forKey:kPrefSaveDownloads];
 	[theDefaults setBool:( ! theOnFlag ) forKey:kPrefSaveDiskSpace];
 	Check( ! DeepFieldSwitchIsChosenForMac(kPrefSaveDownloads) && ! DeepFieldSwitchIsChosenForMac(kPrefSaveDiskSpace)
@@ -1766,6 +1771,123 @@ static int TestLive(void)
 }
 
 
+#pragma mark - Get Everything Ready, an on/off button (since version 6.3.15)
+
+static NSButton *DownloadsButton(NSString *aTitle)
+{
+	//	The button or the switch of that title in the Downloads window as it is now, or nil
+	DeepFieldDownloadsController	*c	= [DeepFieldDownloadsController sharedController];
+
+	[c refresh];
+	for (NSView *theView in [[[c panel] contentView] subviews])
+		if ([theView isKindOfClass:[NSButton class]] && [[(NSButton *) theView title] isEqualToString:aTitle])
+			return (NSButton *) theView;
+	return nil;
+}
+
+static void CheckSwitches(bool aDownloadsSetFlag, bool aDownloadsFlag, bool aDiskSetFlag, bool aDiskFlag, NSString *aWhat)
+{
+	//	The two switches:  set by the user or not, and on or off
+	Check(DeepFieldSwitchIsChosenForMac(kPrefSaveDownloads) != aDownloadsSetFlag && DeepFieldSaveDownloads() == aDownloadsFlag
+	   && DeepFieldSwitchIsChosenForMac(kPrefSaveDiskSpace) != aDiskSetFlag      && DeepFieldSaveDiskSpace() == aDiskFlag,
+		[NSString stringWithFormat:@"%@ (Download only when I ask %s, %s;  Save disk space %s, %s)", aWhat,
+			DeepFieldSwitchIsChosenForMac(kPrefSaveDownloads) ? "not set" : "set", DeepFieldSaveDownloads() ? "on" : "off",
+			DeepFieldSwitchIsChosenForMac(kPrefSaveDiskSpace) ? "not set" : "set", DeepFieldSaveDiskSpace() ? "on" : "off"]);
+}
+
+static void TestEverythingReady(NSString *aFolder)
+{
+	NSUserDefaults					*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSFileManager					*theManager		= [NSFileManager defaultManager];
+	DeepFieldLibrary				*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	DeepFieldDownloadsController	*c;
+	NSArray<NSString *>				*theKeys		= @[kPrefSaveDownloads, kPrefSaveDiskSpace, kPrefBeforeEverything, kPrefWindowUsed],
+									*theFolders		= @[[theLibrary bundleFolder], [theLibrary downloadFolder], [theLibrary cacheFolder]];
+	NSString						*theOwn			= [aFolder stringByAppendingPathComponent:@"everything"],
+									*theOnName		= @"Get Everything Ready",
+									*theOffName		= @"Stop Getting Everything Ready";
+	NSButton						*theButton;
+	unsigned int					theWritten		= 0,
+									i;
+	bool							theDiskFlag;
+
+	printf("11.  Get Everything Ready, an on/off button (since version 6.3.15)\n");
+	[NSApplication sharedApplication];	//	for the window's buttons
+	for (NSString *theKey in theKeys)
+		[theDefaults removeObjectForKey:theKey];
+
+	//	Every field has a stand-in for its file, which isn't an image, so that none is downloaded, and none can
+	//	be prepared.
+	[theLibrary setBundleFolder:[theOwn stringByAppendingPathComponent:@"Bundle"]];
+	[theLibrary setDownloadFolder:[theOwn stringByAppendingPathComponent:@"Downloads"]];
+	[theLibrary setCacheFolder:[theOwn stringByAppendingPathComponent:@"Prepared"]];
+	(void) [theManager createDirectoryAtPath:[theLibrary downloadFolder] withIntermediateDirectories:YES attributes:nil error:NULL];
+	for (i = 0; i < NUM_DEEP_FIELDS; i++)
+		if ([[@"a stand-in, not an image" dataUsingEncoding:NSUTF8StringEncoding]
+				writeToFile:[[theLibrary downloadFolder] stringByAppendingPathComponent:@(gDeepFields[i].itsFile)] atomically:YES]
+		 && [theLibrary pathForField:&gDeepFields[i]] != nil)
+			theWritten++;
+	Check(theWritten == NUM_DEEP_FIELDS, [NSString stringWithFormat:@"each of the %u fields has a stand-in for its file (%u)", NUM_DEEP_FIELDS, theWritten]);
+	c = [DeepFieldDownloadsController sharedController];
+	if (theWritten == NUM_DEEP_FIELDS)	//	(otherwise it would begin to download the others)
+	{
+		//	With neither switch set, as on a Mac where both are as chosen for it
+		theDiskFlag	= DeepFieldSaveDiskSpace();
+		theButton	= DownloadsButton(theOnName);
+		Check( ! [c everythingIsOn] && theButton != nil && [theButton state] == NSControlStateValueOff && [theButton isEnabled]
+		   && [[theButton explanation] length] > 0, @"at first the button is off");
+		[theButton performClick:nil];
+		CheckSwitches(true, false, true, false, @"pressed, both switches are off");
+		theButton = DownloadsButton(theOffName);
+		Check([c everythingIsOn] && ! [c isDownloadingEverything] && theButton != nil && [theButton state] == NSControlStateValueOn
+		   && [[theButton explanation] length] > 0 && DownloadsButton(theOnName) == nil,
+			@"the button is on, and its name says what it does now (with every field here, nothing is downloaded)");
+		[theButton performClick:nil];
+		CheckSwitches(false, true, false, theDiskFlag, @"pressed again, both are as chosen for this Mac");
+		Check( ! [c everythingIsOn] && DownloadsButton(theOnName) != nil && [DownloadsButton(theOnName) state] == NSControlStateValueOff
+		   && DownloadsButton(theOffName) == nil && [theDefaults objectForKey:kPrefBeforeEverything] == nil,
+			@"and the button is off, with nothing left in the settings");
+
+		//	With one or both set
+		[theDefaults setBool:YES forKey:kPrefSaveDiskSpace];
+		[c getEverythingReady];
+		[c stopGettingEverythingReady];
+		CheckSwitches(false, true, true, true, @"with Save disk space set on, it's back on, and the other not set");
+		[theDefaults setBool:NO forKey:kPrefSaveDiskSpace];
+		[theDefaults setBool:NO forKey:kPrefSaveDownloads];
+		[c getEverythingReady];
+		Check([c everythingIsOn], @"with both set off already, the button still turns on");
+		[c stopGettingEverythingReady];
+		CheckSwitches(true, false, true, false, @"and leaves them off when it's turned off");
+		[theDefaults setBool:YES forKey:kPrefSaveDownloads];
+		[c getEverythingReady];
+		[c getEverythingReady];
+		[c stopGettingEverythingReady];
+		CheckSwitches(true, true, true, false, @"asked for twice, it still knows the switches as they were at first");
+		[c stopGettingEverythingReady];
+		CheckSwitches(true, true, true, false, @"turned off when it's off, it changes nothing");
+
+		//	A switch that you set yourself while it's on is your own choice.
+		[c getEverythingReady];
+		theButton = DownloadsButton(@"Save disk space");
+		Check(theButton != nil && [theButton state] == NSControlStateValueOff, @"while it's on, the switch Save disk space shows off");
+		[theButton performClick:nil];
+		CheckSwitches(true, false, true, true, @"clicked, that one is on, and the other stays off");
+		Check( ! [c everythingIsOn] && DownloadsButton(theOnName) != nil && DownloadsButton(theOffName) == nil,
+			@"and Get Everything Ready is off, since the switches are your own choice now");
+		theButton = DownloadsButton(@"Download only when I ask");
+		[theButton performClick:nil];
+		CheckSwitches(true, true, true, true, @"the other switch clicked, both are on");
+	}
+
+	for (NSString *theKey in theKeys)
+		[theDefaults removeObjectForKey:theKey];
+	[theLibrary setBundleFolder:theFolders[0]];
+	[theLibrary setDownloadFolder:theFolders[1]];
+	[theLibrary setCacheFolder:theFolders[2]];
+	(void) [theManager removeItemAtPath:theOwn error:NULL];
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
@@ -1803,6 +1925,7 @@ int main(int argc, const char *argv[])
 		}
 		if (theLiveFlag)
 			theLiveStatus = TestLive();
+		TestEverythingReady(theFolder);	//	since version 6.3.15
 
 		[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];
 		printf("deep field downloads:  %u checks, %u failed\n", gChecks, gFailures);

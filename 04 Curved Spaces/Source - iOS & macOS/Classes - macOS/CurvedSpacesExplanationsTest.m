@@ -52,6 +52,8 @@
 - (bool)sideBySideShows;
 - (void)showFillPopoverForSlot:(unsigned int)aSlot relativeToView:(NSView *)aView;
 - (void)showSavedViewProblem:(NSString *)aTitle text:(NSString *)aText;
+- (double)deepFieldMainFieldOfView;
+- (void)deepFieldSetMainFieldOfView:(double)aFieldOfView;
 @end
 @interface DeepFieldWindowController (ExplanationsTestNeeds)
 - (void)changeScaleAndNorth;
@@ -62,6 +64,7 @@
 
 #define HANG_LIMIT		150.0	//	seconds without a sign of life, before the test gives up
 #define REST_LIMIT		2.5		//	seconds to wait for an explanation (which the test sets to come after a quarter of one)
+#define SURPRISE_LIMIT	4.0		//	seconds that a question may show which the test hasn't asked for
 #define MAX_DIFFERENCES	12		//	how many a failure names
 
 static CurvedSpacesWindowController	*gController	= nil;
@@ -77,6 +80,8 @@ static NSHashTable<NSView *>		*gVisited		= nil;	//	the controls that the pointer
 static NSMutableSet<NSString *>		*gVisitedKinds	= nil;	//		and what they were (see KindOf()), for a window that makes its controls anew
 static volatile double				gLastSign		= 0.0;	//	when the test last showed a sign of life
 static atomic_uint					gNumRequests;			//	how many requests the program has made of the internet
+static bool							gQuestionExpected	= false,	//	the test is waiting for a question, or answering it
+									gSheetExpected		= false;	//		and the same for a sheet
 
 
 #pragma mark checks, time and events
@@ -125,6 +130,11 @@ static bool WaitUntil(double aLimit, bool (^aCondition)(void))
 		RunFor(0.02);
 	}
 	return true;
+}
+
+static bool IsBusy(void)	//	a tiling is being built
+{
+	return [[gController valueForKey:@"itsBusyFlag"] boolValue];
 }
 
 static NSRect ScreenRoom(void)	//	the first screen without its menu bar and the Dock
@@ -389,12 +399,14 @@ static void ChooseInList(NSPopUpButton *aList, NSInteger anIndex)
 	[aList selectItemAtIndex:anIndex];
 	(void) [NSApp sendAction:[aList action] to:[aList target] from:aList];
 	RunFor(0.25);
+	(void) WaitUntil(90.0, ^bool(void) { return ! IsBusy(); });
 }
 
 static void Press(NSButton *aButton)	//	where a real click isn't what is tested
 {
 	[aButton performClick:nil];
 	RunFor(0.3);
+	(void) WaitUntil(90.0, ^bool(void) { return ! IsBusy(); });
 }
 
 static void FitOnScreen(NSWindow *aWindow)
@@ -894,12 +906,18 @@ static NSString *FirstOf(NSArray<NSString *> *someDifferences)	//	for messages
 #pragma mark -
 #pragma mark on/off buttons, pressed twice
 
+static bool IsRadioButton(NSView *aView)	//	one of several choices, such as the spaces:  pressed again, it stays chosen
+{
+	return [aView isKindOfClass:[NSButton class]]
+		&& ([(NSButton *) aView action] == @selector(deepTilingSpaceChosen:)
+		 || [[[(NSButton *) aView cell] accessibilityRole] isEqualToString:NSAccessibilityRadioButtonRole]);
+}
+
 static bool IsOnOffButton(NSView *aView)
 {
 	//	A checkbox, or a button that is colored while it's on
-	return [aView isKindOfClass:[NSButton class]] && ! [aView isKindOfClass:[NSPopUpButton class]]
-		&& [(NSButtonCell *) [(NSButton *) aView cell] showsStateBy] != NSNoCellMask
-		&& ! [[aView accessibilityRole] isEqualToString:NSAccessibilityRadioButtonRole];
+	return [aView isKindOfClass:[NSButton class]] && ! [aView isKindOfClass:[NSPopUpButton class]] && ! IsRadioButton(aView)
+		&& [(NSButtonCell *) [(NSButton *) aView cell] showsStateBy] != NSNoCellMask;
 }
 
 static NSArray<NSString *> *NamesWhileOn(NSString *aTitle)	//	those that a button may have once it has been pressed
@@ -933,6 +951,24 @@ static NSButton *SameButton(NSButton *aButton, NSWindow *aWindow, NSUInteger anI
 	return nil;
 }
 
+static bool FindPlaceToClick(NSButton *aButton, NSPoint *aPoint)
+{
+	//	A checkbox takes clicks on its box and on its name, but not beyond the name's end, which may be
+	//	anywhere in its frame.  So the box it is.
+	NSRect	theBox	= [(NSButtonCell *) [aButton cell] imageRectForBounds:[aButton bounds]];
+	NSPoint	thePoint;
+
+	if ( ! FindPlaceOn(aButton, aPoint) )
+		return false;
+	if ([aButton isBordered] || NSIsEmptyRect(theBox) || NSWidth(theBox) > 40.0)
+		return true;
+	theBox		= ScreenFrame(aButton, theBox);
+	thePoint	= NSMakePoint(round(NSMidX(theBox)), round(NSMidY(theBox)));
+	if (PointerTouches(aButton, thePoint))
+		*aPoint = thePoint;
+	return true;
+}
+
 static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhich)
 {
 	//	A real pointer rests on the button until it explains itself.  The click hides that.  With the pointer at
@@ -942,7 +978,7 @@ static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhic
 				theNextPoint;
 	bool		theOnFlag;
 
-	if ( ! FindPlaceOn(aButton, &thePoint) )
+	if ( ! FindPlaceToClick(aButton, &thePoint) )
 	{
 		CHECK(false, @"%@:  the pointer can't touch it for the %@ click", aName, aWhich);
 		return;
@@ -960,7 +996,7 @@ static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhic
 	RunFor(0.12);
 	if (theOnFlag && [Explainer() isOn])
 		CHECK([Explainer() shownExplanation] == nil, @"%@:  the %@ click doesn't hide its explanation", aName, aWhich);
-	CHECK(WaitUntil(90.0, ^bool(void) { return ! [[gController valueForKey:@"itsBusyFlag"] boolValue]; }), @"%@:  what the %@ click began has ended", aName, aWhich);
+	CHECK(WaitUntil(90.0, ^bool(void) { return ! IsBusy(); }), @"%@:  what the %@ click began has ended", aName, aWhich);
 	RunFor(0.5);
 	if ( ! [Explainer() isOn] )
 		return;
@@ -970,7 +1006,7 @@ static void ClickWithPointer(NSButton *aButton, NSString *aName, NSString *aWhic
 		return;
 	}
 	CHECK([Explainer() shownExplanation] == nil, @"%@:  after the %@ click “%@” shows, though the pointer is at rest", aName, aWhich, [Explainer() shownExplanation]);
-	theNextPoint = NSMakePoint(thePoint.x + 2.0, thePoint.y);
+	theNextPoint = NSMakePoint(thePoint.x + 2.0 * EXPLANATION_REST_DRIFT, thePoint.y);	//	(less than that counts as rest)
 	PutPointer(theNextPoint);
 	if ([Explainer() explanationAtPoint:theNextPoint controlFrame:NULL] != nil)
 		CHECK(ExplanationShows(theNextPoint), @"%@:  after the %@ click no explanation comes back when the pointer moves (“%@” shows, not “%@”)", aName, aWhich,
@@ -1060,6 +1096,44 @@ static void PressAllTwice(NSView *aView, NSString *aWhere)
 	}
 }
 
+static void TestSpaces(NSView *aView, NSString *aWhere)
+{
+	//	The spaces are one choice of several:  a click opens one and shows that it's the open one, and a click
+	//	on the first brings it back as it was.
+	NSMutableArray<NSButton *>	*theSpaces	= [NSMutableArray array];
+	NSButton					*theFirst	= nil;
+	NSDictionary				*theBefore;
+	NSArray<NSString *>			*theDifferences;
+
+	gWhere = aWhere;
+	for (NSView *theControl in ControlsIn(aView))
+		if (IsRadioButton(theControl))
+		{
+			[theSpaces addObject:(NSButton *) theControl];
+			if ([(NSButton *) theControl state] == NSControlStateValueOn)
+				theFirst = (NSButton *) theControl;
+		}
+	CHECK([theSpaces count] > 3 && theFirst != nil, @"it names the spaces (%lu), and shows which is open (“%@”)", (unsigned long) [theSpaces count], [theFirst title]);
+	if (theFirst == nil)
+		return;
+	for (NSButton *theSpace in theSpaces)	//	each once, so that all have settings of their own
+		Press(theSpace);
+	Press(theFirst);
+	PutPointerAway();
+	theBefore = Snapshot();
+	for (NSButton *theSpace in theSpaces)
+		if (theSpace != theFirst)
+		{
+			ClickWithPointer(theSpace, NameOf(theSpace), @"only");
+			CHECK([theSpace state] == NSControlStateValueOn && [theFirst state] == NSControlStateValueOff && [[MainWindow() title] isEqualToString:[theSpace title]],
+				@"%@:  a click opens it, and shows that it's open (the window is “%@”)", NameOf(theSpace), [MainWindow() title]);
+		}
+	ClickWithPointer(theFirst, NameOf(theFirst), @"last");
+	PutPointerAway();
+	theDifferences = Differences(theBefore, Snapshot());
+	CHECK([theDifferences count] == 0, @"%@, opened again, isn't as it was:  %@", NameOf(theFirst), FirstOf(theDifferences));
+}
+
 static void PressPopoverTwice(NSButton *aButton, NSPopover *(^aPopover)(void))
 {
 	//	A button that opens a popover closes it too.
@@ -1092,6 +1166,80 @@ static void PressPopoverTwice(NSButton *aButton, NSPopover *(^aPopover)(void))
 #pragma mark -
 #pragma mark questions, sheets and menus
 
+static void PostNothing(void)
+{
+	//	A question looks whether it has been answered only after an event, and a timer isn't one.
+	[NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0.0
+								windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
+
+static void AddTexts(NSView *aView, NSMutableArray<NSString *> *someTexts)	//	a question's own words
+{
+	if ([aView isKindOfClass:[NSTextField class]] && [[(NSTextField *) aView stringValue] length] > 0)
+		[someTexts addObject:[(NSTextField *) aView stringValue]];
+	for (NSView *theSubview in [aView subviews])
+		AddTexts(theSubview, someTexts);
+}
+
+static NSButton *SafeButtonIn(NSView *aView)	//	Cancel, or else the last one
+{
+	NSButton	*theButton	= ButtonTitled(aView, @"Cancel");
+
+	if (theButton == nil)
+		for (NSView *theControl in ControlsIn(aView))
+			if ([theControl isKindOfClass:[NSButton class]] && ! [theControl isKindOfClass:[NSPopUpButton class]])
+				theButton = (NSButton *) theControl;
+	return theButton;
+}
+
+static void WatchForQuestions(void)
+{
+	//	A question that the test hasn't asked for would stop it for good.  After some seconds it counts as a
+	//	failure, and is closed.  So does a sheet, which would keep all clicks from its window.
+	__block NSWindow	*theLast	= nil;
+	__block double		theSince	= 0.0;
+
+	[[NSRunLoop mainRunLoop] addTimer:[NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *aTimer)
+	{
+		NSWindow					*theSurprise	= (gQuestionExpected || IsBusy() ? nil : [NSApp modalWindow]),
+									*theParent		= nil;
+		NSMutableArray<NSString *>	*theTexts		= [NSMutableArray array];
+		NSButton					*theButton;
+
+		(void) aTimer;
+		if (theSurprise == nil && ! gSheetExpected)
+			for (NSWindow *theWindow in [NSApp windows])
+				if ([theWindow attachedSheet] != nil)
+				{
+					theParent	= theWindow;
+					theSurprise	= [theWindow attachedSheet];
+				}
+		if (theSurprise != theLast || theSurprise == nil)
+		{
+			theLast		= theSurprise;
+			theSince	= Now();
+			return;
+		}
+		if (Now() - theSince < SURPRISE_LIMIT)
+			return;
+		theLast = nil;
+		AddTexts([theSurprise contentView], theTexts);
+		theButton = SafeButtonIn([theSurprise contentView]);
+		CHECK(false, @"a question that the test didn't ask for:  “%@”;  closed with “%@”", [theTexts componentsJoinedByString:@" / "], [theButton title]);
+		if (theButton != nil)
+			[theButton performClick:nil];
+		if (theParent != nil)
+		{
+			if ([theParent attachedSheet] == theSurprise)
+				[theParent endSheet:theSurprise];
+		}
+		else
+		if (theButton == nil)
+			[NSApp abortModal];
+		PostNothing();
+	}] forMode:NSRunLoopCommonModes];
+}
+
 static bool Answer(NSString *aTitle, NSString *aWhere, bool aRestFlag, void (^aPreparation)(NSView *), void (^aDeed)(void))
 {
 	//	A question stops the program until it's answered.  A timer of the test's goes on meanwhile:  it rests the
@@ -1101,7 +1249,8 @@ static bool Answer(NSString *aTitle, NSString *aWhere, bool aRestFlag, void (^aP
 	NSString		*theOldWhere	= gWhere;
 	NSTimer			*theTimer;
 
-	gWhere = aWhere;
+	gWhere				= aWhere;
+	gQuestionExpected	= true;
 	PutPointerAway();
 	theTimer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *aTimer)
 	{
@@ -1123,13 +1272,13 @@ static bool Answer(NSString *aTitle, NSString *aWhere, bool aRestFlag, void (^aP
 			[theButton performClick:nil];
 		else
 			[NSApp abortModal];
-		//	The question looks whether it has been answered only after an event, and a timer isn't one.
-		[NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0.0
-									windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+		PostNothing();
+		gQuestionExpected = false;	//	(another one would be a surprise)
 	}];
 	[[NSRunLoop mainRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
 	aDeed();
 	[theTimer invalidate];
+	gQuestionExpected = false;
 	RunFor(0.4);
 	CHECK(theAnsweredFlag, @"it comes");
 	gWhere = theOldWhere;
@@ -1143,7 +1292,8 @@ static void WalkSheet(NSWindow *aWindow, NSString *aWhere, NSString *aTitle, voi
 	NSWindow	*theSheet;
 	NSButton	*theButton;
 
-	gWhere = aWhere;
+	gWhere			= aWhere;
+	gSheetExpected	= true;
 	PutPointerAway();
 	aDeed();
 	CHECK(WaitUntil(5.0, ^bool(void) { return [aWindow attachedSheet] != nil; }), @"it comes");
@@ -1162,7 +1312,8 @@ static void WalkSheet(NSWindow *aWindow, NSString *aWhere, NSString *aTitle, voi
 			[aWindow endSheet:[aWindow attachedSheet]];
 		RunFor(0.3);
 	}
-	gWhere = theOldWhere;
+	gSheetExpected	= false;
+	gWhere			= theOldWhere;
 }
 
 static NSMenuItem *ItemWithAction(NSMenu *aMenu, SEL anAction, NSInteger aTag)	//	aTag < 0:  any
@@ -1526,6 +1677,7 @@ static void TestPanel(void)
 	NSButton		*theButton;
 	NSPopover		*(^theFillPopover)(void);
 	NSPoint			thePoint;
+	double			theWidth;
 	unsigned int	theNumWithout	= 0,
 					theNumChecked	= 0,
 					s;
@@ -1570,27 +1722,26 @@ static void TestPanel(void)
 				WalkMenu([theControl menu], @"that a Control-click on a slider opens");
 			}
 		PressAllTwice(theTab, theText);
+		if (i == 0)
+			TestSpaces(theTab, theText);
 	}
 	CHECK(theMenuFlag, @"the sliders have a menu of their own");
 	RestOnAllIn([gController valueForKey:@"itsBottomView"], @"the panel's bottom");
 
 	//	The telescope's tiling needs a narrow view.
-	gWhere = @"the Tiling tab with a narrow view";
+	gWhere		= @"the Tiling tab with a narrow view";
+	theWidth	= [gController deepFieldMainFieldOfView];
+	[gController deepFieldSetMainFieldOfView:1.0];
+	[theTabs selectTabViewItemAtIndex:2];
+	RunFor(0.5);
+	theButton = ButtonTitled([[theTabs selectedTabViewItem] view], @"Build along this view");
+	CHECK(theButton != nil && [theButton isEnabled], @"Build along this view can be pressed");
+	if ([theButton isEnabled])
+		PressTwice(theButton, true);
+	[gController deepFieldSetMainFieldOfView:theWidth];
+	RunFor(0.3);
 	[theTabs selectTabViewItemAtIndex:[theTabs numberOfTabViewItems] - 1];
 	RunFor(0.3);
-	theButton = ButtonTitled([[theTabs selectedTabViewItem] view], @"Ultra Deep Field's Width");
-	CHECK(theButton != nil, @"the Synthetic tab has the button Ultra Deep Field's Width");
-	if (theButton != nil)
-	{
-		Press(theButton);
-		[theTabs selectTabViewItemAtIndex:2];
-		RunFor(0.3);
-		CHECK([ButtonTitled([[theTabs selectedTabViewItem] view], @"Build along this view") isEnabled], @"Build along this view can be pressed");
-		PressAllTwice([[theTabs selectedTabViewItem] view], @"the Tiling tab with a narrow view");
-		[theTabs selectTabViewItemAtIndex:[theTabs numberOfTabViewItems] - 1];
-		RunFor(0.3);
-		Press(theButton);
-	}
 
 	//	The Synthetic tab once more, with the field on:  more of it can be used
 	gWhere		= @"the Synthetic tab";
@@ -1640,6 +1791,7 @@ static void TestPanel(void)
 	FitOnScreen(PanelNow());
 	RestOnAllIn([PanelNow() contentView], @"the panel's Simple form");
 	PressAllTwice([PanelNow() contentView], @"the panel's Simple form");
+	TestSpaces([PanelNow() contentView], @"the panel's Simple form");
 	[gController setDeepTilingPanelForm:2];
 	RunFor(0.4);
 	FitOnScreen(PanelNow());
@@ -1959,7 +2111,15 @@ static void TestSettings(void)
 		}
 		RestOnAllIn([[theTabs selectedTabViewItem] view], theText);
 		if (i == 0)
+		{
 			WritePicture(@"explanation-preferences.jpg", theWindow);
+			//	(For a box that was never used nothing is saved, which means the usual choice.  From now on it's saved.)
+			for (NSButton *theBox in OnOffButtonsIn([[theTabs selectedTabViewItem] view]))
+			{
+				Press(theBox);
+				Press(theBox);
+			}
+		}
 		PressAllTwice([[theTabs selectedTabViewItem] view], theText);
 		if (i == 1)	//	a key that another command has:  Command-F is the flat comparison's
 			WalkSheet(theWindow, @"the question before a key goes to another command", @"Cancel",
@@ -2390,6 +2550,7 @@ static void TestSavePanels(void)
 	[Explainer() setOn:true];
 	[Explainer() setDelay:gExplanationDelays[0].itsValue];
 	HidePanels(true);
+	gSheetExpected = true;
 	for (i = 0; i < 2; i++)
 	{
 		gWhere = [NSString stringWithFormat:@"the save panel of %@", NSStringFromSelector(theActions[i])];
@@ -2420,6 +2581,7 @@ static void TestSavePanels(void)
 		CHECK(WaitUntil(15.0, ^bool(void) { return [MainWindow() attachedSheet] == nil; }), @"Cancel closes it");
 		RunFor(0.5);
 	}
+	gSheetExpected = false;
 	HidePanels(false);
 	[Explainer() setOn:theOnFlag];
 	[Explainer() setDelay:theDelay];
@@ -2490,6 +2652,9 @@ static void WatchForHang(void)
 			if (Now() - gLastSign > HANG_LIMIT)
 			{
 				fprintf(stderr, "explanations:  FAILED:  nothing has happened for %.0f seconds at %s\n", HANG_LIMIT, [gWhere UTF8String]);
+				[[NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/sh"]	//	where it stands
+					arguments:@[@"-c", [NSString stringWithFormat:@"/usr/bin/sample %d 1 -mayDie 2> /dev/null | grep -A 50 'Call graph' | cut -c 1-180 1>&2", getpid()]]
+					error:NULL terminationHandler:nil] waitUntilExit];
 				fprintf(stderr, "explanations:  %u checks, %u failed\n", gNumChecks + 1, gNumFailures + 1);
 				_exit(3);
 			}
@@ -2501,11 +2666,32 @@ static void WatchForHang(void)
 
 - (void)runExplanationsTest
 {
+	const struct { int itsStage; const char *itsName; void (*itsPart)(void); }	theParts[]	=
+	{
+		{1, "the start",				TestStart},
+		{1, "the stand-in field",		MakeStandInField},
+		{1, "the windows, once",		OpenEachOnce},
+		{1, "the panel",				TestPanel},
+		{1, "the Deep Field window",	TestDeepField},
+		{1, "the downloads",			TestDownloads},
+		{1, "the saved views",			TestSavedViews},
+		{1, "the maps",					TestMaps},
+		{1, "the settings",				TestSettings},
+		{1, "the sheets",				TestSheets},
+		{1, "the synthetic field",		TestSyntheticField},
+		{1, "the menus",				TestMenus},
+		{1, "what was left out",		TestNothingLeftOut},
+		{1, "the Preferences page",		TestPreferences},
+		{1, "the save panels",			TestSavePanels},
+		{2, "the next launch",			TestSecondLaunch}
+	};
 	NSDictionary	*theArguments	= [[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain];
 	id				theFolder		= [theArguments objectForKey:@"ExplanationsTestFolder"];
 	NSInteger		theStage		= [[theArguments objectForKey:@"ExplanationsTestStage"] integerValue];
-	double			theStart		= Now();
+	double			theStart		= Now(),
+					thePartStart;
 	ModelData		*md				= NULL;
+	size_t			i;
 
 	if ( ! [theFolder isKindOfClass:[NSString class]] )
 		return;
@@ -2521,50 +2707,29 @@ static void WatchForHang(void)
 	gVisitedKinds	= [NSMutableSet set];
 	gLastSign		= theStart;
 	WatchForHang();
+	WatchForQuestions();
 	StayOffline();
 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] lockModelData:&md];
 	md->itsUserSpeed = 0.0;	//	the test's views stand still
 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] unlockModelData:&md];
 	fprintf(stderr, "explanations:  launch %d, on a screen with room for %.0f × %.0f points\n", (theStage == 2 ? 2 : 1), NSWidth(ScreenRoom()), NSHeight(ScreenRoom()));
 
-	@try
+	for (i = 0; i < sizeof(theParts) / sizeof(theParts[0]); i++)
 	{
-		if (theStage == 2)
-			TestSecondLaunch();
-		else
+		if (theParts[i].itsStage != (theStage == 2 ? 2 : 1))
+			continue;
+		thePartStart = Now();
+		@try	//	(a part that fails doesn't keep the others from being tested)
 		{
-			struct { const char *itsName; void (*itsPart)(void); }	theParts[]	=
-			{
-				{"the start",				TestStart},
-				{"the stand-in field",		MakeStandInField},
-				{"the windows, once",		OpenEachOnce},
-				{"the panel",				TestPanel},
-				{"the Deep Field window",	TestDeepField},
-				{"the downloads",			TestDownloads},
-				{"the saved views",			TestSavedViews},
-				{"the maps",				TestMaps},
-				{"the settings",			TestSettings},
-				{"the sheets",				TestSheets},
-				{"the synthetic field",		TestSyntheticField},
-				{"the menus",				TestMenus},
-				{"what was left out",		TestNothingLeftOut},
-				{"the Preferences page",	TestPreferences},
-				{"the save panels",			TestSavePanels}
-			};
-			size_t	i;
-			double	thePartStart;
-
-			for (i = 0; i < sizeof(theParts) / sizeof(theParts[0]); i++)
-			{
-				thePartStart = Now();
-				(*theParts[i].itsPart)();
-				fprintf(stderr, "explanations:  %s:  %.0f seconds;  so far %u checks, %u failed\n", theParts[i].itsName, Now() - thePartStart, gNumChecks, gNumFailures);
-			}
+			(*theParts[i].itsPart)();
 		}
-	}
-	@catch (NSException *anException)
-	{
-		CHECK(false, @"an exception:  %@:  %@", [anException name], [anException reason]);
+		@catch (NSException *anException)
+		{
+			CHECK(false, @"an exception:  %@:  %@", [anException name], [anException reason]);
+		}
+		gQuestionExpected	= false;
+		gSheetExpected		= false;
+		fprintf(stderr, "explanations:  %s:  %.0f seconds;  so far %u checks, %u failed\n", theParts[i].itsName, Now() - thePartStart, gNumChecks, gNumFailures);
 	}
 
 	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "

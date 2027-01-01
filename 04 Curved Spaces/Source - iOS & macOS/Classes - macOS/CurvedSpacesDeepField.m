@@ -7089,6 +7089,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 	}
 	[_window makeKeyAndOrderFront:nil];
 	[self followMainView];
+	[self refreshSyntheticControls];	//	since version 6.3.15:  what is on may have changed while the window was closed
 	if ( ! [[NSUserDefaults standardUserDefaults] boolForKey:kPrefWindowUsed] )
 	{
 		//	Since version 6.3.11:  the window has been used on this Mac, so its fields are made ready ahead of time.

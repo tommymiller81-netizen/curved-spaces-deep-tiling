@@ -34,7 +34,14 @@
 //		window, that the two sliders set the main view's brightness and stretch while the field shows (and
 //		only then), the two commands that the window passes on to the main window, the field that the window
 //		opens on beside it (openOnFieldWithKey:), and that the controls above the field don't overlap, lie
-//		above it, and have room for their titles;  with --pictures, a picture of the window.
+//		above it, and have room for their titles;  with --pictures, a picture of the window;
+//	-	since version 6.3.15, the window's on/off buttons, each pressed twice, which must bring the earlier
+//		state back:  Match Field of View (the main view's width, also after a second field was matched or the
+//		width was changed by hand, and the place in the field), Zoom Out and Zoom In, the viewer mode, Side by
+//		Side and Settings, and the field that the window always opens on;  the memory of the width, against
+//		cases worked out by hand;  the window put back as Side by Side found it (-restoreWindowState:);  and
+//		that each button, menu and slider of the window has its hover explanation, which says why it's dimmed
+//		while it is.
 //
 //	It needs no network and no field's image:  the field view is given a field's record (its size) without
 //	the image, and the window, whose fields' folders are set to a temporary folder, shows a field that isn't
@@ -61,6 +68,7 @@
 //					1	a check failed (each failure is printed)
 
 #import "CurvedSpacesDeepField.h"
+#import "CurvedSpacesExplained.h"	//	since version 6.3.15
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -93,6 +101,16 @@ static NSEvent *KeyEvent(NSString *aCharacters)
 static void RunFor(double aSeconds)
 {
 	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:aSeconds]];
+}
+
+static bool IsOn(NSButton *aButton)	//	since version 6.3.15
+{
+	return [aButton state] == NSControlStateValueOn;
+}
+
+static bool Says(NSControl *aControl, NSString *aPart)	//	since version 6.3.15:  whether its hover explanation has aPart
+{
+	return [aControl explanation] != nil && [[aControl explanation] rangeOfString:aPart].location != NSNotFound;
 }
 
 #pragma mark the limits and the steps
@@ -891,8 +909,9 @@ static void TestPanelStepsAside(void)
 		for (i = 0; i < 3; i++)
 		{
 			theItem = theItems[i];
-			Check([[theItem keyEquivalent] length] == 0 && [[theItem toolTip] length] > 0 && [theItem tag] == (NSInteger) (DeepFieldPanelHides + i),
-				[NSString stringWithFormat:@"the item \"%@\":  no key, a tooltip, the tag of its choice", [theItem title]]);
+			Check([[theItem keyEquivalent] length] == 0 && [[theItem explanation] length] > 0 && [theItem toolTip] == nil
+			   && [theItem tag] == (NSInteger) (DeepFieldPanelHides + i),
+				[NSString stringWithFormat:@"the item \"%@\":  no key, a hover explanation (and no tooltip of macOS's), the tag of its choice", [theItem title]]);
 		}
 		DeepFieldSetPanelChoice(DeepFieldPanelGoesBehind);
 		[theMenu update];
@@ -1030,7 +1049,10 @@ static void TestPanelStepsAside(void)
 //	A main window with the synthetic deep field's methods, which notes what the window asks of it.
 @interface TestSyntheticHost : TestHost
 @property (nonatomic)	bool			shows,			//	the main view shows a synthetic field
-										refuses;		//	and won't, or won't stop (as when the user cancels)
+										refuses,		//	and won't, or won't stop (as when the user cancels)
+										beside,			//	since version 6.3.15:  Side by Side is on,
+										showedBefore,	//		whether the field showed before it was,
+										settingsShow;	//		and the synthetic field's settings show
 @property (nonatomic)	unsigned int	sideBySides,	//	how often each was asked for
 										newFields,
 										settings,
@@ -1046,9 +1068,18 @@ static void TestPanelStepsAside(void)
 @implementation TestSyntheticHost
 - (bool)deepFieldSyntheticFieldShows			{ return _shows; }
 - (void)deepFieldShowSyntheticField:(bool)aFlag	{ if ( ! _refuses ) _shows = aFlag; }
-- (void)deepFieldShowSideBySide					{ _sideBySides++;  _shows = true; }
+- (bool)deepFieldSideBySideShows				{ return _beside; }
+- (void)deepFieldShowSideBySide:(bool)aFlag
+{
+	_sideBySides++;
+	if (aFlag && ! _beside)
+		_showedBefore = _shows;
+	_shows	= (aFlag ? true : _showedBefore);
+	_beside	= aFlag;
+}
 - (void)deepFieldNewSyntheticField				{ _newFields++; }
-- (void)deepFieldShowSyntheticSettings			{ _settings++; }
+- (bool)deepFieldSyntheticSettingsShow					{ return _settingsShow; }
+- (void)deepFieldShowSyntheticSettings:(bool)aFlag		{ _settings++;  _settingsShow = aFlag; }
 - (void)deepFieldSetBrightness:(double)aBrightness logStretch:(double)aLogStretch
 {
 	_matches++;
@@ -1171,8 +1202,9 @@ static void TestSyntheticRow(NSString *aPictures)
 	[h setViewSize:NSMakeSize(1000.0, 700.0)];
 	c = [[DeepFieldWindowController alloc] initWithHost:h];
 	for (NSString *theTitle in theTitles)
-		Check(ButtonTitled(c, theTitle) != nil && ! [ButtonTitled(c, theTitle) isEnabled],
-			[NSString stringWithFormat:@"with a main window that has no synthetic field, \"%@\" is there, dimmed", theTitle]);
+		Check(ButtonTitled(c, theTitle) != nil && ! [ButtonTitled(c, theTitle) isEnabled]
+		   && Says(ButtonTitled(c, theTitle), @" Now dimmed, because there is no main view."),
+			[NSString stringWithFormat:@"with a main window that has no synthetic field, \"%@\" is there, dimmed, and says why", theTitle]);
 	Check([ButtonTitled(c, theTitles[0]) state] == NSControlStateValueOff, @"and its checkbox isn't checked");
 	Check( ! [(id) c validateMenuItem:theItem] && ! [(id) c validateMenuItem:theBesideItem], @"and the two menu commands are dimmed");
 	[NSApp sendAction:@selector(commandSyntheticField:) to:c from:theItem];		//	(does nothing)
@@ -1190,20 +1222,21 @@ static void TestSyntheticRow(NSString *aPictures)
 	theBeside		= ButtonTitled(c, theTitles[1]);
 	theNew			= ButtonTitled(c, theTitles[2]);
 	theSettings		= ButtonTitled(c, theTitles[3]);
-	theReset		= ButtonTitled(c, @"As in the File");
+	theReset		= ButtonTitled(c, @"Original Look");	//	(until version 6.3.14 "As in the File")
 	theBrightness	= StretchSlider(c, DEEP_FIELD_MIN_BRIGHTNESS);
 	theStretch		= StretchSlider(c, 0.0);
 	Check(theBox != nil && theBeside != nil && theNew != nil && theSettings != nil && theReset != nil && theBrightness != nil && theStretch != nil,
-		@"the row's four controls, the two sliders and As in the File are in the window");
+		@"the row's four controls, the two sliders and Original Look are in the window");
 	if (theBox == nil || theBeside == nil || theNew == nil || theSettings == nil || theReset == nil || theBrightness == nil || theStretch == nil)
 		return;
 	for (NSButton *b in @[theBox, theBeside, theNew, theSettings])
-		Check([[b toolTip] length] > 0 && [[b font] pointSize] >= [NSFont systemFontSize],
-			[NSString stringWithFormat:@"\"%@\" has a tooltip, and type of the regular size (%.0f points)", [b title], [[b font] pointSize]]);
+		Check([[b explanation] length] > 0 && [b toolTip] == nil && [[b font] pointSize] >= [NSFont systemFontSize],
+			[NSString stringWithFormat:@"\"%@\" has a hover explanation, and type of the regular size (%.0f points)", [b title], [[b font] pointSize]]);
 	CheckTopBar(c);
 	WritePicture(c, aPictures, @"deep-field-synthetic-row-1.png");
 	Check([theBox isEnabled] && [theBox state] == NSControlStateValueOff && [theBeside isEnabled] && [theSettings isEnabled] && ! [theNew isEnabled],
 		@"while no synthetic field shows:  the checkbox is empty, and only New Field is dimmed");
+	Check(Says(theNew, @" Now dimmed, because the main view shows no synthetic field."), @"which its explanation says");
 
 	MoveSlider(theBrightness, 1.5);
 	MoveSlider(theStretch, 0.25);
@@ -1222,11 +1255,12 @@ static void TestSyntheticRow(NSString *aPictures)
 	theMatches = [h2 matches];
 	[theReset performClick:nil];
 	Check([h2 matches] > theMatches && [h2 brightness] == 0.0 && [h2 logStretch] == 0.0 && [[c fieldView] brightness] == 0.0,
-		@"and As in the File sets both back, in both");
+		@"and Original Look sets both back, in both");
 	[theNew performClick:nil];
 	Check([h2 newFields] == 1 && [h2 shows], @"New Field asks for another field");
 	[theSettings performClick:nil];
-	Check([h2 settings] == 1, @"Settings\u2026 asks for the settings");
+	Check([h2 settings] == 1 && [h2 settingsShow] && IsOn(theSettings) && [[theSettings title] isEqualToString:theTitles[3]],
+		@"Settings\u2026 asks for the settings, and is on while they show");
 	CheckTopBar(c);
 	WritePicture(c, aPictures, @"deep-field-synthetic-row-2.png");
 
@@ -1242,8 +1276,31 @@ static void TestSyntheticRow(NSString *aPictures)
 	[h2 setRefuses:false];
 	[theBeside performClick:nil];
 	Check([h2 sideBySides] == 1 && [theBox state] == NSControlStateValueOn && [theNew isEnabled], @"Side by Side asks for both, and the checkbox follows");
+
+	//	Since version 6.3.15 Side by Side and Settings are on/off buttons.
+	Check([h2 beside] && IsOn(theBeside) && [[theBeside title] isEqualToString:@"End Side by Side"] && Says(theBeside, @"as they were before"),
+		@"it's on now, and its name and its explanation say that it ends the comparison");
+	CheckTopBar(c);
+	WritePicture(c, aPictures, @"deep-field-side-by-side-on.png");
+	[theBeside performClick:nil];
+	Check([h2 sideBySides] == 2 && ! [h2 beside] && ! [h2 shows] && ! IsOn(theBeside) && [[theBeside title] isEqualToString:theTitles[1]]
+	   && [theBox state] == NSControlStateValueOff && ! [theNew isEnabled],
+		@"pressed again, it asks for how everything was before, and is off");
+	[theSettings performClick:nil];
+	Check([h2 settings] == 2 && ! [h2 settingsShow] && ! IsOn(theSettings), @"Settings\u2026 pressed again puts them away, and is off");
+	[h2 setSettingsShow:true];
+	[h2 setBeside:true];
+	[NSApp sendAction:NSSelectorFromString(@"timerFired:") to:c from:nil];
+	Check(IsOn(theSettings) && IsOn(theBeside) && [[theBeside title] isEqualToString:@"End Side by Side"],
+		@"turned on in the main window, both buttons are on here too");
+	[h2 setSettingsShow:false];
+	[h2 setBeside:false];
+	[NSApp sendAction:NSSelectorFromString(@"timerFired:") to:c from:nil];
+	Check( ! IsOn(theSettings) && ! IsOn(theBeside) && [[theBeside title] isEqualToString:theTitles[1]], @"and off");
 	[theBox performClick:nil];
-	Check( ! [h2 shows] && [theBox state] == NSControlStateValueOff && ! [theNew isEnabled], @"the checkbox hides the field again");
+	Check([h2 shows] && [theBox state] == NSControlStateValueOn, @"the checkbox shows the field");
+	[theBox performClick:nil];
+	Check( ! [h2 shows] && [theBox state] == NSControlStateValueOff && ! [theNew isEnabled], @"and hides it again");
 
 	//	The two commands go on to the main window, which says how their items look.
 	[NSApp sendAction:@selector(commandSyntheticField:) to:c from:theItem];
@@ -1298,6 +1355,327 @@ static void TestSyntheticRow(NSString *aPictures)
 	[theManager removeItemAtPath:theFolder error:NULL];
 }
 
+#pragma mark the on/off buttons (since version 6.3.15)
+
+static void TestWidths(void)
+{
+	//	The memory behind Match Field of View and the Synthetic tab's Ultra Deep Field's Width, with widths
+	//	in degrees.
+	static const struct { double itsWidth;  const char *itsTitle; }	theTitles[] =
+	{
+		{90.0,				"Back to 90\u00B0 Wide"},
+		{12.34,				"Back to 12.3\u00B0 Wide"},
+		{1.0,				"Back to 1\u00B0 Wide"},
+		{0.5,				"Back to 30\u2032 Wide"},
+		{2.469 / 60.0,		"Back to 2.47\u2032 Wide"},
+		{45.0 / 3600.0,		"Back to 45\u2033 Wide"}
+	};
+	unsigned int	i;
+
+	gDeepFieldWidthMemory = (DeepFieldWidthMemory) {0.0, 0.0};
+	Check(DeepFieldWidthToGoBackTo() == 90.0, @"with no width kept, the one to go back to is 90 degrees, where the program starts");
+	Check( ! DeepFieldWidthIsMatched(90.0, 0.05), @"at 90 degrees no field is matched");
+	Check(DeepFieldWidthIsMatched(0.05, 0.05) && DeepFieldWidthIsMatched(0.05 * (1.0 + 1e-9), 0.05),
+		@"at the field's width it is, whichever way the view came to it, and also when rounding made a difference");
+	Check( ! DeepFieldWidthIsMatched(0.05 * (1.0 + 1e-4), 0.05), @"at a width a ten-thousandth larger it isn't");
+	DeepFieldRememberWidth(60.0, 0.05);
+	Check(DeepFieldWidthToGoBackTo() == 60.0, [NSString stringWithFormat:@"a match from 60 degrees keeps those (%g)", DeepFieldWidthToGoBackTo()]);
+	DeepFieldRememberWidth(0.05, 0.2);
+	Check(DeepFieldWidthToGoBackTo() == 60.0, [NSString stringWithFormat:@"a second match, from the first one's width, still keeps the 60 (%g)", DeepFieldWidthToGoBackTo()]);
+	DeepFieldRememberWidth(0.2, 0.2);
+	Check(DeepFieldWidthToGoBackTo() == 60.0, @"so does a match at the width that it would set");
+	DeepFieldRememberWidth(30.0, 0.2);
+	Check(DeepFieldWidthToGoBackTo() == 30.0, [NSString stringWithFormat:@"a width set by hand in between is the one to go back to (%g)", DeepFieldWidthToGoBackTo()]);
+	gDeepFieldWidthMemory = (DeepFieldWidthMemory) {0.0, 0.0};
+	DeepFieldRememberWidth(0.05, 0.2);
+	Check(DeepFieldWidthIsMatched(0.2, 0.2) && ! DeepFieldWidthIsMatched(0.05, 0.05),
+		@"at the width to go back to itself nothing is matched, since a second press would change nothing");
+	for (i = 0; i < sizeof(theTitles) / sizeof(theTitles[0]); i++)
+	{
+		gDeepFieldWidthMemory = (DeepFieldWidthMemory) {theTitles[i].itsWidth, 0.05};
+		Check([DeepFieldBackToWidthTitle() isEqualToString:@(theTitles[i].itsTitle)],
+			[NSString stringWithFormat:@"the button's name for %g degrees:  %@", theTitles[i].itsWidth, DeepFieldBackToWidthTitle()]);
+	}
+	gDeepFieldWidthMemory = (DeepFieldWidthMemory) {0.0, 0.0};
+}
+
+static NSMenuItem *PinItem(DeepFieldWindowController *c)
+{
+	for (NSMenuItem *theItem in [[c fieldPopUp] itemArray])
+		if ([[theItem representedObject] isEqual:@"#PinField"])
+			return theItem;
+	return nil;
+}
+
+static void ChoosePinItem(DeepFieldWindowController *c)
+{
+	[[c fieldPopUp] selectItem:PinItem(c)];
+	[[c fieldPopUp] sendAction:[[c fieldPopUp] action] to:[[c fieldPopUp] target]];
+}
+
+static NSString *StateDifferences(NSDictionary *aState, NSDictionary *anotherState)
+{
+	//	The parts of two states of the window (-windowState) that differ, numbers by more than rounding;
+	//	"" when none do.
+	NSMutableArray<NSString *>	*theNames	= [NSMutableArray array];
+	NSMutableSet<NSString *>	*theKeys	= [NSMutableSet setWithArray:[aState allKeys]];
+	id							a,
+								b;
+
+	[theKeys addObjectsFromArray:[anotherState allKeys]];
+	for (NSString *theKey in theKeys)
+	{
+		a = aState[theKey];
+		b = anotherState[theKey];
+		if ([a isEqual:b]
+		 || ([a isKindOfClass:[NSNumber class]] && [b isKindOfClass:[NSNumber class]]
+		  && Near([a doubleValue], [b doubleValue], 1e-9 * fabs([a doubleValue]))))
+			continue;
+		[theNames addObject:[NSString stringWithFormat:@"%@:  %@ and %@", theKey, a, b]];
+	}
+	return [theNames componentsJoinedByString:@";  "];
+}
+
+static void TestOnOffButtons(NSString *aPictures)
+{
+	NSUserDefaults				*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSArray<NSString *>			*theKeys		= @[@"DeepField.Field", @"DeepField.OpeningField", @"DeepField.OpeningFieldBefore",
+													@"DeepField.ViewerMode", @"DeepField.ZoomSpeed"];
+	NSMutableDictionary			*theSaved		= [NSMutableDictionary dictionary];
+	NSMutableArray<NSString *>	*theSilent		= [NSMutableArray array];
+	DeepFieldLibrary			*theLibrary		= [DeepFieldLibrary sharedLibrary];
+	NSString					*theFolder		= [NSTemporaryDirectory() stringByAppendingPathComponent:
+													[NSString stringWithFormat:@"test-viewer-mode-on-off-%d", [[NSProcessInfo processInfo] processIdentifier]]],
+								*theMatchName	= @"Match Field of View",
+								*theFirst,
+								*theText;
+	TestSyntheticHost			*h				= [[TestSyntheticHost alloc] init];
+	DeepFieldWindowController	*c;
+	DeepFieldPyramid			*p;
+	DeepFieldView				*v;
+	const DeepFieldInfo			*theHUDF		= DeepFieldWithKey(@"HUDF_2004"),
+								*f;
+	NSButton					*theMatch,
+								*theViewer,
+								*theOut,
+								*theStop,
+								*theIn;
+	NSDictionary				*theState;
+	NSPoint						thePlace		= NSMakePoint(300.0, 400.0),
+								theMiddle;
+	NSRect						theFrame;
+	double						theWidth,
+								s;
+
+	printf("9.  The on/off buttons, each pressed twice, and the controls' explanations (since version 6.3.15)\n");
+	TestWidths();
+
+	for (NSString *k in theKeys)
+	{
+		if ([theDefaults objectForKey:k] != nil)
+			theSaved[k] = [theDefaults objectForKey:k];
+		[theDefaults removeObjectForKey:k];
+	}
+	[theLibrary setBundleFolder:[theFolder stringByAppendingPathComponent:@"Bundle"]];	//	(nothing is there)
+	[theLibrary setDownloadFolder:[theFolder stringByAppendingPathComponent:@"Downloads"]];
+	[theLibrary setCacheFolder:[theFolder stringByAppendingPathComponent:@"Prepared"]];
+	[h setFieldOfView:90.0];
+	[h setViewSize:NSMakeSize(1000.0, 700.0)];
+	c			= [[DeepFieldWindowController alloc] initWithHost:h];
+	v			= [c fieldView];
+	f			= [c field];
+	theMatch	= ButtonTitled(c, theMatchName);
+	theViewer	= ButtonTitled(c, @"Viewer mode");
+	theOut		= ButtonTitled(c, @"Zoom Out");
+	theStop		= ButtonTitled(c, @"Stop");
+	theIn		= ButtonTitled(c, @"Zoom In");
+	Check(f != NULL && theHUDF != NULL && f != theHUDF && theMatch != nil && theViewer != nil && theOut != nil && theStop != nil && theIn != nil,
+		@"the window shows a field other than the Ultra Deep Field, and has the buttons of these checks");
+	if (f == NULL || theHUDF == NULL || theMatch == nil || theViewer == nil || theOut == nil || theStop == nil || theIn == nil)
+		return;
+	theFirst	= @(f->itsKey);
+
+	//	Each button, menu and slider of the window explains itself.
+	for (NSView *theView in [[[c window] contentView] subviews])
+		if (([theView isKindOfClass:[NSButton class]] || [theView isKindOfClass:[NSSlider class]])
+		 && ([[theView explanation] length] == 0 || [theView toolTip] != nil))
+			[theSilent addObject:([theView isKindOfClass:[NSButton class]] ? [(NSButton *) theView title] : NSStringFromClass([theView class]))];
+	Check([theSilent count] == 0, [NSString stringWithFormat:@"each has its hover explanation, and no tooltip of macOS's (%@)", [theSilent componentsJoinedByString:@", "]]);
+
+	//	Match Field of View:  the first press takes the main view to the field's width, the second back.
+	theWidth = DeepFieldMatchingFieldOfView(f, 1000.0, 700.0);
+	Check( ! IsOn(theMatch) && ! [c mainViewMatches] && Says(theMatch, @"Zooms the main view"), @"at 90 degrees, Match Field of View is off");
+	[theMatch performClick:nil];
+	Check(Near([h fieldOfView], theWidth, 1e-9 * theWidth) && [c mainViewMatches],
+		[NSString stringWithFormat:@"pressed, the main view is as wide as the field (%.6f of %.6f degrees)", [h fieldOfView], theWidth]);
+	Check(IsOn(theMatch) && [[theMatch title] isEqualToString:@"Back to 90\u00B0 Wide"] && Says(theMatch, @"back to how wide it was"),
+		[NSString stringWithFormat:@"the button is on, and its name and explanation say that it goes back (%@)", [theMatch title]]);
+	CheckTopBar(c);
+	WritePicture(c, aPictures, @"deep-field-matched.png");
+	[theMatch performClick:nil];
+	Check([h fieldOfView] == 90.0 && ! [c mainViewMatches] && ! IsOn(theMatch) && [[theMatch title] isEqualToString:theMatchName],
+		[NSString stringWithFormat:@"pressed again, the main view is 90 degrees wide, and the button off (%g, %@)", [h fieldOfView], [theMatch title]]);
+
+	//	...also when another field was matched in between,
+	[h setFieldOfView:60.0];
+	[theMatch performClick:nil];
+	[c chooseFieldWithKey:@"HUDF_2004"];
+	Check([c field] == theHUDF && ! IsOn(theMatch) && [[theMatch title] isEqualToString:theMatchName],
+		@"from 60 degrees to one field's width, then another field chosen:  the button is off, since the main view doesn't match that one");
+	[theMatch performClick:nil];
+	theWidth = DeepFieldMatchingFieldOfView(theHUDF, 1000.0, 700.0);
+	Check(Near([h fieldOfView], theWidth, 1e-9 * theWidth) && IsOn(theMatch) && [[theMatch title] isEqualToString:@"Back to 60\u00B0 Wide"],
+		[NSString stringWithFormat:@"that one matched too, the way back is to the 60 degrees (%@)", [theMatch title]]);
+	[theMatch performClick:nil];
+	Check([h fieldOfView] == 60.0 && ! IsOn(theMatch), [NSString stringWithFormat:@"where the button takes it (%g)", [h fieldOfView]]);
+
+	//	...with the field where it was in the window,
+	p = [[DeepFieldPyramid alloc] initWithField:theHUDF imagePath:@"/nonexistent/HUDF_2004.jpg" cacheFolder:NSTemporaryDirectory()];
+	[v setPyramid:p];
+	[v setCenter:thePlace];
+	theMiddle = NSMakePoint(0.5 * theHUDF->itsWidthPx, 0.5 * theHUDF->itsHeightPx);
+	[theMatch performClick:nil];
+	Check(NSEqualPoints([v center], theMiddle), @"a match puts the field's middle in the window's");
+	[v setCenter:NSMakePoint(10.0, 20.0)];
+	[theMatch performClick:nil];
+	Check(NSEqualPoints([v center], thePlace) && [h fieldOfView] == 60.0,
+		[NSString stringWithFormat:@"pressed again, the field is where it was before, though it was moved meanwhile (%@)", NSStringFromPoint([v center])]);
+
+	//	...and when the main view's width was changed by hand meanwhile, back to that one.
+	[theMatch performClick:nil];
+	[h setFieldOfView:45.0];
+	[NSApp sendAction:NSSelectorFromString(@"timerFired:") to:c from:nil];
+	Check( ! IsOn(theMatch) && [[theMatch title] isEqualToString:theMatchName], @"the main view's width changed by hand:  the button is off");
+	[theMatch performClick:nil];
+	Check(IsOn(theMatch) && [[theMatch title] isEqualToString:@"Back to 45\u00B0 Wide"], [NSString stringWithFormat:@"and goes back to that one now (%@)", [theMatch title]]);
+	[theMatch performClick:nil];
+	Check([h fieldOfView] == 45.0 && ! IsOn(theMatch), [NSString stringWithFormat:@"which it does (%g)", [h fieldOfView]]);
+
+	//	The viewer mode, and in it Zoom Out and Zoom In.
+	for (NSButton *b in @[theOut, theStop, theIn])
+		Check( ! [b isEnabled] && Says(b, @" Now dimmed, because Viewer mode is off."),
+			[NSString stringWithFormat:@"without the viewer mode \"%@\" is dimmed, and says why", [b title]]);
+	[v setCenter:thePlace];
+	s = [v pointsPerPixel];
+	[theViewer performClick:nil];
+	Check([c viewerMode] && IsOn(theViewer) && [theOut isEnabled] && [theIn isEnabled] && ! IsOn(theOut) && ! IsOn(theIn)
+	   && ! [theStop isEnabled] && Says(theStop, @" Now dimmed, because nothing is zooming."),
+		@"in it, Zoom Out and Zoom In can be pressed, and Stop can't while nothing zooms");
+	Check( ! [theMatch isEnabled] && Says(theMatch, @" Now dimmed, because the viewer mode zooms this field on its own."),
+		@"and Match Field of View is dimmed, and says why");
+	[v setPointsPerPixel:0.5];	//	(between the zoom's limits)
+	[theIn performClick:nil];
+	Check([v zoomSpeed] > 0.0 && IsOn(theIn) && ! IsOn(theOut) && [theStop isEnabled], @"Zoom In starts the zoom, and is on");
+	CheckTopBar(c);
+	WritePicture(c, aPictures, @"deep-field-zooming-in.png");
+	[theIn performClick:nil];
+	Check([v zoomSpeed] == 0.0 && ! IsOn(theIn) && ! [theStop isEnabled], @"pressed again, it stops it, and is off");
+	[theOut performClick:nil];
+	Check([v zoomSpeed] < 0.0 && IsOn(theOut) && ! IsOn(theIn), @"Zoom Out does the same the other way:  on");
+	[theIn performClick:nil];
+	Check([v zoomSpeed] > 0.0 && IsOn(theIn) && ! IsOn(theOut), @"Zoom In while it zooms out turns the zoom around");
+	[theOut performClick:nil];
+	Check([v zoomSpeed] < 0.0 && IsOn(theOut) && ! IsOn(theIn), @"and Zoom Out turns it around again");
+	[theOut performClick:nil];
+	Check([v zoomSpeed] == 0.0 && ! IsOn(theOut) && ! IsOn(theIn), @"pressed again, it stops it");
+	[theIn performClick:nil];
+	[theStop performClick:nil];
+	Check([v zoomSpeed] == 0.0 && ! IsOn(theOut) && ! IsOn(theIn) && ! [theStop isEnabled], @"and so does Stop");
+	[v setCenter:NSMakePoint(1234.0, 567.0)];
+	[theViewer performClick:nil];
+	Check( ! [c viewerMode] && ! IsOn(theViewer) && NSEqualPoints([v center], thePlace) && Near([v pointsPerPixel], s, 1e-12),
+		[NSString stringWithFormat:@"the viewer mode turned off:  the field is where it was before it, at the main view's scale (%@, %g of %g)",
+			NSStringFromPoint([v center]), [v pointsPerPixel], s]);
+	[theViewer performClick:nil];
+	[c chooseFieldWithKey:theFirst];
+	[v setPyramid:[[DeepFieldPyramid alloc] initWithField:f imagePath:@"/nonexistent/first-field.jpg" cacheFolder:NSTemporaryDirectory()]];
+	[v setCenter:NSMakePoint(77.0, 88.0)];
+	[theViewer performClick:nil];
+	Check( ! [c viewerMode] && NSEqualPoints([v center], NSMakePoint(77.0, 88.0)),
+		@"but with another field chosen in it, that one stays where it is");
+
+	//	The field that the window always opens on:  the menu's item pins it, and then lets it go.
+	Check([[PinItem(c) title] isEqualToString:@"Always Open on This Field"] && [theDefaults stringForKey:@"DeepField.OpeningField"] == nil,
+		[NSString stringWithFormat:@"no field is the one that the window always opens on (%@)", [PinItem(c) title]]);
+	ChoosePinItem(c);
+	Check([[theDefaults stringForKey:@"DeepField.OpeningField"] isEqualToString:theFirst]
+	   && [[PinItem(c) title] isEqualToString:@"Stop Always Opening on This Field"] && [[PinItem(c) explanation] length] > 0,
+		[NSString stringWithFormat:@"chosen, the field shown is, and the item's name says how to undo it (%@)", [PinItem(c) title]]);
+	ChoosePinItem(c);
+	Check([theDefaults stringForKey:@"DeepField.OpeningField"] == nil && [[PinItem(c) title] isEqualToString:@"Always Open on This Field"],
+		@"chosen again, none is");
+	[theDefaults setObject:@"HUDF_2004" forKey:@"DeepField.OpeningField"];
+	[c chooseFieldWithKey:theFirst];
+	theText = [NSString stringWithFormat:@"Always Open on This Field (Not %@)", @(theHUDF->itsName)];
+	Check([[PinItem(c) title] isEqualToString:theText], [NSString stringWithFormat:@"with another field always opened, the item names it (%@)", [PinItem(c) title]]);
+	ChoosePinItem(c);
+	Check([[theDefaults stringForKey:@"DeepField.OpeningField"] isEqualToString:theFirst]
+	   && [[PinItem(c) explanation] rangeOfString:@(theHUDF->itsName)].location != NSNotFound,
+		@"chosen, the field shown takes its place, and the explanation says which one comes back");
+	ChoosePinItem(c);
+	Check([[theDefaults stringForKey:@"DeepField.OpeningField"] isEqualToString:@"HUDF_2004"] && [[PinItem(c) title] isEqualToString:theText],
+		[NSString stringWithFormat:@"chosen again, the earlier one is back (%@)", [theDefaults stringForKey:@"DeepField.OpeningField"]]);
+	ChoosePinItem(c);
+	[theDefaults setObject:@"Opened-gone" forKey:@"DeepField.OpeningFieldBefore"];
+	ChoosePinItem(c);
+	Check([theDefaults stringForKey:@"DeepField.OpeningField"] == nil, @"an earlier one that is no longer known doesn't come back");
+
+	//	The window put back as Side by Side found it.
+	[c chooseFieldWithKey:@"HUDF_2004"];
+	[v setPyramid:p];
+	[v setCenter:thePlace];
+	[[c window] setFrame:NSMakeRect(60.0, 80.0, 900.0, 640.0) display:NO];
+	theState = [c windowState];
+	theFrame = [[c window] frame];
+	[c setViewerMode:true];
+	[v setPointsPerPixel:0.25];
+	[v setCenter:NSMakePoint(5.0, 6.0)];
+	[[c window] setFrame:NSMakeRect(200.0, 120.0, 780.0, 560.0) display:NO];
+	Check([StateDifferences(theState, [c windowState]) length] > 0, @"the window changed:  the viewer mode, scale, place and frame");
+	[c restoreWindowState:theState];
+	theText = StateDifferences(theState, [c windowState]);
+	Check([theText length] == 0 && NSEqualRects([[c window] frame], theFrame) && NSEqualPoints([v center], thePlace) && ! IsOn(theViewer),
+		[NSString stringWithFormat:@"put back, it's as it was (%@)", theText]);
+	[c setViewerMode:true];
+	[v setPointsPerPixel:0.25];
+	[v setCenter:NSMakePoint(5.0, 6.0)];
+	theState = [c windowState];
+	[c setViewerMode:false];
+	[c restoreWindowState:theState];
+	theText = StateDifferences(theState, [c windowState]);
+	Check([theText length] == 0 && [c viewerMode] && [v pointsPerPixel] == 0.25 && IsOn(theViewer),
+		[NSString stringWithFormat:@"also from and to the viewer mode, with its own scale (%@)", theText]);
+	[theViewer performClick:nil];
+	Check(NSEqualPoints([v center], thePlace), @"which then still goes back to the place before it");
+	theState = [c windowState];
+	[c chooseFieldWithKey:theFirst];
+	[c restoreWindowState:theState];
+	Check([c field] == theHUDF, @"and with the field that it showed");
+	if ([[NSScreen screens] count] > 0)
+	{
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+		theState = [c windowState];
+		[c showWindow];
+		Check([c isVisible], @"opened after that,");
+		[c restoreWindowState:theState];
+		theText = StateDifferences(theState, [c windowState]);
+		Check( ! [c isVisible] && [theText length] == 0, [NSString stringWithFormat:@"the window is closed again, where it was (%@)", theText]);
+	}
+	else
+		printf("    note:  this Mac has no screen, so the window wasn't opened for the last check\n");
+
+	[c closeWindow];
+	gDeepFieldWidthMemory = (DeepFieldWidthMemory) {0.0, 0.0};
+	for (NSString *k in theKeys)
+	{
+		if (theSaved[k] != nil)
+			[theDefaults setObject:theSaved[k] forKey:k];
+		else
+			[theDefaults removeObjectForKey:k];
+	}
+	[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];	//	(if anything made it)
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
@@ -1321,6 +1699,7 @@ int main(int argc, const char *argv[])
 		TestComingToFront();	//	since version 6.3.9
 		TestPanelStepsAside();	//	since version 6.3.11
 		TestSyntheticRow(thePictures);	//	since version 6.3.13
+		TestOnOffButtons(thePictures);	//	since version 6.3.15
 
 		printf("viewer mode:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

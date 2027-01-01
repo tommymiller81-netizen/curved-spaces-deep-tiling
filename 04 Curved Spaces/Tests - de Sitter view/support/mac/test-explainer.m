@@ -471,9 +471,10 @@ static NSPoint EmptyPoint(void)
 
 static void TestNames(void)
 {
-	//	The program adds -explanation and -setExplanation: to NSView and NSMenuItem.  If AppKit
-	//	had private methods of these names, on those classes or on one of their subclasses,
-	//	the program's would take their place, or theirs the program's.
+	//	The program adds -explanation and -setExplanation: to NSView and NSMenuItem, and another
+	//	-explanation to NSControl, which says why a dimmed control is dimmed.  If AppKit had private
+	//	methods of these names, on those classes or on one of their subclasses, the program's would
+	//	take their place, or theirs the program's.
 	const SEL		theSelectors[2]	= {@selector(explanation), @selector(setExplanation:)};
 	Class			*theClasses,
 					theClass;
@@ -518,7 +519,7 @@ static void TestNames(void)
 	}
 	free(theClasses);
 
-	CHECK(theNumOwn == 4, @"the program's four methods are where it put them (%u found)", theNumOwn);
+	CHECK(theNumOwn == 5, @"the program's five methods are where it put them (%u found)", theNumOwn);
 	CHECK([theOthers count] == 0, @"no class of AppKit has a method of the same name:  %@", [theOthers componentsJoinedByString:@", "]);
 	printf("    %u classes of views and menu items looked at\n", theNumSeen);
 }

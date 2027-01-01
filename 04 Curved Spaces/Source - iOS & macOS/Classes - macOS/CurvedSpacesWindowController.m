@@ -117,6 +117,7 @@ static double				ViewDifference(NSDictionary *aView, NSDictionary *anotherView);
 static NSString				*DescriptionOfView(NSView *aView);	//	version 6.3.6
 static NSString				*SyntheticDifferences(const SyntheticSettings *someSettings, const SyntheticSettings *otherSettings);	//	version 6.3.13 from here on
 static NSString				*TextsThatDontFit(NSView *aView);
+static NSString				*DisplayDifferences(NSDictionary *aDisplay, NSDictionary *anotherDisplay);	//	version 6.3.15
 static NSMutableData		*PixelsOfPicture(NSBitmapImageRep *aPicture, CFStringRef aColorSpace);
 static NSBitmapImageRep		*PictureOfPixels(NSMutableData *somePixels, size_t aWidth, size_t aHeight, CFStringRef aColorSpace);
 static double				PictureDifference(const uint8_t *aPicture, const uint8_t *anotherPicture, size_t aWidth, size_t aHeight,
@@ -4889,7 +4890,8 @@ CleanUpOpenSpace:
 	//	makes the synthetic deep field;  this one, what the program does with it.  It uses every control
 	//	of the Synthetic tab, the two menu commands, Restore Default, a saved view, and the question asked
 	//	in a space that isn't hyperbolic;  compares images and the screen with what the C code
-	//	makes;  and shows the synthetic field beside a real one.  GitHub's Mac doesn't have the real
+	//	makes;  and shows the synthetic field beside a real one.  Since version 6.3.15 it presses every
+	//	on/off button and command twice, and looks whether the second time brings back what was there.  GitHub's Mac doesn't have the real
 	//	fields' files, so the file of the Ultra Deep Field is one that the test makes:  the synthetic field's
 	//	own picture, as large as the real one and at its scale.  Both windows must then show the same
 	//	galaxies at the same places.  The deep fields' folders are moved into <folder>, away from the user's.
@@ -4906,7 +4908,9 @@ CleanUpOpenSpace:
 							*theHyperbolic,
 							*theTitle,
 							*theText,
-							*theKey;
+							*theKey,
+							*theWindows;
+	NSDictionary			*theDisplay;
 	NSMenuItem				*theShowItem,
 							*theBesideItem;
 	NSView					*theTab,
@@ -4969,6 +4973,8 @@ CleanUpOpenSpace:
 	void					(^AnswerWhile)(NSString *aButton, void (^aDeed)(void));
 	NSBitmapImageRep		*(^ImageOfSize)(CGSize aSize);
 	void					(^WriteJPEG)(NSBitmapImageRep *aPicture, NSString *aName);
+	NSString				*(^WindowsNow)(void);
+	void					(^CheckSideBySide)(bool aFlag, NSString *aWhen);
 
 	theArgument = [[theDefaults volatileDomainForName:NSArgumentDomain] objectForKey:kArgSyntheticTest];
 	if ( ! [theArgument isKindOfClass:[NSString class]] )
@@ -5090,6 +5096,42 @@ CleanUpOpenSpace:
 		[[aPicture representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @(0.85)}]
 			writeToFile:[theFolder stringByAppendingPathComponent:aName] atomically:YES];
 	};
+	WindowsNow = ^NSString *(void)
+	{
+		//	All that Side by Side changes, in words, so that a failure says what differs (version 6.3.15).
+		ModelData			*md2			= NULL;
+		SyntheticSettings	theSettings		= SettingsNow();
+		DeepFieldView		*theView		= [self->itsDeepField fieldView];
+		NSString			*theFieldText	= @"closed";
+		double				theWidth,
+							theBrightness;
+
+		[self->itsModel lockModelData:&md2];
+		theWidth		= md2->itsFieldOfView;
+		theBrightness	= md2->itsBrightness;
+		[self->itsModel unlockModelData:&md2];
+		if ([self->itsDeepField isVisible])
+			theFieldText = [NSString stringWithFormat:@"%@ on %s, %s, %.9g points to a pixel, at %.9g, %.9g",
+				NSStringFromRect([[self->itsDeepField window] frame]), [self->itsDeepField field] != NULL ? [self->itsDeepField field]->itsKey : "no field",
+				[theView viewerMode] ? "viewer mode" : "with the main view", [theView pointsPerPixel], [theView center].x, [theView center].y];
+		return [NSString stringWithFormat:@"%@ with the field %s, %.9g° wide, brightness %.9g, stretch %.9g;  main window %@;  panel %s;  Maps %s;  Deep Field window %@",
+			[SpaceFileForPath(self->itsGeneratorFilePath) lastPathComponent], [self syntheticFieldShows] ? "on" : "off", theWidth, theBrightness, theSettings.itsStretch,
+			NSStringFromRect([self->itsWindow frame]), [self->itsDeepTilingPanel isVisible] ? "open" : "closed", [self->itsMaps isVisible] ? "open" : "closed", theFieldText];
+	};
+	CheckSideBySide = ^(bool aFlag, NSString *aWhen)
+	{
+		//	The tab's button, the Deep Field window's, while it's open, and the menu's command all say whether
+		//	Side by Side is on.
+		NSString	*theName	= (aFlag ? @"End Side by Side" : @"Side by Side");
+		NSInteger	theState	= (aFlag ? NSControlStateValueOn : NSControlStateValueOff);
+		NSButton	*theOther	= FindButtonTitled([[self->itsDeepField window] contentView], theName);
+		NSMenuItem	*theItem	= MenuItemForCommand([NSApp mainMenu], CommandDeepFieldsSideBySide);
+
+		Check([self sideBySideShows] == aFlag && [[self->itsSyntheticBesideButton title] isEqualToString:theName] && [self->itsSyntheticBesideButton state] == theState
+			&& ( ! [self->itsDeepField isVisible] || (theOther != nil && [theOther state] == theState)) && [self validateMenuItem:theItem] && [theItem state] == theState,
+			[NSString stringWithFormat:@"%@, Side by Side is %s, and the two buttons and the command show it (%@ %ld;  %@ %ld;  %ld)", aWhen, aFlag ? "on" : "off",
+				[self->itsSyntheticBesideButton title], (long) [self->itsSyntheticBesideButton state], [theOther title], (long) [theOther state], (long) [theItem state]]);
+	};
 
 	if (theHubble == NULL || [theManager fileExistsAtPath:[theFolder stringByAppendingPathComponent:@"Deep Fields"]])
 	{
@@ -5131,6 +5173,14 @@ CleanUpOpenSpace:
 	Spin(0.3);
 	Check([itsDeepTilingPanel isVisible] && itsPanelMode == DTP_PANEL_TABS
 		&& [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]] == DTP_TAB_SYNTHETIC, @"Settings\u2026 brings the panel, with the Synthetic tab");
+	Check([self deepFieldSyntheticSettingsShow], @"and the button can show that they're in sight");
+	[self deepFieldShowSyntheticSettings:false];
+	Spin(0.3);
+	Check( ! [self deepFieldSyntheticSettingsShow] && ! [itsDeepTilingPanel isVisible] && itsPanelMode == DTP_PANEL_SIMPLE
+		&& [theDefaults integerForKey:kPrefPanelMode] == DTP_PANEL_SIMPLE, @"pressed again, it puts the panel back as it was, hidden and in its Simple form");
+	[self deepFieldShowSyntheticSettings:true];
+	Spin(0.3);
+	Check([self deepFieldSyntheticSettingsShow] && [itsDeepTilingPanel isVisible] && itsPanelMode == DTP_PANEL_TABS, @"and pressed once more, it brings the tab again");
 	theTab		= itsTabContents[DTP_TAB_SYNTHETIC];
 	theControls	= [NSMutableArray array];
 	theWrong	= 0;
@@ -5142,7 +5192,7 @@ CleanUpOpenSpace:
 				theWrong++;
 		}
 	Check([theControls count] == NUM_SYNTHETIC_SLIDERS + 10, [NSString stringWithFormat:@"the tab has %lu controls", (unsigned long) [theControls count]]);
-	Check(theWrong == 0, [NSString stringWithFormat:@"with the field off, the tab's checkbox and Beside the Real Field can be used and the others are dimmed (%u aren't so)", theWrong]);
+	Check(theWrong == 0, [NSString stringWithFormat:@"with the field off, the tab's checkbox and Side by Side can be used and the others are dimmed (%u aren't so)", theWrong]);
 	CheckTexts(@"With the field off");
 
 	//	---- On and off ----
@@ -5304,6 +5354,13 @@ CleanUpOpenSpace:
 	v = 2.0 * atan(0.5 * 6200.0 * 0.03 / 3600.0 * PI/180.0) * 180.0/PI;	//	the published picture's 6,200 pixels of 0.03 arcseconds
 	Check(fabs([self deepFieldMainFieldOfView] - v) < 1.0e-9,
 		[NSString stringWithFormat:@"Ultra Deep Field's Width gives a field of view of %.6f° (%.6f° expected)", [self deepFieldMainFieldOfView], v]);
+	Check([itsSyntheticWidthButton state] == NSControlStateValueOn && [[itsSyntheticWidthButton title] isEqualToString:@"Back to 60° Wide"],
+		[NSString stringWithFormat:@"the button then shows that it's on, and what it will do:  %@", [itsSyntheticWidthButton title]]);
+	CheckTexts(@"At the Ultra Deep Field's width");
+	[itsSyntheticWidthButton performClick:nil];
+	Check(fabs([self deepFieldMainFieldOfView] - 60.0) < 1.0e-9 && [itsSyntheticWidthButton state] == NSControlStateValueOff
+		&& [[itsSyntheticWidthButton title] isEqualToString:@"Ultra Deep Field's Width"],
+		[NSString stringWithFormat:@"pressed again, it goes back to 60° (%.6f°, \u201C%@\u201D)", [self deepFieldMainFieldOfView], [itsSyntheticWidthButton title]]);
 
 	//	---- Restore Default, in the menu of each setting's name, slider or checkbox ----
 
@@ -5372,16 +5429,65 @@ CleanUpOpenSpace:
 		&& ! [self syntheticFieldShows] && [itsSyntheticCheckbox state] == NSControlStateValueOff
 		&& [SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath(theTorus)],
 		[NSString stringWithFormat:@"the checkbox asks first, and Cancel changes nothing (%u questions;  \u201C%@\u201D)", theQuestions, theQuestion]);
+	[self deepFieldSetMainFieldOfView:47.0];	//	a width, a background and a direction that only this moment has
+	[self applySettingInPlace:kSettingLightBackground value:@YES];
+	MatrixRotation(&theIncrement, 0.3, 0.2, 0.1);
+	[itsModel lockModelData:&md];
+	MatrixProduct(&theIncrement, &md->itsUserBodyPlacement, &md->itsUserBodyPlacement);
+	md->itsChangeCount++;
+	[itsModel unlockModelData:&md];
+	Spin(0.2);
+	theDisplay = [self contentsOfDisplay];
 	AnswerWhile(@"Open Hyperbolic First", ^{ [self commandSyntheticField:nil]; });
 	Check(theQuestions == 2 && [self syntheticFieldShows] && [SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath(theHyperbolic)],
 		[NSString stringWithFormat:@"the menu command asks too, and Open Hyperbolic First opens it with the field (%u questions)", theQuestions]);
+	[self commandSyntheticField:nil];	//	version 6.3.15 from here on
+	theText = DisplayDifferences(theDisplay, [self contentsOfDisplay]);
+	Check( ! [self syntheticFieldShows] && theDisplay != nil && [theText length] == 0,
+		[NSString stringWithFormat:@"the command again turns the field off, and 3-Torus is back as it was (different:  %@)", theText]);
+	AnswerWhile(@"Open Hyperbolic First", ^{ [self->itsSyntheticCheckbox performClick:nil]; });
+	Check(theQuestions == 3 && [self syntheticFieldShows], @"(the field once more, by the checkbox)");
+	[itsSyntheticCheckbox performClick:nil];
+	theText = DisplayDifferences(theDisplay, [self contentsOfDisplay]);
+	Check( ! [self syntheticFieldShows] && [itsSyntheticCheckbox state] == NSControlStateValueOff && [theText length] == 0,
+		[NSString stringWithFormat:@"the checkbox brings 3-Torus back too (different:  %@)", theText]);
+	AnswerWhile(@"Open Hyperbolic First", ^{ [self commandSyntheticField:nil]; });
+	[self openSpaceWithSavedState:theTorus];
+	[self openSpaceWithSavedState:theHyperbolic];
+	Check(theQuestions == 4 && [self syntheticFieldShows], @"(the field again, in a space that the user has left and opened)");
+	[self commandSyntheticField:nil];
+	Check( ! [self syntheticFieldShows] && [SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath(theHyperbolic)],
+		@"there, turning the field off leaves the space on display");
+	[self commandSyntheticField:nil];
+	Check([self syntheticFieldShows] && itsHyperbolicFilePath == nil, @"and turning it on needs no question");
 	[self commandFlatComparison:self];
 	Check(itsHyperbolicFilePath != nil && ! [self syntheticFieldShows] && [[itsSyntheticNote stringValue] hasPrefix:@"It needs the hyperbolic space"],
 		[NSString stringWithFormat:@"the flat comparison is without the field, and the tab says so:  %@", [itsSyntheticNote stringValue]]);
 	CheckTexts(@"In the flat comparison");
+	[itsModel lockModelData:&md];
+	MatrixIdentity(&md->itsUserBodyPlacement);	//	another direction in it than its first
+	MatrixRotation(&theIncrement, 0.5, -0.4, 0.3);
+	MatrixProduct(&theIncrement, &md->itsUserBodyPlacement, &md->itsUserBodyPlacement);
+	md->itsChangeCount++;
+	theDisplay = ViewOfModelData(md);
+	[itsModel unlockModelData:&md];
 	AnswerWhile(@"Cancel", ^{ [self commandSyntheticField:nil]; });
-	Check(theQuestions == 2 && itsHyperbolicFilePath == nil && [self syntheticFieldShows],
+	Check(theQuestions == 4 && itsHyperbolicFilePath == nil && [self syntheticFieldShows],
 		@"the field brings the hyperbolic space back from the flat comparison, without a question");
+	[self commandSyntheticField:nil];	//	version 6.3.15 from here on
+	[itsModel lockModelData:&md];
+	d = ViewDifference(ViewOfModelData(md), theDisplay);
+	[itsModel unlockModelData:&md];
+	Check(itsHyperbolicFilePath != nil && ! [self syntheticFieldShows] && d <= SAVED_VIEW_TEST_TOLERANCE,
+		[NSString stringWithFormat:@"turned off, it brings the comparison back, where you were in it (to within %g)", d]);
+	[self commandFlatComparison:self];
+	Check(itsHyperbolicFilePath == nil && ! [self syntheticFieldShows], @"which then goes back to the hyperbolic space, without the field");
+	[self commandSyntheticField:nil];
+	Check([self syntheticFieldShows] && itsHyperbolicFilePath == nil, @"the field, turned on in the hyperbolic space itself");
+	[self commandSyntheticField:nil];
+	Check( ! [self syntheticFieldShows] && itsHyperbolicFilePath == nil && [SpaceFileForPath(itsGeneratorFilePath) isEqualToString:SpaceFileForPath(theHyperbolic)],
+		@"leaves that space on display when it's turned off");
+	[self commandSyntheticField:nil];	//	on, for what follows
 
 	//	---- Images, against the C code's picture of the same view ----
 
@@ -5553,9 +5659,12 @@ CleanUpOpenSpace:
 	theStandIn = nil;
 
 	[self showMaps];	//	version 6.3.14
+	Spin(0.3);
+	theWindows = WindowsNow();
 	[itsSyntheticBesideButton performClick:nil];
+	CheckSideBySide(true, @"After a click on the tab's button");
 	Check( ! [itsMaps isVisible] && [theDefaults boolForKey:kPrefMapsOpen], @"side by side, the Maps window closes, but not for the next launch");
-	Check(itsDeepField != nil && [[itsDeepField window] isVisible] && [itsDeepField field] == theHubble, @"Beside the Real Field opens the Deep Field window on the Ultra Deep Field");
+	Check(itsDeepField != nil && [[itsDeepField window] isVisible] && [itsDeepField field] == theHubble, @"Side by Side opens the Deep Field window on the Ultra Deep Field");
 	Check( ! [itsDeepTilingPanel isVisible] && ! [theDefaults boolForKey:kPrefPanelHidden], @"and the panel hides, but not for the next launch");
 	theVisible				= [[itsWindow screen] visibleFrame];
 	theFrame				= theVisible;
@@ -5631,23 +5740,77 @@ CleanUpOpenSpace:
 	}
 
 	//	The row of buttons in the Deep Field window
-	theButton = FindButtonTitled(theContent, @"As in the File");
+	theButton = FindButtonTitled(theContent, @"Original Look");
 	[theButton performClick:nil];
 	[itsModel lockModelData:&md];
 	v = md->itsBrightness;
 	[itsModel unlockModelData:&md];
 	s = SettingsNow();
-	Check(theButton != nil && v == 1.0 && s.itsStretch == 0.0, @"As in the File takes the brightness and the stretch away in both windows");
+	Check(theButton != nil && v == 1.0 && s.itsStretch == 0.0, @"Original Look takes the brightness and the stretch away in both windows");
 	theButton = FindButtonTitled(theContent, @"New Field");
 	[theButton performClick:nil];
 	t = SettingsNow();
 	CheckChange(@"the Deep Field window's New Field", s, SyntheticSettingFieldNumber, t.itsFieldNumber);
 	Check(theButton != nil && [theButton isEnabled] && t.itsFieldNumber != s.itsFieldNumber, @"which brings another field");
+
+	//	Side by Side again brings all back (version 6.3.15).  The first time the field was on, the panel and the
+	//	Maps window were open and the Deep Field window wasn't.
+	CheckSideBySide(true, @"After all this");
+	[itsSyntheticBesideButton performClick:nil];
+	Spin(0.5);
+	theText = WindowsNow();
+	Check([theText isEqualToString:theWindows], [NSString stringWithFormat:@"Side by Side pressed again brings back all that it changed:\n\t%@\n  should be\n\t%@", theText, theWindows]);
+	CheckSideBySide(false, @"Then");
+	Check([theDefaults boolForKey:kPrefMapsOpen] && ! [theDefaults boolForKey:kPrefPanelHidden], @"the next launch will have the two open as well");
+
+	//	The second time the field is off, the main view has another width, brightness and stretch, the panel and
+	//	the Maps window are closed, and the Deep Field window shows a part of its field in its viewer mode.
+	//	Its own button is pressed, twice.
+	[self commandMaps:nil];
+	(void) [self showSyntheticField:false asking:false];
+	[self deepFieldSetMainFieldOfView:33.0];
+	[self deepFieldSetBrightness:0.5 logStretch:0.25];
+	[itsDeepField showWindow];
+	theVisible				= [[itsWindow screen] visibleFrame];
+	theFrame				= NSInsetRect(theVisible, 0.02 * NSWidth(theVisible), 0.03 * NSHeight(theVisible));
+	[[itsDeepField window] setFrame:theFrame display:YES];
+	[itsDeepField setViewerMode:true];
+	[theFieldView setPointsPerPixel:0.75];
+	[theFieldView setCenter:NSMakePoint([theFieldView center].x + 300.0, [theFieldView center].y - 200.0)];
+	for (i = 0; i < 2 && ([itsDeepTilingPanel isVisible] || [itsPanelMinder panelSteppedAside]); i++)	//	(one that stepped aside comes back first)
+		[self commandDeepTilingPanel:nil];
+	Spin(0.5);
+	theWindows	= WindowsNow();
+	Check([theWindows containsString:@"with the field off"] && [theWindows containsString:@"viewer mode"] && [theWindows containsString:@"panel closed;  Maps closed"],
+		[NSString stringWithFormat:@"(before the second time:  %@)", theWindows]);
+	theButton	= FindButtonTitled(theContent, @"Side by Side");
+	[theButton performClick:nil];
+	Spin(0.5);
+	CheckSideBySide(true, @"After a click on the Deep Field window's button");
+	Check([self syntheticFieldShows] && ! [theFieldView viewerMode] && ! [itsDeepTilingPanel isVisible] && ! [itsMaps isVisible]
+		&& NSWidth([itsWindow frame]) == floor(0.5 * NSWidth(theVisible)) && NSWidth([[itsDeepField window] frame]) == floor(0.5 * NSWidth(theVisible)),
+		[NSString stringWithFormat:@"the synthetic field shows, and the two windows share the screen (%@)", WindowsNow()]);
+	[theButton performClick:nil];
+	Spin(0.5);
+	theText = WindowsNow();
+	Check([theText isEqualToString:theWindows], [NSString stringWithFormat:@"pressed again, that button brings back all of it too:\n\t%@\n  should be\n\t%@", theText, theWindows]);
+	CheckSideBySide(false, @"Then");
+
+	//	The third time by the menu's command.  The row's checkbox then takes the field out of the main view, which
+	//	ends Side by Side:  the rest stays.
+	[self commandBesideRealField:theBesideItem];
+	Spin(0.5);
+	CheckSideBySide(true, @"After Window > Deep Fields Side by Side");
+	theButton = FindButtonTitled(theContent, @"New Field");
 	theCopy = FindButtonTitled(theContent, @"Synthetic field in the main view");
 	Check(theCopy != nil && [theCopy state] == NSControlStateValueOn, @"its checkbox is checked");
 	[theCopy performClick:nil];
 	Spin(0.3);
 	Check( ! [self syntheticFieldShows] && ! [theButton isEnabled], @"and takes the field out of the main view, where New Field then has nothing to do");
+	theWindows = WindowsNow();
+	[self refreshDeepTilingPanel];
+	CheckSideBySide(false, @"Without the field");
+	Check([theWindows isEqualToString:WindowsNow()] && NSWidth([itsWindow frame]) == floor(0.5 * NSWidth(theVisible)), @"and the windows stay where they are");
 	[theCopy performClick:nil];
 	Spin(0.3);
 	Check([self syntheticFieldShows] && [theButton isEnabled], @"and brings it back");
@@ -5657,8 +5820,10 @@ CleanUpOpenSpace:
 	[self commandDeepTilingPanel:nil];
 	theButton = FindButtonTitled(theContent, @"Settings\u2026");
 	[theButton performClick:nil];
-	Check(theButton != nil && [itsDeepTilingPanel isVisible], @"as Settings\u2026 does");
-	[itsDeepTilingPanel orderOut:nil];
+	Check(theButton != nil && [itsDeepTilingPanel isVisible] && [theButton state] == NSControlStateValueOn, @"as Settings\u2026 does, which shows that it's on");
+	[theButton performClick:nil];
+	Check( ! [itsDeepTilingPanel isVisible] && [theButton state] == NSControlStateValueOff && [theDefaults boolForKey:kPrefPanelHidden],
+		@"pressed again, it hides the panel again");
 
 	//	Pictures to look at, with the sky, as a user sees the two
 	[self changeSyntheticSettings:^(SyntheticSettings *someSettings) { *someSettings = theStart;  someSettings->itsFlag = true; }];
@@ -8377,7 +8542,7 @@ CleanUpOpenSpace:
 				 theConeHalfAngle >= 0.5*PI	? @"the field of view is too wide" : nil);
 	[itsTelescopeDepthPopUp setDimmedBecause:theReason];
 	if (theReason == nil && ! [[itsTelescopeDepthPopUp selectedItem] isEnabled])
-		theReason = @"every depth in the list above would need too many tiles";
+		theReason = @"every depth above would need too many tiles";
 	SetOnOffButton(itsTelescopeBuildButton, theTelescopeFlag, (theTelescopeFlag ? @"Back to the full tiling" : @"Build along this view"),
 		(theTelescopeFlag ?	//	version 6.3.15:  on and off
 			@"Brings back the usual tiling all around you, in which you can move again." :
@@ -12905,6 +13070,31 @@ static NSString *TextsThatDontFit(
 		if ( ! theFitsFlag )
 			[theTexts addObject:[NSString stringWithFormat:@"%@ needs %.0f by %.0f", DescriptionOfView(theView), theNeed.width, theNeed.height]];
 	}
+	return [theTexts componentsJoinedByString:@";  "];
+}
+
+static NSString *DisplayDifferences(
+	NSDictionary	*aDisplay,		//	see -contentsOfDisplay
+	NSDictionary	*anotherDisplay)
+{
+	//	Added January 2027 (version 6.3.15):  for -runSyntheticFieldTest, what the two differ in (the space,
+	//	settings, the place and direction), or "".
+	NSMutableArray<NSString *>	*theTexts		= [NSMutableArray array];
+	NSDictionary				*theSettings	= [aDisplay objectForKey:kSavedViewSettings],
+								*theOthers		= [anotherDisplay objectForKey:kSavedViewSettings];
+	NSMutableSet<NSString *>	*theKeys		= [NSMutableSet setWithArray:([theSettings allKeys] != nil ? [theSettings allKeys] : @[])];
+	double						theDistance;
+
+	if ( ! [[aDisplay objectForKey:kSavedViewSpace] isEqual:[anotherDisplay objectForKey:kSavedViewSpace]] )
+		[theTexts addObject:[NSString stringWithFormat:@"the space %@, was %@", [anotherDisplay objectForKey:kSavedViewSpace], [aDisplay objectForKey:kSavedViewSpace]]];
+	[theKeys addObjectsFromArray:([theOthers allKeys] != nil ? [theOthers allKeys] : @[])];
+	for (NSString *theKey in [[theKeys allObjects] sortedArrayUsingSelector:@selector(compare:)])
+		if ( ! [[theSettings objectForKey:theKey] isEqual:[theOthers objectForKey:theKey]] )
+			[theTexts addObject:[NSString stringWithFormat:@"%@ %@, was %@", theKey, [theOthers objectForKey:theKey], [theSettings objectForKey:theKey]]];
+	theDistance = ViewDifference([aDisplay objectForKey:kSavedViewView], [anotherDisplay objectForKey:kSavedViewView]);
+	if ( ! (theDistance <= SAVED_VIEW_TEST_TOLERANCE) )
+		[theTexts addObject:[NSString stringWithFormat:@"the place and direction by %g", theDistance]];
+
 	return [theTexts componentsJoinedByString:@";  "];
 }
 
