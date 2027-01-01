@@ -2153,6 +2153,8 @@ What the tests check
     longer once the pointer has left.
     (3) A click must do what it always did, and hide the explanation until the
     pointer moves on the button again;  a scroll and a key must hide it too.
+    Right after a press of a key a name in a list must still show its own
+    explanation, and not the list's.
     (4) \ must turn the explanations off and on, with a message that goes by
     itself, and type a \ in a box.
     (5) The Tab key must bring up the explanation of the control that it
@@ -2184,9 +2186,9 @@ What the tests check
     scroll view of that size the contents must show their whole width wherever
     the room has it, and their whole height.
 
-    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,379 checks passed,
+    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,429 checks passed,
     and all 32 of the second run.  The explanations came 0.53 to 0.60 seconds
-    after the pointer, half of them within 0.58, and took about 1% of one
+    after the pointer, half of them within 0.55, and took about 1% of one
     processor core.
 
 27. Every button, list and box in the program itself on GitHub's Mac
@@ -2261,7 +2263,9 @@ What the tests check
     8,406 and showed why:  the list was empty until a key changed.  Two more
     of its failures were the test's own, whose pointer looked for tabs that
     were scrolled half out of sight, and the rest followed from the empty
-    list.
+    list.  The sixth failed 1 of 8,975, a small fault of the program's:  right
+    after a press of a key, a name in the list of keys showed the list's
+    explanation in place of its own.
 
 
 What the tests cannot check
@@ -2667,7 +2671,8 @@ altogether, so that the tests drew every galaxy.  Now it makes the budget four
 times too large, which the same checks notice.  See that a new breakage
 doesn't make the tests much longer in that way.  Since version 6.3.14 four
 computers share the list.  On 27 December 2026 the 335 that it had then took
-47 to 76 minutes there, and all were noticed.
+47 to 76 minutes there, and on 1 January 2027 the 385 of now 55 to 70.  All
+were noticed.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date

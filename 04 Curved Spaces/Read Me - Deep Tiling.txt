@@ -4180,6 +4180,42 @@ The modifications were made on an Apple M1 Mac.
     computers, and every one was noticed.  How well one finds the way with the
     maps on a Mac's own screen is still to be seen (check 25 in the tests'
     Read Me).
+-   Version 6.3.15 (not yet released).  On 1 January 2027 the full set of
+    tests passed on Linux (9 minutes 26 seconds), and so did the quick set (2
+    minutes 27 seconds), with the new test 25 (3,583,659 checks in the full
+    set) of the hover explanations:  when one shows and what hides it, worked
+    out a second time by the test for 3,000 runs of moves, clicks and keys
+    made at random;  where it goes, on 200,000 screens made at random;  which
+    key turns them on or off;  and all 452 texts in the program's source.  The
+    47 new deliberate breakages, R01 to R47, were all noticed.  The Mac parts
+    compiled for a check of their types on Linux with no new error and no new
+    warning.  On GitHub's Mac (macOS 26.7.3) the same day the program built
+    with Apple's compiler with no new warning, and test 25 passed there too.
+    The new test 26 had the program's code for the explanations, in windows of
+    its own, explain controls of every kind under the real pointer and the Tab
+    key (1,429 checks, and 32 with the Mac's Keyboard navigation on):  the
+    explanations came 0.53 to 0.60 seconds after the pointer, and took about 1
+    percent of one processor core.  The new test 27 had the built program rest
+    the real pointer on each of its buttons, lists, sliders and boxes, in
+    every window, tab, sheet, popover and question (1,039 places, 214 of them
+    dimmed), and go through its 90 menu items;  click or choose each on/off
+    button and item twice (93), after which every setting, every window and
+    the view had to be as before;  make each window as small as it goes;  and
+    look for the choices on the Preferences page again after the next start.
+    Its first six runs found these faults of the program, which are mended:
+    two controls without an explanation;  two menu items without a check mark
+    while their windows were open;  a text with two spaces in it;  the
+    Downloads window and the Deep Tiling panel, whose lowest parts lay below
+    the edge of a small screen;  the two lists of the Settings window, which
+    stayed empty until a key was changed;  and a name in such a list, which
+    showed the list's explanation right after a press of a key, 1 of the 8,975
+    checks of the sixth run.  Every other test there passed.  There CDS's
+    Sesame did not answer, so test 7 made only its checks without the network
+    (a warning).  On GitHub the full set passed on Linux too, and all 385
+    deliberate breakages ran in 55 to 70 minutes on four computers, and every
+    one was noticed.  Whether the explanations are clear to a person, and how
+    the on/off buttons and the dark windows look on a Mac's own screen, is
+    still to be seen (check 26 in the tests' Read Me).
 
 
 Changes from Weeks' code
