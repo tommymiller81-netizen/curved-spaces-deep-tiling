@@ -1,0 +1,1386 @@
+//	test-explainer.m
+//
+//	Added January 2027 (version 6.3.15).  See "Tests on GitHub" in "Read Me - Tests.txt" (test 26).
+//
+//	Tests, with the program's own code (CurvedSpacesExplainer.m and the C code), on a Mac, the hover
+//	explanations as they show on the screen.  It puts the Mac's real pointer on controls of every
+//	kind in a window of its own and looks at what shows, when and where (test 25 checks the rules
+//	themselves, on Linux too, and test 27 rests the pointer on every control of the program itself):
+//
+//	1.	that no class of AppKit already has the two methods that the program adds to views and menu
+//		items;  that the explanations start on;  and that the pointer goes where the test puts it;
+//	2.	a button, a checkbox, a radio button, a pop-up, a pull-down, a slider, a box to type in, a
+//		label, a dimmed button, a list and the tabs of a tab view:  each explains itself after half a
+//		second and not before, beside itself and wholly on the screen, and no longer once the
+//		pointer has left;
+//	3.	a click does what it always did, and hides the explanation, which comes back when the pointer
+//		moves on the button again;  so does a scroll, and so does any key;
+//	4.	the key "\" turns the explanations off and on with a message that goes by itself, and types a
+//		"\" in a box that is being typed in;
+//	5.	the Tab key, which brings up the explanation of the control that it reaches;
+//	6.	a popover, a sheet, an alert and an open menu, and what lies under them;
+//	7.	the corners of the screen, with a long text in the largest type;
+//	8.	the choices of the Preferences, kept in the program's preferences;
+//	9.	the Help menu's item, which shows its key only while the menu is open;
+//	10.	how long a look at the pointer takes;  and a program that is hidden explains nothing.
+//
+//	With --pictures <folder> it writes pictures of the explanations in light and dark colors.
+//
+//	It needs no network.  For about a minute it moves the pointer and shows its windows in front
+//	of the others, so on a Mac that somebody is using it gets in the way.  It writes only its own settings
+//	(the defaults of org.example.test-explainer), which it removes at the end, and the pictures.
+//
+//	To build and run it, in Terminal, from the folder "04 Curved Spaces":
+//
+//		bash "Tests - de Sitter view/support/mac/test-explainer.sh" /tmp/test-explainer [<folder for the pictures>]
+//
+//	exit status:	0	every check passed
+//					1	a check failed (each failure is printed), or the test hung
+//					2	wrong arguments
+//					4	the test program couldn't come to the front of the screen, and made no check
+
+#import "CurvedSpacesExplainer.h"
+#import "CurvedSpacesSettings.h"
+#import <Cocoa/Cocoa.h>
+#import <objc/runtime.h>
+#include <dlfcn.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+#define HANG_TIME	240.0	//	seconds
+
+static unsigned int	gChecks		= 0,
+					gFailures	= 0;
+static const char	*gStep		= "starting";	//	what the test was doing, if it hangs
+
+static void Check(bool aPassed, NSString *aWhat)
+{
+	gChecks++;
+	if ( ! aPassed )
+	{
+		gFailures++;
+		printf("    FAILED:  %s\n", [aWhat UTF8String]);
+	}
+}
+
+#define CHECK(aCondition, ...)	Check((aCondition), [NSString stringWithFormat:__VA_ARGS__])
+
+static CurvedSpacesExplainer *Explainer(void)
+{
+	return [CurvedSpacesExplainer sharedExplainer];
+}
+
+static double Now(void)
+{
+	return [[NSProcessInfo processInfo] systemUptime];
+}
+
+
+#pragma mark -
+#pragma mark events
+
+//	Runs the program's events and timers for a while, as [NSApp run] does.
+static void RunFor(double aSeconds)
+{
+	NSDate	*theEnd	= [NSDate dateWithTimeIntervalSinceNow:aSeconds];
+	NSEvent	*theEvent;
+
+	while ((theEvent = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:theEnd inMode:NSDefaultRunLoopMode dequeue:YES]) != nil)
+		[NSApp sendEvent:theEvent];
+}
+
+static bool WaitFor(bool (^aCondition)(void), double aLimit)
+{
+	double	theStart	= Now();
+
+	while ( ! aCondition() )
+	{
+		if (Now() - theStart > aLimit)
+			return false;
+		RunFor(0.01);
+	}
+	return true;
+}
+
+//	While a window waits for an answer, or a menu is open, the test goes on in timers.
+static void Later(double aDelay, void (^aBlock)(void))
+{
+	[[NSRunLoop mainRunLoop] addTimer:[NSTimer timerWithTimeInterval:aDelay repeats:NO
+			block:^(NSTimer *aTimer)
+			{
+				(void) aTimer;
+				aBlock();
+			}] forMode:NSRunLoopCommonModes];
+}
+
+//	The pointer, at a point of the screen with y upwards, as AppKit has it
+static void PutPointer(NSPoint aPoint)
+{
+	CGFloat	theTop	= NSMaxY([[[NSScreen screens] objectAtIndex:0] frame]);
+
+	(void) CGWarpMouseCursorPosition(CGPointMake(aPoint.x, theTop - aPoint.y));
+}
+
+static NSEvent *MouseEvent(NSEventType aType, NSWindow *aWindow, NSPoint aScreenPoint)
+{
+	return [NSEvent mouseEventWithType:aType location:[aWindow convertPointFromScreen:aScreenPoint] modifierFlags:0
+							 timestamp:Now() windowNumber:[aWindow windowNumber] context:nil
+						   eventNumber:0 clickCount:1 pressure:(aType == NSEventTypeLeftMouseDown ? 1.0 : 0.0)];
+}
+
+static void Click(NSWindow *aWindow, NSPoint aScreenPoint)
+{
+	//	Both events wait in the queue, so that the button finds the mouse-up after the mouse-down.
+	[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDown, aWindow, aScreenPoint) atStart:NO];
+	[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseUp,   aWindow, aScreenPoint) atStart:NO];
+	RunFor(0.1);
+}
+
+static NSEvent *KeyEvent(unichar aCharacter, unsigned short aKeyCode, NSEventModifierFlags someFlags, bool aRepeatFlag)
+{
+	NSString	*theCharacters	= [NSString stringWithCharacters:&aCharacter length:1];
+
+	return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:someFlags timestamp:Now()
+						windowNumber:[[NSApp keyWindow] windowNumber] context:nil
+						  characters:theCharacters charactersIgnoringModifiers:theCharacters
+						   isARepeat:aRepeatFlag keyCode:aKeyCode];
+}
+
+static void PressKey(unichar aCharacter, unsigned short aKeyCode, NSEventModifierFlags someFlags)
+{
+	[NSApp postEvent:KeyEvent(aCharacter, aKeyCode, someFlags, false) atStart:NO];
+	RunFor(0.1);
+}
+
+#define PRESS_BACKSLASH()	PressKey('\\', 42, 0)
+#define PRESS_TAB()			PressKey('\t', 48, 0)
+
+
+#pragma mark -
+#pragma mark what shows
+
+//	How long the explanation with this text takes to show, or -1 if it doesn't within aLimit seconds
+static double TimeUntil(NSString *aText, double aLimit)
+{
+	double	theStart	= Now();
+
+	while ( ! [[Explainer() shownExplanation] isEqualToString:aText] )
+	{
+		if (Now() - theStart > aLimit)
+			return -1.0;
+		RunFor(0.01);
+	}
+	return Now() - theStart;
+}
+
+static NSString *Shown(void)	//	for messages
+{
+	NSString	*theText	= [Explainer() shownExplanation];
+
+	return (theText != nil ? [NSString stringWithFormat:@"“%@”", theText] : @"nothing");
+}
+
+static NSRect ScreenFrame(NSView *aView)
+{
+	return [[aView window] convertRectToScreen:[aView convertRect:[aView bounds] toView:nil]];
+}
+
+static NSPoint Middle(NSRect aRect)
+{
+	return NSMakePoint(round(NSMidX(aRect)), round(NSMidY(aRect)));
+}
+
+static NSPoint MiddleOf(NSView *aView)
+{
+	return Middle(ScreenFrame(aView));
+}
+
+static NSRect VisibleScreen(NSPoint aPoint)
+{
+	for (NSScreen *theScreen in [NSScreen screens])
+		if (NSPointInRect(aPoint, [theScreen frame]))
+			return [theScreen visibleFrame];
+	return [[NSScreen mainScreen] visibleFrame];
+}
+
+//	The box that shows is wholly on the screen, and covers neither its control nor the pointer.
+static void CheckPlace(NSString *aName, NSRect aControl, bool aListFlag)
+{
+	NSRect	theBox		= [Explainer() shownFrame];
+	NSPoint	thePointer	= [NSEvent mouseLocation];
+
+	CHECK(NSContainsRect(VisibleScreen(thePointer), theBox), @"%@:  the explanation is wholly on the screen (%@ on %@)",
+		aName, NSStringFromRect(theBox), NSStringFromRect(VisibleScreen(thePointer)));
+	CHECK( ! NSPointInRect(thePointer, theBox), @"%@:  the explanation isn't under the pointer", aName);
+	if ( ! aListFlag )
+		CHECK( ! NSIntersectsRect(NSInsetRect(theBox, 1.0, 1.0), aControl), @"%@:  the explanation doesn't cover the control (%@ and %@)",
+			aName, NSStringFromRect(theBox), NSStringFromRect(aControl));
+}
+
+static void WritePicture(NSString *aFolder, NSString *aName)
+{
+	//	The test's windows at their places, each drawn by its own views, with a gray surround
+	NSRect				theWhole	= NSZeroRect,
+						thePlace;
+	NSMutableArray		*theWindows	= [NSMutableArray array];
+	NSBitmapImageRep	*theCanvas,
+						*thePart;
+	NSView				*theView;
+	NSData				*theData;
+
+	if (aFolder == nil)
+		return;
+
+	for (NSWindow *theWindow in [[NSApp orderedWindows] reverseObjectEnumerator])	//	from back to front
+		if ([theWindow isVisible] && [theWindow alphaValue] > 0.0)
+			[theWindows addObject:theWindow];
+	for (NSWindow *theWindow in [NSApp windows])	//	(the explanations' panels aren't among the ordered windows)
+		if ([theWindow isVisible] && ! [theWindows containsObject:theWindow] && [NSStringFromClass([theWindow class]) hasPrefix:@"CurvedSpaces"])
+			[theWindows addObject:theWindow];
+	for (NSWindow *theWindow in theWindows)
+		theWhole = NSUnionRect(theWhole, [theWindow frame]);
+	theWhole = NSIntegralRect(NSInsetRect(theWhole, -16.0, -16.0));
+	if (theWhole.size.width < 40.0 || theWhole.size.height < 40.0)
+		return;
+
+	theCanvas = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)(2.0 * theWhole.size.width)
+					pixelsHigh:(NSInteger)(2.0 * theWhole.size.height) bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+					isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+	[theCanvas setSize:theWhole.size];
+	[NSGraphicsContext saveGraphicsState];
+	[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:theCanvas]];
+	[[NSColor colorWithSRGBRed:0.45 green:0.50 blue:0.55 alpha:1.0] set];
+	NSRectFill(NSMakeRect(0.0, 0.0, theWhole.size.width, theWhole.size.height));
+	for (NSWindow *theWindow in theWindows)
+	{
+		theView		= ([[theWindow contentView] superview] != nil ? [[theWindow contentView] superview] : [theWindow contentView]);
+		thePlace	= NSOffsetRect([theWindow frame], -theWhole.origin.x, -theWhole.origin.y);
+		thePart		= [theView bitmapImageRepForCachingDisplayInRect:[theView bounds]];
+		if (thePart == nil)
+			continue;
+		[theView cacheDisplayInRect:[theView bounds] toBitmapImageRep:thePart];
+		[thePart drawInRect:thePlace fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:NO hints:nil];
+	}
+	[NSGraphicsContext restoreGraphicsState];
+
+	theData = [theCanvas representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+	CHECK([theData writeToFile:[aFolder stringByAppendingPathComponent:aName] atomically:YES], @"the picture %@ is written", aName);
+}
+
+
+#pragma mark -
+#pragma mark the window with a control of each kind
+
+@interface TestTarget : NSObject
+@end
+
+@implementation TestTarget
+{
+	@public
+	unsigned int	itsNumPresses;
+}
+- (void)pressed:(id)aSender
+{
+	(void) aSender;
+	itsNumPresses++;
+}
+@end
+
+@interface TestControl : NSObject
+@property (strong) NSView	*itsView;
+@property (strong) NSString	*itsName,
+							*itsText;
+@property bool				itsListFlag;
+@end
+@implementation TestControl
+@end
+
+static NSMutableArray<TestControl *>	*gControls	= nil;
+static NSWindow							*gWindow	= nil;
+static TestTarget						*gTarget	= nil;
+static NSButton							*gButton	= nil,
+										*gOtherButton	= nil;
+static NSPopUpButton					*gPopUp		= nil;
+static NSTextField						*gField		= nil;
+static NSTabView						*gTabs		= nil;
+static NSTableView						*gTable		= nil;
+
+@interface TestRows : NSObject <NSTableViewDataSource, NSTableViewDelegate>
+@end
+@implementation TestRows
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)aTable
+{
+	(void) aTable;
+	return 6;
+}
+- (NSView *)tableView:(NSTableView *)aTable viewForTableColumn:(NSTableColumn *)aColumn row:(NSInteger)aRow
+{
+	(void) aTable;
+	return [NSTextField labelWithString:[NSString stringWithFormat:@"%@ %ld", [aColumn identifier], (long) aRow + 1]];
+}
+@end
+static TestRows							*gRows		= nil;
+
+static void AddControl(NSView *aParent, NSView *aView, NSRect aFrame, NSString *aName, NSString *aText)
+{
+	TestControl	*theControl	= [[TestControl alloc] init];
+
+	[aView setFrame:aFrame];
+	[aView setExplanation:aText];
+	[aParent addSubview:aView];
+	[theControl setItsView:aView];
+	[theControl setItsName:aName];
+	[theControl setItsText:aText];
+	[theControl setItsListFlag:[aView isKindOfClass:[NSScrollView class]]];
+	[gControls addObject:theControl];
+}
+
+static void MakeWindow(void)
+{
+	NSView			*theContent;
+	NSRect			theScreen	= [[NSScreen mainScreen] visibleFrame];
+	NSButton		*theButton;
+	NSPopUpButton	*thePullDown;
+	NSScrollView	*theScroller;
+	NSTabViewItem	*theTab;
+	NSUInteger		i;
+
+	gControls	= [NSMutableArray array];
+	gTarget		= [[TestTarget alloc] init];
+	gWindow		= [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 640.0, 440.0)
+						styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable)
+						  backing:NSBackingStoreBuffered defer:NO];
+	[gWindow setReleasedWhenClosed:NO];
+	[gWindow setTitle:@"Test of the hover explanations"];
+	theContent = [gWindow contentView];
+
+	gButton = [NSButton buttonWithTitle:@"Count" target:gTarget action:@selector(pressed:)];
+	AddControl(theContent, gButton, NSMakeRect(20.0, 392.0, 140.0, 30.0), @"a button",
+		@"Counts how often it is pressed. Use it to see that a click still does what it always did.");
+	theButton = [NSButton checkboxWithTitle:@"A checkbox" target:gTarget action:@selector(pressed:)];
+	AddControl(theContent, theButton, NSMakeRect(190.0, 396.0, 160.0, 22.0), @"a checkbox",
+		@"Turns nothing on or off. Use it to see where a checkbox's explanation stands.");
+	theButton = [NSButton radioButtonWithTitle:@"A choice" target:gTarget action:@selector(pressed:)];
+	AddControl(theContent, theButton, NSMakeRect(380.0, 396.0, 160.0, 22.0), @"a radio button",
+		@"Chooses the only choice there is.");
+
+	gPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0.0, 0.0, 160.0, 26.0) pullsDown:NO];
+	[gPopUp addItemsWithTitles:@[@"First choice", @"Second choice", @"Third choice"]];
+	[[gPopUp itemAtIndex:0] setExplanation:@"The first choice, the plainest of the three."];
+	[[gPopUp itemAtIndex:1] setExplanation:@"The second choice, in the middle of the menu. Use it where the first is too plain."];
+	[[gPopUp itemAtIndex:2] setExplanation:@"The third choice, for everything else."];
+	AddControl(theContent, gPopUp, NSMakeRect(20.0, 350.0, 160.0, 26.0), @"a pop-up",
+		@"Chooses one of three. Each item of its menu explains itself too.");
+	thePullDown = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0.0, 0.0, 160.0, 26.0) pullsDown:YES];
+	[thePullDown addItemsWithTitles:@[@"Marks", @"One", @"Two"]];
+	AddControl(theContent, thePullDown, NSMakeRect(200.0, 350.0, 160.0, 26.0), @"a pull-down",
+		@"Opens a menu of things to do.");
+	AddControl(theContent, [NSSlider sliderWithValue:0.5 minValue:0.0 maxValue:1.0 target:gTarget action:@selector(pressed:)],
+		NSMakeRect(390.0, 350.0, 200.0, 26.0), @"a slider",
+		@"Sets a number between nothing and one. Drag it to the right for more.");
+
+	gField = [NSTextField textFieldWithString:@"typed"];
+	AddControl(theContent, gField, NSMakeRect(20.0, 310.0, 160.0, 24.0), @"a box to type in",
+		@"Takes what you type. The key that turns the explanations off types its own character here.");
+	AddControl(theContent, [NSTextField labelWithString:@"A label:"], NSMakeRect(200.0, 312.0, 120.0, 20.0), @"a label",
+		@"Names what stands beside it.");
+	theButton = [NSButton buttonWithTitle:@"Dimmed" target:gTarget action:@selector(pressed:)];
+	[theButton setEnabled:NO];
+	AddControl(theContent, theButton, NSMakeRect(390.0, 308.0, 140.0, 30.0), @"a dimmed button",
+		@"Does nothing now. Use it once something makes it possible.");
+
+	gOtherButton = [NSButton buttonWithTitle:@"Another" target:gTarget action:@selector(pressed:)];
+	AddControl(theContent, gOtherButton, NSMakeRect(20.0, 20.0, 140.0, 30.0), @"a button at the bottom",
+		@"Counts too. Use it to see what the explanation does near the window's lower edge.");
+
+	gRows	= [[TestRows alloc] init];
+	gTable	= [[NSTableView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 260.0, 150.0)];
+	for (i = 0; i < 2; i++)
+	{
+		NSTableColumn	*theColumn	= [[NSTableColumn alloc] initWithIdentifier:(i == 0 ? @"Name" : @"Value")];
+
+		[[theColumn headerCell] setStringValue:[theColumn identifier]];
+		[theColumn setWidth:110.0];
+		[gTable addTableColumn:theColumn];
+	}
+	[gTable setDataSource:gRows];
+	[gTable setDelegate:gRows];
+	theScroller = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 260.0, 190.0)];
+	[theScroller setDocumentView:gTable];
+	[theScroller setHasVerticalScroller:YES];
+	[theScroller setBorderType:NSBezelBorder];
+	AddControl(theContent, theScroller, NSMakeRect(20.0, 90.0, 260.0, 190.0), @"a list",
+		@"Lists six names and their values. Click one to choose it.");
+
+	gTabs = [[NSTabView alloc] initWithFrame:NSMakeRect(310.0, 70.0, 310.0, 215.0)];
+	for (NSString *theName in @[@"One", @"Two", @"Three"])
+	{
+		theTab = [[NSTabViewItem alloc] initWithIdentifier:theName];
+		[theTab setLabel:theName];
+		[gTabs addTabViewItem:theTab];
+	}
+	SetTabExplanations(gTabs, @{	@"One":		@"Shows the first page.",
+									@"Two":		@"Shows the second page, which is empty.",
+									@"Three":	@"Shows the third page, which is empty too."});
+	[theContent addSubview:gTabs];
+	[gWindow layoutIfNeeded];
+	AddControl([[gTabs tabViewItemAtIndex:0] view], [NSButton buttonWithTitle:@"In a Tab" target:gTarget action:@selector(pressed:)],
+		NSMakeRect(20.0, 20.0, 120.0, 30.0), @"a button in a tab",
+		@"Counts, from within a page of the tab view.");
+
+	[gTable reloadData];
+	[gWindow setAutorecalculatesKeyViewLoop:YES];
+	[gWindow recalculateKeyViewLoop];
+	[gWindow setFrameOrigin:NSMakePoint(NSMinX(theScreen) + 40.0, NSMaxY(theScreen) - [gWindow frame].size.height - 20.0)];
+	[gWindow makeKeyAndOrderFront:nil];
+	RunFor(0.5);
+}
+
+//	A point of the window where there is nothing to explain
+static NSPoint EmptyPoint(void)
+{
+	return [gWindow convertPointToScreen:NSMakePoint(250.0, 35.0)];
+}
+
+
+#pragma mark -
+#pragma mark 1.  before anything else
+
+static void TestNames(void)
+{
+	//	The program adds -explanation and -setExplanation: to NSView and NSMenuItem.  If AppKit
+	//	had private methods of these names, on those classes or on one of their subclasses,
+	//	the program's would take their place, or theirs the program's.
+	const SEL		theSelectors[2]	= {@selector(explanation), @selector(setExplanation:)};
+	Class			*theClasses,
+					theClass;
+	Method			*theMethods;
+	unsigned int	theNumClasses	= 0,
+					theNumMethods,
+					theNumSeen		= 0,
+					theNumOwn		= 0,
+					i,
+					j,
+					k;
+	Dl_info			theInfo,
+					theOwnInfo;
+	NSMutableArray	*theOthers	= [NSMutableArray array];
+
+	memset(&theOwnInfo, 0, sizeof(theOwnInfo));
+	(void) dladdr((const void *) &TestNames, &theOwnInfo);
+	theClasses = objc_copyClassList(&theNumClasses);
+	for (i = 0; i < theNumClasses; i++)
+	{
+		for (theClass = theClasses[i]; theClass != Nil; theClass = class_getSuperclass(theClass))
+			if (theClass == [NSView class] || theClass == [NSMenuItem class])
+				break;
+		if (theClass == Nil)
+			continue;
+		theNumSeen++;
+
+		theMethods = class_copyMethodList(theClasses[i], &theNumMethods);
+		for (j = 0; j < theNumMethods; j++)
+			for (k = 0; k < 2; k++)
+				if (method_getName(theMethods[j]) == theSelectors[k])
+				{
+					memset(&theInfo, 0, sizeof(theInfo));
+					if (dladdr((const void *) method_getImplementation(theMethods[j]), &theInfo) != 0
+					 && theInfo.dli_fbase == theOwnInfo.dli_fbase)
+						theNumOwn++;
+					else
+						[theOthers addObject:[NSString stringWithFormat:@"%s %s (%s)", class_getName(theClasses[i]),
+							sel_getName(theSelectors[k]), theInfo.dli_fname != NULL ? theInfo.dli_fname : "?"]];
+				}
+		free(theMethods);
+	}
+	free(theClasses);
+
+	CHECK(theNumOwn == 4, @"the program's four methods are where it put them (%u found)", theNumOwn);
+	CHECK([theOthers count] == 0, @"no class of AppKit has a method of the same name:  %@", [theOthers componentsJoinedByString:@", "]);
+	printf("    %u classes of views and menu items looked at\n", theNumSeen);
+}
+
+static void TestStart(void)
+{
+	NSPoint		thePoints[3],
+				thePointer;
+	NSInteger	theNumber;
+	unsigned int	i;
+
+	printf("1.  Before anything else\n");
+	TestNames();
+
+	CHECK([Explainer() isOn], @"the explanations start on");
+	CHECK([Explainer() delay] == 0.5, @"they appear after half a second (%g)", [Explainer() delay]);
+	CHECK([Explainer() textSize] == 16.0, @"in type of 16 points (%g)", [Explainer() textSize]);
+
+	thePoints[0] = EmptyPoint();
+	thePoints[1] = MiddleOf(gButton);
+	thePoints[2] = MiddleOf(gOtherButton);
+	for (i = 0; i < 3; i++)
+	{
+		PutPointer(thePoints[i]);
+		thePointer = [NSEvent mouseLocation];
+		CHECK(hypot(thePointer.x - thePoints[i].x, thePointer.y - thePoints[i].y) <= 1.0,
+			@"the pointer goes where the test puts it (%@ for %@)", NSStringFromPoint(thePointer), NSStringFromPoint(thePoints[i]));
+		theNumber = [NSWindow windowNumberAtPoint:thePoints[i] belowWindowWithWindowNumber:0];
+		CHECK(theNumber == [gWindow windowNumber], @"the test's window is in front there (window %ld, not %ld)", (long) theNumber, (long) [gWindow windowNumber]);
+	}
+	CHECK([gWindow isKeyWindow], @"the test's window has the keys");
+}
+
+
+#pragma mark -
+#pragma mark 2.  a control of each kind
+
+static double	gTimes[64];
+static unsigned int	gNumTimes	= 0;
+
+static void RestOn(NSString *aName, NSPoint aPoint, NSString *aText, NSRect aControl, bool aListFlag)
+{
+	double	theTime;
+
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+	CHECK([Explainer() shownExplanation] == nil, @"before %@, nothing shows (%@)", aName, Shown());
+
+	PutPointer(aPoint);
+	theTime = TimeUntil(aText, 2.5);
+	CHECK(theTime >= 0.0, @"%@ explains itself (%@ shows, and at the pointer there is “%@”)", aName, Shown(),
+		[Explainer() explanationAtPoint:aPoint controlFrame:NULL]);
+	if (theTime < 0.0)
+		return;
+	CHECK(theTime >= 0.47, @"%@:  not before half a second (%.3f)", aName, theTime);
+	if (gNumTimes < 64)
+		gTimes[gNumTimes++] = theTime;
+	CheckPlace(aName, aControl, aListFlag);
+
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+	CHECK([Explainer() shownExplanation] == nil, @"once the pointer has left %@, nothing shows (%@)", aName, Shown());
+}
+
+static int CompareDoubles(const void *a, const void *b)
+{
+	double	x	= *(const double *) a,
+			y	= *(const double *) b;
+
+	return (x < y ? -1 : x > y ? 1 : 0);
+}
+
+static void TestKinds(NSString *aPictureFolder)
+{
+	NSRect			theFrame,
+					theTabFrames[3];
+	NSPoint			thePoint;
+	NSString		*theText;
+	NSArray			*theTabTexts	= @[@"Shows the first page.", @"Shows the second page, which is empty.", @"Shows the third page, which is empty too."];
+	CGFloat			x,
+					y;
+	unsigned int	i;
+
+	printf("2.  A control of each kind\n");
+	for (TestControl *theControl in gControls)
+	{
+		gStep = [[theControl itsName] UTF8String];
+		CHECK(WhatIsWrongWithExplanation([[theControl itsText] UTF8String]) == NULL, @"%@'s text is as the program's should be (%s)",
+			[theControl itsName], WhatIsWrongWithExplanation([[theControl itsText] UTF8String]));
+		theFrame = ScreenFrame([theControl itsView]);
+		RestOn([theControl itsName], Middle(theFrame), [theControl itsText], theFrame, [theControl itsListFlag]);
+	}
+
+	//	The list's header and its scroll bar are parts of the list.
+	gStep = "the list's header";
+	theFrame = ScreenFrame([gTable headerView]);
+	RestOn(@"the list's header", Middle(theFrame), [[gControls objectAtIndex:[gControls count] - 2] itsText], theFrame, true);
+
+	//	The tabs, which AppKit draws as parts of one view
+	gStep = "the tabs";
+	theFrame = ScreenFrame(gTabs);
+	for (i = 0; i < 3; i++)
+		theTabFrames[i] = NSZeroRect;
+	for (y = NSMaxY(theFrame) - 2.0; y > NSMaxY(theFrame) - 60.0; y -= 2.0)
+		for (x = NSMinX(theFrame) + 1.0; x < NSMaxX(theFrame); x += 2.0)
+		{
+			NSRect	theTabFrame;
+
+			theText = [Explainer() explanationAtPoint:NSMakePoint(x, y) controlFrame:&theTabFrame];
+			for (i = 0; i < 3; i++)
+				if ([theText isEqualToString:[theTabTexts objectAtIndex:i]])
+				{
+					if (NSIsEmptyRect(theTabFrames[i]))
+						theTabFrames[i] = theTabFrame;
+					CHECK(NSEqualRects(theTabFrames[i], theTabFrame), @"tab %u is one control wherever the pointer is on it (%@ and %@ at %@)",
+						i + 1, NSStringFromRect(theTabFrames[i]), NSStringFromRect(theTabFrame), NSStringFromPoint(NSMakePoint(x, y)));
+				}
+		}
+	for (i = 0; i < 3; i++)
+	{
+		printf("    tab %u:  %s in the tab view %s\n", i + 1, [NSStringFromRect(theTabFrames[i]) UTF8String], [NSStringFromRect(theFrame) UTF8String]);
+		CHECK( ! NSIsEmptyRect(theTabFrames[i]), @"tab %u has an explanation somewhere", i + 1);
+		if ( ! NSIsEmptyRect(theTabFrames[i]) )
+			RestOn([NSString stringWithFormat:@"tab %u", i + 1], Middle(theTabFrames[i]), [theTabTexts objectAtIndex:i], theTabFrames[i], false);
+	}
+	thePoint = NSMakePoint(NSMidX(theFrame), NSMinY(theFrame) + 20.0);
+	CHECK([Explainer() explanationAtPoint:thePoint controlFrame:NULL] == nil, @"a page of the tab view explains nothing by itself");
+
+	//	How soon
+	if (gNumTimes > 0)
+	{
+		qsort(gTimes, gNumTimes, sizeof(double), CompareDoubles);
+		printf("    shown after %.3f to %.3f seconds, half of them within %.3f\n", gTimes[0], gTimes[gNumTimes - 1], gTimes[gNumTimes / 2]);
+		CHECK(gTimes[gNumTimes / 2] < 0.75, @"most show soon after half a second (%.3f)", gTimes[gNumTimes / 2]);
+	}
+
+	//	The box lets clicks through to what it covers.
+	gStep = "the box lets clicks through";
+	PutPointer(MiddleOf(gButton));
+	(void) TimeUntil([[gControls objectAtIndex:0] itsText], 2.5);
+	thePoint = Middle([Explainer() shownFrame]);
+	CHECK([NSWindow windowNumberAtPoint:thePoint belowWindowWithWindowNumber:0] == [gWindow windowNumber],
+		@"a click on the explanation goes to the window under it");
+	WritePicture(aPictureFolder, @"explanation-of-a-button.png");
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+}
+
+
+#pragma mark -
+#pragma mark 3.  a click, a scroll and a key hide it, and the pointer's next move brings it back
+
+static void TestComingBack(void)
+{
+	NSString		*theText	= [[gControls objectAtIndex:0] itsText];
+	NSPoint			thePoint	= MiddleOf(gButton);
+	unsigned int	i,
+					theNumPresses;
+	double			theTime;
+	CGEventRef		theScroll;
+	NSEvent			*theScrollEvent;
+
+	printf("3.  A click, a scroll and a key hide it, and the pointer's next move brings it back\n");
+	gStep = "a click";
+	PutPointer(thePoint);
+	CHECK(TimeUntil(theText, 2.5) >= 0.0, @"the button explains itself (%@)", Shown());
+	for (i = 0; i < 3; i++)
+	{
+		theNumPresses = gTarget->itsNumPresses;
+		Click(gWindow, thePoint);
+		CHECK(gTarget->itsNumPresses == theNumPresses + 1, @"click %u presses the button once (%u)", i + 1, gTarget->itsNumPresses - theNumPresses);
+		CHECK([Explainer() shownExplanation] == nil, @"click %u hides the explanation (%@)", i + 1, Shown());
+		RunFor(0.9);
+		CHECK([Explainer() shownExplanation] == nil, @"it stays away while the pointer rests (%@)", Shown());
+
+		thePoint.x += (i % 2 == 0 ? 6.0 : -6.0);	//	still on the button
+		PutPointer(thePoint);
+		theTime = TimeUntil(theText, 2.5);
+		CHECK(theTime >= 0.47, @"and comes back once the pointer moves on the button (%.3f seconds)", theTime);
+	}
+
+	gStep = "a key";
+	PressKey('x', 7, 0);
+	CHECK([Explainer() shownExplanation] == nil, @"a key hides it (%@)", Shown());
+	RunFor(0.8);
+	CHECK([Explainer() shownExplanation] == nil, @"and it stays away while the pointer rests (%@)", Shown());
+	thePoint.x += 6.0;
+	PutPointer(thePoint);
+	CHECK(TimeUntil(theText, 2.5) >= 0.47, @"it comes back once the pointer moves (%@)", Shown());
+
+	gStep = "a scroll";
+	theScroll = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, -1);
+	theScrollEvent = (theScroll != NULL ? [NSEvent eventWithCGEvent:theScroll] : nil);
+	CHECK(theScrollEvent != nil, @"the system makes a scroll");
+	if (theScrollEvent != nil)
+	{
+		[NSApp postEvent:theScrollEvent atStart:NO];
+		RunFor(0.1);
+		CHECK([Explainer() shownExplanation] == nil, @"a scroll hides it too (%@)", Shown());
+	}
+	if (theScroll != NULL)
+		CFRelease(theScroll);
+
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+}
+
+
+#pragma mark -
+#pragma mark 4.  the key
+
+static void TestKey(void)
+{
+	NSString	*theText	= [[gControls objectAtIndex:0] itsText];
+	NSPoint		thePoint	= MiddleOf(gButton);
+	double		theStart,
+				theTime;
+
+	printf("4.  The key that turns them on and off\n");
+	gStep = "the key";
+	PutPointer(thePoint);
+	CHECK(TimeUntil(theText, 2.5) >= 0.0, @"the button explains itself (%@)", Shown());
+
+	PRESS_BACKSLASH();
+	theStart = Now();
+	CHECK( ! [Explainer() isOn], @"\\ turns them off");
+	CHECK([Explainer() shownExplanation] == nil, @"and hides the one that shows (%@)", Shown());
+	CHECK([[Explainer() shownMessage] hasPrefix:@"Hover explanations are off."], @"with a message (“%@”)", [Explainer() shownMessage]);
+	CHECK(NSContainsRect(VisibleScreen(thePoint), [Explainer() shownMessageFrame]), @"that is wholly on the screen (%@)",
+		NSStringFromRect([Explainer() shownMessageFrame]));
+	CHECK( ! NSPointInRect([NSEvent mouseLocation], [Explainer() shownMessageFrame]), @"and not under the pointer");
+	printf("    the messages:  “%s”", [[Explainer() shownMessage] UTF8String]);
+	CHECK([[NSUserDefaults standardUserDefaults] objectForKey:@"HoverExplanations"] != nil
+	   && ! [[NSUserDefaults standardUserDefaults] boolForKey:@"HoverExplanations"], @"the choice is kept");
+	PutPointer(NSMakePoint(thePoint.x + 8.0, thePoint.y));
+	RunFor(0.9);
+	CHECK([Explainer() shownExplanation] == nil, @"off, nothing explains itself (%@)", Shown());
+	CHECK(WaitFor(^bool{ return [Explainer() shownMessage] == nil; }, 5.0), @"the message goes by itself");
+	theTime = Now() - theStart;
+	CHECK(theTime > 2.0 && theTime < 4.0, @"after about two and a half seconds (%.2f)", theTime);
+
+	PRESS_BACKSLASH();
+	CHECK([Explainer() isOn], @"\\ again turns them on");
+	CHECK([[Explainer() shownMessage] hasPrefix:@"Hover explanations are on."], @"with a message (“%@”)", [Explainer() shownMessage]);
+	printf(" and “%s”\n", [[Explainer() shownMessage] UTF8String]);
+	CHECK(TimeUntil(theText, 2.5) >= 0.0, @"and the button under the pointer explains itself, though the pointer hasn't moved (%@)", Shown());
+
+	gStep = "the key held down, or with Command";
+	[NSApp postEvent:KeyEvent('\\', 42, 0, true) atStart:NO];
+	RunFor(0.1);
+	CHECK([Explainer() isOn], @"held down, the key doesn't turn them off and on by turns");
+	PressKey('\\', 42, NSEventModifierFlagCommand);
+	CHECK([Explainer() isOn], @"Command-\\ is another key");
+
+	gStep = "the key in a box that is being typed in";
+	CHECK([gWindow makeFirstResponder:gField], @"the box takes the keys");
+	[[gField currentEditor] setSelectedRange:NSMakeRange([[gField stringValue] length], 0)];
+	PRESS_BACKSLASH();
+	CHECK([[[gField currentEditor] string] isEqualToString:@"typed\\"], @"in a box that is being typed in, \\ types itself (“%@”)", [[gField currentEditor] string]);
+	CHECK([Explainer() isOn], @"and leaves the explanations on");
+	[gWindow makeFirstResponder:nil];
+
+	gStep = "the key while Settings waits for a command's key";
+	[Explainer() setWaitsForKey:true];
+	PRESS_BACKSLASH();
+	CHECK([Explainer() isOn], @"while Settings waits for a command's new key, \\ is that key");
+	[Explainer() setWaitsForKey:false];
+
+	gStep = "the key in a list";
+	CHECK([gWindow makeFirstResponder:gTable], @"the list takes the keys");
+	PRESS_BACKSLASH();
+	CHECK( ! [Explainer() isOn], @"from a list, \\ turns them off");
+	PRESS_BACKSLASH();
+	CHECK([Explainer() isOn], @"and on");
+	[gWindow makeFirstResponder:nil];
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+}
+
+
+#pragma mark -
+#pragma mark 5.  the Tab key
+
+static void TestTabKey(void)
+{
+	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	NSMutableSet		*theReached		= [NSMutableSet set];
+	NSString			*theText,
+						*theExpected;
+	id					theResponder;
+	unsigned int		i;
+	BOOL				theFirst,
+						theSecond,
+						theThird;
+
+	printf("5.  The Tab key\n");
+	gStep = "the Tab key";
+
+	//	macOS lets the Tab key reach every control, not only boxes and lists, if "Keyboard navigation"
+	//	is on in System Settings, or if the program's own preferences say so.
+	theFirst = [NSApp isFullKeyboardAccessEnabled];
+	[theDefaults setInteger:3 forKey:@"AppleKeyboardUIMode"];
+	RunFor(0.3);
+	theSecond = [NSApp isFullKeyboardAccessEnabled];
+	[theDefaults setInteger:0 forKey:@"AppleKeyboardUIMode"];
+	RunFor(0.3);
+	theThird = [NSApp isFullKeyboardAccessEnabled];
+	[theDefaults setInteger:3 forKey:@"AppleKeyboardUIMode"];
+	RunFor(0.3);
+	printf("    the Tab key reaches every control:  at first %s;  with the program's preference on %s, off %s, on again %s\n",
+		theFirst ? "yes" : "no", theSecond ? "yes" : "no", theThird ? "yes" : "no", [NSApp isFullKeyboardAccessEnabled] ? "yes" : "no");
+	CHECK(theSecond && ! theThird && [NSApp isFullKeyboardAccessEnabled], @"the program's own preference turns it on and off at once");
+
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+	(void) [gWindow makeFirstResponder:gField];
+	RunFor(0.8);
+	CHECK([Explainer() shownExplanation] == nil, @"a control that got the keys without the Tab key doesn't explain itself (%@)", Shown());
+	for (i = 0; i < 14; i++)
+	{
+		PRESS_TAB();
+		theResponder = [gWindow firstResponder];
+		if ([theResponder isKindOfClass:[NSText class]])
+			theResponder = [(NSText *)theResponder delegate];
+		theExpected = nil;
+		for (NSView *theView = ([theResponder isKindOfClass:[NSView class]] ? theResponder : nil); theView != nil && theExpected == nil; theView = [theView superview])
+			theExpected = [theView explanation];
+		RunFor(0.75);
+		theText = [Explainer() shownExplanation];
+		printf("      the keys go to %s:  %s\n", [NSStringFromClass([theResponder class]) UTF8String], [Shown() UTF8String]);
+		if (theExpected != nil)
+		{
+			CHECK([theText isEqualToString:theExpected], @"reached with the Tab key, a control explains itself (%@ for “%@”)", Shown(), theExpected);
+			if (theText != nil)
+			{
+				[theReached addObject:theText];
+				CHECK(NSContainsRect(VisibleScreen([NSEvent mouseLocation]), [Explainer() shownFrame]), @"wholly on the screen (%@)", NSStringFromRect([Explainer() shownFrame]));
+			}
+		}
+	}
+	CHECK([theReached count] >= 8, @"the Tab key reaches the window's controls one after another (%lu of them)", (unsigned long) [theReached count]);
+	PressKey('x', 7, 0);
+	CHECK([Explainer() shownExplanation] == nil, @"another key hides the explanation (%@)", Shown());
+
+	[theDefaults removeObjectForKey:@"AppleKeyboardUIMode"];
+	[gWindow makeFirstResponder:nil];
+	RunFor(0.2);
+}
+
+
+#pragma mark -
+#pragma mark 6.  a popover, a sheet, an alert and a menu
+
+static NSArray<NSValue *> *OwnWindowsAt(int aLayer, bool aPrintFlag)
+{
+	NSArray<NSDictionary *>		*theWindows;
+	NSMutableArray<NSValue *>	*theFrames	= [NSMutableArray array];
+	CGFloat						theTop		= NSMaxY([[[NSScreen screens] objectAtIndex:0] frame]);
+	CGRect						theBounds;
+	int							theLayer;
+
+	theWindows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+	for (NSDictionary *theWindow in theWindows)
+	{
+		if ([[theWindow objectForKey:(__bridge NSString *)kCGWindowOwnerPID] intValue] != (int) getpid()
+		 || ! CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)[theWindow objectForKey:(__bridge NSString *)kCGWindowBounds], &theBounds))
+			continue;
+		theLayer = [[theWindow objectForKey:(__bridge NSString *)kCGWindowLayer] intValue];
+		if (aPrintFlag)
+			printf("      a window of the test's at layer %d:  %.0f x %.0f at (%.0f, %.0f)\n", theLayer, theBounds.size.width, theBounds.size.height,
+				theBounds.origin.x, theTop - theBounds.origin.y - theBounds.size.height);
+		if (theLayer == aLayer)
+			[theFrames addObject:[NSValue valueWithRect:NSMakeRect(theBounds.origin.x, theTop - theBounds.origin.y - theBounds.size.height,
+				theBounds.size.width, theBounds.size.height)]];
+	}
+	return theFrames;
+}
+
+static void TestPopover(void)
+{
+	NSPopover			*thePopover	= [[NSPopover alloc] init];
+	NSViewController	*theController	= [[NSViewController alloc] init];
+	NSView				*theView	= [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 260.0, 90.0)];
+	NSButton			*theButton	= [NSButton buttonWithTitle:@"In a Popover" target:gTarget action:@selector(pressed:)];
+	NSString			*theText	= @"Counts, from within a popover.";
+	double				theTime;
+
+	gStep = "a popover";
+	[theButton setFrame:NSMakeRect(60.0, 30.0, 140.0, 30.0)];
+	[theButton setExplanation:theText];
+	[theView addSubview:theButton];
+	[theController setView:theView];
+	[thePopover setContentViewController:theController];
+	[thePopover setContentSize:NSMakeSize(260.0, 90.0)];
+	[thePopover setBehavior:NSPopoverBehaviorTransient];
+	[thePopover setAnimates:NO];
+	[thePopover showRelativeToRect:[gButton bounds] ofView:gButton preferredEdge:NSRectEdgeMinY];
+	RunFor(0.4);
+	CHECK([thePopover isShown], @"a popover shows");
+	PutPointer(MiddleOf(theButton));
+	theTime = TimeUntil(theText, 2.5);
+	CHECK(theTime >= 0.47, @"a button in a popover explains itself (%.3f, %@)", theTime, Shown());
+	if (theTime >= 0.0)
+		CheckPlace(@"a button in a popover", ScreenFrame(theButton), false);
+	CHECK([thePopover isShown], @"and the popover stays open");
+	[thePopover close];
+	RunFor(0.4);
+	CHECK([Explainer() shownExplanation] == nil || ! [[Explainer() shownExplanation] isEqualToString:theText],
+		@"the explanation goes with the popover (%@)", Shown());
+}
+
+static void TestSheet(void)
+{
+	NSWindow	*theSheet	= [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 300.0, 120.0)
+							styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+	NSButton	*theButton	= [NSButton buttonWithTitle:@"In a Sheet" target:gTarget action:@selector(pressed:)];
+	NSString	*theText	= @"Counts, from within a sheet.";
+	double		theTime;
+
+	gStep = "a sheet";
+	[theSheet setReleasedWhenClosed:NO];
+	[theButton setFrame:NSMakeRect(80.0, 40.0, 140.0, 30.0)];
+	[theButton setExplanation:theText];
+	[[theSheet contentView] addSubview:theButton];
+	PutPointer(EmptyPoint());
+	[gWindow beginSheet:theSheet completionHandler:nil];
+	RunFor(0.8);
+	CHECK([theSheet isVisible] && [gWindow attachedSheet] == theSheet, @"a sheet shows");
+	PutPointer(MiddleOf(theButton));
+	theTime = TimeUntil(theText, 2.5);
+	CHECK(theTime >= 0.47, @"a button in a sheet explains itself (%.3f, %@)", theTime, Shown());
+	if (theTime >= 0.0)
+		CheckPlace(@"a button in a sheet", ScreenFrame(theButton), false);
+	PutPointer(MiddleOf(gOtherButton));
+	RunFor(0.9);
+	CHECK([Explainer() shownExplanation] == nil, @"a button of the window under the sheet doesn't:  it takes no clicks now (%@)", Shown());
+	[gWindow endSheet:theSheet];
+	[theSheet orderOut:nil];
+	RunFor(0.8);
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+}
+
+static void TestAlert(NSString *aPictureFolder)
+{
+	NSAlert			*theAlert	= [[NSAlert alloc] init];
+	NSArray			*theTexts	= @[@"Agrees, and closes the alert.", @"Closes the alert and changes nothing."];
+	__block NSString	*theFirst	= nil,
+					*theSecond	= nil,
+					*theOther	= nil;
+	__block NSRect	theBox		= NSZeroRect,
+					theButtonFrame	= NSZeroRect;
+	__block bool	theDoneFlag	= false;
+	NSModalResponse	theAnswer;
+
+	gStep = "an alert";
+	[theAlert setMessageText:@"An alert"];
+	[theAlert setInformativeText:@"It waits for an answer, and its two buttons explain themselves."];
+	[[theAlert addButtonWithTitle:@"Agree"] setExplanation:[theTexts objectAtIndex:0]];
+	[[theAlert addButtonWithTitle:@"Cancel"] setExplanation:[theTexts objectAtIndex:1]];
+	PutPointer(EmptyPoint());
+
+	Later(0.6, ^{ PutPointer(MiddleOf([[theAlert buttons] objectAtIndex:0])); });
+	Later(1.9, ^{
+		theFirst		= [Explainer() shownExplanation];
+		theBox			= [Explainer() shownFrame];
+		theButtonFrame	= ScreenFrame([[theAlert buttons] objectAtIndex:0]);
+		WritePicture(aPictureFolder, @"explanation-in-an-alert.png");
+		PutPointer(MiddleOf([[theAlert buttons] objectAtIndex:1]));
+	});
+	Later(3.2, ^{
+		theSecond	= [Explainer() shownExplanation];
+		PutPointer(MiddleOf(gOtherButton));
+	});
+	Later(4.3, ^{
+		theOther	= [Explainer() shownExplanation];
+		[[[theAlert buttons] objectAtIndex:0] performClick:nil];
+	});
+	Later(8.0, ^{
+		if ( ! theDoneFlag )
+		{
+			printf("    note:  the alert's button didn't close it\n");
+			[NSApp stopModalWithCode:NSAlertFirstButtonReturn];
+		}
+	});
+	theAnswer	= [theAlert runModal];
+	theDoneFlag	= true;
+
+	CHECK(theAnswer == NSAlertFirstButtonReturn, @"the alert's first button answers it (%ld)", (long) theAnswer);
+	CHECK([theFirst  isEqualToString:[theTexts objectAtIndex:0]], @"the alert's first button explains itself (“%@”)", theFirst);
+	CHECK([theSecond isEqualToString:[theTexts objectAtIndex:1]], @"and so does its second (“%@”)", theSecond);
+	CHECK(theOther == nil, @"a button of the window behind doesn't:  it takes no clicks now (“%@”)", theOther);
+	CHECK(NSContainsRect(VisibleScreen(theBox.origin), theBox) && ! NSIntersectsRect(NSInsetRect(theBox, 1.0, 1.0), theButtonFrame),
+		@"beside its button, on the screen (%@ beside %@)", NSStringFromRect(theBox), NSStringFromRect(theButtonFrame));
+	PutPointer(EmptyPoint());
+	RunFor(0.5);
+}
+
+static void TestMenu(NSString *aPictureFolder)
+{
+	NSMenu				*theMenu	= [gPopUp menu];
+	__block NSMenuItem	*theItem	= nil,
+						*theNextItem	= nil;
+	__block NSString	*theText	= nil,
+						*theNextText	= nil;
+	__block NSRect		theBox		= NSZeroRect;
+	__block NSArray		*theFrames	= nil;
+	__block bool		theDoneFlag	= false;
+	void				(^theSay)(const char *)	= ^(const char *aWhen)
+							{
+								printf("      %s, the highlighted item is %s, and %s shows\n", aWhen,
+									[theMenu highlightedItem] != nil ? [[[theMenu highlightedItem] title] UTF8String] : "none", [Shown() UTF8String]);
+							};
+	NSRect				theMenuFrame;
+
+	gStep = "a menu";
+	printf("    the system %s this program make clicks and keys for others\n", CGPreflightPostEventAccess() ? "lets" : "doesn't let");
+	[gPopUp selectItemAtIndex:0];
+	PutPointer(EmptyPoint());
+	RunFor(0.2);
+
+	Later(0.5, ^{
+		theFrames = OwnWindowsAt(CGWindowLevelForKey(kCGPopUpMenuWindowLevelKey), true);
+		if ([theFrames count] > 0)
+			PutPointer(Middle([[theFrames objectAtIndex:0] rectValue]));
+	});
+	Later(0.9, ^{
+		theSay("with the pointer put on the menu's middle");
+		if ([theMenu highlightedItem] == nil && [theFrames count] > 0)
+		{
+			//	The pointer, moved by the system this time
+			NSPoint		thePoint	= Middle([[theFrames objectAtIndex:0] rectValue]);
+			CGFloat		theTop		= NSMaxY([[[NSScreen screens] objectAtIndex:0] frame]);
+			CGEventRef	theMove		= CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, CGPointMake(thePoint.x + 2.0, theTop - thePoint.y), kCGMouseButtonLeft);
+
+			CGEventPost(kCGHIDEventTap, theMove);
+			CFRelease(theMove);
+		}
+	});
+	Later(1.3, ^{
+		theSay("after the system moved it");
+		if ([theMenu highlightedItem] == nil)
+			[NSApp postEvent:KeyEvent(NSDownArrowFunctionKey, 125, NSEventModifierFlagNumericPad | NSEventModifierFlagFunction, false) atStart:NO];
+	});
+	Later(2.4, ^{
+		theSay("after the down arrow");
+		theItem		= [theMenu highlightedItem];
+		theText		= [Explainer() shownExplanation];
+		theBox		= [Explainer() shownFrame];
+		if (theItem != nil)
+			printf("      AppKit gives the item's place as %s\n", [NSStringFromRect([theItem accessibilityFrame]) UTF8String]);
+		WritePicture(aPictureFolder, @"explanation-of-a-menu-item.png");
+		[NSApp postEvent:KeyEvent(NSDownArrowFunctionKey, 125, NSEventModifierFlagNumericPad | NSEventModifierFlagFunction, false) atStart:NO];
+	});
+	Later(3.5, ^{
+		theSay("after another down arrow");
+		theNextItem	= [theMenu highlightedItem];
+		theNextText	= [Explainer() shownExplanation];
+		[theMenu cancelTracking];
+	});
+	Later(6.0, ^{
+		if ( ! theDoneFlag )
+		{
+			printf("    note:  the menu didn't close when told to\n");
+			[theMenu cancelTrackingWithoutAnimation];
+		}
+	});
+	[gPopUp performClick:nil];
+	theDoneFlag = true;
+
+	CHECK([theFrames count] == 1, @"the open menu is found in the list of windows (%lu found)", (unsigned long) [theFrames count]);
+	CHECK(theItem != nil, @"the test highlights an item of the menu");
+	if (theItem != nil)
+	{
+		CHECK([theText isEqualToString:[theItem explanation]], @"the highlighted item explains itself (“%@” for “%@”)",
+			theText, [theItem title]);
+		theMenuFrame = ([theFrames count] > 0 ? [[theFrames objectAtIndex:0] rectValue] : NSZeroRect);
+		CHECK(NSContainsRect(VisibleScreen(theBox.origin), theBox) && ! NSIntersectsRect(NSInsetRect(theBox, 1.0, 1.0), theMenuFrame),
+			@"beside the menu, on the screen (%@ beside %@)", NSStringFromRect(theBox), NSStringFromRect(theMenuFrame));
+	}
+	if (theNextItem != nil && theNextItem != theItem)
+		CHECK([theNextText isEqualToString:[theNextItem explanation]], @"and so does the next (“%@” for “%@”)", theNextText, [theNextItem title]);
+	RunFor(0.1);
+	CHECK([Explainer() shownExplanation] == nil, @"with the menu closed, nothing shows (%@)", Shown());
+
+	//	After a menu, the control under the pointer waits for the pointer to move.
+	PutPointer(MiddleOf(gPopUp));
+	CHECK(TimeUntil(@"Chooses one of three. Each item of its menu explains itself too.", 2.5) >= 0.47, @"then the list itself explains itself again (%@)", Shown());
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+}
+
+
+#pragma mark -
+#pragma mark 7.  the corners of the screen
+
+static void TestCorners(NSString *aPictureFolder)
+{
+	NSRect			theScreen	= [[NSScreen mainScreen] visibleFrame];
+	NSWindow		*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 120.0, 40.0)
+								styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+	NSButton		*theButton	= [NSButton buttonWithTitle:@"Corner" target:gTarget action:@selector(pressed:)];
+	NSString		*theText	= @"Stands in a corner of the screen with an explanation as long as the longest that the program has, so that the test can see "
+								  @"whether the whole of it finds room there. Use it in each of the four corners, in the largest type that there is.";
+	unsigned int	i,
+					j;
+
+	printf("7.  The corners of the screen\n");
+	gStep = "the corners of the screen";
+	CHECK(WhatIsWrongWithExplanation([theText UTF8String]) == NULL, @"the long text is as long as the program's may be (%s)", WhatIsWrongWithExplanation([theText UTF8String]));
+	[theWindow setReleasedWhenClosed:NO];
+	[theButton setFrame:NSMakeRect(0.0, 5.0, 120.0, 30.0)];
+	[theButton setExplanation:theText];
+	[[theWindow contentView] addSubview:theButton];
+	for (j = 0; j < 2; j++)
+	{
+		[Explainer() setTextSize:(j == 0 ? 16.0 : 24.0)];
+		for (i = 0; i < 4; i++)
+		{
+			[theWindow setFrameOrigin:NSMakePoint(	i % 2 == 0 ? NSMinX(theScreen) : NSMaxX(theScreen) - 120.0,
+													i / 2 == 0 ? NSMinY(theScreen) : NSMaxY(theScreen) - 40.0)];
+			[theWindow orderFront:nil];
+			PutPointer(NSMakePoint(NSMidX([theWindow frame]), NSMidY([theWindow frame])));
+			CHECK(TimeUntil(theText, 2.5) >= 0.0, @"the button in corner %u explains itself (%@)", i + 1, Shown());
+			CheckPlace([NSString stringWithFormat:@"corner %u, type of %g points", i + 1, [Explainer() textSize]], ScreenFrame(theButton), false);
+			if (i == 1)
+				WritePicture(aPictureFolder, [NSString stringWithFormat:@"explanation-in-a-corner-%g-points.png", [Explainer() textSize]]);
+			[theWindow orderOut:nil];
+			PutPointer(EmptyPoint());
+			RunFor(0.15);
+		}
+	}
+	[Explainer() setTextSize:16.0];
+}
+
+
+#pragma mark -
+#pragma mark 8.  the choices
+
+static void TestChoices(NSString *aPictureFolder)
+{
+	NSString				*theText	= [[gControls objectAtIndex:0] itsText];
+	NSUserDefaults			*theDefaults	= [NSUserDefaults standardUserDefaults];
+	__block unsigned int	theNumNotices	= 0;
+	id						theObserver;
+	double					theTime,
+							theWidths[NUM_EXPLANATION_SIZES];
+	unsigned int			i;
+
+	printf("8.  The choices of the Preferences\n");
+	gStep = "the choices";
+	theObserver = [[NSNotificationCenter defaultCenter] addObserverForName:CurvedSpacesExplanationsDidChangeNotification object:nil queue:nil
+						usingBlock:^(NSNotification *aNotification)
+						{
+							(void) aNotification;
+							theNumNotices++;
+						}];
+	for (i = 0; i < NUM_EXPLANATION_DELAYS; i++)
+	{
+		[Explainer() setDelay:gExplanationDelays[i].itsValue];
+		CHECK([theDefaults doubleForKey:@"HoverExplanations.Delay"] == gExplanationDelays[i].itsValue, @"the delay %g is kept", gExplanationDelays[i].itsValue);
+		PutPointer(MiddleOf(gButton));
+		theTime = TimeUntil(theText, 4.0);
+		CHECK(theTime >= gExplanationDelays[i].itsValue - 0.03 && theTime <= gExplanationDelays[i].itsValue + 1.0,
+			@"“%s”:  it shows after %.3f seconds", gExplanationDelays[i].itsTitle, theTime);
+		PutPointer(EmptyPoint());
+		RunFor(0.15);
+	}
+	[Explainer() setDelay:0.5];
+
+	for (i = 0; i < NUM_EXPLANATION_SIZES; i++)
+	{
+		[Explainer() setTextSize:gExplanationSizes[i].itsValue];
+		CHECK([theDefaults doubleForKey:@"HoverExplanations.TextSize"] == gExplanationSizes[i].itsValue, @"the type's size %g is kept", gExplanationSizes[i].itsValue);
+		PutPointer(MiddleOf(gButton));
+		CHECK(TimeUntil(theText, 2.5) >= 0.0, @"it shows in type of %g points", gExplanationSizes[i].itsValue);
+		theWidths[i] = [Explainer() shownFrame].size.width;
+		CHECK(i == 0 || theWidths[i] > theWidths[i - 1], @"in larger type the box is larger (%g after %g)", theWidths[i], i > 0 ? theWidths[i - 1] : 0.0);
+		PutPointer(EmptyPoint());
+		RunFor(0.15);
+	}
+	printf("    the box is %.0f, %.0f, %.0f and %.0f points wide in the four sizes\n", theWidths[0], theWidths[1], theWidths[2], theWidths[3]);
+	[Explainer() setTextSize:16.0];
+	CHECK(theNumNotices == NUM_EXPLANATION_DELAYS + NUM_EXPLANATION_SIZES + 2, @"each choice is announced (%u notices)", theNumNotices);
+
+	//	The switch does what the key does.
+	[Explainer() setOn:false];
+	CHECK( ! [Explainer() isOn] && [Explainer() shownMessage] == nil, @"the switch turns them off, without a message");
+	PutPointer(MiddleOf(gButton));
+	RunFor(0.9);
+	CHECK([Explainer() shownExplanation] == nil, @"and nothing explains itself (%@)", Shown());
+	[Explainer() setOn:true];
+	CHECK(TimeUntil(theText, 2.5) >= 0.0, @"the switch turns them on again (%@)", Shown());
+	CHECK(theNumNotices == NUM_EXPLANATION_DELAYS + NUM_EXPLANATION_SIZES + 4, @"both announced (%u notices)", theNumNotices);
+	[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
+
+	//	Light and dark
+	gStep = "light and dark";
+	for (NSAppearanceName theName in @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua])
+	{
+		[NSApp setAppearance:[NSAppearance appearanceNamed:theName]];
+		PutPointer(EmptyPoint());
+		RunFor(0.3);
+		PutPointer(MiddleOf(gButton));
+		CHECK(TimeUntil(theText, 2.5) >= 0.0, @"it shows in %@", theName);
+		WritePicture(aPictureFolder, ([theName isEqualToString:NSAppearanceNameAqua] ? @"explanation-light.png" : @"explanation-dark.png"));
+	}
+	[NSApp setAppearance:nil];
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+}
+
+
+#pragma mark -
+#pragma mark 9.  the Help menu's item
+
+static void TestHelpMenu(void)
+{
+	NSMenu		*theMenuBar	= [[NSMenu alloc] initWithTitle:@""],
+				*theHelpMenu	= [[NSMenu alloc] initWithTitle:@"Help"];
+	NSMenuItem	*theTitleItem,
+				*theItem;
+	unsigned int	theNumPresses	= gTarget->itsNumPresses;
+
+	printf("9.  The Help menu's item\n");
+	gStep = "the Help menu's item";
+	[theMenuBar addItem:[[NSMenuItem alloc] initWithTitle:@"test-explainer" action:NULL keyEquivalent:@""]];
+	[[theMenuBar itemAtIndex:0] setSubmenu:[[NSMenu alloc] initWithTitle:@"test-explainer"]];
+	theTitleItem = [[NSMenuItem alloc] initWithTitle:@"Help" action:NULL keyEquivalent:@""];
+	[theMenuBar addItem:theTitleItem];
+	[theTitleItem setSubmenu:theHelpMenu];
+	theItem = [theHelpMenu addItemWithTitle:@"Hover Explanations" action:@selector(pressed:) keyEquivalent:@""];
+	[theItem setTarget:gTarget];
+	[NSApp setMainMenu:theMenuBar];
+	[Explainer() setMenuItem:theItem];
+	RunFor(0.1);
+
+	CHECK([[theItem keyEquivalent] length] == 0, @"at rest the item has no key, so that the menus leave \\ alone");
+	CHECK( ! [theMenuBar performKeyEquivalent:KeyEvent('\\', 42, 0, false)], @"and the menus don't take it");
+	CHECK([[theItem keyEquivalent] length] == 0 && gTarget->itsNumPresses == theNumPresses, @"nor does looking for its key give it one");
+	CHECK([theHelpMenu delegate] == (id) Explainer(), @"the explanations hear when the Help menu opens");
+	[[theHelpMenu delegate] menuWillOpen:theHelpMenu];
+	CHECK([[theItem keyEquivalent] isEqualToString:@"\\"] && [theItem keyEquivalentModifierMask] == 0, @"while the menu is open, the item shows its key (“%@”)", [theItem keyEquivalent]);
+	[[theHelpMenu delegate] menuDidClose:theHelpMenu];
+	CHECK([[theItem keyEquivalent] length] == 0, @"and once it's closed, the item has none again");
+
+	PRESS_BACKSLASH();
+	CHECK( ! [Explainer() isOn] && gTarget->itsNumPresses == theNumPresses, @"with the menu bar in place, \\ still turns the explanations off");
+	PRESS_BACKSLASH();
+	CHECK([Explainer() isOn], @"and on");
+}
+
+
+#pragma mark -
+#pragma mark 10.  the cost, and a program that is hidden
+
+static double ProcessorTime(void)
+{
+	struct rusage	theUsage;
+
+	getrusage(RUSAGE_SELF, &theUsage);
+	return (double) theUsage.ru_utime.tv_sec + 1e-6 * (double) theUsage.ru_utime.tv_usec
+		 + (double) theUsage.ru_stime.tv_sec + 1e-6 * (double) theUsage.ru_stime.tv_usec;
+}
+
+static void TestCost(void)
+{
+	double			theOn,
+					theOff,
+					theStart;
+	unsigned int	i;
+
+	printf("10.  The cost, and a program that is hidden\n");
+	gStep = "the cost";
+	PutPointer(MiddleOf(gTable));
+	RunFor(1.0);
+	theStart = Now();
+	for (i = 0; i < 200; i++)
+		(void) [Explainer() explanationAtPoint:MiddleOf(gTable) controlFrame:NULL];
+	printf("    finding the control under the pointer takes %.3f ms\n", 1000.0 * (Now() - theStart) / 200.0);
+	theStart	= ProcessorTime();
+	RunFor(3.0);
+	theOn		= (ProcessorTime() - theStart) / 3.0;
+	[Explainer() setOn:false];
+	RunFor(0.3);
+	theStart	= ProcessorTime();
+	RunFor(3.0);
+	theOff		= (ProcessorTime() - theStart) / 3.0;
+	[Explainer() setOn:true];
+	printf("    with the explanations on the program takes %.1f%% of one processor core at rest, and off %.1f%%\n", 100.0 * theOn, 100.0 * theOff);
+	CHECK(theOn - theOff < 0.05, @"the explanations take less than a twentieth of one processor core (%.1f%%)", 100.0 * (theOn - theOff));
+
+	gStep = "a hidden program";
+	PutPointer(MiddleOf(gButton));
+	CHECK(TimeUntil([[gControls objectAtIndex:0] itsText], 2.5) >= 0.0, @"the button explains itself (%@)", Shown());
+	[NSApp hide:nil];
+	CHECK(WaitFor(^bool{ return [Explainer() shownExplanation] == nil; }, 2.0), @"a program that is hidden explains nothing (%@)", Shown());
+}
+
+
+#pragma mark -
+
+int main(int argc, const char *argv[])
+{
+	@autoreleasepool
+	{
+		NSString	*thePictures	= nil,
+					*theDomain		= [[NSBundle mainBundle] bundleIdentifier];
+		int			i;
+
+		for (i = 1; i < argc; i++)
+		{
+			if (strcmp(argv[i], "--pictures") == 0 && i + 1 < argc)
+				thePictures = @(argv[++i]);
+			else
+			{
+				printf("usage:  test-explainer [--pictures <folder>]\n");
+				return 2;
+			}
+		}
+		if (theDomain == nil)
+			theDomain = [[NSProcessInfo processInfo] processName];
+		setvbuf(stdout, NULL, _IOLBF, 0);
+
+		[[NSUserDefaults standardUserDefaults] removePersistentDomainForName:theDomain];
+		[NSApplication sharedApplication];
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+		[NSApp finishLaunching];
+
+		printf("The hover explanations on a Mac\n");
+		for (NSScreen *theScreen in [NSScreen screens])
+			printf("    a screen %s, of which windows may take %s, %g pixels to a point\n", [NSStringFromRect([theScreen frame]) UTF8String],
+				[NSStringFromRect([theScreen visibleFrame]) UTF8String], [theScreen backingScaleFactor]);
+		if ([[NSScreen screens] count] == 0)
+		{
+			printf("    this Mac has no screen\n");
+			return 4;
+		}
+
+		[NSApp activateIgnoringOtherApps:YES];
+		if ( ! WaitFor(^bool{ return [NSApp isActive]; }, 3.0) )
+		{
+			[[NSRunningApplication currentApplication] activateWithOptions:NSApplicationActivateAllWindows];
+			if ( ! WaitFor(^bool{ return [NSApp isActive]; }, 3.0) )
+			{
+				printf("    the test program didn't come to the front (in front is %s)\n",
+					[[[[NSWorkspace sharedWorkspace] frontmostApplication] localizedName] UTF8String]);
+				return 4;
+			}
+		}
+
+		//	A test that hangs says where.
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(HANG_TIME * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+			printf("    FAILED:  the test hangs at:  %s\n", gStep);
+			fflush(stdout);
+			_exit(1);
+		});
+
+		if (thePictures != nil)
+			[[NSFileManager defaultManager] createDirectoryAtPath:thePictures withIntermediateDirectories:YES attributes:nil error:NULL];
+		MakeWindow();
+		[Explainer() start];
+
+		TestStart();
+		TestKinds(thePictures);
+		TestComingBack();
+		TestKey();
+		TestTabKey();
+		printf("6.  A popover, a sheet, an alert and a menu\n");
+		TestPopover();
+		TestSheet();
+		TestAlert(thePictures);
+		TestMenu(thePictures);
+		TestCorners(thePictures);
+		TestChoices(thePictures);
+		TestHelpMenu();
+		TestCost();
+
+		[[NSUserDefaults standardUserDefaults] removePersistentDomainForName:theDomain];
+		printf("hover explanations on a Mac:  %u checks, %u failed\n", gChecks, gFailures);
+		if (gFailures == 0)
+			printf("ALL OF THE CHECKS PASSED.\n");
+		return gFailures == 0 ? 0 : 1;
+	}
+}

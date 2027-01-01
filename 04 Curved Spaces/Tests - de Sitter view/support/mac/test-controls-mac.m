@@ -12,7 +12,9 @@
 //		Command-+, and keys of every kind (letters with and without Shift, digits, punctuation,
 //		arrows, F keys, Return, Delete, Forward Delete, Home, End, Page Up and Page Down),
 //		pressed as the system makes a key press from the key's code (since version 6.3.4);
-//		and a key press, as AppKit reports it, gives the key as the settings keep it;
+//		and a key press, as AppKit reports it, gives the key as the settings keep it;  but the
+//		menus leave the key of Hover Explanations alone (since version 6.3.15), which is "\", so
+//		that it can be typed in a box (test 26 presses it);
 //	3.	the settings kept in the preferences:  read back by a new copy of the program, a key
 //		given to one command taken from another, keys that macOS keeps refused, the defaults
 //		restored, and the text that Export… writes read back by Import…;
@@ -436,6 +438,23 @@ static void CheckMenuKeys(
 	{
 		theKey			= aKeys->itsKeys[i];
 		theEquivalent	= KeyEquivalentForShortcut(theKey, &theMask);
+		if ((Command) i == CommandHoverExplanations)
+		{
+			//	Version 6.3.15:  CurvedSpacesExplainer.m looks for this key itself.  As an item's key
+			//	equivalent, a key without Command would be taken from every box that is being typed in.
+			CHECK([[someItems[i] keyEquivalent] length] == 0 && [someItems[i] keyEquivalentModifierMask] == 0,
+				@"%s:  “%@” has no key equivalent (“%@”)", aWhat, Title((Command) i), [someItems[i] keyEquivalent]);
+			if (theKey.itsKey != 0)
+			{
+				CHECK(ShortcutsAreEqual(ShortcutFromEvent(KeyEventForShortcut(theKey)), theKey)
+					&& ShortcutsAreEqual(ShortcutFromEvent(SystemKeyEventForShortcut(theKey)), theKey),
+					@"%s:  pressing %@ gives %@ and, when the system makes the key press, %@", aWhat, Shown(theKey),
+					Shown(ShortcutFromEvent(KeyEventForShortcut(theKey))), Shown(ShortcutFromEvent(SystemKeyEventForShortcut(theKey))));
+				theItem = PressKey(aMenuBar, theKey, &theHandled);
+				CHECK( ! theHandled && theItem == nil, @"%s:  the menus leave %@ alone", aWhat, Shown(theKey));
+			}
+			continue;
+		}
 		CHECK([[someItems[i] keyEquivalent] isEqualToString:theEquivalent]
 			&& [someItems[i] keyEquivalentModifierMask] == theMask,
 			@"%s:  “%@” has the key equivalent “%@” (mask %lx), not %@",

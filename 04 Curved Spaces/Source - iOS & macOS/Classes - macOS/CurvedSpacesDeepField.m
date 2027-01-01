@@ -4207,8 +4207,9 @@ static NSString *ObjectTypeText(NSString *aType)
 	//	The arrow keys move the field a quarter of the view;  + and - zoom the main view, and the field with
 	//	it, as scrolling does;  0 brings the field's center back to the middle, as a double-click does.
 	//	Since version 6.2.2, in the viewer mode, + and - zoom the field itself, 0 shows the whole field, 1 its
-	//	pixels one to a screen pixel, and Space, R, ] and [ stop and start the continuous zoom, reverse it,
-	//	and make it faster and slower.
+	//	pixels one to a screen pixel, and Space, R, > and < stop and start the continuous zoom, reverse it,
+	//	and make it faster and slower.  (Until version 6.3.14, ] and [ did that.  The key beside ], "\", now
+	//	turns the hover explanations on and off, and a key that steers may not sit beside that one.)
 	NSString	*theKeys	= [anEvent charactersIgnoringModifiers];
 	unichar		k			= ([theKeys length] > 0 ? [theKeys characterAtIndex:0] : 0);
 	NSRect		theBounds	= [self bounds];
@@ -4231,8 +4232,10 @@ static NSString *ObjectTypeText(NSString *aType)
 			case ' ':	[self setZoomSpeed:(_zoomSpeed != 0.0 ? 0.0 : _lastZoomSpeed)];	return;
 			case 'r':
 			case 'R':	[self setZoomSpeed:-(_zoomSpeed != 0.0 ? _zoomSpeed : _lastZoomSpeed)];	return;
-			case ']':	[self changeZoomSpeedBy:DEEP_FIELD_ZOOM_SPEED_STEP];				return;
-			case '[':	[self changeZoomSpeedBy:1.0 / DEEP_FIELD_ZOOM_SPEED_STEP];			return;
+			case '>':	//	with or without Shift
+			case '.':	[self changeZoomSpeedBy:DEEP_FIELD_ZOOM_SPEED_STEP];				return;
+			case '<':
+			case ',':	[self changeZoomSpeedBy:1.0 / DEEP_FIELD_ZOOM_SPEED_STEP];			return;
 			default:	break;	//	the arrow keys, as always
 		}
 	}
@@ -6064,7 +6067,7 @@ static NSString *ZoomPercentText(double aPercent)
 	[itsViewerCheckbox setAutoresizingMask:NSViewMinYMargin];
 	[itsViewerCheckbox setToolTip:@"The field zooms on its own, apart from the main view:  scroll or pinch to zoom about the pointer, "
 								  @"drag to move it, and zoom continuously with the buttons.  Keys:  Space stops and goes on, R reverses, "
-								  @"] and [ speed up and slow down, + and - zoom a step, 0 shows the whole field, and 1 one pixel of the "
+								  @"> and < speed up and slow down, + and - zoom a step, 0 shows the whole field, and 1 one pixel of the "
 								  @"image to a pixel of the screen."];
 	[aView addSubview:itsViewerCheckbox];
 
@@ -6099,7 +6102,7 @@ static NSString *ZoomPercentText(double aPercent)
 	[itsSpeedSlider setContinuous:YES];
 	[itsSpeedSlider setAutoresizingMask:NSViewMinYMargin];
 	[itsSpeedSlider setToolTip:@"How fast the field zooms:  from a doubling of its size every 20 seconds to two doublings a second.  "
-							   @"] and [ change it too."];
+							   @"> and < change it too."];
 	[aView addSubview:itsSpeedSlider];
 
 	itsWholeFieldButton = [NSButton buttonWithTitle:@"Whole Field" target:self action:@selector(showWholeField:)];

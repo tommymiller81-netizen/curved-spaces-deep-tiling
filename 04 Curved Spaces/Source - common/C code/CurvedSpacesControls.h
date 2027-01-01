@@ -134,6 +134,7 @@ typedef enum
 
 	CommandHowToFly,
 	CommandCheatSheet,
+	CommandHoverExplanations,		//	version 6.3.15
 	CommandContact,
 	CommandThankTranslators,
 	CommandThankNSF,
@@ -187,7 +188,8 @@ typedef enum
 {
 	ShortcutOK,
 	ShortcutEmpty,				//	no key
-	ShortcutNeedsCommand,		//	a menu command's key needs the Command or Control key (or is an F key)
+	ShortcutNeedsCommand,		//	a menu command's key needs the Command or Control key (or is an F key),
+								//	but for the hover explanations' (version 6.3.15)
 	ShortcutNoCommandInView,	//	a key for flying may not use the Command key, which the menus take
 	ShortcutKeptByProgram,		//	Escape and Tab, which the program's windows need
 	ShortcutKeptByMacOS			//	Command-Space, Command-Tab, Control-arrows and the like

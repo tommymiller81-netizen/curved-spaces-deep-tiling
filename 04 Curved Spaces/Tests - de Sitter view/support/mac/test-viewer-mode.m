@@ -52,7 +52,8 @@
 //			-I "Source - common" -I "Source - common/C code" -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
 //			-I ../Shared -I "../Shared/Geometry Games Classes - iOS-macOS" -I "../Shared/Geometry Games Classes - macOS" \
 //			-I "../Shared/Geometry Games Utilities" \
-//			"$S/Classes - macOS/CurvedSpacesDeepField.m" "Tests - de Sitter view/support/mac/test-viewer-mode.m" \
+//			"$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+//			"Tests - de Sitter view/support/mac/test-viewer-mode.m" \
 //			-o /tmp/test-viewer-mode
 //		/tmp/test-viewer-mode [--pictures <folder>]
 //
@@ -239,10 +240,20 @@ static void TestView(void)
 	Check([v zoomSpeed] == 0.0 && [v lastZoomSpeed] == -0.5, @"Space stops, and keeps the speed");
 	[v keyDown:KeyEvent(@"R")];
 	Check([v zoomSpeed] == 0.5, @"R, stopped, goes the other way");
+	//	(Since version 6.3.15, > and <, with or without Shift, in place of ] and [, which sit beside the key
+	//	that turns the hover explanations on and off.)
+	[v keyDown:KeyEvent(@">")];
+	Check(Near([v zoomSpeed], 0.75, 1e-12), [NSString stringWithFormat:@"> speeds up (%.4f)", [v zoomSpeed]]);
+	[v keyDown:KeyEvent(@"<")];
+	Check(Near([v zoomSpeed], 0.5, 1e-12), [NSString stringWithFormat:@"< slows down (%.4f)", [v zoomSpeed]]);
+	[v keyDown:KeyEvent(@".")];
+	Check(Near([v zoomSpeed], 0.75, 1e-12), [NSString stringWithFormat:@"without Shift, the same key speeds up too (%.4f)", [v zoomSpeed]]);
+	[v keyDown:KeyEvent(@",")];
+	Check(Near([v zoomSpeed], 0.5, 1e-12), [NSString stringWithFormat:@"and the other slows down (%.4f)", [v zoomSpeed]]);
 	[v keyDown:KeyEvent(@"]")];
-	Check(Near([v zoomSpeed], 0.75, 1e-12), [NSString stringWithFormat:@"] speeds up (%.4f)", [v zoomSpeed]]);
 	[v keyDown:KeyEvent(@"[")];
-	Check(Near([v zoomSpeed], 0.5, 1e-12), [NSString stringWithFormat:@"[ slows down (%.4f)", [v zoomSpeed]]);
+	[v keyDown:KeyEvent(@"\\")];
+	Check([v zoomSpeed] == 0.5, [NSString stringWithFormat:@"], [ and \\ do nothing (%.4f)", [v zoomSpeed]]);
 	[v keyDown:KeyEvent(@" ")];
 	[v setPointsPerPixel:1.0];
 	[v keyDown:KeyEvent(@"+")];

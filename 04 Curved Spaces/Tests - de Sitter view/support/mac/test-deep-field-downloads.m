@@ -52,7 +52,8 @@
 //			-I ../Shared -I "../Shared/Geometry Games Classes - iOS-macOS" -I "../Shared/Geometry Games Classes - macOS" \
 //			-I "../Shared/Geometry Games Utilities" \
 //			-Wl,-sectcreate,__TEXT,__info_plist,"$T/test-deep-field-downloads-Info.plist" \
-//			"$S/Classes - macOS/CurvedSpacesDeepField.m" "$T/test-deep-field-downloads.m" \
+//			"$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+//			"$T/test-deep-field-downloads.m" \
 //			-o /tmp/test-deep-field-downloads
 //		/tmp/test-deep-field-downloads --server "$T/download-test-server.py" [--live]
 //

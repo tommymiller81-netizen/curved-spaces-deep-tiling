@@ -8,6 +8,8 @@
 //	every menu key now comes from the settings (CurvedSpacesSettings.m), and a game controller flies too.
 //	Modified December 2026 (version 6.3.7):  added the Space menu's saved views (CurvedSpacesSavedViews.m).
 //	Modified December 2026 (version 6.3.14):  added Window > Maps (CurvedSpacesMapsWindow.m).
+//	Modified January 2027 (version 6.3.15):  added the hover explanations (CurvedSpacesExplainer.m)
+//	and Help > Hover Explanations, which turns them on or off, as the "\" key does.
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
@@ -15,6 +17,7 @@
 #import "CurvedSpacesSettings.h"		//	version 6.3.3
 #import "CurvedSpacesGamepad.h"			//	version 6.3.3
 #import "CurvedSpacesSavedViews.h"		//	version 6.3.7
+#import "CurvedSpacesExplainer.h"		//	version 6.3.15
 #import "GeometryGamesUtilities-Mac.h"
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -104,6 +107,10 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	the window has been used on this Mac, beginning half a minute after the program starts.
 	[[DeepFieldPreparer sharedPreparer] setEnabled:true];
 	[[DeepFieldPreparer sharedPreparer] startAfter:DEEP_FIELD_AHEAD_DELAY];
+
+	//	Added January 2027 (version 6.3.15):  what each button, list and box does, when the pointer rests on it.
+	[[CurvedSpacesExplainer sharedExplainer] setMenuItem:MenuItemForCommand([NSApp mainMenu], CommandHoverExplanations)];
+	[[CurvedSpacesExplainer sharedExplainer] start];
 	
 	//	Modified November 2026 (version 6):  How to Fly opens at every launch,
 	//	just after the Deep Tiling panel, beside it.
@@ -140,6 +147,14 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	UNUSED_PARAMETER(sender);
 
 	[[CurvedSpacesCheatSheetController sharedController] showCheatSheet];
+}
+
+- (void)commandHoverExplanations:(id)sender
+{
+	//	Added January 2027 (version 6.3.15):  on if they were off, off if they were on.
+	UNUSED_PARAMETER(sender);
+
+	[[CurvedSpacesExplainer sharedExplainer] switchOnOrOff];
 }
 
 - (void)controlsDidChange:(NSNotification *)aNotification
@@ -533,6 +548,10 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 		//	Added December 2026 (version 6.3.3, English only)
 		[theMenu addItemWithTitle:@"Cheat Sheet"
 			action:@selector(commandCheatSheet:) keyEquivalent:@""];
+		//	Added January 2027 (version 6.3.15, English only):  checked while they are on.  Its key shows
+		//	while the menu is open (see -setMenuItem: in CurvedSpacesExplainer.h).
+		[theMenu addItemWithTitle:@"Hover Explanations"
+			action:@selector(commandHoverExplanations:) keyEquivalent:@""];
 		[theMenu addItem:MenuItemWithTitleActionTag(
 					GetLocalizedTextAsNSString(gHelpInfo[HelpContact].itsTitleKey),
 					@selector(commandHelp:),
@@ -578,6 +597,13 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	if (theAction == @selector(commandSettings:)
 	 || theAction == @selector(commandCheatSheet:))
 		return YES;
+
+	//	Added January 2027 (version 6.3.15)
+	if (theAction == @selector(commandHoverExplanations:))
+	{
+		[aMenuItem setState:([[CurvedSpacesExplainer sharedExplainer] isOn] ? NSControlStateValueOn : NSControlStateValueOff)];
+		return YES;
+	}
 
 	return [super validateMenuItem:aMenuItem];
 }

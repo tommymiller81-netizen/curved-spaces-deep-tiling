@@ -89,6 +89,7 @@ const CommandInfo	gCommandInfo[NumCommands] =
 	//	Help (commandHelp:'s tags are the HelpType values in CurvedSpacesAppDelegate-Mac.m)
 	{"help.how-to-fly",				"How to Fly",							MenuHelp,	NULL,	"commandHelp:",					1,	NONE			},
 	{"help.cheat-sheet",			"Cheat Sheet",							MenuHelp,	NULL,	"commandCheatSheet:",			-1,	{'/', CMD}		},
+	{"help.hover-explanations",		"Hover Explanations",					MenuHelp,	NULL,	"commandHoverExplanations:",	-1,	{'\\', 0}		},	//	version 6.3.15
 	{"help.contact",				"Contact",								MenuHelp,	NULL,	"commandHelp:",					2,	NONE			},
 	{"help.translators",			"Translators",							MenuHelp,	NULL,	"commandHelp:",					3,	NONE			},
 	{"help.nsf",					"NSF",									MenuHelp,	NULL,	"commandHelp:",					4,	NONE			}
@@ -286,9 +287,13 @@ ShortcutCheck CheckShortcut(
 	if (CommandIsMenuItem(aCommand))
 	{
 		//	A menu key without Command or Control would take that key from every window,
-		//	the Deep Tiling panel's text boxes included.  The F keys are the exception.
+		//	the Deep Tiling panel's text boxes included.  The F keys are an exception.
+		//	So is the key that turns the hover explanations on or off (version 6.3.15):  the menu
+		//	doesn't take it, but KeySwitchesExplanations() does, which leaves the text boxes alone.
+		//	It may be any key that types a character (not the arrows, say, which move in a list).
 		if ((aShortcut.itsModifiers & (KEY_COMMAND | KEY_CONTROL)) == 0
-		 && ! (aShortcut.itsKey >= KEY_F1 && aShortcut.itsKey <= KEY_F35))
+		 && ! (aShortcut.itsKey >= KEY_F1 && aShortcut.itsKey <= KEY_F35)
+		 && ! (aCommand == CommandHoverExplanations && ! KeyTypesNoCharacter(aShortcut.itsKey)))
 		{
 			return ShortcutNeedsCommand;
 		}
@@ -1457,7 +1462,7 @@ unsigned int ReadSettingsText(
 //	only to estimate how many lines each takes;  WriteCheatSheet() then writes the page at a size
 //	that fits.  Every other size on the page is in em, so the body's font size alone sets the scale.
 //	The estimate errs on the long side:  with the default settings it comes to 52.1 lines, where
-//	Chromium lays out 49.8 (December 2026, version 6.3.14, Liberation Sans, a letter page with
+//	Chromium lays out 50.1 (January 2027, version 6.3.15, Liberation Sans, a letter page with
 //	half-inch margins, the page then 87% full).  WebKit's type on a Mac is wider:  there the page of
 //	version 6.3.13, 50.7 lines as estimated, left room for 3.8 more.  On a Mac, test 15 prints the
 //	page with WebKit, as the program does, and checks that it takes one sheet, with the default
@@ -1608,6 +1613,7 @@ static const char *MeaningOfPadCommand(
 		case CommandWireframes:			return "Wireframes, on or off";	//	version 6.3.10
 		case CommandNormalFieldOfView:	return "Field of view back to 90\u00B0";
 		case CommandDeepTilingPanel:	return "Show or hide the Deep Tiling panel";
+		case CommandHoverExplanations:	return "Hover explanations, on or off";	//	version 6.3.15
 		default:						return gCommandInfo[aCommand].itsTitle;
 	}
 }
@@ -1652,7 +1658,7 @@ static void WriteSheetColumns(
 	if (theCount == 0)
 		SheetRow(aSheet, "", "No keys are set for flying.");
 	Append(&aSheet->itsText, "</table>\n");
-	SheetParagraph(aSheet, "note", "Click the main view first, so that it gets the keys.");
+	SheetParagraph(aSheet, "note", "Click the main view first, so that it gets the keys.  Help \u203A How to Fly says more.");
 
 	//	The game controller
 	SheetHeading(aSheet, false, false, "Flying with an Xbox controller", NULL);
@@ -1712,15 +1718,26 @@ static void WriteSheetColumns(
 
 	//	A few words on where things are
 	SheetHeading(aSheet, false, false, "Good to know", NULL);
+	SheetStartParagraph(aSheet, NULL);	//	version 6.3.15
+	Append(&aSheet->itsText, "Rest the pointer on any button to read what it does.  ");
+	if (aKeys->itsKeys[CommandHoverExplanations].itsKey != 0)
+	{
+		ShortcutDisplayText(aKeys->itsKeys[CommandHoverExplanations], theTitle, sizeof(theTitle));
+		AppendEscaped(&aSheet->itsText, theTitle);
+	}
+	else
+		Append(&aSheet->itsText, "Help \u203A Hover Explanations");
+	Append(&aSheet->itsText, " turns the explanations on or off.");
+	SheetEndParagraph(aSheet);
 	SheetStartParagraph(aSheet, NULL);
 	Append(&aSheet->itsText, "Settings\u2026");
 	SheetKeyInText(aSheet, aKeys, CommandSettings);
-	Append(&aSheet->itsText, " changes any key or controller button.  Restore Defaults there puts them back.");
+	Append(&aSheet->itsText, " has the Preferences, and changes any key or controller button.");
 	SheetEndParagraph(aSheet);
 	SheetStartParagraph(aSheet, NULL);
 	Append(&aSheet->itsText, "The Deep Tiling panel");
 	SheetKeyInText(aSheet, aKeys, CommandDeepTilingPanel);
-	Append(&aSheet->itsText, " holds the space\u2019s settings:  depth, objects, light, the de Sitter view.");
+	Append(&aSheet->itsText, " holds the space\u2019s settings.");
 	SheetEndParagraph(aSheet);
 	SheetStartParagraph(aSheet, NULL);	//	version 6.3.14
 	Append(&aSheet->itsText, "Window \u203A Maps");
@@ -1732,13 +1749,6 @@ static void WriteSheetColumns(
 	Append(&aSheet->itsText, "Window \u203A Deep Field");
 	SheetKeyInText(aSheet, aKeys, CommandDeepField);
 	Append(&aSheet->itsText, " shows a telescope\u2019s field at the view\u2019s scale.");
-	SheetEndParagraph(aSheet);
-	SheetStartParagraph(aSheet, NULL);
-	Append(&aSheet->itsText, "Help \u203A How to Fly");
-	SheetKeyInText(aSheet, aKeys, CommandHowToFly);
-	Append(&aSheet->itsText, " says more.  Help \u203A Cheat Sheet");
-	SheetKeyInText(aSheet, aKeys, CommandCheatSheet);
-	Append(&aSheet->itsText, " prints this page with your keys.");
 	SheetEndParagraph(aSheet);
 
 	Append(&aSheet->itsText, "</div>\n</div>\n");
@@ -1842,7 +1852,8 @@ size_t WriteCheatSheet(
 	WriteSheetColumns(&theSheet, aKeys, aPad);
 
 	Append(&theSheet.itsText,
-		"<p class=\"foot\">Curved Spaces is by Jeff Weeks (www.geometrygames.org).  The deep tiling version"
+		"<p class=\"foot\">Help \u203A Cheat Sheet prints this page with your own keys.  Curved Spaces is by"
+		" Jeff Weeks (www.geometrygames.org).  The deep tiling version"
 		" is by Thomas E. Miller, 2026, under the GNU General Public License, version 2 or later.</p>\n"
 		"</body>\n"
 		"</html>\n");

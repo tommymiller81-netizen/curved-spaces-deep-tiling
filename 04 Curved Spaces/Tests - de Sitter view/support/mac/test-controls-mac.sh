@@ -56,9 +56,12 @@ C_SOURCES=(
 	"$TESTS/support/harness.c"
 )
 
-#	The program's own macOS code for the keys and the controller, and the test.
+#	The program's own macOS code for the keys and the controller (since version 6.3.15 with the
+#	hover explanations, which the Settings window uses), and the test.
 OBJC_SOURCES=(
 	"$APPLE/Classes - macOS/CurvedSpacesSettings.m"
+	"$APPLE/Classes - macOS/CurvedSpacesExplained.m"
+	"$APPLE/Classes - macOS/CurvedSpacesExplainer.m"
 	"$APPLE/Classes - macOS/CurvedSpacesGamepad.m"
 	"$HERE/test-controls-mac.m"
 )

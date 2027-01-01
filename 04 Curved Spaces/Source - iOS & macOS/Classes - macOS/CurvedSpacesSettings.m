@@ -3,6 +3,7 @@
 //	Added December 2026 (Curved Spaces Deep Tiling, version 6.3.3).  See CurvedSpacesSettings.h.
 
 #import "CurvedSpacesSettings.h"
+#import "CurvedSpacesExplainer.h"
 #import "CurvedSpacesGamepad.h"
 #import <WebKit/WebKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -387,6 +388,14 @@ void ApplyKeysToMenu(
 			continue;
 
 		theKey = KeyEquivalentForShortcut(aKeys->itsKeys[i], &theMask);
+		if (i == CommandHoverExplanations)
+		{
+			//	Added January 2027 (version 6.3.15):  its key has no Command key with it, and a menu would
+			//	take such a key from every box that the user types in.  The explainer watches for the key
+			//	itself, and shows it in the Help menu while that is open (CurvedSpacesExplainer.m).
+			theKey	= @"";
+			theMask	= 0;
+		}
 		[theItem setKeyEquivalent:theKey];
 		[theItem setKeyEquivalentModifierMask:theMask];
 	}
@@ -1030,6 +1039,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 
 							return (theSelf != nil ? [theSelf recordEvent:anEvent] : anEvent);
 						}];
+	[[CurvedSpacesExplainer sharedExplainer] setWaitsForKey:true];	//	version 6.3.15:  "\" may be the new key
 	[self reloadKeyRowForCommand:aCommand];
 }
 
@@ -1042,6 +1052,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		[NSEvent removeMonitor:itsKeyMonitor];
 		itsKeyMonitor = nil;
 	}
+	[[CurvedSpacesExplainer sharedExplainer] setWaitsForKey:false];
 	theCommand			= itsRecordingCommand;
 	itsRecordingCommand	= CommandNone;
 	if (theCommand != CommandNone)

@@ -30,7 +30,8 @@
 //			-I "Source - common" -I "Source - common/C code" -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
 //			-I ../Shared -I "../Shared/Geometry Games Classes - iOS-macOS" -I "../Shared/Geometry Games Classes - macOS" \
 //			-I "../Shared/Geometry Games Utilities" \
-//			"$S/Classes - macOS/CurvedSpacesDeepField.m" "Tests - de Sitter view/support/mac/test-deep-field-files.m" \
+//			"$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+//			"Tests - de Sitter view/support/mac/test-deep-field-files.m" \
 //			-o /tmp/test-deep-field-files
 //		/tmp/test-deep-field-files
 //
