@@ -106,6 +106,8 @@ jobs:
   #   Since version 6.3.18 two Macs do this, one with the macOS that GitHub gives when none is
   #   named (macOS 26) and one with macOS 27 (GitHub's name for it is xcode-27), because how the
   #   windows look depends on much that the Mac itself does, and that may change with each macOS.
+  #   The one with macOS 27 is dark, and its scroll bars show only while one scrolls, as on a Mac
+  #   with a trackpad.  The other is as GitHub gives it:  light, with scroll bars that always show.
   macos:
     name: Tests and build on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
@@ -129,6 +131,12 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
           clang --version
           python3 --version
+
+      - name: Make this Mac dark, with scroll bars that show only while one scrolls
+        if: matrix.system == 'xcode-27'
+        run: |
+          defaults write -g AppleInterfaceStyle -string Dark
+          defaults write -g AppleShowScrollBars -string WhenScrolling
 
       - name: Run the tests (full set)
         run: |
@@ -454,6 +462,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Make this Mac dark, with scroll bars that show only while one scrolls
+        if: matrix.system == 'xcode-27'
+        run: |
+          defaults write -g AppleInterfaceStyle -string Dark
+          defaults write -g AppleShowScrollBars -string WhenScrolling
 
       - name: Build the program
         run: |

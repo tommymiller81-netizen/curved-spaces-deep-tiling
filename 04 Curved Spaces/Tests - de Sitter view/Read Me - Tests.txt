@@ -2347,7 +2347,9 @@ What the tests check
     takes the largest mode of the screen that there is.  There each tab of the
     panel must show in the size Large, and the test writes a picture of each,
     and two of the whole screen as the program comes up.  Each picture's name
-    begins with "large-" in the log.
+    begins with "large-" in the log.  On macOS 27 both tests, on the small
+    screen and on the larger one, run on a Mac that is dark, and whose scroll
+    bars show only while one scrolls and take no place beside what scrolls.
 
     The list of keys.  It must show every command as soon as the Settings
     window opens, and the controller's list every button.  The real pointer
@@ -2394,28 +2396,28 @@ What the tests check
     views, notes and unfinished words;  the key must work, and the saved view
     must open from another space.
 
-    Besides the pictures in dark and in light it writes 13 into the job's log,
-    as the panel's are (see "Tests on GitHub").  Its first run, on 1 January
-    2027, failed 207 of 4,911 checks, all but one by faults of the test
-    itself.  The second failed 19 of 6,699 and found four small mistakes of
-    the program:  the OK button of a message and the label Name: of a saved
-    view had no explanation, and Saved Views... and Settings... had no check
-    mark in the menus while their windows were open.  The third failed 32 of
-    7,595 and found two more:  two spaces in a text that is put together as
-    the program runs, and the Downloads window, whose lowest rows and last
-    button lay below the edge of a small screen.  The fourth failed 5 of
-    7,957.  One was the Deep Tiling panel, which reached below the edge of a
-    small screen too.  In the other four no command stayed chosen in the list
-    of keys.  The fifth failed 7 of 8,406 and showed why:  the list was empty
-    until a key changed.  Two more of its failures were the test's own, whose
-    pointer looked for tabs that were scrolled half out of sight, and the rest
-    followed from the empty list.  The sixth failed 1 of 8,975, a small fault
-    of the program's:  right after a press of a key, a name in the list of
-    keys showed the list's explanation in place of its own.  The seventh, with
-    that mended, passed all 8,975.  With version 6.3.17's notes the first run
-    there failed 2 of 9,515, both of one fault of the program's:  Return,
-    pressed in the box From of a note, left the note as it was.  The second
-    passed all 9,518.
+    Besides the pictures in dark and in light, and the five in which it looks
+    for the text of the web pages, it writes 13 into the job's log, as the
+    panel's are (see "Tests on GitHub").  Its first run, on 1 January 2027,
+    failed 207 of 4,911 checks, all but one by faults of the test itself.  The
+    second failed 19 of 6,699 and found four small mistakes of the program:
+    the OK button of a message and the label Name: of a saved view had no
+    explanation, and Saved Views... and Settings... had no check mark in the
+    menus while their windows were open.  The third failed 32 of 7,595 and
+    found two more:  two spaces in a text that is put together as the program
+    runs, and the Downloads window, whose lowest rows and last button lay below
+    the edge of a small screen.  The fourth failed 5 of 7,957.  One was the
+    Deep Tiling panel, which reached below the edge of a small screen too.  In
+    the other four no command stayed chosen in the list of keys.  The fifth
+    failed 7 of 8,406 and showed why:  the list was empty until a key changed.
+    Two more of its failures were the test's own, whose pointer looked for tabs
+    that were scrolled half out of sight, and the rest followed from the empty
+    list.  The sixth failed 1 of 8,975, a small fault of the program's:  right
+    after a press of a key, a name in the list of keys showed the list's
+    explanation in place of its own.  The seventh, with that mended, passed all
+    8,975.  With version 6.3.17's notes the first run there failed 2 of 9,515,
+    both of one fault of the program's:  Return, pressed in the box From of a
+    note, left the note as it was.  The second passed all 9,518.
 
 28. Whether a newer version is out (test-versions.c;  since version 6.3.16).
 
@@ -2756,8 +2758,10 @@ Tests on GitHub
 The file .github/workflows/tests.yml, at the top of the repository, has
 GitHub run these tests at every push to any branch, and for every pull request
 from another copy of the repository.  It runs four jobs, on GitHub's computers,
-and the two for the Mac twice since version 6.3.18, on macOS 26 and on macOS
-27:
+and the two for the Mac twice since version 6.3.18:  on macOS 26 as GitHub
+gives it, light and with scroll bars that always show, and on macOS 27, where
+the Mac is made dark, and its scroll bars show only while one scrolls, as on a
+Mac with a trackpad:
 
 -   Tests on Linux:  the full set;  then, since version 6.3.9, the steady
     dots' light table (support/dots/check-dot-light.sh;  see test 18).

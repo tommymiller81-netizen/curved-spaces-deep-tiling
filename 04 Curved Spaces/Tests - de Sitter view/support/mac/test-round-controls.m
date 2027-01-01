@@ -2463,8 +2463,9 @@ int main(int argc, const char *argv[])
 			printf("FAILED:  the test didn't come to its end.\n");
 			exit(1);
 		});
-		printf("the round controls on a Mac:  a screen of %s points, %g pixels for a point;  the program is %s\n",
-			[NSStringFromSize([[NSScreen mainScreen] frame].size) UTF8String], [[NSScreen mainScreen] backingScaleFactor], ([NSApp isActive] ? "in front" : "not in front"));
+		printf("the round controls on a Mac:  a screen of %s points, %g pixels for a point;  the program is %s;  scroll bars show %s\n",
+			[NSStringFromSize([[NSScreen mainScreen] frame].size) UTF8String], [[NSScreen mainScreen] backingScaleFactor], ([NSApp isActive] ? "in front" : "not in front"),
+			([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
 
 		for (theDark = 0; theDark < 2; theDark++)
 			for (i = 0; i < 3; i++)

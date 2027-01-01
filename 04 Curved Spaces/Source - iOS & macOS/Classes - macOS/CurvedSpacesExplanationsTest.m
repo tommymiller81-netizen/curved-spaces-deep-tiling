@@ -316,6 +316,21 @@ static NSRect ScreenFrame(NSView *aView, NSRect aRect)	//	aRect in the view's ow
 	return [[aView window] convertRectToScreen:[aView convertRect:aRect toView:nil]];
 }
 
+static NSString *PlainAppearance(void)	//	of the program's windows
+{
+	return [[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+}
+
+static bool MacIsDark(void)	//	as System Settings has it for all programs
+{
+	return [[[NSUserDefaults standardUserDefaults] stringForKey:@"AppleInterfaceStyle"] isEqualToString:@"Dark"];
+}
+
+static bool LooksAsTheMac(void)
+{
+	return [PlainAppearance() isEqualToString:(MacIsDark() ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)];
+}
+
 static NSWindow *PanelNow(void)				{ return [gController valueForKey:@"itsDeepTilingPanel"]; }
 static DeepFieldWindowController *Field(void)	{ return [gController valueForKey:@"itsDeepField"]; }
 static CurvedSpacesMapsWindowController *Maps(void)	{ return [gController valueForKey:@"itsMaps"]; }
@@ -2108,7 +2123,8 @@ static void HidePanels(bool aFlag)	//	the Deep Tiling panel and the Maps float o
 
 static void TestStart(void)
 {
-	NSWindow	*theHelp	= [(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow];
+	NSWindow	*theHelp		= [(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow];
+	NSString	*theScrollBars	= [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleShowScrollBars"];	//	as System Settings has them for all programs
 
 	gWhere = @"the start";
 	if ( ! [NSApp isActive] )
@@ -2117,7 +2133,9 @@ static void TestStart(void)
 	CHECK([Explainer() isOn], @"the explanations are on, though nobody has turned them on");
 	CHECK(fabs([Explainer() delay] - 0.5) < 1.0e-9 && fabs([Explainer() textSize] - 16.0) < 1.0e-9,
 		@"they come after half a second, in letters of 16 points (%g, %g)", [Explainer() delay], [Explainer() textSize]);
-	CHECK(ColorsChoiceSetting() == ColorsFollowMac && [NSApp appearance] == nil, @"the windows are light or dark as the Mac has them");
+	CHECK(ColorsChoiceSetting() == ColorsFollowMac && [NSApp appearance] == nil && LooksAsTheMac(), @"the windows are light or dark as the Mac has them (%@)", PlainAppearance());
+	if ([theScrollBars isEqualToString:@"Always"] || [theScrollBars isEqualToString:@"WhenScrolling"])
+		CHECK(([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy) == [theScrollBars isEqualToString:@"Always"], @"its scroll bars show as the Mac has them (%@)", theScrollBars);
 	CHECK([theHelp isVisible], @"How to Fly shows at the start");
 	CheckOnScreen(theHelp);
 	PutPointerAway();
@@ -4510,11 +4528,6 @@ static void TestNothingLeftOut(void)
 #pragma mark -
 #pragma mark the Preferences page
 
-static NSString *PlainAppearance(void)
-{
-	return [[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
-}
-
 static void OpenPreferences(void)
 {
 	NSWindow	*theWindow	= [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsPanel"];
@@ -4568,6 +4581,8 @@ static NSArray<NSNumber *> *OtherChoices(void)	//	for each preference, one that 
 			for (NSInteger i = [theList numberOfItems] - 1; i >= 0 && theValue == [thePreference usualValue]; i--)
 				if (i != [thePreference usualValue] && [[theList itemAtIndex:i] isEnabled] && ! [[theList itemAtIndex:i] isSeparatorItem])
 					theValue = i;
+			if (thePreference == PreferenceTitled(@"Light or dark windows"))
+				theValue = (MacIsDark() ? ColorsLight : ColorsDark);	//	the one that the Mac itself doesn't have
 		}
 		[theChoices addObject:@(theValue)];
 	}
@@ -4688,7 +4703,7 @@ static void TestPreferences(void)
 	}
 	PutPointerAway();
 	MakeChoice(theColors, ColorsFollowMac);
-	CHECK([NSApp appearance] == nil, @"Follow This Mac leaves the choice to the Mac");
+	CHECK([NSApp appearance] == nil && LooksAsTheMac(), @"Follow This Mac leaves the choice to the Mac (%@)", PlainAppearance());
 
 	//	the size of the buttons and letters, which the page itself takes at once
 	for (i = 0; i < NUM_LOOK_SIZES; i++)
@@ -4781,7 +4796,8 @@ static void TestSecondLaunch(void)
 		CHECK([thePreferences[p] value] == [theChoices[p] integerValue], @"“%@” is still %@ (%ld)", [thePreferences[p] title], theChoices[p], (long) [thePreferences[p] value]);
 	CHECK( ! [Explainer() isOn], @"the explanations are still off");
 	CHECK( ! [[(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow] isVisible], @"How to Fly doesn't show at the start now");
-	CHECK([PlainAppearance() isEqualToString:NSAppearanceNameDarkAqua] == (ColorsChoiceSetting() == ColorsDark), @"the windows have the chosen colors (%@)", PlainAppearance());
+	CHECK(ColorsChoiceSetting() == ColorsFollowMac ? LooksAsTheMac() : [PlainAppearance() isEqualToString:(ColorsChoiceSetting() == ColorsDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)],
+		@"the windows have the chosen colors (%@)", PlainAppearance());
 	CHECK(fabs(ChosenLookFactor() - gLookSizes[DEFAULT_LOOK_SIZE].itsFactor) > 0.1, @"and the buttons and letters the chosen size (%g percent)", 100.0 * ChosenLookFactor());
 
 	HidePanels(true);
@@ -5162,8 +5178,9 @@ static void WatchLayouts(void)
 	md->itsUserSpeed = 0.0;	//	the test's views stand still
 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] unlockModelData:&md];
 	gPlainPicturesFlag = (theLaunch == 3);
-	fprintf(stderr, "explanations:  launch %d, on a screen with room for %.0f × %.0f points, %g pixels to a point\n", theLaunch, NSWidth(ScreenRoom()), NSHeight(ScreenRoom()),
-		[[[NSScreen screens] objectAtIndex:0] backingScaleFactor]);
+	fprintf(stderr, "explanations:  launch %d, on a screen with room for %.0f × %.0f points, %g pixels to a point;  the Mac is %s, and its scroll bars show %s\n", theLaunch,
+		NSWidth(ScreenRoom()), NSHeight(ScreenRoom()), [[[NSScreen screens] objectAtIndex:0] backingScaleFactor], (MacIsDark() ? "dark" : "light"),
+		([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
 
 	for (i = 0; i < sizeof(theParts) / sizeof(theParts[0]); i++)
 	{
