@@ -128,11 +128,12 @@
 #	key, the view that stands still while you write, and the explanations of the notes' windows.  Test 30 notices
 #	them, test 14 those of the keys and the view, and test 25 the last.  The windows, the files and the clipboard
 #	are Objective-C, which tests 31 and 27 test on GitHub's Mac.
-#	Version 6.3.18 (January 2027) adds the plain round look (U01 to U29):  its table of colors, light and dark,
+#	Version 6.3.18 (January 2027) adds the plain round look (U01 to U31):  its table of colors, light and dark,
 #	how well one color reads on another, a button that is held down and a control that is dimmed, the sizes of
 #	the buttons and letters, which of them a window takes in the room that it has, the colors and letters of
-#	the Help pages and the thanks, and the explanation of the new choice.  Test 32 notices them, and test 25
-#	the last.  The controls and the windows are Objective-C, which tests 33 and 27 test on GitHub's Mac.
+#	the Help pages and the thanks, the explanation of the new choice, and the cheat sheet's colors on a screen.
+#	Test 32 notices them, test 25 the explanation, and test 14 the cheat sheet.  The controls and the windows
+#	are Objective-C, which tests 33 and 27 test on GitHub's Mac.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -675,6 +676,9 @@ BREAKAGES = [
  ("U28 the translators' names in another typeface", TRANSLATORS, "font-family:\t\tsystem-ui, -apple-system, sans-serif;", "font-family:\t\tTimes, serif;", 1),
 #	the new choice's text
  ("U29 the size of the buttons explained in three sentences", PREFS, "Where the screen has no room for the size you choose, a window takes a smaller one.\"", "Where the screen has no room for the size you choose, a window takes a smaller one. Choose the one you like.\"", 1),
+#	the cheat sheet on a screen
+ ("U30 the cheat sheet with light colors in dark windows", CTRL, "AppendLookColors(&theSheet.itsText, true);", "AppendLookColors(&theSheet.itsText, false);", 1),
+ ("U31 the cheat sheet's colors for a screen on paper too", CTRL, "@media screen {\\n:root {", "@media all {\\n:root {", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

@@ -1288,15 +1288,13 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 	[itsTable setAllowsMultipleSelection:YES];
 	[itsTable setAllowsEmptySelection:YES];
 	[itsTable setAllowsColumnReordering:NO];
-	[itsTable setColumnAutoresizingStyle:NSTableViewUniformColumnAutoresizingStyle];
 	for (NSArray *theParts in @[@[@"Picture", @"", @(MN_PICTURE_WIDTH + 12.0)], @[@"Note", @"Note", @320.0], @[@"Written", @"Written", @(MN_WRITTEN_WIDTH)]])
 	{
 		theColumn = [[NSTableColumn alloc] initWithIdentifier:[theParts objectAtIndex:0]];
 		[theColumn setTitle:[theParts objectAtIndex:1]];
 		[theColumn setWidth:[[theParts objectAtIndex:2] doubleValue]];
 		[theColumn setMinWidth:([[theParts objectAtIndex:0] isEqualToString:@"Note"] ? 200.0 : [theColumn width])];
-		if ( ! [[theParts objectAtIndex:0] isEqualToString:@"Note"] )
-			[theColumn setResizingMask:NSTableColumnNoResizing];
+		[theColumn setResizingMask:NSTableColumnNoResizing];	//	(the notes take what the others leave, see FitColumn())
 		[itsTable addTableColumn:theColumn];
 	}
 	[itsTable setDataSource:self];
@@ -1470,7 +1468,7 @@ static NSTextView *AddTextBox(NSView *aView, NSRect aFrame, NSAutoresizingMaskOp
 			theLines = LookLabel(@"", LOOK_TEXT_SIZE, ([theIdentifier isEqualToString:@"Note"] ? LookText : LookQuietText), true);	//	version 6.3.18
 			[theLines setMaximumNumberOfLines:3];
 			[[theLines cell] setTruncatesLastVisibleLine:YES];
-			[theLines setFrame:NSMakeRect(2.0, 6.0, [aColumn width] - 4.0, MN_ROW_HEIGHT - 12.0)];
+			[theLines setFrame:NSMakeRect(0.0, 6.0, [aColumn width], MN_ROW_HEIGHT - 12.0)];
 			[theLines setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 			[theCell addSubview:theLines];
 			[theCell setTextField:theLines];

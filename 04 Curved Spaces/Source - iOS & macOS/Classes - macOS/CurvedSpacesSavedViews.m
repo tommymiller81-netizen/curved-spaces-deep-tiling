@@ -711,7 +711,6 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	[itsTable setRowHeight:SV_ROW_HEIGHT];
 	[itsTable setAllowsMultipleSelection:YES];
 	[itsTable setAllowsEmptySelection:YES];
-	[itsTable setColumnAutoresizingStyle:NSTableViewUniformColumnAutoresizingStyle];
 	(void) AddColumn(itsTable, @"Picture",	@"",		SV_PICTURE_WIDTH + 12.0,	nil);
 	(void) AddColumn(itsTable, @"Name",		@"Name",	200.0,	kSavedViewEntryName);
 	(void) AddColumn(itsTable, @"Space",	@"Space",	140.0,	kSavedViewEntrySpaceName);

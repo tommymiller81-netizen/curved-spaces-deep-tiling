@@ -83,6 +83,10 @@ extern void			ExplainMenuItems(NSMenu *aMenu);	//	version 6.3.15:  each command'
 extern NSPrintInfo		*CheatSheetPrintInfo(NSPrintInfo *aBaseInfo);
 extern NSPrintOperation	*CheatSheetPrintOperation(WKWebView *aWebView, NSPrintInfo *aPrintInfo);
 
+//	Since version 6.3.18:  a new web view is white until its first page has loaded, in a dark window too.
+//	This hides it until then, so that the window's own color shows meanwhile.
+extern void				ShowPageOnceLoaded(WKWebView *aWebView);
+
 
 @interface CurvedSpacesSettingsWindowController : NSObject <NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTabViewDelegate>
 

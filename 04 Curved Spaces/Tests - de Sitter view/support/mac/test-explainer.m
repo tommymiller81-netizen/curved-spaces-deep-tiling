@@ -21,7 +21,8 @@
 //		or every control where the Mac is set so (System Settings > Keyboard > Keyboard navigation);
 //	6.	a popover, a sheet, an alert, a message and an open menu, and what lies under them;
 //	7.	the corners of the screen, with a long text in the largest type;
-//	8.	the choices of the Preferences, kept in the program's preferences;
+//	8.	the choices of the Preferences, kept in the program's preferences;  and an explanation in sight
+//		turns light or dark when the program does (version 6.3.18);
 //	9.	the Help menu's item, which shows its key only while the menu is open;
 //	10.	an on/off button, which is colored and has another name while it's on;
 //	11.	how long a look at the pointer takes;  and a program that is hidden explains nothing;
@@ -45,6 +46,7 @@
 //					4	the test program couldn't come to the front of the screen, and made no check
 
 #import "CurvedSpacesExplainer.h"
+#import "CurvedSpacesLook.h"
 #import "CurvedSpacesSettings.h"
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
@@ -1240,6 +1242,76 @@ static void TestCorners(NSString *aPictureFolder)
 #pragma mark -
 #pragma mark 8.  the choices
 
+static bool ColorAt(NSView *aView, CGFloat x, CGFloat y, unsigned char aColor[4])	//	one point of it, as it draws itself now, in the look's color space
+{
+	NSBitmapImageRep	*thePicture	= [aView bitmapImageRepForCachingDisplayInRect:[aView bounds]];
+	CGImageRef			thePixel;
+	CGColorSpaceRef		theSpace;
+	CGContextRef		theContext;
+
+	memset(aColor, 0, 4);
+	[aView cacheDisplayInRect:[aView bounds] toBitmapImageRep:thePicture];
+	thePixel = CGImageCreateWithImageInRect([thePicture CGImage], CGRectMake(floor(x / NSWidth([aView bounds]) * (double) [thePicture pixelsWide]),
+					floor(y / NSHeight([aView bounds]) * (double) [thePicture pixelsHigh]), 1.0, 1.0));
+	if (thePixel == NULL)
+		return false;
+	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	theContext	= CGBitmapContextCreate(aColor, 1, 1, 8, 4, theSpace, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
+	CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, 1.0, 1.0), thePixel);
+	CGContextRelease(theContext);
+	CGColorSpaceRelease(theSpace);
+	CGImageRelease(thePixel);
+	return true;
+}
+
+static void TestTurningColors(NSString *aText)	//	aText:  what the button's explanation says
+{
+	//	The program turns light, dark and light again while an explanation is in sight, as the Mac can by itself in the
+	//	evening.  The explanation stays, and draws itself again in the new colors (version 6.3.18).
+	const Class				theClass		= NSClassFromString(@"CurvedSpacesExplanationView");
+	const Method			theMethod		= class_getInstanceMethod(theClass, @selector(drawRect:));
+	const IMP				theOldDrawing	= method_getImplementation(theMethod);
+	__block unsigned int	theNumDrawings	= 0;
+	NSView					*theBox			= nil;
+	unsigned int			i;
+
+	gStep = "an explanation while the colors change";
+	[NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
+	PutPointer(EmptyPoint());
+	RunFor(0.3);
+	PutPointer(MiddleOf(gButton));
+	CHECK(TimeUntil(aText, 2.5) >= 0.0, @"it shows before the colors change");
+	for (NSWindow *theWindow in [NSApp windows])
+		if ([[theWindow contentView] isKindOfClass:theClass] && [theWindow isVisible])
+			theBox = [theWindow contentView];
+	CHECK(theBox != nil, @"its window is found");
+	if (theBox == nil)
+		return;
+
+	method_setImplementation(theMethod, imp_implementationWithBlock(^(NSView *aView, NSRect aRect)
+	{
+		theNumDrawings++;
+		((void (*)(id, SEL, NSRect)) theOldDrawing)(aView, @selector(drawRect:), aRect);
+	}));
+	for (i = 0; i < 3; i++)
+	{
+		const bool		theDarkFlag	= (i == 1);
+		const LookRGB	theWant		= LookColorRGB(LookPanel, theDarkFlag);
+		unsigned char	theColor[4];
+		bool			theReadFlag;
+
+		theNumDrawings = 0;
+		[NSApp setAppearance:[NSAppearance appearanceNamed:(theDarkFlag ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)]];
+		RunFor(0.3);
+		CHECK([[Explainer() shownExplanation] isEqualToString:aText], @"it stays while the program turns %s (%@)", (theDarkFlag ? "dark" : "light"), Shown());
+		CHECK(theNumDrawings >= 1, @"and draws itself again (%u times)", theNumDrawings);
+		theReadFlag = ColorAt(theBox, 5.0, 0.5 * NSHeight([theBox bounds]), theColor);
+		CHECK(theReadFlag && abs(theColor[0] - theWant.r) <= 6 && abs(theColor[1] - theWant.g) <= 6 && abs(theColor[2] - theWant.b) <= 6,
+			@"with the ground #%02x%02x%02x (it's #%02x%02x%02x)", theWant.r, theWant.g, theWant.b, theColor[0], theColor[1], theColor[2]);
+	}
+	method_setImplementation(theMethod, theOldDrawing);
+}
+
 static void TestChoices(NSString *aPictureFolder)
 {
 	NSString				*theText	= [[gControls objectAtIndex:0] itsText];
@@ -1308,6 +1380,8 @@ static void TestChoices(NSString *aPictureFolder)
 		CHECK(TimeUntil(theText, 2.5) >= 0.0, @"it shows in %@", theName);
 		WritePicture(aPictureFolder, ([theName isEqualToString:NSAppearanceNameAqua] ? @"explanation-light.png" : @"explanation-dark.png"));
 	}
+
+	TestTurningColors(theText);
 	[NSApp setAppearance:nil];
 	PutPointer(EmptyPoint());
 	RunFor(0.15);

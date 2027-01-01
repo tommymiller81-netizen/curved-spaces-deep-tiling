@@ -4,6 +4,7 @@
 //	See CurvedSpacesControls.h and "Read Me - Deep Tiling.txt" (Keys, controller and cheat sheet).
 
 #include "CurvedSpacesControls.h"
+#include "CurvedSpacesLook.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -1852,6 +1853,27 @@ static void WriteSheetColumns(
 	Append(&aSheet->itsText, "</div>\n</div>\n");
 }
 
+static void AppendLookColors(	//	the look's colors under names of the page's own (version 6.3.18)
+	TextOut	*aText,
+	bool	aDarkFlag)
+{
+	static const struct
+	{
+		const char	*itsName;
+		LookColor	itsColor;
+	}				theColors[]	= {{"page", LookPage}, {"text", LookText}, {"quiet", LookQuietText}, {"line", LookThinLine}};
+	LookRGB			theColor;
+	char			theRule[32];
+	unsigned int	i;
+
+	for (i = 0; i < sizeof(theColors) / sizeof(theColors[0]); i++)
+	{
+		theColor = LookColorRGB(theColors[i].itsColor, aDarkFlag);
+		snprintf(theRule, sizeof(theRule), " --%s: #%02x%02x%02x;", theColors[i].itsName, theColor.r, theColor.g, theColor.b);
+		Append(aText, theRule);
+	}
+}
+
 static void AppendPoints(	//	"8.5pt", independent of the C library's locale
 	TextOut	*aText,
 	double	aSize)
@@ -1933,7 +1955,22 @@ size_t WriteCheatSheet(
 		"td.k { white-space: nowrap; padding-right: 0.9em; width: 1%; font-weight: 600; }\n"
 		"p { margin: 0.25em 0; }\n"
 		"p.note { color: #444; }\n"
-		"p.foot { margin: 0.8em 0 0 0; color: #666; font-size: 0.8em; }\n"
+		"p.foot { margin: 0.8em 0 0 0; color: #666; font-size: 0.8em; }\n");
+
+	//	Version 6.3.18:  on a screen the page has the colors of the program's windows, light or dark as they are.
+	//	On paper it stays black on white.
+	Append(&theSheet.itsText, "@media screen {\n:root { color-scheme: light dark;");
+	AppendLookColors(&theSheet.itsText, false);
+	Append(&theSheet.itsText, " }\n"
+		"body { color: var(--text); background: var(--page); }\n"
+		"h2 { border-color: var(--line); }\n"
+		"h3 { color: var(--text); }\n"
+		"p.sub, p.note, p.foot { color: var(--quiet); }\n"
+		"}\n"
+		"@media screen and (prefers-color-scheme: dark) {\n:root {");
+	AppendLookColors(&theSheet.itsText, true);
+	Append(&theSheet.itsText, " }\n"
+		"}\n"
 		"</style>\n"
 		"</head>\n"
 		"<body>\n");

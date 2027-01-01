@@ -34,6 +34,9 @@
 //	With -ExplanationsTestStage 2, at the next launch, which a copy of the program with a later version makes, it
 //	finds the user's work and the choices as they were left, and tries the page's Back to the Usual Settings.
 //
+//	With -ExplanationsTestStage 3, on a larger screen with finer pixels, it does the same as at the first launch, and
+//	writes pictures of the whole screen and of each of the Deep Tiling panel's tabs as well (version 6.3.18).
+//
 //	It knows the controls from the windows themselves, not from a list, so that it finds a button that was
 //	added without an explanation.  At the end it looks for controls that the pointer never touched.
 
@@ -3662,6 +3665,8 @@ static void CheckSizesOf(NSWindow *aWindow, NSString *aName, NSTabView *aTabView
 	PutPointerAway();
 }
 
+static bool	gPlainPicturesFlag	= false;	//	of the windows alone, without an explanation
+
 static void WriteLooks(NSWindow *aWindow, NSString *aName)	//	in dark and in light, with the explanation of its last button
 {
 	const ColorsChoice	theOldChoice	= ColorsChoiceSetting();
@@ -3676,7 +3681,7 @@ static void WriteLooks(NSWindow *aWindow, NSString *aName)	//	in dark and in lig
 	{
 		SetColorsChoice(i == 0 ? ColorsDark : ColorsLight);
 		PutPointerAway();
-		if (theButton != nil && FindPlaceOn(theButton, &thePoint))
+		if ( ! gPlainPicturesFlag && theButton != nil && FindPlaceOn(theButton, &thePoint))
 		{
 			PutPointer(thePoint);
 			(void) ExplanationShows(thePoint);
@@ -3688,6 +3693,71 @@ static void WriteLooks(NSWindow *aWindow, NSString *aName)	//	in dark and in lig
 	PutPointerAway();
 }
 
+static void TestLargerScreen(void)
+{
+	//	The program as it comes up on a screen like those that most people have:  two pictures of it are for a person to look
+	//	at.  Then the main window gets small, since GitHub's Macs take long to draw a large view.
+	const ColorsChoice	theOldChoice	= ColorsChoiceSetting();
+	int					i;
+
+	gWhere = @"the larger screen";
+	CHECK(NSWidth(ScreenRoom()) > 1400.0 && NSHeight(ScreenRoom()) > 900.0, @"it's a larger one (%@)", NSStringFromRect(ScreenRoom()));
+	CHECK([[[NSScreen screens] objectAtIndex:0] backingScaleFactor] > 1.5, @"its pixels are finer");
+	for (i = 0; i < 2; i++)
+	{
+		SetColorsChoice(i == 0 ? ColorsDark : ColorsLight);
+		PutPointerAway();
+		RunFor(1.0);
+		WritePicture((i == 0 ? @"look-whole-screen-dark.jpg" : @"look-whole-screen-light.jpg"), nil);
+	}
+	SetColorsChoice(theOldChoice);
+	[MainWindow() setFrame:(NSRect){{NSMinX(ScreenRoom()) + 40.0, NSMaxY(ScreenRoom()) - 740.0}, {1000.0, 700.0}} display:YES];
+	RunFor(1.0);
+}
+
+static void TestPanelLooks(void)
+{
+	//	On a larger screen each form and tab of the panel has room in the size that the program starts with.  A picture of each,
+	//	in dark and in light, is for a person to look at.
+	NSTabView	*theTabs	= [gController valueForKey:@"itsTabView"];
+	NSInteger	i;
+	NSString	*theLabel;
+
+	gWhere = @"the panel's looks";
+	[gController setDeepTilingPanelForm:0];
+	RunFor(0.3);
+	CHECK(fabs(FactorIn([PanelNow() contentView]) - ChosenLookFactor()) < 1.0e-6, @"the Simple form shows at %g percent, not at %g", 100.0*FactorIn([PanelNow() contentView]), 100.0*ChosenLookFactor());
+	CheckPanelPlace(@"in the Simple form");
+	WriteLooks(PanelNow(), @"panel-simple");
+	[gController setDeepTilingPanelForm:1];
+	for (i = 0; i < [theTabs numberOfTabViewItems]; i++)
+	{
+		[theTabs selectTabViewItemAtIndex:i];
+		RunFor(0.3);
+		theLabel = [[theTabs selectedTabViewItem] label];
+		CHECK(fabs(FactorIn([PanelNow() contentView]) - ChosenLookFactor()) < 1.0e-6, @"the tab %@ shows at %g percent, not at %g", theLabel, 100.0*FactorIn([PanelNow() contentView]), 100.0*ChosenLookFactor());
+		CheckPanelPlace([@"with the tab " stringByAppendingString:theLabel]);
+		WriteLooks(PanelNow(), [@"panel-" stringByAppendingString:[theLabel lowercaseString]]);
+	}
+	[gController setDeepTilingPanelForm:2];
+	RunFor(0.3);
+	CheckPanelPlace(@"with all tabs at once");
+	WriteLooks(PanelNow(), @"panel-all-tabs");
+	[gController setDeepTilingPanelForm:1];
+	[theTabs selectTabViewItemAtIndex:0];
+	RunFor(0.3);
+}
+
+static WKWebView *PageIn(NSView *aView)	//	or nil
+{
+	WKWebView	*thePage	= ([aView isKindOfClass:[WKWebView class]] ? (WKWebView *) aView : nil);
+
+	for (NSView *thePart in [aView subviews])
+		if (thePage == nil)
+			thePage = PageIn(thePart);
+	return thePage;
+}
+
 static void WritePageLooks(WKWebView *aPage, NSString *aName)	//	a page, which WritePicture() leaves empty
 {
 	const ColorsChoice		theOldChoice	= ColorsChoiceSetting();
@@ -3696,8 +3766,10 @@ static void WritePageLooks(WKWebView *aPage, NSString *aName)	//	a page, which W
 	__block bool			theDoneFlag;
 	NSBitmapImageRep		*thePixels;
 	NSString				*theFile;
+	CGFloat					theBrightness;
 	int						i;
 
+	CHECK(WaitUntil(10.0, ^bool(void) { return [aPage alphaValue] == 1.0; }), @"the page %@ shows once it has loaded", aName);
 	[theWish setSnapshotWidth:@(2.0 * NSWidth([aPage bounds]))];
 	for (i = 0; i < 2; i++)
 	{
@@ -3716,6 +3788,8 @@ static void WritePageLooks(WKWebView *aPage, NSString *aName)	//	a page, which W
 		theFile		= [NSString stringWithFormat:@"look-%@-%s.jpg", aName, (i == 0 ? "dark" : "light")];
 		CHECK([[thePixels representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.75}]
 					writeToFile:[gFolder stringByAppendingPathComponent:theFile] atomically:YES], @"and written");
+		theBrightness = [[[thePixels colorAtX:3 y:3] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]] brightnessComponent];
+		CHECK(i == 0 ? theBrightness > 0.0 && theBrightness < 0.25 : theBrightness > 0.93, @"its ground is %s, as its window is (%g)", (i == 0 ? "dark" : "light"), theBrightness);
 	}
 	SetColorsChoice(theOldChoice);
 }
@@ -3725,7 +3799,7 @@ static void TestHelpSizes(void)
 	//	The help window's page shows in the size that was chosen, and the window is as wide as that makes it.
 	NSMenuItem		*theItem	= ItemWithAction([NSApp mainMenu], @selector(commandHelp:), -1);
 	NSWindow		*theWindow;
-	WKWebView		*thePage	= nil;
+	WKWebView		*thePage;
 	CGFloat			theZoom,
 					theWidth	= 0.0;
 	unsigned int	s,
@@ -3735,9 +3809,7 @@ static void TestHelpSizes(void)
 	gWhere		= @"How to Fly";
 	theWindow	= WindowOpenedBy(theItem);
 	CHECK(theWindow != nil, @"it opens");
-	for (NSView *theView in [[theWindow contentView] subviews])
-		if ([theView isKindOfClass:[WKWebView class]])
-			thePage = (WKWebView *) theView;
+	thePage = PageIn([theWindow contentView]);
 	CHECK(thePage != nil, @"it has a page");
 	if (thePage == nil)
 		return;
@@ -3859,6 +3931,8 @@ static void TestSizes(void)
 			WriteLooks(theWindow, thePicture);
 		else
 			[theTabs selectTabViewItemAtIndex:0];
+		if (PageIn([theWindow contentView]) != nil)
+			WritePageLooks(PageIn([theWindow contentView]), [thePicture stringByAppendingString:@"-page"]);
 		if (theWindows[w].itsAction == @selector(commandDeepField:))
 		{
 			theMissing = MissingField(false);
@@ -4576,32 +4650,35 @@ static void WatchForHang(void)
 
 - (void)runExplanationsTest
 {
-	const struct { int itsStage; const char *itsName; void (*itsPart)(void); }	theParts[]	=
+	enum { theFirst = 1, theNext = 2, theLarger = 4 };	//	launches:  the last one is on a larger screen
+	const struct { int itsLaunches; const char *itsName; void (*itsPart)(void); }	theParts[]	=
 	{
-		{1, "the start",				TestStart},
-		{1, "the stand-in field",		MakeStandInField},
-		{1, "the windows, once",		OpenEachOnce},
-		{1, "the panel",				TestPanel},
-		{1, "the panel on low screens",	TestPanelOnLowScreens},
-		{1, "the panel's sizes",		TestPanelSizes},
-		{1, "the panel stays put",		TestPanelStaysPut},
-		{1, "the Deep Field window",	TestDeepField},
-		{1, "the downloads",			TestDownloads},
-		{1, "the saved views",			TestSavedViews},
-		{1, "the maps",					TestMaps},
-		{1, "the notes",				TestNotes},
-		{1, "the settings",				TestSettings},
-		{1, "the sheets",				TestSheets},
-		{1, "the About window",			TestAbout},
-		{1, "the sizes and the looks",	TestSizes},
-		{1, "the synthetic field",		TestSyntheticField},
-		{1, "the menus",				TestMenus},
-		{1, "what was left out",		TestNothingLeftOut},
-		{1, "the Preferences page",		TestPreferences},
-		{1, "the save panels",			TestSavePanels},
-		{1, "the user's work",			TestLeaveWork},	//	(the last one, so that nothing changes after it)
-		{2, "the user's work",			TestWorkIsThere},	//	(the first one)
-		{2, "the next launch",			TestSecondLaunch}
+		{theLarger,				"the larger screen",		TestLargerScreen},
+		{theFirst + theLarger,	"the start",				TestStart},
+		{theFirst + theLarger,	"the stand-in field",		MakeStandInField},
+		{theFirst + theLarger,	"the windows, once",		OpenEachOnce},
+		{theLarger,				"the panel's looks",		TestPanelLooks},
+		{theFirst + theLarger,	"the panel",				TestPanel},
+		{theFirst + theLarger,	"the panel on low screens",	TestPanelOnLowScreens},
+		{theFirst + theLarger,	"the panel's sizes",		TestPanelSizes},
+		{theFirst + theLarger,	"the panel stays put",		TestPanelStaysPut},
+		{theFirst + theLarger,	"the Deep Field window",	TestDeepField},
+		{theFirst + theLarger,	"the downloads",			TestDownloads},
+		{theFirst + theLarger,	"the saved views",			TestSavedViews},
+		{theFirst + theLarger,	"the maps",					TestMaps},
+		{theFirst + theLarger,	"the notes",				TestNotes},
+		{theFirst + theLarger,	"the settings",				TestSettings},
+		{theFirst + theLarger,	"the sheets",				TestSheets},
+		{theFirst + theLarger,	"the About window",			TestAbout},
+		{theFirst + theLarger,	"the sizes and the looks",	TestSizes},
+		{theFirst + theLarger,	"the synthetic field",		TestSyntheticField},
+		{theFirst + theLarger,	"the menus",				TestMenus},
+		{theFirst + theLarger,	"what was left out",		TestNothingLeftOut},
+		{theFirst + theLarger,	"the Preferences page",		TestPreferences},
+		{theFirst + theLarger,	"the save panels",			TestSavePanels},
+		{theFirst,				"the user's work",			TestLeaveWork},		//	(the last one, so that nothing changes after it)
+		{theNext,				"the user's work",			TestWorkIsThere},	//	(the first one)
+		{theNext,				"the next launch",			TestSecondLaunch}
 	};
 	NSDictionary	*theArguments	= [[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain];
 	id				theFolder		= [theArguments objectForKey:@"ExplanationsTestFolder"];
@@ -4609,6 +4686,7 @@ static void WatchForHang(void)
 	double			theStart		= Now(),
 					thePartStart;
 	ModelData		*md				= NULL;
+	const int		theLaunch		= (theStage == 2 || theStage == 3 ? (int) theStage : 1);
 	size_t			i;
 
 	if ( ! [theFolder isKindOfClass:[NSString class]] )
@@ -4630,11 +4708,13 @@ static void WatchForHang(void)
 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] lockModelData:&md];
 	md->itsUserSpeed = 0.0;	//	the test's views stand still
 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] unlockModelData:&md];
-	fprintf(stderr, "explanations:  launch %d, on a screen with room for %.0f × %.0f points\n", (theStage == 2 ? 2 : 1), NSWidth(ScreenRoom()), NSHeight(ScreenRoom()));
+	gPlainPicturesFlag = (theLaunch == 3);
+	fprintf(stderr, "explanations:  launch %d, on a screen with room for %.0f × %.0f points, %g pixels to a point\n", theLaunch, NSWidth(ScreenRoom()), NSHeight(ScreenRoom()),
+		[[[NSScreen screens] objectAtIndex:0] backingScaleFactor]);
 
 	for (i = 0; i < sizeof(theParts) / sizeof(theParts[0]); i++)
 	{
-		if (theParts[i].itsStage != (theStage == 2 ? 2 : 1))
+		if ((theParts[i].itsLaunches & (1 << (theLaunch - 1))) == 0)
 			continue;
 		thePartStart = Now();
 		@try	//	(a part that fails doesn't keep the others from being tested)

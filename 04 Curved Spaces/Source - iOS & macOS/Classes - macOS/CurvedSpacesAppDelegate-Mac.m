@@ -324,6 +324,9 @@ static bool IsTestLaunch(void)
 	if (theNewFlag && theWindow != nil)	//	version 6.3.18:  in the plain round look
 	{
 		SetPlainLook(theWindow);
+		for (NSView *theView in [[theWindow contentView] subviews])
+			if ([theView isKindOfClass:[WKWebView class]])
+				ShowPageOnceLoaded((WKWebView *) theView);
 		[self giveHelpWindowItsSize:nil];
 		for (NSNotificationName theName in @[LookFactorDidChangeNotification, NSApplicationDidChangeScreenParametersNotification])
 			[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(giveHelpWindowItsSize:) name:theName object:nil];

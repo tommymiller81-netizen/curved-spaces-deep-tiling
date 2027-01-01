@@ -189,8 +189,8 @@ extern void	SetPlainList(NSTableView *aTable);
 @end
 
 //	Makes one column of a list as wide as its others leave room for, beside a scroll bar that always shows too, and keeps
-//	it so when the list gets another width.  (A list that is wider than its place would scroll sideways, and the chosen
-//	row's round end would be out of sight.)
+//	it so when the list gets another width or the user draws the edge of a column.  Each keeps its least width.  (A list
+//	that is wider than its place would scroll sideways, and the chosen row's round end would be out of sight.)
 extern void	FitColumn(NSTableView *aTable, NSUInteger aColumn);
 
 //	One cell of a row.  What is in it stands on the screen's pixels wherever the list puts the row.

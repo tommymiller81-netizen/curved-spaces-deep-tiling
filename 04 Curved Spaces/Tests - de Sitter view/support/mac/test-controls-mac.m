@@ -21,7 +21,8 @@
 //	4.	a game controller's sticks, triggers and buttons, as GameController reports them;
 //	5.	the cheat sheet as WebKit prints it, with the default settings and with every key and
 //		button set, on letter and on A4 paper:  one page each, half-inch margins, and the type
-//		printed at its own size;
+//		printed at its own size;  from a dark window, in which the page is dark too, it prints black
+//		on white all the same, and a new page shows once it has loaded (since version 6.3.18);
 //	6.	the Preferences page (since version 6.3.15):  how the choices are on a Mac that has never
 //		made one, each choice made with its box or list, what is then saved and under which
 //		name, a choice that was made elsewhere, the line that names the key, and Back to the
@@ -1224,6 +1225,7 @@ static void PrintAndMeasure(
 						theBandEnd	= -1,
 						theBandLeft	= -1,
 						theBandRight= -1;
+	size_t				theNumWhite	= 0;
 	bool				theRowHasInk;
 	NSString			*theTitle;
 	NSFont				*theTitleFont;
@@ -1246,10 +1248,13 @@ static void PrintAndMeasure(
 	[theWebView setNavigationDelegate:theWaiter];
 	[[theWindow contentView] addSubview:theWebView];
 	[theWebView loadHTMLString:aPage baseURL:nil];
+	ShowPageOnceLoaded(theWebView);
+	CHECK([theWebView alphaValue] == 0.0, @"%s:  the page doesn't show before it has loaded", aWhat);
 	CHECK(WaitFor(^bool{ return [theWaiter loaded] || [theWaiter failed]; }, 60.0) && [theWaiter loaded],
 		@"%s:  WebKit loads the page", aWhat);
 	if ( ! [theWaiter loaded] )
 		return;
+	CHECK(WaitFor(^bool{ return [theWebView alphaValue] == 1.0; }, 10.0), @"%s:  then the page shows", aWhat);
 
 	//	The print settings as the Cheat Sheet window makes them, on this paper, saved to a file.
 	theBaseInfo = [[NSPrintInfo sharedPrintInfo] copy];
@@ -1322,6 +1327,8 @@ static void PrintAndMeasure(
 		for (x = 0; x < theWidth; x++)
 		{
 			p = thePixels + y * theRowBytes + 4 * x;
+			if (p[0] > 250 && p[1] > 250 && p[2] > 250)
+				theNumWhite++;
 			if (p[0] < 128 || p[1] < 128 || p[2] < 128)
 			{
 				theRowHasInk = true;
@@ -1350,6 +1357,8 @@ static void PrintAndMeasure(
 	CGContextRelease(theContext);
 	CGPDFDocumentRelease(theDocument);
 
+	CHECK(theNumWhite > 0.8 * (double) (theWidth * theHeight), @"%s:  the paper stays white (%.0f percent of it)", aWhat,
+		100.0 * (double) theNumWhite / (double) (theWidth * theHeight));
 	CHECK(theTop >= 0, @"%s:  the page isn't blank", aWhat);
 	if (theTop < 0)
 		return;
@@ -1488,6 +1497,12 @@ static void TestPrintedCheatSheet(const char *aVersion)
 		"letter paper, every key and button set");
 	PrintAndMeasure(theAllPage,	theAllTitleSize,	theA4,		[theFolder URLByAppendingPathComponent:@"A4-all.pdf"],
 		"A4 paper, every key and button set");
+
+	//	Since version 6.3.18 the page is dark in a dark window.  Its print is what it was.
+	[NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
+	PrintAndMeasure(thePage,	theTitleSize,		theLetter,	[theFolder URLByAppendingPathComponent:@"letter-dark.pdf"],
+		"letter paper, from a dark window");
+	[NSApp setAppearance:nil];
 
 	printf("    the PDF files are in %s\n", [[theFolder path] UTF8String]);
 	[theDefaults removePersistentDomainForName:theSuiteName];

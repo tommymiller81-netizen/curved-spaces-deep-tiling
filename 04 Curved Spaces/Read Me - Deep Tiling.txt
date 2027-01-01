@@ -2381,13 +2381,14 @@ keeps the same text in its preferences, under the key "Keys and game
 controller" (org.example.CurvedSpaces-DeepTiling).
 
 The cheat sheet.  Help > Cheat Sheet (Command-/) opens a window with the page,
-in larger type on the screen, and its Print... button prints it on one page,
-with half-inch margins, on the paper chosen in the print panel (letter, A4 and
-the rest).  The type is 9.5 points, or smaller, down to 60 percent of that,
-when so many keys and buttons are set that the page would not fit otherwise.
-The page changes with the settings.  The print panel's PDF menu saves it as a
-PDF file.  The file "Cheat Sheet - Deep Tiling.html", beside this Read Me, is
-the page with the default keys and buttons, and "Cheat Sheet - Deep
+in larger type on the screen and, since version 6.3.18, light or dark as the
+program's windows are.  Its Print... button prints it black on white, on one
+page, with half-inch margins, on the paper chosen in the print panel (letter,
+A4 and the rest).  The type is 9.5 points, or smaller, down to 60 percent of
+that, when so many keys and buttons are set that the page would not fit
+otherwise.  The page changes with the settings.  The print panel's PDF menu
+saves it as a PDF file.  The file "Cheat Sheet - Deep Tiling.html", beside this
+Read Me, is the page with the default keys and buttons, and "Cheat Sheet - Deep
 Tiling.pdf" is that page printed on letter paper (with Chromium, so its
 typeface is Liberation Sans, Arial's metric twin, where a Mac prints in its
 system font).
@@ -2452,8 +2453,9 @@ once, and the program remembers them:
     are 13, 16, 20 and 24 points.
 -   Light or dark windows:  Follow This Mac (to start), Light or Dark.  The
     view keeps its own background, black, or white with View > Light
-    Background.  The Maps window follows the view, and the Deep Field window
-    stays dark.
+    Background, and the Maps window follows the view.  In the Deep Field window
+    the picture, and the card that takes its place while a field isn't on this
+    Mac, stay on black.
 -   Size of buttons and letters (since version 6.3.18):  Medium, Large (to
     start) or Largest (see "The look").
 -   How much the Deep Tiling panel shows:  Simple, Tabs (to start) or All Tabs
@@ -2520,6 +2522,10 @@ of them, down to 85 percent of Medium.  The pictures keep their size whatever
 you choose:  the view, the maps, the deep fields and the page of the cheat
 sheet.  How to Fly and the other Help pages grow with the letters.  The
 explanations have a size of their own (see "Explanations and Preferences").
+
+A list always fills its place.  Draw the edge of one of its columns, and
+another column takes the room or gives it, so that no row is cut off at the
+side.
 
 The Deep Tiling panel is as tall as the tab that shows needs.  It grows when
 one of its texts takes another line, and it goes back at your next change.  All
@@ -5825,7 +5831,9 @@ Version 6.3.18 (not yet released):
     CurvedSpacesSavedViews.m, CurvedSpacesMapsWindow.m, CurvedSpacesDeepField.m
     (and .h) and CurvedSpacesExplainer.m:  the windows laid out anew with these
     controls.  CurvedSpacesMaps.c:  the grounds of the maps in the same colors.
-    CurvedSpacesAppDelegate-Mac.m:  the Help window in the size chosen.
+    CurvedSpacesAppDelegate-Mac.m:  the Help window in the size chosen, whose
+    page shows once it has loaded.  CurvedSpacesControls.c:  the cheat sheet's
+    colors on a screen, light and dark.
 -   HowToFly.css and Contact.css (Help - legacy format), NSF.html and
     Translators.html (Thanks):  the pages in the same colors, light or dark,
     and in the Mac's own typeface.
@@ -5833,15 +5841,20 @@ Version 6.3.18 (not yet released):
     CurvedSpacesRoundControls.m among its source files.  The Xcode project has
     those files too, and its Mac target version 6.3.18 (41).
 -   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
-    version.
+    version, and the page's colors on a screen.
 -   Tests - de Sitter view:  test-look.c (new, test 32);
     support/mac/test-round-controls.m and test-round-controls.sh (new, test
     33);  CurvedSpacesExplanationsTest.m (test 27), which looks at the layout
     of every window in each size, and takes a picture of each in light and in
-    dark;  tests 10, 12, 15, 29 and 31, which try their windows in each size;
-    support/ci/explanations.sh;  run-tests.sh (test 32);  support/breakages.py
-    (U01 to U29);  .github/workflows/tests.yml (test 33);  the tests' Read Me.
-    They are not part of the program.
+    dark;  support/mac/larger-screen.m (new), which makes a larger screen for
+    it;  tests 10, 12, 15, 29 and 31, which try their windows in each size;
+    test-controls.c and support/mac/test-controls-mac.m (tests 14 and 15:  the
+    cheat sheet's colors, and its print from a dark window);
+    support/mac/test-explainer.m (test 26:  an explanation while the colors
+    change);  support/ci/explanations.sh;  run-tests.sh (test 32);
+    support/breakages.py (U01 to U31);  .github/workflows/tests.yml (test 33,
+    and test 27 on a larger screen);  the tests' Read Me.  They are not part of
+    the program.
 
 
 Timings and memory
@@ -6015,12 +6028,15 @@ needs at most 40% of the Mac's memory (see "Ready at once").
 
 Screen.  Since version 6.3.18 the Deep Tiling panel is as tall as the tab that
 shows needs, and it takes a smaller size of buttons and letters where the
-screen has no room for the one chosen (see "The look").  Up to version 6.3.17
-it was 572 points tall in its Simple form and 729 with tabs, whose Synthetic
-tab was the tallest (698 in versions 6.3.6 to 6.3.12, 854 in versions 6.1 to
-6.3.5, 724 before), and all tabs at once, in three columns since version
-6.3.13, took 1,472 by 1,016 points with the title bar (986 by 1,310 in version
-6.3.12, in two columns), measured on GitHub's Mac.  Where the screen is too
+screen has no room for the one chosen (see "The look").  In the size Large it
+is 640 points wide, and with the title bar 763 points tall in its Simple form
+and 661 to 929 with tabs, of which Synthetic is the tallest.  In Medium it is
+512 wide, and 615 or 533 to 748 tall.  All tabs at once, in three columns since
+version 6.3.13, take 1,580 by 1,169 points in Medium.  Up to version 6.3.17 the
+panel was 572 points tall in its Simple form and 729 with tabs (698 in versions
+6.3.6 to 6.3.12, 854 in versions 6.1 to 6.3.5, 724 before), and all tabs at
+once took 1,472 by 1,016 points (986 by 1,310 in version 6.3.12, in two
+columns).  All of this was measured on GitHub's Mac.  Where the screen is too
 small for the panel, the panel scrolls.
 
 

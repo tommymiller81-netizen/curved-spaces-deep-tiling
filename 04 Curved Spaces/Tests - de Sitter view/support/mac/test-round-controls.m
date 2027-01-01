@@ -12,8 +12,8 @@
 //	2.	what a click of the mouse does to it, also in the larger sizes:  each does what the Mac's own does;
 //	3.	what the keys do:  Return, the space bar, Tab, and typing in a box;
 //	4.	that the larger sizes are drawn sharp, in as many pixels as the screen has for them;
-//	5.	a list in its panel, a link, a part with a title of its own, and the bar that shows how far some work
-//		has come;
+//	5.	a list in its panel, whose headings begin where the texts below them do, a link, a part with a title
+//		of its own, and the bar that shows how far some work has come;
 //	6.	that the check which the other tests make of every window (LayoutProblems()) notices a name without
 //		room, a control over another one, and one that sticks out of its window;
 //	7.	the windows:  they take the size that one chooses, or the largest for which the screen has room, keep
@@ -21,7 +21,9 @@
 //	8.	that every control stands on whole pixels of the screen in each size, without losing the place that the
 //		program gave it, also in what scrolls;
 //	9.	that what is in a window follows its size exactly, over hundreds of steps as the user draws its corner,
-//		on every page of its tabs, and that a list on one of them has its headings and rows on whole pixels too.
+//		on every page of its tabs, that no tab moves when another is chosen, and that a list on one of them has its
+//		headings and rows on whole pixels too;
+//	10.	that one column of a list takes what the others leave, whichever edge the user draws.
 //
 //	With --pictures <folder> it writes a picture of all the controls for each of the six.  It changes no
 //	setting of the Mac or of the program:  the size that it chooses is saved with this test's own name.
@@ -717,10 +719,69 @@ static void CheckKeys(Sheet *aSheet, NSString *aWhen, NSString *aFolder)
 
 @end
 
+static CGFloat FirstMark(NSBitmapImageRep *aPicture, NSView *aRoot, NSView *aView, NSRect anArea, LookRGB aGround)	//	where its first letter begins, or -1.0
+{
+	unsigned char	theColor[4];
+	CGFloat			x,
+					y;
+
+	for (x = NSMinX(anArea); x < NSMaxX(anArea); x += 0.25)
+		for (y = NSMinY(anArea); y < NSMaxY(anArea); y += 0.5)
+			if (ReadColor(aPicture, aRoot, aView, NSMakePoint(x, y), theColor)
+			 && abs(theColor[0] - aGround.r) + abs(theColor[1] - aGround.g) + abs(theColor[2] - aGround.b) > 120)
+				return x;
+	return -1.0;
+}
+
 static void CheckClickOnLink(SecondSheet *aSheet, NSString *aWhen)
 {
 	Click([aSheet link]);
 	CHECK([aSheet numPresses] == 1, @"%@:  a click on the link counts once (%u)", aWhen, [aSheet numPresses]);
+}
+
+static void CheckColumnsFill(SecondSheet *aSheet, CGFloat aFirst, CGFloat aSecond, NSString *aWhen)	//	the columns' widths, or 0.0 for what the other leaves
+{
+	NSTableView		*theTable	= [aSheet table];
+	NSTableColumn	*theFirst	= [[theTable tableColumns] objectAtIndex:0],
+					*theSecond	= [[theTable tableColumns] objectAtIndex:1];
+	CGFloat			theRoom;
+
+	RunFor(0.1);	//	(the columns follow as soon as the program has nothing else to do)
+	theRoom = NSWidth([[[theTable enclosingScrollView] contentView] bounds]) - NSMaxX([theTable rectOfColumn:1]);
+	CHECK(theRoom > -1.0e-6 && theRoom < 1.0 + 1.0e-6, @"%@:  the columns fill the list's place, and no more (%g points are left)", aWhen, theRoom);
+	CHECK((aFirst <= 0.0 || fabs([theFirst width] - aFirst) < 1.0e-6) && (aSecond <= 0.0 || fabs([theSecond width] - aSecond) < 1.0e-6),
+		@"%@:  they have the widths that they should (%g and %g, not %g and %g)", aWhen, [theFirst width], [theSecond width], aFirst, aSecond);
+	CHECK([LayoutProblems(aSheet) count] == 0, @"%@:  nothing is wrong with it (%@)", aWhen, [LayoutProblems(aSheet) componentsJoinedByString:@";  "]);
+}
+
+static void CheckColumns(SecondSheet *aSheet, NSString *aWhen)
+{
+	//	One column takes what the others leave, also once the user has drawn the edge of one.  (Here the program gives it
+	//	the width, which tells the same to those who want to know.)  None gets less than its least width.
+	NSTableView		*theTable	= [aSheet table];
+	NSTableColumn	*theFirst	= [[theTable tableColumns] objectAtIndex:0],
+					*theSecond	= [[theTable tableColumns] objectAtIndex:1];
+	CGFloat			theWidth;
+
+	[theFirst setMinWidth:160.0];
+	FitColumn(theTable, 0);
+	CheckColumnsFill(aSheet, 0.0, 0.0, [aWhen stringByAppendingString:@", a column that is fitted"]);
+	[theSecond setWidth:180.0];
+	CheckColumnsFill(aSheet, 0.0, 180.0, [aWhen stringByAppendingString:@", the other one wider"]);
+	[theSecond setWidth:95.0];
+	CheckColumnsFill(aSheet, 0.0, 95.0, [aWhen stringByAppendingString:@", the other one narrower"]);
+	theWidth = [theFirst width] - 40.0;
+	[theFirst setWidth:theWidth];
+	CheckColumnsFill(aSheet, theWidth, 135.0, [aWhen stringByAppendingString:@", its own edge drawn to the left"]);
+	[theSecond setWidth:500.0];
+	CheckColumnsFill(aSheet, 160.0, 0.0, [aWhen stringByAppendingString:@", the other one wider than there is room"]);
+
+	//	Where none can give way, a list wider than its place is noticed.
+	[theSecond setMinWidth:500.0];
+	[theSecond setWidth:500.0];
+	RunFor(0.1);
+	CHECK([LayoutProblems(aSheet) count] == 1 && [[LayoutProblems(aSheet) firstObject] containsString:@"wider than its place"], @"%@:  a wider list is noticed (%@)", aWhen,
+		[LayoutProblems(aSheet) componentsJoinedByString:@";  "]);
 }
 
 static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
@@ -766,10 +827,9 @@ static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
 	CheckColor(thePicture, theSheet, [theSheet halfBar], NSMakePoint(160.0, 8.0), LookThinLine, aDarkFlag, [theWhen stringByAppendingString:@":  what is left of it"]);
 	CheckColor(thePicture, theSheet, [theSheet fullBar], NSMakePoint(110.0, 8.0), LookMain, aDarkFlag, [theWhen stringByAppendingString:@":  work that is done"]);
 
-	//	The sorted column has an arrow beside its name, and the other none:  there are letters' colors in that place.
+	//	Each heading begins where the texts below it do.  The sorted column has an arrow beside its name, and the other
+	//	none:  there are letters' colors in that place.
 	{
-		const NSRect	theDate	= [[theTable headerView] headerRectOfColumn:1],
-						theName	= [[theTable headerView] headerRectOfColumn:0];
 		unsigned int	theNumArrows[2]	= {0, 0};
 		unsigned char	theColor[4];
 		const LookRGB	theGround		= LookColorRGB(LookPanel, aDarkFlag);
@@ -778,17 +838,24 @@ static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
 		int				i;
 
 		for (i = 0; i < 2; i++)
+		{
+			const NSRect	theHeading	= [[theTable headerView] headerRectOfColumn:i],
+							theCell		= NSIntersectionRect([theTable rectOfColumn:i], [theTable rectOfRow:0]);
+			const CGFloat	theStart	= FirstMark(thePicture, theSheet, [theTable headerView],
+											NSMakeRect(NSMinX(theHeading), NSMinY(theHeading) + 4.0, 40.0, NSHeight(theHeading) - 8.0), theGround),
+							theText		= FirstMark(thePicture, theSheet, theTable,
+											NSMakeRect(NSMinX(theCell), NSMinY(theCell) + 4.0, 40.0, NSHeight(theCell) - 8.0), theGround),
+							theEnd		= theStart + ceil([(i == 0 ? @"Name" : @"Saved") sizeWithAttributes:
+											@{NSFontAttributeName: [NSFont systemFontOfSize:LOOK_NOTE_SIZE weight:NSFontWeightMedium]}].width) + 4.0;
+
+			CHECK(theStart >= 0.0 && theText >= 0.0 && fabs(theStart - theText) < 1.6, @"%@:  a heading begins where the texts below it do (%g and %g points)", theWhen,
+				theStart, theText);
 			for (x = 0.0; x < 10.0; x += 0.5)
 				for (y = -3.0; y <= 3.0; y += 0.5)
-				{
-					const NSRect	theHeading	= (i == 0 ? theName : theDate);
-					const CGFloat	theEnd		= NSMinX(theHeading) + 4.0 + ceil([(i == 0 ? @"Name" : @"Saved") sizeWithAttributes:
-													@{NSFontAttributeName: [NSFont systemFontOfSize:LOOK_NOTE_SIZE weight:NSFontWeightMedium]}].width) + 5.0;
-
 					if (ReadColor(thePicture, theSheet, [theTable headerView], NSMakePoint(theEnd + x, NSMidY(theHeading) + y), theColor)
 					 && abs(theColor[0] - theGround.r) + abs(theColor[1] - theGround.g) + abs(theColor[2] - theGround.b) > 120)
 						theNumArrows[i]++;
-				}
+		}
 		CHECK(theNumArrows[0] == 0 && theNumArrows[1] >= 5, @"%@:  the heading that the list is sorted by has an arrow, and the other none (%u and %u dark points)", theWhen,
 			theNumArrows[1], theNumArrows[0]);
 	}
@@ -867,16 +934,7 @@ static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
 		}
 		WriteScreenPicture(aFolder, [NSString stringWithFormat:@"round-screen-list-scrolled-%@-%g.png", (aDarkFlag ? @"dark" : @"light"), 100.0*aFactor], theWindow);
 
-		//	A column takes what the others leave, and a list wider than its place is noticed.
-		FitColumn(theTable, 0);
-		RunFor(0.1);
-		CHECK(fabs(NSMaxX([theTable rectOfColumn:1]) - NSWidth([[theScroll contentView] bounds])) < 1.0, @"%@:  the columns fill the list's width (%g of %g)", theWhen,
-			NSMaxX([theTable rectOfColumn:1]), NSWidth([[theScroll contentView] bounds]));
-		CHECK([LayoutProblems(theSheet) count] == 0, @"%@:  and nothing is wrong with it (%@)", theWhen, [LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
-		[[[theTable tableColumns] objectAtIndex:1] setWidth:500.0];
-		RunFor(0.1);
-		CHECK([LayoutProblems(theSheet) count] == 1 && [[LayoutProblems(theSheet) firstObject] containsString:@"wider than its place"], @"%@:  a wider one is noticed (%@)", theWhen,
-			[LayoutProblems(theSheet) componentsJoinedByString:@";  "]);
+		CheckColumns(theSheet, theWhen);
 	}
 	[theWindow orderOut:nil];
 }
@@ -1054,6 +1112,19 @@ static bool LiesOnPixels(NSView *aView)	//	each of its edges between two of the 
 	return true;
 }
 
+static bool CornerLiesOnPixels(NSView *aView)	//	its top left corner
+{
+	const NSRect	thePlace	= [aView convertRect:[aView bounds] toView:nil];
+	const CGFloat	thePixels	= [[aView window] backingScaleFactor];
+
+	return (fabs(thePixels * NSMinX(thePlace) - round(thePixels * NSMinX(thePlace))) < 0.01 && fabs(thePixels * NSMaxY(thePlace) - round(thePixels * NSMaxY(thePlace))) < 0.01);
+}
+
+static bool FramesMatch(NSRect a, NSRect b)	//	but for the last digits, which the Mac may change
+{
+	return (fabs(NSMinX(a) - NSMinX(b)) < 1.0e-6 && fabs(NSMinY(a) - NSMinY(b)) < 1.0e-6 && fabs(NSWidth(a) - NSWidth(b)) < 1.0e-6 && fabs(NSHeight(a) - NSHeight(b)) < 1.0e-6);
+}
+
 @interface FlippedView : NSView		//	with a button in the middle of its size, as it is
 @end
 @implementation FlippedView
@@ -1082,6 +1153,8 @@ static void TestPlaces(void)
 	NSTextField					*theLabel		= LookLabel(@"Field of view:", LOOK_TEXT_SIZE, LookText, false);
 	CurvedSpacesThinLine		*theLine		= [[CurvedSpacesThinLine alloc] initWithFrame:NSMakeRect(0.0, 81.0, 440.0, 1.0)];
 	CurvedSpacesCard			*theCard		= [[CurvedSpacesCard alloc] initWithFrame:NSMakeRect(17.0, 3.0, 181.0, 75.0) title:@"A part"];
+	NSView						*theHeading		= [[theCard subviews] firstObject];		//	its title
+	const NSRect				theHeadingFrame	= [theHeading frame];
 	NSTabView					*theTabs		= [[NSTabView alloc] initWithFrame:NSMakeRect(13.0, 165.0, 170.0, 71.0)];
 	CurvedSpacesTabBar			*theBar;
 	NSScrollView				*theScroll		= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 170.0, 100.0)];
@@ -1176,12 +1249,12 @@ static void TestPlaces(void)
 		[theScaled takeOffPixels];
 		if (i == 0)
 			for (j = 0; j < [theViews count]; j++)
-				CHECK(NSEqualRects([theViews[j] frame], [theOwnFrames[j] rectValue]), @"taken off the pixels, each has its own frame (%@ for %@)", NSStringFromRect([theViews[j] frame]),
+				CHECK(FramesMatch([theViews[j] frame], [theOwnFrames[j] rectValue]), @"taken off the pixels, each has its own frame (%@ for %@)", NSStringFromRect([theViews[j] frame]),
 					NSStringFromRect([theOwnFrames[j] rectValue]));
 		[theScaled putOnPixels];
 	}
 	for (j = 0; j < [theViews count]; j++)
-		CHECK(NSEqualRects([theViews[j] frame], [thePixelFrames[j] rectValue]), @"after 20 layouts it stands where it stood (%@, was %@)", NSStringFromRect([theViews[j] frame]),
+		CHECK(FramesMatch([theViews[j] frame], [thePixelFrames[j] rectValue]), @"after 20 layouts it stands where it stood (%@, was %@)", NSStringFromRect([theViews[j] frame]),
 			NSStringFromRect([thePixelFrames[j] rectValue]));
 
 	//	What the program changes, it finds changed, and on the pixels.
@@ -1194,6 +1267,9 @@ static void TestPlaces(void)
 	[theOwnFrames replaceObjectAtIndex:4 withObject:[NSValue valueWithRect:NSMakeRect(19.0, 1.0, 177.0, 77.0)]];
 	RunFor(0.1);
 	CheckPlaces(@"after the program has moved some");
+	CHECK(FramesMatch([[theCard body] frame], NSMakeRect(0.0, 0.0, 177.0, 47.0)), @"what is in the part with a title has followed it (%@)", NSStringFromRect([[theCard body] frame]));
+	CHECK(FramesMatch(OwnFrame(theHeading), NSOffsetRect(NSMakeRect(NSMinX(theHeadingFrame), NSMinY(theHeadingFrame), NSWidth(theHeadingFrame) - 4.0, NSHeight(theHeadingFrame)), 0.0, 2.0)),
+		@"and so has its title (%@, was %@)", NSStringFromRect(OwnFrame(theHeading)), NSStringFromRect(theHeadingFrame));
 
 	//	another page of the tabs, and what scrolls
 	[theTabs selectTabViewItemAtIndex:1];
@@ -1317,6 +1393,21 @@ static CurvedSpacesButton *NamedButton(NSString *aTitle)
 	return [CurvedSpacesButton buttonWithTitle:aTitle target:nil action:NULL];
 }
 
+static void CheckWidthOfPage(NSScrollView *aPage, CGFloat aFactor, NSString *aWhen)
+{
+	//	As wide as the scroll view, or as it is beside a scroll bar, and not by a part of a point more or less.  The Mac puts
+	//	the edge of the page's place on a pixel, so that may be up to a pixel away.
+	const CGFloat	theWidth	= NSWidth([[aPage documentView] frame]),
+					thePlace	= NSWidth([[aPage contentView] bounds]),
+					theBeside	= NSWidth([aPage frame]) - theWidth,
+					theBar		= [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
+
+	CHECK(fabs(theBeside) < 1.0e-6 || fabs(theBeside - theBar) < 1.0e-6, @"%@:  the page that scrolls is as wide as it should be (%g of %g, a scroll bar is %g)", aWhen, theWidth,
+		NSWidth([aPage frame]), theBar);
+	CHECK(fabs(theWidth - thePlace) < 1.0 / aFactor + 1.0e-6, @"%@:  and as its place, to a pixel (%g, %g)", aWhen, theWidth, thePlace);
+	CHECK(fabs(NSMinX([[aPage contentView] bounds])) < 1.0 / aFactor + 1.0e-6, @"%@:  and it isn't scrolled sideways (%g)", aWhen, NSMinX([[aPage contentView] bounds]));
+}
+
 static void TestFollowing(void)
 {
 	//	A window with tabs, as the program's Settings:  a list with headings and a button, a page that scrolls, and a part with
@@ -1347,6 +1438,7 @@ static void TestFollowing(void)
 	CurvedSpacesWindowView		*theWindowView;
 	RowSheet					*theRows		= [[RowSheet alloc] init];
 	NSMutableArray<Margins *>	*theMargins;
+	NSMutableArray<NSValue *>	*theTabPlaces	= [NSMutableArray array];
 	Margins						*theMacsMargins;
 	NSSize						theStart;
 	NSString					*theWhen,
@@ -1373,7 +1465,6 @@ static void TestFollowing(void)
 		[theColumn setWidth:[theName[2] doubleValue]];
 		[theTable addTableColumn:theColumn];
 	}
-	[theTable setColumnAutoresizingStyle:NSTableViewFirstColumnOnlyAutoresizingStyle];
 	[theTable setRowHeight:42.0];
 	[theScroll setHasVerticalScroller:YES];
 	theCard = [[CurvedSpacesScrollCard alloc] initWithFrame:NSMakeRect(16.0, 60.0, 448.0, 190.0) scrollView:theScroll corner:LOOK_CARD_CORNER];
@@ -1415,11 +1506,15 @@ static void TestFollowing(void)
 	(void) Put([[CurvedSpacesThinLine alloc] initWithFrame:NSZeroRect], theContents, 0.0, 49.0, 480.0, 1.0, theWide | theAtBottom);
 	(void) Put(NamedButton(@"Export Keys\u2026"), theContents, 16.0, 7.0, 127.0, LOOK_PILL_HEIGHT, theAtLeft | theAtBottom);
 	(void) Put(NamedButton(@"Show in Finder"), theContents, 331.0, 7.0, 133.0, LOOK_PILL_HEIGHT, theAtRight | theAtBottom);
+
+	//	a part out of sight that would shrink to nothing, and not come back as it was, if the contents had less room only for a moment
+	[Put([[NSView alloc] initWithFrame:NSZeroRect], theContents, 150.0, 60.0, 100.0, 90.0, theWide | theTall) setHidden:YES];
 	[theTable setDelegate:theRows];
 	[theTable setDataSource:theRows];
 
 	ChooseLookFactor(1.25);
 	theWindowView = [CurvedSpacesWindowView putView:theContents inWindow:theWindow smallestSize:NSMakeSize(400.0, 260.0)];
+	CHECK(FramesMatch([theTabs frame], NSMakeRect(0.0, 50.0, 480.0, 258.0)), @"put into the window, the tabs' pages have the room that they had (%@)", NSStringFromRect([theTabs frame]));
 	[theWindow center];
 	[theWindow orderFront:nil];
 	RunFor(0.2);
@@ -1427,7 +1522,9 @@ static void TestFollowing(void)
 	for (NSView *theHolder in @[theContents, theListPage, thePartPage, thePart, [thePart body], theDocument])
 		for (NSView *theView in [theHolder subviews])
 			[theMargins addObject:[Margins of:theView in:theHolder]];
-	CHECK([theMargins count] == 13, @"13 views follow the window's size (%lu)", (unsigned long) [theMargins count]);
+	CHECK([theMargins count] == 14, @"14 views follow the window's size (%lu)", (unsigned long) [theMargins count]);
+	for (CurvedSpacesButton *theTab in [theBar tabs])
+		[theTabPlaces addObject:[NSValue valueWithRect:OwnFrame(theTab)]];
 
 	for (f = 0; f < sizeof(theFactors)/sizeof(theFactors[0]); f++)
 	{
@@ -1469,8 +1566,7 @@ static void TestFollowing(void)
 				if (fabs(NSWidth([[theItem view] frame]) - NSWidth([theTabs frame])) > 1.0e-6 || fabs(NSHeight([[theItem view] frame]) - NSHeight([theTabs frame])) > 1.0e-6)
 					theNumWrongPages++;
 			CHECK(theNumWrongPages == 0, @"%@:  the pages that don't show have the room of the one that does (%d haven't)", theWhen, theNumWrongPages);
-			CHECK(fabs(NSWidth([theDocument frame]) - NSWidth([[thePage contentView] bounds])) < 1.0e-6, @"%@:  the page that scrolls is as wide as its place (%g, %g)", theWhen,
-				NSWidth([theDocument frame]), NSWidth([[thePage contentView] bounds]));
+			CheckWidthOfPage(thePage, theFactors[f], theWhen);
 			CHECK(fabs(NSWidth([theContents frame]) * theFactors[f] - theSize.width) < 1.0e-6 && fabs(NSHeight([theContents frame]) * theFactors[f] - theSize.height) < 1.0e-6,
 				@"%@:  the contents fill the window (%@)", theWhen, NSStringFromSize([theContents frame].size));
 
@@ -1490,6 +1586,7 @@ static void TestFollowing(void)
 				if ((i / 8) % 3 == 0)
 					TurnWheel(theScroll, (i / 8) % 2 == 0 ? 37 : -23);
 				RunFor(0.03);
+				CheckWidthOfPage(thePage, theFactors[f], [theWhen stringByAppendingFormat:@", %@", [[theTabs selectedTabViewItem] label]]);
 				theProblems = LayoutProblems([theWindow contentView]);
 				CHECK([theProblems count] == 0, @"%@, %@:  nothing is wrong (%@)", theWhen, [[theTabs selectedTabViewItem] label], [theProblems componentsJoinedByString:@";  "]);
 				if ((i / 8) % 3 == 0)
@@ -1509,7 +1606,7 @@ static void TestFollowing(void)
 							}
 						}
 					CHECK(theNumWrongCells == 0, @"%@:  what is in a cell of the list fills it (%d don't)", theWhen, theNumWrongCells);
-					CHECK(LiesOnPixels(theScroll) && LiesOnPixels([theTable headerView]), @"%@:  the list and its headings lie on the screen's pixels (%@, %@)", theWhen,
+					CHECK(LiesOnPixels(theScroll) && CornerLiesOnPixels([theTable headerView]), @"%@:  the list and its headings lie on the screen's pixels (%@, %@)", theWhen,
 						NSStringFromRect([theScroll convertRect:[theScroll bounds] toView:nil]), NSStringFromRect([[theTable headerView] convertRect:[[theTable headerView] bounds] toView:nil]));
 				}
 				[[theWindow contentView] addSubview:theMacs];
@@ -1519,6 +1616,16 @@ static void TestFollowing(void)
 		}
 		[theMacsView removeFromSuperview];
 		[theMacs removeFromSuperview];
+
+		//	The window has the size that it began with again.  The names of the tabs are where they were, whichever is chosen.
+		for (i = 0; i < 3; i++)
+		{
+			[theTabs selectTabViewItemAtIndex:i];
+			[theBar refresh];
+			for (NSUInteger j = 0; j < [[theBar tabs] count]; j++)
+				CHECK(FramesMatch(OwnFrame([theBar tabs][j]), [theTabPlaces[j] rectValue]), @"%g percent, tab %d chosen:  the tab %@ is where it was (%@, was %@)", 100.0*theFactors[f], i,
+					[[theBar tabs][j] title], NSStringFromRect(OwnFrame([theBar tabs][j])), NSStringFromRect([theTabPlaces[j] rectValue]));
+		}
 	}
 	printf("    (by the Mac's own way a button's margin would have been off in %u of %lu steps, by up to %.3f points)\n", theNumMacsOff,
 		(unsigned long) (sizeof(theFactors)/sizeof(theFactors[0]) * (theNumSteps + 1)), theMacsWorst);

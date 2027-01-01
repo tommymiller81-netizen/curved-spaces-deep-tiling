@@ -24,6 +24,7 @@
 #include "CurvedSpaces-Common.h"
 #include "CurvedSpacesControls.h"
 #include "CurvedSpacesExplanations.h"
+#include "CurvedSpacesLook.h"
 #include "GeometryGamesUtilities-Common.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1513,6 +1514,49 @@ static void SetEverything(KeySettings *aKeys, PadSettings *aPad)
 	aPad->itsInvertedLook = true;
 }
 
+static void CheckSheetColors(const char *aSheet)
+{
+	//	Version 6.3.18:  on a screen the page has the colors of the program's windows, light or dark.  On paper it
+	//	stays black on white:  nothing of them comes before the first rules for a screen.
+	static const struct
+	{
+		const char	*itsName;
+		LookColor	itsColor;
+	}				theColors[]	= {{"page", LookPage}, {"text", LookText}, {"quiet", LookQuietText}, {"line", LookThinLine}};
+	const char		*thePaper	= strstr(aSheet, "color: #111; background: #fff;"),
+					*theLight	= strstr(aSheet, "@media screen {"),
+					*theDark	= strstr(aSheet, "@media screen and (prefers-color-scheme: dark) {"),
+					*theEnd		= strstr(aSheet, "</style>"),
+					*theFirst	= strstr(aSheet, "--"),
+					*theFound;
+	LookRGB			theWant;
+	char			theText[64];
+	unsigned int	theNumUses	= 0,
+					d,
+					i;
+
+	CHECK(thePaper != NULL && theLight != NULL && theDark != NULL && theEnd != NULL && thePaper < theLight && theLight < theDark && theDark < theEnd,
+		"the cheat sheet's colors aren't there in order:  for paper, for a light screen and for a dark one");
+	if (thePaper == NULL || theLight == NULL || theDark == NULL || theEnd == NULL)
+		return;
+	CHECK(theFirst != NULL && theFirst > theLight, "the cheat sheet's rules for paper use the colors for a screen");
+	for (d = 0; d < 2; d++)
+		for (i = 0; i < sizeof(theColors) / sizeof(theColors[0]); i++)
+		{
+			theWant = LookColorRGB(theColors[i].itsColor, d == 1);
+			snprintf(theText, sizeof(theText), " --%s: #%02x%02x%02x;", theColors[i].itsName, theWant.r, theWant.g, theWant.b);
+			theFound = strstr(d == 0 ? theLight : theDark, theText);
+			CHECK(theFound != NULL && theFound < (d == 0 ? theDark : theEnd), "on a %s screen the cheat sheet lacks%s", d == 0 ? "light" : "dark", theText);
+		}
+	for (i = 0; i < sizeof(theColors) / sizeof(theColors[0]); i++)
+	{
+		snprintf(theText, sizeof(theText), "var(--%s)", theColors[i].itsName);
+		CHECK(Count(aSheet, theText) >= 1, "the cheat sheet never uses %s", theText);
+		theNumUses += Count(aSheet, theText);
+	}
+	CHECK(theNumUses == Count(aSheet, "var("), "the cheat sheet uses a color that it doesn't define");
+}
+
 static void TestCheatSheet(const char *aCommittedCopy, const char *aVersion)
 {
 	KeySettings		theKeys,
@@ -1548,6 +1592,8 @@ static void TestCheatSheet(const char *aCommittedCopy, const char *aVersion)
 	CHECK(strcmp(theSheet, theAgain) == 0, "the cheat sheet isn't the same twice");
 	CHECK(CheatSheetScale(&theKeys, &thePad) == 1.0 && strstr(theSheet, "font-size: 9.5pt;") != NULL,
 		"with the defaults, the cheat sheet's type isn't 9.5 points");
+
+	CheckSheetColors(theSheet);
 
 	//	The tags close, and the page names Weeks first.
 	CHECK(Count(theSheet, "<table>") == Count(theSheet, "</table>") && Count(theSheet, "<tr>") == Count(theSheet, "</tr>")

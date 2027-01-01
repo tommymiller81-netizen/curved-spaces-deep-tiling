@@ -328,9 +328,8 @@ static NSColor *Color(
 
 @implementation CurvedSpacesExplanationView
 {
-	NSAttributedString	*itsText;
-	NSRect				itsTextRect;
-	bool				itsDarkFlag;
+	NSMutableAttributedString	*itsText;	//	its color is that of the moment:  see -drawRect:
+	NSRect						itsTextRect;
 }
 
 - (BOOL)isFlipped
@@ -348,7 +347,7 @@ static NSSize TextSize(
 	return NSMakeSize(ceil(theRect.size.width), ceil(theRect.size.height));
 }
 
-- (NSSize)setText:(NSString *)aText textSize:(double)aTextSize dark:(bool)aDarkFlag screenSize:(NSSize)aScreenSize
+- (NSSize)setText:(NSString *)aText textSize:(double)aTextSize screenSize:(NSSize)aScreenSize
 {
 	NSMutableParagraphStyle	*theStyle;
 	NSSize					theSize;
@@ -360,11 +359,9 @@ static NSSize TextSize(
 
 	theStyle = [[NSMutableParagraphStyle alloc] init];
 	[theStyle setLineSpacing:floor(0.12 * aTextSize)];
-	itsText = [[NSAttributedString alloc] initWithString:aText
+	itsText = [[NSMutableAttributedString alloc] initWithString:aText
 				attributes:@{	NSFontAttributeName:			[NSFont systemFontOfSize:aTextSize],
-								NSForegroundColorAttributeName:	Color(LookText, aDarkFlag),
 								NSParagraphStyleAttributeName:	theStyle}];
-	itsDarkFlag = aDarkFlag;
 
 	//	As many lines as the widest box needs, then as narrow as that many lines can be,
 	//	so that the last line isn't left with one word.
@@ -386,10 +383,20 @@ static NSSize TextSize(
 	return NSMakeSize(ceil(theWidth + 2.0*theSideMargin), ceil(itsTextRect.size.height + 2.0*theTopMargin));
 }
 
+- (void)viewDidChangeEffectiveAppearance
+{
+	//	version 6.3.18:  the Mac may turn from light to dark while the box shows, as it can by itself in the evening
+	[super viewDidChangeEffectiveAppearance];
+	[self setNeedsDisplay:YES];
+}
+
 - (void)drawRect:(NSRect)aDirtyRect
 {
+	//	The box has no appearance of its own, so it's light or dark as the program is.
+	const bool		theDarkFlag	= [[[self effectiveAppearance] bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
+									isEqualToString:NSAppearanceNameDarkAqua];
 	NSBezierPath	*thePath;
-	NSRect			theRect	= NSInsetRect([self bounds], 0.5, 0.5);
+	NSRect			theRect		= NSInsetRect([self bounds], 0.5, 0.5);
 	CGFloat			theCorner;
 
 	[[NSColor clearColor] set];
@@ -397,12 +404,13 @@ static NSSize TextSize(
 
 	theCorner	= fmin(BOX_CORNER, 0.5 * theRect.size.height);
 	thePath		= [NSBezierPath bezierPathWithRoundedRect:theRect xRadius:theCorner yRadius:theCorner];
-	[Color(LookPanel, itsDarkFlag) setFill];
+	[Color(LookPanel, theDarkFlag) setFill];
 	[thePath fill];
-	[Color(LookThinLine, itsDarkFlag) setStroke];
+	[Color(LookThinLine, theDarkFlag) setStroke];
 	[thePath setLineWidth:1.0];
 	[thePath stroke];
 
+	[itsText addAttribute:NSForegroundColorAttributeName value:Color(LookText, theDarkFlag) range:NSMakeRange(0, [itsText length])];
 	[itsText drawWithRect:itsTextRect options:NSStringDrawingUsesLineFragmentOrigin context:nil];
 }
 
@@ -463,12 +471,8 @@ static NSSize TextSize(
 	placedBy:(ScreenRect (^)(ScreenRect aScreen, double aWidth, double aHeight))aPlacement
 {
 	NSRect	theScreen	= [aScreen visibleFrame];	//	without the menu bar and the Dock
-	NSSize	theSize;
-	bool	theDarkFlag;
+	NSSize	theSize		= [itsView setText:aText textSize:aTextSize screenSize:theScreen.size];
 
-	theDarkFlag	= [[[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
-					isEqualToString:NSAppearanceNameDarkAqua];
-	theSize		= [itsView setText:aText textSize:aTextSize dark:theDarkFlag screenSize:theScreen.size];
 	[self setFrame:NSRectFromScreenRect(aPlacement(ScreenRectFromNSRect(theScreen), theSize.width, theSize.height)) display:YES];
 	[self orderFrontRegardless];
 	[self invalidateShadow];	//	the shadow follows the rounded shape as it is now

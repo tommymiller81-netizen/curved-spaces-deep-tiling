@@ -19,6 +19,16 @@ td.k { white-space: nowrap; padding-right: 0.9em; width: 1%; font-weight: 600; }
 p { margin: 0.25em 0; }
 p.note { color: #444; }
 p.foot { margin: 0.8em 0 0 0; color: #666; font-size: 0.8em; }
+@media screen {
+:root { color-scheme: light dark; --page: #ffffff; --text: #22272b; --quiet: #525d65; --line: #d5dce1; }
+body { color: var(--text); background: var(--page); }
+h2 { border-color: var(--line); }
+h3 { color: var(--text); }
+p.sub, p.note, p.foot { color: var(--quiet); }
+}
+@media screen and (prefers-color-scheme: dark) {
+:root { --page: #17191c; --text: #e6e8ea; --quiet: #a9b3ba; --line: #3b4248; }
+}
 </style>
 </head>
 <body>

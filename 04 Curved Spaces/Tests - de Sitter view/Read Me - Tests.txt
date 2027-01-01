@@ -1205,14 +1205,15 @@ What the tests check
     (7) The cheat sheet:  the same twice, its tables closed, Weeks named
     first, the version in the title and escaped, every key and button set,
     9.5-point type with the defaults and 6.175 points with every key and
-    button set (never larger with a key more);  and the copy in the
-    repository, "Cheat Sheet - Deep Tiling.html", must be the page that the
-    program writes with the default settings.
+    button set (never larger with a key more);  since version 6.3.18, on a
+    screen, the look's colors, light and dark, and none of them on paper;  and
+    the copy in the repository, "Cheat Sheet - Deep Tiling.html", must be the
+    page that the program writes with the default settings.
 
-    In all, test 14 makes 24,770 checks (24,273 in versions 6.3.15 and 6.3.16,
-    22,216 in version 6.3.14, 22,052 in version 6.3.13, 21,732 in versions
-    6.3.10 to 6.3.12, 21,575 in version 6.3.9, 21,261 before version 6.3.7),
-    and all pass.
+    In all, test 14 makes 24,785 checks (24,770 in version 6.3.17, 24,273 in
+    versions 6.3.15 and 6.3.16, 22,216 in version 6.3.14, 22,052 in version
+    6.3.13, 21,732 in versions 6.3.10 to 6.3.12, 21,575 in version 6.3.9,
+    21,261 before version 6.3.7), and all pass.
 
     To write the copy in the repository again, after a change to the page or
     to the defaults:  run the tests once (bash run-tests.sh quick), then
@@ -1279,6 +1280,10 @@ What the tests check
     1.12 times as tall and 0.97 to 1.06 times as wide as the title's ink
     when CoreText draws it at the page's size, so that WebKit has not shrunk
     the page to fit.  The page must take the paper from the print settings.
+    Since version 6.3.18 it's also printed from a dark window, where the page
+    is dark:  the paper must stay white, and all the rest be as before.  And a
+    window's new page must stay hidden until it has loaded, since it would
+    flash white in a dark window.
     (6) The Preferences page (since version 6.3.15).  On a Mac that has never
     made a choice the explanations must be on, come after half a second and
     have letters of 16 points, the windows' colors must follow the Mac, since
@@ -2205,7 +2210,8 @@ What the tests check
     (7) In the corners of the screen a long text in the largest type must be
     wholly on it.
     (8) The Preferences' choices of delay, size and colors must hold at once
-    and be kept.
+    and be kept.  Since version 6.3.18 an explanation that shows while the
+    windows turn dark or light must stay, and turn with them.
     (9) Help > Hover Explanations must turn them on and off, and have its key
     only while the menu is open, since the menu would otherwise take \ from a
     box.
@@ -2266,25 +2272,44 @@ What the tests check
     (1,024 by 768 points).  Each that you can resize is then made as small as
     it goes, on each of its tabs, and the Deep Field window half as wide as
     the screen too, as beside the main view:  the pointer must reach every
-    control, which must be whole, by scrolling where the window scrolls.  The
-    Deep Tiling panel is also laid out for screens with room for 560 and 420
-    points, in each of its three forms:  it must be as high as the room and no
-    higher, show its top first, scroll down to every control and never
-    sideways with tabs or in the Simple form, stay as far down as it was when
-    it's laid out again, and follow when the screen changes.  Since version
-    6.3.18 nothing in a window may lack the room for its name, cover something
-    else, stick out of its place, be drawn in too few pixels or lie between two
-    of the screen's.
+    control, which must be whole, by scrolling where the window scrolls.  Since
+    version 6.3.18 the test makes the window smaller in 24 steps, as a user's
+    hand would, and larger again in as many, after which every part of it must
+    be where it was, to a thousandth of a point.  The Deep Tiling panel is also
+    laid out for screens with room for 560 and 420 points, in each of its three
+    forms:  it must be as high as the room and no higher, show its top first,
+    scroll down to every control and never sideways with tabs or in the Simple
+    form, stay as far down as it was when it's laid out again, and follow when
+    the screen changes.  Since version 6.3.18 nothing in a window may lack the
+    room for its name, cover something else, stick out of its place, be drawn
+    in too few pixels or lie between two of the screen's, and each list must
+    fill its place.
 
     The sizes of buttons and letters (since version 6.3.18).  Each of the
     three is chosen in turn, with every window open:  each window, the panel
     in each of its forms and tabs, the panels of Fill and Color and the pages
     of Help must show in the size chosen, or in the largest smaller one that
-    the screen has room for, with everything whole, and keep its place.  Of
-    each the test writes one picture in dark and one in light colors.  They
-    show the screen itself:  the program asks for them, and the script that
-    started it, which the Mac lets do so on GitHub's computers, takes them.
-    Where it may not, the windows draw themselves into the pictures.
+    the screen has room for, with everything whole, and keep its place.  After
+    30 changes of its tab, seven of its form and three of the size each part of
+    the Deep Tiling panel must be where it was.  Of each window the test writes
+    one picture in dark and one in light colors, and of each page that is made
+    of HTML (Help's and the cheat sheet) too.  They show the screen itself:
+    the program asks for them, and the script that started it, which the Mac
+    lets do so on GitHub's computers, takes them.  Where it may not, the
+    windows draw themselves into the pictures.
+
+    A larger screen (since version 6.3.18).  The only screen of GitHub's Macs
+    has 1,024 by 768 points with one pixel each, where the Deep Tiling panel
+    and most windows have no room for the size Large, in which the program
+    starts on a Mac with a larger one.  So a second Mac does all of the first
+    launch again (but for the work that's left for the next one) on a screen of
+    2,240 by 1,260 points with four pixels each, as a 24-inch iMac has.  Nobody
+    sees it:  support/mac/larger-screen.m makes it while the test runs, with
+    classes of CoreGraphics that Apple doesn't describe, or, where they refuse,
+    takes the largest mode of the screen that there is.  There each tab of the
+    panel must show in the size Large, and the test writes a picture of each,
+    and two of the whole screen as the program comes up.  Each picture's name
+    begins with "large-" in the log.
 
     The list of keys.  It must show every command as soon as the Settings
     window opens, and the controller's list every button.  The real pointer
@@ -2537,11 +2562,12 @@ What the tests check
     keyboard, Tab must go to the next one, and a box must take what is typed.
     (4) In the larger sizes each must be drawn sharp, in as many pixels as the
     screen has for it.
-    (5) A list in its panel, with its chosen row and one of bold headings;  a
-    link;  a part with a title of its own;  and the bar that shows how far
-    some work has come, also when that isn't known.  A long list must scroll
-    by whole pixels, by the wheel and by the program, and one that is wider
-    than its place must be noticed.
+    (5) A list in its panel, with its chosen row and one of bold headings, and
+    the headings of its columns, which must begin where the texts below them
+    do;  a link;  a part with a title of its own;  and the bar that shows how
+    far some work has come, also when that isn't known.  A long list must
+    scroll by whole pixels, by the wheel and by the program, and one that is
+    wider than its place must be noticed.
     (6) The check that the other tests make of every window (LayoutProblems())
     must notice a name without room, a control that lies over another one, and
     one that sticks out of its window, and nothing where all is well.
@@ -2552,6 +2578,18 @@ What the tests check
     whole pixels of the screen, less than one from the place that the program
     gave it, and with all of its room.  The program must still find that place
     as it was given, and 20 new layouts must move nothing.
+    (9) A window with tabs, a list, a page that scrolls and a part with a title
+    is drawn by its corner, in 480 steps and in each size.  Each margin that
+    has to stay must stay, to a millionth of a point, on every one of its tabs,
+    and nothing may lie between two pixels.  (The Mac alone would round each
+    place down to a pixel at every step.  The test lets it do so with one view,
+    which ends 0.6 points from its place.)  No tab may move when another one is
+    chosen, and a page must be as wide as its window leaves it, with scroll
+    bars that always show too.
+    (10) In a list one column takes what the others leave.  The test draws the
+    edge of another one, its own edge, and one far too wide:  each time the
+    columns must fill the list, none may be smaller than its least width, and a
+    list whose columns can't fit must be noticed.
 
     It writes six pictures of all the controls into the job's log, in dark and
     in light and in each size (see "Tests on GitHub").  Its first run there,
@@ -2683,7 +2721,8 @@ computers:
     6.3.17 neither may be a copy for Claude.
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
-    own because it takes long and moves the pointer.
+    own because it takes long and moves the pointer, and since version 6.3.18 a
+    second one does it on a larger screen.
 -   Deliberate breakages:  support/breakages.py (see the next section), since
     version 6.3.13 in three parts, on three computers at once, and since
     version 6.3.14 in four, on four, and since version 6.3.18 in six, on six.
@@ -2734,7 +2773,7 @@ every sixth one, beginning with the second, as GitHub's six computers share
 the list out (three in version 6.3.13, and four from version 6.3.14 to version
 6.3.17), and with the names of breakages (A07 P48) only those.
 
-The list has 470 breakages.  31 are of what version 6.2 added on 9 December
+The list has 472 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -2995,20 +3034,21 @@ had characters that are cut off and settings that are on by several numbers.
 The windows, the files and the copying are Objective-C:  tests 31 and 27 run
 them on GitHub's Mac.
 
-29 (U01 to U29) are of version 6.3.18's look.  The colors:  a light one a
-shade off the table, a dark page in light windows, quiet text too quiet, the
-text on the main button in the wrong color, the main color a red, and marks
-that hardly show.  What is held down:  tinted too much for its name, or not at
-all.  What is dimmed:  too faint to read, or as strong as the rest.  The
-sizes:  the starting one too small or changed, two in the wrong order, one
-never found, a saved number that makes no sense taken as it is, a size larger
-than the one chosen or than the room, the first one with room in place of the
-largest, a room that is exactly large enough refused, and the size that fits
-rounded up, not in whole percents, or beyond its limits.  The pages:  a light
-color among the dark ones of How to Fly, letters of 10 points there, a page
-that stays light in dark windows, a texture behind the thanks, and another
-typeface for the translators.  And the explanation of the new choice in three
-sentences.  Tests 32 and 25 noticed all 29 on 1 January 2027, U10 once test 32
+31 (U01 to U31) are of version 6.3.18's look.  The colors:  a light one a shade
+off the table, a dark page in light windows, quiet text too quiet, the text on
+the main button in the wrong color, the main color a red, and marks that hardly
+show.  What is held down:  tinted too much for its name, or not at all.  What
+is dimmed:  too faint to read, or as strong as the rest.  The sizes:  the
+starting one too small or changed, two in the wrong order, one never found, a
+saved number that makes no sense taken as it is, a size larger than the one
+chosen or than the room, the first one with room in place of the largest, a
+room that is exactly large enough refused, and the size that fits rounded up,
+not in whole percents, or beyond its limits.  The pages:  a light color among
+the dark ones of How to Fly, letters of 10 points there, a page that stays
+light in dark windows, a texture behind the thanks, and another typeface for
+the translators.  The explanation of the new choice in three sentences.  And
+the cheat sheet light in dark windows, and its colors for a screen on paper
+too.  Tests 32, 25 and 14 noticed all 31 on 1 January 2027, U10 once test 32
 looked at dimmed names too.  The windows themselves are Objective-C:  tests 33
 and 27 run them on GitHub's Mac.
 
@@ -3898,6 +3938,8 @@ support/mac/test-round-controls.m
                                 test 33 (macOS;  since version 6.3.18)
 support/mac/test-round-controls.sh
                                 builds and runs test 33
+support/mac/larger-screen.m     makes a larger screen for test 27 (macOS;
+                                since version 6.3.18)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;

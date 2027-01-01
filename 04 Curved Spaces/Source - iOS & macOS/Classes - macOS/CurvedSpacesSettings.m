@@ -536,6 +536,32 @@ NSPrintOperation *CheatSheetPrintOperation(
 	return thePrintOperation;
 }
 
+#define PAGE_LOOK_TIME	0.05	//	seconds between two looks whether a page has loaded
+
+static void LookWhetherLoaded(
+	WKWebView	*aWebView,
+	bool		aLoadedFlag)	//	had it loaded at the last look?
+{
+	//	A page is drawn a moment after it has loaded, so it shows at the look after the one that finds it loaded.
+	//	(One that can't be loaded isn't loading any more either, and shows what there is.)
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (PAGE_LOOK_TIME * NSEC_PER_SEC)), dispatch_get_main_queue(),
+	^{
+		const bool	theLoadedFlag	= ! [aWebView isLoading];
+
+		if (aLoadedFlag && theLoadedFlag)
+			[aWebView setAlphaValue:1.0];
+		else
+			LookWhetherLoaded(aWebView, theLoadedFlag);
+	});
+}
+
+void ShowPageOnceLoaded(
+	WKWebView	*aWebView)
+{
+	[aWebView setAlphaValue:0.0];	//	(WebKit doesn't draw the page of a view that is hidden)
+	LookWhetherLoaded(aWebView, false);
+}
+
 
 #pragma mark -
 #pragma mark the Settings window
@@ -772,7 +798,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	}
 }
 
-- (NSTableView *)makeTableWithColumns:(NSArray<NSArray *> *)someColumns	//	{identifier, title, width}
+- (NSTableView *)makeTableWithColumns:(NSArray<NSArray *> *)someColumns	//	{identifier, title, width, least width:  room for its longest name}
 		rowHeight:(CGFloat)aRowHeight
 		inScrollViewWithFrame:(NSRect)aFrame
 		of:(NSView *)aSuperview
@@ -792,12 +818,12 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	[theTable setRowHeight:aRowHeight];
 	[theTable setAllowsMultipleSelection:NO];
 	[theTable setAllowsEmptySelection:YES];
-	[theTable setColumnAutoresizingStyle:NSTableViewFirstColumnOnlyAutoresizingStyle];
 	for (NSArray *theColumnInfo in someColumns)
 	{
 		theColumn = [[NSTableColumn alloc] initWithIdentifier:theColumnInfo[0]];
 		[theColumn setTitle:theColumnInfo[1]];
 		[theColumn setWidth:[theColumnInfo[2] doubleValue]];
+		[theColumn setMinWidth:[theColumnInfo[3] doubleValue]];	//	version 6.3.18
 		[theColumn setEditable:NO];
 		[theTable addTableColumn:theColumn];
 	}
@@ -926,8 +952,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	[theView addSubview:itsKeyMessage];
 	y += HeightOfNote(2) + 6.0;
 
-	itsKeyTable = [self makeTableWithColumns:@[	@[@"command",	@"Command",	@(w - 182.0)],
-												@[@"key",		@"Key",		@(140.0)]]
+	itsKeyTable = [self makeTableWithColumns:@[	@[@"command",	@"Command",	@(w - 182.0),	@(230.0)],
+												@[@"key",		@"Key",		@(140.0),		@(110.0)]]
 						rowHeight:SW_KEY_ROW_HEIGHT
 						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, y, w, theNoteTop - 8.0 - y)
 						of:theView];
@@ -1015,12 +1041,11 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	[itsRightStickPopUp setExplanation:@"Chooses what the controller's right stick does when you push it. Choose Nothing if you don't want to use it."];
 
 	//	the buttons, and above them whether a controller is connected
-	itsPadTable = [self makeTableWithColumns:@[	@[@"button",	@"Button",		@(200.0)],
-												@[@"command",	@"Command",		@(w - 242.0)]]
+	itsPadTable = [self makeTableWithColumns:@[	@[@"button",	@"Button",		@(200.0),		@(172.0)],
+												@[@"command",	@"Command",		@(w - 242.0),	@(260.0)]]
 						rowHeight:SW_PAD_ROW_HEIGHT
 						inScrollViewWithFrame:NSMakeRect(SW_MARGIN, y, w, theStatusTop - 8.0 - y)
 						of:theView];
-	[itsPadTable setColumnAutoresizingStyle:NSTableViewLastColumnOnlyAutoresizingStyle];
 	[itsPadTable setIntercellSpacing:NSMakeSize([itsPadTable intercellSpacing].width, 44.0 - SW_PAD_ROW_HEIGHT)];	//	(a multiple of 4 points from row to row, see SetPlainList())
 	FitColumn(itsPadTable, 1);
 	[self fillTable:itsPadTable];	//	version 6.3.15
@@ -1650,9 +1675,13 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 
 - (void)showCheatSheet
 {
-	if (itsPanel == nil)
+	const bool	theNewFlag	= (itsPanel == nil);
+
+	if (theNewFlag)
 		[self makePanel];
 	[self reloadPage];
+	if (theNewFlag)
+		ShowPageOnceLoaded(itsWebView);	//	version 6.3.18
 	if ( ! [itsPanel isVisible] )
 		FitWindowOnScreen(itsPanel);	//	version 6.3.15:  its Print button is at its bottom
 	[itsPanel makeKeyAndOrderFront:nil];
