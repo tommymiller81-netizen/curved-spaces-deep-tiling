@@ -784,6 +784,8 @@ static void CheckColumnsFill(SecondSheet *aSheet, CGFloat aFirst, CGFloat aSecon
 	CHECK([LayoutProblems(aSheet) count] == 0, @"%@:  nothing is wrong with it (%@)", aWhen, [LayoutProblems(aSheet) componentsJoinedByString:@";  "]);
 }
 
+static NSTableView	*gEdgeTable;	//	EXPERIMENT
+
 static void CheckColumns(SecondSheet *aSheet, NSString *aWhen)
 {
 	//	One column takes what the others leave, also once the user has drawn the edge of one with the mouse.  None gets less
@@ -800,6 +802,7 @@ static void CheckColumns(SecondSheet *aSheet, NSString *aWhen)
 	int				i,
 					theNumWrong	= 0;
 
+	gEdgeTable = theTable;	//	EXPERIMENT
 	[theFirst setMinWidth:160.0];
 	[theSecond setMinWidth:60.0];
 	FitColumn(theTable, 0);
@@ -2398,7 +2401,7 @@ static NSString *Widths(NSTableView *aTable)
 	NSMutableArray	*theTexts	= [NSMutableArray array];
 
 	for (NSTableColumn *theColumn in [aTable tableColumns])
-		[theTexts addObject:[NSString stringWithFormat:@"%@ %g", [theColumn identifier], [theColumn width]]];
+		[theTexts addObject:[NSString stringWithFormat:@"%@ %.15g", [theColumn identifier], [theColumn width]]];
 	return [NSString stringWithFormat:@"%@;  table %@, clip %@, header %@, its clip %@", [theTexts componentsJoinedByString:@", "], NSStringFromRect([aTable frame]),
 		NSStringFromRect([[[aTable enclosingScrollView] contentView] bounds]), NSStringFromRect([[aTable headerView] frame]), NSStringFromRect([[[aTable headerView] superview] bounds])];
 }

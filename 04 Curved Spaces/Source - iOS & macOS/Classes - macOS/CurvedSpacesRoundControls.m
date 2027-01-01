@@ -2810,6 +2810,11 @@ void FitColumn(
 	NSTableColumn	*theColumn	= [[aTable tableColumns] objectAtIndex:aColumn];
 
 	[aTable setColumnAutoresizingStyle:NSTableViewNoColumnAutoresizing];
+
+	//	The Mac lets the user draw the edge of a column that it may resize itself no farther than it has room, and the
+	//	columns fill the list's place, so it wouldn't get wider at all.
+	for (NSTableColumn *theOne in [aTable tableColumns])
+		[theOne setResizingMask:([theOne resizingMask] & ~NSTableColumnAutoresizingMask)];
 	objc_setAssociatedObject(aTable, &gFittedColumnKey, [[CurvedSpacesColumnFitter alloc] initWithTable:aTable column:theColumn], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	[[aTable enclosingScrollView] tile];
 	KeepColumnFitted(aTable);
