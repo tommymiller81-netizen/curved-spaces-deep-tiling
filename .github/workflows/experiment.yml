@@ -1,0 +1,63 @@
+#   An experiment of version 6.3.18, which the next commit takes away again.  In
+#   the version's fourth run on GitHub's Mac (03dff7a) the Mac laid out the
+#   Settings window again and again, and ended the program.  Here that run's
+#   program runs once more, with a watch over the layouts:  as it was, with each
+#   alone of the changes that came after it, and with a guard against such an end.
+
+name: Experiment
+
+on:
+  push:
+    paths: [".github/experiment/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PROGRAM: 04 Curved Spaces
+  TESTS: 04 Curved Spaces/Tests - de Sitter view
+
+jobs:
+  layouts:
+    name: Layouts without an end, ${{ matrix.change }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        change: [as-it-was, guard, settings-and-sizes, digits, card, rows, corner]
+    timeout-minutes: 45
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Take the fourth run's program, with one change
+        run: |
+          cp -R .github/experiment "$RUNNER_TEMP/experiment"
+          git checkout --quiet 03dff7a4e8fdfd6ebb6d2d989d2126d6a5dab305 -- .
+          git apply "$RUNNER_TEMP/experiment/${{ matrix.change }}.patch"
+          git status --short | head -20
+
+      - name: Build it
+        run: |
+          set -o pipefail
+          BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | tail -12
+
+      - name: Let it test itself
+        run: |
+          set +e
+          bash "$TESTS/support/ci/explanations.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/explanations" > "$RUNNER_TEMP/output.txt" 2>&1
+          STATUS=$?
+          grep -E '^(explanations:|\*\*\*|<NS|libc)' "$RUNNER_TEMP/output.txt" | cut -c1-1400
+          exit $STATUS

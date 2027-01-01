@@ -1,0 +1,233 @@
+diff --git a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m
+index d6e38a4..7b2c948 100644
+--- a/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m	
++++ b/04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesExplanationsTest.m	
+@@ -4646,6 +4646,201 @@ static void WatchForHang(void)
+ 	});
+ }
+ 
++
++//	The experiment:  how often the Mac lays out a window in a row, and what changes in the passes 12 to 15.
++#define NUM_CHANGES	120
++static struct
++{
++	Class			itsClass;
++	const void		*itsView;
++	unsigned int	itsPass;
++	char			itsKind;	//	f or b
++	NSRect			itsFrame;
++	NSRect			itsBounds;
++}										gChanges[NUM_CHANGES];
++static unsigned long					gNumChanges			= 0;
++static unsigned int						gPass				= 0,	//	of the window that is being laid out
++										gDetailPass			= 0,
++										gDetailLines		= 0,
++										gMostLayouts		= 0,
++										gHist[64];
++static NSMutableDictionary<NSValue *, NSNumber *>	*gLayouts	= nil;
++static void								(*gMacsLayout)(id, SEL)	= NULL,
++										(*gMacsNeeds)(id, SEL, BOOL) = NULL,
++										(*gMacsOrigin)(id, SEL, NSPoint) = NULL,
++										(*gMacsSize)(id, SEL, NSSize) = NULL,
++										(*gMacsBounds)(id, SEL, NSPoint) = NULL;
++
++static void Detail(NSString *aWhat)
++{
++	NSArray<NSString *>	*theStack;
++	NSMutableString		*theLine;
++	NSUInteger			i;
++
++	if (gDetailPass == 0 || gDetailLines > 260)
++		return;
++	gDetailLines++;
++	theStack	= [NSThread callStackSymbols];
++	theLine		= [NSMutableString string];
++	for (i = 2; i < [theStack count] && i < 15; i++)
++	{
++		NSString	*theCall	= ([[theStack objectAtIndex:i] length] > 59 ? [[theStack objectAtIndex:i] substringFromIndex:59] : [theStack objectAtIndex:i]);
++
++		[theLine appendFormat:@" < %@", ([theCall length] > 62 ? [theCall substringToIndex:62] : theCall)];
++	}
++	fprintf(stderr, "explanations:  detail %u:  %s%s\n", gDetailPass, [aWhat UTF8String], [theLine UTF8String]);
++}
++
++static void WatchedNeeds(NSView *self, SEL aSelector, BOOL aFlag)
++{
++	if (aFlag && gDetailPass > 0)
++		Detail([NSString stringWithFormat:@"needs layout:  %@ %p", [self class], self]);
++	(*gMacsNeeds)(self, aSelector, aFlag);
++}
++
++static void WatchedOrigin(NSView *self, SEL aSelector, NSPoint anOrigin)
++{
++	const NSPoint	theOld	= [self frame].origin;
++
++	(*gMacsOrigin)(self, aSelector, anOrigin);
++	if (gDetailPass > 0 && ! NSEqualPoints(theOld, [self frame].origin))
++		Detail([NSString stringWithFormat:@"origin of %@ %p from {%.15g, %.15g} to {%.15g, %.15g}, asked {%.15g, %.15g}", [self class], self, theOld.x, theOld.y, [self frame].origin.x, [self frame].origin.y, anOrigin.x, anOrigin.y]);
++}
++
++static void WatchedSize(NSView *self, SEL aSelector, NSSize aSize)
++{
++	const NSSize	theOld	= [self frame].size;
++
++	(*gMacsSize)(self, aSelector, aSize);
++	if (gDetailPass > 0 && ! NSEqualSizes(theOld, [self frame].size))
++		Detail([NSString stringWithFormat:@"size of %@ %p from {%.15g, %.15g} to {%.15g, %.15g}, asked {%.15g, %.15g}", [self class], self, theOld.width, theOld.height, [self frame].size.width, [self frame].size.height, aSize.width, aSize.height]);
++}
++
++static void WatchedBounds(NSView *self, SEL aSelector, NSPoint anOrigin)
++{
++	const NSPoint	theOld	= [self bounds].origin;
++
++	(*gMacsBounds)(self, aSelector, anOrigin);
++	if (gDetailPass > 0 && ! NSEqualPoints(theOld, [self bounds].origin))
++		Detail([NSString stringWithFormat:@"bounds of %@ %p from {%.15g, %.15g} to {%.15g, %.15g}", [self class], self, theOld.x, theOld.y, [self bounds].origin.x, [self bounds].origin.y]);
++}
++
++static void WriteLastChanges(void)
++{
++	unsigned long	i;
++
++	fprintf(stderr, "explanations:  the last changes of places, at %s:\n", [gWhere UTF8String]);
++	for (i = (gNumChanges > NUM_CHANGES ? gNumChanges - NUM_CHANGES : 0); i < gNumChanges; i++)
++	{
++		const NSRect	r	= gChanges[i % NUM_CHANGES].itsFrame,
++						b	= gChanges[i % NUM_CHANGES].itsBounds;
++
++		fprintf(stderr, "explanations:    change, pass %u %c  %s %p  {{%.15g, %.15g}, {%.15g, %.15g}}, bounds {{%.15g, %.15g}, {%.15g, %.15g}}\n", gChanges[i % NUM_CHANGES].itsPass, gChanges[i % NUM_CHANGES].itsKind,
++			class_getName(gChanges[i % NUM_CHANGES].itsClass), gChanges[i % NUM_CHANGES].itsView, r.origin.x, r.origin.y, r.size.width, r.size.height, b.origin.x, b.origin.y, b.size.width, b.size.height);
++	}
++}
++
++static unsigned int NumViews(NSView *aView)
++{
++	unsigned int	theCount	= 1;
++
++	for (NSView *theView in [aView subviews])
++		theCount += NumViews(theView);
++	return theCount;
++}
++
++static void WriteTree(NSView *aView, int aDepth)
++{
++	const NSRect	r	= [aView frame];
++
++	if (aDepth > 9 || [aView isKindOfClass:[NSControl class]])
++		return;
++	fprintf(stderr, "explanations:    tree %*s%s %p {{%.15g, %.15g}, {%.15g, %.15g}} needs layout %d\n", 2*aDepth, "", class_getName([aView class]), (__bridge const void *) aView, r.origin.x, r.origin.y, r.size.width, r.size.height, [aView needsLayout]);
++	for (NSView *theView in [aView subviews])
++		WriteTree(theView, aDepth + 1);
++}
++
++static void CountLayout(NSWindow *self, SEL aSelector)	//	in the place of a window's own -layoutIfNeeded
++{
++	NSValue				*theKey		= [NSValue valueWithNonretainedObject:self];
++	const unsigned int	theNumber	= [[gLayouts objectForKey:theKey] unsignedIntValue] + 1;
++	const unsigned int	theOldPass	= gPass;
++
++	[gLayouts setObject:@(theNumber) forKey:theKey];
++	gHist[MIN(theNumber, 63)]++;
++	if (theNumber > gMostLayouts)
++	{
++		gMostLayouts = theNumber;
++		if (theNumber > 4)
++			fprintf(stderr, "explanations:  layout:  “%s” for the %u. time in a row, of %u views, at %s\n", [[self title] UTF8String], theNumber, NumViews([[self contentView] superview]), [gWhere UTF8String]);
++	}
++	gPass		= theNumber;
++	gDetailPass	= (theNumber >= 12 && theNumber <= 15 ? theNumber : 0);
++	if (theNumber == 12)
++		WriteTree([self contentView], 0);
++	(*gMacsLayout)(self, aSelector);
++	gDetailPass	= 0;
++	gPass		= theOldPass;
++	if (theNumber == 31)
++		WriteLastChanges();
++}
++
++static void WatchLayouts(void)
++{
++	Method					theMethod	= class_getInstanceMethod([NSWindow class], @selector(layoutIfNeeded));
++	CFRunLoopObserverRef	theObserver;
++
++	gLayouts = [NSMutableDictionary dictionary];
++	for (NSNotificationName theName in @[NSViewFrameDidChangeNotification, NSViewBoundsDidChangeNotification])
++		[[NSNotificationCenter defaultCenter] addObserverForName:theName object:nil queue:nil usingBlock:^(NSNotification *aNotification)
++		{
++			NSView	*theView	= [aNotification object];
++
++			if ( ! [NSThread isMainThread] )
++				return;
++			gChanges[gNumChanges % NUM_CHANGES].itsClass	= [theView class];
++			gChanges[gNumChanges % NUM_CHANGES].itsView		= (__bridge const void *) theView;
++			gChanges[gNumChanges % NUM_CHANGES].itsPass		= gPass;
++			gChanges[gNumChanges % NUM_CHANGES].itsKind		= ([aNotification name] == NSViewFrameDidChangeNotification ? 'f' : 'b');
++			gChanges[gNumChanges % NUM_CHANGES].itsFrame	= [theView frame];
++			gChanges[gNumChanges % NUM_CHANGES].itsBounds	= [theView bounds];
++			gNumChanges++;
++		}];
++	theObserver = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeTimers, true, 0, ^(CFRunLoopObserverRef anObserver, CFRunLoopActivity anActivity)
++	{
++		(void) anObserver;
++		(void) anActivity;
++		[gLayouts removeAllObjects];
++	});
++	CFRunLoopAddObserver(CFRunLoopGetMain(), theObserver, kCFRunLoopCommonModes);
++	CFRelease(theObserver);
++	gMacsLayout = (void (*)(id, SEL)) method_getImplementation(theMethod);
++	method_setImplementation(theMethod, (IMP) &CountLayout);
++	theMethod	= class_getInstanceMethod([NSView class], @selector(setNeedsLayout:));
++	gMacsNeeds	= (void (*)(id, SEL, BOOL)) method_getImplementation(theMethod);
++	method_setImplementation(theMethod, (IMP) &WatchedNeeds);
++	theMethod	= class_getInstanceMethod([NSView class], @selector(setFrameOrigin:));
++	gMacsOrigin	= (void (*)(id, SEL, NSPoint)) method_getImplementation(theMethod);
++	method_setImplementation(theMethod, (IMP) &WatchedOrigin);
++	theMethod	= class_getInstanceMethod([NSView class], @selector(setFrameSize:));
++	gMacsSize	= (void (*)(id, SEL, NSSize)) method_getImplementation(theMethod);
++	method_setImplementation(theMethod, (IMP) &WatchedSize);
++	theMethod	= class_getInstanceMethod([NSView class], @selector(setBoundsOrigin:));
++	gMacsBounds	= (void (*)(id, SEL, NSPoint)) method_getImplementation(theMethod);
++	method_setImplementation(theMethod, (IMP) &WatchedBounds);
++}
++
++static void WriteLayouts(void)
++{
++	unsigned int	i;
++
++	fprintf(stderr, "explanations:  layout:  how often a window was laid out for the n-th time in a row:");
++	for (i = 1; i < 64; i++)
++		if (gHist[i] > 0)
++			fprintf(stderr, "  %u: %u", i, gHist[i]);
++	fprintf(stderr, "\n");
++}
++
+ @implementation CurvedSpacesWindowController (ExplanationsTest)
+ 
+ - (void)runExplanationsTest
+@@ -4703,6 +4898,7 @@ static void WatchForHang(void)
+ 	gVisitedKinds	= [NSMutableSet set];
+ 	gLastSign		= theStart;
+ 	WatchForHang();
++	WatchLayouts();
+ 	WatchForQuestions();
+ 	StayOffline();
+ 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] lockModelData:&md];
+@@ -4716,6 +4912,8 @@ static void WatchForHang(void)
+ 	{
+ 		if ((theParts[i].itsLaunches & (1 << (theLaunch - 1))) == 0)
+ 			continue;
++		if (theParts[i].itsPart != TestStart && theParts[i].itsPart != MakeStandInField && theParts[i].itsPart != OpenEachOnce && theParts[i].itsPart != TestSettings && theParts[i].itsPart != TestSizes)
++			continue;
+ 		thePartStart = Now();
+ 		@try	//	(a part that fails doesn't keep the others from being tested)
+ 		{
+@@ -4728,6 +4926,9 @@ static void WatchForHang(void)
+ 		gQuestionExpected	= false;
+ 		gSheetExpected		= false;
+ 		fprintf(stderr, "explanations:  %s:  %.0f seconds;  so far %u checks, %u failed\n", theParts[i].itsName, Now() - thePartStart, gNumChecks, gNumFailures);
++		WriteLayouts();
++		if (theParts[i].itsPart == TestSizes)
++			break;	//	(the experiment ends here)
+ 	}
+ 
+ 	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "
