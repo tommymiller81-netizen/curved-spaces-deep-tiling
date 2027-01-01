@@ -49,7 +49,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define HANG_TIME		900.0	//	seconds
+#define HANG_TIME		600.0	//	seconds
 #define SHEET_WIDTH		500.0
 #define SHEET_HEIGHT	400.0
 
@@ -779,17 +779,20 @@ static void CheckColumnsFill(SecondSheet *aSheet, CGFloat aFirst, CGFloat aSecon
 	RunFor(0.1);	//	(the columns follow as soon as the program has nothing else to do)
 	theRoom = NSWidth([[[theTable enclosingScrollView] contentView] bounds]) - NSMaxX([theTable rectOfColumn:1]);
 	CHECK(theRoom > -1.0e-6 && theRoom < 1.0 + 1.0e-6, @"%@:  the columns fill the list's place, and no more (%g points are left)", aWhen, theRoom);
+	CHECK(fabs(NSMaxX([theTable rectOfColumn:1]) - [theFirst width] - [theSecond width] - 2.0*[theTable intercellSpacing].width) < 1.0,	//	(the Mac rounds their places to pixels)
+		@"%@:  they stand one after the other, with the list's space for each (%g and %g, up to %g)", aWhen, [theFirst width], [theSecond width], NSMaxX([theTable rectOfColumn:1]));
 	CHECK((aFirst <= 0.0 || fabs([theFirst width] - aFirst) < 1.01) && (aSecond <= 0.0 || fabs([theSecond width] - aSecond) < 1.01),	//	(the mouse moves by whole points of the window)
 		@"%@:  they have the widths that they should (%g and %g, not %g and %g)", aWhen, [theFirst width], [theSecond width], aFirst, aSecond);
 	CHECK([LayoutProblems(aSheet) count] == 0, @"%@:  nothing is wrong with it (%@)", aWhen, [LayoutProblems(aSheet) componentsJoinedByString:@";  "]);
 }
 
-static NSTableView	*gEdgeTable;	//	EXPERIMENT
-
-static void CheckColumns(SecondSheet *aSheet, NSString *aWhen)
+static void CheckColumns(SecondSheet *aSheet, NSUInteger anOption, NSString *aWhen)
 {
 	//	One column takes what the others leave, also once the user has drawn the edge of one with the mouse.  None gets less
 	//	than its least width.  And other widths that the list has meanwhile, far too narrow ones among them, leave no trace.
+	//	(The Mac held the edges of a column that it may resize itself, anOption, where the list had no room for a wider one.)
+	static const int	theDrawnOnes[]	= {1, 1, 0, 0, 0},
+						theChanges[]	= {60, -84, -40, 24, -24};
 	NSTableView		*theTable	= [aSheet table];
 	NSTableColumn	*theFirst	= [[theTable tableColumns] objectAtIndex:0],
 					*theSecond	= [[theTable tableColumns] objectAtIndex:1];
@@ -802,18 +805,19 @@ static void CheckColumns(SecondSheet *aSheet, NSString *aWhen)
 	int				i,
 					theNumWrong	= 0;
 
-	gEdgeTable = theTable;	//	EXPERIMENT
 	[theFirst setMinWidth:160.0];
 	[theSecond setMinWidth:60.0];
+	[theFirst setResizingMask:(NSTableColumnAutoresizingMask | NSTableColumnUserResizingMask)];
+	[theSecond setResizingMask:(anOption | NSTableColumnUserResizingMask)];
 	FitColumn(theTable, 0);
 	CheckColumnsFill(aSheet, 0.0, 120.0, [aWhen stringByAppendingString:@", a column that is fitted"]);
-	DrawEdge(theTable, 1, 60.0);
-	CheckColumnsFill(aSheet, 0.0, 180.0, [aWhen stringByAppendingString:@", the other one drawn wider"]);
-	DrawEdge(theTable, 1, -84.0);
-	CheckColumnsFill(aSheet, 0.0, 96.0, [aWhen stringByAppendingString:@", the other one drawn narrower"]);
-	theFirstWidth = [theFirst width] - 40.0;
-	DrawEdge(theTable, 0, -40.0);
-	CheckColumnsFill(aSheet, theFirstWidth, 136.0, [aWhen stringByAppendingString:@", its own edge drawn to the left"]);
+	for (i = 0; i < 5; i++)	//	the edge between the two, and the list's right one:  what one gets the other gives
+	{
+		theFirstWidth	= [theFirst width]  + (theDrawnOnes[i] == 0 ? theChanges[i] : -theChanges[i]);
+		theSecondWidth	= [theSecond width] - (theDrawnOnes[i] == 0 ? theChanges[i] : -theChanges[i]);
+		DrawEdge(theTable, theDrawnOnes[i], theChanges[i]);
+		CheckColumnsFill(aSheet, theFirstWidth, theSecondWidth, [aWhen stringByAppendingFormat:@", the %s one's edge drawn by %d points", (theDrawnOnes[i] == 0 ? "first" : "second"), theChanges[i]]);
+	}
 
 	theFirstWidth	= [theFirst width];
 	theSecondWidth	= [theSecond width];
@@ -824,7 +828,7 @@ static void CheckColumns(SecondSheet *aSheet, NSString *aWhen)
 		[[aSheet card] setFrame:theOther];
 		if (i % 5 == 4)
 			RunFor(0.02);
-		theRoom	= NSWidth([[[theTable enclosingScrollView] contentView] bounds]) - NSMaxX([theTable rectOfColumn:1]) + [theFirst width] + [theSecond width];
+		theRoom	= NSWidth([[[theTable enclosingScrollView] contentView] bounds]) - 2.0*[theTable intercellSpacing].width;
 		theWant	= fmax(60.0, fmin(theSecondWidth, floor(theRoom - 160.0 + 1.0e-6)));	//	it gives way only where it must
 		if (fabs([theSecond width] - theWant) > 1.0e-6 || fabs([theFirst width] - fmax(160.0, floor(theRoom - theWant + 1.0e-6))) > 1.0e-6)
 			if (theNumWrong++ == 0)
@@ -843,7 +847,7 @@ static void CheckColumns(SecondSheet *aSheet, NSString *aWhen)
 			@"%@:  a width that the user hasn't drawn doesn't stay (%g and %g, were %g and %g)", aWhen, [theFirst width], [theSecond width], theFirstWidth, theSecondWidth);
 	}
 	DrawEdge(theTable, 1, 400.0);
-	CheckColumnsFill(aSheet, 160.0, 0.0, [aWhen stringByAppendingString:@", the other one drawn wider than there is room"]);
+	CheckColumnsFill(aSheet, 160.0, 0.0, [aWhen stringByAppendingString:@", the second one drawn wider than there is room"]);
 
 	//	Where none can give way, each keeps its least width.  (For such a list see TestLists().)
 	[theSecond setMinWidth:500.0];
@@ -1002,7 +1006,7 @@ static void CheckSecondSheet(CGFloat aFactor, bool aDarkFlag, NSString *aFolder)
 		}
 		WriteScreenPicture(aFolder, [NSString stringWithFormat:@"round-screen-list-scrolled-%@-%g.png", (aDarkFlag ? @"dark" : @"light"), 100.0*aFactor], theWindow);
 
-		CheckColumns(theSheet, theWhen);
+		CheckColumns(theSheet, (aDarkFlag ? NSTableColumnAutoresizingMask : NSTableColumnNoResizing), theWhen);
 	}
 	[theWindow orderOut:nil];
 }
@@ -1677,7 +1681,7 @@ static void TestFollowing(void)
 	(void) [CurvedSpacesWindowView putView:theContents inWindow:theWindow smallestSize:NSMakeSize(400.0, 260.0)];
 	CHECK(FramesMatch([theTabs frame], NSMakeRect(0.0, 50.0, 480.0, 258.0)), @"put into the window, the tabs' pages have the room that they had (%@)", NSStringFromRect([theTabs frame]));
 	[theWindow center];
-	[theWindow orderFront:nil];
+	[theWindow makeKeyAndOrderFront:nil];	//	(the first press of the mouse in another window only makes it the key one)
 	RunFor(0.2);
 	theMargins = [NSMutableArray array];
 	for (NSView *theHolder in @[theContents, theListPage, thePartPage, thePart, [thePart body], theDocument])
@@ -2389,154 +2393,6 @@ static void TestWindows(void)
 
 #pragma mark -
 
-#include <objc/runtime.h>
-
-static NSTableView	*gEdgeTable			= nil;
-static int			gNumResizes			= 0;
-static void			(*gOldHold)(id, SEL)	= NULL,
-					(*gOldLetGo)(id, SEL)	= NULL;
-
-static NSString *Widths(NSTableView *aTable)
-{
-	NSMutableArray	*theTexts	= [NSMutableArray array];
-
-	for (NSTableColumn *theColumn in [aTable tableColumns])
-		[theTexts addObject:[NSString stringWithFormat:@"%@ %.15g", [theColumn identifier], [theColumn width]]];
-	return [NSString stringWithFormat:@"%@;  table %@, clip %@, header %@, its clip %@", [theTexts componentsJoinedByString:@", "], NSStringFromRect([aTable frame]),
-		NSStringFromRect([[[aTable enclosingScrollView] contentView] bounds]), NSStringFromRect([[aTable headerView] frame]), NSStringFromRect([[[aTable headerView] superview] bounds])];
-}
-
-static void LoggedHold(id aSelf, SEL aCommand)
-{
-	printf("        held:     %s\n", [Widths(gEdgeTable) UTF8String]);
-	gOldHold(aSelf, aCommand);
-}
-
-static void LoggedLetGo(id aSelf, SEL aCommand)
-{
-	printf("        let go:   %s\n", [Widths(gEdgeTable) UTF8String]);
-	gOldLetGo(aSelf, aCommand);
-	printf("        fitted:   %s\n", [Widths(gEdgeTable) UTF8String]);
-}
-
-static void DrawLogged(NSInteger aColumn, CGFloat anOffset, CGFloat aChange, bool aBriefFlag)
-{
-	NSTableHeaderView	*theHeader	= [gEdgeTable headerView];
-	const NSRect		theHeading	= [theHeader headerRectOfColumn:aColumn];
-	const CGFloat		x			= NSMaxX(theHeading) + anOffset,
-						y			= NSMidY(theHeading);
-	NSString			*theBefore	= Widths(gEdgeTable);
-
-	gNumResizes = (aBriefFlag ? 1000 : 0);
-	if (aBriefFlag)
-	{
-		NSMutableArray	*theOld	= [NSMutableArray array],
-						*theNew	= [NSMutableArray array];
-
-		for (NSTableColumn *theColumn in [gEdgeTable tableColumns])
-			[theOld addObject:@([theColumn width])];
-		Drag([gEdgeTable window], [theHeader convertPoint:NSMakePoint(x, y) toView:nil], [theHeader convertPoint:NSMakePoint(x + aChange, y) toView:nil]);
-		for (NSTableColumn *theColumn in [gEdgeTable tableColumns])
-			[theNew addObject:@([theColumn width])];
-		printf("      column %ld, pressed at %+g, drawn by %+g:  %s  ->  %s\n", (long) aColumn, anOffset, aChange, [[theOld componentsJoinedByString:@" "] UTF8String], [[theNew componentsJoinedByString:@" "] UTF8String]);
-		return;
-	}
-	printf("      column %ld, pressed at %+g, drawn by %+g, heading %s, header's visible part %s\n        before:   %s\n", (long) aColumn, anOffset, aChange, [NSStringFromRect(theHeading) UTF8String],
-		[NSStringFromRect([theHeader visibleRect]) UTF8String], [theBefore UTF8String]);
-	Drag([gEdgeTable window], [theHeader convertPoint:NSMakePoint(x, y) toView:nil], [theHeader convertPoint:NSMakePoint(x + aChange, y) toView:nil]);
-	RunFor(0.1);
-	printf("        after:    %s\n", [Widths(gEdgeTable) UTF8String]);
-}
-
-static void TestEdges(CGFloat aFactor, bool aFourFlag)
-{
-	SecondSheet				*theSheet	= [[SecondSheet alloc] init];
-	NSWindow				*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(40.0, 60.0, 300.0, 200.0) styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable)
-											backing:NSBackingStoreBuffered defer:NO];
-	NSTableView				*theTable	= [theSheet table];
-	Class					theClass	= NSClassFromString(@"CurvedSpacesColumnFitter");
-	id						theObserver;
-	NSInteger				i,
-							j,
-							k;
-
-	printf("EXPERIMENT:  %s columns at %g percent\n", (aFourFlag ? "four" : "two"), 100.0*aFactor);
-	gEdgeTable = theTable;
-	if (gOldHold == NULL)
-	{
-		gOldHold	= (void (*)(id, SEL)) method_setImplementation(class_getInstanceMethod(theClass, @selector(hold)), (IMP) LoggedHold);
-		gOldLetGo	= (void (*)(id, SEL)) method_setImplementation(class_getInstanceMethod(theClass, NSSelectorFromString(@"letGo")), (IMP) LoggedLetGo);
-	}
-	ChooseLookFactor(aFactor);
-	[theWindow setReleasedWhenClosed:NO];
-	[theWindow setTitle:@"The edges"];
-	(void) [CurvedSpacesWindowView putView:theSheet inWindow:theWindow smallestSize:[theSheet frame].size];
-	[theWindow makeKeyAndOrderFront:nil];
-	if (aFourFlag)
-	{
-		NSTableColumn	*thePicture	= [[NSTableColumn alloc] initWithIdentifier:@"picture"],
-						*theSpace	= [[NSTableColumn alloc] initWithIdentifier:@"space"];
-
-		[thePicture setWidth:70.0];
-		[thePicture setMinWidth:70.0];
-		[thePicture setResizingMask:NSTableColumnNoResizing];
-		[theTable addTableColumn:thePicture];
-		[theTable moveColumn:2 toColumn:0];
-		[theSpace setTitle:@"Space"];
-		[theSpace setWidth:90.0];
-		[theSpace setMinWidth:60.0];
-		[theTable addTableColumn:theSpace];
-		[theTable moveColumn:3 toColumn:2];
-		[[[theTable tableColumns] objectAtIndex:2] setResizingMask:NSTableColumnUserResizingMask];
-		[[[theTable tableColumns] objectAtIndex:3] setResizingMask:NSTableColumnUserResizingMask];
-		[[[theTable tableColumns] objectAtIndex:1] setMinWidth:60.0];
-		[[[theTable tableColumns] objectAtIndex:3] setMinWidth:60.0];
-		[theTable reloadData];
-	}
-	FitColumn(theTable, (aFourFlag ? 1 : 0));
-	RunFor(0.3);
-	theObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSTableViewColumnDidResizeNotification object:theTable queue:nil usingBlock:^(NSNotification *aNotification)
-	{
-		NSEvent	*theEvent	= [NSApp currentEvent];
-
-		if (gNumResizes++ < 6)
-		{
-			printf("        resized:  %s from %g;  event %ld at %s;  %s\n", [[[[aNotification userInfo] objectForKey:@"NSTableColumn"] identifier] UTF8String],
-				[[[aNotification userInfo] objectForKey:@"NSOldWidth"] doubleValue], (long) [theEvent type],
-				([theEvent type] <= 9 ? [NSStringFromPoint([theEvent locationInWindow]) UTF8String] : "-"), [Widths(theTable) UTF8String]);
-			if (gNumResizes == 1)
-				for (NSString *theLine in [[NSThread callStackSymbols] subarrayWithRange:NSMakeRange(0, MIN((NSUInteger) 22, [[NSThread callStackSymbols] count]))])
-					printf("            %s\n", [theLine UTF8String]);
-		}
-	}];
-	if (aFourFlag)
-	{
-		static const int	theColumns[]	= {2, 1, 1, 2, 3, 3, 0},
-							theChanges[]	= {20, -20, 20, -20, 20, -20, 20};
-
-		for (i = 0; i < 7; i++)
-			DrawLogged(theColumns[i], -1.0, theChanges[i], false);
-		for (i = 1; i < 4; i++)
-			for (j = -5; j <= 5; j++)
-				for (k = 0; k < 2; k++)
-					DrawLogged(i, (CGFloat) j, (k == 0 ? 20.0 : -20.0), true);
-	}
-	else
-	{
-		static const int	theColumns[]	= {1, 1, 0, 0, 1, 1, 1},
-							theChanges[]	= {60, -84, -40, 40, 20, 5, 400};
-
-		for (i = 0; i < 7; i++)
-			DrawLogged(theColumns[i], -1.0, theChanges[i], false);
-		[[theTable enclosingScrollView] setHasHorizontalScroller:YES];
-		printf("      with a horizontal scroll bar:\n");
-		DrawLogged(1, -1.0, 20.0, false);
-		DrawLogged(1, -1.0, -20.0, false);
-	}
-	[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
-	[theWindow orderOut:nil];
-}
-
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
@@ -2574,11 +2430,6 @@ int main(int argc, const char *argv[])
 		printf("the round controls on a Mac:  a screen of %s points, %g pixels for a point;  the program is %s\n",
 			[NSStringFromSize([[NSScreen mainScreen] frame].size) UTF8String], [[NSScreen mainScreen] backingScaleFactor], ([NSApp isActive] ? "in front" : "not in front"));
 
-		TestEdges(1.0, false);
-		TestEdges(1.25, false);
-		TestEdges(1.0, true);
-		TestEdges(1.25, true);
-		TestEdges(1.5, true);
 		for (theDark = 0; theDark < 2; theDark++)
 			for (i = 0; i < 3; i++)
 			{

@@ -1190,6 +1190,37 @@ static bool InkOfLine(
 	return true;
 }
 
+//	What lies over a page until it has loaded (since version 6.3.18):  in front of all that WebKit has there, as large as the
+//	page in any size of its window, and in the window's own color, dark or light.
+static void CheckCover(
+	WKWebView	*aWebView,
+	const char	*aWhat)
+{
+	NSView				*theCover	= [[aWebView subviews] lastObject];
+	const NSRect		theFrame	= [aWebView frame];
+	NSBitmapImageRep	*thePicture;
+	double				theBrightness;
+	int					i;
+
+	CHECK([theCover isKindOfClass:NSClassFromString(@"CurvedSpacesPageCover")], @"%s:  a cover lies in front of all that is in the page (%@)", aWhat, [theCover className]);
+	if ( ! [theCover isKindOfClass:NSClassFromString(@"CurvedSpacesPageCover")] )
+		return;
+	[aWebView setFrameSize:NSMakeSize(NSWidth(theFrame) - 120.0, NSHeight(theFrame) - 80.0)];
+	CHECK(NSEqualRects([theCover frame], [aWebView bounds]), @"%s:  the cover is as large as a page that gets smaller", aWhat);
+	[aWebView setFrame:theFrame];
+	CHECK(NSEqualRects([theCover frame], [aWebView bounds]), @"%s:  the cover is as large as the page", aWhat);
+	CHECK([theCover hitTest:NSMakePoint(20.0, 20.0)] == nil, @"%s:  the cover takes no clicks", aWhat);
+	for (i = 0; i < 2; i++)
+	{
+		[[aWebView window] setAppearance:[NSAppearance appearanceNamed:(i == 0 ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)]];
+		thePicture		= [theCover bitmapImageRepForCachingDisplayInRect:[theCover bounds]];
+		[theCover cacheDisplayInRect:[theCover bounds] toBitmapImageRep:thePicture];
+		theBrightness	= [[[thePicture colorAtX:20 y:20] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]] brightnessComponent];
+		CHECK(i == 0 ? theBrightness > 0.05 && theBrightness < 0.2 : theBrightness > 0.95, @"%s:  the cover is %s in a window that is (%g)", aWhat, (i == 0 ? "dark" : "light"), theBrightness);
+	}
+	[[aWebView window] setAppearance:nil];
+}
+
 //	Prints the page to a PDF file on paper of the given size, as the Cheat Sheet window's Print… does
 //	(CheatSheetPrintInfo() and CheatSheetPrintOperation()), and measures what it printed.
 static void PrintAndMeasure(
@@ -1249,12 +1280,13 @@ static void PrintAndMeasure(
 	[[theWindow contentView] addSubview:theWebView];
 	[theWebView loadHTMLString:aPage baseURL:nil];
 	ShowPageOnceLoaded(theWebView);
-	CHECK([theWebView alphaValue] == 0.0, @"%s:  the page doesn't show before it has loaded", aWhat);
+	CHECK( ! PageShows(theWebView), @"%s:  the page doesn't show before it has loaded", aWhat);
+	CheckCover(theWebView, aWhat);
 	CHECK(WaitFor(^bool{ return [theWaiter loaded] || [theWaiter failed]; }, 60.0) && [theWaiter loaded],
 		@"%s:  WebKit loads the page", aWhat);
 	if ( ! [theWaiter loaded] )
 		return;
-	CHECK(WaitFor(^bool{ return [theWebView alphaValue] == 1.0; }, 10.0), @"%s:  then the page shows", aWhat);
+	CHECK(WaitFor(^bool{ return PageShows(theWebView); }, 10.0), @"%s:  then the page shows", aWhat);
 
 	//	The print settings as the Cheat Sheet window makes them, on this paper, saved to a file.
 	theBaseInfo = [[NSPrintInfo sharedPrintInfo] copy];

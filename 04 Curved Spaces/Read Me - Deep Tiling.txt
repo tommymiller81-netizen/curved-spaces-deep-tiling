@@ -5837,7 +5837,9 @@ Version 6.3.18 (not yet released):
     controls.  CurvedSpacesMaps.c:  the grounds of the maps in the same colors.
     CurvedSpacesAppDelegate-Mac.m:  the Help window in the size chosen, whose
     page shows once it has loaded.  CurvedSpacesControls.c:  the cheat sheet's
-    colors on a screen, light and dark.
+    colors on a screen, light and dark.  In each list with headings one column
+    takes what the others leave, and the mouse can draw the edges between them
+    to both sides.
 -   Two lists that showed no words, though what they had chosen worked:  in the
     Xbox Controller tab of the Settings window the one of RT, Go faster (since
     version 6.3.3), and in the Fill window Which tiles, for a row with the same
@@ -5863,9 +5865,9 @@ Version 6.3.18 (not yet released):
     cheat sheet's colors, and its print from a dark window);
     support/mac/test-explainer.m (test 26:  an explanation while the colors
     change);  support/ci/explanations.sh;  run-tests.sh (test 32);
-    support/breakages.py (U01 to U31);  .github/workflows/tests.yml (test 33,
-    and test 27 on a larger screen);  the tests' Read Me.  They are not part of
-    the program.
+    support/breakages.py (U01 to U36);  .github/workflows/tests.yml (test 33,
+    test 27 on a larger screen, and all of the Mac's tests on macOS 27 too);
+    the tests' Read Me.  They are not part of the program.
 
 
 Timings and memory

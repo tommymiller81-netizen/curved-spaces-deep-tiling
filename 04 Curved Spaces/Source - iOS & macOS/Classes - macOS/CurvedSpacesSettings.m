@@ -538,6 +538,42 @@ NSPrintOperation *CheatSheetPrintOperation(
 
 #define PAGE_LOOK_TIME	0.05	//	seconds between two looks whether a page has loaded
 
+//	A plain sheet in the window's own color, which lies over a page until that has loaded.  (The page itself is neither
+//	hidden nor transparent meanwhile, since WebKit may not draw one that nobody could see.)
+@interface CurvedSpacesPageCover : NSView
+@end
+
+@implementation CurvedSpacesPageCover
+
+- (BOOL)isOpaque
+{
+	return YES;
+}
+
+- (void)drawRect:(NSRect)aRect
+{
+	(void) aRect;
+	[LookNSColor(LookPage) set];
+	NSRectFill([self bounds]);
+}
+
+- (NSView *)hitTest:(NSPoint)aPoint
+{
+	(void) aPoint;
+	return nil;
+}
+
+@end
+
+static CurvedSpacesPageCover *CoverOfPage(	//	or nil
+	WKWebView	*aWebView)
+{
+	for (NSView *theView in [aWebView subviews])
+		if ([theView isKindOfClass:[CurvedSpacesPageCover class]])
+			return (CurvedSpacesPageCover *) theView;
+	return nil;
+}
+
 static void LookWhetherLoaded(
 	WKWebView	*aWebView,
 	bool		aLoadedFlag)	//	had it loaded at the last look?
@@ -549,7 +585,7 @@ static void LookWhetherLoaded(
 		const bool	theLoadedFlag	= ! [aWebView isLoading];
 
 		if (aLoadedFlag && theLoadedFlag)
-			[aWebView setAlphaValue:1.0];
+			[CoverOfPage(aWebView) removeFromSuperview];
 		else
 			LookWhetherLoaded(aWebView, theLoadedFlag);
 	});
@@ -558,8 +594,20 @@ static void LookWhetherLoaded(
 void ShowPageOnceLoaded(
 	WKWebView	*aWebView)
 {
-	[aWebView setAlphaValue:0.0];	//	(WebKit doesn't draw the page of a view that is hidden)
+	CurvedSpacesPageCover	*theCover;
+
+	if (CoverOfPage(aWebView) != nil)
+		return;
+	theCover = [[CurvedSpacesPageCover alloc] initWithFrame:[aWebView bounds]];
+	[theCover setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+	[aWebView addSubview:theCover];
 	LookWhetherLoaded(aWebView, false);
+}
+
+bool PageShows(
+	WKWebView	*aWebView)
+{
+	return CoverOfPage(aWebView) == nil;
 }
 
 

@@ -1281,9 +1281,10 @@ What the tests check
     when CoreText draws it at the page's size, so that WebKit has not shrunk
     the page to fit.  The page must take the paper from the print settings.
     Since version 6.3.18 it's also printed from a dark window, where the page
-    is dark:  the paper must stay white, and all the rest be as before.  And a
-    window's new page must stay hidden until it has loaded, since it would
-    flash white in a dark window.
+    is dark:  the paper must stay white, and all the rest be as before.  And
+    over a window's new page, which would flash white in a dark window, a plain
+    cover in the window's own color must lie until the page has loaded, in
+    front of it and as large as it is.
     (6) The Preferences page (since version 6.3.15).  On a Mac that has never
     made a choice the explanations must be on, come after half a second and
     have letters of 16 points, the windows' colors must follow the Mac, since
@@ -2316,11 +2317,23 @@ What the tests check
     GitHub's computers, takes them.  Where it may not, the windows draw
     themselves into the pictures.
 
-    The columns of a list (since version 6.3.18).  In the list of saved views
-    the pointer draws the edge of one column to the right, and that of another
-    to the left.  Then the window takes four sizes in each size of the letters,
-    two of them as small as it goes.  After that each column must be as wide as
-    the pointer has left it, until the pointer draws both edges back.
+    The pages (since version 6.3.18).  How to Fly, as it opens with the
+    program, and it and the cheat sheet in dark and in light colors must be on
+    the screen itself, and not only their ground:  in the script's picture of
+    it at least 1 percent of a page's pixels must be text (they are about 8).
+    On GitHub's Macs with macOS 27 the screen shows the text of no web page,
+    not even of one as plain as can be in a window of its own.  So where the
+    test finds a page empty it tries such a plain one, and if that is empty too
+    it only says that it can't tell.
+
+    The columns of a list (since version 6.3.18).  In the list of saved views,
+    the list of keys and that of the controller's buttons the pointer draws the
+    edge of each column to the right and back to the left.  What the column
+    gets another must give.  In the list of saved views it then draws one edge
+    to the right and another to the left, and the window takes four sizes in
+    each size of the letters, two of them as small as it goes.  After that each
+    column must be as wide as the pointer has left it, until the pointer draws
+    both edges back.
 
     A larger screen (since version 6.3.18).  The only screen of GitHub's Macs
     has 1,024 by 768 points with one pixel each, where the Deep Tiling panel
@@ -2621,9 +2634,12 @@ What the tests check
     which ends 0.6 points from its place.)  No tab may move when another one is
     chosen, and a page must be as wide as its window leaves it, with scroll
     bars that always show too.
-    (10) In a list one column takes what the others leave.  The mouse draws the
-    edge of another one, its own edge, and one far too wide:  each time the
-    columns must fill the list, and none may be smaller than its least width.
+    (10) In a list one column takes what the others leave.  The mouse draws its
+    edge and that of another one to both sides, and one far too wide:  each
+    time what one column gets the other must give, the columns must fill the
+    list, and none may be smaller than its least width.  (The Mac holds the
+    edge of a column that it may resize itself, where the list has no room for
+    a wider one.  So at first some edges could be drawn only to the left.)
     Then the list takes 40 other widths, some of them far too small for its
     columns, after which each column must be as wide as the mouse has left it.
     A width that anything else than the mouse has changed must go back by
@@ -2648,11 +2664,14 @@ What the tests check
 
     Should the Mac and the program ever want a part of a window in two places
     for another reason, the program gives in.  It puts a part that the Mac has
-    moved back on its pixel 8 times, leaves it where the Mac wants it the next
-    time, and tries once more when the Mac has done with the window.  The test
-    plays a Mac that wants a button 0.3 points beside its place:  the layouts
-    must come to an end, and the button must be back on whole pixels once the
-    Mac lets it.
+    moved back on its pixel.  If the Mac moves the same part in more than 5 of
+    its layouts in a row, the program leaves it there, and tries again when the
+    Mac has done with the window, then after one second, after two, four and so
+    on.  The test plays a Mac that wants a button 0.3 points beside its place:
+    the layouts must come to an end, and the button must be back on whole
+    pixels within 3.5 seconds once the Mac lets it.  In all that the test did
+    before, the program must never have given in, and neither may it when a
+    button is moved 50 times in a row, or the window takes 50 sizes at once.
 
     It writes six pictures of all the controls into the job's log, in dark and
     in light and in each size (see "Tests on GitHub").  Its first run there,
@@ -2725,9 +2744,10 @@ Tests on GitHub
 ---------------
 
 The file .github/workflows/tests.yml, at the top of the repository, has
-GitHub run these tests at every push to any branch, and for every pull
-request from another copy of the repository.  It runs four jobs, on GitHub's
-computers:
+GitHub run these tests at every push to any branch, and for every pull request
+from another copy of the repository.  It runs four jobs, on GitHub's computers,
+and the two for the Mac twice since version 6.3.18, on macOS 26 and on macOS
+27:
 
 -   Tests on Linux:  the full set;  then, since version 6.3.9, the steady
     dots' light table (support/dots/check-dot-light.sh;  see test 18).
@@ -2785,7 +2805,8 @@ computers:
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
     own because it takes long and moves the pointer, and since version 6.3.18 a
-    second one does it on a larger screen.
+    second one does it on a larger screen (on each of the two systems, so four
+    do it).
 -   Deliberate breakages:  support/breakages.py (see the next section), since
     version 6.3.13 in three parts, on three computers at once, and since
     version 6.3.14 in four, on four, and since version 6.3.18 in six, on six.
@@ -2798,8 +2819,9 @@ so since version 6.3.11 a notice of more than 40 lines, or of more than 3000
 bytes, keeps as many of its first lines as fit and its last 6, with a line
 that says how many were left out in between;  the step's own log has them
 all.  So a step's summary, at its end, and its warnings still show.
-A run can also be started by hand there ("Run workflow").  The workflow only
-reads the repository.  GitHub makes no charge for these runs while the
+A run can also be started by hand there ("Run workflow"), since version 6.3.18
+with the jobs for the Mac alone too, or with those for macOS 27.  The workflow
+only reads the repository.  GitHub makes no charge for these runs while the
 repository is public (its rule on 9 December 2026).
 
 The first run, on 9 December 2026, passed:  the tests on Linux (clang
@@ -3887,6 +3909,12 @@ until it is fixed.
     -   Go through a window with the Tab key, with Keyboard navigation on in
         the Mac's own settings (Keyboard):  a ring shows where you are, and
         the space bar presses the button that has it.
+    -   On macOS 27:  How to Fly and the Cheat Sheet show their text, in dark
+        and in light.  (GitHub's Macs with that system can't tell, see test
+        27.)
+    -   Draw the edge between two headings of a list (Keys, Xbox Controller,
+        Saved Views) to the right and to the left:  it follows the pointer,
+        and the list stays as wide as its place.
 
 Put the results in "What was tested before release" in the main Read Me.
 

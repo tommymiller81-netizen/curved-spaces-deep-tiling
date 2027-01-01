@@ -715,8 +715,6 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	(void) AddColumn(itsTable, @"Name",		@"Name",	200.0,	kSavedViewEntryName);
 	(void) AddColumn(itsTable, @"Space",	@"Space",	140.0,	kSavedViewEntrySpaceName);
 	(void) AddColumn(itsTable, @"Saved",	@"Saved",	160.0,	kSavedViewEntryDate);
-	for (NSString *theIdentifier in @[@"Space", @"Saved"])	//	version 6.3.18:  the names alone follow the window's width
-		[[itsTable tableColumnWithIdentifier:theIdentifier] setResizingMask:NSTableColumnUserResizingMask];
 	[itsTable setSortDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:kSavedViewEntryDate ascending:NO selector:@selector(compare:)]]];
 	[itsTable setDataSource:self];
 	[itsTable setDelegate:self];
@@ -724,7 +722,7 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	[itsTable setDoubleAction:@selector(openSelectedView:)];
 	[theScrollView setDocumentView:itsTable];
 	SetPlainList(itsTable);
-	FitColumn(itsTable, 1);	//	the names
+	FitColumn(itsTable, 1);	//	the names, which follow the window's width
 	[theContent addSubview:theCard];
 
 	//	A note in place of the list when there is nothing in it.

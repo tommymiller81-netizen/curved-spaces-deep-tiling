@@ -593,19 +593,18 @@ static NSRect PlaceOfPicture(NSWindow *aWindow)	//	the part of the screen around
 	return NSIntegralRect(thePlace);
 }
 
-static bool WriteScreenPicture(NSString *aName, NSWindow *aWindow)
+static bool TakeScreenPicture(NSString *aName, NSRect aPlace)	//	false if nobody does
 {
 	//	What the screen itself shows, since version 6.3.18.  The Mac doesn't let this program take that picture, but on
 	//	GitHub's computers the script that started it may:  it looks for a file "<name>.take" with the place, in points
 	//	from the screen's top left corner, and removes the file once the picture is there.
 	static bool		theNobodyFlag	= false;	//	no script answers
-	const NSRect	thePlace	= PlaceOfPicture(aWindow);
 	NSString		*theFile	= [gFolder stringByAppendingPathComponent:aName],
 					*theAsk		= [[theFile stringByDeletingPathExtension] stringByAppendingPathExtension:@"take"];
 
-	if (theNobodyFlag || NSWidth(thePlace) < 40.0 || NSHeight(thePlace) < 40.0)
+	if (theNobodyFlag || NSWidth(aPlace) < 40.0 || NSHeight(aPlace) < 40.0)
 		return false;
-	[[NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f\n", NSMinX(thePlace), NSMaxY([[[NSScreen screens] objectAtIndex:0] frame]) - NSMaxY(thePlace), NSWidth(thePlace), NSHeight(thePlace)]
+	[[NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f\n", NSMinX(aPlace), NSMaxY([[[NSScreen screens] objectAtIndex:0] frame]) - NSMaxY(aPlace), NSWidth(aPlace), NSHeight(aPlace)]
 		writeToFile:theAsk atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 	theNobodyFlag = ! WaitUntil(10.0, ^bool(void) { return ! [[NSFileManager defaultManager] fileExistsAtPath:theAsk]; });
 	[[NSFileManager defaultManager] removeItemAtPath:theAsk error:NULL];
@@ -628,7 +627,7 @@ static void WritePicture(NSString *aName, NSWindow *aWindow)	//	the part of the 
 	CGContextRef		theContext;
 	CGImageRef			theImage;
 
-	if (NSWidth(theRoom) < 40.0 || NSHeight(theRoom) < 40.0 || WriteScreenPicture(aName, aWindow))
+	if (NSWidth(theRoom) < 40.0 || NSHeight(theRoom) < 40.0 || TakeScreenPicture(aName, theRoom))
 		return;
 	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 	theContext	= CGBitmapContextCreate(NULL, (size_t) (2.0 * NSWidth(theRoom)), (size_t) (2.0 * NSHeight(theRoom)), 8, 0, theSpace,
@@ -667,6 +666,109 @@ static void WritePicture(NSString *aName, NSWindow *aWindow)	//	the part of the 
 	}
 	CHECK([[thePicture representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.75}]
 				writeToFile:[gFolder stringByAppendingPathComponent:aName] atomically:YES], @"the picture %@ is written", aName);
+}
+
+
+#pragma mark -
+#pragma mark web pages
+
+static WKWebView *PageIn(NSView *aView)	//	or nil
+{
+	WKWebView	*thePage	= ([aView isKindOfClass:[WKWebView class]] ? (WKWebView *) aView : nil);
+
+	for (NSView *thePart in [aView subviews])
+		if (thePage == nil)
+			thePage = PageIn(thePart);
+	return thePage;
+}
+
+#define PAGE_INK	0.01	//	the least share of a page's pixels that are text (How to Fly:  0.08)
+
+static double Brightness(NSBitmapImageRep *aPicture, NSInteger anX, NSInteger aY)	//	of a pixel, 0.0 to 1.0
+{
+	NSUInteger	theSamples[5]	= {0, 0, 0, 0, 0};
+
+	[aPicture getPixel:theSamples atX:anX y:aY];
+	return (double) MAX(theSamples[0], MAX(theSamples[1], theSamples[2])) / 255.0;
+}
+
+static double InkOnScreen(WKWebView *aPage, NSString *aName)
+{
+	//	How much of a page's place on the screen stands out from the page's ground.  (Less than 0.0 if nobody takes the
+	//	picture.)
+	NSRect				thePlace		= ScreenFrame(aPage, [aPage visibleRect]);
+	NSBitmapImageRep	*thePicture;
+	double				theGround;
+	unsigned int		theNumPixels	= 0,
+						theNumOthers	= 0;
+	NSInteger			x,
+						y;
+
+	thePlace.size.width -= 24.0;	//	(there may be a scroll bar)
+	thePlace = NSIntegralRect(NSInsetRect(NSIntersectionRect(thePlace, ScreenRoom()), 2.0, 2.0));
+	if ( ! TakeScreenPicture(aName, thePlace) )
+		return -1.0;
+	thePicture	= [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:[gFolder stringByAppendingPathComponent:aName]]];
+	CHECK([thePicture bitsPerSample] == 8 && [thePicture samplesPerPixel] >= 3, @"the picture %@ has three colors of 8 bits", aName);
+	if ([thePicture bitsPerSample] != 8 || [thePicture samplesPerPixel] < 3)
+		return 0.0;
+	theGround	= Brightness(thePicture, 3, 3);
+	for (y = 0; y < [thePicture pixelsHigh]; y += 2)
+		for (x = 0; x < [thePicture pixelsWide]; x += 2)
+		{
+			theNumPixels++;
+			if (fabs(Brightness(thePicture, x, y) - theGround) > 0.35)
+				theNumOthers++;
+		}
+	return (double) theNumOthers / MAX(theNumPixels, 1);
+}
+
+static bool PlainPageShows(void)	//	whether the screen shows the text of any web page at all
+{
+	static bool	theKnownFlag	= false,
+				theAnswer		= false;
+	NSWindow	*theWindow;
+	WKWebView	*thePage;
+
+	if (theKnownFlag)
+		return theAnswer;
+	theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMidX(ScreenRoom()) - 200.0, NSMidY(ScreenRoom()) - 150.0, 400.0, 300.0)
+						styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+	thePage		= [[WKWebView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 300.0) configuration:[[WKWebViewConfiguration alloc] init]];
+	[theWindow setReleasedWhenClosed:NO];
+	[theWindow setTitle:@"A plain page"];
+	[theWindow setLevel:NSStatusWindowLevel];
+	[[theWindow contentView] addSubview:thePage];
+	[theWindow orderFront:nil];
+	[thePage loadHTMLString:@"<html><body style=\"font: 24px sans-serif\"><p>A page with a few words in large letters, as plain as can be, on a white ground.</p></body></html>" baseURL:nil];
+	RunFor(0.5);
+	(void) WaitUntil(20.0, ^bool(void) { return ! [thePage isLoading]; });
+	RunFor(1.0);
+	theAnswer		= (InkOnScreen(thePage, @"check-plain-page.jpg") >= PAGE_INK);
+	theKnownFlag	= true;
+	[theWindow close];
+	return theAnswer;
+}
+
+static void CheckPageOnScreen(WKWebView *aPage, NSString *aName)
+{
+	//	The page must be on the screen itself, and not only its ground.  (WebKit's own picture of a page doesn't tell.)  On
+	//	GitHub's Macs with macOS 27 the screen shows the text of no page, not even of the plainest one, so it can't be seen there.
+	NSWindow		*theWindow	= [aPage window];
+	const NSInteger	theLevel	= [theWindow level];
+	double			theInk;
+
+	[theWindow setLevel:NSStatusWindowLevel];	//	(in front of the panels, which float over the other windows)
+	[theWindow orderFront:nil];
+	RunFor(0.3);
+	theInk = InkOnScreen(aPage, [NSString stringWithFormat:@"check-page-%@.jpg", aName]);
+	[theWindow setLevel:theLevel];
+	if (theInk < 0.0)
+		return;
+	if (theInk < PAGE_INK && ! PlainPageShows())
+		fprintf(stderr, "explanations:  note:  whether the page %s is on the screen can't be told, since this Mac's screen shows the text of no page\n", [aName UTF8String]);
+	else
+		CHECK(theInk >= PAGE_INK, @"the page %@ is on the screen, with its text (%.1f percent of it)", aName, 100.0*theInk);
 }
 
 
@@ -2013,6 +2115,9 @@ static void TestStart(void)
 	CHECK(ColorsChoiceSetting() == ColorsFollowMac && [NSApp appearance] == nil, @"the windows are light or dark as the Mac has them");
 	CHECK([theHelp isVisible], @"How to Fly shows at the start");
 	CheckOnScreen(theHelp);
+	PutPointerAway();
+	CHECK(WaitUntil(20.0, ^bool(void) { return PageShows(PageIn([theHelp contentView])); }), @"and its page, once it has loaded");
+	CheckPageOnScreen(PageIn([theHelp contentView]), @"at-the-start");
 	CheckOnScreen(MainWindow());
 	CheckOnScreen(PanelNow());
 
@@ -2841,6 +2946,33 @@ static void CheckColumnWidths(NSTableView *aTable, const CGFloat *someWidths, CG
 	CheckLayoutOf([[aTable window] contentView], [aWhen stringByAppendingString:@":  "]);
 }
 
+static void TestEachEdge(NSTableView *aTable, NSUInteger aFittedOne)	//	which takes what the others leave, see FitColumn()
+{
+	//	The user draws the edge of each column to the right and back to the left.  What the column gets the fitted one gives,
+	//	or the next one where the fitted one's own edge is drawn.
+	static const CGFloat		theChanges[2]	= {20.0, -20.0};
+	NSArray<NSTableColumn *>	*theColumns		= [aTable tableColumns];
+	NSUInteger					theDrawnOne,
+								theOther;
+	CGFloat						theWidths[8];
+	int							i;
+
+	for (theDrawnOne = 0; theDrawnOne < [theColumns count] && [theColumns count] <= 8; theDrawnOne++)
+	{
+		theOther = (theDrawnOne == aFittedOne ? aFittedOne + 1 : aFittedOne);
+		if (([[theColumns objectAtIndex:theDrawnOne] resizingMask] & NSTableColumnUserResizingMask) == 0 || theOther >= [theColumns count])
+			continue;
+		for (i = 0; i < 2; i++)
+		{
+			ReadColumnWidths(aTable, theWidths);
+			theWidths[theDrawnOne]	+= theChanges[i];
+			theWidths[theOther]		-= theChanges[i];
+			DrawEdge(aTable, (NSInteger) theDrawnOne, theChanges[i]);
+			CheckColumnWidths(aTable, theWidths, 1.01, [NSString stringWithFormat:@"the edge of the column “%@” drawn by %g points", [[theColumns objectAtIndex:theDrawnOne] title], theChanges[i]]);
+		}
+	}
+}
+
 static void TestColumnEdges(NSTableView *aTable)	//	of the saved views:  the picture, the name, the space and the date
 {
 	//	The user draws the edge between two headings with the mouse.  The names take what the others leave, and every column
@@ -2858,6 +2990,8 @@ static void TestColumnEdges(NSTableView *aTable)	//	of the saved views:  the pic
 	CHECK([aTable numberOfColumns] == 4, @"there are four (%ld)", (long) [aTable numberOfColumns]);
 	if ([aTable numberOfColumns] != 4)
 		return;
+	HidePanels(true);	//	(on a small screen they cover the headings)
+	TestEachEdge(aTable, 1);
 	ReadColumnWidths(aTable, theFirst);
 	DrawEdge(aTable, 2, 20.0);
 	CheckColumnWidths(aTable, (CGFloat[4]) {theFirst[0], theFirst[1] - 20.0, theFirst[2] + 20.0, theFirst[3]}, 1.01, @"the space's edge drawn to the right");
@@ -2880,8 +3014,10 @@ static void TestColumnEdges(NSTableView *aTable)	//	of the saved views:  the pic
 	CheckColumnWidths(aTable, theWidths, 1.0e-6, @"after other sizes of the window and its letters");
 
 	DrawEdge(aTable, 1, 20.0);
+	CheckColumnWidths(aTable, (CGFloat[4]) {theFirst[0], theFirst[1] - 20.0, theFirst[2] + 20.0, theFirst[3]}, 3.01, @"the name's edge drawn back again");
 	DrawEdge(aTable, 2, -20.0);
-	CheckColumnWidths(aTable, theFirst, 4.01, @"and drawn back again");
+	CheckColumnWidths(aTable, theFirst, 4.01, @"and the space's");
+	HidePanels(false);
 	gWhere = theOldWhere;
 }
 
@@ -3435,11 +3571,17 @@ static void TestSettings(void)
 		RunFor(0.3);
 		theText = [NSString stringWithFormat:@"the Settings window's %@ tab", [[theTabs selectedTabViewItem] label]];
 		if (i == 1)
+		{
 			TestKeysTab(theWindow, [[theTabs selectedTabViewItem] view], theText);
+			TestEachEdge([[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsKeyTable"], 0);
+		}
 		if ([[[theTabs selectedTabViewItem] identifier] isEqual:@"pad"])
+		{
 			CHECK([(NSTableView *) [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsPadTable"] numberOfRows] == NumPadButtons,
 				@"%@ shows every button of the controller as soon as it's opened (%ld)", theText,
 				(long) [(NSTableView *) [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsPadTable"] numberOfRows]);
+			TestEachEdge([[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsPadTable"], 1);
+		}
 		RestOnAllIn([[theTabs selectedTabViewItem] view], theText);
 		if (i == 0)
 		{
@@ -3904,8 +4046,6 @@ static void WriteLooks(NSWindow *aWindow, NSString *aName)	//	in dark and in lig
 	PutPointerAway();
 }
 
-static WKWebView	*PageIn(NSView *aView);	//	(below)
-
 static void TestLargerScreen(void)
 {
 	//	The program as it comes up on a screen like those that most people have:  two pictures of it are for a person to look
@@ -3918,7 +4058,7 @@ static void TestLargerScreen(void)
 	CHECK([[[NSScreen screens] objectAtIndex:0] backingScaleFactor] > 1.5, @"its pixels are finer");
 	for (NSWindow *theWindow in [NSApp windows])	//	(How to Fly comes up with the program, and its page takes a moment to load)
 		if ([theWindow isVisible] && PageIn([theWindow contentView]) != nil)
-			CHECK(WaitUntil(20.0, ^bool(void) { return [PageIn([theWindow contentView]) alphaValue] == 1.0; }), @"the page of the window \u201C%@\u201D shows", [theWindow title]);
+			CHECK(WaitUntil(20.0, ^bool(void) { return PageShows(PageIn([theWindow contentView])); }), @"the page of the window \u201C%@\u201D shows", [theWindow title]);
 	for (i = 0; i < 2; i++)
 	{
 		SetColorsChoice(i == 0 ? ColorsDark : ColorsLight);
@@ -3964,16 +4104,6 @@ static void TestPanelLooks(void)
 	RunFor(0.3);
 }
 
-static WKWebView *PageIn(NSView *aView)	//	or nil
-{
-	WKWebView	*thePage	= ([aView isKindOfClass:[WKWebView class]] ? (WKWebView *) aView : nil);
-
-	for (NSView *thePart in [aView subviews])
-		if (thePage == nil)
-			thePage = PageIn(thePart);
-	return thePage;
-}
-
 static void WritePageLooks(WKWebView *aPage, NSString *aName)	//	a page, which WritePicture() leaves empty
 {
 	const ColorsChoice		theOldChoice	= ColorsChoiceSetting();
@@ -3985,12 +4115,13 @@ static void WritePageLooks(WKWebView *aPage, NSString *aName)	//	a page, which W
 	CGFloat					theBrightness;
 	int						i;
 
-	CHECK(WaitUntil(10.0, ^bool(void) { return [aPage alphaValue] == 1.0; }), @"the page %@ shows once it has loaded", aName);
+	CHECK(WaitUntil(10.0, ^bool(void) { return PageShows(aPage); }), @"the page %@ shows once it has loaded", aName);
 	[theWish setSnapshotWidth:@(2.0 * NSWidth([aPage bounds]))];
 	for (i = 0; i < 2; i++)
 	{
 		SetColorsChoice(i == 0 ? ColorsDark : ColorsLight);
 		RunFor(0.5);
+		CheckPageOnScreen(aPage, [NSString stringWithFormat:@"%@-%s", aName, (i == 0 ? "dark" : "light")]);
 		thePicture	= nil;
 		theDoneFlag	= false;
 		[aPage takeSnapshotWithConfiguration:theWish completionHandler:^(NSImage *anImage, NSError *anError)
