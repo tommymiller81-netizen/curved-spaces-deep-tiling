@@ -104,7 +104,8 @@ static unsigned int					gNumChecks		= 0,
 									gNumDimmed		= 0,	//		of them dimmed
 									gNumItems		= 0,	//	how many menu items have explained themselves
 									gNumPressed		= 0,	//	how many on/off buttons were pressed twice
-									gNumLayouts		= 0;	//	how often a window's layout was looked through
+									gNumLayouts		= 0,	//	how often a window's layout was looked through
+									gNumRandomSteps	= 0;	//	how many sizes, tabs and scrolled places of windows were tried at random
 static NSHashTable<NSView *>		*gVisited		= nil;	//	the controls that the pointer has rested on
 static NSMutableSet<NSString *>		*gVisitedKinds	= nil;	//		and what they were (see KindOf()), for a window that makes its controls anew
 static volatile double				gLastSign		= 0.0;	//	when the test last showed a sign of life
@@ -2422,6 +2423,8 @@ static void TestPanelOnLowScreens(void)
 	RunFor(0.2);
 }
 
+static void TryAtRandom(NSWindow *aWindow, NSTabView *aTabView, int aNumSteps);	//	see below
+
 static void TestPanelSizes(void)
 {
 	//	The panel with each size of the buttons and letters that the Preferences page offers, on a screen as high as that of a
@@ -2469,6 +2472,7 @@ static void TestPanelSizes(void)
 					CheckPanelPlace(theForm == 1 ? [NSString stringWithFormat:@"with the tab %@", [[theTabs selectedTabViewItem] label]] : @"here");
 					CheckLayoutOf([PanelNow() contentView], (theForm == 1 ? [NSString stringWithFormat:@"the tab %@:  ", [[theTabs selectedTabViewItem] label]] : @""));
 				}
+				TryAtRandom(PanelNow(), (theForm == 1 ? theTabs : nil), 16);
 			}
 		}
 	[gController setValue:@0.0 forKey:@"itsPanelTestHeight"];
@@ -3637,6 +3641,84 @@ static void CheckFactorOf(NSWindow *aWindow)
 
 static const unsigned int	gOrderOfSizes[NUM_LOOK_SIZES]	= {2, 0, 1};	//	the usual one last
 
+static double AtRandom(void)	//	from 0 to 1, the same numbers in each run
+{
+	static uint32_t	theNumber	= 20270101;
+
+	theNumber = 1664525u * theNumber + 1013904223u;
+	return (double) (theNumber >> 8) / 16777216.0;
+}
+
+static void FindWhatScrolls(NSView *aView, NSMutableArray<NSScrollView *> *someViews)	//	in sight, but for a web page
+{
+	if ([aView isHidden] || [aView isKindOfClass:[WKWebView class]])
+		return;
+	if ([aView isKindOfClass:[NSScrollView class]])
+		[someViews addObject:(NSScrollView *) aView];
+	for (NSView *thePart in [NSArray arrayWithArray:[aView subviews]])
+		FindWhatScrolls(thePart, someViews);
+}
+
+static void TryAtRandom(NSWindow *aWindow, NSTabView *aTabView, int aNumSteps)	//	aTabView:  its tabs, or nil
+{
+	//	In whichever size the user draws the window, on whichever of its tabs, and wherever its page or its list is scrolled to,
+	//	everything is whole, and the Mac's layout comes to rest (see CountLayout()).
+	const bool								theSizeFlag		= (([aWindow styleMask] & NSWindowStyleMaskResizable) != 0 && ! [aWindow isSheet]);
+	const NSRect							theOldFrame		= [aWindow frame];
+	const NSSize							theLeast		= [aWindow contentMinSize],
+											theMost			= [aWindow contentRectForFrameRect:ScreenRoom()].size;
+	const NSInteger							theTab			= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0);
+	NSString								*theOldWhere	= gWhere;
+	NSMapTable<NSScrollView *, NSValue *>	*theOldPlaces	= [NSMapTable strongToStrongObjectsMapTable];
+	NSMutableArray<NSScrollView *>			*theViews;
+	NSRect									theFrame;
+	int										i;
+
+	gWhere = [theOldWhere stringByAppendingString:@", at random"];
+	PutPointerAway();
+	for (i = 0; i < aNumSteps; i++)
+	{
+		if (theSizeFlag)
+		{
+			theFrame		= [aWindow frameRectForContentRect:NSMakeRect(0.0, 0.0,
+								round(theLeast.width  + AtRandom() * fmax(0.0, theMost.width  - theLeast.width)),
+								round(theLeast.height + AtRandom() * fmax(0.0, theMost.height - theLeast.height)))];
+			theFrame.origin	= NSMakePoint(NSMinX(ScreenRoom()), NSMaxY(ScreenRoom()) - NSHeight(theFrame));
+			[aWindow setFrame:theFrame display:YES];
+		}
+		if (aTabView != nil)
+			[aTabView selectTabViewItemAtIndex:(NSInteger) (0.999 * AtRandom() * (double) [aTabView numberOfTabViewItems])];
+		theViews = [NSMutableArray array];
+		FindWhatScrolls([aWindow contentView], theViews);
+		for (NSScrollView *theView in theViews)
+		{
+			NSClipView	*theClip	= [theView contentView];
+
+			if ([theOldPlaces objectForKey:theView] == nil)
+				[theOldPlaces setObject:[NSValue valueWithPoint:[theClip bounds].origin] forKey:theView];
+			[theClip scrollToPoint:NSMakePoint(NSMinX([theClip bounds]), AtRandom() * fmax(0.0, NSHeight([[theView documentView] frame]) - NSHeight([theClip bounds])))];
+			[theView reflectScrolledClipView:theClip];
+		}
+		RunFor(0.02);
+		gNumRandomSteps++;
+		if (i % 8 == 7)
+			CheckLayoutOf([aWindow contentView], [NSString stringWithFormat:@"%@:  ", NSStringFromSize([[aWindow contentView] frame].size)]);
+	}
+
+	if (theSizeFlag)
+		[aWindow setFrame:theOldFrame display:YES];
+	if (aTabView != nil)
+		[aTabView selectTabViewItemAtIndex:theTab];
+	for (NSScrollView *theView in theOldPlaces)
+	{
+		[[theView contentView] scrollToPoint:[[theOldPlaces objectForKey:theView] pointValue]];
+		[theView reflectScrolledClipView:[theView contentView]];
+	}
+	RunFor(0.1);
+	CheckLayoutOf([aWindow contentView], @"as it was before:  ");
+	gWhere = theOldWhere;
+}
+
 static void CheckSizesOf(NSWindow *aWindow, NSString *aName, NSTabView *aTabView)	//	aTabView:  its tabs, or nil
 {
 	//	The window takes each size while it's open.  Its contents are in order in each, and the pointer finds a button.
@@ -3662,6 +3744,7 @@ static void CheckSizesOf(NSWindow *aWindow, NSString *aName, NSTabView *aTabView
 			}
 			CheckLayoutOf([aWindow contentView], @"");
 		}
+		TryAtRandom(aWindow, aTabView, 32);
 		PutPointerAway();
 		theButton = PlainButtonAt(aWindow, 0);
 		if (theButton != nil)
@@ -4835,8 +4918,8 @@ static void WatchLayouts(void)
 	}
 
 	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "
-		"%u layouts of windows;  %u requests of the internet, none of them sent;  %.0f seconds\n", gNumRests, gNumDimmed, gNumItems, gNumPressed, gNumLayouts,
-		atomic_load(&gNumRequests), Now() - theStart);
+		"%u layouts of windows, and %u more at random;  %u requests of the internet, none of them sent;  %.0f seconds\n", gNumRests, gNumDimmed, gNumItems, gNumPressed,
+		gNumLayouts, gNumRandomSteps, atomic_load(&gNumRequests), Now() - theStart);
 	fprintf(stderr, "explanations:  note:  the Mac laid out a window %u times in a row at most, %s\n", gMostLayouts, [gMostLayoutsWhere UTF8String]);
 	fprintf(stderr, "explanations:  %u checks, %u failed\n", gNumChecks, gNumFailures);
 	[NSApp terminate:nil];

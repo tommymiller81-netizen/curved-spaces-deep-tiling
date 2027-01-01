@@ -2292,7 +2292,11 @@ What the tests check
     program if that goes on for more layouts than the window has views.  So the
     test counts them all the time.  If a window is laid out more than 30 times
     in a row, that's a failure, and the test prints the last 90 changes of
-    places, which show what goes to and fro.
+    places, which show what goes to and fro.  In each size of buttons and
+    letters every window also takes 32 sizes of its own at random, with its
+    tabs chosen and its pages and lists scrolled at random, and everything in
+    it must be whole.  The tabs of the Deep Tiling panel are tried in the same
+    way.
 
     The sizes of buttons and letters (since version 6.3.18).  Each of the three
     is chosen in turn, with every window open:  each window, the panel in each
@@ -2605,11 +2609,12 @@ What the tests check
     columns must fill the list, none may be smaller than its least width, and a
     list whose columns can't fit must be noticed.
     (11) The Mac's layouts of a window must come to rest (see test 27).  A
-    window with a page and a list takes 120 heights in each size, with both
-    scrolled at random, and may be laid out no more than 20 times in a row.
-    Then the test does the same with the program's way of before, whose answers
-    to the Mac could differ by turns in their last digit, and prints how often
-    the Mac laid out the window then.
+    window like Settings, with a page on one tab and a list with headings on
+    another, takes 150 sizes, tabs and scrolled places at random in each size
+    of the letters, and may be laid out no more than 20 times in a row.  For
+    comparison the test does the same in three other ways, the last of them the
+    program's own until the fourth run on GitHub's Mac, and prints how often
+    the Mac laid out the window in each.
 
     It writes six pictures of all the controls into the job's log, in dark and
     in light and in each size (see "Tests on GitHub").  Its first run there,
