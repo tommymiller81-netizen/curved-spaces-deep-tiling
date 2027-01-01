@@ -22,6 +22,8 @@ static NSString * const	kPrefHowToFly		= @"HowToFlyAtLaunch";	//	a bool;  nothin
 #define PP_LIST_HEIGHT		36.0
 #define PP_NOTE_HEIGHT		38.0	//	two lines
 #define PP_SECTION_GAP		12.0
+#define PP_TOP				6.0
+#define PP_BOTTOM_HEIGHT	44.0	//	the button under the choices, and its note
 #define PP_FONT_SIZE		([NSFont systemFontSize] + 1.0)	//	14 points, as in the window's other tabs
 
 
@@ -150,6 +152,15 @@ NSMenu *MenuWithExplanations(
 
 #pragma mark -
 #pragma mark the page
+
+@interface CurvedSpacesPageFrame : NSView	//	(holds the page;  from the top down, so that the page's top shows first)
+@end
+@implementation CurvedSpacesPageFrame
+- (BOOL)isFlipped
+{
+	return YES;
+}
+@end
 
 @implementation CurvedSpacesPreferencesPage
 {
@@ -285,7 +296,7 @@ static NSString *NoteOnKey(void)
 {
 	const CGFloat	theRowX		= PP_MARGIN + PP_INDENT,
 					theRowWidth	= aSize.width - theRowX - PP_MARGIN;
-	CGFloat			y			= aSize.height - 6.0;	//	the top of the next line
+	CGFloat			y			= aSize.height - PP_TOP;	//	the top of the next line
 	NSUInteger		s;
 	NSTextField		*theLabel;
 	NSButton		*theButton;
@@ -366,6 +377,39 @@ static NSString *NoteOnKey(void)
 	ExplainLabels(itsView);	//	a list's label explains the list
 	[self refresh];
 	return itsView;
+}
+
+- (CGFloat)heightNeeded
+{
+	//	(as -viewWithSize: lays the page out)
+	CGFloat	h	= PP_TOP + PP_BOTTOM_HEIGHT;
+
+	for (NSArray<CurvedSpacesPreference *> *theSection in itsSections)
+	{
+		h += PP_HEADING_HEIGHT + PP_SECTION_GAP;
+		for (CurvedSpacesPreference *thePreference in theSection)
+			h += ([thePreference menu] == nil ? PP_BOX_HEIGHT : PP_LIST_HEIGHT) + ([thePreference note] != nil ? PP_NOTE_HEIGHT : 0.0);
+	}
+	return h;
+}
+
+- (NSScrollView *)scrollViewWithSize:(NSSize)aSize
+{
+	const NSRect	theFrame	= NSMakeRect(0.0, 0.0, aSize.width, [self heightNeeded]);
+	NSScrollView	*theScroll	= [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, aSize.width, aSize.height)];
+	NSView			*thePage	= [[CurvedSpacesPageFrame alloc] initWithFrame:theFrame],
+					*theView	= [self viewWithSize:theFrame.size];
+
+	[theView setAutoresizingMask:NSViewWidthSizable];
+	[thePage addSubview:theView];
+	[thePage setAutoresizingMask:NSViewWidthSizable];	//	as wide as the scroll view, beside a scroll bar that always shows too
+	[theScroll setBorderType:NSNoBorder];
+	[theScroll setDrawsBackground:NO];
+	[theScroll setHasVerticalScroller:YES];
+	[theScroll setAutohidesScrollers:YES];
+	[theScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
+	[theScroll setDocumentView:thePage];
+	return theScroll;
 }
 
 - (void)refresh

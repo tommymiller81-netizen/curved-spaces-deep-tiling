@@ -348,7 +348,8 @@ for how soon they appear and how large their letters are, for light or dark
 windows, and more.  Every button that turns something on now turns it off when
 it's pressed again, and brings back the settings from before;  it's colored
 while it's on.  Controls with puzzling names have clearer ones (see
-"Explanations and Preferences").
+"Explanations and Preferences").  And the program's windows fit a small
+screen, with every button in reach (see "Windows").
 
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
@@ -2493,6 +2494,16 @@ page too.  The Maps window (since version 6.3.14) does as the panel does.
 Since version 6.3.11 the Deep Field Downloads window is a window like the
 program's others:  it no longer floats over them, and no longer hides while
 another program is active.
+
+Since version 6.3.15 the windows fit a small screen, such as a MacBook's set to
+larger text in System Settings > Displays.  Each opens wholly on the screen,
+made smaller for it if it must be.  In a Settings window too low for the
+Preferences page the page scrolls, and the Downloads window scrolls as a whole
+where the screen has no room for three of its rows.  In a Deep Field window
+narrower than 720 points, as in Side by Side on a small screen, each row of
+controls above the field goes on in another line below it.  (Up to version
+6.3.14 the controls at the right were cut off there, and the Downloads window's
+last rows and its last button could lie below the screen's edge.)
 
 
 The maps
@@ -5385,8 +5396,16 @@ Version 6.3.15 (not yet released):
     Preferences page, in the Settings window;  light or dark windows
     ("WindowColors"), and whether How to Fly opens at launch
     ("HowToFlyAtLaunch").  CurvedSpacesSettings.m:  the page as the window's
-    first tab, whose smallest size is now 640 by 660 points, and Set Key...,
-    which stops when pressed again.
+    first tab, and Set Key..., which stops when pressed again.
+-   Windows on a small screen (see "Windows").  CurvedSpacesExplained.m:
+    FrameInRoom() and FitWindowOnScreen(), with which the Deep Field window,
+    Downloads, Saved Views, Maps, Settings, the cheat sheet and the Help pages
+    open wholly on the screen.  CurvedSpacesSettings.m:  the smallest size is
+    640 by 480 points (560 by 600 up to version 6.3.14).
+    CurvedSpacesDeepField.m:  the Deep Field window's rows of controls go on in
+    further lines (-placeControlsInWidth:height:), and its smallest size is 420
+    by 480 points (420 by 330 before);  the Downloads window scrolls as a
+    whole where it must.
 -   CurvedSpacesControls.c and CurvedSpacesControls.h:  the command Hover
     Explanations, with the key \, the explanation of every command, and two
     lines on them in the cheat sheet.
@@ -5415,15 +5434,18 @@ Version 6.3.15 (not yet released):
     and CurvedSpacesExplanationsTest.m among its source files.  The Xcode
     project has those files too, and its Mac target version 6.3.15 (38).
 -   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
-    version, and the key \.
+    version, and the key \.  HowToFly-macOS-en.html (Source - common >
+    Resources > Help - legacy format):  the explanations and their key, at the
+    end of the page.
 -   Tests - de Sitter view:  test-explanations.c and support/explanations.py
     (new, test 25);  support/mac/test-explainer.m and test-explainer.sh (new,
     test 26);  support/ci/explanations.sh (new, test 27);  tests 10, 11, 12,
     14, 15 and 22, which follow the new names and press every on/off button
-    twice;  run-tests.sh (test 25, and two of the compiler's checks for writes
-    past the end of an array in the Linux tests);  support/breakages.py (R01
-    to R46);  .github/workflows/tests.yml (tests 26 and 27);  the tests' Read
-    Me.  They are not part of the program.
+    twice, and tests 10, 12, 15, 26 and 27, which try windows of many sizes;
+    run-tests.sh (test 25, and two of the compiler's checks for writes past the
+    end of an array in the Linux tests);  support/breakages.py (R01 to R47);
+    .github/workflows/tests.yml (tests 26 and 27);  the tests' Read Me.  They
+    are not part of the program.
 
 
 Timings and memory

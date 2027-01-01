@@ -562,6 +562,9 @@ extern NSString *DeepFieldAddFile(const DeepFieldInfo *aField, NSString *aPath, 
 //	And the window's commands and buttons show it, or close it when it's in sight.
 - (void)showOrCloseWindow;
 - (bool)isInSight;
+//	On a screen with room for three of the fields' rows or more, the rows scroll when the others don't fit.  On a
+//	smaller one the whole window scrolls, so that its lowest buttons can be reached.
+@property (nonatomic)			CGFloat	roomHeight;			//	for the tests:  as if the screen had room for this height;  0:  as it has
 @end
 
 

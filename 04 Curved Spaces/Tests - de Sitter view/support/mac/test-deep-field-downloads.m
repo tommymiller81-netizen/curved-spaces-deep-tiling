@@ -1773,16 +1773,28 @@ static int TestLive(void)
 
 #pragma mark - Get Everything Ready, an on/off button (since version 6.3.15)
 
+static NSButton *ButtonIn(NSView *aView, NSString *aTitle)	//	anywhere in the view
+{
+	NSButton	*theButton;
+
+	for (NSView *theView in [aView subviews])
+	{
+		if ([theView isKindOfClass:[NSButton class]] && [[(NSButton *) theView title] isEqualToString:aTitle])
+			return (NSButton *) theView;
+		theButton = ButtonIn(theView, aTitle);
+		if (theButton != nil)
+			return theButton;
+	}
+	return nil;
+}
+
 static NSButton *DownloadsButton(NSString *aTitle)
 {
 	//	The button or the switch of that title in the Downloads window as it is now, or nil
 	DeepFieldDownloadsController	*c	= [DeepFieldDownloadsController sharedController];
 
 	[c refresh];
-	for (NSView *theView in [[[c panel] contentView] subviews])
-		if ([theView isKindOfClass:[NSButton class]] && [[(NSButton *) theView title] isEqualToString:aTitle])
-			return (NSButton *) theView;
-	return nil;
+	return ButtonIn([[c panel] contentView], aTitle);
 }
 
 static void CheckSwitches(bool aDownloadsSetFlag, bool aDownloadsFlag, bool aDiskSetFlag, bool aDiskFlag, NSString *aWhat)
@@ -1888,6 +1900,126 @@ static void TestEverythingReady(NSString *aFolder)
 	(void) [theManager removeItemAtPath:theOwn error:NULL];
 }
 
+
+#pragma mark - the Downloads window on large and small screens (since version 6.3.15)
+
+static void AddParts(NSView *aView, NSMutableArray<NSView *> *someParts, NSMutableArray<NSScrollView *> *someScrolls)
+{
+	//	The view's buttons, switches and texts, wherever they lie in it, and the scroll views
+	if ([aView isKindOfClass:[NSScrollView class]])
+		[someScrolls addObject:(NSScrollView *) aView];
+	if ([aView isKindOfClass:[NSButton class]] || [aView isKindOfClass:[NSTextField class]])
+		[someParts addObject:aView];
+	else
+	if ( ! [aView isKindOfClass:[NSScroller class]] )
+		for (NSView *theView in [aView subviews])
+			AddParts(theView, someParts, someScrolls);
+}
+
+static void TestDownloadsHeights(NSString *aFolder)
+{
+	//	As if the screen had room for windows of these heights:  the whole window scrolls on a small screen, its
+	//	rows alone on a larger one, and nothing on one with room for it all.  Each button and text can be scrolled
+	//	into sight, whole, the button Clear Prepared Images at the very end too.
+	const CGFloat					theRooms[]	= {560.0, 640.0, 677.0, 900.0, 1100.0, 2400.0};
+	DeepFieldLibrary				*theLibrary	= [DeepFieldLibrary sharedLibrary];
+	DeepFieldDownloadsController	*c			= [DeepFieldDownloadsController sharedController];
+	NSArray<NSString *>				*theFolders	= @[[theLibrary bundleFolder], [theLibrary downloadFolder], [theLibrary cacheFolder]];
+	NSString						*theOwn		= [aFolder stringByAppendingPathComponent:@"heights"],
+									*theWhat;
+	NSMutableString					*theModes	= [NSMutableString string];
+	NSMutableArray<NSView *>		*theParts;
+	NSMutableArray<NSScrollView *>	*theScrolls;
+	NSMutableArray<NSString *>		*theProblems;
+	NSScrollView					*theScroll;
+	NSRect							thePart;
+	CGFloat							theDown		= 0.0,
+									theEnd;
+	char							theMode,
+									theLastMode	= 0;
+	NSUInteger						theNumParts	= 0,
+									i,
+									j,
+									k;
+
+	printf("12.  The Downloads window on large and small screens (since version 6.3.15)\n");
+	[NSApplication sharedApplication];
+	[theLibrary setBundleFolder:[theOwn stringByAppendingPathComponent:@"Bundle"]];	//	(no field is here, so that each row has its buttons)
+	[theLibrary setDownloadFolder:[theOwn stringByAppendingPathComponent:@"Downloads"]];
+	[theLibrary setCacheFolder:[theOwn stringByAppendingPathComponent:@"Prepared"]];
+	for (i = 0; i < sizeof(theRooms) / sizeof(theRooms[0]); i++)
+	{
+		[c setRoomHeight:theRooms[i]];
+		[c refresh];
+		theParts	= [NSMutableArray array];
+		theScrolls	= [NSMutableArray array];
+		theProblems	= [NSMutableArray array];
+		AddParts([[c panel] contentView], theParts, theScrolls);
+		theScroll	= [theScrolls firstObject];
+		theMode		= (theScroll == nil ? '-' : theScroll == [[c panel] contentView] ? 'w' : 'r');	//	nothing, the window or the rows
+		theWhat		= [NSString stringWithFormat:@"with room for %g points", theRooms[i]];
+		[theModes appendFormat:@"%c", theMode];
+
+		Check(NSHeight([[c panel] frame]) <= theRooms[i], [NSString stringWithFormat:@"%@ the window is %g points high", theWhat, NSHeight([[c panel] frame])]);
+		Check([theScrolls count] <= 1, [NSString stringWithFormat:@"%@ only one part of it scrolls (%lu)", theWhat, (unsigned long) [theScrolls count]]);
+		if (i == 0)
+			theNumParts = [theParts count];
+		Check([theParts count] == theNumParts && theNumParts > 40,
+			[NSString stringWithFormat:@"%@ it has the same %lu buttons and texts (%lu)", theWhat, (unsigned long) theNumParts, (unsigned long) [theParts count]]);
+		if (theScroll != nil)
+		{
+			Check(NSWidth([[theScroll documentView] frame]) <= NSWidth([[theScroll contentView] bounds]) + 0.5,
+				[NSString stringWithFormat:@"%@ nothing scrolls sideways (%g of %g points)", theWhat, NSWidth([[theScroll documentView] frame]),
+					NSWidth([[theScroll contentView] bounds])]);
+			Check(fabs(NSMinY([[theScroll contentView] bounds]) - (theMode == theLastMode ? theDown : 0.0)) < 1.0,
+				[NSString stringWithFormat:@"%@ it's %s (%g)", theWhat, (theMode == theLastMode ? "as far down as before" : "at its top at first"),
+					NSMinY([[theScroll contentView] bounds])]);
+		}
+
+		for (j = 0; j < [theParts count]; j++)
+		{
+			(void) [theParts[j] scrollRectToVisible:[theParts[j] bounds]];
+			thePart = NSIntersectionRect([theParts[j] visibleRect], [theParts[j] bounds]);
+			if (NSWidth(thePart) < NSWidth([theParts[j] bounds]) - 0.5 || NSHeight(thePart) < NSHeight([theParts[j] bounds]) - 0.5)
+				[theProblems addObject:[NSString stringWithFormat:@"“%@” shows %@ of %@", [(NSControl *) theParts[j] stringValue],
+										NSStringFromRect(thePart), NSStringFromRect([theParts[j] bounds])]];
+			for (k = j + 1; k < [theParts count]; k++)
+				if ([theParts[k] superview] == [theParts[j] superview]
+				 && NSIntersectsRect(NSInsetRect([theParts[j] frame], 0.5, 0.5), NSInsetRect([theParts[k] frame], 0.5, 0.5)))
+					[theProblems addObject:[NSString stringWithFormat:@"%@ over %@", NSStringFromRect([theParts[j] frame]), NSStringFromRect([theParts[k] frame])]];
+		}
+		Check([theProblems count] == 0, [NSString stringWithFormat:@"%@ each button and text can be seen whole, and none covers another (%lu:  %@)", theWhat,
+			(unsigned long) [theProblems count], [[theProblems subarrayWithRange:NSMakeRange(0, MIN([theProblems count], 4))] componentsJoinedByString:@";  "]]);
+
+		//	Scrolled to its end and refreshed, it stays there.
+		if (theScroll != nil)
+		{
+			theEnd = NSHeight([[theScroll documentView] frame]) - NSHeight([[theScroll contentView] bounds]);
+			[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, theEnd)];
+			[c refresh];
+			theParts	= [NSMutableArray array];
+			theScrolls	= [NSMutableArray array];
+			AddParts([[c panel] contentView], theParts, theScrolls);
+			theScroll	= [theScrolls firstObject];
+			Check(theEnd > 1.0 && theScroll != nil && fabs(NSMinY([[theScroll contentView] bounds]) - theEnd) < 1.0,
+				[NSString stringWithFormat:@"%@, scrolled to its end, it stays there when it's refreshed (%g of %g)", theWhat,
+					NSMinY([[theScroll contentView] bounds]), theEnd]);
+			theDown = 40.0;	//	where the next screen finds it
+			[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, theDown)];
+		}
+		theLastMode = theMode;
+	}
+	Check([theModes rangeOfString:@"^w+r+-$" options:NSRegularExpressionSearch].location != NSNotFound,
+		[NSString stringWithFormat:@"small screens scroll the window (w), larger ones its rows (r), and the largest nothing (%@)", theModes]);
+
+	[c setRoomHeight:0.0];
+	[theLibrary setBundleFolder:theFolders[0]];
+	[theLibrary setDownloadFolder:theFolders[1]];
+	[theLibrary setCacheFolder:theFolders[2]];
+	[c refresh];
+	(void) [[NSFileManager defaultManager] removeItemAtPath:theOwn error:NULL];
+}
+
 int main(int argc, const char *argv[])
 {
 	@autoreleasepool
@@ -1926,6 +2058,7 @@ int main(int argc, const char *argv[])
 		if (theLiveFlag)
 			theLiveStatus = TestLive();
 		TestEverythingReady(theFolder);	//	since version 6.3.15
+		TestDownloadsHeights(theFolder);
 
 		[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];
 		printf("deep field downloads:  %u checks, %u failed\n", gChecks, gFailures);

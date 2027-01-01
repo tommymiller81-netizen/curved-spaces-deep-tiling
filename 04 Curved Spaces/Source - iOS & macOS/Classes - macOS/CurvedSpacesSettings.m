@@ -482,7 +482,7 @@ NSPrintOperation *CheatSheetPrintOperation(
 
 #define SW_WIDTH			640.0
 #define SW_HEIGHT			700.0
-#define SW_MIN_HEIGHT		660.0
+#define SW_MIN_HEIGHT		480.0	//	for a small screen, such as a MacBook's with larger text:  the lists and the Preferences page scroll
 #define SW_MARGIN			12.0
 #define SW_KEY_ROW_HEIGHT	24.0
 #define SW_PAD_ROW_HEIGHT	30.0
@@ -637,6 +637,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	[self refreshPadControls];
 	[self refreshPadStatus];
 	[[CurvedSpacesPreferencesPage sharedPage] refresh];	//	version 6.3.15
+	if ( ! [itsPanel isVisible] )
+		FitWindowOnScreen(itsPanel);	//	version 6.3.15
 	[itsPanel makeKeyAndOrderFront:nil];
 }
 
@@ -759,7 +761,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	[itsPanel setReleasedWhenClosed:NO];
 	[itsPanel setHidesOnDeactivate:NO];
 	[itsPanel setDelegate:self];
-	[itsPanel setContentMinSize:NSMakeSize(SW_WIDTH, SW_MIN_HEIGHT)];	//	(the Preferences page needs this much)
+	[itsPanel setContentMinSize:NSMakeSize(SW_WIDTH, SW_MIN_HEIGHT)];
 	theContent = [itsPanel contentView];
 
 	itsTabView = [[NSTabView alloc] initWithFrame:NSMakeRect(SW_MARGIN, 48.0, SW_WIDTH - 2.0*SW_MARGIN, SW_HEIGHT - 48.0 - SW_MARGIN)];
@@ -781,7 +783,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	//	the Preferences tab, added January 2027 (version 6.3.15)
 	theTab = [[NSTabViewItem alloc] initWithIdentifier:@"preferences"];
 	[theTab setLabel:@"Preferences"];
-	[theTab setView:[[CurvedSpacesPreferencesPage sharedPage] viewWithSize:NSMakeSize(SW_WIDTH - 2.0*SW_MARGIN - 20.0, SW_HEIGHT - 120.0)]];
+	[theTab setView:[[CurvedSpacesPreferencesPage sharedPage] scrollViewWithSize:NSMakeSize(SW_WIDTH - 2.0*SW_MARGIN - 20.0, SW_HEIGHT - 120.0)]];
 	[itsTabView addTabViewItem:theTab];
 
 	//	the Keys tab
@@ -911,7 +913,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 		[itsPanel center];
 	else
 	if ([[itsPanel contentView] frame].size.width < SW_WIDTH || [[itsPanel contentView] frame].size.height < SW_MIN_HEIGHT)
-		//	version 6.3.15:  an earlier version's window could be smaller than the Preferences page
+		//	version 6.3.15:  an earlier version's window could be narrower than the Preferences page
 		[itsPanel setContentSize:NSMakeSize(fmax(SW_WIDTH, [[itsPanel contentView] frame].size.width),
 											fmax(SW_MIN_HEIGHT, [[itsPanel contentView] frame].size.height))];
 	[itsPanel setFrameAutosaveName:@"Settings"];
@@ -1518,6 +1520,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	if (itsPanel == nil)
 		[self makePanel];
 	[self reloadPage];
+	if ( ! [itsPanel isVisible] )
+		FitWindowOnScreen(itsPanel);	//	version 6.3.15:  its Print button is at its bottom
 	[itsPanel makeKeyAndOrderFront:nil];
 }
 

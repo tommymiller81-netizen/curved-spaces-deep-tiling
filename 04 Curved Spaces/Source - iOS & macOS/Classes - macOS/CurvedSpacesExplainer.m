@@ -688,6 +688,12 @@ static NSSize TextSize(
 
 #pragma mark when to show one
 
+- (void)lookNow
+{
+	if (itsTimer != nil)	//	(they're on, and the program is active)
+		[self look:nil];
+}
+
 - (void)look:(NSTimer *)aTimer
 {
 	ExplanationMoment	theMoment;

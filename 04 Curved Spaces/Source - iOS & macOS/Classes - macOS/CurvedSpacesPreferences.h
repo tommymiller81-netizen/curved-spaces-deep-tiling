@@ -72,6 +72,8 @@ extern NSMenu		*MenuWithExplanations(NSArray<NSString *> *someTitles, NSArray<NS
 - (NSArray<CurvedSpacesPreference *> *)preferences;		//	all of them, from the top down
 
 - (NSView *)viewWithSize:(NSSize)aSize;					//	makes the page, once
+- (CGFloat)heightNeeded;								//	for all of its choices, its button and its lines of text
+- (NSScrollView *)scrollViewWithSize:(NSSize)aSize;		//	the page, as high as it has to be, in a view that scrolls where a window is lower
 - (void)refresh;										//	shows each choice as it's set now
 
 //	The page's button:  puts the choices on this page, and no others, back to how the program comes.

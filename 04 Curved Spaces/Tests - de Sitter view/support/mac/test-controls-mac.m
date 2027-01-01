@@ -1672,6 +1672,8 @@ static void TestPreferencesPage(void)
 	[theDefaults setDouble:0.7 forKey:kSavedDelay];
 	[theDefaults setDouble:100.0 forKey:kSavedSize];
 	[theDefaults setInteger:9 forKey:kSavedColors];
+	ApplyColorsChoice();	//	as the program does when it opens
+	CHECK([NSApp appearance] == nil, @"colors that make no sense follow the Mac (%@)", [[NSApp appearance] name]);
 	[thePage refresh];
 	theValues[1] = 1;
 	theValues[2] = NUM_EXPLANATION_SIZES - 1;
@@ -1712,6 +1714,54 @@ static void TestPreferencesPage(void)
 		[theDefaults removeObjectForKey:theName];
 }
 
+static void TestPreferencesScroll(void)
+{
+	//	In a window too low for the page, it scrolls down to its button at the end, and never sideways.  In a
+	//	high one it stands at the top.
+	CurvedSpacesPreferencesPage	*thePage		= [[CurvedSpacesPreferencesPage alloc] init];
+	NSScrollView				*theScroll		= [thePage scrollViewWithSize:NSMakeSize(640.0, 160.0)];
+	NSView						*theDocument	= [theScroll documentView],
+								*theView		= [[theDocument subviews] firstObject];
+	NSRect						thePart;
+	NSPoint						theTop;
+	CGFloat						theHighest		= 0.0,
+								theLowest		= 1.0e9;
+	bool						theButtonFlag	= false;
+
+	printf("    the page needs %g points\n", [thePage heightNeeded]);
+	CHECK([thePage heightNeeded] > 200.0 && NSHeight([theDocument frame]) == [thePage heightNeeded] && [[theDocument subviews] count] == 1
+		&& NSEqualSizes([theView frame].size, [theDocument frame].size), @"the whole page is there to scroll (%@, %@)", NSStringFromRect([theDocument frame]), NSStringFromRect([theView frame]));
+	CHECK([theDocument isFlipped] && NSMinY([[theScroll contentView] bounds]) == 0.0, @"its top is in sight at first (%@)", NSStringFromRect([[theScroll contentView] bounds]));
+	CHECK(NSWidth([theDocument frame]) <= NSWidth([[theScroll contentView] bounds]) + 0.5, @"nothing scrolls sideways (%g of %g)",
+		NSWidth([theDocument frame]), NSWidth([[theScroll contentView] bounds]));
+	for (NSView *theSubview in [theView subviews])
+	{
+		theHighest	= fmax(theHighest, NSMaxY([theSubview frame]));
+		theLowest	= fmin(theLowest, NSMinY([theSubview frame]));
+		CHECK(NSContainsRect([theView bounds], [theSubview frame]), @"%@ is within the page", [theSubview explanation] != nil ? [theSubview explanation] : [theSubview className]);
+		for (NSView *theOther in [theView subviews])
+			if (theOther != theSubview)
+				CHECK( ! NSIntersectsRect(NSInsetRect([theSubview frame], 2.0, 2.0), NSInsetRect([theOther frame], 2.0, 2.0)), @"nothing on the page covers another (%@ and %@)",
+					NSStringFromRect([theSubview frame]), NSStringFromRect([theOther frame]));
+		(void) [theSubview scrollRectToVisible:[theSubview bounds]];
+		thePart = NSIntersectionRect([theSubview visibleRect], [theSubview bounds]);
+		CHECK(NSWidth(thePart) >= NSWidth([theSubview bounds]) - 0.5 && NSHeight(thePart) >= NSHeight([theSubview bounds]) - 0.5, @"it scrolls into sight (%@ of %@)",
+			NSStringFromRect(thePart), NSStringFromRect([theSubview bounds]));
+		if ([theSubview isKindOfClass:[NSButton class]] && [[(NSButton *) theSubview title] isEqualToString:@"Back to the Usual Settings"])
+			theButtonFlag = true;
+	}
+	CHECK(theButtonFlag, @"with the button Back to the Usual Settings");
+	CHECK(theHighest > [thePage heightNeeded] - 16.0 && theLowest < 16.0, @"the page is as high as its choices, and no higher (%g to %g of %g)", theLowest, theHighest, [thePage heightNeeded]);
+
+	[[theScroll contentView] scrollToPoint:NSZeroPoint];
+	[theScroll setFrameSize:NSMakeSize(700.0, 900.0)];
+	[theScroll tile];
+	theTop = [theDocument convertPoint:NSZeroPoint toView:theScroll];
+	CHECK(fabs(theTop.y - ([theScroll isFlipped] ? 0.0 : 900.0)) < 1.0 && fabs(NSWidth([theDocument frame]) - NSWidth([[theScroll contentView] bounds])) < 1.0
+		&& NSHeight([theDocument frame]) == [thePage heightNeeded] && NSWidth([theView frame]) == NSWidth([theDocument frame]),
+		@"in a larger window it stands at the top, as wide as the window (%@, %@)", NSStringFromPoint(theTop), NSStringFromRect([theDocument frame]));
+}
+
 
 #pragma mark -
 
@@ -1735,6 +1785,7 @@ int main(int argc, const char *argv[])
 		TestGamepad();
 		TestPrintedCheatSheet(argv[2]);
 		TestPreferencesPage();
+		TestPreferencesScroll();
 
 		printf("keys and controller on a Mac:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

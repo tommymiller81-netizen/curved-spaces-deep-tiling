@@ -643,16 +643,19 @@ static void TestCard(NSString *aPictures)
 	WritePicture(c, aPictures, @"deep-field-card-4-refused.png");
 
 	//	in the smallest window:  the steps' text below their buttons, and the card scrolls.  The field's view
-	//	is then at most 160 points high:  the window's 330 less the bars, 124 above and at least 46 below.
-	//	The line below, with the field's credit, takes as many lines as the credit needs at the window's
-	//	width (layOutBars), so the view is less high for a long credit:  COSMOS-Web's takes six lines,
-	//	and its view is 112 points high.  (Version 6.3.8's first run on GitHub asked for 160 exactly.)
-	[[c window] setContentSize:NSMakeSize(420.0, 330.0)];
+	//	is then at most 136 points high:  the window's 480 less the bars, 298 above (since version 6.3.15 the
+	//	rows of controls go on in further lines there;  124 before it) and at least 46 below.  The line below,
+	//	with the field's credit, takes as many lines as the credit needs at the window's width (layOutBars),
+	//	so the view is less high for a long credit such as COSMOS-Web's.  (Version 6.3.8's first run on GitHub
+	//	asked for 160 exactly, in a window 330 points high.)
+	Check(NSEqualSizes([[c window] contentMinSize], NSMakeSize(420.0, 480.0)),
+		[NSString stringWithFormat:@"the smallest window is 420 by 480 points (%@)", NSStringFromSize([[c window] contentMinSize])]);
+	[[c window] setContentSize:[[c window] contentMinSize]];
 	Check(NSEqualRects([v frame], [[c fieldView] bounds]) && NSWidth([v bounds]) == 420.0
-	   && NSHeight([v bounds]) > 0.0 && NSHeight([v bounds]) <= 160.0,
+	   && NSHeight([v bounds]) > 0.0 && NSHeight([v bounds]) <= 136.0,
 		[NSString stringWithFormat:@"the smallest window:  the card's view still fills the field's view (%@, the field's view %@)",
 			NSStringFromRect([v frame]), NSStringFromRect([[c fieldView] frame])]);
-	Check(NSMaxY([[c fieldView] frame]) == 330.0 - 124.0
+	Check(NSMaxY([[c fieldView] frame]) == 480.0 - 298.0
 	   && NSMinY([[c fieldView] frame]) >= 46.0,
 		[NSString stringWithFormat:@"there the field's view lies between the bars (%@)", NSStringFromRect([[c fieldView] frame])]);
 	Check([v scrolls], @"there the card scrolls");
@@ -1119,23 +1122,26 @@ static void MoveSlider(NSSlider *aSlider, double aValue)
 	[aSlider sendAction:[aSlider action] to:[aSlider target]];
 }
 
-static void CheckTopBar(DeepFieldWindowController *c)
+static NSMutableArray<NSView *> *TopBarViews(DeepFieldWindowController *c)	//	the controls and labels above the field
 {
-	//	The controls above the field:  within the window, above the field's view, no two overlapping, and
-	//	each button wide enough for its title.
-	NSView						*theContent	= [[c window] contentView];
 	NSMutableArray<NSView *>	*theViews	= [NSMutableArray array];
-	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array],
-								*theNarrow	= [NSMutableArray array];
+
+	for (NSView *theView in [[[c window] contentView] subviews])
+		if (theView != [c fieldView] && NSMinY([theView frame]) > NSMidY([[c fieldView] frame]) && ! [theView isHidden])
+			[theViews addObject:theView];
+	return theViews;
+}
+
+static NSMutableArray<NSString *> *TopBarProblems(DeepFieldWindowController *c, NSArray<NSView *> *theViews)
+{
+	//	They lie within the window and above the field's view, and no two overlap.
+	NSView						*theContent		= [[c window] contentView];
+	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array];
 	NSRect						theFieldFrame	= [[c fieldView] frame],
 								r;
 	NSUInteger					i,
 								j;
-	double						theNeed;
 
-	for (NSView *theView in [theContent subviews])
-		if (theView != [c fieldView] && NSMinY([theView frame]) > NSMidY(theFieldFrame) && ! [theView isHidden])
-			[theViews addObject:theView];
 	for (i = 0; i < [theViews count]; i++)
 	{
 		r = [theViews[i] frame];
@@ -1145,16 +1151,110 @@ static void CheckTopBar(DeepFieldWindowController *c)
 			if (NSIntersectsRect(r, [theViews[j] frame]))
 				[theProblems addObject:[NSString stringWithFormat:@"%@ %@ over %@ %@", NSStringFromClass([theViews[i] class]), NSStringFromRect(r),
 										NSStringFromClass([theViews[j] class]), NSStringFromRect([theViews[j] frame])]];
-		if ([theViews[i] isKindOfClass:[NSButton class]] && ! [theViews[i] isKindOfClass:[NSPopUpButton class]])
-		{
-			theNeed = [[(NSButton *) theViews[i] cell] cellSize].width;
-			if (theNeed > NSWidth(r))
-				[theNarrow addObject:[NSString stringWithFormat:@"\"%@\" needs %.1f of %.1f points", [(NSButton *) theViews[i] title], theNeed, NSWidth(r)]];
-		}
 	}
+	return theProblems;
+}
+
+static void CheckTopBar(DeepFieldWindowController *c)
+{
+	//	The controls above the field:  within the window, above the field's view, no two overlapping, and
+	//	each button wide enough for its title.
+	NSMutableArray<NSView *>	*theViews		= TopBarViews(c);
+	NSMutableArray<NSString *>	*theProblems	= TopBarProblems(c, theViews),
+								*theNarrow		= [NSMutableArray array];
+	double						theNeed;
+
+	for (NSView *theView in theViews)
+		if ([theView isKindOfClass:[NSButton class]] && ! [theView isKindOfClass:[NSPopUpButton class]])
+		{
+			theNeed = [[(NSButton *) theView cell] cellSize].width;
+			if (theNeed > NSWidth([theView frame]))
+				[theNarrow addObject:[NSString stringWithFormat:@"\"%@\" needs %.1f of %.1f points", [(NSButton *) theView title], theNeed, NSWidth([theView frame])]];
+		}
 	Check([theViews count] >= 20, [NSString stringWithFormat:@"%lu controls and labels above the field", (unsigned long) [theViews count]]);
 	Check([theProblems count] == 0, [NSString stringWithFormat:@"each lies above the field and none overlaps another (%@)", [theProblems componentsJoinedByString:@";  "]]);
 	Check([theNarrow count] == 0, [NSString stringWithFormat:@"each button has room for its title (%@)", [theNarrow componentsJoinedByString:@";  "]]);
+}
+
+static void CheckNarrowWindows(DeepFieldWindowController *c, NSString *aPictures)
+{
+	//	Since version 6.3.15:  from the narrowest window to a wide one, each control is there and whole.  What
+	//	has no room in its row goes on in another line, and the order in which they're read stays the same.  A
+	//	label stays just left of its slider.  From 720 points on each row is one line, as in earlier versions.
+	NSArray<NSString *>			*theWideOnes;
+	NSMutableArray<NSView *>	*theViews;
+	NSMutableArray<NSString *>	*theProblems	= [NSMutableArray array],
+								*theOnes;
+	NSMutableString				*theHeights		= [NSMutableString string];
+	const NSSize				theOldSize		= [[[c window] contentView] bounds].size;
+	double						theWidth,
+								theTopBar,
+								theLastTopBar	= 1.0e9;
+	NSUInteger					theNumViews,
+								i;
+	bool						theLabelFlag	= true;
+	NSArray<NSView *>			*(^InReadingOrder)(NSArray<NSView *> *)	= ^NSArray<NSView *> *(NSArray<NSView *> *someViews)
+	{
+		//	from the top down, and from left to right among those whose middles are less than 12 points apart
+		return [someViews sortedArrayUsingComparator:^NSComparisonResult(NSView *a, NSView *b)
+		{
+			const double	theDrop	= NSMidY([b frame]) - NSMidY([a frame]),
+							theStep	= NSMinX([a frame]) - NSMinX([b frame]);
+
+			if (fabs(theDrop) >= 12.0)
+				return (theDrop < 0.0 ? NSOrderedAscending : NSOrderedDescending);
+			return (theStep < 0.0 ? NSOrderedAscending : theStep > 0.0 ? NSOrderedDescending : NSOrderedSame);
+		}];
+	};
+	NSArray<NSString *>			*(^NamesOf)(NSArray<NSView *> *)	= ^NSArray<NSString *> *(NSArray<NSView *> *someViews)
+	{
+		NSMutableArray<NSString *>	*theNames	= [NSMutableArray array];
+
+		for (NSView *theView in someViews)
+			[theNames addObject:[NSString stringWithFormat:@"%p", (void *) theView]];
+		return theNames;
+	};
+
+	[[c window] setContentSize:NSMakeSize(1000.0, 700.0)];
+	theViews	= TopBarViews(c);
+	theNumViews	= [theViews count];
+	theWideOnes	= NamesOf(InReadingOrder(theViews));
+	for (theWidth = 420.0; theWidth <= 1000.0; theWidth += 5.0)
+	{
+		[[c window] setContentSize:NSMakeSize(theWidth, 700.0)];
+		theViews	= TopBarViews(c);
+		theTopBar	= 700.0 - NSMaxY([[c fieldView] frame]);
+		theOnes		= TopBarProblems(c, theViews);
+		if ([theViews count] != theNumViews)
+			[theOnes addObject:[NSString stringWithFormat:@"%lu of %lu controls", (unsigned long) [theViews count], (unsigned long) theNumViews]];
+		if ( ! [NamesOf(InReadingOrder(theViews)) isEqualToArray:theWideOnes])
+			[theOnes addObject:@"another order"];
+		if (theTopBar > theLastTopBar || (theWidth >= 720.0 && theTopBar != 124.0) || (theWidth < 720.0 && theTopBar <= 124.0))
+			[theOnes addObject:[NSString stringWithFormat:@"the rows are %g points high, after %g", theTopBar, theLastTopBar]];
+		if (theTopBar != theLastTopBar)
+			[theHeights appendFormat:@"%s%g from %g on", ([theHeights length] > 0 ? ", " : ""), theTopBar, theWidth];
+		theLastTopBar = theTopBar;
+		for (NSView *theView in theViews)
+			if ([theView isKindOfClass:[NSTextField class]] && [[(NSTextField *) theView stringValue] hasSuffix:@":"])
+			{
+				theLabelFlag = false;
+				for (NSView *theSlider in theViews)
+					if ([theSlider isKindOfClass:[NSSlider class]] && fabs(NSMidY([theSlider frame]) - NSMidY([theView frame])) < 2.0
+					 && NSMinX([theSlider frame]) >= NSMaxX([theView frame]) && NSMinX([theSlider frame]) < NSMaxX([theView frame]) + 8.0)
+						theLabelFlag = true;
+				if ( ! theLabelFlag )
+					[theOnes addObject:[NSString stringWithFormat:@"\"%@\" without its slider", [(NSTextField *) theView stringValue]]];
+			}
+		for (i = 0; i < [theOnes count] && [theProblems count] < 8; i++)
+			[theProblems addObject:[NSString stringWithFormat:@"%g wide:  %@", theWidth, theOnes[i]]];
+	}
+	Check([theProblems count] == 0, [NSString stringWithFormat:@"in windows 420 to 1000 points wide each control is whole, in the same order "
+		@"and with its label (%@)", [theProblems componentsJoinedByString:@";  "]]);
+	Check([theHeights hasPrefix:@"298 from 420 on, "], [NSString stringWithFormat:@"the rows of controls are %@", theHeights]);
+	[[c window] setContentSize:NSMakeSize(512.0, 600.0)];	//	(half of a small screen)
+	CheckTopBar(c);
+	WritePicture(c, aPictures, @"deep-field-narrow.png");
+	[[c window] setContentSize:theOldSize];
 }
 
 static void TestSyntheticRow(NSString *aPictures)
@@ -1512,6 +1612,7 @@ static void TestOnOffButtons(NSString *aPictures)
 		[NSString stringWithFormat:@"the button is on, and its name and explanation say that it goes back (%@)", [theMatch title]]);
 	CheckTopBar(c);
 	WritePicture(c, aPictures, @"deep-field-matched.png");
+	CheckNarrowWindows(c, aPictures);
 	[theMatch performClick:nil];
 	Check([h fieldOfView] == 90.0 && ! [c mainViewMatches] && ! IsOn(theMatch) && [[theMatch title] isEqualToString:theMatchName],
 		[NSString stringWithFormat:@"pressed again, the main view is 90 degrees wide, and the button off (%g, %@)", [h fieldOfView], [theMatch title]]);

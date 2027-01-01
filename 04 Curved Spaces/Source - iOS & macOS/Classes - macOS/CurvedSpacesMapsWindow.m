@@ -492,6 +492,8 @@ static bool SetText(	//	returns true if the text has changed
 		[itsHost mapsPlaceWindow:itsWindow];
 		itsPlacedFlag = true;
 	}
+	if ( ! [itsWindow isVisible] )
+		FitWindowOnScreen(itsWindow);	//	version 6.3.15:  it may come from a larger screen
 	if (itsTimer == nil)
 	{
 		itsTimer = [NSTimer timerWithTimeInterval:MAPS_REFRESH_INTERVAL repeats:YES block:^(NSTimer *aTimer)

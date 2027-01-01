@@ -42,6 +42,10 @@ extern NSNotificationName const	CurvedSpacesExplanationsDidChangeNotification;
 //	with a short message that says which.
 - (void)switchOnOrOff;
 
+//	Shows or hides what is due.  A timer does this 20 times a second.  A long computation, which keeps the
+//	program's own loop waiting, does it each time that it lets its window take its events.
+- (void)lookNow;
+
 //	A short message in the explanations' style, over the window in front, for a few seconds.
 - (void)showMessage:(NSString *)aMessage;
 

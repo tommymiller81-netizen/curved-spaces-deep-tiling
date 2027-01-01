@@ -111,12 +111,12 @@
 #	your placement, and from a place a hair away), and the texts beneath.  Test 23 notices them.  G25 gives the
 #	new Window > Maps command a key already taken, which test 14 notices.  What the Maps window does with a
 #	mouse and the keys is Objective-C, which test 24 tests on GitHub's Mac.
-#	Version 6.3.15 (January 2027) adds the hover explanations (R01 to R46):  when one shows, for the pointer and
+#	Version 6.3.15 (January 2027) adds the hover explanations (R01 to R47):  when one shows, for the pointer and
 #	for the keyboard, what hides it and what brings it back, where its box goes beside a control, near the
 #	pointer, beside menus and for a message, the key that turns them on or off, the message, the Preferences'
 #	choices, the rules for a good text, and the program's own texts:  a command without one, or with another's,
-#	a button's with a third sentence, one of macOS's own tips, and a question's button without one.  Test 25
-#	notices them, and test 14 those of the commands.  What the program does with the explanations on the
+#	a button's with a third sentence, one of macOS's own tips, a question's button without one, and the key that
+#	the page How to Fly names.  Test 25 notices them, and test 14 those of the commands.  What the program does with the explanations on the
 #	screen is Objective-C, which tests 26 and 27 test on GitHub's Mac.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
@@ -145,6 +145,7 @@ MAPS   = "04 Curved Spaces/Source - common/C code/CurvedSpacesMaps.c"
 EXPL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesExplanations.c"
 MAPWIN = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesMapsWindow.m"
 VIEWS  = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesSavedViews.m"
+HOWTO  = "04 Curved Spaces/Source - common/Resources/Help - legacy format/HowToFly-macOS-en.html"
 FILEIO = "04 Curved Spaces/Source - common/C code/CurvedSpacesFileIO.c"
 SIMULATION = "04 Curved Spaces/Source - common/C code/CurvedSpacesSimulation.c"
 
@@ -542,6 +543,7 @@ BREAKAGES = [
  ("R44 a button's explanation with a third sentence", MAPWIN, "Gives the walls in the main view the colors that they have on the maps. Use", "Gives the walls in the main view the colors that they have on the maps. They are plain wood else. Use", 1),
  ("R45 one of macOS's own tips, which the key couldn't turn off", MAPWIN, "[itsColorsCheckbox setExplanation:", "[itsColorsCheckbox setToolTip:", 1),
  ("R46 a question's button without an explanation", VIEWS, "AddAlertButton(theAlert, @\"Cancel\", @\"Closes this box without saving the view.\");", "[theAlert addButtonWithTitle:@\"Cancel\"];", 1),
+ ("R47 How to Fly names another key for the explanations", HOWTO, "The \\ key, above Return,", "The ? key, left of Shift,", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

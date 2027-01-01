@@ -178,7 +178,8 @@ run_test()	#	<title> <command> [<argument> ...]
 check_explanations()	#	version 6.3.15:  every text that the program's source gives a button, a list, a box or a menu's item
 {
 	"$PYTHON" "$SUPPORT/explanations.py" "$OUT/explanations.txt"	|| return 1
-	"$OUT/test-explanations" --texts "$OUT/explanations.txt"
+	"$OUT/test-explanations" --texts "$OUT/explanations.txt"			|| return 1
+	"$OUT/test-explanations" --help-page "$COMMON/Resources/Help - legacy format/HowToFly-macOS-en.html"
 }
 
 compare_view_off()	#	<number of draws>

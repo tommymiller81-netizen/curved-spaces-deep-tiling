@@ -182,6 +182,47 @@ bool WindowIsInSight(
 		&& ([aWindow occlusionState] & NSWindowOcclusionStateVisible) != 0;
 }
 
+NSRect FrameInRoom(
+	NSRect	aFrame,
+	NSSize	aMinSize,
+	NSRect	aRoom)
+{
+	NSRect	theFrame;
+
+	if (NSIsEmptyRect(aRoom))	//	no screen
+		return aFrame;
+	theFrame.size.width		= fmax(fmin(NSWidth(aFrame),  NSWidth(aRoom)),  aMinSize.width);
+	theFrame.size.height	= fmax(fmin(NSHeight(aFrame), NSHeight(aRoom)), aMinSize.height);
+	theFrame.origin.x		= NSMinX(aFrame);
+	theFrame.origin.y		= NSMaxY(aFrame) - NSHeight(theFrame);
+
+	//	One that has no room even so has its left edge and its title bar in sight.
+	theFrame.origin.x		= fmax(NSMinX(aRoom), fmin(NSMinX(theFrame), NSMaxX(aRoom) - NSWidth(theFrame)));
+	theFrame.origin.y		= fmin(NSMaxY(aRoom) - NSHeight(theFrame), fmax(NSMinY(aRoom), NSMinY(theFrame)));
+	return theFrame;
+}
+
+void FitWindowOnScreen(
+	NSWindow	*aWindow)
+{
+	NSScreen	*theScreen	= ([aWindow screen] != nil ? [aWindow screen] : [NSScreen mainScreen]);
+	NSSize		theMinSize	= [aWindow frame].size,
+				theContentMinSize;
+	NSRect		theFrame;
+
+	if (theScreen == nil || ([aWindow styleMask] & NSWindowStyleMaskFullScreen))
+		return;
+	if ([aWindow styleMask] & NSWindowStyleMaskResizable)
+	{
+		theContentMinSize	= [aWindow frameRectForContentRect:(NSRect){NSZeroPoint, [aWindow contentMinSize]}].size;
+		theMinSize.width	= fmax([aWindow minSize].width,  theContentMinSize.width);
+		theMinSize.height	= fmax([aWindow minSize].height, theContentMinSize.height);
+	}
+	theFrame = FrameInRoom([aWindow frame], theMinSize, [theScreen visibleFrame]);
+	if ( ! NSEqualRects(theFrame, [aWindow frame]) )
+		[aWindow setFrame:theFrame display:[aWindow isVisible]];
+}
+
 void SetTabExplanations(
 	NSTabView								*aTabView,
 	NSDictionary<NSString *, NSString *>	*someExplanations)

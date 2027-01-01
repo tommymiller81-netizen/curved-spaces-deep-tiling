@@ -4513,6 +4513,14 @@ static bool DeepFieldIsPresent(const DeepFieldInfo *aField);	//	since version 6.
 #define DEEP_FIELD_TOP_BAR		124.0	//	(40 before step E added its row of sliders, 66 before version 6.2.2 added the viewer mode's,
 										//		94 before version 6.3.13 added the synthetic field's)
 #define DEEP_FIELD_BOTTOM_BAR	46.0
+
+//	Since version 6.3.15:  the rows of controls above the field lie this far below the window's top, and after
+//	the last one comes the field.  All of a row fits in one line from a width of 720 points on.  In a narrower
+//	window, as in Side by Side on a small screen, what has no room goes on in another line below its row, so
+//	that nothing is cut off at the window's edge.
+#define NUM_CONTROL_ROWS		4
+#define CONTROL_ROW_MARGIN		6.0		//	left free at the window's right edge
+static const double	gControlRowTops[NUM_CONTROL_ROWS + 1] = {6.0, 36.0, 68.0, 96.0, DEEP_FIELD_TOP_BAR};
 #define kPrefDeepField			@"DeepField.Field"
 #define kPrefOpeningField		@"DeepField.OpeningField"	//	since version 6.2.2:  the field pinned, or none
 #define kPrefOpeningFieldBefore	@"DeepField.OpeningFieldBefore"	//	since version 6.3.15:  the one pinned before it, or none
@@ -4725,6 +4733,8 @@ static NSString *ShortFileName(
 	NSPoint						itsCenterBeforeMatch,	//		and where this window looked in each of them before
 								itsCenterBeforeViewer;
 	unsigned int				itsBlinkMapNumber;		//	the sky map that the field blinks with, counted from 1, or 0
+	NSArray<NSArray<NSArray<NSView *> *> *>	*itsControlRows;	//	since version 6.3.15:  see -gatherControls
+	NSMapTable<NSView *, NSValue *>			*itsControlPlaces;
 }
 
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost
@@ -4744,7 +4754,7 @@ static NSString *ShortFileName(
 		[_window setTitle:@"Deep Field"];
 		[_window setReleasedWhenClosed:NO];
 		[_window setDelegate:self];
-		[_window setContentMinSize:NSMakeSize(420.0, 330.0)];	//	(300 high up to version 6.3.12)
+		[_window setContentMinSize:NSMakeSize(420.0, 480.0)];	//	(300 high up to version 6.3.12, 330 up to 6.3.14)
 		theContent = [_window contentView];
 
 		_fieldPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(10.0, NSHeight(theFrame) - 34.0, 330.0, 28.0) pullsDown:NO];
@@ -4788,6 +4798,7 @@ static NSString *ShortFileName(
 		[self addSyntheticControlsTo:theContent top:NSHeight(theFrame) - 36.0];	//	since version 6.3.13
 		[self addStretchControlsTo:theContent top:NSHeight(theFrame) - 68.0];	//	step E (after the view, which it sets)
 		[self addViewerControlsTo:theContent top:NSHeight(theFrame) - 96.0];	//	since version 6.2.2
+		[self gatherControls];	//	since version 6.3.15
 		[_window setInitialFirstResponder:_fieldView];	//	step F:  the keyboard
 		[_window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];	//	since version 6.2.2:  it may fill the screen
 
@@ -5264,19 +5275,112 @@ static NSString *ShortFileName(
 	[self layOutBars];
 }
 
+- (void)gatherControls
+{
+	//	Added January 2027 (version 6.3.15):  the controls above the field, row by row and from left to right,
+	//	each with its place in a window wide enough for them all (measured from the window's upper left
+	//	corner, downward).  A label goes along with the control that it names.
+	const double	theTop		= NSMaxY([[_window contentView] bounds]);
+	NSMutableArray<NSArray<NSArray<NSView *> *> *>	*theRows	= [NSMutableArray array];
+	NSMutableArray<NSArray<NSView *> *>				*theRow;
+	NSArray<NSView *>	*theControls;
+	NSMapTable<NSView *, NSValue *>	*thePlaces	= [NSMapTable strongToStrongObjectsMapTable];
+	NSView			*theLabel;
+	NSRect			thePlace;
+	unsigned int	i;
+
+	for (NSView *theView in [[_window contentView] subviews])
+		if (theView != _fieldView)
+		{
+			thePlace			= [theView frame];
+			thePlace.origin.y	= theTop - NSMaxY(thePlace);
+			[thePlaces setObject:[NSValue valueWithRect:thePlace] forKey:theView];
+		}
+	theControls = [[[thePlaces keyEnumerator] allObjects] sortedArrayUsingComparator:^NSComparisonResult(NSView *a, NSView *b)
+	{
+		const double	theLeftA	= NSMinX([[thePlaces objectForKey:a] rectValue]),
+						theLeftB	= NSMinX([[thePlaces objectForKey:b] rectValue]);
+
+		return (theLeftA < theLeftB ? NSOrderedAscending : theLeftA > theLeftB ? NSOrderedDescending : NSOrderedSame);
+	}];
+	for (i = 0; i < NUM_CONTROL_ROWS; i++)
+	{
+		theRow		= [NSMutableArray array];
+		theLabel	= nil;
+		for (NSView *theView in theControls)
+		{
+			thePlace = [[thePlaces objectForKey:theView] rectValue];
+			if (NSMidY(thePlace) < gControlRowTops[i] || NSMidY(thePlace) >= gControlRowTops[i + 1])
+				continue;
+			if ([theView isKindOfClass:[NSTextField class]] && [[(NSTextField *) theView stringValue] hasSuffix:@":"])
+				theLabel = theView;
+			else
+			{
+				[theRow addObject:(theLabel != nil ? @[theLabel, theView] : @[theView])];
+				theLabel = nil;
+			}
+		}
+		[theRows addObject:theRow];
+	}
+	itsControlRows		= theRows;
+	itsControlPlaces	= thePlaces;
+}
+
+- (double)placeControlsInWidth:(double)aWidth height:(double)aHeight
+{
+	//	Added January 2027 (version 6.3.15):  puts the controls in their places in a window of this size, and
+	//	gives the height that they take in all.  With a height of zero it only tells that.
+	double			theFurther	= 0.0,	//	what the further lines add so far
+					theRowLeft,
+					theShift;
+	NSRect			theFirst,
+					theLast,
+					thePlace;
+	unsigned int	i;
+
+	for (i = 0; i < NUM_CONTROL_ROWS && i < [itsControlRows count]; i++)
+	{
+		theRowLeft	= -1.0;
+		theShift	= 0.0;
+		for (NSArray<NSView *> *thePiece in itsControlRows[i])
+		{
+			theFirst	= [[itsControlPlaces objectForKey:[thePiece firstObject]] rectValue];
+			theLast		= [[itsControlPlaces objectForKey:[thePiece lastObject]] rectValue];
+			if (theRowLeft < 0.0)
+				theRowLeft = NSMinX(theFirst);
+			else
+			if (NSMaxX(theLast) - theShift > aWidth - CONTROL_ROW_MARGIN)	//	on to another line
+			{
+				theShift	 = NSMinX(theFirst) - theRowLeft;
+				theFurther	+= gControlRowTops[i + 1] - gControlRowTops[i];
+			}
+			if (aHeight > 0.0)
+				for (NSView *theView in thePiece)
+				{
+					thePlace = [[itsControlPlaces objectForKey:theView] rectValue];
+					[theView setFrame:NSMakeRect(NSMinX(thePlace) - theShift, aHeight - theFurther - NSMaxY(thePlace),
+												 NSWidth(thePlace), NSHeight(thePlace))];
+				}
+		}
+	}
+	return DEEP_FIELD_TOP_BAR + theFurther;
+}
+
 - (void)layOutBars
 {
 	//	The information line below the field as tall as its text needs at the window's width,
-	//	so that the credit shows whole, as its terms ask.
+	//	so that the credit shows whole, as its terms ask.  Since version 6.3.15 the controls above
+	//	the field take as many lines as they need, too.
 	NSRect	theContent	= [[_window contentView] bounds];
 	double	theWidth	= NSWidth(theContent) - 24.0,
+			theTopBar	= [self placeControlsInWidth:NSWidth(theContent) height:NSHeight(theContent)],
 			theHeight;
 
 	theHeight = ceil([[_infoText stringValue] boundingRectWithSize:NSMakeSize(theWidth, 1000.0)
 							options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName: [_infoText font]}].size.height);
 	theHeight = fmax(theHeight + 10.0, DEEP_FIELD_BOTTOM_BAR);
 	[_infoText setFrame:NSMakeRect(12.0, 4.0, theWidth, theHeight - 8.0)];
-	[_fieldView setFrame:NSMakeRect(0.0, theHeight, NSWidth(theContent), fmax(NSHeight(theContent) - DEEP_FIELD_TOP_BAR - theHeight, 0.0))];
+	[_fieldView setFrame:NSMakeRect(0.0, theHeight, NSWidth(theContent), fmax(NSHeight(theContent) - theTopBar - theHeight, 0.0))];
 }
 
 - (void)windowDidResize:(NSNotification *)aNotification
@@ -7057,6 +7161,7 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 {
 	NSSize	theViewSize,
 			theScreenSize;
+	double	theBars;
 
 	if ( ! itsPlacedFlag )
 	{
@@ -7064,8 +7169,9 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		theViewSize		= (itsHost != nil ? [itsHost deepFieldMainViewSize] : NSMakeSize(720.0, 480.0));
 		theScreenSize	= ([[NSScreen mainScreen] visibleFrame]).size;
 		theViewSize.width	= fmin(fmax(theViewSize.width,  420.0), 0.9 * theScreenSize.width);
-		theViewSize.height	= fmin(fmax(theViewSize.height, 214.0), 0.9 * theScreenSize.height - DEEP_FIELD_TOP_BAR - DEEP_FIELD_BOTTOM_BAR);
-		[_window setContentSize:NSMakeSize(theViewSize.width, theViewSize.height + DEEP_FIELD_TOP_BAR + DEEP_FIELD_BOTTOM_BAR)];
+		theBars				= [self placeControlsInWidth:theViewSize.width height:0.0] + DEEP_FIELD_BOTTOM_BAR;
+		theViewSize.height	= fmin(fmax(theViewSize.height, 214.0), 0.9 * theScreenSize.height - theBars);
+		[_window setContentSize:NSMakeSize(theViewSize.width, theViewSize.height + theBars)];
 		[self layOutBars];
 		[itsHost deepFieldPlaceWindow:_window];
 		itsPlacedFlag = true;
@@ -7087,6 +7193,8 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 		if ( ! DeepFieldWindowIsReachable(_window) )
 			[_window center];
 	}
+	if ( ! [_window isVisible] )
+		FitWindowOnScreen(_window);	//	since version 6.3.15
 	[_window makeKeyAndOrderFront:nil];
 	[self followMainView];
 	[self refreshSyntheticControls];	//	since version 6.3.15:  what is on may have changed while the window was closed
@@ -7248,7 +7356,7 @@ const DeepFieldSet	gDeepFieldSets[NUM_DEEP_FIELD_SETS] =
 		{"HDF_1995", "HUDF_2004", "XDF_2012", "HUDF_2014_UV", "SMACS0723_2022", "Pandora_UNCOVER_2023",
 		 "JADES_GOODS-S_2023", "CEERS_2023_crop", "JADES_GOODS-N_2026crop", "COSMOS_MoM-z14_2026",
 		 "AbellS1063_GLIMPSE_2026", NULL}},
-	{"All",		"every field:  the 11, the CEERS full mosaic and Roman's deep field from NASA, and the two from ESA",
+	{"All",		"every field: the 11, the CEERS full mosaic and Roman's deep field from NASA, and the two from ESA",
 		{"HDF_1995", "HUDF_2004", "XDF_2012", "HUDF_2014_UV", "SMACS0723_2022", "Pandora_UNCOVER_2023",
 		 "JADES_GOODS-S_2023", "CEERS_2023_crop", "CEERS_2023_full", "JADES_GOODS-N_2026crop",
 		 "COSMOS_MoM-z14_2026", "AbellS1063_GLIMPSE_2026", "Abell3128_Roman_2026", "COSMOS-Web_2025",
@@ -9084,8 +9192,9 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	NSMutableDictionary<NSString *, NSNumber *>			*itsProgress;		//	by key, the fraction
 	NSMutableDictionary<NSString *, NSString *>			*itsMessages;		//	by key, the last result
 	NSMutableSet<NSString *>							*itsRefused;		//	since version 6.3.11:  every source refused the field's last download
-	NSScrollView				*itsScroll;			//	the fields' rows (since December 2026)
+	NSScrollView				*itsScroll;			//	the fields' rows (since December 2026), or the whole window on a small screen
 	double						itsScrolledDown;	//	how far, in points, kept from one refresh to the next
+	bool						itsWholeFlag;		//	since version 6.3.15:  the whole window scrolls
 	NSMutableArray<NSString *>	*itsQueue;			//	the fields of a set still to download, by key, in order
 	NSString					*itsSetName,		//	the set being downloaded, nil when none
 								*itsSetKey,			//	its field being downloaded
@@ -9152,7 +9261,10 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 {
 	[self refresh];
 	if ( ! [_panel isVisible] || ! DeepFieldWindowIsReachable(_panel) )	//	since version 6.3.9:  or off the screens
+	{
 		[_panel center];
+		FitWindowOnScreen(_panel);	//	since version 6.3.15
+	}
 	[_panel makeKeyAndOrderFront:nil];
 }
 
@@ -9365,6 +9477,23 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	return h;
 }
 
+- (NSScrollView *)scrollViewWithFrame:(NSRect)aFrame document:(NSView *)aDocument scroller:(bool)aScrollerFlag
+{
+	//	Scrolls the fields' rows, or since version 6.3.15 the whole window, as far down as before the refresh.
+	NSScrollView	*theScroll	= [[NSScrollView alloc] initWithFrame:aFrame];
+
+	[theScroll setHasVerticalScroller:aScrollerFlag];
+	[theScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
+	[theScroll setDrawsBackground:NO];
+	[theScroll setBorderType:NSNoBorder];
+	//	A scroll bar that always shows lies over the margin at the right, so nothing scrolls sideways.
+	[aDocument setFrameSize:NSMakeSize(fmin(NSWidth([aDocument frame]), [theScroll contentSize].width), NSHeight([aDocument frame]))];
+	[theScroll setDocumentView:aDocument];
+	[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, fmax(fmin(itsScrolledDown, NSHeight([aDocument frame]) - NSHeight(aFrame)), 0.0))];
+	[theScroll reflectScrolledClipView:[theScroll contentView]];
+	return theScroll;
+}
+
 - (void)refresh
 {
 	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
@@ -9373,7 +9502,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	DeepFieldMacLimits	theLimits	= DeepFieldLimitsForMac(theFacts);
 	DeepFieldFlippedView	*theContent,
 						*theDocument;
-	NSScrollView		*theScroll;
+	NSScrollView		*theScroll	= nil;
 	NSBox				*theLine;
 	NSTextField			*theLabel;
 	NSButton			*theButton,
@@ -9405,9 +9534,12 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 						theDownloadingFlag,
 						theReadyFlag,
 						theOnFlag,
-						thePageFlag;
+						thePageFlag,
+						theWholeFlag;
+	NSSize				theSize;
 	NSRect				theFrame,
-						theNewFrame;
+						theNewFrame,
+						theRoom;
 
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshIfShown) object:nil];
 
@@ -9535,11 +9667,20 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 
 	//	the fields, one to a row, in a view that scrolls when the screen can't show every row
 	theFooterHeight	= 78.0;
-	theScreenHeight	= ([_panel screen] != nil ? NSHeight([[_panel screen] visibleFrame]) :
+	theScreenHeight	= (_roomHeight > 0.0 ? _roomHeight :
+					   [_panel screen] != nil ? NSHeight([[_panel screen] visibleFrame]) :
 					   [NSScreen mainScreen] != nil ? NSHeight([[NSScreen mainScreen] visibleFrame]) : 900.0) - 40.0;
 	theRowsHeight	= DL_ROW_HEIGHT * [theFields count];
 	theShownHeight	= DL_ROW_HEIGHT * fmin((double) [theFields count],
 						fmax(floor((theScreenHeight - y - theFooterHeight) / DL_ROW_HEIGHT), (double) DL_MIN_ROWS));
+	//	Since version 6.3.15:  on a screen without room even for that, the whole window scrolls.  (Up to
+	//	version 6.3.14 its lowest rows and its last button were below the screen's edge there.)
+	theWholeFlag	= (y + theShownHeight + theFooterHeight > theScreenHeight);
+	if (theWholeFlag)
+		theShownHeight = theRowsHeight;
+	if (theWholeFlag != itsWholeFlag)
+		itsScrolledDown = 0.0;
+	itsWholeFlag = theWholeFlag;
 	theDocument = [[DeepFieldFlippedView alloc] initWithFrame:NSMakeRect(0.0, 0.0, DL_WIDTH, theRowsHeight)];
 	h = 0.0;	//	(down from the top of the rows)
 	for (NSValue *theValue in theFields)
@@ -9630,14 +9771,17 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		(void) DLPlace(theDocument, DLText(theStatus, DL_TEXT_SIZE, false, true), DL_MARGIN, h + 32.0, x - 8.0 - DL_MARGIN, 2);
 		h += DL_ROW_HEIGHT;
 	}
-	theScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, y, DL_WIDTH, theShownHeight)];
-	[theScroll setHasVerticalScroller:(theRowsHeight > theShownHeight + 0.5)];
-	[theScroll setDrawsBackground:NO];
-	[theScroll setBorderType:NSNoBorder];
-	[theScroll setDocumentView:theDocument];
-	[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, fmax(fmin(itsScrolledDown, theRowsHeight - theShownHeight), 0.0))];
-	[theScroll reflectScrolledClipView:[theScroll contentView]];
-	[theContent addSubview:theScroll];
+	if (theWholeFlag)
+	{
+		[theDocument setFrameOrigin:NSMakePoint(0.0, y)];
+		[theContent addSubview:theDocument];
+	}
+	else
+	{
+		theScroll = [self scrollViewWithFrame:NSMakeRect(0.0, y, DL_WIDTH, theShownHeight) document:theDocument
+							scroller:(theRowsHeight > theShownHeight + 0.5)];
+		[theContent addSubview:theScroll];
+	}
 	y += theShownHeight;
 	theLine = [[NSBox alloc] initWithFrame:NSMakeRect(DL_MARGIN, y, w, 1.0)];
 	[theLine setBoxType:NSBoxSeparator];
@@ -9660,13 +9804,26 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 				DL_MARGIN, y, w - NSWidth([theButton frame]) - 12.0, 0);
 	y += fmax(h, NSHeight([theButton frame])) + DL_MARGIN;
 
-	//	the window, its top left kept where it was
 	[theContent setFrameSize:NSMakeSize(DL_WIDTH, y)];
+	theSize = NSMakeSize(DL_WIDTH, y);
+	if (theWholeFlag && y > theScreenHeight)
+	{
+		theSize.height = theScreenHeight;
+		if ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy)	//	a scroll bar that always shows gets a place of its own
+			theSize.width += [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
+		theScroll = [self scrollViewWithFrame:NSMakeRect(0.0, 0.0, theSize.width, theSize.height) document:theContent scroller:true];
+	}
+
+	//	the window, its top left kept where it was, except that since version 6.3.15 one that would
+	//	grow over the lower edge of the screen moves up
 	theFrame	= [_panel frame];
-	theNewFrame	= [_panel frameRectForContentRect:NSMakeRect(0.0, 0.0, DL_WIDTH, y)];
+	theNewFrame	= [_panel frameRectForContentRect:NSMakeRect(0.0, 0.0, theSize.width, theSize.height)];
 	theNewFrame.origin = NSMakePoint(NSMinX(theFrame), NSMaxY(theFrame) - NSHeight(theNewFrame));
+	theRoom		= ([_panel screen] != nil ? [[_panel screen] visibleFrame] : NSZeroRect);
+	if ( ! NSIsEmptyRect(theRoom) && NSMinY(theFrame) >= NSMinY(theRoom) && NSMinY(theNewFrame) < NSMinY(theRoom) )
+		theNewFrame.origin.y = fmin(NSMinY(theRoom), NSMaxY(theRoom) - NSHeight(theNewFrame));
 	[_panel setFrame:theNewFrame display:NO];
-	[_panel setContentView:theContent];
+	[_panel setContentView:(theWholeFlag && theScroll != nil ? theScroll : theContent)];
 	itsScroll = theScroll;
 }
 

@@ -26,7 +26,7 @@
 #import "CurvedSpacesGamepad.h"			//	version 6.3.3:  the game controller
 #import "CurvedSpacesSavedViews.h"		//	version 6.3.7:  saved views
 #import "CurvedSpacesMapsWindow.h"		//	version 6.3.14:  the Maps window
-#import "CurvedSpacesExplained.h"		//	version 6.3.15:  the hover explanations, and the on/off buttons
+#import "CurvedSpacesExplainer.h"		//	version 6.3.15:  the hover explanations, and the on/off buttons
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -415,6 +415,7 @@ static NSString	*FormatDuration(double aSeconds, bool aRoundFlag);
 			itsLastLabelTime = theTime;
 		}
 		[NSApp runModalSession:itsSession];	//	handles the Cancel button and the Esc key
+		[[CurvedSpacesExplainer sharedExplainer] lookNow];	//	version 6.3.15:  the button explains itself meanwhile
 		itsLastPumpTime = CFAbsoluteTimeGetCurrent();
 	}
 

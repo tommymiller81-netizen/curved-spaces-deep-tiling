@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.14)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.15)
 =========================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -14,7 +14,10 @@ the rows of up to 1,024 objects a tile and their frame budget (test 20), since
 version 6.3.13 the synthetic deep field:  its model and its pictures
 (test 21), and, in the program itself on GitHub's Mac, its controls and what
 the view shows (test 22), and since version 6.3.14 the maps (test 23) and, in
-the program itself on GitHub's Mac, their window (test 24).
+the program itself on GitHub's Mac, their window (test 24), and since version
+6.3.15 the hover explanations (tests 25 and 26) and, in the program itself on
+GitHub's Mac, every button, list and box, with the Mac's real pointer (test
+27).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -40,31 +43,33 @@ It needs clang and python3.  On macOS the Command Line Tools or Xcode provide
 both.  On Linux it also needs the blocks runtime (the package
 libblocksruntime-dev on Debian and Ubuntu).
 
-The numbers below are from 21 December 2026 (version 6.3.2), on one core of
-a Linux computer (x86-64, clang 18.1.3), but for those of test 14, which are
-from version 6.3.3, those of parts 4, 5, 7, 8 and 9 of test 2, which are
-from version 6.3.4, and those of tests 6 to 12 and 15, which run on a Mac
-only and give their own dates.  Every test passed.  The full set took
-4 minutes 54 seconds and the short set 1 minute 12 seconds.  With version
-6.3.3, which adds test 14, they took 4 minutes 13 seconds and 1 minute
-10 seconds, and with version 6.3.4, which adds part 9 of test 2, the full
-set took 4 minutes 28 seconds (times vary a little from run to run).  With
-version 6.3.5, which adds test 16 and part 10 of test 2, the full set took
-4 minutes 34 seconds and the short set 1 minute 8 seconds.  With version
-6.3.9, which adds part 8 of test 5 and test 18, the full set took 5 minutes
-16 seconds and the short set 1 minute 23 seconds, on another Linux computer
-(x86-64, four cores, clang 18.1.3), on 24 December 2026.  With version
-6.3.10, which adds test 19, the full set took 5 minutes 28 seconds, with other
-work running beside it, and the short set 1 minute 18 seconds, on the same
-kind of computer the same day.  With version 6.3.12, which adds test 20 and
-part 8a's new checks, the full set took 6 minutes 38 seconds and the short set
-1 minute 35 seconds, on the same kind of computer on 25 December 2026.  With
-version 6.3.13, which adds test 21, the full set took 6 minutes 44 seconds and
-the short set 2 minutes 10 seconds, on the same kind of computer on 27
-December 2026.  With version 6.3.14, which adds test 23, the full set took
-7 minutes 52 seconds and the short set 2 minutes 4 seconds, on the same
-computer the same day.  On macOS the numbers differ a little (see "Tests on
-GitHub").
+The numbers below are from 21 December 2026 (version 6.3.2), on one core of a
+Linux computer (x86-64, clang 18.1.3), but for those of test 14, which are
+from version 6.3.3, those of parts 4, 5, 7, 8 and 9 of test 2, which are from
+version 6.3.4, and those of tests 6 to 12 and 15, which run on a Mac only and
+give their own dates.  Every test passed.  The full set took 4 minutes 54
+seconds and the short set 1 minute 12 seconds.  With version 6.3.3, which adds
+test 14, they took 4 minutes 13 seconds and 1 minute 10 seconds, and with
+version 6.3.4, which adds part 9 of test 2, the full set took 4 minutes 28
+seconds (times vary a little from run to run).  With version 6.3.5, which adds
+test 16 and part 10 of test 2, the full set took 4 minutes 34 seconds and the
+short set 1 minute 8 seconds.  With version 6.3.9, which adds part 8 of test 5
+and test 18, the full set took 5 minutes 16 seconds and the short set 1 minute
+23 seconds, on another Linux computer (x86-64, four cores, clang 18.1.3), on
+24 December 2026.  With version 6.3.10, which adds test 19, the full set took
+5 minutes 28 seconds, with other work running beside it, and the short set 1
+minute 18 seconds, on the same kind of computer the same day.  With version
+6.3.12, which adds test 20 and part 8a's new checks, the full set took 6
+minutes 38 seconds and the short set 1 minute 35 seconds, on the same kind of
+computer on 25 December 2026.  With version 6.3.13, which adds test 21, the
+full set took 6 minutes 44 seconds and the short set 2 minutes 10 seconds, on
+the same kind of computer on 27 December 2026.  With version 6.3.14, which
+adds test 23, the full set took 7 minutes 52 seconds and the short set 2
+minutes 4 seconds, on the same computer the same day.  With version 6.3.15,
+which adds test 25, the full set took 9 minutes 26 seconds and the short set 2
+minutes 27 seconds, on the same kind of computer on 1 January 2027.  Tests 17,
+22, 24, 26 and 27 run on GitHub's Mac only, and give their own dates too.  On
+macOS the numbers differ a little (see "Tests on GitHub").
 
 Since version 6.3.13 run-tests.sh fills new memory with a pattern before a
 test gets it (MALLOC_PERTURB_ on Linux, MallocPreScribble on macOS).
@@ -72,6 +77,12 @@ Otherwise new memory is mostly zeros, and a program that uses memory it hasn't
 set can pass by luck.  This showed on 27 December 2026 that the synthetic deep
 field took the table of the sky's grain for ready before it was made;
 breakage P48 puts that mistake back.
+
+On Linux, since version 6.3.15, the tests' C code is compiled with the two
+checks that Apple's compiler makes by itself (-D_FORTIFY_SOURCE=2 and
+-fstack-protector-strong), which stop a test that writes past the end of a
+buffer.  On 1 January 2027 they stopped test 25 on GitHub's Mac, for a fault
+of the test's own, where the tests on Linux had passed.
 
 
 What the tests check
@@ -815,6 +826,25 @@ What the tests check
     the download as any other.  The card's note must say that Get Everything
     Ready downloads every field at once.  It prints the cards.
 
+    Since version 6.3.15 an eleventh part presses Get Everything Ready, which
+    is an on/off button now.  Every field gets a stand-in for its file, so
+    that none is downloaded.  Pressed, the button must be on, with the name
+    Stop Getting Everything Ready, and both switches set off;  pressed again,
+    it must be off, and the two switches as they were before, also where you
+    had set one of them, or both, yourself, and where it was asked for twice.
+    A click on one of the switches while the button is on must turn the button
+    off and leave the other switch as it is:  they are your own choice then.
+
+    Since version 6.3.15 a twelfth part makes the Downloads window as for
+    screens with room for a window of 560, 640, 677, 900, 1,100 and 2,400
+    points, since a small screen used to cut its lowest rows and its last
+    button off.  The window must be no higher than that.  On a small screen
+    all of it must scroll, on a larger one the rows of its fields alone, and
+    where there is room for everything nothing;  and never sideways.  It must
+    have the same buttons and texts on each, every one of which can be
+    scrolled into sight, whole, with none over another.  When it's refreshed,
+    as it is while a field downloads, it must stay as far down as it was.
+
 11. The Deep Field window's opening field and the program's icon
     (support/mac/test-program-icon.m;  since version 6.2.2, and on a Mac only).
 
@@ -847,13 +877,16 @@ What the tests check
     a quarter, its pixels the averages of the picture's to within 2.
 
     The Program Icon submenu must hold its three pictures, a line and Same as
-    the Deep Field Window, with their titles, choices and credits.  With no
-    setting, or one not known, the icon must be the one built in;  choosing
-    Roman's must keep it in the setting, show an icon at once and check only
-    its item, and choosing Hubble's must go back to the icon built in.  Without
-    the folder Program Icons, as in the test and in a program built with Xcode,
-    the items of Webb's and Roman's pictures must be dimmed.  It needs no
-    network, and puts the setting back as it was.
+    the Deep Field Window, with their titles, choices and explanations.  Up to
+    version 6.3.14 the items' tips gave the pictures' credits;  now the
+    explanations say that the Read Me has them, and the test finds the three
+    there, word for word.  With no setting, or one not known, the icon must be
+    the one built in;  choosing Roman's must keep it in the setting, show an
+    icon at once and check only its item, and choosing Hubble's must go back
+    to the icon built in.  Without the folder Program Icons, as in the test
+    and in a program built with Xcode, the items of Webb's and Roman's
+    pictures must be dimmed.  It needs no network, and puts the setting back
+    as it was.
 
 12. The Deep Field window's viewer mode (support/mac/test-viewer-mode.m;  since
     version 6.2.2, and on a Mac only).
@@ -872,17 +905,18 @@ What the tests check
     its image) in a view of 800 x 600 points.  Out of the viewer mode its zoom
     must not start.  In it the speed must be held to 0.05 to 2 doublings a
     second either way, anything but a number must stop the zoom and keep the
-    last speed, and ] must make a stopped zoom's next speed faster.  A zoom by
+    last speed, and > must make a stopped zoom's next speed faster.  A zoom by
     2 about a point must keep the image point under it in place, a zoom in must
     stop at the closest scale and a zoom out at the farthest, the whole field
     must fit, centered, and showing the pixels one to a pixel of the screen
-    must give a scale of 1.  The keys Space, R, ], [, +, -, 0 and 1 must do
+    must give a scale of 1.  The keys Space, R, >, <, +, -, 0 and 1 must do
     what the main Read Me says, and the arrow keys must still move the field.
     Run for half a second at one doubling a second, the zoom must take the
     scale from 1 to between 2 to the power 0.3 and 0.7 (the margin is for the
     timer);  run at two doublings a second, it must stop at the closest scale
     and keep its speed, and likewise at the farthest;  with no image it must
-    stop.
+    stop.  Since version 6.3.15 > and <, with or without Shift, do the work of
+    ] and [, which must do nothing.
 
     A window is made, with a stand-in for the main view and its fields' folders
     set to an empty temporary folder, and not shown.  It must open out of the
@@ -911,15 +945,16 @@ What the tests check
     GitHub, or else from ESA's website (up to version 6.3.10 it offered Open
     Page and Add File...), and its card after every source refused its
     download must offer Open Page, Add File... and Try Again.  In the
-    smallest window (420 by 300 points, where the field's view is 420 points
-    wide and at most 160 high, less when the field's credit, in the line
-    below it, needs more lines:  COSMOS-Web's six make it 112) that card must
-    scroll, from its top, with the steps' text below their buttons, and a
-    click on its edge must go to the card, so that the scroll wheel scrolls
-    it;  back in a larger window it must not scroll.  A field's image must
-    hide the card.  With --pictures <folder> it writes six pictures of the
-    window (five up to version 6.3.10), which GitHub's Mac puts into the
-    job's log (support/ci/print-pictures.sh;  see "Tests on GitHub").
+    smallest window (420 by 480 points, where the field's view is 420 points
+    wide and at most 136 high, less when the field's credit, in the line below
+    it, needs more lines;  up to version 6.3.14 the window could be less high)
+    that card must scroll, from its top, with the steps' text below their
+    buttons, and a click on its edge must go to the card, so that the scroll
+    wheel scrolls it;  back in a larger window it must not scroll.  A field's
+    image must hide the card.  With --pictures <folder> it writes these six
+    pictures of the window (five up to version 6.3.10), which GitHub's Mac
+    puts into the job's log (support/ci/print-pictures.sh;  see "Tests on
+    GitHub").
 
     The first run on GitHub, of version 6.3.8 on 21 December 2026, failed 1 of
     its 128 checks, by a fault of the test itself:  it asked for a field's view
@@ -955,65 +990,94 @@ What the tests check
     say when a window is in sight, and those of a minimized window need the
     Dock:  where the Mac can't do that, the test says so in a line that starts
     with "note:", which GitHub's summary shows, and doesn't count the checks
-    it couldn't make.  With all of them, test 12 has 243 checks (154 up to
-    version 6.3.10, 200 in versions 6.3.11 and 6.3.12).  A window on another
-    desktop (Space) can't be made by a
-    test, so that case is left to check 19 below.  On GitHub's Mac (macOS
-    26.7.3) on 24 December 2026, test 12 passed its 148 checks:  that Mac's
-    window server never said that the window was in sight, as when a display
-    is off, so the 6 checks of a covered window weren't made.  Those of a
-    minimized window were.  On 25 December 2026 version 6.3.11's test 12
-    passed its 194 checks there, again without the 6 of a covered window.
+    it couldn't make.  With all of them, test 12 has 322 checks (154 up to
+    version 6.3.10, 200 in versions 6.3.11 and 6.3.12, 243 in versions 6.3.13
+    and 6.3.14).  A window on another desktop (Space) can't be made by a test,
+    so that case is left to check 19 below.  On GitHub's Mac (macOS 26.7.3) on
+    24 December 2026, test 12 passed its 148 checks:  that Mac's window server
+    never said that the window was in sight, as when a display is off, so the
+    6 checks of a covered window weren't made.  Those of a minimized window
+    were.  On 25 December 2026 version 6.3.11's test 12 passed its 194 checks
+    there, again without the 6 of a covered window.
 
     Since version 6.3.11 a seventh part checks that the Deep Tiling panel
     steps aside for the Deep Field window (DeepFieldPanelMinder).  The
     setting must be hide at first, keep each of its three choices, and read a
     setting that isn't one of them as hide.  The Window menu's submenu When
     the Deep Field Window Is in Front must have its three items, with their
-    titles, no key, a tooltip and the tag of each choice;  the chosen item
-    must be checked, and choosing an item must set its choice and check it.
-    The Downloads window must not float, not be a utility window, not hide
-    when the program isn't active, and be at the windows' normal level.  Then
-    the test shows three stand-in windows, a main window, a Deep Field window
-    and a panel that floats over the others as the Deep Tiling panel does,
-    with a minder for them, and tells the minder which window became the key
-    window, as macOS's notice does.  With hide, the panel must hide while the
-    Deep Field window is in front, stay hidden, and come back, floating and
-    not the key window, when the main window is in front.  With behind, it
+    titles, no key, an explanation and the tag of each choice;  the chosen
+    item must be checked, and choosing an item must set its choice and check
+    it.  The Downloads window must not float, not be a utility window, not
+    hide when the program isn't active, and be at the windows' normal level.
+    Then the test shows three stand-in windows, a main window, a Deep Field
+    window and a panel that floats over the others as the Deep Tiling panel
+    does, with a minder for them, and tells the minder which window became the
+    key window, as macOS's notice does.  With hide, the panel must hide while
+    the Deep Field window is in front, stay hidden, and come back, floating
+    and not the key window, when the main window is in front.  With behind, it
     must stay shown but not float, behind the Deep Field window, and float in
     front again when the main window is in front.  With stay, it must stay in
-    front of both.  A panel that the user hid must not step aside or come
-    back by itself;  Command-D while the panel is aside must make it the
-    user's again, hidden or shown, and floating;  a change of the setting
-    while the panel is aside must put it back at once;  and another window in
-    front must change nothing.  On a Mac without a screen the window checks
-    are left out, with a line that begins "note:".  The setting is put back
-    as it was.
+    front of both.  A panel that the user hid must not step aside or come back
+    by itself;  Command-D while the panel is aside must make it the user's
+    again, hidden or shown, and floating;  a change of the setting while the
+    panel is aside must put it back at once;  and another window in front must
+    change nothing.  On a Mac without a screen the window checks are left out,
+    with a line that begins "note:".  The setting is put back as it was.
 
     Since version 6.3.13 an eighth part checks the window's second row, for
     the main view's synthetic deep field.  With a stand-in for a main window
     that has no such field, the row's four controls must be there, dimmed, the
     two menu commands dimmed too, and the window's sliders must change only
     its own picture.  With a stand-in that has one, each of the four must have
-    a tooltip and type of the regular size, every control above the field must
-    lie within the window, none over another, and every button must be wide
-    enough for its title.  While no synthetic field shows, only New Field may
-    be dimmed.  The checkbox must show the field and hide it, follow the main
-    window when the field is turned on or off there, and stay empty when the
-    main window can't show it.  While the field shows, Brightness, Faint parts
-    (log) and As in the File must set the main view's brightness and stretch
-    too, and otherwise not.  New Field, Side by Side and Settings... must each
-    ask the main window for what they name, and the two menu commands must go
-    on to it, which says whether they are dimmed or checked.  The field to
-    open on beside the synthetic one must not open when its image isn't on
-    this Mac, nor in place of the field that the window always opens on, nor
-    in a window that is open already.  The part writes two more pictures of
-    the window (eight in all).
+    an explanation and type of the regular size, every control above the field
+    must lie within the window, none over another, and every button must be
+    wide enough for its title.  While no synthetic field shows, only New Field
+    may be dimmed.  The checkbox must show the field and hide it, follow the
+    main window when the field is turned on or off there, and stay empty when
+    the main window can't show it.  While the field shows, Brightness, Faint
+    parts and Original Look must set the main view's brightness and stretch
+    too, and otherwise not.  New Field, Side by Side and Settings... must
+    each ask the main window for what they name, and the two menu commands
+    must go on to it, which says whether they are dimmed or checked.  Since
+    version 6.3.15 Side by Side and Settings... are on/off buttons:  each must
+    be colored while what it names is there, also when it was turned on or off
+    in the main window, and pressed again it must ask the main window to end
+    it.  The field to open on beside the synthetic one must not open when its
+    image isn't on this Mac, nor in place of the field that the window always
+    opens on, nor in a window that is open already.  The part writes two more
+    pictures of the window (eight in all).
 
     On 27 December 2026 its first run on GitHub's Mac failed 2 of test 12's
     237 checks, both for the same fault of the window:  the button Zoom Out
     was 1 point narrower than its title needs.  It was widened, and all 237
     passed there the same day (again without the 6 of a covered window).
+
+    Since version 6.3.15 a ninth part presses each of the window's on/off
+    buttons twice.  Every button, menu and slider of the window must have its
+    explanation, with the reason while it's dimmed.  Match Field of View must
+    make the main view as wide as the field, be colored, and then be called
+    Back to ... Wide, with the width before;  pressed again it must bring back
+    that width, and the field to its place in the window, also when another
+    field was matched in between;  and a width that was set by hand meanwhile
+    must be the one to go back to.  The memory of the width and the button's
+    names, from 90 degrees to 45 arcseconds, are checked on their own too.
+    Zoom In and Zoom Out must each start the zoom, stop it, and turn it around
+    where the other one runs;  the viewer mode, turned off, must put the field
+    back where it was;  and Always Open on This Field, chosen again, must
+    bring back the field that the window always opened on before, or none.
+    Last, whatever the window has done meanwhile, it must come back as Side by
+    Side found it:  its field, place, size and mode, or closed.  On 1 January
+    2027 test 12 passed its 316 checks on GitHub's Mac, without the 6 of a
+    covered window.
+
+    The ninth part also makes the window 420 to 1,000 points wide, in steps of
+    5.  In each width every control above the field must be there, whole, over
+    no other and in the same order, with each label beside its slider:  what
+    has no room in its row goes on in another line.  (Up to version 6.3.14 a
+    window narrower than 720 points, as beside the main view on a small
+    screen, cut the ends of its rows off.)  The rows must be 298 points high
+    in the narrowest window, never higher in a wider one, and 124 from 720
+    points on, as before.  The part writes four more pictures (twelve in all).
 
 13. The depth of hyperbolic spaces (test-gpu-reversed-depth.cpp;  since
     version 6.3.1).
@@ -1077,7 +1141,9 @@ What the tests check
     while their key is held, but Stop;  no two commands share a name or a
     default key, and every default key may be set.  Since version 6.3.7, Save
     This View... and Saved Views... are in the Space menu, with their names,
-    their actions and their keys, Shift-Command-S and Option-Command-S.
+    their actions and their keys, Shift-Command-S and Option-Command-S.  Since
+    version 6.3.15 each command has an explanation, which the menus and the
+    Settings show:  a good one by the rules of test 25, and no two the same.
     (2) Key presses:  Shift with a letter, Caps Lock, Shift-Command-/ taken as
     Command-?, Shift-Tab, Shift with an arrow, an F key or Space;  the
     reasons a key is refused (no Command or Control for a menu command,
@@ -1110,15 +1176,15 @@ What the tests check
     repository, "Cheat Sheet - Deep Tiling.html", must be the page that the
     program writes with the default settings.
 
-    In all, test 14 makes 22,216 checks (22,052 in version 6.3.13, 21,732 in
-    versions 6.3.10 to 6.3.12, 21,575 in version 6.3.9, 21,261 before version
-    6.3.7), and all pass.
+    In all, test 14 makes 24,273 checks (22,216 in version 6.3.14, 22,052 in
+    version 6.3.13, 21,732 in versions 6.3.10 to 6.3.12, 21,575 in version
+    6.3.9, 21,261 before version 6.3.7), and all pass.
 
     To write the copy in the repository again, after a change to the page or
     to the defaults:  run the tests once (bash run-tests.sh quick), then
 
         "$TMPDIR/curved-spaces-de-sitter-tests/test-controls" cheat-sheet \
-            "../Cheat Sheet - Deep Tiling.html" 6.3.14
+            "../Cheat Sheet - Deep Tiling.html" 6.3.15
 
     with the version that build-mac.sh gives the program.  (With "all" at the
     end it writes the page with every key and button set.)  Then make the PDF
@@ -1135,8 +1201,9 @@ What the tests check
     since version 6.3.3).
 
     The program's own macOS code for them (CurvedSpacesSettings.m and
-    CurvedSpacesGamepad.m), with AppKit, GameController and WebKit.  It
-    opens no window on the screen.
+    CurvedSpacesGamepad.m), with AppKit, GameController and WebKit.  Since
+    version 6.3.15 it has the Preferences page too
+    (CurvedSpacesPreferences.m).  It opens no window on the screen.
 
     (1) Every action in the table of commands must be one that the program's
     menu bar (CurvedSpacesAppDelegate-Mac.m) builds, and the menu bar must
@@ -1150,10 +1217,12 @@ What the tests check
     End, Page Up and Page Down, digits, Control with a letter, punctuation).
     Command-+ must give Narrower Field of View while that has Command-=, and
     nothing when it has another key;  a command without a key must give
-    nothing.  Key presses must be read as test 14 reads them, whether the
-    system or the test made them:  Caps Lock, Shift with a letter,
-    Shift-Tab, the arrows, a dead key.  It also prints, for the record, how
-    the menus take Shift-Command-D and Command-Delete in two forms each.
+    nothing.  Since version 6.3.15 the menus must leave the key of Hover
+    Explanations alone, so that \ can be typed in a box.  Key presses must be
+    read as test 14 reads them, whether the system or the test made them:
+    Caps Lock, Shift with a letter, Shift-Tab, the arrows, a dead key.  It
+    also prints, for the record, how the menus take Shift-Command-D and
+    Command-Delete in two forms each.
     (3) The settings kept in the preferences (in a suite of its own, removed
     at the end):  the defaults at first;  each change saved and announced,
     the speeds kept in range and rounded;  a second copy must read them all
@@ -1175,6 +1244,20 @@ What the tests check
     1.12 times as tall and 0.97 to 1.06 times as wide as the title's ink
     when CoreText draws it at the page's size, so that WebKit has not shrunk
     the page to fit.  The page must take the paper from the print settings.
+    (6) The Preferences page (since version 6.3.15).  On a Mac that has never
+    made a choice the explanations must be on, come after half a second and
+    have letters of 16 points, the windows' colors must follow the Mac, and
+    How to Fly must open with the program;  and to read the choices must save
+    nothing.  Nothing on the page may cover anything else, and everything on
+    it must explain itself.  In a window too low for it the page must scroll,
+    from its top to each of its choices, and never sideways;  in a large one
+    it must stand at the top.  Each choice, made with its box or its list,
+    must be saved and hold at once, and the chosen item, and no other, must
+    have the check mark.  A choice made elsewhere must show on the page, a
+    saved number that makes no sense must give the usual choice, and the line
+    under the box must name the key as it is set, or say that there is none.
+    Back to the Usual Settings must bring back the page's choices, and leave
+    the keys and what other parts of the program have saved as they are.
 
     It needs no network and no game controller.
 
@@ -1763,17 +1846,18 @@ What the tests check
     The controls.  View > Synthetic Deep Field and Window > Deep Fields Side
     by Side must be in their menus, enabled, the first with a checkmark while
     the field shows.  With the field off, only the Synthetic tab's checkbox
-    and Beside the Real Field may be used;  with it on, everything but the
-    slider of a custom R.  The checkboxes of the tab and of the Simple form
-    must show the field and hide it.  Each slider, at nine places, must set
-    its own setting and no other, and then show the value kept;  a
-    double-click must bring its default back.  The menus of R, of the density
-    rule and of the starting values, the checkboxes, the field's number as
-    typed (also with a comma or a space, out of range, or no number at all),
-    New Field and Ultra Deep Field's Width must each change what they name and
-    nothing else.  Restore Default is tried for each setting and for all
-    together, from settings none of which is the default.  After each of these
-    every text in the tab and in the status area must have room.
+    and Side by Side may be used;  with it on, everything but the slider of a
+    custom R.  The checkboxes of the tab and of the Simple form must show the
+    field and hide it.  Each slider, at nine places, must set its own setting
+    and no other, and then show the value kept;  a double-click must bring its
+    default back.  The menus of R, of the density rule and of the starting
+    values, the checkboxes, the field's number as typed (also with a comma or
+    a space, out of range, or no number at all), New Field and Ultra Deep
+    Field's Width must each change what they name and nothing else, and the
+    latter, pressed again, must bring back the width before (since version
+    6.3.15).  Restore Default is tried for each setting and for all together,
+    from settings none of which is the default.  After each of these every
+    text in the tab and in the status area must have room.
 
     Kept settings.  A saved view must bring the field back with its 15
     settings.  Another space must open without the field, and the first one
@@ -1781,7 +1865,11 @@ What the tests check
     hyperbolic, and the checkbox and the menu command must ask first:  Cancel
     must change nothing, and Open Hyperbolic First must open it with the
     field.  In the flat comparison the field must bring the hyperbolic space
-    back, without a question.
+    back, without a question.  Since version 6.3.15 the field, turned off
+    again, must bring back what it took the place of:  3-Torus, with its
+    width, direction and background, by the checkbox as by the menu, or the
+    flat comparison, where you were in it;  but a space that you have opened
+    since must stay.
 
     What the view shows.  An image, as Export > Save Image... makes it, must
     be the C code's own picture of the same view, right side up and not
@@ -1796,18 +1884,27 @@ What the tests check
     Side by side.  The runs on GitHub don't have the real fields' images, so
     the test makes a stand-in for the Hubble Ultra Deep Field's file:  the
     program's own picture of the synthetic field in the main view, 6,200 x
-    6,200 pixels.  Beside the Real Field must then open the Deep Field window
-    on it, put the two windows on the left and the right half of the screen,
-    hide the panel (though not for the next launch) and make the main view as
-    wide as the field.  If the two windows are at one scale and in one
-    position, their pictures are alike.  The test takes the middle of both and
-    their correlation, which is 1 for the same picture:  it must be at least
-    0.9, at least 0.3 more than with one of them drawn 5% smaller or larger,
-    and less than 0.3 with one mirrored.  It was 0.985 at the field's width,
-    0.990 at half of it, and 0.987 with the brightness and the faint parts
-    raised in the Deep Field window, whose sliders must act on both;  with one
-    drawn 5% smaller or larger it was 0.50 at most.  The buttons of the
-    window's second row and As in the File are tried too.
+    6,200 pixels.  Side by Side must then open the Deep Field window on it,
+    put the two windows on the left and the right half of the screen, hide the
+    panel (though not for the next launch) and make the main view as wide as
+    the field.  If the two windows are at one scale and in one position, their
+    pictures are alike.  The test takes the middle of both and their
+    correlation, which is 1 for the same picture:  it must be at least 0.9, at
+    least 0.3 more than with one of them drawn 5% smaller or larger, and less
+    than 0.3 with one mirrored.  It was 0.985 at the field's width, 0.990 at
+    half of it, and 0.987 with the brightness and the faint parts raised in
+    the Deep Field window, whose sliders must act on both;  with one drawn 5%
+    smaller or larger it was 0.50 at most.  The buttons of the window's second
+    row and Original Look are tried too.  Since version 6.3.15 Side by Side,
+    pressed again, must bring back all that it changed:  the two windows'
+    places, the field that the Deep Field window showed, its place and its
+    mode, or the window closed, the panel, the Maps window, and the main
+    view's width, brightness and stretch, with the synthetic field on or off
+    as it was.  The test does this once with the tab's button and once with
+    the Deep Field window's, from two different beginnings.  Both buttons and
+    the menu's command must always show whether Side by Side is on, also when
+    it ends because the field is turned off;  the windows then stay where they
+    are.
 
     It writes five pictures into the job's log, as the panel's are (see "Tests
     on GitHub"):  the Synthetic tab, the question asked in 3-Torus, a view 10
@@ -1815,8 +1912,13 @@ What the tests check
     December 2026, failed 1 of its 407 checks by a fault of the test itself:
     in the narrow window the Deep Field window's navigator lay within the part
     compared.  The test now leaves it out, and all 407 passed the same day.
-    Since version 6.3.14 one more check sees that Beside the Real Field closes
-    the Maps window, though not for the next launch.
+    Since version 6.3.14 one more check sees that Side by Side closes the Maps
+    window, though not for the next launch.  (The button was called Beside the
+    Real Field up to version 6.3.14.)  On 1 January 2027, when the checks of
+    the on/off buttons were new, 1 of 438 failed by a fault of the program:
+    after a click on the tab's button, the Deep Field window's own button
+    showed only a tenth of a second later that Side by Side was on.  Now it
+    shows that at once.
 
 23. The maps (test-maps.c;  since version 6.3.14).
 
@@ -1959,6 +2061,171 @@ What the tests check
     compared places to the last bit, took the one where you were for another.
     Back now allows for that, and the test makes 307 checks.
 
+25. The hover explanations:  when one shows, where, and which key turns them
+    on or off (test-explanations.c;  since version 6.3.15).
+
+    CurvedSpacesExplanations.c has the rules of the hover explanations (see
+    "Explanations and Preferences" in the main Read Me).  It uses nothing of
+    Apple's, so this test runs on Linux too.
+
+    When one shows, step by step.  The pointer comes to rest on a button:  the
+    explanation must come half a second later and not before, although the
+    hand trembles by up to 2 points, and stay until the pointer leaves.  In a
+    list it must go once the pointer is more than 40 points from where it
+    rested, and come where it rests next.  A click or a key must hide it, and
+    it must come back once the pointer has moved by more than 2 points on the
+    same control and rests again.  None may show while a button of the mouse
+    is held down, as on a slider, while another program is in front, or for a
+    control that has come under a pointer at rest, as when a window opens
+    there;  but the key that turns the explanations on must explain what lies
+    under the pointer as it rests.  A control that is reached with the Tab key
+    or an arrow key must be explained after the same time, and a box that a
+    click went to must not.
+
+    Then at random, in 3,000 runs of 400 moments (300 in the short set), with
+    moves, clicks, keys, drags and changes of program:  what shows at each
+    moment must be what the rules say, which the test works out from the whole
+    run before it, and not from the program's memory of it.
+
+    Where it goes.  On 200,000 screens (20,000 in the short set) of any size,
+    with a button, a list or an open menu anywhere on them, the explanation
+    must keep its size, lie wholly on the screen, 4 points from its edges,
+    leave the pointer's arrow free, and be within 260 points of the pointer.
+    A button's must lie below it, or above it where there is no room below,
+    and never over it;  a list's beside it, on the nearest side with room, or
+    over it near the pointer if no side has any within reach;  and an open
+    menu's beside the menus.  The short message must lie on the screen and
+    away from the pointer.
+
+    Which key.  It must be \ , which does nothing else, and on an American
+    keyboard with a MacBook's arrow keys no key beside it may fly or steer, in
+    the main window or in the Deep Field window.  (The question mark's key is
+    beside the left arrow.)  It must not work while a box is typed in, while
+    Set Key... waits for a key, in the Mac's own windows, or with Command,
+    Option or Control, and no other key may do its work.  A key of your own,
+    the keys that are allowed for it, settings saved by an earlier version,
+    and the message's words for on and off are checked too.
+
+    What makes a good text:  one or two sentences, which begin with a capital
+    letter and end with a period, of 230 characters at most;  a third may
+    follow only if it starts with Now and says how things stand, for 260
+    characters in all.  And the Preferences' choices:  each must be found
+    again from its saved number, and a number that makes no sense must give
+    the usual one.
+
+    Last, every explanation in the program's source is read and must be such a
+    text.  (support/explanations.py finds 452, counting each side of a choice
+    between two.)  No control may have one of macOS's own tips, which the key
+    couldn't turn off, no question's button may be without an explanation, and
+    the page How to Fly must name the key.  A control that has none at all
+    can't be found in the source:  test 27 finds those, in the program itself.
+
+    The full set makes 3,583,659 checks and the short set 359,035, and all
+    pass.
+
+26. The hover explanations on a Mac's screen (support/mac/test-explainer.m,
+    built and run by test-explainer.sh;  since version 6.3.15).
+
+    The program's own macOS code for them (CurvedSpacesExplainer.m and
+    CurvedSpacesExplained.m), in windows of the test's own.  For about a
+    minute the test moves the Mac's real pointer and shows its windows in
+    front of the others, so leave the Mac alone meanwhile.
+
+    (1) No view or menu item of AppKit's may already have the two methods that
+    the program adds to them, the explanations must start on, and the pointer
+    must go where the test puts it.
+    (2) A button, a checkbox, a radio button, a pop-up, a pull-down, a slider,
+    a box to type in, a label, a dimmed button, a list and the tabs of a tab
+    view:  each must explain itself once the pointer has rested on it for half
+    a second and not before, beside itself and wholly on the screen, and no
+    longer once the pointer has left.
+    (3) A click must do what it always did, and hide the explanation until the
+    pointer moves on the button again;  a scroll and a key must hide it too.
+    (4) \ must turn the explanations off and on, with a message that goes by
+    itself, and type a \ in a box.
+    (5) The Tab key must bring up the explanation of the control that it
+    reaches:  of boxes and lists, and in a second run, with the Mac's Keyboard
+    navigation on, of every control.
+    (6) In a popover, a sheet, an alert, a message and an open menu each
+    control or item must explain itself, and nothing that lies under them.
+    The OK button of a message and the buttons that an error brings along must
+    have explanations too.
+    (7) In the corners of the screen a long text in the largest type must be
+    wholly on it.
+    (8) The Preferences' choices of delay, size and colors must hold at once
+    and be kept.
+    (9) Help > Hover Explanations must turn them on and off, and have its key
+    only while the menu is open, since the menu would otherwise take \ from a
+    box.
+    (10) An on/off button must be colored, and have its other name, while it's
+    on, in light and in dark windows.
+    (11) The explanations must take less than a twentieth of one processor
+    core, and a program that is hidden must explain nothing.
+    (12) A window must open wholly on the screen.  The place that the program
+    works out for it is compared with 14 cases worked out by hand:  one that
+    fits stays as it is, one that sticks out moves in, one larger than the
+    screen shrinks to it as far as it may, and one that can't be so small
+    keeps its title bar in sight.  Then the same is done with real windows.
+
+    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,346 checks passed,
+    and all 32 of the second run.  The explanations came 0.53 to 0.60 seconds
+    after the pointer, half of them within 0.58, and took about 1% of one
+    processor core.
+
+27. Every button, list and box in the program itself on GitHub's Mac
+    (support/ci/explanations.sh;  since version 6.3.15).
+
+    GitHub's Mac starts the program that it has built with the argument
+    -ExplanationsTestFolder and a new folder.  The program then tests itself
+    as a user would (CurvedSpacesExplanationsTest.m), with the Mac's real
+    pointer, prints each failed check and the number of checks, and quits.
+    This takes about 14 minutes.  The script sets the program's preferences
+    aside before it and puts them back after it.  Every request that the
+    program makes of the internet stays in the test, which never answers it:
+    so a download starts, shows itself and can be stopped, and nothing leaves
+    the Mac.
+
+    Every explanation.  The test opens every window, tab, form, sheet,
+    popover, question and message of the program's own, and rests the pointer
+    on every button, list, slider and box in it, also on the dimmed ones and
+    on the labels that end in a colon, until the explanation shows.  It must
+    be the control's own, one or two plain sentences, with the reason where
+    the control is dimmed, wholly on the screen and not over the control.  The
+    test opens every menu too, and goes through its items with the arrow keys.
+    It knows the controls from the windows themselves and not from a list, so
+    that it finds a button that was added without an explanation, and at the
+    end it names every control that the pointer has never touched.
+
+    Every on/off button.  A click of the real pointer's turns it on (or off):
+    its color, its name or its check mark must show that, and the explanation
+    must hide, and come back when the pointer moves on the button again.  A
+    second click must bring every setting, every window and the view back to
+    what they were.  The menus' on/off items are chosen twice in the same way.
+    Only Zoom In and Zoom Out don't bring the view back:  clicked again, they
+    stop.
+
+    Every window.  Each must open wholly on the screen, which is small here
+    (1,024 by 768 points).  Each that you can resize is then made as small as
+    it goes, on each of its tabs, and the Deep Field window half as wide as
+    the screen too, as beside the main view:  the pointer must reach every
+    control, which must be whole, by scrolling where the window scrolls.
+
+    The Preferences.  Each choice on the page is made, and looked for in the
+    program.  Then the program is started once more:  the choices must be as
+    they were left, and Back to the Usual Settings must bring all of them back
+    and change nothing else.
+
+    It writes 11 pictures into the job's log, as the panel's are (see "Tests
+    on GitHub").  Its first run, on 1 January 2027, failed 207 of 4,911
+    checks, all but one by faults of the test itself.  The second failed 19 of
+    6,699 and found four small mistakes of the program:  the OK button of a
+    message and the label Name: of a saved view had no explanation, and Saved
+    Views... and Settings... had no check mark in the menus while their
+    windows were open.  The third failed 32 of 7,595 and found two more:  two
+    spaces in a text that is put together as the program runs, and the
+    Downloads window, whose lowest rows and last button lay below the edge of
+    a small screen.
+
 
 What the tests cannot check
 ---------------------------
@@ -1976,40 +2243,40 @@ run them.
 The renderer and the Light tab's controls are written in Objective-C.  GitHub
 compiles them at every push, with the rest of the program, and runs the program
 for the panel's pictures (since version 6.3.6), for test 17 (since version
-6.3.7), for test 22 (since version 6.3.13) and for test 24 (since version
-6.3.14).  Test 22 checks what the view shows of the synthetic deep field, but
-not how it looks to the eye, nor how smoothly it moves on a Mac of one's own
-(check 24).  Test 24 gives the Maps window the mouse's and the trackpad's
-events, but can't say how well a person finds the way with it (check 25).  No
-test there checks what the view draws of the tiling.  Among what no test runs
-are the renderer's parts of version 6.3.9:  the mark on each draw of a
-placement's objects that spares them the inverse-square factor
+6.3.7), for test 22 (since version 6.3.13), for test 24 (since version 6.3.14)
+and for test 27 (since version 6.3.15).  Test 22 checks what the view shows of
+the synthetic deep field, but not how it looks to the eye, nor how smoothly it
+moves on a Mac of one's own (check 24).  Test 24 gives the Maps window the
+mouse's and the trackpad's events, but can't say how well a person finds the
+way with it (check 25).  Test 27 rests the pointer on every control, but can't
+say whether a person finds the explanations clear (check 26).  No test there
+checks what the view draws of the tiling.  Among what no test runs are the
+renderer's parts of version 6.3.9:  the mark on each draw of a placement's
+objects that spares them the inverse-square factor
 (-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m), which check 18
 looks at, and the steady dots' pipelines, their light table's buffer, each
 mesh's light model, the objects' frames and radii, the faintest dot that the
 color buffer keeps (-dotLeastPeakWithModelData:) and the passes that draw the
-dots, which check 20 looks at;  and those of version 6.3.10:  each mesh's
-fade mode, the quasar's outline in each frame, the mesh's own vertices passed
-to the vertex function for a mesh of squares, and the triangle fill mode that
-draws the wireframes' lines (and the dots between them filled), which check
-21 looks at;  and those of version 6.3.12:  the cut of each draw of the rows
-of several per tile (the opaque objects' levels of detail and their dots,
-the transparent objects' bands and the points), the buffers of the numbers
-in full and where they are bound, the cut given to the legend, and the View
-tab's Frame budget, which check 23 looks at.  Nor does any test run the
-GPU's own blending
-of the dots:  test 18 checks the colors and alphas that their fragments give,
-for blending with premultiplied colors.  The runs for the panel's pictures and
-for test 17 do make the dots' pipelines, their light table's buffer and their
-quad, with Metal on GitHub's Mac:  if Metal can't make one of them, the
-program runs on without the dots and writes a line that starts with
-"warning:  the steady dots are off" in its log, which those steps show.
-(Apple's documentation, under NSLogv, says that such a line also goes to
-the standard error when that has been sent elsewhere, and those steps send
-it to a file.)
-On GitHub's Mac (macOS 26.7.3) on 24 December 2026 neither run wrote that
-line, nor the one that says that the version 3 GPU functions could not be
-used.
+dots, which check 20 looks at;  and those of version 6.3.10:  each mesh's fade
+mode, the quasar's outline in each frame, the mesh's own vertices passed to
+the vertex function for a mesh of squares, and the triangle fill mode that
+draws the wireframes' lines (and the dots between them filled), which check 21
+looks at;  and those of version 6.3.12:  the cut of each draw of the rows of
+several per tile (the opaque objects' levels of detail and their dots, the
+transparent objects' bands and the points), the buffers of the numbers in full
+and where they are bound, the cut given to the legend, and the View tab's
+Frame budget, which check 23 looks at.  Nor does any test run the GPU's own
+blending of the dots:  test 18 checks the colors and alphas that their
+fragments give, for blending with premultiplied colors.  The runs for the
+panel's pictures and for test 17 do make the dots' pipelines, their light
+table's buffer and their quad, with Metal on GitHub's Mac:  if Metal can't
+make one of them, the program runs on without the dots and writes a line that
+starts with "warning:  the steady dots are off" in its log, which those steps
+show.  (Apple's documentation, under NSLogv, says that such a line also goes
+to the standard error when that has been sent elsewhere, and those steps send
+it to a file.)  On GitHub's Mac (macOS 26.7.3) on 24 December 2026 neither run
+wrote that line, nor the one that says that the version 3 GPU functions could
+not be used.
 
 So the program must be looked at on a Mac before a release.  The section
 "Checks to make on a Mac" lists what to look for.
@@ -2020,8 +2287,8 @@ Tests on GitHub
 
 The file .github/workflows/tests.yml, at the top of the repository, has
 GitHub run these tests at every push to any branch, and for every pull
-request from another copy of the repository.  It runs three jobs, each on
-one of GitHub's computers:
+request from another copy of the repository.  It runs four jobs, on GitHub's
+computers:
 
 -   Tests on Linux:  the full set;  then, since version 6.3.9, the steady
     dots' light table (support/dots/check-dot-light.sh;  see test 18).
@@ -2062,12 +2329,17 @@ one of GitHub's computers:
     into the job's log as the panel's do, with support/ci/print-pictures.sh,
     since version 6.3.11 with the panel that steps aside, and since version
     6.3.13 with the synthetic field's row, in two more pictures);  since
-    version 6.3.3, test 15, the keys, a game controller
-    and the printed cheat sheet;  then make-release-files.sh, from a second
+    version 6.3.3, test 15, the keys, a game controller and the printed cheat
+    sheet (since version 6.3.15 with the Preferences page);  since version
+    6.3.15, test 26, the hover explanations, twice, the second time with the
+    Mac's Keyboard navigation on;  then make-release-files.sh, from a second
     build with stand-ins for the 11 fields' images, and
-    support/ci/check-release-files.sh, which unzips the two files:  each
-    must hold the program, signed, the one with the fields' 11 images and the
-    other none, with the same executable but for its signature.
+    support/ci/check-release-files.sh, which unzips the two files:  each must
+    hold the program, signed, the one with the fields' 11 images and the other
+    none, with the same executable but for its signature.
+-   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
+    then test 27 in the program that it has built.  It has a computer of its
+    own because it takes long and moves the pointer.
 -   Deliberate breakages:  support/breakages.py (see the next section), since
     version 6.3.13 in three parts, on three computers at once, and since
     version 6.3.14 in four, on four.
@@ -2094,9 +2366,10 @@ can keep slightly different objects.
 
 GitHub's computers run the program itself only for the panel's pictures (since
 version 6.3.6), for test 17 (since version 6.3.7), for test 22 (since version
-6.3.13) and for test 24 (since version 6.3.14).  What it draws, and how the
-panel, the Saved Views window, the Deep Field window and the Maps window work
-in a person's hands, must still be looked at on a Mac.
+6.3.13), for test 24 (since version 6.3.14) and for test 27 (since version
+6.3.15).  What it draws, and how the panel, the Saved Views window, the Deep
+Field window and the Maps window work in a person's hands, must still be
+looked at on a Mac.
 
 
 The deliberate breakages
@@ -2116,7 +2389,7 @@ too, first, and fails if they don't pass there.  With --part 2/4 it takes the
 second quarter of the list, as GitHub's four computers share it out (three in
 version 6.3.13), and with the names of breakages (A07 P48) only those.
 
-The list has 338 breakages.  31 are of what version 6.2 added on 9 December
+The list has 385 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -2316,6 +2589,29 @@ checks that they fail.  1 (G25) gives Window > Maps the Deep Field window's
 key, which test 14 noticed.  The Maps window is Objective-C:  test 24 runs it
 on GitHub's Mac.
 
+47 (R01 to R47) are of version 6.3.15's hover explanations.  When one shows:
+at once, without the pointer's rest;  still there after a click, back after it
+although the pointer rests, or never again;  for a control that came under a
+pointer at rest;  on the next control without a new rest;  for a hand as still
+as a stone only, or for a pointer on the move;  in a list wherever the pointer
+goes, or on a button not for long;  while a slider is dragged, or while
+another program is in front;  not under a pointer at rest once the key has
+turned them on;  the keyboard's for a box that a click went to, not for what
+the Tab key reaches, or back after the pointer's;  and two controls taken for
+one, or one for two.  Where:  over its button, under the pointer's arrow, on a
+side without room, far from the pointer, not on the nearest side of a list,
+beyond the screen's edge, over the open menu, and the message under the
+pointer.  The key:  at work while a box is typed in or while Set Key... waits
+for one, a key with Command that does nothing in a box, a message that says
+off for on, and a saved number that makes no sense taken as it is.  The texts:
+three sentences taken for two, a long text for a short one, a command without
+an explanation, two commands with the same, in the program's source a third
+sentence, one of macOS's own tips, and a question's button without an
+explanation, and the page How to Fly with another key.  Tests 25 and 14
+noticed all 47 on 1 January 2027, one of them (R30) once test 25 had a check
+that it fails.  What the program does with the explanations on the screen is
+Objective-C:  tests 26 and 27 run it on GitHub's Mac.
+
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
 45 minutes, with 104 of them noticed and none missed, so since version 6.3.8
@@ -2416,7 +2712,8 @@ check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
 6.3.8), checks 18 to 20 (since version 6.3.9), check 21 (since version
 6.3.10), check 22 (since version 6.3.11), check 23 (since version 6.3.12),
-check 24 (since version 6.3.13) and check 25 (since version 6.3.14).
+check 24 (since version 6.3.13), check 25 (since version 6.3.14) and check 26
+(since version 6.3.15).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -2565,7 +2862,7 @@ until it is fixed.
         view no longer changes it.  The scroll wheel and a pinch zoom the field
         about the pointer.  Zoom In and Zoom Out zoom smoothly about the
         middle, without jumps or a stutter of the tiles, and stop by themselves
-        at the closest and the farthest scales;  Stop, Space, R, ] and [ do
+        at the closest and the farthest scales;  Stop, Space, R, > and < do
         what the main Read Me says, and the Speed slider changes the speed as
         the zoom goes on.  Whole Field and 0 show the whole field, 1 its pixels
         one to a pixel of the screen, and the zoom's text then reads 100%.  The
@@ -2580,18 +2877,17 @@ until it is fixed.
 
     -   The Objects tab's Number menu offers 96, 128, 192, 256, 384, 512, 768
         and 1,024 after 64.  The line below the rows reads "... of at most
-        1024 per tile".  With the view off, or in a space that is not
-        hyperbolic, the items beyond 64 are dimmed and their tool tip says
-        why, and the line reads "... of at most 64 per tile".
+        1024 per tile".  (Up to version 6.3.11 the items beyond 64 were dimmed
+        with the view off, or in a space that is not hyperbolic, and the line
+        read "... of at most 64 per tile":  see check 23.)
     -   Set a row to 1,024.  The view fills with objects.  Since version
         6.3.2, which draws every object, the row reaches the limit of 32,768
         objects, and the line "Objects in the de Sitter view" below the tabs
         adds "(limit reached; the farthest are left out)".  Note the frame
         rate as you move.
-    -   Turn the view off.  The row keeps 1,024 in its menu, the summary
-        shows 64 and adds "More per tile, as set, in the de Sitter view of a
-        hyperbolic space.", and the legend does not.  Turn it on again:  the
-        objects are those shown before.
+    -   Turn the view off.  The row keeps 1,024 in its menu (since version
+        6.3.12 the view keeps them too:  see check 23).  Turn it on again:
+        the objects are those shown before.
     -   With the view off, rows of 64 or fewer look as in version 6.2.2.
 
 10. The narrowest views and the panel (since version 6.3.1).  Open Hyperbolic
@@ -2642,15 +2938,15 @@ until it is fixed.
     -   The arrow keys and Space fly as before, after a click in the main
         view.  Hold Space:  the observer stops once, and doesn't start and
         stop again while the key is held.
-    -   Settings... (Command-comma):  give Fog the key Control-F (double-click
-        Fog, press Control-F).  The View menu shows it at once, and Control-F
-        turns the fog on and off.  Give Legend Command-F:  the program asks
-        whether to take it from Flat Comparison.  Try Command-Space (refused:
-        macOS keeps it) and F alone for a menu command (refused:  it needs
-        Command or Control).  Quit and open the program:  the keys stay.
-        Restore Defaults... gives the keys back.
-    -   Export Settings..., then change a key, then Import Settings... with
-        the file:  the key comes back.
+    -   Settings... (Command-comma), Keys tab:  give Fog the key Control-F
+        (double-click Fog, press Control-F).  The View menu shows it at once,
+        and Control-F turns the fog on and off.  Give Legend Command-F:  the
+        program asks whether to take it from Flat Comparison.  Try
+        Command-Space (refused:  macOS keeps it) and F alone for a menu
+        command (refused:  it needs Command or Control).  Quit and open the
+        program:  the keys stay.  Restore Defaults... gives the keys back.
+    -   Export Keys..., then change a key, then Import Keys... with the file:
+        the key comes back.
     -   Help > Cheat Sheet:  the page shows the keys as set, in large type,
         and changes when a key changes.  Print... shows the page in the
         print panel's preview, on one sheet.  Print it on letter paper, and
@@ -2717,7 +3013,7 @@ until it is fixed.
         to, Draw deeper as the view narrows, Deepen automatically, the
         legend and, since version 6.3.14, the checkbox for the Maps window;
         Tiling holds Build tiling to, the telescope, Show walls,
-        Wall thickness, Color coding, Show self and the vertex figures;
+        Wall thickness, Color coding, Show yourself and the vertex figures;
         Objects holds the rows of objects, Tiles filled and the line below
         them;  Light is as before.  Each control does what it did, and its
         label's menu still has Restore Default.
@@ -2881,19 +3177,20 @@ until it is fixed.
         Quit and open the program:  the choice is kept, and the panel shows.
     -   Open Window > Deep Field Downloads...:  its type is large enough to
         read, and it no longer floats over the other windows.  At its top:
-        Get Everything Ready, the switches Save downloads and Save disk
-        space, each "(chosen for this Mac)", and lines with this Mac's
+        Get Everything Ready, the switches Download only when I ask and Save
+        disk space, each "(chosen for this Mac)", and lines with this Mac's
         memory, its disk's free space and size, and what is being done ahead
         of time.  Check that the numbers are this Mac's.
     -   On a Mac with room on its disk (more than 10 GB, or 5% of the disk,
         free, besides what the fields take), click Get Everything Ready:
-        both switches turn off, the fields not on the Mac download one after
-        another, and the line Ahead of time names each field as it is
-        prepared, smallest first.  When it says that all are prepared,
-        choose fields in the Deep Field window that you haven't shown
-        before:  each shows at once, with no "Preparing the image for
-        display".  (On a 16 GB Mac, Roman's deep field is still prepared
-        when it's shown.)
+        both switches turn off, the button is colored (since version 6.3.15;
+        pressed again it stops and puts the switches back), the fields not on
+        the Mac download one after another, and the line Ahead of time names
+        each field as it is prepared, smallest first.  When it says that all
+        are prepared, choose fields in the Deep Field window that you haven't
+        shown before:  each shows at once, with no "Preparing the image for
+        display".  (On a 16 GB Mac, Roman's deep field is still prepared when
+        it's shown.)
     -   On a Mac with little room on its disk, the line Ahead of time says
         that the disk has too little free, and nothing is prepared ahead of
         time;  a field is prepared when it's shown, and its message names
@@ -2958,8 +3255,8 @@ until it is fixed.
         two:  the number of galaxies, their sizes, colors and brightness, and
         the sky between them.  Note what differs to the eye.
     -   Zoom in either window:  the other follows.  Move Brightness and Faint
-        parts (log) in the Deep Field window:  both pictures change alike.  As
-        in the File undoes both.
+        parts in the Deep Field window:  both pictures change alike.  Original
+        Look undoes both.
     -   Click New Field a few times:  each time other galaxies, about as many,
         as if Hubble had looked elsewhere.
     -   In the Synthetic tab, move each slider and try each choice of its
@@ -3008,6 +3305,29 @@ until it is fixed.
     -   Quit with the Maps window open, and open the program:  the window is
         back, where it was.
 
+26. The explanations, the on/off buttons and the Preferences (since version
+    6.3.15).
+
+    -   Rest the pointer on a few buttons, lists and sliders in each window:
+        the explanation comes after half a second, is easy to read, and
+        doesn't get in the way of your work.  Note any that doesn't help, or
+        whose words aren't clear.
+    -   Press \ :  a short message says that the explanations are off.  Press
+        it again:  they're on, and the button under the pointer explains
+        itself.  In a box, such as a saved view's name, \ types as usual.
+    -   Press these twice:  Side by Side, Match Field of View, Zoom In and
+        Blink in the Deep Field window, Build along this view, Show the flat
+        comparison and Ultra Deep Field's Width in the panel.  The button's
+        color and name show clearly which state it's in, and the second press
+        brings back what was there before (Zoom In's stops the zoom).
+    -   Settings... (Command-comma), Preferences:  try the four delays and the
+        four sizes of type, and Light, Dark and Follow This Mac, with the Mac
+        itself set to light and to dark.  Nothing in any window is hard to
+        read.  Quit and open the program:  the choices are kept.  Back to the
+        Usual Settings brings them all back.
+    -   Read the new names (see "New names" in the main Read Me), and note any
+        name of a button that still puzzles you.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -3045,6 +3365,7 @@ test-synthetic.c                test 21 (since version 6.3.13);  also draws a
                                 field's numbers")
 test-maps.c                     test 23 (since version 6.3.14);  also draws the
                                 maps of any space
+test-explanations.c             test 25 (since version 6.3.15)
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
@@ -3055,6 +3376,8 @@ support/gpu/before-the-view/    the GPU source of 7 December 2026, just before
 support/linux/                  the stand-ins for Linux
 support/spaces/                 two spaces for test 23 (since version 6.3.14)
 support/breakages.py            the deliberate breakages
+support/explanations.py         finds every explanation in the program's source
+                                for test 25 (since version 6.3.15)
 support/dots/make-dot-light.py  works out the steady dots' light table,
                                 CurvedSpacesDotLight.h (since version 6.3.9;
                                 see test 18)
@@ -3106,6 +3429,8 @@ support/mac/test-viewer-mode.m  test 12 (macOS;  since version 6.2.2)
 support/mac/test-controls-mac.m test 15 (macOS;  since version 6.3.3)
 support/mac/test-controls-mac.sh
                                 builds and runs test 15
+support/mac/test-explainer.m    test 26 (macOS;  since version 6.3.15)
+support/mac/test-explainer.sh   builds and runs test 26
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;
@@ -3119,9 +3444,9 @@ support/ci/panel-pictures.sh    the panel's pictures and its layout report
 support/ci/saved-views.sh       test 17 (macOS;  since version 6.3.7)
 support/ci/synthetic-field.sh   test 22 (macOS;  since version 6.3.13)
 support/ci/maps-window.sh       test 24 (macOS;  since version 6.3.14)
-support/ci/print-pictures.sh    puts test 12's pictures of the Deep Field
-                                window into the job's log (macOS;  since
-                                version 6.3.8)
+support/ci/explanations.sh      test 27 (macOS;  since version 6.3.15)
+support/ci/print-pictures.sh    puts the pictures of tests 12 and 26 into the
+                                job's log (macOS;  since version 6.3.8)
 .github/workflows/tests.yml     (at the top of the repository) has GitHub
                                 run all of this at every push
 

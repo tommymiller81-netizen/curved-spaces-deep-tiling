@@ -28,6 +28,7 @@
 
 #define HELP_PANEL_WIDTH	320
 #define HELP_PANEL_HEIGHT	768
+#define HELP_PANEL_MIN_HEIGHT	300	//	on a small screen, where its page scrolls (version 6.3.15)
 
 //	HelpType serves to index gHelpInfo,
 //	so its zero-based indexing is essential.
@@ -255,12 +256,22 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	//	goes in the free part of the screen beside the main window.
 	bool						theNewFlag	= ([self helpWindow] == nil);
 	GeometryGamesWindowController	*theController;
+	NSWindow						*theWindow;
+	NSScreen						*theScreen;
 
 	[super showHelpPageWithIndex:aHelpPageIndex];
 
+	//	Since version 6.3.15 it's no higher than the screen, so that the end of a page can be reached.  (The user
+	//	can't change this window's size, and its page scrolls.)
+	theWindow = [self helpWindow];
+	theScreen = ([theWindow screen] != nil ? [theWindow screen] : [NSScreen mainScreen]);
+	if (theNewFlag && theWindow != nil && theScreen != nil)
+		[theWindow setFrame:FrameInRoom([theWindow frame], NSMakeSize(NSWidth([theWindow frame]), HELP_PANEL_MIN_HEIGHT), [theScreen visibleFrame])
+					display:YES];
+
 	theController = [[self geometryGamesWindowControllers] firstObject];
 	if (theNewFlag && [theController isKindOfClass:[CurvedSpacesWindowController class]])
-		[(CurvedSpacesWindowController *)theController placePanel:[self helpWindow]];
+		[(CurvedSpacesWindowController *)theController placePanel:theWindow];
 }
 
 - (void)commandAboutDeepTiling:(id)sender

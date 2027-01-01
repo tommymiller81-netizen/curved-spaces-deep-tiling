@@ -442,18 +442,13 @@ static void FitOnScreen(NSWindow *aWindow)
 {
 	//	A window taller or wider than the screen's room becomes as large as that, if it may;
 	//	one that sticks out moves in, with its title bar in sight.
-	NSRect	theRoom		= ScreenRoom(),
-			theFrame	= [aWindow frame];
+	FitWindowOnScreen(aWindow);
+}
 
-	if ([aWindow styleMask] & NSWindowStyleMaskResizable)
-	{
-		theFrame.size.width		= fmax(fmin(NSWidth(theFrame), NSWidth(theRoom)),	[aWindow minSize].width);
-		theFrame.size.height	= fmax(fmin(NSHeight(theFrame), NSHeight(theRoom)),	[aWindow minSize].height);
-	}
-	theFrame.origin.x = fmax(NSMinX(theRoom), fmin(NSMinX(theFrame), NSMaxX(theRoom) - NSWidth(theFrame)));
-	theFrame.origin.y = fmin(NSMaxY(theRoom) - NSHeight(theFrame), fmax(NSMinY(theRoom), NSMinY(theFrame)));
-	if ( ! NSEqualRects(theFrame, [aWindow frame]) )
-		[aWindow setFrame:theFrame display:YES];
+static void CheckOnScreen(NSWindow *aWindow)	//	as it has just opened, before the test moves it
+{
+	CHECK(NSContainsRect(NSInsetRect(ScreenRoom(), -0.5, -0.5), [aWindow frame]), @"“%@” opens wholly on the screen (%@ of %@)", [aWindow title],
+		NSStringFromRect([aWindow frame]), NSStringFromRect(ScreenRoom()));
 }
 
 
@@ -688,7 +683,7 @@ static bool RestOn(NSView *aView)	//	false if the control has gone, because its 
 	theOwn = [aView explanation];
 	if (theOwn != nil && ! [aView isKindOfClass:[NSTableView class]])
 		CHECK([[Explainer() shownExplanation] hasPrefix:theOwn], @"%@:  another text shows (“%@” for “%@”)", theName, [Explainer() shownExplanation], theOwn);
-	theLabelFlag = [aView isKindOfClass:[NSTextField class]] && ! [(NSTextField *) aView isEditable] && ! [[(NSTextField *) aView stringValue] hasSuffix:@":"];
+	theLabelFlag = [aView isKindOfClass:[NSTextField class]] && ! [(NSTextField *) aView isEditable] && [theOwn isEqualToString:[(NSTextField *) aView stringValue]];
 	CheckShownExplanation(theName, thePoint, [aView isKindOfClass:[NSTableView class]], theLabelFlag);
 	return true;
 }
@@ -806,6 +801,56 @@ static void RestOnAllIn(NSView *aView, NSString *aWhere)	//	on those that the po
 		}
 	}
 	CHECK(theRound < 100, @"the pointer comes to an end with it");
+}
+
+static void CheckAllInReach(NSView *aView)	//	the pointer can touch each control, which is whole, and explains itself there
+{
+	NSPoint	thePoint;
+	NSRect	thePart;
+
+	for (NSView *theControl in ControlsIn(aView))
+	{
+		(void) [theControl scrollRectToVisible:[theControl bounds]];
+		if ( ! FindPlaceOn(theControl, &thePoint) )
+		{
+			CHECK(false, @"%@:  the pointer can't touch it (%@)", NameOf(theControl), WhatLiesAt(theControl));
+			continue;
+		}
+		CHECK([Explainer() explanationAtPoint:thePoint controlFrame:NULL] != nil, @"%@:  it has no explanation there", NameOf(theControl));
+		thePart = NSIntersectionRect([theControl visibleRect], [theControl bounds]);
+		if ( ! [theControl isKindOfClass:[NSTableView class]] )
+			CHECK(NSWidth(thePart) >= NSWidth([theControl bounds]) - 1.0 && NSHeight(thePart) >= NSHeight([theControl bounds]) - 1.0,
+				@"%@:  a part of it is cut off (%@ of %@ show)", NameOf(theControl), NSStringFromRect(thePart), NSStringFromRect([theControl bounds]));
+	}
+}
+
+static void CheckSmallest(NSWindow *aWindow, NSTabView *aTabView)	//	aTabView:  its tabs, or nil
+{
+	//	In the smallest window that the user can make, each control is still there and whole.
+	NSString	*theOldWhere	= gWhere;
+	NSRect		theOldFrame		= [aWindow frame];
+	NSInteger	theTab			= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0),
+				i;
+
+	gWhere = [NSString stringWithFormat:@"“%@”, as small as it can be", [aWindow title]];
+	[aWindow setContentSize:[aWindow contentMinSize]];
+	FitOnScreen(aWindow);
+	RunFor(0.3);
+	CheckOnScreen(aWindow);
+	for (i = 0; i < (aTabView != nil ? [aTabView numberOfTabViewItems] : 1); i++)
+	{
+		if (aTabView != nil)
+		{
+			[aTabView selectTabViewItemAtIndex:i];
+			RunFor(0.2);
+		}
+		CheckAllInReach([aWindow contentView]);
+	}
+	if (aTabView != nil)
+		[aTabView selectTabViewItemAtIndex:theTab];
+	[aWindow setFrame:theOldFrame display:YES];
+	RunFor(0.2);
+	gWhere = theOldWhere;
 }
 
 
@@ -1619,6 +1664,9 @@ static void TestStart(void)
 		@"they come after half a second, in letters of 16 points (%g, %g)", [Explainer() delay], [Explainer() textSize]);
 	CHECK(ColorsChoiceSetting() == ColorsFollowMac && [NSApp appearance] == nil, @"the windows are light or dark as the Mac has them");
 	CHECK([theHelp isVisible], @"How to Fly shows at the start");
+	CheckOnScreen(theHelp);
+	CheckOnScreen(MainWindow());
+	CheckOnScreen(PanelNow());
 
 	//	The key, from the main window
 	[MainWindow() makeKeyAndOrderFront:nil];
@@ -1728,6 +1776,7 @@ static void OpenEachOnce(void)
 			if ([theWindow isVisible] && ! [theWindow ignoresMouseEvents] && ! [theOpenOnes containsObject:theWindow])
 			{
 				theNumOpened++;
+				CheckOnScreen(theWindow);
 				FitOnScreen(theWindow);
 				[theWindow close];
 			}
@@ -2012,6 +2061,7 @@ static void TestDeepField(void)
 	CHECK([theWindow isVisible], @"it opens");
 	if ( ! [theWindow isVisible] )
 		return;
+	CheckOnScreen(theWindow);
 	FitOnScreen(theWindow);
 	ShowField(@"HUDF_2004");
 	RestOnAllIn([theWindow contentView], @"the Deep Field window");
@@ -2086,13 +2136,14 @@ static void TestDeepField(void)
 	[Field() removeOpenedImage];
 	RunFor(0.3);
 	ShowField(@"HUDF_2004");
+	CheckSmallest(theWindow, nil);
 }
 
 static NSButton *DownloadButton(NSView *aView, bool aRowFlag)	//	a set's, or a field's in the list, that can be pressed
 {
 	for (NSView *theControl in ControlsIn(aView))
 		if ([theControl isKindOfClass:[NSButton class]] && [[(NSButton *) theControl title] isEqualToString:@"Download"]
-		 && [(NSButton *) theControl isEnabled] && ([theControl enclosingScrollView] != nil) == aRowFlag)
+		 && [(NSButton *) theControl isEnabled] && [(NSButton *) theControl action] == (aRowFlag ? @selector(download:) : @selector(downloadSet:)))
 		{
 			return (NSButton *) theControl;
 		}
@@ -2113,6 +2164,7 @@ static void TestDownloads(void)
 	CHECK([theWindow isVisible], @"it opens");
 	if ( ! [theWindow isVisible] )
 		return;
+	CheckOnScreen(theWindow);
 	FitOnScreen(theWindow);
 	RestOnAllIn([theWindow contentView], @"the Downloads window");
 	WritePicture(@"explanation-downloads.jpg", nil);
@@ -2155,6 +2207,7 @@ static void TestSavedViews(void)
 	CHECK([theWindow isVisible], @"it opens");
 	if ( ! [theWindow isVisible] )
 		return;
+	CheckOnScreen(theWindow);
 	FitOnScreen(theWindow);
 	RestOnAllIn([theWindow contentView], @"Saved Views, with none saved");
 	[MainWindow() makeKeyAndOrderFront:nil];
@@ -2178,6 +2231,7 @@ static void TestSavedViews(void)
 		WritePicture(@"explanation-saved-views.jpg", theWindow);
 		WalkSheet(theWindow, @"the question for a saved view's new name", @"Cancel", ^{ Press(ButtonTitled([theWindow contentView], @"Rename…")); });
 	}
+	CheckSmallest(theWindow, nil);
 	[theWindow close];
 	RunFor(0.3);
 }
@@ -2193,6 +2247,7 @@ static void TestMaps(void)
 	CHECK([theWindow isVisible], @"it opens");
 	if ( ! [theWindow isVisible] )
 		return;
+	CheckOnScreen(theWindow);
 	FitOnScreen(theWindow);
 	[PanelNow() orderOut:nil];
 	RestOnAllIn([theWindow contentView], @"the Maps window");
@@ -2204,6 +2259,7 @@ static void TestMaps(void)
 				theButton = (NSButton *) theControl;
 	CHECK(theButton != nil, @"it has a help button");
 	PressPopoverTwice(theButton, ^NSPopover *(void) { return [Maps() help]; });
+	CheckSmallest(theWindow, nil);
 	[MainWindow() makeKeyAndOrderFront:nil];
 	RunFor(0.2);
 	ChooseCommand(@selector(commandMaps:));
@@ -2212,13 +2268,54 @@ static void TestMaps(void)
 	RunFor(0.2);
 }
 
+static NSString *HowItWaitsForAKey(NSWindow *aWindow)	//	for messages
+{
+	CurvedSpacesSettingsWindowController	*theSettings	= [CurvedSpacesSettingsWindowController sharedController];
+
+	return [NSString stringWithFormat:@"the command that waits is %@ and the chosen row %ld;  the button is “%@”, and it says “%@”;  the window %s the keys, "
+				@"the key window is “%@” (%@), and the program is %s", [theSettings valueForKey:@"itsRecordingCommand"],
+				(long) [(NSTableView *) [theSettings valueForKey:@"itsKeyTable"] selectedRow], [(NSButton *) [theSettings valueForKey:@"itsSetKeyButton"] title],
+				[(NSTextField *) [theSettings valueForKey:@"itsKeyMessage"] stringValue], ([aWindow isKeyWindow] ? "has" : "doesn't have"),
+				[[NSApp keyWindow] title], NSStringFromClass([[NSApp keyWindow] class]), ([NSApp isActive] ? "in front" : "not in front")];
+}
+
+static bool FlatComparisonShows(void)
+{
+	return [gController valueForKey:@"itsHyperbolicFilePath"] != nil;
+}
+
+static void TestKeyOfAnotherCommand(NSWindow *aWindow, NSTableView *aTable, NSUInteger aRow)	//	the row of Wireframes
+{
+	//	The window has the keys before Set Key… is pressed, as when the user presses it:  it stops waiting when
+	//	another window takes them.
+	CurvedSpacesSettingsWindowController	*theSettings	= [CurvedSpacesSettingsWindowController sharedController];
+
+	gWhere = @"a key that another command has";
+	CHECK( ! FlatComparisonShows(), @"the flat comparison doesn't show before");
+	[aTable selectRowIndexes:[NSIndexSet indexSetWithIndex:aRow] byExtendingSelection:NO];
+	[aWindow makeKeyAndOrderFront:nil];
+	RunFor(0.3);
+	WalkSheet(aWindow, @"the question before a key goes to another command", @"Cancel",
+	^{
+		Press([theSettings valueForKey:@"itsSetKeyButton"]);
+		CHECK([[theSettings valueForKey:@"itsRecordingCommand"] integerValue] == CommandWireframes, @"Set Key… waits for the key:  %@", HowItWaitsForAKey(aWindow));
+		[NSApp postEvent:KeyEvent('f', 3, NSEventModifierFlagCommand) atStart:NO];
+		RunFor(0.3);
+		CHECK([aWindow attachedSheet] != nil, @"Command-F comes to it:  %@", HowItWaitsForAKey(aWindow));
+	});
+	CHECK([[theSettings valueForKey:@"itsRecordingCommand"] integerValue] == CommandNone, @"then it waits no longer:  %@", HowItWaitsForAKey(aWindow));
+	CHECK( ! FlatComparisonShows(), @"and the key did nothing else");
+	if (FlatComparisonShows())
+		ChooseCommand(@selector(commandFlatComparison:));
+}
+
 static void TestSettings(void)
 {
 	NSWindow		*theWindow	= nil;
 	NSTabView		*theTabs;
 	NSTableView		*theTable	= nil;
 	NSInteger		i;
-	NSUInteger		theRow;
+	NSUInteger		theRow		= NSNotFound;
 	NSString		*theText;
 
 	gWhere = @"the Settings window";
@@ -2229,6 +2326,7 @@ static void TestSettings(void)
 	CHECK([theWindow isVisible], @"it opens");
 	if ( ! [theWindow isVisible] )
 		return;
+	CheckOnScreen(theWindow);
 	FitOnScreen(theWindow);
 	PutPointerAway();
 	RestOnTabs(theTabs);
@@ -2263,14 +2361,8 @@ static void TestSettings(void)
 			}
 		}
 		PressAllTwice([[theTabs selectedTabViewItem] view], theText);
-		if (i == 1)	//	a key that another command has:  Command-F is the flat comparison's
-			WalkSheet(theWindow, @"the question before a key goes to another command", @"Cancel",
-			^{
-				Press(ButtonTitled([[theTabs selectedTabViewItem] view], @"Set Key…"));
-				[theWindow makeKeyWindow];
-				[NSApp postEvent:KeyEvent('f', 3, NSEventModifierFlagCommand) atStart:NO];
-				RunFor(0.3);
-			});
+		if (i == 1 && theRow != NSNotFound)	//	a key that another command has:  Command-F is the flat comparison's
+			TestKeyOfAnotherCommand(theWindow, theTable, theRow);
 		for (NSView *theControl in ControlsIn([[theTabs selectedTabViewItem] view]))
 			if ([theControl isKindOfClass:[NSButton class]] && [[(NSButton *) theControl title] hasPrefix:@"Restore Defaults"])
 			{
@@ -2279,6 +2371,7 @@ static void TestSettings(void)
 			}
 	}
 	RestOnAllIn([theWindow contentView], @"the Settings window's own buttons");
+	CheckSmallest(theWindow, theTabs);
 	[theTabs selectTabViewItemAtIndex:0];
 	ChooseCommand(@selector(commandSettings:));
 	CHECK( ! [theWindow isVisible], @"Command-comma once more closes it");
@@ -2287,9 +2380,11 @@ static void TestSettings(void)
 	ChooseCommand(@selector(commandCheatSheet:));
 	theWindow = [[CurvedSpacesCheatSheetController sharedController] valueForKey:@"itsPanel"];
 	CHECK([theWindow isVisible], @"it opens");
+	CheckOnScreen(theWindow);
 	FitOnScreen(theWindow);
 	RunFor(0.5);
 	RestOnAllIn([theWindow contentView], @"the cheat sheet");
+	CheckSmallest(theWindow, nil);
 	ChooseCommand(@selector(commandCheatSheet:));
 	CHECK( ! [theWindow isVisible], @"the menu's item closes it again");
 	HidePanels(false);
@@ -2313,13 +2408,19 @@ static void TestProgressWindow(NSPopUpButton *aList)
 {
 	//	While the program computes, it looks at its events only now and then, twenty times a second.  The pointer
 	//	rests on the button, whose explanation must come all the same, and then the button is pressed.  The test
-	//	does all this from a timer, without holding the computation up.
+	//	does all this whenever the computation has told its window how far it is, without holding it up.
 	__block NSButton		*theButton	= nil;
 	__block NSPoint			thePoint	= NSZeroPoint;
 	__block double			theStart	= 0.0,	//	when the pointer came to the button
-							theDelay	= -1.0;	//	until its explanation showed
-	__block unsigned int	theTicks	= 0;
+							theDelay	= -1.0,	//	until its explanation showed
+							theLast		= 0.0;
+	__block unsigned int	theReports	= 0,
+							theTicks	= 0;
 	__block bool			theDoneFlag	= false;
+	const SEL				theSelector	= NSSelectorFromString(@"report:");
+	Method					theMethod	= class_getInstanceMethod(NSClassFromString(@"CurvedSpacesProgressWindow"), theSelector);
+	bool					(*theOld)(id, SEL, const void *);
+	IMP						theNew;
 	NSInteger				theDeepest	= -1,
 							i;
 	NSTimer					*theTimer;
@@ -2327,6 +2428,8 @@ static void TestProgressWindow(NSPopUpButton *aList)
 	NSArray					*theDifferences;
 
 	gWhere = @"the progress window";
+	CHECK( ! FlatComparisonShows() && [aList isEnabled], @"a tiling can be built now (“%@”:  %@)", [MainWindow() title], [aList explanation]);
+	CHECK(theMethod != NULL, @"the computation tells its window how far it is");
 	for (i = 0; i < [aList numberOfItems]; i++)	//	the deepest tiling that can be built here, if it isn't the one shown
 		if ([[aList itemAtIndex:i] isEnabled] && i != [aList indexOfSelectedItem] && [[aList itemAtIndex:i] tag] > 0
 		 && (theDeepest < 0 || [[aList itemAtIndex:i] tag] > [[aList itemAtIndex:theDeepest] tag]))
@@ -2334,30 +2437,39 @@ static void TestProgressWindow(NSPopUpButton *aList)
 			theDeepest = i;
 		}
 	CHECK(theDeepest >= 0, @"the list offers another depth");
-	if (theDeepest < 0)
+	if (theDeepest < 0 || theMethod == NULL)
 		return;
 	HidePanels(true);	//	(the Deep Tiling panel lies over other windows)
 	theBefore			= Snapshot();
 	gQuestionExpected	= true;
 	PutPointerAway();
-	theTimer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *aTimer)
+	theTimer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *aTimer)	//	(only to know whether timers go on meanwhile)
 	{
 		(void) aTimer;
 		theTicks++;
-		gLastSign = Now();
-		if (theDoneFlag)
-			return;
+	}];
+	[[NSRunLoop mainRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
+	theOld = (bool (*)(id, SEL, const void *)) method_getImplementation(theMethod);
+	theNew = imp_implementationWithBlock(^bool(id aWindow, const void *aReport)
+	{
+		bool	theGoOnFlag	= (*theOld)(aWindow, theSelector, aReport);
+
+		if (theDoneFlag || Now() - theLast < 0.05)
+			return theGoOnFlag;
+		theLast		= Now();
+		gLastSign	= theLast;
+		theReports++;
 		if (theButton == nil)
 		{
 			theButton = ProgressButton();
 			if (theButton == nil)
-				return;
+				return theGoOnFlag;
 			theStart = Now();
 			if (FindPlaceOn(theButton, &thePoint))
 				PutPointer(thePoint);
 			else
 				CHECK(false, @"the pointer can't touch its button (%@)", WhatLiesAt(theButton));
-			return;
+			return theGoOnFlag;
 		}
 		if ([[Explainer() shownExplanation] isEqualToString:[theButton explanation]])
 		{
@@ -2366,16 +2478,19 @@ static void TestProgressWindow(NSPopUpButton *aList)
 		}
 		else
 		if (Now() - theStart < 2.0 * REST_LIMIT)
-			return;
+			return theGoOnFlag;
 		theDoneFlag = true;
 		[theButton performClick:nil];
-	}];
-	[[NSRunLoop mainRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
+		return theGoOnFlag;
+	});
+	(void) method_setImplementation(theMethod, theNew);
 	ChooseInList(aList, theDeepest);
+	(void) method_setImplementation(theMethod, (IMP) theOld);
+	(void) imp_removeBlock(theNew);
 	[theTimer invalidate];
 	gQuestionExpected = false;
-	fprintf(stderr, "explanations:  note:  a tiling to “%s”:  the button's explanation came after %.2f seconds, and the test's timer %u times\n",
-		[[[aList itemAtIndex:theDeepest] title] UTF8String], theDelay, theTicks);
+	fprintf(stderr, "explanations:  note:  a tiling to “%s”:  its window came after %u looks, and the button's explanation after %.2f seconds;  the test's timer went off %u times\n",
+		[[[aList itemAtIndex:theDeepest] title] UTF8String], theReports, theDelay, theTicks);
 	CHECK(theButton != nil, @"it comes");
 	CHECK(theDelay >= 0.0, @"while the program computes, its button explains itself");
 	if (theButton != nil)
@@ -2452,7 +2567,10 @@ static void TestSyntheticField(void)
 		CHECK([gController sideBySideShows] && [[Field() window] isVisible] && ! [PanelNow() isVisible], @"it shows both fields, and the panel hides");
 		RunFor(0.5);
 		if (i == 0)
+		{
 			WritePicture(@"explanation-side-by-side.jpg", nil);
+			CheckAllInReach([[Field() window] contentView]);	//	(on a small screen it's narrower than its rows of controls)
+		}
 		theButton = ButtonTitled([[Field() window] contentView], @"End Side by Side");
 		CHECK(theButton != nil && [theButton state] == NSControlStateValueOn, @"the Deep Field window's button ends it, and is colored");
 		if (theButton != nil && i == 0)

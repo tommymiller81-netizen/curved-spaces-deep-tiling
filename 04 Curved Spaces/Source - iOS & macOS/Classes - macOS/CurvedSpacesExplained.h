@@ -66,6 +66,14 @@ extern void										SetOnOffButton(NSButton *aButton, bool anOnFlag, NSString *
 //	chosen again while the window is in sight, and otherwise brings it to the front.
 extern bool										WindowIsInSight(NSWindow *aWindow);
 
+//	A window about to open shows all of itself, its lowest buttons too, however small the screen is:  where it
+//	would stick out it moves in, and where the screen hasn't the room for it it becomes smaller, down to
+//	aMinSize, its top staying where it was.  (Not for a window that is open already, which is where the user
+//	wants it.)  FitWindowOnScreen() takes the window's own smallest size, or its present one if the user
+//	can't change it.  The room is the screen without the menu bar and the Dock.
+extern NSRect									FrameInRoom(NSRect aFrame, NSSize aMinSize, NSRect aRoom);
+extern void										FitWindowOnScreen(NSWindow *aWindow);
+
 //	One explanation for each tab of a tab view, by the tab's identifier.
 extern void										SetTabExplanations(NSTabView *aTabView, NSDictionary<NSString *, NSString *> *someExplanations);
 extern NSDictionary<NSString *, NSString *>		*TabExplanations(NSTabView *aTabView);	//	nil if it has none

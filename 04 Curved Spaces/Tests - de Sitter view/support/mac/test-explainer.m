@@ -24,7 +24,8 @@
 //	8.	the choices of the Preferences, kept in the program's preferences;
 //	9.	the Help menu's item, which shows its key only while the menu is open;
 //	10.	an on/off button, which is colored and has another name while it's on;
-//	11.	how long a look at the pointer takes;  and a program that is hidden explains nothing.
+//	11.	how long a look at the pointer takes;  and a program that is hidden explains nothing;
+//	12.	a window about to open on a small screen:  it opens wholly on it, smaller if it must and may.
 //
 //	With --pictures <folder> it writes pictures of the explanations in light and dark colors.  With
 //	--tab-key it makes only part 5's checks, for a second run with the Mac's Keyboard navigation on.
@@ -1459,6 +1460,86 @@ static void TestCost(void)
 
 
 #pragma mark -
+#pragma mark 12.  a window on a small screen
+
+static void TestWindowsOnScreen(void)
+{
+	//	FrameInRoom() with numbers, for a screen of 1024 × 768 points with a menu bar and a Dock, and for one that
+	//	stands to the left of the first.  Then FitWindowOnScreen() with windows, on this Mac's own screen.
+	const NSRect	theRoom		= NSMakeRect(0.0, 60.0, 1024.0, 677.0),
+					theOther	= NSMakeRect(-1920.0, 0.0, 1920.0, 1055.0),
+					theNone		= NSZeroRect;
+	const struct
+	{
+		NSRect		itsRoom,
+					itsFrame;
+		NSSize		itsMinSize;
+		NSRect		itsPlace;
+		const char	*itsWhat;
+	}				theCases[]	=
+	{
+		{theRoom,	{{100.0, 100.0},	{400.0, 300.0}},	{400.0, 300.0},		{{100.0, 100.0},	{400.0, 300.0}},	"one that fits stays"},
+		{theRoom,	{{0.0, 60.0},		{1024.0, 677.0}},	{400.0, 300.0},		{{0.0, 60.0},		{1024.0, 677.0}},	"one as large as the room stays"},
+		{theRoom,	{{-50.0, 100.0},	{400.0, 300.0}},	{400.0, 300.0},		{{0.0, 100.0},		{400.0, 300.0}},	"one over the left edge moves in"},
+		{theRoom,	{{900.0, 100.0},	{400.0, 300.0}},	{400.0, 300.0},		{{624.0, 100.0},	{400.0, 300.0}},	"and over the right edge"},
+		{theRoom,	{{100.0, 0.0},		{400.0, 300.0}},	{400.0, 300.0},		{{100.0, 60.0},		{400.0, 300.0}},	"and over the Dock"},
+		{theRoom,	{{100.0, 600.0},	{400.0, 300.0}},	{400.0, 300.0},		{{100.0, 437.0},	{400.0, 300.0}},	"and over the menu bar"},
+		{theRoom,	{{5000.0, 5000.0},	{400.0, 300.0}},	{400.0, 300.0},		{{624.0, 437.0},	{400.0, 300.0}},	"one far away comes back"},
+		{theRoom,	{{100.0, 60.0},		{400.0, 900.0}},	{400.0, 480.0},		{{100.0, 60.0},		{400.0, 677.0}},	"one too high becomes as high as the room"},
+		{theRoom,	{{100.0, 0.0},		{400.0, 700.0}},	{400.0, 480.0},		{{100.0, 60.0},		{400.0, 677.0}},	"and so does one that sticks out below"},
+		{theRoom,	{{100.0, 60.0},		{400.0, 900.0}},	{400.0, 800.0},		{{100.0, -63.0},	{400.0, 800.0}},	"one that can't be so low shows its title bar"},
+		{theRoom,	{{100.0, 100.0},	{1200.0, 300.0}},	{800.0, 300.0},		{{0.0, 100.0},		{1024.0, 300.0}},	"one too wide becomes as wide as the room"},
+		{theRoom,	{{100.0, 100.0},	{1200.0, 300.0}},	{1100.0, 300.0},	{{0.0, 100.0},		{1100.0, 300.0}},	"one that can't be so narrow shows its left edge"},
+		{theOther,	{{-2000.0, 900.0},	{400.0, 300.0}},	{400.0, 300.0},		{{-1920.0, 755.0},	{400.0, 300.0}},	"on a screen to the left it stays there"},
+		{theNone,	{{-2000.0, 900.0},	{400.0, 300.0}},	{400.0, 300.0},		{{-2000.0, 900.0},	{400.0, 300.0}},	"without a screen it stays as it is"}
+	};
+	NSRect			theFrame,
+					theScreen	= [[NSScreen mainScreen] visibleFrame];
+	NSWindow		*theWindow;
+	size_t			i;
+
+	printf("12.  A window on a small screen\n");
+	gStep = "a window on a small screen";
+	for (i = 0; i < sizeof(theCases) / sizeof(theCases[0]); i++)
+	{
+		theFrame = FrameInRoom(theCases[i].itsFrame, theCases[i].itsMinSize, theCases[i].itsRoom);
+		CHECK(NSEqualRects(theFrame, theCases[i].itsPlace), @"%s (%@ of %@)", theCases[i].itsWhat, NSStringFromRect(theFrame), NSStringFromRect(theCases[i].itsPlace));
+		CHECK(NSEqualRects(FrameInRoom(theFrame, theCases[i].itsMinSize, theCases[i].itsRoom), theFrame), @"%s, and stays there", theCases[i].itsWhat);
+	}
+
+	//	A window that the user can resize, larger than the screen and then small, half below its edge
+	theWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 300.0, 200.0)
+						styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable) backing:NSBackingStoreBuffered defer:YES];
+	[theWindow setReleasedWhenClosed:NO];
+	[theWindow setContentMinSize:NSMakeSize(300.0, 200.0)];
+	[theWindow setFrame:NSMakeRect(NSMinX(theScreen) - 40.0, NSMinY(theScreen) - 200.0, NSWidth(theScreen) + 300.0, NSHeight(theScreen) + 500.0) display:NO];
+	FitWindowOnScreen(theWindow);
+	CHECK(NSEqualRects([theWindow frame], theScreen), @"a window larger than the screen becomes as large as its room (%@ of %@)", NSStringFromRect([theWindow frame]), NSStringFromRect(theScreen));
+	[theWindow setContentMinSize:NSMakeSize(300.0, NSHeight(theScreen) + 100.0)];
+	FitWindowOnScreen(theWindow);
+	CHECK(NSMaxY([theWindow frame]) == NSMaxY(theScreen) && NSHeight([[theWindow contentView] frame]) >= NSHeight(theScreen) + 99.0,
+		@"but not smaller than it may be, with its title bar in sight (%@)", NSStringFromRect([theWindow frame]));
+	[theWindow setContentMinSize:NSMakeSize(300.0, 200.0)];
+	theFrame = NSMakeRect(NSMidX(theScreen), NSMinY(theScreen) - 120.0, 340.0, 260.0);
+	[theWindow setFrame:theFrame display:NO];
+	FitWindowOnScreen(theWindow);
+	theFrame.origin.y = NSMinY(theScreen);
+	CHECK(NSEqualRects([theWindow frame], theFrame), @"one that sticks out below moves up (%@ of %@)", NSStringFromRect([theWindow frame]), NSStringFromRect(theFrame));
+	FitWindowOnScreen(theWindow);
+	CHECK(NSEqualRects([theWindow frame], theFrame), @"and stays there (%@)", NSStringFromRect([theWindow frame]));
+
+	//	One whose size the user can't change keeps it.
+	theWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 320.0, NSHeight(theScreen) + 60.0)
+						styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable) backing:NSBackingStoreBuffered defer:YES];
+	[theWindow setReleasedWhenClosed:NO];
+	theFrame = [theWindow frame];
+	FitWindowOnScreen(theWindow);
+	CHECK(NSEqualSizes([theWindow frame].size, theFrame.size) && NSMaxY([theWindow frame]) == NSMaxY(theScreen), @"one whose size is fixed keeps it, with its title bar in sight (%@)",
+		NSStringFromRect([theWindow frame]));
+}
+
+
+#pragma mark -
 
 int main(int argc, const char *argv[])
 {
@@ -1545,6 +1626,7 @@ int main(int argc, const char *argv[])
 			TestHelpMenu();
 			TestOnOffButton(thePictures);
 			TestCost();
+			TestWindowsOnScreen();
 		}
 
 		[[NSUserDefaults standardUserDefaults] removePersistentDomainForName:theDomain];

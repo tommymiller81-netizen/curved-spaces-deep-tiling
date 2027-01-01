@@ -930,6 +930,31 @@ static int CheckTextsOfSource(const char *aPath)
 	return (theNumTexts > 0 && theNumFaults == 0 ? 0 : 1);
 }
 
+static int CheckHelpPage(const char *aPath)
+{
+	//	The page How to Fly, which opens with the program, must name the key that turns the explanations on or off.
+	FILE		*theFile;
+	char		thePage[16384],
+				theText[32];
+	KeySettings	theKeys;
+	bool		theNamedFlag;
+
+	theFile = fopen(aPath, "r");
+	if (theFile == NULL)
+	{
+		fprintf(stderr, "FAILED  can't read %s\n", aPath);
+		return 2;
+	}
+	thePage[fread(thePage, 1, sizeof(thePage) - 1, theFile)] = 0;
+	fclose(theFile);
+
+	SetDefaultKeys(&theKeys);
+	snprintf(theText, sizeof(theText), "The %c key,", (char) theKeys.itsKeys[CommandHoverExplanations].itsKey);
+	theNamedFlag = (strstr(thePage, theText) != NULL);
+	printf("%s\n", theNamedFlag ? "How to Fly names the key that turns them on or off" : "FAILED  How to Fly doesn't name the key that turns them on or off");
+	return (theNamedFlag ? 0 : 1);
+}
+
 int main(int argc, char **argv)
 {
 	unsigned int	theNumRuns,
@@ -937,11 +962,14 @@ int main(int argc, char **argv)
 
 	if (argc == 3 && strcmp(argv[1], "--texts") == 0)
 		return CheckTextsOfSource(argv[2]);
+	if (argc == 3 && strcmp(argv[1], "--help-page") == 0)
+		return CheckHelpPage(argv[2]);
 
 	if (argc != 3 || (theNumRuns = (unsigned int) atoi(argv[1])) == 0 || (theNumScreens = (unsigned int) atoi(argv[2])) == 0)
 	{
 		fprintf(stderr, "usage:  test-explanations <number of random runs> <number of random screens>\n"
-						"        test-explanations --texts <file that support/explanations.py wrote>\n");
+						"        test-explanations --texts <file that support/explanations.py wrote>\n"
+						"        test-explanations --help-page <the page How to Fly>\n");
 		return 2;
 	}
 

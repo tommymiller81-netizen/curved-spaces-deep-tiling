@@ -737,6 +737,8 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 	if (itsWindow == nil)
 		[self makeWindow];
 	[self reloadWindowSelecting:nil];
+	if ( ! [itsWindow isVisible] )
+		FitWindowOnScreen(itsWindow);	//	version 6.3.15
 	[itsWindow makeKeyAndOrderFront:nil];
 }
 
