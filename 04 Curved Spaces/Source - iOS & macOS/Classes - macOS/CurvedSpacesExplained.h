@@ -22,12 +22,26 @@
 - (NSString *)explanation;
 @end
 
+//	The same for a control that is dimmed at times, with the reason while it is, as the explanation's
+//	last sentence:  "... Now dimmed, because Viewer mode is off."  The reason is nil while the control
+//	can be used.  It sets only what differs, so that a timer may call it.
+@interface NSControl (CurvedSpacesExplanation)
+- (void)setExplanation:(NSString *)anExplanation dimmedBecause:(NSString *)aReason;
+@end
+
 //	A menu's item, in the menu bar or in a control's own menu:  its explanation stands beside
 //	the open menu while the item is highlighted.
 @interface NSMenuItem (CurvedSpacesExplanation)
 - (void)setExplanation:(NSString *)anExplanation;
 - (NSString *)explanation;
 @end
+
+//	A button that turns something on, and off again when it's pressed again.  It is colored while the
+//	thing is on, and where its name can say what pressing it does, the name changes too.  The Mac itself
+//	turns the color at a click, before the button's action:  so each action ends by setting the button
+//	from what is really on.  This too sets only what differs;  without an explanation (nil) the button
+//	keeps the one it has.
+extern void										SetOnOffButton(NSButton *aButton, bool anOnFlag, NSString *aTitle, NSString *anExplanation);
 
 //	One explanation for each tab of a tab view, by the tab's identifier.
 extern void										SetTabExplanations(NSTabView *aTabView, NSDictionary<NSString *, NSString *> *someExplanations);

@@ -14,6 +14,8 @@ static char	gExplanationKey,
 
 - (void)setExplanation:(NSString *)anExplanation
 {
+	if (anExplanation != nil && [anExplanation isEqualToString:[self explanation]])
+		return;
 	objc_setAssociatedObject(self, &gExplanationKey, anExplanation, OBJC_ASSOCIATION_COPY_NONATOMIC);
 	[self setAccessibilityHelp:anExplanation];
 }
@@ -21,6 +23,18 @@ static char	gExplanationKey,
 - (NSString *)explanation
 {
 	return objc_getAssociatedObject(self, &gExplanationKey);
+}
+
+@end
+
+@implementation NSControl (CurvedSpacesExplanation)
+
+- (void)setExplanation:(NSString *)anExplanation dimmedBecause:(NSString *)aReason
+{
+	if ([self isEnabled] != (aReason == nil))
+		[self setEnabled:(aReason == nil)];
+	[self setExplanation:(aReason == nil ? anExplanation :
+							[NSString stringWithFormat:@"%@ Now dimmed, because %@.", anExplanation, aReason])];
 }
 
 @end
@@ -38,6 +52,24 @@ static char	gExplanationKey,
 }
 
 @end
+
+void SetOnOffButton(
+	NSButton	*aButton,
+	bool		anOnFlag,
+	NSString	*aTitle,
+	NSString	*anExplanation)
+{
+	NSControlStateValue	theState	= (anOnFlag ? NSControlStateValueOn : NSControlStateValueOff);
+
+	if ([(NSButtonCell *) [aButton cell] showsStateBy] == NSNoCellMask)
+		[aButton setButtonType:NSButtonTypePushOnPushOff];
+	if ([aButton state] != theState)
+		[aButton setState:theState];
+	if ( ! [[aButton title] isEqualToString:aTitle] )
+		[aButton setTitle:aTitle];
+	if (anExplanation != nil)
+		[aButton setExplanation:anExplanation];
+}
 
 void SetTabExplanations(
 	NSTabView								*aTabView,

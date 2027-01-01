@@ -17,14 +17,17 @@
 //		moves on the button again;  so does a scroll, and so does any key;
 //	4.	the key "\" turns the explanations off and on with a message that goes by itself, and types a
 //		"\" in a box that is being typed in;
-//	5.	the Tab key, which brings up the explanation of the control that it reaches;
+//	5.	the Tab key, which brings up the explanation of the control that it reaches, and the program's
+//		own setting that lets it reach every control, set while the program runs or before it starts;
 //	6.	a popover, a sheet, an alert and an open menu, and what lies under them;
 //	7.	the corners of the screen, with a long text in the largest type;
 //	8.	the choices of the Preferences, kept in the program's preferences;
 //	9.	the Help menu's item, which shows its key only while the menu is open;
-//	10.	how long a look at the pointer takes;  and a program that is hidden explains nothing.
+//	10.	an on/off button, which is colored and has another name while it's on;
+//	11.	how long a look at the pointer takes;  and a program that is hidden explains nothing.
 //
-//	With --pictures <folder> it writes pictures of the explanations in light and dark colors.
+//	With --pictures <folder> it writes pictures of the explanations in light and dark colors.  With
+//	--tab-key it lets the Tab key reach every control before the program starts, and makes only part 5's checks.
 //
 //	It needs no network.  For about a minute it moves the pointer and shows its windows in front
 //	of the others, so on a Mac that somebody is using it gets in the way.  It writes only its own settings
@@ -234,12 +237,14 @@ static void WritePicture(NSString *aFolder, NSString *aName)
 	if (aFolder == nil)
 		return;
 
-	for (NSWindow *theWindow in [[NSApp orderedWindows] reverseObjectEnumerator])	//	from back to front
-		if ([theWindow isVisible] && [theWindow alphaValue] > 0.0)
+	//	([NSApp orderedWindows] leaves out the panels:  an alert, and the explanations themselves.)
+	for (NSNumber *theNumber in [[NSWindow windowNumbersWithOptions:0] reverseObjectEnumerator])	//	from back to front
+	{
+		NSWindow	*theWindow	= [NSApp windowWithWindowNumber:[theNumber integerValue]];
+
+		if ([theWindow isVisible] && [theWindow alphaValue] > 0.0 && [theWindow contentView] != nil)
 			[theWindows addObject:theWindow];
-	for (NSWindow *theWindow in [NSApp windows])	//	(the explanations' panels aren't among the ordered windows)
-		if ([theWindow isVisible] && ! [theWindows containsObject:theWindow] && [NSStringFromClass([theWindow class]) hasPrefix:@"CurvedSpaces"])
-			[theWindows addObject:theWindow];
+	}
 	for (NSWindow *theWindow in theWindows)
 		theWhole = NSUnionRect(theWhole, [theWindow frame]);
 	theWhole = NSIntegralRect(NSInsetRect(theWhole, -16.0, -16.0));
@@ -281,11 +286,20 @@ static void WritePicture(NSString *aFolder, NSString *aName)
 {
 	@public
 	unsigned int	itsNumPresses;
+	bool			itsOnFlag;
 }
 - (void)pressed:(id)aSender
 {
 	(void) aSender;
 	itsNumPresses++;
+}
+- (void)switched:(id)aSender
+{
+	//	as the program's on/off buttons do:  the thing goes on or off, and then the button shows which
+	itsOnFlag = ! itsOnFlag;
+	itsNumPresses++;
+	SetOnOffButton(aSender, itsOnFlag, (itsOnFlag ? @"Turn It Off" : @"Turn It On"),
+		(itsOnFlag ? @"Turns the test's flag off again." : @"Turns the test's flag on. Press it again to turn it off."));
 }
 @end
 
@@ -302,7 +316,8 @@ static NSMutableArray<TestControl *>	*gControls	= nil;
 static NSWindow							*gWindow	= nil;
 static TestTarget						*gTarget	= nil;
 static NSButton							*gButton	= nil,
-										*gOtherButton	= nil;
+										*gOtherButton	= nil,
+										*gOnOffButton	= nil;
 static NSPopUpButton					*gPopUp		= nil;
 static NSTextField						*gField		= nil;
 static NSTabView						*gTabs		= nil;
@@ -395,6 +410,10 @@ static void MakeWindow(void)
 	gOtherButton = [NSButton buttonWithTitle:@"Another" target:gTarget action:@selector(pressed:)];
 	AddControl(theContent, gOtherButton, NSMakeRect(20.0, 20.0, 140.0, 30.0), @"a button at the bottom",
 		@"Counts too. Use it to see what the explanation does near the window's lower edge.");
+	gOnOffButton = [NSButton buttonWithTitle:@"Turn It On" target:gTarget action:@selector(switched:)];
+	AddControl(theContent, gOnOffButton, NSMakeRect(400.0, 20.0, 160.0, 30.0), @"an on/off button",
+		@"Turns the test's flag on. Press it again to turn it off.");
+	SetOnOffButton(gOnOffButton, false, @"Turn It On", nil);
 
 	gRows	= [[TestRows alloc] init];
 	gTable	= [[NSTableView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 260.0, 150.0)];
@@ -437,6 +456,7 @@ static void MakeWindow(void)
 	[gWindow setFrameOrigin:NSMakePoint(NSMinX(theScreen) + 40.0, NSMaxY(theScreen) - [gWindow frame].size.height - 20.0)];
 	[gWindow makeKeyAndOrderFront:nil];
 	RunFor(0.5);
+	[gWindow makeFirstResponder:nil];	//	not the box to type in, where "\" and "x" would only be typed
 }
 
 //	A point of the window where there is nothing to explain
@@ -782,42 +802,63 @@ static void TestKey(void)
 #pragma mark -
 #pragma mark 5.  the Tab key
 
-static void TestTabKey(void)
+//	macOS lets the Tab key reach every control, not only boxes and lists, if "Keyboard navigation"
+//	is on in System Settings, or if the program's own preferences have the same setting.  AppKit reads it
+//	when the program starts, and again when System Settings announces that it has changed.
+static void LetTabReachAll(bool anOnFlag, bool anAnnounceFlag)
 {
-	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	[[NSUserDefaults standardUserDefaults] setInteger:(anOnFlag ? 3 : 0) forKey:@"AppleKeyboardUIMode"];
+	if (anAnnounceFlag)
+		[[NSDistributedNotificationCenter defaultCenter] postNotificationName:@"com.apple.KeyboardUIModeDidChange"
+			object:nil userInfo:nil deliverImmediately:YES];
+	RunFor(0.5);
+}
+
+static const char *TabReaches(void)
+{
+	return ([NSApp isFullKeyboardAccessEnabled] ? "every control" : "boxes and lists");
+}
+
+static void TestTabKey(bool aSetBeforeFlag)	//	was the setting made before the program started?
+{
 	NSMutableSet		*theReached		= [NSMutableSet set];
 	NSString			*theText,
 						*theExpected;
 	id					theResponder;
-	unsigned int		i;
-	BOOL				theFirst,
-						theSecond,
-						theThird;
+	unsigned int		i,
+						theNumPresses;
 
 	printf("5.  The Tab key\n");
 	gStep = "the Tab key";
 
-	//	macOS lets the Tab key reach every control, not only boxes and lists, if "Keyboard navigation"
-	//	is on in System Settings, or if the program's own preferences say so.
-	theFirst = [NSApp isFullKeyboardAccessEnabled];
-	[theDefaults setInteger:3 forKey:@"AppleKeyboardUIMode"];
+	printf("    the Tab key reaches %s%s", TabReaches(), aSetBeforeFlag ? ", with the program's own setting made before it started" : " at first");
+	if (aSetBeforeFlag)
+		CHECK([NSApp isFullKeyboardAccessEnabled], @"\n    the program's own setting, made before it starts, lets the Tab key reach every control");
+	LetTabReachAll(false, false);
+	printf(";  with the setting off, %s", TabReaches());
+	LetTabReachAll(false, true);
+	printf(";  announced, %s", TabReaches());
+	CHECK( ! [NSApp isFullKeyboardAccessEnabled], @"\n    turned off while the program runs, the setting holds at once");
+	LetTabReachAll(true, false);
+	printf(";  with the setting on, %s", TabReaches());
+	LetTabReachAll(true, true);
+	printf(";  announced, %s\n", TabReaches());
+	CHECK([NSApp isFullKeyboardAccessEnabled], @"turned on while the program runs, the setting holds at once");
+
+	//	Can a button have the keys all the same?
+	CHECK([gWindow makeFirstResponder:gButton] && [gWindow firstResponder] == gButton, @"a button can be given the keys");
+	theNumPresses = gTarget->itsNumPresses;
+	PressKey(' ', 49, 0);
 	RunFor(0.3);
-	theSecond = [NSApp isFullKeyboardAccessEnabled];
-	[theDefaults setInteger:0 forKey:@"AppleKeyboardUIMode"];
-	RunFor(0.3);
-	theThird = [NSApp isFullKeyboardAccessEnabled];
-	[theDefaults setInteger:3 forKey:@"AppleKeyboardUIMode"];
-	RunFor(0.3);
-	printf("    the Tab key reaches every control:  at first %s;  with the program's preference on %s, off %s, on again %s\n",
-		theFirst ? "yes" : "no", theSecond ? "yes" : "no", theThird ? "yes" : "no", [NSApp isFullKeyboardAccessEnabled] ? "yes" : "no");
-	CHECK(theSecond && ! theThird && [NSApp isFullKeyboardAccessEnabled], @"the program's own preference turns it on and off at once");
+	printf("    with the keys given to it, a button can %sbe reached with Tab (canBecomeKeyView), and the space bar presses it %u times\n",
+		[gButton canBecomeKeyView] ? "" : "not ", gTarget->itsNumPresses - theNumPresses);
 
 	PutPointer(EmptyPoint());
 	RunFor(0.15);
 	(void) [gWindow makeFirstResponder:gField];
 	RunFor(0.8);
 	CHECK([Explainer() shownExplanation] == nil, @"a control that got the keys without the Tab key doesn't explain itself (%@)", Shown());
-	for (i = 0; i < 14; i++)
+	for (i = 0; i < 16; i++)
 	{
 		PRESS_TAB();
 		theResponder = [gWindow firstResponder];
@@ -839,11 +880,13 @@ static void TestTabKey(void)
 			}
 		}
 	}
-	CHECK([theReached count] >= 8, @"the Tab key reaches the window's controls one after another (%lu of them)", (unsigned long) [theReached count]);
+	CHECK([theReached count] >= ([NSApp isFullKeyboardAccessEnabled] ? 9 : 2), @"the Tab key reaches the window's controls one after another (%lu of them)", (unsigned long) [theReached count]);
 	PressKey('x', 7, 0);
 	CHECK([Explainer() shownExplanation] == nil, @"another key hides the explanation (%@)", Shown());
 
-	[theDefaults removeObjectForKey:@"AppleKeyboardUIMode"];
+	[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"AppleKeyboardUIMode"];
+	LetTabReachAll(false, true);
+	[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"AppleKeyboardUIMode"];
 	[gWindow makeFirstResponder:nil];
 	RunFor(0.2);
 }
@@ -1101,14 +1144,15 @@ static void TestCorners(NSString *aPictureFolder)
 	NSWindow		*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(0.0, 0.0, 120.0, 40.0)
 								styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
 	NSButton		*theButton	= [NSButton buttonWithTitle:@"Corner" target:gTarget action:@selector(pressed:)];
-	NSString		*theText	= @"Stands in a corner of the screen with an explanation as long as the longest that the program has, so that the test can see "
-								  @"whether the whole of it finds room there. Use it in each of the four corners, in the largest type that there is.";
+	NSString		*theText	= @"Stands in a corner of the screen, with an explanation about as long as the longest in the program, to see whether all of it "
+								  @"finds room there. Use it in each of the four corners, in the largest type that there is.";
 	unsigned int	i,
 					j;
 
 	printf("7.  The corners of the screen\n");
 	gStep = "the corners of the screen";
-	CHECK(WhatIsWrongWithExplanation([theText UTF8String]) == NULL, @"the long text is as long as the program's may be (%s)", WhatIsWrongWithExplanation([theText UTF8String]));
+	CHECK(WhatIsWrongWithExplanation([theText UTF8String]) == NULL && [theText length] > EXPLANATION_MAX_CHARACTERS - 30,
+		@"the long text is about as long as the program's may be (%lu characters;  %s)", (unsigned long) [theText length], WhatIsWrongWithExplanation([theText UTF8String]));
 	[theWindow setReleasedWhenClosed:NO];
 	[theButton setFrame:NSMakeRect(0.0, 5.0, 120.0, 30.0)];
 	[theButton setExplanation:theText];
@@ -1121,6 +1165,7 @@ static void TestCorners(NSString *aPictureFolder)
 			[theWindow setFrameOrigin:NSMakePoint(	i % 2 == 0 ? NSMinX(theScreen) : NSMaxX(theScreen) - 120.0,
 													i / 2 == 0 ? NSMinY(theScreen) : NSMaxY(theScreen) - 40.0)];
 			[theWindow orderFront:nil];
+			RunFor(0.2);	//	(a control that appears under a pointer at rest waits until the pointer moves)
 			PutPointer(NSMakePoint(NSMidX([theWindow frame]), NSMidY([theWindow frame])));
 			CHECK(TimeUntil(theText, 2.5) >= 0.0, @"the button in corner %u explains itself (%@)", i + 1, Shown());
 			CheckPlace([NSString stringWithFormat:@"corner %u, type of %g points", i + 1, [Explainer() textSize]], ScreenFrame(theButton), false);
@@ -1253,7 +1298,83 @@ static void TestHelpMenu(void)
 
 
 #pragma mark -
-#pragma mark 10.  the cost, and a program that is hidden
+#pragma mark 10.  an on/off button
+
+static void MeanColor(NSView *aView, double aColor[3])	//	of its middle, where its color shows, from 0 to 255
+{
+	NSBitmapImageRep	*thePicture	= [aView bitmapImageRepForCachingDisplayInRect:[aView bounds]];
+	NSInteger			x,
+						y,
+						theWidth,
+						theHeight;
+	unsigned int		theNumPixels	= 0;
+	double				theSum[3]		= {0.0, 0.0, 0.0};
+
+	[aView cacheDisplayInRect:[aView bounds] toBitmapImageRep:thePicture];
+	theWidth	= [thePicture pixelsWide];
+	theHeight	= [thePicture pixelsHigh];
+	for (y = theHeight / 4; y < 3 * theHeight / 4; y++)
+		for (x = theWidth / 8; x < theWidth / 5; x++)	//	left of the name
+		{
+			NSColor	*theColor	= [[thePicture colorAtX:x y:y] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+
+			theSum[0] += 255.0 * [theColor redComponent]	* [theColor alphaComponent];
+			theSum[1] += 255.0 * [theColor greenComponent]	* [theColor alphaComponent];
+			theSum[2] += 255.0 * [theColor blueComponent]	* [theColor alphaComponent];
+			theNumPixels++;
+		}
+	for (x = 0; x < 3; x++)
+		aColor[x] = (theNumPixels > 0 ? theSum[x] / theNumPixels : 0.0);
+}
+
+static void TestOnOffButton(NSString *aPictureFolder)
+{
+	NSPoint			thePoint	= MiddleOf(gOnOffButton);
+	double			theColors[5][3];
+	unsigned int	i;
+	NSUInteger		theAppearance;
+	NSArray			*theNames	= @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua];
+
+	printf("10.  An on/off button\n");
+	gStep = "an on/off button";
+	for (theAppearance = 0; theAppearance < 2; theAppearance++)
+	{
+		[NSApp setAppearance:[NSAppearance appearanceNamed:[theNames objectAtIndex:theAppearance]]];
+		RunFor(0.3);
+		PutPointer(thePoint);
+		for (i = 0; i < 5; i++)	//	off, on, off, on, off
+		{
+			CHECK(gTarget->itsOnFlag == (i % 2 == 1), @"after %u presses it is %s", i, (i % 2 == 1 ? "on" : "off"));
+			CHECK([gOnOffButton state] == (i % 2 == 1 ? NSControlStateValueOn : NSControlStateValueOff), @"and the button shows it");
+			CHECK([[gOnOffButton title] isEqualToString:(i % 2 == 1 ? @"Turn It Off" : @"Turn It On")], @"and says what the next press does (“%@”)", [gOnOffButton title]);
+			CHECK(TimeUntil((i % 2 == 1 ? @"Turns the test's flag off again." : @"Turns the test's flag on. Press it again to turn it off."), 2.5) >= 0.0,
+				@"and explains it (%@)", Shown());
+			MeanColor(gOnOffButton, theColors[i]);
+			if (i == 1 || i == 2)
+				WritePicture(aPictureFolder, [NSString stringWithFormat:@"on-off-button-%@-%@.png", (i == 1 ? @"on" : @"off"), (theAppearance == 0 ? @"light" : @"dark")]);
+			if (i < 4)
+			{
+				Click(gWindow, thePoint);
+				thePoint.x += (i % 2 == 0 ? 6.0 : -6.0);
+				PutPointer(thePoint);
+			}
+		}
+		printf("    its color in %s:  off (%.0f, %.0f, %.0f), on (%.0f, %.0f, %.0f)\n", (theAppearance == 0 ? "light" : "dark"),
+			theColors[0][0], theColors[0][1], theColors[0][2], theColors[1][0], theColors[1][1], theColors[1][2]);
+		CHECK(fabs(theColors[0][0] - theColors[1][0]) + fabs(theColors[0][1] - theColors[1][1]) + fabs(theColors[0][2] - theColors[1][2]) > 90.0,
+			@"on, the button has another color than off");
+		for (i = 2; i < 5; i++)
+			CHECK(fabs(theColors[i][0] - theColors[i - 2][0]) + fabs(theColors[i][1] - theColors[i - 2][1]) + fabs(theColors[i][2] - theColors[i - 2][2]) < 15.0,
+				@"and after another two presses the same as before");
+	}
+	[NSApp setAppearance:nil];
+	PutPointer(EmptyPoint());
+	RunFor(0.15);
+}
+
+
+#pragma mark -
+#pragma mark 11.  the cost, and a program that is hidden
 
 static double ProcessorTime(void)
 {
@@ -1271,7 +1392,7 @@ static void TestCost(void)
 					theStart;
 	unsigned int	i;
 
-	printf("10.  The cost, and a program that is hidden\n");
+	printf("11.  The cost, and a program that is hidden\n");
 	gStep = "the cost";
 	PutPointer(MiddleOf(gTable));
 	RunFor(1.0);
@@ -1307,6 +1428,7 @@ int main(int argc, const char *argv[])
 	{
 		NSString	*thePictures	= nil,
 					*theDomain		= [[NSBundle mainBundle] bundleIdentifier];
+		bool		theTabKeyFlag	= false;
 		int			i;
 
 		for (i = 1; i < argc; i++)
@@ -1314,8 +1436,11 @@ int main(int argc, const char *argv[])
 			if (strcmp(argv[i], "--pictures") == 0 && i + 1 < argc)
 				thePictures = @(argv[++i]);
 			else
+			if (strcmp(argv[i], "--tab-key") == 0)
+				theTabKeyFlag = true;
+			else
 			{
-				printf("usage:  test-explainer [--pictures <folder>]\n");
+				printf("usage:  test-explainer [--pictures <folder>] [--tab-key]\n");
 				return 2;
 			}
 		}
@@ -1324,6 +1449,8 @@ int main(int argc, const char *argv[])
 		setvbuf(stdout, NULL, _IOLBF, 0);
 
 		[[NSUserDefaults standardUserDefaults] removePersistentDomainForName:theDomain];
+		if (theTabKeyFlag)
+			[[NSUserDefaults standardUserDefaults] setInteger:3 forKey:@"AppleKeyboardUIMode"];
 		[NSApplication sharedApplication];
 		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
 		[NSApp finishLaunching];
@@ -1362,20 +1489,26 @@ int main(int argc, const char *argv[])
 		MakeWindow();
 		[Explainer() start];
 
-		TestStart();
-		TestKinds(thePictures);
-		TestComingBack();
-		TestKey();
-		TestTabKey();
-		printf("6.  A popover, a sheet, an alert and a menu\n");
-		TestPopover();
-		TestSheet();
-		TestAlert(thePictures);
-		TestMenu(thePictures);
-		TestCorners(thePictures);
-		TestChoices(thePictures);
-		TestHelpMenu();
-		TestCost();
+		if (theTabKeyFlag)
+			TestTabKey(true);
+		else
+		{
+			TestStart();
+			TestKinds(thePictures);
+			TestComingBack();
+			TestKey();
+			TestTabKey(false);
+			printf("6.  A popover, a sheet, an alert and a menu\n");
+			TestPopover();
+			TestSheet();
+			TestAlert(thePictures);
+			TestMenu(thePictures);
+			TestCorners(thePictures);
+			TestChoices(thePictures);
+			TestHelpMenu();
+			TestOnOffButton(thePictures);
+			TestCost();
+		}
 
 		[[NSUserDefaults standardUserDefaults] removePersistentDomainForName:theDomain];
 		printf("hover explanations on a Mac:  %u checks, %u failed\n", gChecks, gFailures);

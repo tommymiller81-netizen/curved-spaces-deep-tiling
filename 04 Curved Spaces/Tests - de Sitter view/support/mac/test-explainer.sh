@@ -134,24 +134,37 @@ then
 	ARGUMENTS=(--pictures "$(cd "$PICTURES" && pwd)")
 fi
 
-"$APP/Contents/MacOS/test-explainer" ${ARGUMENTS[@]+"${ARGUMENTS[@]}"}
-theStatus=$?
-if [ "$theStatus" -eq 4 ]
-then
-	#	Status 4:  started by its path, the program couldn't come to the front.  Started as the
-	#	Finder starts a program, it may.
-	echo "The test again, opened as the Finder opens a program:"
-	rm -f "$OUT/output.txt"
-	open -W -n --stdout "$OUT/output.txt" --stderr "$OUT/output.txt" "$APP" --args ${ARGUMENTS[@]+"${ARGUMENTS[@]}"}
-	cat "$OUT/output.txt"
-	if grep -q '^ALL OF THE CHECKS PASSED\.$' "$OUT/output.txt"
+run()	#	<the test's arguments>:  sets theStatus
+{
+	"$APP/Contents/MacOS/test-explainer" "$@"
+	theStatus=$?
+	if [ "$theStatus" -eq 4 ]
 	then
-		theStatus=0
-	elif grep -q "didn't come to the front\|has no screen" "$OUT/output.txt"
-	then
-		theStatus=4
-	else
-		theStatus=1
+		#	Status 4:  started by its path, the program couldn't come to the front.  Started as the
+		#	Finder starts a program, it may.
+		echo "The test again, opened as the Finder opens a program:"
+		rm -f "$OUT/output.txt"
+		open -W -n --stdout "$OUT/output.txt" --stderr "$OUT/output.txt" "$APP" --args "$@"
+		cat "$OUT/output.txt"
+		if grep -q '^ALL OF THE CHECKS PASSED\.$' "$OUT/output.txt"
+		then
+			theStatus=0
+		elif grep -q "didn't come to the front\|has no screen" "$OUT/output.txt"
+		then
+			theStatus=4
+		else
+			theStatus=1
+		fi
 	fi
+}
+
+run ${ARGUMENTS[@]+"${ARGUMENTS[@]}"}
+theFirstStatus="$theStatus"
+echo
+echo "With the Tab key let to every control before the program starts:"
+run --tab-key
+if [ "$theFirstStatus" -ne 0 ]
+then
+	theStatus="$theFirstStatus"
 fi
 exit "$theStatus"
