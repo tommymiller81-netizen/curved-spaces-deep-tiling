@@ -113,6 +113,8 @@ PLIST
 clang "$TARGET" "${OBJECTS[@]}" -framework Cocoa -framework CoreGraphics -framework QuartzCore \
 	-o "$APP/Contents/MacOS/test-round-controls" \
 	|| { echo "The test didn't link."; exit 3; }
+clang -fobjc-arc "$TARGET" -framework Cocoa -o "$OUT/trackpad" "$HERE/trackpad.m" \
+	|| { echo "The tool that scrolls as fingers on a trackpad do didn't build."; exit 3; }
 
 ARGUMENTS=()
 if [ -n "$PICTURES" ]
@@ -137,6 +139,16 @@ do
 		screencapture -x -R"$(head -n 1 "$theAsk")" "${theAsk%.take}.png" \
 			|| echo "No picture of the screen for $(basename "${theAsk%.take}")."
 		rm -f "$theAsk"
+	done
+	#	And what fingers on a trackpad do, by files "<name>.scroll" that hold the tool's arguments.  The
+	#	test waits for a file "<name>.done" with the tool's exit status.
+	for theAsk in "$PICTURES"/*.scroll
+	do
+		[ -s "$theAsk" ] || continue
+		"$OUT/trackpad" $(head -n 1 "$theAsk")
+		echo "$?" > "${theAsk%.scroll}.part"
+		rm -f "$theAsk"
+		mv "${theAsk%.scroll}.part" "${theAsk%.scroll}.done"
 	done
 	sleep 0.1
 done

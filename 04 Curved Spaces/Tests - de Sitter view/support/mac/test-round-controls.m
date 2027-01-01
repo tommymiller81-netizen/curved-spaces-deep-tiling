@@ -2428,6 +2428,199 @@ static void TestWindows(void)
 
 
 #pragma mark -
+#pragma mark two fingers on a trackpad
+
+#define MAX_MOMENTS		5000
+
+typedef struct
+{
+	double	itsTime,	//	in seconds
+			itsPlace;	//	how far the contents are scrolled, in points
+} ScrollMoment;
+
+typedef struct
+{
+	const char	*itsName,
+				*itsSteps;	//	for the tool (trackpad.m, beside this file)
+	bool		itsEndFlag;	//	starts at the end and not at the top
+} Gesture;
+
+static ScrollMoment		gMoments[MAX_MOMENTS];
+static unsigned int		gNumMoments	= 0;
+static NSMutableString	*gTrace		= nil;
+
+@interface TracedClipView : CurvedSpacesClipView
+@end
+
+@implementation TracedClipView
+
+- (NSRect)constrainBoundsRect:(NSRect)aBounds
+{
+	const NSRect	theBounds	= [super constrainBoundsRect:aBounds];
+
+	[gTrace appendFormat:@" c%.5g>%.5g", aBounds.origin.y, theBounds.origin.y];
+	return theBounds;
+}
+
+- (void)scrollToPoint:(NSPoint)aPoint
+{
+	[super scrollToPoint:aPoint];
+	[gTrace appendFormat:@" s%.5g>%.5g", aPoint.y, [self bounds].origin.y];
+}
+
+- (void)setBoundsOrigin:(NSPoint)anOrigin
+{
+	[super setBoundsOrigin:anOrigin];
+	[gTrace appendFormat:@" b%.5g>%.5g", anOrigin.y, [self bounds].origin.y];
+}
+
+@end
+
+static int MoveFingers(NSString *aFolder, NSView *aView, const char *someSteps)	//	in the middle of aView
+{
+	//	The Mac doesn't let this program make such events, but on GitHub's computers the script that started it may.  It looks for
+	//	a file with the tool's arguments, and leaves another with the tool's exit status.  This gives that, or -1 without an answer.
+	const NSPoint	theMiddle	= [[aView window] convertPointToScreen:[aView convertPoint:NSMakePoint(NSMidX([aView bounds]), NSMidY([aView bounds])) toView:nil]];
+	NSString		*theAsk		= [aFolder stringByAppendingPathComponent:@"fingers.scroll"],
+					*theAnswer	= [aFolder stringByAppendingPathComponent:@"fingers.done"],
+					*theText	= nil;
+	const double	theEnd		= Now() + 20.0;
+
+	if (aFolder == nil)
+		return -1;
+	[[NSFileManager defaultManager] removeItemAtPath:theAnswer error:NULL];
+	[[NSString stringWithFormat:@"%.0f %.0f %s\n", theMiddle.x, NSMaxY([[[NSScreen screens] firstObject] frame]) - theMiddle.y, someSteps]
+		writeToFile:theAsk atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	while (theText == nil && Now() < theEnd)
+	{
+		RunFor(0.02);
+		theText = [NSString stringWithContentsOfFile:theAnswer encoding:NSUTF8StringEncoding error:NULL];
+	}
+	[[NSFileManager defaultManager] removeItemAtPath:theAsk error:NULL];
+	[[NSFileManager defaultManager] removeItemAtPath:theAnswer error:NULL];
+	return (theText != nil ? [theText intValue] : -1);
+}
+
+static void WaitForRest(void)	//	until the contents have stood still for half a second, or six seconds are over
+{
+	const double	theEnd	= Now() + 6.0;
+
+	do
+	{
+		RunFor(0.05);
+	} while (Now() < theEnd && gNumMoments > 0 && Now() < gMoments[gNumMoments - 1].itsTime + 0.5);
+}
+
+static void UseMacsOwnClipView(NSScrollView *aScroll)
+{
+	NSView		*theDocument	= [aScroll documentView];
+	NSClipView	*theClip		= [[NSClipView alloc] initWithFrame:[[aScroll contentView] frame]];
+
+	[theClip setDrawsBackground:[aScroll drawsBackground]];
+	[aScroll setContentView:theClip];
+	[aScroll setDocumentView:theDocument];
+}
+
+static void TestFingers(NSString *aFolder)
+{
+	//	With two fingers on a trackpad, or one on a Magic Mouse, the contents follow the fingers, run on once they have lifted,
+	//	and give way a little at the top and at the end, from where they spring back.  Meanwhile the Mac asks the clip view again
+	//	and again how far it may scroll.  The program's answers are on whole pixels, which the Mac could take for an edge.  So
+	//	what happens in the program's clip view is compared with what does in the Mac's own.
+	static const Gesture	theGestures[]	=
+	{
+		{"slowly towards the end",			"3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3",	false},
+		{"with a flick towards the end",	"4 10 20 30 30 30 / 29 28 27 26 25 25 24 23 22 22 21 20 20 19 18 18 17 17 16 16 15 15 14 14 13 13 12 12 12 11 11 11 10 10 10 9 9 9 8 8 8 8 7 7 7 7 6 6 6 6 6 5 5 5 5 5 4 4 4 4 4 4 3 3 3 3 3 3 3 3 2 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",	false},
+		{"with a short flick",				"2 4 6 8 8 8 / 8 8 7 7 7 7 6 6 6 6 6 5 5 5 5 5 4 4 4 4 4 4 3 3 3 3 3 3 3 3 2 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",	false},
+		{"beyond the top",					"-3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3 -3",	false},
+		{"with a flick back from the end",	"-4 -10 -20 -30 -30 -30 / -29 -28 -27 -26 -25 -25 -24 -23 -22 -22 -21 -20 -20 -19 -18 -18 -17 -17 -16 -16 -15 -15 -14 -14 -13 -13 -12 -12 -12 -11 -11 -11 -10 -10 -10 -9 -9 -9 -8 -8 -8 -8 -7 -7 -7 -7 -6 -6 -6 -6 -6 -5 -5 -5 -5 -5 -4 -4 -4 -4 -4 -4 -3 -3 -3 -3 -3 -3 -3 -3 -2 -2 -2 -2 -2 -2 -2 -2 -2 -2 -2 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1",	true},
+		{"beyond the end",					"3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3",	true}
+	};
+	static const CGFloat	theFactors[]	= {1.25, 1.0};
+	const LayoutWay			theWay			= {"as the program does it", [TracedClipView class], [CurvedSpacesScrollCard class], [EvenRows class], true};
+	const unsigned int		theOldNumber	= NumTimesGivenIn();
+	size_t					f,
+							g;
+	int						w;
+	NSInteger				t;
+
+	printf("two fingers on a trackpad, where scroll bars show %s\n", ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
+	for (f = 0; f < sizeof(theFactors)/sizeof(theFactors[0]); f++)
+	for (t = 0; t < 2; t++)
+	for (w = 0; w < 2; w++)	//	the Mac's own clip view first
+	{
+		EvenRows		*theRows	= [[EvenRows alloc] init];
+		NSTabView		*theTabs	= nil;
+		CountingWindow	*theWindow;
+		NSScrollView	*theScroll;
+		NSClipView		*theClip;
+		id				theObserver;
+
+		ChooseLookFactor(theFactors[f]);
+		theWindow = WindowWithTabs(&theWay, theRows, &theTabs);
+		[theTabs selectTabViewItemAtIndex:t];
+		[[theWindow tabs] refresh];
+		theScroll = ScrollViewOn(theTabs);
+		if (w == 0)
+			UseMacsOwnClipView(theScroll);
+		theClip = [theScroll contentView];
+		[theClip setPostsBoundsChangedNotifications:YES];
+		theObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSViewBoundsDidChangeNotification object:theClip queue:nil usingBlock:^(NSNotification *aNotification)
+		{
+			if (gNumMoments < MAX_MOMENTS)
+				gMoments[gNumMoments++] = (ScrollMoment) {Now(), [(NSView *) [aNotification object] bounds].origin.y};
+		}];
+		RunFor(0.3);
+		printf("  %g percent, %s, %s (%s, in %s):  %.2f points of %.2f show, responsive %d %d %d\n", 100.0*theFactors[f], (t == 0 ? "a page" : "a list"), (w == 0 ? "the Mac's own clip view" : "the program's"),
+			[[theClip className] UTF8String], [[theScroll className] UTF8String], NSHeight([theClip bounds]), NSHeight([[theScroll documentView] frame]),
+			[[theScroll class] isCompatibleWithResponsiveScrolling], [[theClip class] isCompatibleWithResponsiveScrolling], [[[theScroll documentView] class] isCompatibleWithResponsiveScrolling]);
+		for (g = 0; g < sizeof(theGestures)/sizeof(theGestures[0]); g++)
+		{
+			NSMutableString	*theSeries		= [NSMutableString string];
+			double			theStart,
+							theLeast,
+							theMost;
+			int				theStatus;
+			unsigned int	i;
+
+			[theClip scrollToPoint:NSMakePoint(0.0, (theGestures[g].itsEndFlag ? NSHeight([[theScroll documentView] frame]) - NSHeight([theClip bounds]) : 0.0))];
+			[theScroll reflectScrolledClipView:theClip];
+			RunFor(0.1);
+			theStart	= [theClip bounds].origin.y;
+			gNumMoments	= 0;
+			gTrace		= [NSMutableString string];
+			[theWindow setNumLayouts:0];
+			theStatus	= MoveFingers(aFolder, theScroll, theGestures[g].itsSteps);
+			if (theStatus != 0)
+			{
+				printf("    this Mac doesn't let the test scroll so (%d)\n", theStatus);
+				break;
+			}
+			WaitForRest();
+			theLeast	= theStart;
+			theMost		= theStart;
+			for (i = 0; i < gNumMoments; i++)
+			{
+				theLeast	= fmin(theLeast, gMoments[i].itsPlace);
+				theMost		= fmax(theMost, gMoments[i].itsPlace);
+				[theSeries appendFormat:@" %.0f:%.5g", 1000.0*(gMoments[i].itsTime - gMoments[0].itsTime), gMoments[i].itsPlace];
+			}
+			printf("    %s:  from %.4f to %.4f, between %.4f and %.4f, %u moves in %.2f s, %u layouts;  %s\n", theGestures[g].itsName, theStart, [theClip bounds].origin.y, theLeast, theMost, gNumMoments,
+				(gNumMoments > 0 ? gMoments[gNumMoments - 1].itsTime - gMoments[0].itsTime : 0.0), [theWindow numLayouts],
+				[[LayoutProblems([theWindow contentView]) componentsJoinedByString:@";  "] UTF8String]);
+			printf("      moments%s\n", [theSeries UTF8String]);
+			if (w == 1)
+				printf("      trace%s\n", [gTrace UTF8String]);
+		}
+		[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
+		[theWindow orderOut:nil];
+	}
+	printf("    given in %u times\n", NumTimesGivenIn() - theOldNumber);
+	ChooseLookFactor(1.0);
+}
+
+
+#pragma mark -
 
 int main(int argc, const char *argv[])
 {
@@ -2466,6 +2659,8 @@ int main(int argc, const char *argv[])
 		printf("the round controls on a Mac:  a screen of %s points, %g pixels for a point;  the program is %s;  scroll bars show %s\n",
 			[NSStringFromSize([[NSScreen mainScreen] frame].size) UTF8String], [[NSScreen mainScreen] backingScaleFactor], ([NSApp isActive] ? "in front" : "not in front"),
 			([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
+		TestFingers(thePictures);	//	(the experiment)
+		return 0;
 
 		for (theDark = 0; theDark < 2; theDark++)
 			for (i = 0; i < 3; i++)

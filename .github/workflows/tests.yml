@@ -48,6 +48,7 @@ on:
           - everything
           - only the Macs
           - only macOS 27
+          - experiment
         default: everything
 
 permissions:
@@ -68,10 +69,42 @@ env:
 
 jobs:
 
+  #   An experiment of version 6.3.18, which the next commit takes away again.
+  experiment:
+    name: Experiment on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}
+    if: inputs.what == 'experiment'
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, xcode-27]
+    timeout-minutes: 30
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Two fingers, with scroll bars that always show
+        if: matrix.system != 'xcode-27'
+        run: |
+          set +e
+          sw_vers
+          bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" 2>&1
+          true
+
+      - name: Two fingers, with scroll bars that show only while one scrolls
+        run: |
+          set +e
+          sw_vers
+          defaults write -g AppleShowScrollBars -string WhenScrolling
+          bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" 2>&1
+          true
+
   linux:
     name: Tests on Linux
     #   A pull request from a branch of this repository is already tested by its push.
-    if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    if: ${{ inputs.what != 'experiment' && !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -110,7 +143,7 @@ jobs:
   #   with a trackpad.  The other is as GitHub gives it:  light, with scroll bars that always show.
   macos:
     name: Tests and build on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    if: inputs.what != 'experiment' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ${{ matrix.system }}
     strategy:
       fail-fast: false
@@ -449,7 +482,7 @@ jobs:
   #   most people have one, and two more do both on macOS 27.
   explanations:
     name: Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    if: inputs.what != 'experiment' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ${{ matrix.system }}
     strategy:
       fail-fast: false
@@ -486,7 +519,7 @@ jobs:
 
   breakages:
     name: Deliberate breakages (part ${{ matrix.part }} of 6)
-    if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    if: ${{ inputs.what != 'experiment' && !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     #   The 111 breakages, four at a time, took 34 to 37 minutes on 21 December
     #   2026, and the 212 of version 6.3.12 took 93.  The 279 of version 6.3.13, with
