@@ -19,6 +19,9 @@
 #define LIST_NARROW_GAP		 4.0
 #define TEXT_BOX_MARGIN		12.0
 #define TAB_BAR_MARGIN		 3.0	//	between the bar's edge and its tabs
+#define POPOVER_MARGIN		40.0	//	a popover's contents leave this much of the screen free, each way
+#define ROW_CORNER			 9.0	//	a list's chosen row
+#define ROW_MARGIN			 4.0	//	between a list's column headings and the columns' edges
 
 
 NSColor *LookNSColor(
@@ -192,6 +195,7 @@ static void FillPressed(
 @interface CurvedSpacesButtonCell : NSButtonCell
 @property (nonatomic) RoundButtonKind	roundKind;
 @property (nonatomic) BOOL				mainButton;
+@property (nonatomic) BOOL				tinted;
 - (NSRect)markRectForFrame:(NSRect)aFrame;
 - (NSBezierPath *)outlineInFrame:(NSRect)aFrame;
 @end
@@ -203,12 +207,18 @@ static void FillPressed(
 	return [self mainButton] || [[self keyEquivalent] isEqualToString:@"\r"];
 }
 
+- (bool)showsThatItIsOn
+{
+	//	The Mac turns over the state of a button that springs back, too, at each press.  It means nothing there.
+	return [self state] != NSControlStateValueOff && ([self roundKind] != RoundButtonPush || [self showsStateBy] != NSNoCellMask);
+}
+
 - (NSFont *)nameFont
 {
 	NSFont	*theFont	= ([self font] != nil ? [self font] : [NSFont systemFontOfSize:LOOK_TEXT_SIZE]);
 
 	//	A button's name is a little heavier than a box's.
-	return ([self roundKind] == RoundButtonBox || [self roundKind] == RoundButtonRadio ? theFont :
+	return ([self roundKind] == RoundButtonBox || [self roundKind] == RoundButtonRadio || [self roundKind] == RoundButtonLink ? theFont :
 			[NSFont systemFontOfSize:[theFont pointSize]
 				weight:([self roundKind] == RoundButtonTab && [self state] == NSControlStateValueOn ? NSFontWeightSemibold : NSFontWeightMedium)]);
 }
@@ -264,6 +274,9 @@ static void FillPressed(
 		}
 		case RoundButtonTab:
 			return NSMakeSize(theName.width + 2.0*PILL_TIGHT_MARGIN, LOOK_PILL_HEIGHT - 2.0*TAB_BAR_MARGIN);
+
+		case RoundButtonLink:
+			return NSMakeSize(theName.width + 2.0*PILL_TIGHT_MARGIN, theName.height + 6.0);
 
 		case RoundButtonPush:
 		default:
@@ -352,7 +365,7 @@ static void FillPressed(
 
 - (void)drawWithFrame:(NSRect)aFrame inView:(NSView *)aView
 {
-	const bool	theOnFlag	= ([self state] != NSControlStateValueOff);
+	const bool	theOnFlag	= [self showsThatItIsOn];
 
 	DrawDimmed( ! [self isEnabled], ^{
 		LookColor	theColor		= LookButton,
@@ -366,7 +379,23 @@ static void FillPressed(
 			return;
 		}
 
-		if (theOnFlag)
+		if ([self roundKind] == RoundButtonLink)
+		{
+			//	Its name in the main color, underlined
+			const NSRect	theName		= [self nameRectForFrame:aFrame];
+			const NSSize	theSize		= TextSize([self title], [self nameFont], 0.0);
+			const CGFloat	theLength	= fmin(theSize.width, NSWidth(theName)),
+							theLower	= 0.5*theSize.height - 1.5;
+
+			if ([self isHighlighted])
+				FillPressed([self outlineInFrame:aFrame], [NSColor clearColor], LookNSColor(LookText), true);
+			DrawText([self title], [self nameFont], LookNSColor(LookMain), NSTextAlignmentCenter, theName);
+			[LookNSColor(LookMain) setFill];
+			NSRectFill(OnPixels(NSMakeRect(NSMidX(theName) - 0.5*theLength, NSMidY(theName) + ([aView isFlipped] ? theLower : -theLower - 1.0), theLength, 1.0), aView));
+			return;
+		}
+
+		if (theOnFlag || [self tinted])
 			theColor = LookChosen,	theTextColor = LookChosenText;
 		else if ([self roundKind] == RoundButtonTab)
 			theTextColor = LookQuietText;
@@ -407,14 +436,14 @@ static void FillPressed(
 
 + (instancetype)roundButtonOfKind:(RoundButtonKind)aKind title:(NSString *)aTitle target:(id)aTarget action:(SEL)anAction
 {
-	static const NSButtonType	theTypes[4]	= {NSButtonTypeMomentaryPushIn, NSButtonTypeSwitch, NSButtonTypeRadio, NSButtonTypeRadio};
+	static const NSButtonType	theTypes[5]	= {NSButtonTypeMomentaryPushIn, NSButtonTypeSwitch, NSButtonTypeRadio, NSButtonTypeRadio, NSButtonTypeMomentaryPushIn};
 	CurvedSpacesButton			*theButton	= [[self alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, LOOK_PILL_HEIGHT)];
 
 	if ( ! [[theButton cell] isKindOfClass:[CurvedSpacesButtonCell class]] )
 		[theButton setCell:[[CurvedSpacesButtonCell alloc] initTextCell:@""]];
 	[(CurvedSpacesButtonCell *) [theButton cell] setRoundKind:aKind];
 	[theButton setButtonType:theTypes[aKind]];
-	if (aKind == RoundButtonPush || aKind == RoundButtonTab)
+	if (aKind == RoundButtonPush || aKind == RoundButtonTab || aKind == RoundButtonLink)
 		[theButton setBezelStyle:NSBezelStyleRounded];
 	[theButton setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE]];
 	[theButton setTitle:(aTitle != nil ? aTitle : @"")];
@@ -445,9 +474,25 @@ static void FillPressed(
 	return [self roundButtonOfKind:RoundButtonTab title:aTitle target:aTarget action:anAction];
 }
 
++ (instancetype)linkWithTitle:(NSString *)aTitle target:(id)aTarget action:(SEL)anAction
+{
+	return [self roundButtonOfKind:RoundButtonLink title:aTitle target:aTarget action:anAction];
+}
+
 - (RoundButtonKind)roundKind
 {
 	return [(CurvedSpacesButtonCell *) [self cell] roundKind];
+}
+
+- (BOOL)tinted
+{
+	return [(CurvedSpacesButtonCell *) [self cell] tinted];
+}
+
+- (void)setTinted:(BOOL)aTintedFlag
+{
+	[(CurvedSpacesButtonCell *) [self cell] setTinted:aTintedFlag];
+	[self setNeedsDisplay:YES];
 }
 
 - (BOOL)mainButton
@@ -957,6 +1002,98 @@ static void FillPressed(
 @end
 
 
+#define PROGRESS_BAR_HEIGHT	 6.0
+#define PROGRESS_BAR_PART	 0.25	//	of the bar goes to and fro while nobody knows how far the work is,
+#define PROGRESS_BAR_PERIOD	 2.0	//	in so many seconds
+#define PROGRESS_BAR_RATE	30.0	//	pictures a second
+
+@implementation CurvedSpacesProgressBar
+{
+	NSTimer	*itsTimer;	//	only while a part of it goes to and fro
+}
+
+- (instancetype)initWithFrame:(NSRect)aFrame
+{
+	self = [super initWithFrame:aFrame];
+	if (self != nil)
+	{
+		_doubleValue = -1.0;
+		[self setAccessibilityElement:YES];
+		[self setAccessibilityRole:NSAccessibilityProgressIndicatorRole];
+		[self setAccessibilityMinValue:@0.0];
+		[self setAccessibilityMaxValue:@1.0];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[itsTimer invalidate];
+}
+
+- (void)setDoubleValue:(double)aValue
+{
+	_doubleValue = (aValue >= 0.0 ? fmin(aValue, 1.0) : -1.0);	//	(-1.0 also for what is no number)
+	[self setAccessibilityValue:(_doubleValue >= 0.0 ? @(_doubleValue) : nil)];
+	[self setNeedsDisplay:YES];
+	[self moveOrStand];
+}
+
+- (void)viewDidMoveToWindow
+{
+	[super viewDidMoveToWindow];
+	[self moveOrStand];
+}
+
+- (void)moveOrStand
+{
+	const bool								theMoveFlag	= (_doubleValue < 0.0 && [self window] != nil
+														&& ! [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]);
+	__weak typeof(self)						theBar		= self;
+
+	if (theMoveFlag == (itsTimer != nil))
+		return;
+	[itsTimer invalidate];
+	itsTimer = nil;
+	if (theMoveFlag)
+	{
+		itsTimer = [NSTimer timerWithTimeInterval:1.0/PROGRESS_BAR_RATE repeats:YES block:^(NSTimer *aTimer)
+		{
+			if (theBar == nil)
+				[aTimer invalidate];
+			[theBar setNeedsDisplay:YES];
+		}];
+		[[NSRunLoop mainRunLoop] addTimer:itsTimer forMode:NSRunLoopCommonModes];
+	}
+}
+
+- (void)drawRect:(NSRect)aDirtyRect
+{
+	const NSRect	theTrack	= CenteredInHeight([self bounds], fmin(PROGRESS_BAR_HEIGHT, NSHeight([self bounds])));
+	NSRect			thePart		= theTrack;
+
+	[LookNSColor(LookThinLine) setFill];
+	[Pill(theTrack) fill];
+	if (_doubleValue >= 0.0)
+	{
+		if (_doubleValue == 0.0)
+			return;
+		thePart.size.width = fmax(_doubleValue * NSWidth(theTrack), NSHeight(theTrack));	//	a dot at the least
+	}
+	else
+	{
+		thePart.size.width	= PROGRESS_BAR_PART * NSWidth(theTrack);
+		if (itsTimer != nil)
+			thePart.origin.x += (0.5 - 0.5*cos(2.0*M_PI * fmod(CFAbsoluteTimeGetCurrent(), PROGRESS_BAR_PERIOD) / PROGRESS_BAR_PERIOD))
+								* (NSWidth(theTrack) - NSWidth(thePart));
+	}
+	[LookNSColor(LookMain) setFill];
+	[Pill(thePart) fill];
+}
+
+@end
+
+
 @implementation CurvedSpacesThinLine
 
 - (void)drawRect:(NSRect)aDirtyRect
@@ -977,11 +1114,9 @@ static void FillPressed(
 	{
 		const CGFloat	theWidth	= NSWidth(aFrame),
 						theHeight	= NSHeight(aFrame);
-		NSTextField		*theLabel	= [NSTextField labelWithString:aTitle];
+		NSTextField		*theLabel	= LookHeading(aTitle, LOOK_TEXT_SIZE);
 
 		_title = [aTitle copy];
-		[theLabel setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE weight:NSFontWeightSemibold]];
-		[theLabel setTextColor:LookNSColor(LookText)];
 		[theLabel setFrame:NSMakeRect(LOOK_CARD_CORNER, theHeight - CARD_HEADING_HEIGHT + 4.0, theWidth - 2.0*LOOK_CARD_CORNER, 18.0)];
 		[theLabel setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
 		[self addSubview:theLabel];
@@ -1065,3 +1200,612 @@ static void FillPressed(
 }
 
 @end
+
+#pragma mark -
+#pragma mark windows, and the lists and texts in them
+
+@implementation CurvedSpacesWindowView
+{
+	NSSize	itsSmallestSize;	//	the contents' own, before they are shown larger
+}
+
+static CGFloat FactorForWindow(
+	NSWindow	*aWindow,
+	NSSize		aSmallestSize)
+{
+	NSScreen		*theScreen	= ([aWindow screen] != nil ? [aWindow screen] : [NSScreen mainScreen]);
+	const NSSize	theRoom		= [theScreen visibleFrame].size,
+					theBorder	= [aWindow frameRectForContentRect:NSZeroRect].size;
+
+	return (theScreen == nil ? ChosenLookFactor() :
+		LookFactorInSteps(aSmallestSize.width, aSmallestSize.height, theRoom.width - theBorder.width, theRoom.height - theBorder.height, ChosenLookFactor()));
+}
+
+static void GiveWindowRoom(
+	NSWindow	*aWindow,
+	NSSize		aSmallestSize,	//	of its contents, in points on the screen,
+	NSSize		aSize)			//	and the one that they want now
+{
+	//	The window keeps its top left corner, and stays on the screen.
+	NSScreen		*theScreen	= ([aWindow screen] != nil ? [aWindow screen] : [NSScreen mainScreen]);
+	NSRect			theFrame	= [aWindow frame];
+	const CGFloat	theTop		= NSMaxY(theFrame);
+
+	[aWindow setContentMinSize:aSmallestSize];
+	if ([aWindow styleMask] & NSWindowStyleMaskFullScreen)
+		return;
+	theFrame.size		= [aWindow frameRectForContentRect:(NSRect){NSZeroPoint, aSize}].size;
+	theFrame.origin.y	= theTop - NSHeight(theFrame);
+	if (theScreen != nil)
+		theFrame = FrameInRoom(theFrame, [aWindow frameRectForContentRect:(NSRect){NSZeroPoint, aSmallestSize}].size, [theScreen visibleFrame]);
+	[aWindow setFrame:theFrame display:[aWindow isVisible]];
+}
+
++ (instancetype)putView:(NSView *)aView inWindow:(NSWindow *)aWindow smallestSize:(NSSize)aSmallestSize
+{
+	CurvedSpacesWindowView	*theContents	= [[self alloc] initWithView:aView factor:FactorForWindow(aWindow, aSmallestSize)];
+	const NSSize			theSize			= [theContents frame].size;
+
+	theContents->itsSmallestSize = aSmallestSize;
+	SetPlainLook(aWindow);
+	[aWindow setContentMinSize:[theContents smallestContentSize]];
+	[aWindow setContentView:theContents];
+	[aWindow setContentSize:theSize];
+
+	for (NSNotificationName theName in @[LookFactorDidChangeNotification, NSApplicationDidChangeScreenParametersNotification])
+		[[NSNotificationCenter defaultCenter] addObserver:theContents selector:@selector(sizeMayHaveChanged:) name:theName object:nil];
+
+	return theContents;
+}
+
+- (void)dealloc
+{
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (NSSize)smallestContentSize
+{
+	return NSMakeSize(ceil([self factor] * itsSmallestSize.width - 1.0e-6), ceil([self factor] * itsSmallestSize.height - 1.0e-6));
+}
+
+- (void)sizeMayHaveChanged:(NSNotification *)aNotification
+{
+	//	The window shows as much as it did, if the screen has the room.
+	const NSSize	theOwnSize	= [self bounds].size;
+	const CGFloat	theFactor	= FactorForWindow([self window], itsSmallestSize);
+
+	if ([self window] == nil || fabs(theFactor - [self factor]) < 1.0e-6)
+		return;
+	[self setFactor:theFactor];
+	GiveWindowRoom([self window], [self smallestContentSize],
+		NSMakeSize(ceil(theFactor * theOwnSize.width - 1.0e-6), ceil(theFactor * theOwnSize.height - 1.0e-6)));
+}
+
+@end
+
+
+@implementation CurvedSpacesBarView
+{
+	NSView					*itsView;
+	CurvedSpacesScaledView	*itsBar;
+	CGFloat					itsBarHeight,	//	its own, before it's shown larger
+							itsSmallestBarWidth;
+	NSSize					itsSmallestViewSize;
+}
+
++ (instancetype)putView:(NSView *)aView withBar:(NSView *)aBar inWindow:(NSWindow *)aWindow
+	smallestViewSize:(NSSize)aViewSize smallestBarWidth:(CGFloat)aBarWidth
+{
+	CurvedSpacesBarView	*theContents	= [[self alloc] initWithFrame:[[aWindow contentView] bounds]];
+	NSSize				theSize			= [[aWindow contentView] bounds].size;
+
+	theContents->itsView				= aView;
+	theContents->itsBarHeight			= NSHeight([aBar frame]);
+	theContents->itsSmallestBarWidth	= aBarWidth;
+	theContents->itsSmallestViewSize	= aViewSize;
+	theContents->itsBar					= [[CurvedSpacesScaledView alloc] initWithView:aBar factor:1.0];
+	[theContents addSubview:aView];
+	[theContents addSubview:theContents->itsBar];
+	[theContents->itsBar setFactor:[theContents factorInWindow:aWindow]];
+
+	SetPlainLook(aWindow);
+	theSize = NSMakeSize(fmax(theSize.width, [theContents smallestContentSize].width), fmax(theSize.height, [theContents smallestContentSize].height));
+	[aWindow setContentMinSize:[theContents smallestContentSize]];
+	[aWindow setContentView:theContents];
+	[aWindow setContentSize:theSize];
+	[theContents layOutParts];
+
+	for (NSNotificationName theName in @[LookFactorDidChangeNotification, NSApplicationDidChangeScreenParametersNotification])
+		[[NSNotificationCenter defaultCenter] addObserver:theContents selector:@selector(sizeMayHaveChanged:) name:theName object:nil];
+
+	return theContents;
+}
+
+- (void)dealloc
+{
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (CGFloat)factorInWindow:(NSWindow *)aWindow
+{
+	return FactorForWindow(aWindow, NSMakeSize(itsSmallestBarWidth, itsBarHeight + itsSmallestViewSize.height));
+}
+
+- (NSSize)smallestContentSize
+{
+	return NSMakeSize(	ceil(fmax([itsBar factor] * itsSmallestBarWidth, itsSmallestViewSize.width) - 1.0e-6),
+						ceil([itsBar factor] * itsBarHeight + itsSmallestViewSize.height - 1.0e-6));
+}
+
+- (void)layOutParts
+{
+	const NSSize	theSize		= [self bounds].size;
+	const CGFloat	theHeight	= ceil([itsBar factor] * itsBarHeight - 1.0e-6);
+
+	[itsBar setFrame:NSMakeRect(0.0, 0.0, theSize.width, theHeight)];
+	[itsView setFrame:NSMakeRect(0.0, theHeight, theSize.width, fmax(0.0, theSize.height - theHeight))];
+}
+
+- (void)resizeSubviewsWithOldSize:(NSSize)anOldSize
+{
+	[self layOutParts];
+}
+
+- (void)sizeMayHaveChanged:(NSNotification *)aNotification
+{
+	const CGFloat	theFactor	= [self factorInWindow:[self window]];
+
+	if ([self window] == nil || fabs(theFactor - [itsBar factor]) < 1.0e-6)
+		return;
+	[itsBar setFactor:theFactor];
+	GiveWindowRoom([self window], [self smallestContentSize],
+		NSMakeSize(	fmax(NSWidth([self bounds]), [self smallestContentSize].width),
+					fmax(NSHeight([self bounds]), [self smallestContentSize].height)));
+	[self layOutParts];
+}
+
+@end
+
+void PutWhereItWas(
+	NSWindow	*aWindow,
+	NSString	*aName)
+{
+	NSString		*theName	= [aName stringByAppendingString:@" in the round look"];
+	const NSSize	theSmallest	= [aWindow contentMinSize];
+	NSSize			theSize;
+
+	if ( ! [aWindow setFrameUsingName:theName] )
+		[aWindow center];
+	else
+	{
+		theSize = [aWindow contentRectForFrameRect:[aWindow frame]].size;
+		if (theSize.width < theSmallest.width || theSize.height < theSmallest.height)
+			GiveWindowRoom(aWindow, theSmallest, NSMakeSize(fmax(theSize.width, theSmallest.width), fmax(theSize.height, theSmallest.height)));
+	}
+	[aWindow setFrameAutosaveName:theName];
+}
+
+
+@implementation CurvedSpacesLabel
+
+- (BOOL)wantsUpdateLayer
+{
+	return NO;
+}
+
+@end
+
+NSTextField *LookLabel(
+	NSString	*aText,
+	CGFloat		aSize,
+	LookColor	aColor,
+	bool		aWrapFlag)
+{
+	NSTextField	*theLabel	= (aWrapFlag ? [CurvedSpacesLabel wrappingLabelWithString:aText] : [CurvedSpacesLabel labelWithString:aText]);
+
+	[theLabel setSelectable:NO];
+	[theLabel setFont:[NSFont systemFontOfSize:aSize]];
+	[theLabel setTextColor:LookNSColor(aColor)];
+	return theLabel;
+}
+
+NSTextField *LookHeading(
+	NSString	*aText,
+	CGFloat		aSize)
+{
+	NSTextField	*theLabel	= LookLabel(aText, aSize, LookText, false);
+
+	[theLabel setFont:[NSFont systemFontOfSize:aSize weight:NSFontWeightSemibold]];
+	return theLabel;
+}
+
+
+@interface CurvedSpacesRowLabelCell : NSTextFieldCell
+@end
+
+@implementation CurvedSpacesRowLabelCell
+
+- (NSRect)drawingRectForBounds:(NSRect)aFrame
+{
+	//	A list gives the label the row's whole height, and the Mac would write at its top.
+	return CenteredInHeight([super drawingRectForBounds:aFrame], fmin(TextSize(@"Ag", [self font], 0.0).height, NSHeight(aFrame)));
+}
+
+@end
+
+@interface CurvedSpacesRowLabel : CurvedSpacesLabel
+@end
+
+@implementation CurvedSpacesRowLabel
+
++ (Class)cellClass
+{
+	return [CurvedSpacesRowLabelCell class];
+}
+
+@end
+
+NSTextField *LookRowLabel(
+	NSString	*aText,
+	LookColor	aColor)
+{
+	CurvedSpacesRowLabel	*theLabel	= [[CurvedSpacesRowLabel alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 24.0)];
+
+	[theLabel setBordered:NO];
+	[theLabel setBezeled:NO];
+	[theLabel setDrawsBackground:NO];
+	[theLabel setEditable:NO];
+	[theLabel setSelectable:NO];
+	[theLabel setFont:[NSFont systemFontOfSize:LOOK_TEXT_SIZE]];
+	[theLabel setTextColor:LookNSColor(aColor)];
+	[[theLabel cell] setLineBreakMode:NSLineBreakByTruncatingTail];
+	[[theLabel cell] setUsesSingleLineMode:YES];
+	[theLabel setStringValue:aText];
+	return theLabel;
+}
+
+
+#pragma mark -
+#pragma mark the places in a window's rows
+
+NSRect InRow(
+	CGFloat	x,
+	CGFloat	y,
+	CGFloat	aWidth,
+	CGFloat	aHeight,
+	CGFloat	aRowHeight)
+{
+	return NSMakeRect(x, y + floor(0.5 * (aRowHeight - aHeight)), aWidth, aHeight);
+}
+
+NSRect InPillRow(
+	CGFloat	x,
+	CGFloat	y,
+	CGFloat	aWidth)
+{
+	return InRow(x, y, aWidth, LOOK_PILL_HEIGHT, LOOK_PILL_ROW);
+}
+
+NSRect InLineRow(
+	CGFloat	x,
+	CGFloat	y,
+	CGFloat	aWidth)
+{
+	return InRow(x, y, aWidth, LOOK_LINE_HEIGHT, LOOK_LINE_ROW);
+}
+
+NSRect LabelInRow(
+	CGFloat	x,
+	CGFloat	y,
+	CGFloat	aWidth,
+	CGFloat	aRowHeight)
+{
+	return NSMakeRect(x, y + floor(0.5 * aRowHeight) - 10.0, aWidth, 18.0);
+}
+
+NSRect NoteInRow(
+	CGFloat	x,
+	CGFloat	y,
+	CGFloat	aWidth,
+	CGFloat	aRowHeight)
+{
+	return NSMakeRect(x, y + floor(0.5 * aRowHeight) - 9.0, aWidth, LOOK_NOTE_LINE + 1.0);
+}
+
+CGFloat HeightOfNote(
+	unsigned int	aNumLines)
+{
+	return aNumLines * LOOK_NOTE_LINE + 1.0;
+}
+
+NSRect NoteBelow(
+	CGFloat			x,
+	CGFloat			*y,
+	CGFloat			aWidth,
+	unsigned int	aNumLines)
+{
+	//	A note right below a row, with a little room below it
+	*y -= HeightOfNote(aNumLines) + LOOK_NOTE_GAP;
+	return NSMakeRect(x, *y + LOOK_NOTE_GAP, aWidth, HeightOfNote(aNumLines));
+}
+
+CGFloat HeightOfLabel(
+	NSTextField	*aLabel,
+	CGFloat		aWidth)
+{
+	return ceil([[aLabel cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, aWidth, 10000.0)].height);
+}
+
+
+#pragma mark -
+#pragma mark panels around lists and texts
+
+@implementation CurvedSpacesScrollCard
+{
+	CGFloat	itsCorner;
+}
+
+- (instancetype)initWithFrame:(NSRect)aFrame scrollView:(NSScrollView *)aScrollView corner:(CGFloat)aCorner
+{
+	self = [super initWithFrame:aFrame];
+	if (self != nil)
+	{
+		itsCorner = aCorner;
+		[aScrollView setBorderType:NSNoBorder];
+		[aScrollView setDrawsBackground:NO];
+		[aScrollView setFrame:NSInsetRect([self bounds], SCROLL_CARD_MARGIN, SCROLL_CARD_MARGIN)];
+		[aScrollView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+		[self addSubview:aScrollView];
+	}
+	return self;
+}
+
+- (void)drawRect:(NSRect)aDirtyRect
+{
+	NSBezierPath	*theShape	= [NSBezierPath bezierPathWithRoundedRect:NSInsetRect([self bounds], 0.5, 0.5) xRadius:itsCorner yRadius:itsCorner];
+
+	[LookNSColor(LookPanel) setFill];
+	[theShape fill];
+	[theShape setLineWidth:1.0];
+	[LookNSColor(LookThinLine) setStroke];
+	[theShape stroke];
+}
+
+@end
+
+
+@interface CurvedSpacesListHeader : NSTableHeaderView
+@end
+
+@implementation CurvedSpacesListHeader
+
+- (void)drawRect:(NSRect)aDirtyRect
+{
+	//	The headings in quiet letters, an arrow at the one that the list is sorted by, and a thin line under them.
+	//	The rows scroll below them, so the panel's color covers those.
+	NSTableView			*theTable	= [self tableView];
+	NSSortDescriptor	*theOrder	= [[theTable sortDescriptors] firstObject];
+	NSFont				*theFont	= [NSFont systemFontOfSize:LOOK_NOTE_SIZE weight:NSFontWeightMedium];
+	const CGFloat		theDown		= ([self isFlipped] ? 1.0 : -1.0);	//	where the page's lower end is
+	NSInteger			i;
+
+	[LookNSColor(LookPanel) setFill];
+	NSRectFill([self bounds]);
+	for (i = 0; i < [theTable numberOfColumns]; i++)
+	{
+		NSTableColumn	*theColumn	= [[theTable tableColumns] objectAtIndex:(NSUInteger) i];
+		const NSRect	theFrame	= NSInsetRect([self headerRectOfColumn:i], ROW_MARGIN, 0.0);
+		NSString		*theTitle	= [theColumn title];
+
+		if ([theColumn isHidden] || NSWidth(theFrame) < 4.0)
+			continue;
+		DrawText(theTitle, theFont, LookNSColor(LookQuietText), NSTextAlignmentLeft, theFrame);
+		if (theOrder != nil && [[theOrder key] isEqualToString:[[theColumn sortDescriptorPrototype] key]])
+		{
+			const CGFloat	x			= fmin(NSMinX(theFrame) + TextSize(theTitle, theFont, 0.0).width + 10.0, NSMaxX(theFrame) - 4.0),
+							y			= NSMidY(theFrame),
+							theTip		= ([theOrder ascending] ? -1.75 : 1.75) * theDown;
+			NSBezierPath	*theArrow	= [NSBezierPath bezierPath];
+
+			[theArrow moveToPoint:NSMakePoint(x - 3.5, y - theTip)];
+			[theArrow lineToPoint:NSMakePoint(x, y + theTip)];
+			[theArrow lineToPoint:NSMakePoint(x + 3.5, y - theTip)];
+			[theArrow setLineWidth:1.6];
+			[theArrow setLineCapStyle:NSLineCapStyleRound];
+			[theArrow setLineJoinStyle:NSLineJoinStyleRound];
+			[LookNSColor(LookQuietText) setStroke];
+			[theArrow stroke];
+		}
+	}
+	[LookNSColor(LookThinLine) setFill];
+	NSRectFill(NSMakeRect(NSMinX([self bounds]), ([self isFlipped] ? NSMaxY([self bounds]) - 1.0 : NSMinY([self bounds])), NSWidth([self bounds]), 1.0));
+}
+
+@end
+
+
+@implementation CurvedSpacesRowView
+
+- (void)drawBackgroundInRect:(NSRect)aDirtyRect
+{
+	//	Nothing, but for a heading, which stands over the rows that scroll below it.
+	if ( ! [self isGroupRowStyle] )
+		return;
+	[LookNSColor(LookPanel) setFill];
+	NSRectFill([self bounds]);
+}
+
+- (void)drawSelectionInRect:(NSRect)aDirtyRect
+{
+	const CGFloat	theCorner	= fmin(ROW_CORNER, 0.5*NSHeight([self bounds]) - 1.0);
+
+	[LookNSColor(LookChosen) setFill];
+	[[NSBezierPath bezierPathWithRoundedRect:NSInsetRect([self bounds], 1.0, 1.0) xRadius:theCorner yRadius:theCorner] fill];
+}
+
+- (void)drawSeparatorInRect:(NSRect)aDirtyRect
+{
+}
+
+- (NSBackgroundStyle)interiorBackgroundStyle
+{
+	return NSBackgroundStyleNormal;	//	the letters keep their color, which reads well on the chosen one too
+}
+
+@end
+
+void SetPlainList(
+	NSTableView	*aTable)
+{
+	[aTable setStyle:NSTableViewStylePlain];
+	[aTable setUsesAlternatingRowBackgroundColors:NO];
+	[aTable setGridStyleMask:NSTableViewGridNone];
+	[aTable setBackgroundColor:[NSColor clearColor]];
+	if ([aTable headerView] != nil)
+		[aTable setHeaderView:[[CurvedSpacesListHeader alloc] initWithFrame:NSMakeRect(0.0, 0.0, NSWidth([aTable frame]), 26.0)]];
+	[aTable setCornerView:nil];
+	[[aTable enclosingScrollView] setDrawsBackground:NO];
+}
+
+
+#pragma mark -
+#pragma mark for the tests, for windows without the room and for popovers
+
+NSString *TextCutOff(
+	NSView	*aControl)
+{
+	const NSSize	theSize	= [aControl bounds].size;
+
+	if ([aControl isKindOfClass:[CurvedSpacesPopUpButton class]])
+	{
+		NSPopUpButton	*theList	= (NSPopUpButton *) aControl;
+		NSString		*theLongest	= [theList title];
+
+		if ([[theList cell] cellSize].width <= theSize.width + 0.5)
+			return nil;
+		if ( ! [theList pullsDown] )
+			for (NSMenuItem *theItem in [theList itemArray])
+				if (TextSize([theItem title], [theList font], 0.0).width > TextSize(theLongest, [theList font], 0.0).width)
+					theLongest = [theItem title];
+		return theLongest;
+	}
+	if ([aControl isKindOfClass:[CurvedSpacesButton class]])
+	{
+		CurvedSpacesButton		*theButton	= (CurvedSpacesButton *) aControl;
+		CurvedSpacesButtonCell	*theCell	= (CurvedSpacesButtonCell *) [theButton cell];
+		NSSize					theNeed		= [theCell cellSizeForBounds:[theButton bounds]];
+
+		if ([theButton roundKind] == RoundButtonPush && [[theButton title] length] > 1)	//	(its margins may be smaller)
+			theNeed.width += 2.0*PILL_TIGHT_MARGIN - 2.0*PILL_TEXT_MARGIN;
+		if ([theButton roundKind] == RoundButtonPush || [theButton roundKind] == RoundButtonTab)
+			theNeed.height = TextSize([theButton title], [theCell nameFont], 0.0).height;
+		return (theNeed.width <= theSize.width + 0.5 && theNeed.height <= theSize.height + 0.5 ? nil : [theButton title]);
+	}
+	if ([aControl isKindOfClass:[NSTextField class]] && ! [(NSTextField *) aControl isEditable] && [[(NSTextField *) aControl stringValue] length] > 0)
+	{
+		NSTextField		*theLabel	= (NSTextField *) aControl;
+		const bool		theWrapFlag	= [[theLabel cell] wraps];
+		const NSSize	theNeed		= [[theLabel cell] cellSizeForBounds:NSMakeRect(0.0, 0.0, (theWrapFlag ? theSize.width : 1.0e5), 1.0e5)];
+
+		if (theNeed.width <= theSize.width + 0.5 && theNeed.height <= theSize.height + 0.5)
+			return nil;
+		//	(A text that is cut short on purpose has all of itself in its explanation, see ExplainTextCutShort().)
+		return ([[theLabel explanation] rangeOfString:[theLabel stringValue]].length > 0 ? nil : [theLabel stringValue]);
+	}
+	return nil;
+}
+
+NSView *ViewInLookSize(
+	NSView	*aView,
+	NSSize	aRoom)
+{
+	const NSSize			theOwnSize	= [aView frame].size;
+	const CGFloat			theFactor	= LookFactorInSteps(theOwnSize.width, theOwnSize.height, aRoom.width, aRoom.height, ChosenLookFactor());
+	const NSSize			theWhole	= NSMakeSize(ceil(theFactor * theOwnSize.width - 1.0e-6), ceil(theFactor * theOwnSize.height - 1.0e-6)),
+							theSize		= ScrollingSize(theWhole, aRoom, ScrollBarWidth());
+	CurvedSpacesScaledView	*theView	= [[CurvedSpacesScaledView alloc] initWithView:aView factor:theFactor];
+	NSScrollView			*theScroll;
+
+	[theView setKeepsSize:YES];
+	[theView setFrameSize:theWhole];
+	if (NSEqualSizes(theSize, theWhole))
+		return theView;
+
+	theScroll = [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, theSize}];
+	[theScroll setHasVerticalScroller:YES];
+	[theScroll setHasHorizontalScroller:YES];
+	[theScroll setAutohidesScrollers:YES];
+	[theScroll setBorderType:NSNoBorder];
+	[theScroll setDrawsBackground:NO];
+	[theScroll setDocumentView:theView];
+	[theScroll tile];
+	[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, theWhole.height - NSHeight([[theScroll contentView] bounds]))];	//	its top first
+	[theScroll reflectScrolledClipView:[theScroll contentView]];
+	return theScroll;
+}
+
+
+@interface CurvedSpacesPageGround : NSView	//	the page's color, behind other views
+@end
+
+@implementation CurvedSpacesPageGround
+
+- (void)drawRect:(NSRect)aDirtyRect
+{
+	[LookNSColor(LookPage) setFill];
+	NSRectFill([self bounds]);
+}
+
+- (NSView *)hitTest:(NSPoint)aPoint
+{
+	return nil;	//	a click there is its window's own matter
+}
+
+@end
+
+
+@interface CurvedSpacesPopoverView : NSView
+@end
+
+@implementation CurvedSpacesPopoverView
+
+- (void)drawRect:(NSRect)aDirtyRect
+{
+	[LookNSColor(LookPage) setFill];
+	NSRectFill([self bounds]);
+}
+
+- (void)viewDidMoveToWindow
+{
+	//	The arrow belongs to the Mac's own view around the contents, the outermost in the popover's window.  It
+	//	gets a ground of the page's color, which the Mac cuts to the popover's shape.
+	NSView	*theOutermost	= self,
+			*theGround;
+
+	[super viewDidMoveToWindow];
+	if ([self window] == nil)
+		return;
+	while ([theOutermost superview] != nil)
+		theOutermost = [theOutermost superview];
+	if (theOutermost == self)
+		return;
+	for (NSView *theView in [theOutermost subviews])
+		if ([theView isKindOfClass:[CurvedSpacesPageGround class]])
+			return;
+	theGround = [[CurvedSpacesPageGround alloc] initWithFrame:[theOutermost bounds]];
+	[theGround setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+	[theOutermost addSubview:theGround positioned:NSWindowBelow relativeTo:nil];
+}
+
+@end
+
+NSView *PopoverContents(
+	NSView	*aView,
+	NSSize	aScreenRoom)
+{
+	NSView	*theView		= ViewInLookSize(aView, NSMakeSize(aScreenRoom.width - 2.0*POPOVER_MARGIN, aScreenRoom.height - 2.0*POPOVER_MARGIN)),
+			*theContents	= [[CurvedSpacesPopoverView alloc] initWithFrame:[theView frame]];
+
+	[theContents addSubview:theView];
+	return theContents;
+}

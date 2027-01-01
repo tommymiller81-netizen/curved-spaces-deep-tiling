@@ -118,10 +118,8 @@ static void RunFor(double aTime)	//	runs the program's events and timers meanwhi
 
 - (void)addLabel:(NSString *)aText x:(CGFloat)x y:(CGFloat)y size:(CGFloat)aSize color:(LookColor)aColor
 {
-	NSTextField	*theLabel	= [NSTextField labelWithString:aText];
+	NSTextField	*theLabel	= LookLabel(aText, aSize, aColor, false);
 
-	[theLabel setFont:[NSFont systemFontOfSize:aSize]];
-	[theLabel setTextColor:LookNSColor(aColor)];
 	[theLabel sizeToFit];
 	[theLabel setFrameOrigin:NSMakePoint(x, y)];
 	[self addSubview:theLabel];
@@ -288,41 +286,48 @@ static void PrintViews(NSView *aView, int aDepth)	//	how the Mac has built a con
 		([aView isKindOfClass:[NSControl class]] && [(NSControl *) aView cell] != nil ? [[NSString stringWithFormat:@" (%@)", [[(NSControl *) aView cell] className]] UTF8String] : ""),
 		[NSStringFromRect([aView frame]) UTF8String], (theLayer != nil ? [[theLayer className] UTF8String] : "none"), (theLayer != nil ? [theLayer contentsScale] : 0.0),
 		([theLayer contents] != nil ? [[[[theLayer contents] description] substringToIndex:MIN((NSUInteger) 90, [[[theLayer contents] description] length])] UTF8String] : "none"));
+	for (CALayer *theInner in [theLayer sublayers])
+		if ([theInner delegate] == nil || ! [(id) [theInner delegate] isKindOfClass:[NSView class]])
+			printf("    %*s  a layer in it:  %s scale %g  contents %s\n", 2*aDepth, "", [[theInner className] UTF8String], [theInner contentsScale],
+				([theInner contents] != nil ? "some" : "none"));
 	if (aDepth < 3)
 		for (NSView *theView in [aView subviews])
 			PrintViews(theView, aDepth + 1);
 }
 
-static bool IsNear(NSColor *aColor, LookColor aLookColor, bool aDarkFlag, double *aDifference)
+static bool ReadColor(NSBitmapImageRep *aPicture, NSView *aRoot, NSView *aView, NSPoint aPoint, unsigned char aColor[4])	//	aPoint in aView's own coordinates
 {
-	const LookRGB	theRGB	= LookColorRGB(aLookColor, aDarkFlag);
-	NSColor			*theColor	= [aColor colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
-	double			theDifference;
-
-	if (theColor == nil)
-		return false;
-	theDifference = fmax(fabs(255.0*[theColor redComponent] - theRGB.r), fmax(fabs(255.0*[theColor greenComponent] - theRGB.g), fabs(255.0*[theColor blueComponent] - theRGB.b)));
-	if (aDifference != NULL)
-		*aDifference = theDifference;
-	return (theDifference <= 6.0);
-}
-
-static NSColor *ColorAt(NSBitmapImageRep *aPicture, NSView *aView, NSPoint aPoint, NSView *aRoot)	//	aPoint in aView's own coordinates
-{
+	//	One pixel of the picture, drawn into the color space that the look's numbers are in.  (-colorAtX:y: gives
+	//	the picture's numbers with the name of another color space.)
 	const NSPoint	thePoint	= [aView convertPoint:aPoint toView:aRoot];
 	const NSRect	theBounds	= [aRoot bounds];
-	const double	x			= (thePoint.x - NSMinX(theBounds)) / NSWidth(theBounds) * (double) [aPicture pixelsWide],
-					y			= ([aRoot isFlipped] ? thePoint.y - NSMinY(theBounds) : NSMaxY(theBounds) - thePoint.y) / NSHeight(theBounds) * (double) [aPicture pixelsHigh];
+	const double	x			= floor((thePoint.x - NSMinX(theBounds)) / NSWidth(theBounds) * (double) [aPicture pixelsWide]),
+					y			= floor(([aRoot isFlipped] ? thePoint.y - NSMinY(theBounds) : NSMaxY(theBounds) - thePoint.y) / NSHeight(theBounds) * (double) [aPicture pixelsHigh]);
+	CGImageRef		thePixel	= CGImageCreateWithImageInRect([aPicture CGImage], CGRectMake(x, y, 1.0, 1.0));
+	CGColorSpaceRef	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	CGContextRef	theContext;
 
-	return [aPicture colorAtX:(NSInteger) floor(x) y:(NSInteger) floor(y)];
+	memset(aColor, 0, 4);
+	if (thePixel != NULL)
+	{
+		theContext = CGBitmapContextCreate(aColor, 1, 1, 8, 4, theSpace, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
+		CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, 1.0, 1.0), thePixel);
+		CGContextRelease(theContext);
+		CGImageRelease(thePixel);
+	}
+	CGColorSpaceRelease(theSpace);
+	return (thePixel != NULL);
 }
 
 static void CheckColor(NSBitmapImageRep *aPicture, NSView *aRoot, NSView *aView, NSPoint aPoint, LookColor aColor, bool aDarkFlag, NSString *aWhat)
 {
-	NSColor	*theColor		= ColorAt(aPicture, aView, aPoint, aRoot);
-	double	theDifference	= -1.0;
+	const LookRGB	theWant		= LookColorRGB(aColor, aDarkFlag);
+	unsigned char	theColor[4];
+	const bool		theReadFlag	= ReadColor(aPicture, aRoot, aView, aPoint, theColor);
 
-	CHECK(IsNear(theColor, aColor, aDarkFlag, &theDifference), @"%@ has the look's color %d (it's %@, off by %g)", aWhat, (int) aColor, theColor, theDifference);
+	CHECK(theReadFlag && abs(theColor[0] - theWant.r) <= 6 && abs(theColor[1] - theWant.g) <= 6 && abs(theColor[2] - theWant.b) <= 6 && theColor[3] == 255,
+		@"%@ has the look's color %d, #%02x%02x%02x (it's #%02x%02x%02x, opacity %d)", aWhat, (int) aColor, theWant.r, theWant.g, theWant.b,
+		theColor[0], theColor[1], theColor[2], theColor[3]);
 }
 
 static void CheckDrawing(Sheet *aSheet, bool aDarkFlag, NSString *aWhen)
@@ -365,6 +370,15 @@ static void CheckDrawing(Sheet *aSheet, bool aDarkFlag, NSString *aWhen)
 	CheckColor(thePicture, aSheet, [aSheet field], NSMakePoint(8.0, 0.5*NSHeight([[aSheet field] bounds])), LookPanel, aDarkFlag, [aWhen stringByAppendingString:@":  a box to type in"]);
 }
 
+static void FindBlurred(CALayer *aLayer, CGFloat aWant, NSString *aName, NSMutableArray *someBlurred)
+{
+	//	A layer with something drawn in it, by itself or by the Mac in a part of it, in fewer pixels than the screen shows
+	if ([aLayer contents] != nil && [aLayer contentsScale] < aWant - 0.01)
+		[someBlurred addObject:[NSString stringWithFormat:@"%@ %@ %g", aName, [aLayer className], [aLayer contentsScale]]];
+	for (CALayer *theLayer in [aLayer sublayers])
+		FindBlurred(theLayer, aWant, aName, someBlurred);
+}
+
 static void CheckSharp(Sheet *aSheet, CGFloat aFactor, NSString *aWhen)
 {
 	const CGFloat	theWant	= aFactor * [[aSheet window] backingScaleFactor];
@@ -375,10 +389,9 @@ static void CheckSharp(Sheet *aSheet, CGFloat aFactor, NSString *aWhen)
 		const CGFloat	theBacking	= [theView convertSizeToBacking:NSMakeSize(100.0, 100.0)].width / 100.0;
 
 		CHECK(fabs(theBacking - theWant) < 0.01, @"%@:  %@ has %g pixels for a point (%g wanted)", aWhen, [theView className], theBacking, theWant);
-		if ([theView layer] != nil && [[theView layer] contentsScale] < theWant - 0.01)
-			[theBlurred addObject:[NSString stringWithFormat:@"%@ %g", [theView className], [[theView layer] contentsScale]]];
+		FindBlurred([theView layer], theWant, [theView className], theBlurred);
 	}
-	CHECK([theBlurred count] == 0, @"%@:  every layer has the screen's pixels, %g for a point (%@)", aWhen, theWant, [theBlurred componentsJoinedByString:@", "]);
+	CHECK([theBlurred count] == 0, @"%@:  everything is drawn in the screen's pixels, %g for a point (%@)", aWhen, theWant, [theBlurred componentsJoinedByString:@", "]);
 }
 
 static NSEvent *MouseEvent(NSEventType aType, NSWindow *aWindow, NSPoint aPoint, NSInteger aClickCount)
@@ -413,7 +426,7 @@ static void PressKey(unichar aCharacter, unsigned short aKeyCode)
 	RunFor(0.15);
 }
 
-static void CheckClicks(Sheet *aSheet, NSString *aWhen)
+static void CheckClicks(Sheet *aSheet, bool aDarkFlag, NSString *aWhen)
 {
 	unsigned int	theNumPresses;
 	CGFloat			w;
@@ -430,15 +443,25 @@ static void CheckClicks(Sheet *aSheet, NSString *aWhen)
 	CLICKED([aSheet reset], @"a button");
 	CLICKED([aSheet save], @"the main button");
 	CLICKED([aSheet more], @"the small round button");
-	CHECK([[aSheet reset] state] == NSControlStateValueOff && ! [[[aSheet reset] cell] isHighlighted], @"%@:  a button springs back", aWhen);
+	CHECK( ! [[[aSheet reset] cell] isHighlighted] && ! [[[aSheet more] cell] isHighlighted], @"%@:  a button springs back", aWhen);
+	{
+		//	The Mac gives such a button a state, which each press turns over.  The button may not show it.
+		NSBitmapImageRep	*thePicture	= PictureOf(aSheet);
+
+		CheckColor(thePicture, aSheet, [aSheet reset], NSMakePoint(8.0, 18.0), LookButton, aDarkFlag, [aWhen stringByAppendingString:@":  a button pressed once"]);
+		CheckColor(thePicture, aSheet, [aSheet more], NSMakePoint(5.0, 18.0), LookButton, aDarkFlag, [aWhen stringByAppendingString:@":  the small round one pressed once"]);
+		CheckColor(thePicture, aSheet, [aSheet save], NSMakePoint(8.0, 18.0), LookMain, aDarkFlag, [aWhen stringByAppendingString:@":  the main button pressed once"]);
+	}
 
 	//	the on/off button, twice
 	if ([aSheet numPresses] % 2 != 0)
 		[aSheet setNumPresses:[aSheet numPresses] + 1];
 	CLICKED([aSheet onOff], @"the on/off button");
 	CHECK([[aSheet onOff] state] == NSControlStateValueOn && [[[aSheet onOff] title] isEqualToString:@"Back to One View"], @"%@:  it's on, and says so", aWhen);
+	CheckColor(PictureOf(aSheet), aSheet, [aSheet onOff], NSMakePoint(8.0, 18.0), LookChosen, aDarkFlag, [aWhen stringByAppendingString:@":  the on/off button that is on"]);
 	CLICKED([aSheet onOff], @"the on/off button once more");
 	CHECK([[aSheet onOff] state] == NSControlStateValueOff && [[[aSheet onOff] title] isEqualToString:@"Side by Side"], @"%@:  it's off again", aWhen);
+	CheckColor(PictureOf(aSheet), aSheet, [aSheet onOff], NSMakePoint(8.0, 18.0), LookButton, aDarkFlag, [aWhen stringByAppendingString:@":  the on/off button that is off again"]);
 
 	//	dimmed ones do nothing
 	theNumPresses = [aSheet numPresses];
@@ -612,8 +635,17 @@ int main(int argc, const char *argv[])
 				theWindow	= MakeWindow(theSheet, theFactors[i], theDark, false);
 				printf("%s\n", [theWhen UTF8String]);
 				if (i == 1 && theDark == 0)
-					for (NSView *theView in @[[theSheet reset], [theSheet boxOn], [theSheet list], [theSheet slider], [theSheet field], [theSheet tabs]])
+				{
+					NSTextField	*theMacsOwn	= [NSTextField labelWithString:@"The Mac's own"];
+
+					for (NSView *theView in @[[theSheet reset], [theSheet boxOn], [theSheet list], [theSheet slider], [theSheet field], [theSheet tabs], [[theSheet all] lastObject]])
 						PrintViews(theView, 0);
+					[theMacsOwn setFrameOrigin:NSMakePoint(300.0, 12.0)];
+					[theSheet addSubview:theMacsOwn];
+					RunFor(0.1);
+					PrintViews(theMacsOwn, 0);
+					[theMacsOwn removeFromSuperview];
+				}
 				[[theSheet more] highlight:YES];
 				WritePicture(thePictures, [NSString stringWithFormat:@"round-%@-%g.png", (theDark ? @"dark" : @"light"), 100.0*theFactors[i]], [theWindow contentView]);
 				[[theSheet more] highlight:NO];
@@ -621,7 +653,7 @@ int main(int argc, const char *argv[])
 				CheckSharp(theSheet, theFactors[i], theWhen);
 				if (theDark == (i == 1))	//	light in the first and the last size, dark in the one between
 				{
-					CheckClicks(theSheet, theWhen);
+					CheckClicks(theSheet, theDark, theWhen);
 					CheckKeys(theSheet, theWhen, thePictures);
 				}
 				if (theDark == 1 && i == 1)

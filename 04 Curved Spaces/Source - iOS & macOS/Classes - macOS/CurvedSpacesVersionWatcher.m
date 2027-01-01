@@ -344,6 +344,7 @@ NSString *NewerVersionExplanation(NSString *aVersion)	//	nil while both are hidd
 @implementation CurvedSpacesVersionNotice
 {
 	__weak CurvedSpacesVersionWatcher		*itsWatcher;
+	__weak NSWindow							*itsWindow;
 	NSTitlebarAccessoryViewController		*itsAccessory;
 }
 
@@ -355,6 +356,7 @@ NSString *NewerVersionExplanation(NSString *aVersion)	//	nil while both are hidd
 	if (self != nil)
 	{
 		itsWatcher	= aWatcher;
+		itsWindow	= aWindow;
 		_button		= [NSButton buttonWithTitle:@"Newer version available" target:self action:@selector(show:)];
 		[_button setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
 		[_button setContentTintColor:[NSColor controlAccentColor]];
@@ -368,7 +370,6 @@ NSString *NewerVersionExplanation(NSString *aVersion)	//	nil while both are hidd
 		itsAccessory = [[NSTitlebarAccessoryViewController alloc] init];
 		[itsAccessory setLayoutAttribute:NSLayoutAttributeRight];
 		[itsAccessory setView:theView];
-		[aWindow addTitlebarAccessoryViewController:itsAccessory];
 
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(noticeDidChange:)
 			name:CurvedSpacesVersionNoticeDidChangeNotification object:aWatcher];
@@ -388,13 +389,19 @@ NSString *NewerVersionExplanation(NSString *aVersion)	//	nil while both are hidd
 
 	(void) aNotification;
 
-	[itsAccessory setHidden:(theVersion == nil)];
+	//	The window has the button only while there is something to tell.  (A button that is always there and only
+	//	hidden, with the accessory's -setHidden:, stays in sight on macOS 26.)
 	[_button setExplanation:NewerVersionExplanation(theVersion)];
+	if (theVersion != nil && ! [self isShown])
+		[itsWindow addTitlebarAccessoryViewController:itsAccessory];
+	if (theVersion == nil && [self isShown])
+		[itsWindow removeTitlebarAccessoryViewControllerAtIndex:
+			(NSInteger) [[itsWindow titlebarAccessoryViewControllers] indexOfObjectIdenticalTo:itsAccessory]];
 }
 
 - (bool)isShown
 {
-	return ! [itsAccessory isHidden];
+	return [[itsWindow titlebarAccessoryViewControllers] containsObject:itsAccessory];
 }
 
 - (void)show:(id)sender

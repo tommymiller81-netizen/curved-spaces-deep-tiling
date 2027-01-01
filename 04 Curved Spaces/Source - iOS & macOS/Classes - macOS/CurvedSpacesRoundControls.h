@@ -29,18 +29,21 @@ extern void					ChooseLookFactor(CGFloat aFactor);
 extern NSString * const		LookFactorDidChangeNotification;
 #define PREF_LOOK_FACTOR	@"ButtonSize"
 
-//	A button, a checkbox, a radio button, or one of a tab bar's tabs
+//	A button, a checkbox, a radio button, one of a tab bar's tabs, or a link to a page on the web
 typedef NS_ENUM(NSInteger, RoundButtonKind)
 {
 	RoundButtonPush = 0,
 	RoundButtonBox,
 	RoundButtonRadio,
-	RoundButtonTab
+	RoundButtonTab,
+	RoundButtonLink
 };
 @interface CurvedSpacesButton : NSButton
 + (instancetype)tabWithTitle:(NSString *)aTitle target:(id)aTarget action:(SEL)anAction;
++ (instancetype)linkWithTitle:(NSString *)aTitle target:(id)aTarget action:(SEL)anAction;
 @property (nonatomic, readonly) RoundButtonKind	roundKind;
 @property (nonatomic) BOOL						mainButton;	//	the strong color, also without Return
+@property (nonatomic) BOOL						tinted;		//	the chosen color, for a button that brings news
 @end
 
 //	A list, or with pullsDown a button with a menu
@@ -63,6 +66,11 @@ typedef NS_ENUM(NSInteger, RoundButtonKind)
 - (void)refresh;
 @property (nonatomic, readonly) NSArray<CurvedSpacesButton *>	*tabs;
 @property (nonatomic, copy) void								(^tabChosen)(void);	//	after the user has chosen one
+@end
+
+//	How far a piece of work has come, as a bar that fills.  As long as nobody knows, a short part of it goes to and fro.
+@interface CurvedSpacesProgressBar : NSView
+@property (nonatomic) double	doubleValue;	//	0.0 to 1.0, or below 0.0 while it isn't known
 @end
 
 //	A thin line between two parts of a window
@@ -91,3 +99,74 @@ typedef NS_ENUM(NSInteger, RoundButtonKind)
 
 //	How much larger than its own measures a view shows
 extern CGFloat	ScaleOfView(NSView *aView);
+
+//	All of a window's contents in the plain round look.  They keep their own measures, and show in the size that
+//	the user chose, or the largest smaller one with which the window's smallest size, in the same measures, still
+//	fits the screen.  The window gets the page's color and as much room as the contents take.  When the user chooses
+//	another size, the window grows or shrinks with them.
+@interface CurvedSpacesWindowView : CurvedSpacesScaledView
++ (instancetype)putView:(NSView *)aView inWindow:(NSWindow *)aWindow smallestSize:(NSSize)aSmallestSize;
+@end
+
+//	A window goes where it was last, in the size that it had, or for the first time in the middle of the screen.
+//	It gets no less room than its contents need now:  the size was another one perhaps when it was saved.  Up to
+//	version 6.3.17 the same windows had smaller contents, so what those versions saved is left alone.
+extern void	PutWhereItWas(NSWindow *aWindow, NSString *aName);
+
+//	A window's contents that are a view in its own size, such as a page or a picture, and below it a bar of controls
+//	in the size that the user chose.  The sizes at the end are the smallest of each, in its own measures.
+@interface CurvedSpacesBarView : NSView
++ (instancetype)putView:(NSView *)aView withBar:(NSView *)aBar inWindow:(NSWindow *)aWindow
+	smallestViewSize:(NSSize)aViewSize smallestBarWidth:(CGFloat)aBarWidth;
+@end
+
+//	A label that draws its text itself.  The Mac's own labels leave that to the system, which draws the letters in the
+//	size that they have outside of a CurvedSpacesScaledView and then enlarges their picture.
+@interface CurvedSpacesLabel : NSTextField
+@end
+
+//	A label in the look's letters and one of its colors, on one line or several
+extern NSTextField	*LookLabel(NSString *aText, CGFloat aSize, LookColor aColor, bool aWrapFlag);
+extern NSTextField	*LookHeading(NSString *aText, CGFloat aSize);	//	a little heavier
+extern NSTextField	*LookRowLabel(NSString *aText, LookColor aColor);	//	for a list's row:  one line, in the middle of its height
+
+//	The places in a window's rows.  A row's lower edge is at y.  One with a button or a list is LOOK_PILL_ROW points
+//	tall, one with a slider or a box LOOK_LINE_ROW.
+#define LOOK_PILL_ROW		42.0
+#define LOOK_LINE_ROW		30.0
+#define LOOK_LINE_HEIGHT	24.0	//	a slider, a box or a radio button, in a row of LOOK_LINE_ROW
+#define LOOK_NOTE_LINE		15.0	//	a note's lines, in letters of LOOK_NOTE_SIZE,
+#define LOOK_NOTE_GAP		 5.0	//	with this below them
+#define LOOK_HEADING_SIZE	14.0	//	a heading's letters
+extern NSRect	InRow(CGFloat x, CGFloat y, CGFloat aWidth, CGFloat aHeight, CGFloat aRowHeight);	//	something aHeight points tall, in the middle of its row
+extern NSRect	InPillRow(CGFloat x, CGFloat y, CGFloat aWidth);
+extern NSRect	InLineRow(CGFloat x, CGFloat y, CGFloat aWidth);
+extern NSRect	LabelInRow(CGFloat x, CGFloat y, CGFloat aWidth, CGFloat aRowHeight);	//	its letters level with those of the row's buttons, lists and boxes
+extern NSRect	NoteInRow(CGFloat x, CGFloat y, CGFloat aWidth, CGFloat aRowHeight);	//	the same in the small letters
+extern CGFloat	HeightOfNote(unsigned int aNumLines);
+extern NSRect	NoteBelow(CGFloat x, CGFloat *y, CGFloat aWidth, unsigned int aNumLines);	//	*y is the row above it, and then the note's
+extern CGFloat	HeightOfLabel(NSTextField *aLabel, CGFloat aWidth);
+
+//	A rounded panel around a list or a text that scrolls.  The scroll view stands a little inside it.
+#define SCROLL_CARD_MARGIN	6.0		//	between the panel's edge and what scrolls in it
+@interface CurvedSpacesScrollCard : NSView
+- (instancetype)initWithFrame:(NSRect)aFrame scrollView:(NSScrollView *)aScrollView corner:(CGFloat)aCorner;
+@end
+
+//	Takes the stripes, the lines and the Mac's own colors off a list in such a panel.  Its delegate returns a
+//	CurvedSpacesRowView for each row (-tableView:rowViewForRow:), which shows the chosen rows in the chosen color.
+extern void	SetPlainList(NSTableView *aTable);
+@interface CurvedSpacesRowView : NSTableRowView
+@end
+
+//	What a button, a list or a label has no room to show:  its name, the list's longest item or the label's
+//	text.  Nil if it shows all of it.  (For the tests:  nothing may be cut off.)
+extern NSString	*TextCutOff(NSView *aControl);
+
+//	A view for a window or a popover that has aRoom for it:  in the size that the user chose, or the largest one
+//	below it for which there is room.  Without room for the smallest it scrolls.
+extern NSView	*ViewInLookSize(NSView *aView, NSSize aRoom);
+
+//	The same for a popover, on the page's color, which its arrow gets too.  aScreenRoom is the size of the
+//	screen without the menu bar and the Dock.
+extern NSView	*PopoverContents(NSView *aView, NSSize aScreenRoom);

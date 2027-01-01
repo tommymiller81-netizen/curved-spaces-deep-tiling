@@ -3156,7 +3156,8 @@ static void TestAbout(void)
 	theWindow = [[CurvedSpacesAboutWindowController sharedController] panel];
 	CHECK([theWindow isVisible] && [theWindow isKeyWindow], @"it comes to the front");
 	CheckOnScreen(theWindow);
-	CHECK( ! [theNotice isShown] && [theItem isHidden] && ButtonTitled([theWindow contentView], @"Get It") == nil, @"nothing tells of a newer version yet");
+	CHECK( ! [theNotice isShown] && [[theNotice button] window] == nil && [theItem isHidden] && ButtonTitled([theWindow contentView], @"Get It") == nil,
+		@"nothing tells of a newer version yet");
 	RestOnAllIn([theWindow contentView], gWhere);
 	theButton = ButtonTitled([theWindow contentView], @"Check for a Newer Version");
 	CHECK(theButton != nil, @"it has the button Check for a Newer Version");
@@ -3183,7 +3184,7 @@ static void TestAbout(void)
 	gWhere = @"the title bar, with a newer version";
 	[MainWindow() makeKeyAndOrderFront:nil];
 	RunFor(0.3);
-	CHECK([theNotice isShown] && ! [theItem isHidden], @"it has the button, and the program's menu the item");
+	CHECK([theNotice isShown] && [[theNotice button] window] == MainWindow() && ! [theItem isHidden], @"it has the button, and the program's menu the item");
 	RestOnAllIn([[theNotice button] superview], gWhere);
 	if (FindPlaceOn([theNotice button], &thePoint))
 	{
@@ -3201,7 +3202,7 @@ static void TestAbout(void)
 	gWhere = @"the title bar";
 	[theWatcher setLooksByItself:false];
 	RunFor(0.2);
-	CHECK( ! [theNotice isShown] && [theItem isHidden], @"turned off in the Preferences, the notice goes");
+	CHECK( ! [theNotice isShown] && [[theNotice button] window] == nil && [theItem isHidden], @"turned off in the Preferences, the notice goes");
 	[theWatcher setLooksByItself:true];
 
 	//	The same version, and no answer
@@ -3212,7 +3213,7 @@ static void TestAbout(void)
 		theAnswerFlag = true;
 	}];
 	CHECK(WaitUntil(40.0, ^bool(void) { return theAnswerFlag; }), @"that answer comes too");
-	CHECK( ! [theNotice isShown] && [theItem isHidden], @"and nothing tells of a newer version");
+	CHECK( ! [theNotice isShown] && [[theNotice button] window] == nil && [theItem isHidden], @"and nothing tells of a newer version");
 	SetLatestVersion(nil);
 	HidePanels(false);
 }
@@ -3817,7 +3818,8 @@ static void TestWorkIsThere(void)
 		theAnswerFlag = true;
 	}];
 	CHECK(WaitUntil(40.0, ^bool(void) { return theAnswerFlag; }), @"an answer comes");
-	CHECK( ! [(CurvedSpacesVersionNotice *) [gController valueForKey:@"itsVersionNotice"] isShown], @"and the title bar has no button");
+	CHECK( ! [(CurvedSpacesVersionNotice *) [gController valueForKey:@"itsVersionNotice"] isShown]
+	   && [[(CurvedSpacesVersionNotice *) [gController valueForKey:@"itsVersionNotice"] button] window] == nil, @"and the title bar has no button");
 	SetLatestVersion(nil);
 }
 

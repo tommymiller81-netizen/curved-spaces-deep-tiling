@@ -554,7 +554,8 @@ static void TestNotice(NSString *aPictures)
 	theButton	= [theNotice button];
 	[theWindow orderFront:nil];
 	(void) WaitFor(^bool { return false; }, 0.3);
-	CHECK( ! [theNotice isShown] && ! IsInView(theButton), @"it isn't there as long as no newer version is out");
+	CHECK( ! [theNotice isShown] && ! IsInView(theButton) && [[theWindow titlebarAccessoryViewControllers] count] == 0,
+		@"it isn't there as long as no newer version is out");
 	WritePicture(aPictures, @"version-notice-none.png", theWindow);
 
 	Answer(Release(@"6.3.17", @"{\"version\":\"6.3.17\"}"));
@@ -581,7 +582,16 @@ static void TestNotice(NSString *aPictures)
 	Answer(Release(@"6.3.16", @"{\"version\":\"6.3.16\"}"));
 	(void) AskAndWait(theWatcher, NULL);
 	(void) WaitFor(^bool { return false; }, 0.3);
-	CHECK( ! [theNotice isShown] && ! IsInView(theButton), @"it goes when there's no newer version any more");
+	CHECK( ! [theNotice isShown] && ! IsInView(theButton) && [[theWindow titlebarAccessoryViewControllers] count] == 0,
+		@"it goes when there's no newer version any more");
+	WritePicture(aPictures, @"version-notice-gone.png", theWindow);
+
+	//	and comes back
+	Answer(Release(@"6.3.18", @"{\"version\":\"6.3.18\"}"));
+	(void) AskAndWait(theWatcher, NULL);
+	(void) WaitFor(^bool { return false; }, 0.3);
+	CHECK([theNotice isShown] && IsInView(theButton) && [theButton window] == theWindow && [[theButton explanation] containsString:@"6.3.18"],
+		@"it comes back with the next version (%@)", [theButton explanation]);
 	[theWindow orderOut:nil];
 }
 
@@ -658,7 +668,7 @@ static void TestAbout(NSString *aPictures)
 	WritePicture(aPictures, @"version-about-light.png", thePanel);
 
 	//	a newer version
-	[theCheck performClick:nil];
+	[NSApp sendAction:[theCheck action] to:[theCheck target] from:theCheck];	//	(-performClick: lets the answer come meanwhile)
 	CHECK([[theAnswer stringValue] isEqualToString:@"Checking…"] && ! [theCheck isEnabled], @"it says that it's checking (“%@”)", [theAnswer stringValue]);
 	CheckExplanation(theCheck, @"the dimmed button");
 	(void) WaitFor(^bool { return ! [[theAnswer stringValue] isEqualToString:@"Checking…"]; }, 40.0);
