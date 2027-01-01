@@ -382,6 +382,18 @@ jobs:
           bash "$TESTS/support/ci/report.sh" "Notes on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
               'notes on a Mac:|ALL OF THE CHECKS PASSED|note:|warning:'
 
+      #   Version 6.3.18.  Its pictures go into the log only, to look at.
+      - name: Test the plain round look's buttons, lists, boxes and sliders (test 33)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/round-pictures" "round pictures"
+          bash "$TESTS/support/ci/report.sh" "The round look's controls on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'the round controls on a Mac:|ALL OF THE CHECKS PASSED|note:|warning:'
+
       - name: Make the release files, with stand-ins for the fields' images
         if: ${{ !cancelled() }}
         run: |

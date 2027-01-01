@@ -1,0 +1,129 @@
+//	CurvedSpacesLook.c
+//
+//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).  See CurvedSpacesLook.h.
+
+#include "CurvedSpacesLook.h"
+#include <math.h>
+
+
+static const LookRGB	gLookColors[NumLookColors][2] =
+{
+	//	light					dark
+	{{0xFF, 0xFF, 0xFF},	{0x17, 0x19, 0x1C}},	//	LookPage
+	{{0xF4, 0xF7, 0xF9},	{0x1E, 0x21, 0x24}},	//	LookPanel
+	{{0x22, 0x27, 0x2B},	{0xE6, 0xE8, 0xEA}},	//	LookText
+	{{0x52, 0x5D, 0x65},	{0xA9, 0xB3, 0xBA}},	//	LookQuietText
+	{{0xED, 0xF1, 0xF4},	{0x2A, 0x2E, 0x33}},	//	LookButton
+	{{0x1F, 0x66, 0x91},	{0x9C, 0xC9, 0xE8}},	//	LookMain
+	{{0xFF, 0xFF, 0xFF},	{0x0B, 0x2C, 0x42}},	//	LookMainText
+	{{0xCF, 0xE5, 0xF3},	{0x29, 0x4A, 0x5F}},	//	LookChosen
+	{{0x0C, 0x3C, 0x5A},	{0xD5, 0xEB, 0xF9}},	//	LookChosenText
+	{{0xD5, 0xDC, 0xE1},	{0x3B, 0x42, 0x48}},	//	LookThinLine
+};
+
+const LookSize	gLookSizes[NUM_LOOK_SIZES] =
+{
+	{1.00, "Medium"},
+	{1.25, "Large"},
+	{1.50, "Largest"},
+};
+
+
+static double	Luminance(LookRGB aColor);
+static bool		HasRoom(double aWidth, double aHeight, double aRoomWidth, double aRoomHeight, double aFactor);
+
+
+LookRGB LookColorRGB(
+	LookColor	aColor,
+	bool		aDarkFlag)
+{
+	if (aColor < 0 || aColor >= NumLookColors)
+		aColor = LookText;
+
+	return gLookColors[aColor][aDarkFlag ? 1 : 0];
+}
+
+static double Luminance(
+	LookRGB	aColor)
+{
+	//	The relative luminance, from 0 (black) to 1 (white)
+	const double	theParts[3]		= {aColor.r / 255.0, aColor.g / 255.0, aColor.b / 255.0},
+					theWeights[3]	= {0.2126, 0.7152, 0.0722};
+	double			theSum			= 0.0;
+	unsigned int	i;
+
+	for (i = 0; i < 3; i++)
+		theSum += theWeights[i] * (theParts[i] <= 0.04045 ? theParts[i] / 12.92 : pow((theParts[i] + 0.055) / 1.055, 2.4));
+
+	return theSum;
+}
+
+double LookContrast(
+	LookRGB	aColor,
+	LookRGB	anotherColor)
+{
+	const double	a	= Luminance(aColor),
+					b	= Luminance(anotherColor);
+
+	return (fmax(a, b) + 0.05) / (fmin(a, b) + 0.05);
+}
+
+unsigned int LookSizeIndex(
+	double	aFactor)
+{
+	unsigned int	theBest	= DEFAULT_LOOK_SIZE,
+					i;
+
+	if ( ! (aFactor >= 0.5 && aFactor <= 3.0) )	//	(not a number, too)
+		return DEFAULT_LOOK_SIZE;
+	for (i = 0; i < NUM_LOOK_SIZES; i++)
+		if (fabs(aFactor - gLookSizes[i].itsFactor) < fabs(aFactor - gLookSizes[theBest].itsFactor))
+			theBest = i;
+
+	return theBest;
+}
+
+static bool HasRoom(
+	double	aWidth,
+	double	aHeight,
+	double	aRoomWidth,
+	double	aRoomHeight,
+	double	aFactor)
+{
+	return aWidth  * aFactor <= aRoomWidth  + 1.0e-9
+		&& aHeight * aFactor <= aRoomHeight + 1.0e-9;
+}
+
+double LookFactorInSteps(
+	double	aWidth,
+	double	aHeight,
+	double	aRoomWidth,
+	double	aRoomHeight,
+	double	aChosenFactor)
+{
+	unsigned int	i;
+
+	for (i = NUM_LOOK_SIZES; i-- > 0; )
+		if (gLookSizes[i].itsFactor <= aChosenFactor + 1.0e-9
+		 && HasRoom(aWidth, aHeight, aRoomWidth, aRoomHeight, gLookSizes[i].itsFactor))
+			return gLookSizes[i].itsFactor;
+
+	return gLookSizes[0].itsFactor;
+}
+
+double LookFactorToFit(
+	double	aWidth,
+	double	aHeight,
+	double	aRoomWidth,
+	double	aRoomHeight,
+	double	aSmallestFactor,
+	double	aChosenFactor)
+{
+	int	thePercents;
+
+	for (thePercents = (int) floor(100.0 * aChosenFactor + 1.0e-6); thePercents > 100.0 * aSmallestFactor; thePercents--)
+		if (HasRoom(aWidth, aHeight, aRoomWidth, aRoomHeight, 0.01 * thePercents))
+			return 0.01 * thePercents;
+
+	return aSmallestFactor;
+}

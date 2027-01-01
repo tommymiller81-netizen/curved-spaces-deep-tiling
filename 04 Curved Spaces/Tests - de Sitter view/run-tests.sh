@@ -118,10 +118,11 @@ build_everything()
 		wait "$thePID" || { echo "A file did not compile.";  exit 1; }
 	done
 
-	#	the ten tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
+	#	the eleven tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
 	#	version 6.3.12:  test-dense-rows;  version 6.3.13:  test-synthetic;  version 6.3.14:  test-maps;
-	#	version 6.3.15:  test-explanations;  version 6.3.16:  test-versions;  version 6.3.17:  test-notes)
-	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows test-synthetic test-maps test-explanations test-versions test-notes
+	#	version 6.3.15:  test-explanations;  version 6.3.16:  test-versions;  version 6.3.17:  test-notes;
+	#	version 6.3.18:  test-look)
+	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows test-synthetic test-maps test-explanations test-versions test-notes test-look
 	do
 		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" "$HERE/$theTest.c" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 			"${LIBRARIES[@]}" -o "$OUT/$theTest"
@@ -255,6 +256,7 @@ run_everything()
 		VERSION_CASES=20000
 		#	Version 6.3.17, test 30:  the random notes, moments and settings.
 		NOTE_CASES=20000
+		LOOK_CASES=20000
 		NUM_DRAWS=600
 	else
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
@@ -291,6 +293,7 @@ run_everything()
 		EXPLANATION_SCREENS=200000
 		VERSION_CASES=1000000
 		NOTE_CASES=300000
+		LOOK_CASES=300000
 		NUM_DRAWS=6000
 	fi
 	#	(Version 6.3.2:  the de Sitter view keeps every object of the tiles that it draws, less those
@@ -360,6 +363,9 @@ run_everything()
 	#	Version 6.3.17:  what you write at any moment, with the moment itself, as it's copied.
 	run_test "30. A note in words:  what you write, what the program adds, and the list's title" \
 																				"$OUT/test-notes" "$NOTE_CASES"
+	#	Version 6.3.18:  the plain round look's colors and sizes.
+	run_test "32. The plain round look:  its colors, that every text reads on them, and its sizes" \
+																				"$OUT/test-look" "$LOOK_CASES"
 
 	echo
 	if [ "$FAILED" = "0" ]
