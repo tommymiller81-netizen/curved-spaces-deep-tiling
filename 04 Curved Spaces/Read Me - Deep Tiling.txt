@@ -1,4 +1,4 @@
-Curved Spaces -- deep hyperbolic tiling (version 6.3.15)
+Curved Spaces -- deep hyperbolic tiling (version 6.3.16)
 ========================================================
 
 This is Jeff Weeks' Curved Spaces source code (www.geometrygames.org,
@@ -351,13 +351,21 @@ while it's on.  Controls with puzzling names have clearer ones (see
 "Explanations and Preferences").  And the program's windows fit a small
 screen, with every button in reach (see "Windows").
 
+Version 6.3.16 (not yet released) says when a newer version is out.  A few
+seconds after it opens, and once an hour after that, it asks GitHub which
+version the latest release has.  If that's newer, a button at the right end of
+the title bar says "Newer version available", and so does an item in the
+program's menu;  either opens the web page with the download.  The About window
+has a button that checks when you ask.  Nothing about you is sent, and a choice
+on the Preferences page turns it off (see "Newer versions").
+
 The file deep-tiling-v6.2.2.patch shows every change up to version 6.2.2 line
 by line, relative to Weeks' 2022 source (CurvedSpaces-Src.zip).  It names the
 binary files that differ, without their contents:  two that version 2.1 added,
 the image of the irregular galaxies of version 6.1, Weeks' six images of the
 icon, which version 6.2.1 removed, the ten images that took their place, and
 the three pictures of the folder Program Icons of version 6.2.2 (see "Changes
-from Weeks' code").  The changes of versions 6.3 to 6.3.15 are not in it.
+from Weeks' code").  The changes of versions 6.3 to 6.3.16 are not in it.
 
 
 Building without Xcode (build-mac.sh)
@@ -395,7 +403,9 @@ release from a build with the images:  the program with the 11 fields (about
 838 MB), and the same program without them (about 17 MB), which downloads the
 fields chosen in its Deep Field Downloads window.  It checks that the build
 holds the 11 images, signs the second copy again (ad hoc), puts both files in
-"Build (without Xcode)/Release files", and uploads nothing:
+"Build (without Xcode)/Release files", with the small file version.json (since
+version 6.3.16), which goes up with them and tells older copies of the program
+that the release is out (see "Newer versions"), and uploads nothing:
 
     DEEP_FIELDS_DIR="<folder>" bash make-release-files.sh
 
@@ -2409,6 +2419,8 @@ once, and the program remembers them:
 -   With the Deep Field window in front:  what the panel does, as in Window >
     When the Deep Field Window Is in Front (see "Windows").
 -   Show How to Fly when the program opens.  On to start.
+-   Tell me when a newer version is out (since version 6.3.16).  On to start
+    (see "Newer versions").
 -   Picture in the Dock, as in Window > Program Icon (see "The program's
     icon").
 
@@ -2433,6 +2445,46 @@ New names.  Version 6.3.15 gave clearer names to some controls:
     Save downloads                     Download only when I ask
     Export Settings..., Import
       Settings...                      Export Keys..., Import Keys...
+
+
+Newer versions
+--------------
+
+Since version 6.3.16 the program tells you when a newer version is out.  It
+looks five seconds after it opens, then once an hour, and when you come back to
+it from another program, if its last look was ten minutes ago or more.  If the
+latest release is newer than the program, the button "Newer version available"
+shows at the right end of the main window's title bar, and the item Newer
+Version Available... under About Curved Spaces Deep Tiling in the program's
+menu.  Either opens the release's page on GitHub, where the download is.  At
+all other times neither shows.  If the program can't look, as without an
+internet connection, it says nothing and looks again an hour later.
+
+The program doesn't replace itself.  Quit it, put the new one in its place, and
+open that.  Your saved views, keys and choices, the fields that you downloaded,
+and the place where you were in each space are kept apart from the program, so
+the new one finds them.
+
+The About window (About Curved Spaces Deep Tiling, in the program's menu) has
+the button Check for a Newer Version, which looks at once, whatever the
+Preferences say, and answers in words:  that a newer version is out, with the
+button Get It, which opens the release's page;  that you have the newest
+version;  or that the program couldn't check.
+
+What is sent.  The program asks GitHub for one small file of the latest
+release, version.json, which holds that release's version.  (If a release has
+no such file, the program reads the version from the address where GitHub sends
+it.)  The request holds the program's name, without its version or the Mac's,
+and no cookie, and it asks for English whatever the Mac's languages are.  Like
+any web page, GitHub sees the internet address that the request comes from, and
+when.  To turn it off, uncheck Tell me when a newer version is out on the
+Preferences page:  the program then looks only when you ask in the About
+window.
+
+Up to version 6.3.15 the program can't tell of a newer version.  The releases
+are at
+
+    https://github.com/tommymiller81-netizen/curved-spaces-deep-tiling/releases
 
 
 Windows
@@ -4193,26 +4245,28 @@ The modifications were made on an Apple M1 Mac.
     with Apple's compiler with no new warning, and test 25 passed there too.
     The new test 26 had the program's code for the explanations, in windows of
     its own, explain controls of every kind under the real pointer and the Tab
-    key (1,429 checks, and 32 with the Mac's Keyboard navigation on):  the
+    key (1,431 checks, and 32 with the Mac's Keyboard navigation on):  the
     explanations came 0.53 to 0.60 seconds after the pointer, and took about 1
     percent of one processor core.  The new test 27 had the built program rest
-    the real pointer on each of its buttons, lists, sliders and boxes, in
-    every window, tab, sheet, popover and question (1,039 places, 214 of them
+    the real pointer on each of its buttons, lists, sliders and boxes, in every
+    window, tab, sheet, popover and question (1,039 places, 214 of them
     dimmed), and go through its 90 menu items;  click or choose each on/off
-    button and item twice (93), after which every setting, every window and
-    the view had to be as before;  make each window as small as it goes;  and
-    look for the choices on the Preferences page again after the next start.
-    Its first six runs found these faults of the program, which are mended:
-    two controls without an explanation;  two menu items without a check mark
-    while their windows were open;  a text with two spaces in it;  the
-    Downloads window and the Deep Tiling panel, whose lowest parts lay below
-    the edge of a small screen;  the two lists of the Settings window, which
-    stayed empty until a key was changed;  and a name in such a list, which
-    showed the list's explanation right after a press of a key, 1 of the 8,975
-    checks of the sixth run.  Every other test there passed.  There CDS's
-    Sesame did not answer, so test 7 made only its checks without the network
-    (a warning).  On GitHub the full set passed on Linux too, and all 385
-    deliberate breakages ran in 55 to 70 minutes on four computers, and every
+    button and item twice (93), after which every setting, every window and the
+    view had to be as before;  make each window as small as it goes;  and look
+    for the choices on the Preferences page again after the next start.  Its
+    first six runs found these faults of the program, which are mended:  two
+    controls without an explanation;  two menu items without a check mark while
+    their windows were open;  a text with two spaces in it;  the Downloads
+    window and the Deep Tiling panel, whose lowest parts lay below the edge of
+    a small screen;  the two lists of the Settings window, which stayed empty
+    until a key was changed;  and a name in such a list, which showed the
+    list's explanation right after a press of a key, 1 of the 8,975 checks of
+    the sixth run.  The seventh run passed all of them, and the 34 of the next
+    start, and every other test there.  CDS's Sesame did not answer, so test 7
+    made only its checks without the network, and GitHub did not give the list
+    of the program's releases, so test 10 left out its look at them (two
+    warnings).  On GitHub the full set passed on Linux too, and all 385
+    deliberate breakages ran in 54 to 81 minutes on four computers, and every
     one was noticed.  Whether the explanations are clear to a person, and how
     the on/off buttons and the dark windows look on a Mac's own screen, is
     still to be seen (check 26 in the tests' Read Me).
@@ -5493,6 +5547,39 @@ Version 6.3.15 (not yet released):
     end of an array in the Linux tests);  support/breakages.py (R01 to R47);
     .github/workflows/tests.yml (tests 26 and 27);  the tests' Read Me.  They
     are not part of the program.
+
+Version 6.3.16 (not yet released):
+
+-   The notice that a newer version is out (see "Newer versions").
+    CurvedSpacesVersions.c and CurvedSpacesVersions.h (new):  which of two
+    versions is later, when to look, and the answer in words.
+    CurvedSpacesVersionWatcher.m and CurvedSpacesVersionWatcher.h (new):  the
+    request, which keeps and sends nothing of the user's, and the button in the
+    title bar.  CurvedSpacesAppDelegate-Mac.m:  the program's menu item, and
+    the choice on the Preferences page ("LookForNewerVersion").
+    CurvedSpacesWindowController.m:  the button in the main window.
+    CurvedSpacesExplainer.m:  the explanations of controls in a title bar.
+-   CurvedSpacesAbout.m and CurvedSpacesAbout.h (new):  the About window, with
+    the same words as macOS's own About panel showed up to version 6.3.15,
+    which has no room for a button.
+-   make-release-files.sh:  version.json, which goes up with each release from
+    this one on.
+-   build-mac.sh:  version 6.3.16 (build 39), with CurvedSpacesVersions.c,
+    CurvedSpacesVersionWatcher.m and CurvedSpacesAbout.m among its source
+    files.  The Xcode project has those files too, and its Mac target version
+    6.3.16 (39).
+-   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
+    version.
+-   Tests - de Sitter view:  test-versions.c (new, test 28);
+    support/mac/test-version-watcher.m and test-version-watcher.sh (new, test
+    29);  CurvedSpacesExplanationsTest.m (test 27), which tries the notice and
+    the About window too, and whose second launch is made by a copy of the
+    program with a later version, which must find the user's work;
+    support/ci/explanations.sh, which makes that copy;
+    support/ci/check-release-files.sh (version.json);  support/explanations.py;
+    run-tests.sh (test 28);  support/breakages.py (S01 to S25);
+    .github/workflows/tests.yml (test 29);  the tests' Read Me.  They are not
+    part of the program.
 
 
 Timings and memory

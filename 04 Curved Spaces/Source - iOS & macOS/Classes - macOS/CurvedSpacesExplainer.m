@@ -205,6 +205,10 @@ static NSView *ViewAtPoint(
 	if ([theContent superview] != nil)
 		thePoint = [[theContent superview] convertPoint:theWindowPoint fromView:nil];
 	theView = [theContent hitTest:thePoint];	//	a dimmed control too
+
+	//	Since version 6.3.16 the title bar too, where a button tells of a newer version.
+	if (theView == nil && [theContent superview] != nil)
+		theView = [[theContent superview] hitTest:theWindowPoint];
 	return ([theView isKindOfClass:[NSTableView class]] ? PartOfRow((NSTableView *) theView, theWindowPoint) : theView);
 }
 

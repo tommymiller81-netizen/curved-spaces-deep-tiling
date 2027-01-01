@@ -22,14 +22,16 @@
 //
 //	Meanwhile every request that the program makes of the internet stays in the test, which never answers
 //	it:  so a download, a question to NED or a sky map's picture starts, shows itself and can be stopped.
+//	Only the question whether a newer version is out gets an answer (version 6.3.16).
 //
-//	With -ExplanationsTestStage 2, at the program's next launch, it finds the choices as they were left, and
-//	tries the page's Back to the Usual Settings.
+//	With -ExplanationsTestStage 2, at the next launch, which a copy of the program with a later version makes, it
+//	finds the user's work and the choices as they were left, and tries the page's Back to the Usual Settings.
 //
 //	It knows the controls from the windows themselves, not from a list, so that it finds a button that was
 //	added without an explanation.  At the end it looks for controls that the pointer never touched.
 
 #import "CurvedSpacesWindowController.h"
+#import "CurvedSpacesAbout.h"
 #import "CurvedSpacesControls.h"
 #import "CurvedSpacesDeepField.h"
 #import "CurvedSpacesExplainer.h"
@@ -37,6 +39,8 @@
 #import "CurvedSpacesPreferences.h"
 #import "CurvedSpacesSavedViews.h"
 #import "CurvedSpacesSettings.h"
+#import "CurvedSpacesVersions.h"
+#import "CurvedSpacesVersionWatcher.h"
 #import "GeometryGamesAppDelegateMac.h"
 #import "GeometryGamesModel.h"
 #import <WebKit/WebKit.h>
@@ -57,6 +61,10 @@
 - (double)deepFieldMainFieldOfView;
 - (void)deepFieldSetMainFieldOfView:(double)aFieldOfView;
 - (void)layOutDeepTilingPanel;
+- (void)openSpaceWithSavedState:(NSString *)aFilePath;
+- (void)applySettingInPlace:(NSString *)aKey value:(id)aValue;
+- (NSDictionary *)contentsForSavedView;
+- (bool)openSavedView:(NSDictionary *)aContents named:(NSString *)aName;
 @end
 @interface DeepFieldWindowController (ExplanationsTestNeeds)
 - (void)changeScaleAndNorth;
@@ -195,9 +203,11 @@ static void PressBackslash(void)
 #pragma mark -
 #pragma mark the internet
 
-//	Takes every request that the program makes, and never answers.
+//	Takes every request that the program makes, and never answers, but for the program's latest version.
 @interface ExplanationsTestNoInternet : NSURLProtocol
 @end
+
+static NSString	*gLatestVersion	= nil;	//	what the test says that it is, or nil for no answer
 
 @implementation ExplanationsTestNoInternet
 
@@ -213,7 +223,19 @@ static void PressBackslash(void)
 
 - (void)startLoading
 {
+	NSString	*theVersion;
+
 	atomic_fetch_add(&gNumRequests, 1u);
+	@synchronized ([ExplanationsTestNoInternet class])
+	{
+		theVersion = gLatestVersion;
+	}
+	if (theVersion == nil || ! [[[[self request] URL] lastPathComponent] isEqualToString:@"version.json"])
+		return;
+	[[self client] URLProtocol:self didReceiveResponse:[[NSHTTPURLResponse alloc] initWithURL:[[self request] URL] statusCode:200
+			HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type": @"application/json"}] cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+	[[self client] URLProtocol:self didLoadData:[[NSString stringWithFormat:@"{\"version\":\"%@\"}", theVersion] dataUsingEncoding:NSUTF8StringEncoding]];
+	[[self client] URLProtocolDidFinishLoading:self];
 }
 
 - (void)stopLoading
@@ -244,6 +266,14 @@ static void StayOffline(void)
 		}));
 	}
 	(void) [NSURLProtocol registerClass:[ExplanationsTestNoInternet class]];	//	(for the session that all programs' parts share)
+}
+
+static void SetLatestVersion(NSString *aVersion)
+{
+	@synchronized ([ExplanationsTestNoInternet class])
+	{
+		gLatestVersion = [aVersion copy];
+	}
 }
 
 
@@ -1792,7 +1822,7 @@ static void OpenEachOnce(void)
 	//	Each window is made when it first opens, and the program notes that for good.  All of them open once
 	//	now and close again, so that the later comparisons show only what a button does.
 	const SEL			theActions[]	= {@selector(commandDeepField:), @selector(commandDeepFieldDownloads:), @selector(commandSavedViews:),
-											@selector(commandMaps:), @selector(commandSettings:), @selector(commandCheatSheet:)};
+											@selector(commandMaps:), @selector(commandSettings:), @selector(commandCheatSheet:), @selector(commandAboutDeepTiling:)};
 	NSMutableSet		*theOpenOnes	= [NSMutableSet set];
 	NSString			*theFirstField	= nil;
 	unsigned int		theNumOpened	= 0;
@@ -2829,6 +2859,89 @@ static void TestSheets(void)
 		TestProgressWindow(theList);
 }
 
+static void TestAbout(void)
+{
+	//	The About window, and what tells of a newer version:  the window itself, a button in the main window's
+	//	title bar and an item of the program's menu.  No page opens in the web browser.
+	CurvedSpacesVersionWatcher	*theWatcher		= [CurvedSpacesVersionWatcher sharedWatcher];
+	CurvedSpacesVersionNotice	*theNotice		= [gController valueForKey:@"itsVersionNotice"];
+	NSMenuItem					*theItem		= ItemWithAction([NSApp mainMenu], @selector(commandNewerVersion:), -1);
+	NSMutableArray<NSString *>	*theAddresses	= [NSMutableArray array];
+	NSWindow					*theWindow;
+	NSButton					*theButton;
+	NSPoint						thePoint;
+	__block bool				theAnswerFlag	= false;
+
+	gWhere = @"the About window";
+	HidePanels(true);
+	[theWatcher setAddressOpener:^(NSURL *anAddress) { [theAddresses addObject:[anAddress absoluteString]]; }];
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	ChooseCommand(@selector(commandAboutDeepTiling:));
+	theWindow = [[CurvedSpacesAboutWindowController sharedController] panel];
+	CHECK([theWindow isVisible] && [theWindow isKeyWindow], @"it comes to the front");
+	CheckOnScreen(theWindow);
+	CHECK( ! [theNotice isShown] && [theItem isHidden] && ButtonTitled([theWindow contentView], @"Get It") == nil, @"nothing tells of a newer version yet");
+	RestOnAllIn([theWindow contentView], gWhere);
+	theButton = ButtonTitled([theWindow contentView], @"Check for a Newer Version");
+	CHECK(theButton != nil, @"it has the button Check for a Newer Version");
+	if (theButton == nil)
+		return;
+
+	gWhere = @"the About window, with a newer version";
+	SetLatestVersion(@"9.9");
+	ClickWithPointer(theButton, NameOf(theButton), @"first");
+	CHECK(WaitUntil(40.0, ^bool(void) { return ! [theWatcher isLooking]; }), @"the answer comes");
+	theButton = ButtonTitled([theWindow contentView], @"Get It");
+	CHECK(theButton != nil, @"then it has the button Get It");
+	RestOnAllIn([theWindow contentView], gWhere);
+	WritePicture(@"explanation-about.jpg", theWindow);
+	if (theButton != nil)
+		ClickWithPointer(theButton, NameOf(theButton), @"first");
+	CHECK([theAddresses count] == 1 && [[theAddresses lastObject] hasSuffix:@"/curved-spaces-deep-tiling/releases/latest"], @"Get It opens the release's page (%@)", theAddresses);
+	PutPointerAway();
+	[theWindow makeKeyAndOrderFront:nil];
+	[NSApp postEvent:KeyEvent(0x001B, 53, 0) atStart:NO];
+	RunFor(0.3);
+	CHECK( ! [theWindow isVisible], @"Esc closes it");
+
+	gWhere = @"the title bar, with a newer version";
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.3);
+	CHECK([theNotice isShown] && ! [theItem isHidden], @"it has the button, and the program's menu the item");
+	RestOnAllIn([[theNotice button] superview], gWhere);
+	if (FindPlaceOn([theNotice button], &thePoint))
+	{
+		PutPointer(thePoint);
+		(void) ExplanationShows(thePoint);
+		WritePicture(@"explanation-newer-version.jpg", MainWindow());
+	}
+	ClickWithPointer([theNotice button], @"the title bar's button", @"first");
+	CHECK([theAddresses count] == 2 && [[theAddresses lastObject] isEqualToString:[theAddresses firstObject]], @"the button opens the same page (%@)", theAddresses);
+	WalkMenu([[[NSApp mainMenu] itemAtIndex:0] submenu], @"of the program, with a newer version");
+	ChooseItem(theItem);
+	CHECK([theAddresses count] == 3 && [[theAddresses lastObject] isEqualToString:[theAddresses firstObject]], @"the menu's item opens the same page (%@)", theAddresses);
+
+	//	The user's no takes both away.
+	gWhere = @"the title bar";
+	[theWatcher setLooksByItself:false];
+	RunFor(0.2);
+	CHECK( ! [theNotice isShown] && [theItem isHidden], @"turned off in the Preferences, the notice goes");
+	[theWatcher setLooksByItself:true];
+
+	//	The same version, and no answer
+	SetLatestVersion([[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]);
+	[theWatcher lookNow:^(NSString *anAnswer, NSString *aNewerVersion)
+	{
+		CHECK([anAnswer hasPrefix:@"You have the newest version"] && aNewerVersion == nil, @"with the same version on the web it says “%@”", anAnswer);
+		theAnswerFlag = true;
+	}];
+	CHECK(WaitUntil(40.0, ^bool(void) { return theAnswerFlag; }), @"that answer comes too");
+	CHECK( ! [theNotice isShown] && [theItem isHidden], @"and nothing tells of a newer version");
+	SetLatestVersion(nil);
+	HidePanels(false);
+}
+
 static void TestSyntheticField(void)
 {
 	//	From a flat space:  the question, both of its answers, and then back.  The same for Side by Side.
@@ -2958,6 +3071,8 @@ static void TestNothingLeftOut(void)
 			continue;
 		theControls = [NSMutableArray array];
 		AddControls([theWindow contentView], true, theControls);
+		for (NSTitlebarAccessoryViewController *theAccessory in [theWindow titlebarAccessoryViewControllers])
+			AddControls([theAccessory view], true, theControls);
 		for (NSView *theControl in theControls)
 		{
 			if ( ! IsOfThisProgram(theControl) )
@@ -3063,7 +3178,7 @@ static void TestPreferences(void)
 	HidePanels(true);
 	OpenPreferences();
 	thePreferences = [[CurvedSpacesPreferencesPage sharedPage] preferences];
-	CHECK([thePreferences count] == 8, @"it has eight choices (%lu)", (unsigned long) [thePreferences count]);
+	CHECK([thePreferences count] == 9, @"it has nine choices (%lu)", (unsigned long) [thePreferences count]);
 
 	//	Every choice that can be made is made, shows, and is saved.
 	for (CurvedSpacesPreference *thePreference in thePreferences)
@@ -3267,6 +3382,156 @@ static void TestSecondLaunch(void)
 
 
 #pragma mark -
+#pragma mark the user's work, kept through an update
+
+//	A later version takes the place of the program's file, and what the user has made is kept apart from that file.  The
+//	first launch ends with some work:  a place in a space, with settings of its own, a saved view and a key of one's own,
+//	beside the choices on the Preferences page.  A copy of the program with a later version makes the next launch (see
+//	explanations.sh), and must find all of it.
+
+#define WORK_VIEW_NAME	@"Before the update"
+
+static NSString *OwnVersion(void)
+{
+	return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+}
+
+static NSString *PathOfSpace(NSString *aFile)	//	within the program's Sample Spaces
+{
+	return [[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Sample Spaces"] stringByAppendingPathComponent:aFile];
+}
+
+static bool OpenSpaceHere(NSString *aFile)
+{
+	[gController openSpaceWithSavedState:PathOfSpace(aFile)];
+	return WaitUntil(60.0, ^bool(void) { return ! IsBusy() && [[gController valueForKey:@"itsGeneratorFilePath"] isEqual:PathOfSpace(aFile)]; });
+}
+
+static NSDictionary *WorkNow(void)	//	as a property list, which the next launch can read
+{
+	NSDictionary		*theWhole	= Snapshot();
+	NSMutableDictionary	*theViews	= [NSMutableDictionary dictionary];
+
+	for (NSDictionary *theView in [[CurvedSpacesSavedViews sharedViews] savedViewList])
+		theViews[theView[kSavedViewEntryName]] = [NSString stringWithFormat:@"%@, %@", theView[kSavedViewEntrySpaceName], theView[kSavedViewEntryDate]];
+	return @{@"space":	[[theWhole[@"space"] description] lastPathComponent],	@"place":	theWhole[@"view"],	@"settings":	theWhole[@"settings"],
+			@"panel":	theWhole[@"panel"],		@"choices and keys":	theWhole[@"saved"],		@"saved views":	theViews};
+}
+
+static void TestLeaveWork(void)
+{
+	GeometryGamesModel	*theModel	= [gController valueForKey:@"itsModel"];
+	ModelData			*md			= NULL;
+	const KeyShortcut	theKey		= {'y', KEY_COMMAND | KEY_OPTION};
+	Matrix				theTurn;
+	NSDictionary		*theBefore,
+						*theSettings,
+						*theContents,
+						*theWork;
+	NSError				*theError	= nil;
+
+	gWhere = @"the user's work, before an update";
+	CHECK(OpenSpaceHere(@"Flat/Torus Hexagonal.gen"), @"another space opens");
+	theBefore = [gController currentSettings];
+	theSettings = @{@"FieldOfView": @71.0, @"ShowWalls": @( ! [theBefore[@"ShowWalls"] boolValue]), @"ShowSelf": @( ! [theBefore[@"ShowSelf"] boolValue])};
+	for (NSString *theName in theSettings)
+	{
+		[gController applySettingInPlace:theName value:theSettings[theName]];
+		RunFor(0.1);
+		CHECK(fabs([[gController currentSettings][theName] doubleValue] - [theSettings[theName] doubleValue]) < 1.0e-6
+		   && fabs([theBefore[theName] doubleValue] - [theSettings[theName] doubleValue]) > 0.5, @"%@ has another value than the space came with (%@, and %@ now)",
+			theName, theBefore[theName], [gController currentSettings][theName]);
+	}
+	MatrixRotation(&theTurn, 0.3, 1.1, -0.2);	//	look elsewhere
+	[theModel lockModelData:&md];
+	MatrixProduct(&theTurn, &md->itsUserBodyPlacement, &md->itsUserBodyPlacement);
+	md->itsUserSpeed = 0.0;
+	md->itsChangeCount++;
+	[theModel unlockModelData:&md];
+	RunFor(0.3);
+
+	theContents = [gController contentsForSavedView];
+	CHECK(theContents != nil && [[CurvedSpacesSavedViews sharedViews] saveContents:theContents named:WORK_VIEW_NAME error:&theError] != nil, @"a view is saved (%@)", theError);
+	CHECK([[CurvedSpacesControlSettings sharedSettings] keys]->itsKeys[CommandWireframes].itsKey == 0
+	   && CommandWithShortcut([[CurvedSpacesControlSettings sharedSettings] keys], theKey, CommandNone) == CommandNone, @"Wireframes has no key yet, and no command has Option-Command-Y");
+	[[CurvedSpacesControlSettings sharedSettings] setShortcut:theKey forCommand:CommandWireframes];
+	RunFor(0.3);
+
+	theWork = @{@"version": OwnVersion(), @"program": [[NSBundle mainBundle] bundlePath], @"work": WorkNow()};
+	CHECK([theWork writeToFile:[gFolder stringByAppendingPathComponent:@"work.plist"] atomically:YES], @"the work is noted for the next launch");
+}
+
+static void TestWorkIsThere(void)
+{
+	NSDictionary			*theNote	= [NSDictionary dictionaryWithContentsOfFile:[gFolder stringByAppendingPathComponent:@"work.plist"]],
+							*theWork	= theNote[@"work"],
+							*theContents,
+							*theNow;
+	NSArray<NSString *>		*theDifferences;
+	NSString				*thePath	= nil,
+							*theReason	= nil;
+	__block bool			theAnswerFlag	= false;
+	bool					theOldFlag,
+							theNewFlag;
+	int						i;
+
+	gWhere = @"the user's work, after an update";
+	CHECK(theWork != nil, @"the first launch's work is known");
+	if (theWork == nil)
+		return;
+	CHECK(IsVersion([OwnVersion() UTF8String]) && IsVersion([theNote[@"version"] UTF8String]) && CompareVersions([OwnVersion() UTF8String], [theNote[@"version"] UTF8String]) > 0,
+		@"this is a later version (%@, after %@)", OwnVersion(), theNote[@"version"]);
+	CHECK( ! [[[NSBundle mainBundle] bundlePath] isEqualToString:theNote[@"program"]], @"in a file of its own");
+	if ( ! [NSApp isActive] )
+		[NSApp activateIgnoringOtherApps:YES];
+	CHECK(WaitUntil(8.0, ^bool(void) { return [NSApp isActive]; }), @"the program is in front");
+	[[CurvedSpacesSavedViews sharedViews] setFolder:[gFolder stringByAppendingPathComponent:@"Saved Views"]];
+	CHECK(WaitUntil(60.0, ^bool(void) { return ! IsBusy() && [gController valueForKey:@"itsGeneratorFilePath"] != nil; }), @"a space opens");
+	theDifferences = Differences(theWork, WorkNow());
+	CHECK([theDifferences count] == 0, @"the space, the place in it, its settings, the panel, the keys, the choices and the saved views are as they were left (%@)", FirstOf(theDifferences));
+
+	//	The key of one's own works, and works again.
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.3);
+	theOldFlag = [[gController currentSettings][@"Wireframe"] boolValue];
+	for (i = 0; i < 2; i++)
+	{
+		[NSApp postEvent:KeyEvent('y', 16, NSEventModifierFlagOption | NSEventModifierFlagCommand) atStart:NO];
+		RunFor(0.3);
+		theNewFlag = [[gController currentSettings][@"Wireframe"] boolValue];
+		CHECK((theNewFlag == theOldFlag) == (i == 1), @"Option-Command-Y turns the wireframes %s", (theNewFlag ? "on" : "off"));
+	}
+
+	//	The saved view opens, from another space.
+	CHECK(OpenSpaceHere(@"Deep Tiling/3-Torus.gen"), @"another space opens");
+	for (NSDictionary *theView in [[CurvedSpacesSavedViews sharedViews] savedViewList])
+		if ([theView[kSavedViewEntryName] isEqual:WORK_VIEW_NAME])
+			thePath = theView[kSavedViewEntryPath];
+	theContents = (thePath != nil ? [[CurvedSpacesSavedViews sharedViews] contentsOfFile:thePath reason:&theReason] : nil);
+	CHECK(theContents != nil && [gController openSavedView:theContents named:WORK_VIEW_NAME], @"the saved view opens (%@)", theReason);
+	CHECK(WaitUntil(60.0, ^bool(void) { return ! IsBusy(); }), @"and its space is built");
+	RunFor(0.3);
+	theNow = WorkNow();
+	for (NSString *thePart in @[@"space", @"place", @"settings"])
+	{
+		theDifferences = Differences(@{thePart: theWork[thePart]}, @{thePart: theNow[thePart]});
+		CHECK([theDifferences count] == 0, @"as it was saved (%@)", FirstOf(theDifferences));
+	}
+
+	//	And where the web's latest release is the one that the first launch was, nothing tells of a newer version.
+	SetLatestVersion(theNote[@"version"]);
+	[[CurvedSpacesVersionWatcher sharedWatcher] lookNow:^(NSString *anAnswer, NSString *aNewerVersion)
+	{
+		CHECK([anAnswer hasPrefix:@"You have the newest version"] && aNewerVersion == nil, @"it says “%@”", anAnswer);
+		theAnswerFlag = true;
+	}];
+	CHECK(WaitUntil(40.0, ^bool(void) { return theAnswerFlag; }), @"an answer comes");
+	CHECK( ! [(CurvedSpacesVersionNotice *) [gController valueForKey:@"itsVersionNotice"] isShown], @"and the title bar has no button");
+	SetLatestVersion(nil);
+}
+
+
+#pragma mark -
 #pragma mark the test
 
 static void WatchForHang(void)
@@ -3307,11 +3572,14 @@ static void WatchForHang(void)
 		{1, "the maps",					TestMaps},
 		{1, "the settings",				TestSettings},
 		{1, "the sheets",				TestSheets},
+		{1, "the About window",			TestAbout},
 		{1, "the synthetic field",		TestSyntheticField},
 		{1, "the menus",				TestMenus},
 		{1, "what was left out",		TestNothingLeftOut},
 		{1, "the Preferences page",		TestPreferences},
 		{1, "the save panels",			TestSavePanels},
+		{1, "the user's work",			TestLeaveWork},	//	(the last one, so that nothing changes after it)
+		{2, "the user's work",			TestWorkIsThere},	//	(the first one)
 		{2, "the next launch",			TestSecondLaunch}
 	};
 	NSDictionary	*theArguments	= [[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain];

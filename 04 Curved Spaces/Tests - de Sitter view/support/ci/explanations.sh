@@ -8,10 +8,14 @@
 #	tab, sheet, question and menu, rests the Mac's real pointer on every button, list and
 #	box until its explanation shows, clicks every on/off button twice and compares all
 #	settings, windows and the view before and after, and makes every choice on the
-#	Preferences page.  Then the program quits, and this script starts it once more with
-#	-ExplanationsTestStage 2, to find the choices as they were left, and to try the page's
-#	Back to the Usual Settings.  Meanwhile the program's requests of the internet stay in
-#	the test, which never answers them.  At each launch the program prints each failed
+#	Preferences page.  At the end it leaves some work behind:  a place in a space, with
+#	settings of its own, a saved view and a key.  Then the program quits.
+#
+#	The next launch is made with -ExplanationsTestStage 2, as after an update, by a copy of
+#	the program that says it is a later version (since version 6.3.16).  It must find the
+#	work and the choices as they were left, and tries the page's Back to the Usual Settings.
+#	Meanwhile the program's requests of the internet stay in the test, which answers only
+#	the question for the latest version.  At each launch the program prints each failed
 #	check, then the line
 #
 #		explanations:  N checks, M failed
@@ -78,15 +82,16 @@ put_preferences_back()
 trap put_preferences_back EXIT
 defaults delete "$DOMAIN" > /dev/null 2>&1
 
-launch()	#	<its number> <the most seconds that it may take>
+launch()	#	<its number> <the most seconds that it may take> <the program>
 {
 	local theOutput="$FOLDER/program-output-$1.txt"
 	local theLimit="$2"
+	local theApp="$3"
 	local theSeconds=0
 	local theOpener
 	local theProgram
 
-	open -W -n --stdout "$theOutput" --stderr "$theOutput" "$APP" --args \
+	open -W -n --stdout "$theOutput" --stderr "$theOutput" "$theApp" --args \
 		-ExplanationsTestFolder "$FOLDER" -ExplanationsTestStage "$1" &
 	theOpener=$!
 	while kill -0 "$theOpener" 2> /dev/null && [ "$theSeconds" -lt "$theLimit" ]
@@ -117,11 +122,23 @@ launch()	#	<its number> <the most seconds that it may take>
 	cat "$theOutput"
 }
 
-launch 1 1800
-launch 2 240
+launch 1 1800 "$APP"
+
+#	The update:  the same program in another place, with a later version in its Info.plist
+NEWER="$FOLDER/a later version/$(basename "$APP")"
+mkdir -p "$FOLDER/a later version"
+if ditto "$APP" "$NEWER" \
+&& plutil -replace CFBundleShortVersionString -string "99.0" "$NEWER/Contents/Info.plist" \
+&& codesign --force --sign - --timestamp=none "$NEWER"
+then
+	launch 2 240 "$NEWER"
+else
+	echo "explanations:  the copy with a later version couldn't be made" | tee "$FOLDER/program-output-2.txt"
+fi
+rm -rf "$FOLDER/a later version"
 
 COUNT=0
-for PICTURE in "$FOLDER"/*.png "$FOLDER"/*.jpg
+for PICTURE in "$FOLDER"/explanation-*.jpg		#	(beside them are two that the test itself opens)
 do
 	[ -f "$PICTURE" ] || continue
 	COUNT=$((COUNT + 1))

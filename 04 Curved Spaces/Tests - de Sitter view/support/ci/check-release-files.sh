@@ -6,9 +6,10 @@
 #	the two zip files that make-release-files.sh makes, there from a build with stand-ins for the
 #	fields' images:  each unzips to the program, signed;  the program with the fields holds the 11
 #	images, and the program alone holds none;  and both have the same executable, but for its
-#	signature.
+#	signature.  Since version 6.3.16 it also checks the release's third file, version.json, which
+#	names the version that both copies of the program have.
 #
-#	Usage:	bash check-release-files.sh <the folder of the zip files>
+#	Usage:	bash check-release-files.sh <the folder of the release's files>
 #
 #	Added December 2026, with make-release-files.sh.
 
@@ -56,6 +57,17 @@ for theCopy in full alone; do
 done
 cmp -s "$theScratch/full-executable" "$theScratch/alone-executable" || fail "the two copies' executables differ"
 
+#	version.json, and the zip files' names, against the version that each copy of the program has
+theFile="$(cat "$FILES/version.json" 2>/dev/null)"
+for theCopy in full alone; do
+	theVersion="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$theScratch/$theCopy/$APP_NAME.app/Contents/Info.plist")"
+	[ -n "$theVersion" ] && [ "$theFile" = "{\"version\":\"$theVersion\"}" ] \
+		|| fail "$theCopy:  the program's version is $theVersion, and version.json holds:  $theFile"
+done
+[ "$(basename "$theFull")"  = "Curved.Spaces.Deep.Tiling.v$theVersion.zip" ]              || fail "the zip file with the fields is named $(basename "$theFull")"
+[ "$(basename "$theAlone")" = "Curved.Spaces.Deep.Tiling.v$theVersion.program.only.zip" ] || fail "the program-only zip file is named $(basename "$theAlone")"
+
 echo "release files:  $(basename "$theFull"), $(du -sk "$theFull" | cut -f1) KB, $theCount images;  $(basename "$theAlone"), $(du -sk "$theAlone" | cut -f1) KB, no images"
 [ "$FAILED" = "0" ] && echo "release files:  both unzip to the program, signed, with the same executable"
+[ "$FAILED" = "0" ] && echo "release files:  version.json holds $theFile, the version of both"
 exit "$FAILED"

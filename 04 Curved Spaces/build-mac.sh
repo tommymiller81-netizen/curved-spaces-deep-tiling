@@ -27,8 +27,8 @@ set -eo pipefail
 APP_NAME="Curved Spaces Deep Tiling"
 EXECUTABLE_NAME="CurvedSpaces-DeepTiling"
 BUNDLE_ID="org.example.CurvedSpaces-DeepTiling"
-MARKETING_VERSION="6.3.15"
-BUILD_NUMBER="38"
+MARKETING_VERSION="6.3.16"
+BUILD_NUMBER="39"
 MIN_MACOS="11.0"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"			#	.../04 Curved Spaces
@@ -52,7 +52,7 @@ echo "Building \"$APP_NAME\" for $ARCH"
 echo "  compiler: $CLANG"
 echo "  SDK:      $MACOS_SDK"
 
-#	The same 48 source files as the CurvedSpaces-forMac target in the Xcode project.
+#	The same 51 source files as the CurvedSpaces-forMac target in the Xcode project.
 #	(The two .metal files go into Resources/Shaders instead, see below.)
 SOURCES=(
 	"$COMMON/C code/CurvedSpacesColors.c"
@@ -74,7 +74,9 @@ SOURCES=(
 	"$COMMON/C code/CurvedSpacesSphere.c"
 	"$COMMON/C code/CurvedSpacesSynthetic.c"
 	"$COMMON/C code/CurvedSpacesTiling.c"
+	"$COMMON/C code/CurvedSpacesVersions.c"
 	"$APPLE/Classes - iOS-macOS/CurvedSpacesRenderer.m"
+	"$APPLE/Classes - macOS/CurvedSpacesAbout.m"
 	"$APPLE/Classes - macOS/CurvedSpacesAppDelegate-Mac.m"
 	"$APPLE/Classes - macOS/CurvedSpacesDeepField.m"
 	"$APPLE/Classes - macOS/CurvedSpacesExplained.m"
@@ -88,6 +90,7 @@ SOURCES=(
 	"$APPLE/Classes - macOS/CurvedSpacesMovieRecorder.m"
 	"$APPLE/Classes - macOS/CurvedSpacesSavedViews.m"
 	"$APPLE/Classes - macOS/CurvedSpacesSettings.m"
+	"$APPLE/Classes - macOS/CurvedSpacesVersionWatcher.m"
 	"$APPLE/Classes - macOS/CurvedSpacesWindowController.m"
 	"$SHARED/Geometry Games Classes - iOS-macOS/GeometryGamesModel.m"
 	"$SHARED/Geometry Games Classes - iOS-macOS/GeometryGamesRenderer.m"

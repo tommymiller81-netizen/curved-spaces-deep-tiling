@@ -16,6 +16,8 @@
 //	Modified January 2027 (version 6.3.15):  the hover explanations (-setExplanation:, see
 //	CurvedSpacesExplained.h), on/off buttons that show what is on and turn it off again, and
 //	a Deep Tiling panel that scrolls on a screen too low for it (-showInPanel:).
+//	Modified January 2027 (version 6.3.16):  a button in the title bar while a newer version
+//	is out (see CurvedSpacesVersionWatcher.h).
 
 #include <stdatomic.h>	//	added November 2026 (version 5)
 #import "CurvedSpacesWindowController.h"
@@ -30,6 +32,7 @@
 #import "CurvedSpacesSavedViews.h"		//	version 6.3.7:  saved views
 #import "CurvedSpacesMapsWindow.h"		//	version 6.3.14:  the Maps window
 #import "CurvedSpacesExplainer.h"		//	version 6.3.15:  the hover explanations, and the on/off buttons
+#import "CurvedSpacesVersionWatcher.h"	//	version 6.3.16:  whether a newer version is out
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
 #import "GeometryGamesLocalization.h"
@@ -2151,6 +2154,7 @@ static bool HornBuildProgress(
 	DeepFieldWindowController	*itsDeepField;		//	version 6.1:  the Deep Field window, once opened
 	DeepFieldPanelMinder		*itsPanelMinder;	//	version 6.3.11:  the panel steps aside while the Deep Field window is in front
 	CurvedSpacesMapsWindowController	*itsMaps;	//	version 6.3.14:  the Maps window, nil until it's first asked for
+	CurvedSpacesVersionNotice			*itsVersionNotice;	//	version 6.3.16:  the button "Newer version available" in the title bar
 	DeepFieldPanelMinder		*itsMapsMinder;		//		which steps aside as the panel does
 
 	//	-showSpaceSelectionWindow creates a temporary tree
@@ -2408,6 +2412,7 @@ static bool HornBuildProgress(
 		itsHornError						= nil;
 		[self makeDeepTilingPanel];
 		itsPanelMinder = [[DeepFieldPanelMinder alloc] initWithPanel:itsDeepTilingPanel mainWindow:itsWindow];	//	version 6.3.11
+		itsVersionNotice = [[CurvedSpacesVersionNotice alloc] initWithWindow:itsWindow watcher:[CurvedSpacesVersionWatcher sharedWatcher]];	//	version 6.3.16
 		itsDeepTilingTimer = [NSTimer timerWithTimeInterval:0.5
 								target:		self
 								selector:	@selector(deepTilingTimerFired:)

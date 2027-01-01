@@ -1,4 +1,4 @@
-Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.15)
+Curved Spaces Deep Tiling -- tests of the de Sitter view (version 6.3.16)
 =========================================================================
 
 These tests check the code of the de Sitter view (see "The de Sitter view" in
@@ -17,7 +17,9 @@ the view shows (test 22), and since version 6.3.14 the maps (test 23) and, in
 the program itself on GitHub's Mac, their window (test 24), and since version
 6.3.15 the hover explanations (tests 25 and 26) and, in the program itself on
 GitHub's Mac, every button, list and box, with the Mac's real pointer (test
-27).
+27), and since version 6.3.16 whether a newer version is out:  the comparison
+(test 28) and, on GitHub's Mac, the look for one and what the program shows of
+it (test 29).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -67,9 +69,11 @@ the same kind of computer on 27 December 2026.  With version 6.3.14, which
 adds test 23, the full set took 7 minutes 52 seconds and the short set 2
 minutes 4 seconds, on the same computer the same day.  With version 6.3.15,
 which adds test 25, the full set took 9 minutes 26 seconds and the short set 2
-minutes 27 seconds, on the same kind of computer on 1 January 2027.  Tests 17,
-22, 24, 26 and 27 run on GitHub's Mac only, and give their own dates too.  On
-macOS the numbers differ a little (see "Tests on GitHub").
+minutes 27 seconds, on the same kind of computer on 1 January 2027.  With
+version 6.3.16, which adds test 28, the full set took 9 minutes 18 seconds and
+the short set 2 minutes 29 seconds, on the same computer the same day.  Tests
+17, 22, 24, 26, 27 and 29 run on GitHub's Mac only, and give their own dates
+too.  On macOS the numbers differ a little (see "Tests on GitHub").
 
 Since version 6.3.13 run-tests.sh fills new memory with a pattern before a
 test gets it (MALLOC_PERTURB_ on Linux, MallocPreScribble on macOS).
@@ -1183,7 +1187,7 @@ What the tests check
     to the defaults:  run the tests once (bash run-tests.sh quick), then
 
         "$TMPDIR/curved-spaces-de-sitter-tests/test-controls" cheat-sheet \
-            "../Cheat Sheet - Deep Tiling.html" 6.3.15
+            "../Cheat Sheet - Deep Tiling.html" 6.3.16
 
     with the version that build-mac.sh gives the program.  (With "all" at the
     end it writes the page with every key and button set.)  Then make the PDF
@@ -2126,7 +2130,7 @@ What the tests check
     the usual one.
 
     Last, every explanation in the program's source is read and must be such a
-    text.  (support/explanations.py finds 452, counting each side of a choice
+    text.  (support/explanations.py finds 459, counting each side of a choice
     between two.)  No control may have one of macOS's own tips, which the key
     couldn't turn off, no question's button may be without an explanation, and
     the page How to Fly must name the key.  A control that has none at all
@@ -2186,7 +2190,7 @@ What the tests check
     scroll view of that size the contents must show their whole width wherever
     the room has it, and their whole height.
 
-    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,429 checks passed,
+    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,431 checks passed,
     and all 32 of the second run.  The explanations came 0.53 to 0.60 seconds
     after the pointer, half of them within 0.55, and took about 1% of one
     processor core.
@@ -2200,9 +2204,9 @@ What the tests check
     pointer, prints each failed check and the number of checks, and quits.
     This takes about 14 minutes.  The script sets the program's preferences
     aside before it and puts them back after it.  Every request that the
-    program makes of the internet stays in the test, which never answers it:
-    so a download starts, shows itself and can be stopped, and nothing leaves
-    the Mac.
+    program makes of the internet stays in the test, which answers none but
+    the question for the latest version (since version 6.3.16):  so a download
+    starts, shows itself and can be stopped, and nothing leaves the Mac.
 
     Every explanation.  The test opens every window, tab, form, sheet,
     popover, question and message of the program's own, and rests the pointer
@@ -2243,10 +2247,26 @@ What the tests check
     everything as it was.  If one of these checks fails, the test prints what
     the list was told of its chosen row, and by whom.
 
+    A newer version (since version 6.3.16).  The pointer rests on every
+    control of the About window and presses its button, and the test answers
+    that version 9.9 is out.  The window must then offer it, and the title
+    bar's button and the program's menu item must show.  Each must open the
+    release's page, which the test takes before a web browser would get it.
+    Once the user says no in the Preferences, or the web has the same version,
+    nothing may tell of a newer one.
+
     The Preferences.  Each choice on the page is made, and looked for in the
     program.  Then the program is started once more:  the choices must be as
     they were left, and Back to the Usual Settings must bring all of them back
     and change nothing else.
+
+    The user's work (since version 6.3.16).  The first launch ends with a
+    place in another space, with three settings of its own, a saved view and a
+    key set for a command.  The second launch is made by a copy of the program
+    in another folder, which says that it is version 99.0, as after an update.
+    It must open the same space, with the same settings and at the same place,
+    and have the same keys, choices and saved views;  the key must work, and
+    the saved view must open from another space.
 
     It writes 11 pictures into the job's log, as the panel's are (see "Tests
     on GitHub").  Its first run, on 1 January 2027, failed 207 of 4,911
@@ -2265,7 +2285,78 @@ What the tests check
     were scrolled half out of sight, and the rest followed from the empty
     list.  The sixth failed 1 of 8,975, a small fault of the program's:  right
     after a press of a key, a name in the list of keys showed the list's
-    explanation in place of its own.
+    explanation in place of its own.  The seventh, with that mended, passed
+    all 8,975.
+
+28. Whether a newer version is out (test-versions.c;  since version 6.3.16).
+
+    The program compares its own version with the one on the web
+    (CurvedSpacesVersions.c).  The test has rules of its own for each part,
+    written another way, and tries them on fixed cases and on random ones.
+
+    Versions.  One to four numbers of at most four digits each, with periods
+    between them, are a version, and no other text is:  tried on 29 texts
+    chosen by hand and on random ones of the characters that versions have.
+    Of two versions the first number that differs decides, so 6.3.10 is later
+    than 6.3.9, and a number left out counts as zero:  tried on 12 pairs, each
+    both ways, and on random pairs.
+
+    The address of a release's file.  It names the version, and no other
+    address does, though it may hold one:  16 addresses, and random versions.
+
+    When the program looks by itself:  five seconds after it opens and not
+    before, again after an hour and not before, when you come back to it if
+    the last look was ten minutes ago, after a long sleep, and after the Mac's
+    clock was set back.  Then whole days of the program's are played through,
+    with returns to it now and then, and each look must come when the rule
+    says, and no other.
+
+    The answer in words, in nine cases:  a newer version, the same, an older
+    one, none, and a text that isn't a version.  And the program's own
+    version, from build-mac.sh, must be one, and be later than 6.2.2, the last
+    release without the notice.
+
+    The full set makes 8,224,306 checks and the short set 172,629, and all
+    pass.
+
+29. The look for a newer version on a Mac (support/mac/test-version-watcher.m,
+    built and run by test-version-watcher.sh;  since version 6.3.16).
+
+    The program's own macOS code for it (CurvedSpacesVersionWatcher.m and
+    CurvedSpacesAbout.m).  The test answers in place of GitHub, and takes each
+    address that would open in the web browser.
+
+    (1) 23 answers:  a newer version, the same, older ones, a release without
+    the file version.json, a page in place of the file, a file too long or
+    without a version, texts that aren't versions, no release, no connection,
+    no answer in time, and a redirection to another site or to one without
+    encryption.  After each the test compares what the program finds, says and
+    shows with what it must.  The request must go to the latest release's
+    file, and nowhere but to GitHub.  A look that fails must leave the button
+    as it was.
+    (2) The request.  It must only ask for a file, and name the program but
+    not its version, the Mac's or the Mac's languages;  and no cookie may go
+    along or stay.  Once a small web server of the test's own, on the Mac
+    itself, reads the request as it arrives:  it may have no line that says
+    more.
+    (3) When it looks by itself, as in test 28, with the program's own timer
+    too.  The user's no must be kept, take the button away, and leave the
+    About window's button at work.  To look must leave all that the program
+    has saved as it was.
+    (4) The button in a window's title bar must show only while a newer
+    version is out, stand wholly in the title bar at its right, have room for
+    its words, take no room from the window, name the version in its
+    explanation, and open the release's page.
+    (5) The About window must say what the program is, whose work it rests on,
+    and its license;  answer in words, and show Get It when there is something
+    to get;  have everything in it whole and nothing over anything else, also
+    with the longest answer;  and close with Esc.  Its two links must open
+    their pages.
+    (6) Once the test asks the real GitHub, which must name version 6.2.2 or a
+    later one.  If GitHub doesn't answer, the test only says so.
+
+    It writes five pictures of the button and of the About window into the
+    job's log (see "Tests on GitHub").
 
 
 What the tests cannot check
@@ -2290,7 +2381,8 @@ the synthetic deep field, but not how it looks to the eye, nor how smoothly it
 moves on a Mac of one's own (check 24).  Test 24 gives the Maps window the
 mouse's and the trackpad's events, but can't say how well a person finds the
 way with it (check 25).  Test 27 rests the pointer on every control, but can't
-say whether a person finds the explanations clear (check 26).  No test there
+say whether a person finds the explanations clear (check 26).  Test 29 sees
+which page the program asks for, but opens none (check 27).  No test there
 checks what the view draws of the tiling.  Among what no test runs are the
 renderer's parts of version 6.3.9:  the mark on each draw of a placement's
 objects that spares them the inverse-square factor
@@ -2373,12 +2465,15 @@ computers:
     version 6.3.3, test 15, the keys, a game controller and the printed cheat
     sheet (since version 6.3.15 with the Preferences page and the list of
     keys);  since version 6.3.15, test 26, the hover explanations, twice, the
-    second time with the Mac's Keyboard navigation on;  then
-    make-release-files.sh, from a second build with stand-ins for the 11
-    fields' images, and support/ci/check-release-files.sh, which unzips the
-    two files:  each must hold the program, signed, the one with the fields'
-    11 images and the other none, with the same executable but for its
-    signature.
+    second time with the Mac's Keyboard navigation on;  since version 6.3.16,
+    test 29, the look for a newer version, which asks GitHub itself once for
+    the version of the program's latest release;  then make-release-files.sh,
+    from a second build with stand-ins for the 11 fields' images, and
+    support/ci/check-release-files.sh, which unzips the two files:  each must
+    hold the program, signed, the one with the fields' 11 images and the other
+    none, with the same executable but for its signature, and since version
+    6.3.16 the release's third file, version.json, must name the version that
+    both have.
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
     own because it takes long and moves the pointer.
@@ -2431,7 +2526,7 @@ too, first, and fails if they don't pass there.  With --part 2/4 it takes the
 second quarter of the list, as GitHub's four computers share it out (three in
 version 6.3.13), and with the names of breakages (A07 P48) only those.
 
-The list has 385 breakages.  31 are of what version 6.2 added on 9 December
+The list has 410 breakages.  31 are of what version 6.2 added on 9 December
 2026, the two laws with the second luminosity distance and "Black beyond the
 range":  19 in the GPU source, 8 in the C code, and 4 small changes to the
 fragment functions with those settings off, which only test 4 can notice.
@@ -2654,6 +2749,23 @@ noticed all 47 on 1 January 2027, one of them (R30) once test 25 had a check
 that it fails.  What the program does with the explanations on the screen is
 Objective-C:  tests 26 and 27 run it on GitHub's Mac.
 
+25 (S01 to S25) are of version 6.3.16's notice of a newer version.  Which
+texts are versions:  with a number of any length, with a number missing before
+a period or at the end, with five numbers, or with a letter in it.  How two
+are compared:  as texts, so that 6.3.9 comes after 6.3.10, by their first
+three numbers only, by the last number that differs, or the wrong way round.
+The version in an address:  from an address that isn't a release's file, or
+that names no file, left without its end, or not emptied when there is none.
+When the program looks:  as soon as it opens, never again once the clock was
+set back (before the first look or after it), every ten minutes, not when you
+come back to it, each time you do, or once a day.  The answer:  the same
+version or an older one taken for a newer one, any text taken for a version,
+the two versions changed round, and no word of an older version on the web.
+Test 28 noticed all 25 on 1 January 2027, one of them (S10) once it had
+addresses that hold a version and aren't a release's file.  How the program
+asks GitHub, and what it shows, is Objective-C:  tests 29 and 27 run it on
+GitHub's Mac.
+
 On GitHub the 111 breakages, four at a time, took 34 to 37 minutes on 21
 December 2026.  Later that day a slower computer ran past the job's limit of
 45 minutes, with 104 of them noticed and none missed, so since version 6.3.8
@@ -2671,8 +2783,8 @@ altogether, so that the tests drew every galaxy.  Now it makes the budget four
 times too large, which the same checks notice.  See that a new breakage
 doesn't make the tests much longer in that way.  Since version 6.3.14 four
 computers share the list.  On 27 December 2026 the 335 that it had then took
-47 to 76 minutes there, and on 1 January 2027 the 385 of now 55 to 70.  All
-were noticed.
+47 to 76 minutes there, and on 1 January 2027 the 385 of version 6.3.15 54 to
+81.  All were noticed.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date
@@ -2755,8 +2867,8 @@ check 8 (since version 6.2.2), check 9 (since version 6.3), checks 10 and 11
 version 6.3.6), check 16 (since version 6.3.7), check 17 (since version
 6.3.8), checks 18 to 20 (since version 6.3.9), check 21 (since version
 6.3.10), check 22 (since version 6.3.11), check 23 (since version 6.3.12),
-check 24 (since version 6.3.13), check 25 (since version 6.3.14) and check 26
-(since version 6.3.15).
+check 24 (since version 6.3.13), check 25 (since version 6.3.14), check 26
+(since version 6.3.15) and check 27 (since version 6.3.16).
 
 Make them in this order.  If check 1 or 2 fails, the others cannot be made
 until it is fixed.
@@ -3373,6 +3485,20 @@ until it is fixed.
     -   Read the new names (see "New names" in the main Read Me), and note any
         name of a button that still puzzles you.
 
+27. The notice of a newer version (since version 6.3.16).
+
+    -   Choose About Curved Spaces Deep Tiling in the program's menu.  The
+        window is easy to read, in light and in dark.
+    -   Click Check for a Newer Version.  As long as the latest release is an
+        older one, the window says so, and names both.  Turn off the internet
+        connection and click it again:  the program says that it couldn't
+        check.
+    -   Once a later version is out:  a few seconds after the program opens,
+        Newer version available shows in the title bar.  A click opens the
+        release's page in the web browser.  Get the new version, put it in the
+        old one's place and open it:  the button is gone, and your saved
+        views, keys, choices and the last place in the last space are there.
+
 Put the results in "What was tested before release" in the main Read Me.
 
 
@@ -3411,6 +3537,7 @@ test-synthetic.c                test 21 (since version 6.3.13);  also draws a
 test-maps.c                     test 23 (since version 6.3.14);  also draws the
                                 maps of any space
 test-explanations.c             test 25 (since version 6.3.15)
+test-versions.c                 test 28 (since version 6.3.16)
 support/harness.c               loads a space as the program does
 support/gpu/metal2cpp.py        turns the Metal source into C++
 support/gpu/metal_shim.h        Metal's types and functions for clang++
@@ -3476,22 +3603,27 @@ support/mac/test-controls-mac.sh
                                 builds and runs test 15
 support/mac/test-explainer.m    test 26 (macOS;  since version 6.3.15)
 support/mac/test-explainer.sh   builds and runs test 26
+support/mac/test-version-watcher.m
+                                test 29 (macOS;  since version 6.3.16)
+support/mac/test-version-watcher.sh
+                                builds and runs test 29
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;
                                 since version 6.2.1) and its folder Program
                                 Icons (since version 6.2.2)
 support/ci/check-release-files.sh
-                                checks the two zip files of a release (macOS;
-                                since the download choices)
+                                checks the two zip files of a release, and its
+                                version.json (macOS;  since the download
+                                choices)
 support/ci/panel-pictures.sh    the panel's pictures and its layout report
                                 (macOS;  since version 6.3.6)
 support/ci/saved-views.sh       test 17 (macOS;  since version 6.3.7)
 support/ci/synthetic-field.sh   test 22 (macOS;  since version 6.3.13)
 support/ci/maps-window.sh       test 24 (macOS;  since version 6.3.14)
 support/ci/explanations.sh      test 27 (macOS;  since version 6.3.15)
-support/ci/print-pictures.sh    puts the pictures of tests 12 and 26 into the
-                                job's log (macOS;  since version 6.3.8)
+support/ci/print-pictures.sh    puts the pictures of tests 12, 26 and 29 into
+                                the job's log (macOS;  since version 6.3.8)
 .github/workflows/tests.yml     (at the top of the repository) has GitHub
                                 run all of this at every push
 

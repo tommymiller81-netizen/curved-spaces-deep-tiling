@@ -30,7 +30,7 @@ TABLES = {"gVarietySliders", "gSyntheticSliders", "theChoices", "theItems"}
 LONG_TEXT = 50
 
 #	Functions that take an explanation, and which of their arguments it is.
-TAKE_TEXTS = {"SetOnOffButton": 3, "AddAlertButton": 2, "SetTabExplanations": 1, "AddBarButton": 7}
+TAKE_TEXTS = {"SetOnOffButton": 3, "AddAlertButton": 2, "SetTabExplanations": 1, "AddBarButton": 7, "AddLink": 4}
 
 #	The explanations' own rules and choices, which name no control, and test 27.
 NOT_TEXTS = {"CurvedSpacesExplanations.c", "CurvedSpacesExplanationsTest.m"}

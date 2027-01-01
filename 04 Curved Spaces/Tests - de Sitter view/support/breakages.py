@@ -118,6 +118,10 @@
 #	a button's with a third sentence, one of macOS's own tips, a question's button without one, and the key that
 #	the page How to Fly names.  Test 25 notices them, and test 14 those of the commands.  What the program does with the explanations on the
 #	screen is Objective-C, which tests 26 and 27 test on GitHub's Mac.
+#	Version 6.3.16 (January 2027) adds the notice when a newer version is out (S01 to S25):  which texts are
+#	versions, how two are compared, the version in the address of a release's file, when the program looks by
+#	itself, and the answer in words.  Test 28 notices them.  How the program asks GitHub and what it shows is
+#	Objective-C, which tests 29 and 27 test on GitHub's Mac.
 #
 #	Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
 
@@ -143,6 +147,8 @@ CTRL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesControls.c"
 SYNTH  = "04 Curved Spaces/Source - common/C code/CurvedSpacesSynthetic.c"
 MAPS   = "04 Curved Spaces/Source - common/C code/CurvedSpacesMaps.c"
 EXPL   = "04 Curved Spaces/Source - common/C code/CurvedSpacesExplanations.c"
+VERS   = "04 Curved Spaces/Source - common/C code/CurvedSpacesVersions.c"
+VERSH  = "04 Curved Spaces/Source - common/C code/CurvedSpacesVersions.h"
 MAPWIN = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesMapsWindow.m"
 VIEWS  = "04 Curved Spaces/Source - iOS & macOS/Classes - macOS/CurvedSpacesSavedViews.m"
 HOWTO  = "04 Curved Spaces/Source - common/Resources/Help - legacy format/HowToFly-macOS-en.html"
@@ -544,6 +550,37 @@ BREAKAGES = [
  ("R45 one of macOS's own tips, which the key couldn't turn off", MAPWIN, "[itsColorsCheckbox setExplanation:", "[itsColorsCheckbox setToolTip:", 1),
  ("R46 a question's button without an explanation", VIEWS, "AddAlertButton(theAlert, @\"Cancel\", @\"Closes this box without saving the view.\");", "[theAlert addButtonWithTitle:@\"Cancel\"];", 1),
  ("R47 How to Fly names another key for the explanations", HOWTO, "The \\ key, above Return,", "The ? key, left of Shift,", 1),
+ #	version 6.3.16:  a newer version of the program
+ #	which texts are versions
+ ("S01 a number of any length in a version", VERS, "\t\t\tif (theNumDigits == MAX_PART_DIGITS)\n\t\t\t\treturn false;\n", "", 1),
+ ("S02 a version with a number missing before a period", VERS, "if (theNumDigits == 0 || theNumParts + 1 == NUM_VERSION_PARTS)", "if (theNumParts + 1 == NUM_VERSION_PARTS)", 1),
+ ("S03 a version with a number missing at its end", VERS, "return theNumDigits > 0;", "return true;", 1),
+ ("S04 a version of five numbers", VERS, "#define NUM_VERSION_PARTS\t4", "#define NUM_VERSION_PARTS\t5", 1),
+ ("S05 a letter in a version passed over", VERS, "\t\telse\n\t\t\treturn false;\n\t}\n\n\treturn theNumDigits > 0;", "\t\telse\n\t\t\tcontinue;\n\t}\n\n\treturn theNumDigits > 0;", 1),
+ #	how two are compared
+ ("S06 versions compared as texts, so 6.3.9 is later than 6.3.10", VERS, "\tfor (i = 0; i < NUM_VERSION_PARTS; i++)\n\t\tif (theParts[i] != theOtherParts[i])\n", "\tif (strcmp(aVersion, anotherVersion) != 0)\n\t\treturn (strcmp(aVersion, anotherVersion) < 0 ? -1 : +1);\n\tfor (i = 0; i < NUM_VERSION_PARTS; i++)\n\t\tif (theParts[i] != theOtherParts[i])\n", 1),
+ ("S07 only the first three numbers compared", VERS, "\tfor (i = 0; i < NUM_VERSION_PARTS; i++)\n\t\tif (theParts[i] != theOtherParts[i])\n", "\tfor (i = 0; i < 3; i++)\n\t\tif (theParts[i] != theOtherParts[i])\n", 1),
+ ("S08 the last number that differs decides, not the first", VERS, "\tfor (i = 0; i < NUM_VERSION_PARTS; i++)\n\t\tif (theParts[i] != theOtherParts[i])\n", "\tfor (i = NUM_VERSION_PARTS; i-- > 0; )\n\t\tif (theParts[i] != theOtherParts[i])\n", 1),
+ ("S09 earlier taken for later", VERS, "(theParts[i] < theOtherParts[i] ? -1 : +1)", "(theParts[i] < theOtherParts[i] ? +1 : -1)", 1),
+ #	the version in the address of a release's file
+ ("S10 any address on GitHub taken for a release's file", VERS, "theMark[]\t= \"/releases/download/v\";", "theMark[]\t= \"/v\";", 1),
+ ("S11 an address that names no file taken for a release's", VERS, "if (theStart[theLength] != '/' || theLength", "if (theLength", 1),
+ ("S12 an address's version left without its end", VERS, "\taVersion[theLength] = 0;\n", "", 1),
+ ("S13 an address without a version that leaves the one before", VERS, "\taVersion[0] = 0;\n", "", 1),
+ #	when the program looks by itself
+ ("S14 a look as soon as the program opens", VERS, "aNow - someLooks->itsOpenTime >= VERSION_FIRST_LOOK", "aNow - someLooks->itsOpenTime >= 0.0", 1),
+ ("S15 no first look once the clock was set back", VERS, " || aNow < someLooks->itsOpenTime;", ";", 1),
+ ("S16 no look again once the clock was set back", VERS, "VERSION_NEXT_LOOK)\n\t\t|| theWait < 0.0;", "VERSION_NEXT_LOOK);", 1),
+ ("S17 a look every ten minutes", VERS, "(aReturnFlag ? VERSION_RETURN_LOOK : VERSION_NEXT_LOOK)", "VERSION_RETURN_LOOK", 1),
+ ("S18 no look when the program comes back into view", VERS, "(aReturnFlag ? VERSION_RETURN_LOOK : VERSION_NEXT_LOOK)", "VERSION_NEXT_LOOK", 1),
+ ("S19 a look each time the program comes back into view", VERS, "(aReturnFlag ? VERSION_RETURN_LOOK : VERSION_NEXT_LOOK)", "(aReturnFlag ? 0.0 : VERSION_NEXT_LOOK)", 1),
+ ("S20 a look once a day", VERSH, "#define VERSION_NEXT_LOOK\t3600.0", "#define VERSION_NEXT_LOOK\t86400.0", 1),
+ #	the answer
+ ("S21 the same version taken for a newer one", VERS, "CompareVersions(aVersionFound, anOwnVersion) > 0", "CompareVersions(aVersionFound, anOwnVersion) >= 0", 1),
+ ("S22 an older version taken for a newer one", VERS, "CompareVersions(aVersionFound, anOwnVersion) > 0", "CompareVersions(aVersionFound, anOwnVersion) != 0", 1),
+ ("S23 any text from the web taken for a version", VERS, "if ( ! IsVersion(anOwnVersion) || ! IsVersion(aVersionFound) )", "if (anOwnVersion == NULL || aVersionFound == NULL)", 1),
+ ("S24 the two versions changed round in the words", VERS, "You have version %s.\", aVersionFound, anOwnVersion);", "You have version %s.\", anOwnVersion, aVersionFound);", 1),
+ ("S25 the words keep quiet about an older version on the web", VERS, "if (CompareVersions(aVersionFound, anOwnVersion) == 0)", "if (true)", 1),
 ]
 
 def ignore_builds(aFolder, theNames):

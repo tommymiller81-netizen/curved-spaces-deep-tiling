@@ -8,10 +8,11 @@
 #	18 (version 6.3.9:  the steady dots), 19 (version 6.3.10:  the fade of
 #	objects you are inside, and the wireframes), 20 (version 6.3.12:  rows of
 #	up to 1,024 objects a tile in every view, and the frame budget), 21
-#	(version 6.3.13:  the synthetic deep field), 23 (version 6.3.14:  the maps)
-#	and 25 (version 6.3.15:  when a hover explanation shows, and where).
-#	Tests 6 to 12, 15 and 26 run on a Mac only (support/mac), and tests 17, 22,
-#	24 and 27 run in the program itself, on GitHub's Mac (support/ci).
+#	(version 6.3.13:  the synthetic deep field), 23 (version 6.3.14:  the maps),
+#	25 (version 6.3.15:  when a hover explanation shows, and where) and 28
+#	(version 6.3.16:  whether a newer version is out).
+#	Tests 6 to 12, 15, 26 and 29 run on a Mac only (support/mac), and tests 17,
+#	22, 24 and 27 run in the program itself, on GitHub's Mac (support/ci).
 #	"Read Me - Tests.txt", in this folder, says what each test checks.
 #
 #	The tests run the program's own C code and its own GPU source on the
@@ -116,10 +117,10 @@ build_everything()
 		wait "$thePID" || { echo "A file did not compile.";  exit 1; }
 	done
 
-	#	the eight tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
+	#	the nine tests of the C code (version 6.3.3:  test-controls;  version 6.3.5:  test-tiles-in-view;
 	#	version 6.3.12:  test-dense-rows;  version 6.3.13:  test-synthetic;  version 6.3.14:  test-maps;
-	#	version 6.3.15:  test-explanations)
-	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows test-synthetic test-maps test-explanations
+	#	version 6.3.15:  test-explanations;  version 6.3.16:  test-versions)
+	for theTest in test-kept-objects test-instance-buffers test-controls test-tiles-in-view test-dense-rows test-synthetic test-maps test-explanations test-versions
 	do
 		"$CC" "${C_FLAGS[@]}" "${INCLUDES[@]}" "$HERE/$theTest.c" "$OUT/harness.o" "${CORE_OBJECTS[@]}" \
 			"${LIBRARIES[@]}" -o "$OUT/$theTest"
@@ -249,6 +250,8 @@ run_everything()
 		#	Version 6.3.15, test 25:  the random runs of the pointer and the keyboard, and the random screens.
 		EXPLANATION_RUNS=300
 		EXPLANATION_SCREENS=20000
+		#	Version 6.3.16, test 28:  the random texts and the random pairs of versions.
+		VERSION_CASES=20000
 		NUM_DRAWS=600
 	else
 		SOME_SPACES=("$SPACES/Hyperbolic First.gen" 5.0  "$SPACES/Mirrored Dodecahedron.gen" 5.0  "$SPACES/Seifert Weber R.gen" 5.5)
@@ -283,6 +286,7 @@ run_everything()
 		MAPS_MOVES=50
 		EXPLANATION_RUNS=3000
 		EXPLANATION_SCREENS=200000
+		VERSION_CASES=1000000
 		NUM_DRAWS=6000
 	fi
 	#	(Version 6.3.2:  the de Sitter view keeps every object of the tiles that it draws, less those
@@ -346,6 +350,9 @@ run_everything()
 	run_test "25. The hover explanations:  when one shows, where, and which key turns them on or off" \
 																				"$OUT/test-explanations" "$EXPLANATION_RUNS" "$EXPLANATION_SCREENS"
 	run_test "    Every text in the program's source"								check_explanations
+	#	Version 6.3.16:  the program looks now and then whether a newer version is out.
+	run_test "28. A newer version:  which of two is later, when the program looks, and its answer in words" \
+																				"$OUT/test-versions" "$VERSION_CASES" "$VERSION"
 
 	echo
 	if [ "$FAILED" = "0" ]

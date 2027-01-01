@@ -2,14 +2,19 @@
 #
 #	make-release-files.sh
 #
-#	Makes the two zip files of a release of Curved Spaces Deep Tiling, so that a reader can choose
-#	whether the fields' images come with the program:
+#	Makes the files of a release of Curved Spaces Deep Tiling:  two zip files, so that a reader can
+#	choose whether the fields' images come with the program, and the version for the program itself:
 #
 #		Curved.Spaces.Deep.Tiling.v<version>.zip
 #			the program with the 11 fields of the Deep Field window (about 838 MB);
 #		Curved.Spaces.Deep.Tiling.v<version>.program.only.zip
 #			the program alone (about 17 MB), which downloads the fields chosen in
-#			Window > Deep Field Downloads..., one at a time or as a set.
+#			Window > Deep Field Downloads..., one at a time or as a set;
+#		version.json
+#			the version alone, as {"version":"6.3.16"}.  Since version 6.3.16 the program reads
+#			this file of the latest release, to tell whether a newer version is out.
+#
+#	All three belong to every release, whose tag on GitHub is v<version>.
 #
 #	It builds the program with build-mac.sh, whose DEEP_FIELDS_DIR names the folder of the
 #	fields' images ("Deep Fields" beside this script's folder by default), checks that the
@@ -69,10 +74,12 @@ codesign --verify --strict "$FILES/with fields/$APP_NAME.app"
 ditto -c -k --sequesterRsrc --keepParent "$FILES/program only/$APP_NAME.app" "$ALONE_ZIP"
 
 rm -rf "$FILES/with fields" "$FILES/program only"
+printf '{"version":"%s"}\n' "$VERSION" > "$FILES/version.json"
 echo
 echo "Done:"
 for theZip in "$FULL_ZIP" "$ALONE_ZIP"; do
 	awk -v theBytes="$(stat -f %z "$theZip")" -v theName="$theZip" 'BEGIN { printf "  %8.1f MB  %s\n", theBytes / 1e6, theName }'
 done
+echo "               $FILES/version.json  $(cat "$FILES/version.json")"
 echo "SHA-256:"
-( cd "$FILES" && shasum -a 256 "$(basename "$FULL_ZIP")" "$(basename "$ALONE_ZIP")" | sed 's/^/  /' )
+( cd "$FILES" && shasum -a 256 "$(basename "$FULL_ZIP")" "$(basename "$ALONE_ZIP")" version.json | sed 's/^/  /' )

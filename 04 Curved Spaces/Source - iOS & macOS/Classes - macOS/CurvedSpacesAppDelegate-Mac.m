@@ -12,12 +12,16 @@
 //	and Help > Hover Explanations, which turns them on or off, as the "\" key does;  the Preferences page's
 //	choices (CurvedSpacesPreferences.m);  and a Help page or the cheat sheet, chosen again while it's in
 //	sight, closes.
+//	Modified January 2027 (version 6.3.16):  the About window is the program's own (CurvedSpacesAbout.m), and
+//	a menu item tells of a newer version (CurvedSpacesVersionWatcher.m).
 
 #import "CurvedSpacesAppDelegate-Mac.h"
 #import "CurvedSpacesWindowController.h"
 #import "CurvedSpacesDeepField.h"		//	the program's icon (version 6.2.2)
 #import "CurvedSpacesSettings.h"		//	version 6.3.3
 #import "CurvedSpacesGamepad.h"			//	version 6.3.3
+#import "CurvedSpacesAbout.h"			//	version 6.3.16
+#import "CurvedSpacesVersionWatcher.h"	//	version 6.3.16
 #import "CurvedSpacesSavedViews.h"		//	version 6.3.7
 #import "CurvedSpacesExplainer.h"		//	version 6.3.15
 #import "CurvedSpacesPreferences.h"		//	version 6.3.15
@@ -53,15 +57,28 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 };
 
 
+static bool IsTestLaunch(void)
+{
+	//	Added January 2027 (version 6.3.16):  the tests on GitHub start the program with an argument of their
+	//	own, such as -MapsTestFolder <folder>.
+	for (NSString *theName in [[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain])
+		if ([theName hasSuffix:@"TestFolder"] || [theName isEqualToString:@"PanelPicturesFolder"])
+			return true;
+	return false;
+}
+
+
 //	Privately-declared methods
 @interface CurvedSpacesAppDelegate()
 - (NSMenu *)buildLocalizedMenuBar;
 - (void)addPreferences;	//	version 6.3.15
+- (void)versionNoticeDidChange:(NSNotification *)aNotification;	//	version 6.3.16
 @end
 
 
 @implementation CurvedSpacesAppDelegate
 {
+	NSMenuItem	*itsNewerVersionItem;	//	version 6.3.16:  in the program's menu, hidden unless a newer version is out
 }
 
 
@@ -120,6 +137,12 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	[[CurvedSpacesExplainer sharedExplainer] setMenuItem:MenuItemForCommand([NSApp mainMenu], CommandHoverExplanations)];
 	[[CurvedSpacesExplainer sharedExplainer] start];
 	[self addPreferences];
+
+	//	Added January 2027 (version 6.3.16):  look whether a newer version of the program is out.
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(versionNoticeDidChange:)
+		name:CurvedSpacesVersionNoticeDidChangeNotification object:nil];
+	if ( ! IsTestLaunch() )
+		[[CurvedSpacesVersionWatcher sharedWatcher] start];
 	
 	//	Modified November 2026 (version 6):  How to Fly opens at every launch,
 	//	just after the Deep Tiling panel, beside it.
@@ -133,12 +156,14 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	CurvedSpacesPreferencesPage				*thePage		= [CurvedSpacesPreferencesPage sharedPage];
 	__weak CurvedSpacesWindowController		*theController	= nil;
 	DeepFieldProgramIcon					*theIcon		= [DeepFieldProgramIcon sharedIcon];
+	CurvedSpacesVersionWatcher				*theWatcher		= [CurvedSpacesVersionWatcher sharedWatcher];	//	version 6.3.16
 	NSMenu									*theForms,
 											*theFieldMenu,
 											*theIconMenu;
 	CurvedSpacesPreference					*theForm,
 											*theField,
 											*theHowToFly,
+											*theNewer,
 											*theDock;
 
 	if ([[itsWindowControllers lastObject] isKindOfClass:[CurvedSpacesWindowController class]])
@@ -169,6 +194,14 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 					getter:^NSInteger { return HowToFlyOpensAtLaunch() ? 1 : 0; }
 					setter:^(NSInteger aValue) { SetHowToFlyOpensAtLaunch(aValue != 0); }];
 
+	//	version 6.3.16
+	theNewer	= [CurvedSpacesPreference boxWithTitle:@"Tell me when a newer version is out"
+					explanation:@"Looks for a newer version when the program opens and once an hour after that. When there is one, a button in the title bar says so."
+					usualValue:1
+					getter:^NSInteger { return [theWatcher looksByItself] ? 1 : 0; }
+					setter:^(NSInteger aValue) { [theWatcher setLooksByItself:(aValue != 0)]; }];
+	[theNewer setNote:^NSString * { return @"Nothing about you is sent.  Whatever you choose here, the About window can look at any time."; }];
+
 	theIconMenu	= [[NSMenu alloc] initWithTitle:@""];
 	[theIcon addItemsToMenu:theIconMenu];
 	for (NSMenuItem *theItem in [theIconMenu itemArray])
@@ -181,7 +214,7 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 					setter:^(NSInteger aValue) { [theIcon chooseIcon:[theIconMenu itemAtIndex:aValue]]; }];
 
 	[thePage addSection:@"Deep Tiling panel" preferences:@[theForm, theField]];
-	[thePage addSection:@"The program" preferences:@[theHowToFly, theDock]];
+	[thePage addSection:@"The program" preferences:@[theHowToFly, theNewer, theDock]];
 }
 
 - (void)showHowToFlyAtLaunch
@@ -277,45 +310,30 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 - (void)commandAboutDeepTiling:(id)sender
 {
 	//	Added November 2026 (version 6):  this program's name and version, and its origin.
-	NSString			*theVersion;
-	NSMutableAttributedString	*theCredits;
-	NSMutableParagraphStyle		*theStyle;
-	NSDictionary		*theText,
-						*theLink;
-
+	//	Since version 6.3.16 it's a window of the program's own, with the button Check for a Newer Version.
 	UNUSED_PARAMETER(sender);
 
-	theVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-	theStyle = [[NSMutableParagraphStyle alloc] init];
-	[theStyle setAlignment:NSTextAlignmentCenter];
-	theText = @{NSFontAttributeName: [NSFont systemFontOfSize:[NSFont smallSystemFontSize]],
-				NSForegroundColorAttributeName: [NSColor labelColor],
-				NSParagraphStyleAttributeName: theStyle};
-	//	Added December 2026:  the tagline as a subtitle under the name and version,
-	//	followed by Weeks' credit as before.
-	theCredits = [[NSMutableAttributedString alloc] initWithString:
-		@"deep-field views of tiled universes\n\n"
-		attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:[NSFont systemFontSize]],
-					NSForegroundColorAttributeName: [NSColor secondaryLabelColor],
-					NSParagraphStyleAttributeName: theStyle}];
-	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:
-		@"Based on Curved Spaces 4.2.2 by Jeff Weeks\n" attributes:theText]];
-	theLink = [theText mutableCopy];
-	[(NSMutableDictionary *)theLink setObject:[NSURL URLWithString:@"https://www.geometrygames.org/CurvedSpaces/"] forKey:NSLinkAttributeName];
-	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:@"www.geometrygames.org/CurvedSpaces" attributes:theLink]];
-	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:
-		@"\n\nDeep tiling version by Thomas E. Miller, 2026\n" attributes:theText]];
-	theLink = [theText mutableCopy];
-	[(NSMutableDictionary *)theLink setObject:[NSURL URLWithString:@"https://doi.org/10.5281/zenodo.24637027"] forKey:NSLinkAttributeName];
-	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:@"doi:10.5281/zenodo.24637027" attributes:theLink]];
-	[theCredits appendAttributedString:[[NSAttributedString alloc] initWithString:
-		@"\n\nGNU General Public License, version 2 or later" attributes:theText]];
+	[[CurvedSpacesAboutWindowController sharedController] showAbout];
+}
 
-	[NSApp orderFrontStandardAboutPanelWithOptions:@{
-		NSAboutPanelOptionApplicationName:		@"Curved Spaces Deep Tiling",
-		NSAboutPanelOptionApplicationVersion:	(theVersion != nil ? theVersion : @""),
-		NSAboutPanelOptionVersion:				@"",	//	no build number in parentheses
-		NSAboutPanelOptionCredits:				theCredits}];
+- (void)commandNewerVersion:(id)sender
+{
+	//	Added January 2027 (version 6.3.16):  the web page with the newer version.
+	UNUSED_PARAMETER(sender);
+
+	[[CurvedSpacesVersionWatcher sharedWatcher] showReleasePage];
+}
+
+- (void)versionNoticeDidChange:(NSNotification *)aNotification
+{
+	//	Added January 2027 (version 6.3.16):  the program's menu tells of a newer version, as the button in the
+	//	main window's title bar does.
+	NSString	*theVersion	= [[CurvedSpacesVersionWatcher sharedWatcher] noticeVersion];
+
+	UNUSED_PARAMETER(aNotification);
+
+	[itsNewerVersionItem setHidden:(theVersion == nil)];
+	[itsNewerVersionItem setExplanation:NewerVersionExplanation(theVersion)];
 }
 
 
@@ -385,6 +403,10 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 	theMenu = AddSubmenuWithTitle(theMenuBar, u"Curved Spaces");
 		[theMenu addItemWithTitle:@"About Curved Spaces Deep Tiling"	//	modified November 2026 (version 6)
 			action:@selector(commandAboutDeepTiling:) keyEquivalent:@""];
+		//	Added January 2027 (version 6.3.16):  there only while a newer version is out.
+		itsNewerVersionItem = [theMenu addItemWithTitle:@"Newer Version Available\u2026"
+			action:@selector(commandNewerVersion:) keyEquivalent:@""];
+		[self versionNoticeDidChange:nil];
 		[theMenu addItem:[NSMenuItem separatorItem]];
 		//	Added December 2026 (version 6.3.3):  the keys and the game controller's buttons.
 		[theMenu addItemWithTitle:@"Settings\u2026"
@@ -696,7 +718,8 @@ const HelpPageInfo gHelpInfo[NumHelpTypes] =
 
 	//	Added November 2026 (version 6.0.1):  the shared delegate enables Help only,
 	//	which left About Curved Spaces Deep Tiling dimmed in version 6.
-	if (theAction == @selector(commandAboutDeepTiling:))
+	if (theAction == @selector(commandAboutDeepTiling:)
+	 || theAction == @selector(commandNewerVersion:))	//	version 6.3.16
 		return YES;
 
 	//	Added December 2026 (version 6.3.3).  Since version 6.3.15 Settings…, the cheat sheet and a Help page
