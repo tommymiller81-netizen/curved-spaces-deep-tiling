@@ -16,6 +16,8 @@
 //		-	clicks every on/off button twice.  The first click turns it on (or off), and its color or its
 //			name shows that;  the second brings every setting, every window and the view back to what they
 //			were.  Each click hides the explanation, and a move of the pointer brings it back;
+//		-	gives a command another key in the Settings window, step by step;
+//		-	lays the Deep Tiling panel out for screens too low for it, where its contents scroll;
 //		-	makes every choice on the Preferences page, and looks for it in the program.
 //
 //	Meanwhile every request that the program makes of the internet stays in the test, which never answers
@@ -54,6 +56,7 @@
 - (void)showSavedViewProblem:(NSString *)aTitle text:(NSString *)aText;
 - (double)deepFieldMainFieldOfView;
 - (void)deepFieldSetMainFieldOfView:(double)aFieldOfView;
+- (void)layOutDeepTilingPanel;
 @end
 @interface DeepFieldWindowController (ExplanationsTestNeeds)
 - (void)changeScaleAndNorth;
@@ -155,16 +158,23 @@ static void PutPointerAway(void)	//	to a corner of the screen, where no control 
 	RunFor(0.12);
 }
 
-static void PostClick(NSWindow *aWindow, NSPoint aScreenPoint)
+static void PostClicks(NSWindow *aWindow, NSPoint aScreenPoint, NSInteger aNumClicks)	//	2:  a double click
 {
-	//	Both events wait in the queue, so that the button finds the mouse-up after the mouse-down.
+	//	The events wait in the queue, so that the button finds the mouse-up after the mouse-down.
 	NSEventType		theTypes[2]	= {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp};
+	NSInteger		theClick;
 	unsigned int	i;
 
-	for (i = 0; i < 2; i++)
-		[NSApp postEvent:[NSEvent mouseEventWithType:theTypes[i] location:[aWindow convertPointFromScreen:aScreenPoint] modifierFlags:0
-							timestamp:Now() windowNumber:[aWindow windowNumber] context:nil eventNumber:0 clickCount:1
-							pressure:(i == 0 ? 1.0 : 0.0)] atStart:NO];
+	for (theClick = 1; theClick <= aNumClicks; theClick++)
+		for (i = 0; i < 2; i++)
+			[NSApp postEvent:[NSEvent mouseEventWithType:theTypes[i] location:[aWindow convertPointFromScreen:aScreenPoint] modifierFlags:0
+								timestamp:Now() windowNumber:[aWindow windowNumber] context:nil eventNumber:0 clickCount:theClick
+								pressure:(i == 0 ? 1.0 : 0.0)] atStart:NO];
+}
+
+static void PostClick(NSWindow *aWindow, NSPoint aScreenPoint)
+{
+	PostClicks(aWindow, aScreenPoint, 1);
 }
 
 static NSEvent *KeyEvent(unichar aCharacter, unsigned short aKeyCode, NSEventModifierFlags someFlags)
@@ -562,6 +572,14 @@ static void MoveCoversAway(NSView *aView)
 	RunFor(0.1);
 }
 
+static void ScrollIntoSight(NSView *aView)	//	in every scroll view around it (-scrollRectToVisible: scrolls only the closest one)
+{
+	NSScrollView	*theScroll;
+
+	for (theScroll = [aView enclosingScrollView]; theScroll != nil; theScroll = [theScroll enclosingScrollView])
+		(void) [[theScroll documentView] scrollRectToVisible:[aView convertRect:[aView bounds] toView:[theScroll documentView]]];
+}
+
 static bool FindPlaceOn(NSView *aView, NSPoint *aPoint)
 {
 	//	A point of the screen where the pointer touches the control:  its middle, or else another.  A control
@@ -582,7 +600,7 @@ static bool FindPlaceOn(NSView *aView, NSPoint *aPoint)
 		theVisible = NSIntersectionRect([aView visibleRect], [aView bounds]);
 		if (theTry > 0 || NSHeight(theVisible) < 0.5 * fmin(NSHeight([aView bounds]), 40.0))
 		{
-			(void) [aView scrollRectToVisible:[aView bounds]];
+			ScrollIntoSight(aView);
 			RunFor(0.05);
 			theVisible = NSIntersectionRect([aView visibleRect], [aView bounds]);
 		}
@@ -810,7 +828,7 @@ static void CheckAllInReach(NSView *aView)	//	the pointer can touch each control
 
 	for (NSView *theControl in ControlsIn(aView))
 	{
-		(void) [theControl scrollRectToVisible:[theControl bounds]];
+		ScrollIntoSight(theControl);
 		if ( ! FindPlaceOn(theControl, &thePoint) )
 		{
 			CHECK(false, @"%@:  the pointer can't touch it (%@)", NameOf(theControl), WhatLiesAt(theControl));
@@ -1937,6 +1955,8 @@ static void TestPanel(void)
 	CHECK(theButton != nil, @"the Objects tab has the button Fill…");
 	PressPopoverTwice(theButton, theFillPopover);
 	PressPopoverTwice(RowButton(theTab), theFillPopover);
+	if (theButton != nil)
+		ScrollIntoSight(theButton);
 	for (s = 0; s < NUM_OBJECT_SLOTS + 1 && theButton != nil; s++)	//	(one past the rows:  all rows at once)
 	{
 		[gController showFillPopoverForSlot:s relativeToView:theButton];
@@ -1974,6 +1994,113 @@ static void TestPanel(void)
 	CHECK(theNumChecked > 100 && theNumWithout == 0, @"all of its %u controls have an explanation (%u don't)", theNumChecked, theNumWithout);
 	[gController setDeepTilingPanelForm:1];
 	RunFor(0.3);
+}
+
+static bool PanelContentsFrom(CGFloat *aTop, CGFloat *aRest)	//	true if they scroll:  how far they're down now, and how far they can go
+{
+	NSScrollView	*theScroll	= ([[PanelNow() contentView] isKindOfClass:[NSScrollView class]] ? (NSScrollView *) [PanelNow() contentView] : nil);
+	const NSRect	theShown	= [[theScroll contentView] bounds];
+	const CGFloat	theHeight	= NSHeight([(NSView *) [gController valueForKey:@"panelContents"] frame]);
+
+	*aTop	= (theScroll != nil ? theHeight - NSMaxY(theShown) : 0.0);
+	*aRest	= (theScroll != nil ? theHeight - NSHeight(theShown) : 0.0);
+	return theScroll != nil;
+}
+
+static void ScrollPanelTo(CGFloat aTop)
+{
+	NSScrollView	*theScroll	= (NSScrollView *) [PanelNow() contentView];
+	const CGFloat	theHeight	= NSHeight([(NSView *) [gController valueForKey:@"panelContents"] frame]);
+
+	[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, theHeight - NSHeight([[theScroll contentView] bounds]) - aTop)];
+	[theScroll reflectScrolledClipView:[theScroll contentView]];
+}
+
+static void CheckPanelPlace(NSString *aWhen)	//	wholly in its room, and scrolling if it must
+{
+	const NSRect	theRoom		= [[gController valueForKey:@"panelScreenRoom"] rectValue],
+					thePanel	= [PanelNow() frame];
+	const NSSize	theWhole	= [(NSView *) [gController valueForKey:@"panelContents"] frame].size;
+	const CGFloat	theTitleBar	= NSHeight(thePanel) - NSHeight([[PanelNow() contentView] frame]);
+	CGFloat			theTop,
+					theRest;
+	const bool		theScrollFlag	= PanelContentsFrom(&theTop, &theRest);
+
+	CHECK(NSContainsRect(NSInsetRect(theRoom, -0.5, -0.5), thePanel), @"%@ the panel is wholly in the room that it has (%@ of %@)", aWhen,
+		NSStringFromRect(thePanel), NSStringFromRect(theRoom));
+	CHECK(theScrollFlag == (theWhole.height + theTitleBar + 4.0 > NSHeight(theRoom) || theWhole.width + 8.0 > NSWidth(theRoom)),
+		@"%@ its contents %s (%@ in %@)", aWhen, (theScrollFlag ? "scroll only where they must" : "scroll where they must"), NSStringFromSize(theWhole), NSStringFromRect(theRoom));
+	if (theRest > 0.5)
+		CHECK(NSHeight(thePanel) > NSHeight(theRoom) - 5.0, @"%@ it's as high as the room allows (%g of %g)", aWhen, NSHeight(thePanel), NSHeight(theRoom));
+}
+
+static void TestPanelOnLowScreens(void)
+{
+	//	On a screen without the room for its contents the panel is as high as the screen allows, and they scroll:  its top
+	//	shows first, every control comes whole into reach, and nothing slides sideways to make place for a scroll bar.
+	static const CGFloat	theRooms[]	= {0.0, 560.0, 420.0};	//	how high the room is:  0.0 is this screen's own
+	static const char		*theForms[]	= {"Simple", "Tabs", "All"};
+	NSTabView				*theTabs	= [gController valueForKey:@"itsTabView"];
+	NSView					*theWhole;
+	NSRect					theShown;
+	CGFloat					theTop		= 0.0,
+							theRest		= 0.0,
+							theOldTop;
+	int						theForm,
+							r;
+	NSInteger				i;
+
+	for (theForm = 0; theForm < 3; theForm++)
+		for (r = 0; r < 3; r++)
+		{
+			gWhere = [NSString stringWithFormat:@"the panel's form %s, %@", theForms[theForm],
+						(theRooms[r] > 0.0 ? [NSString stringWithFormat:@"with a room of %g points", theRooms[r]] : @"on this screen")];
+			[gController setValue:@(theRooms[r]) forKey:@"itsPanelTestHeight"];
+			[gController setDeepTilingPanelForm:(theForm + 1) % 3];
+			[gController setDeepTilingPanelForm:theForm];
+			RunFor(0.3);
+			CheckPanelPlace(@"just chosen,");
+			theWhole = [gController valueForKey:@"panelContents"];
+			if (PanelContentsFrom(&theTop, &theRest))
+			{
+				CHECK(fabs(theTop) < 0.5, @"a form that has just been chosen shows its top (%g points down)", theTop);
+				theShown = [[(NSScrollView *) [PanelNow() contentView] contentView] bounds];
+				if (theForm < 2)
+					CHECK(NSWidth(theShown) > NSWidth([theWhole frame]) - 0.5, @"nothing slides sideways (%g of %g points show)", NSWidth(theShown), NSWidth([theWhole frame]));
+
+				//	Laid out again as it is, as when a row of objects is added, it stays where it was.
+				theOldTop = fmin(60.0, floor(0.5 * theRest));
+				ScrollPanelTo(theOldTop);
+				[gController layOutDeepTilingPanel];
+				RunFor(0.1);
+				CHECK(PanelContentsFrom(&theTop, &theRest) && fabs(theTop - theOldTop) < 1.0, @"laid out again, it's still %g points down (%g)", theOldTop, theTop);
+				CheckPanelPlace(@"laid out again,");
+			}
+			if (r == 2)
+				for (i = 0; i < (theForm == 1 ? [theTabs numberOfTabViewItems] : 1); i++)
+				{
+					if (theForm == 1)
+					{
+						[theTabs selectTabViewItemAtIndex:i];
+						RunFor(0.2);
+					}
+					CheckAllInReach([PanelNow() contentView]);
+				}
+		}
+
+	//	Another screen, or the same one with other settings, while the panel is open
+	gWhere = @"the panel when the screen changes";
+	[gController setDeepTilingPanelForm:1];
+	for (r = 2; r >= 0; r--)
+	{
+		[gController setValue:@(theRooms[r]) forKey:@"itsPanelTestHeight"];
+		[[NSNotificationCenter defaultCenter] postNotificationName:(r == 1 ? NSPreferredScrollerStyleDidChangeNotification : NSApplicationDidChangeScreenParametersNotification)
+															object:NSApp];
+		RunFor(0.3);
+		CheckPanelPlace([NSString stringWithFormat:@"with a room of %g points now,", theRooms[r]]);
+	}
+	[theTabs selectTabViewItemAtIndex:0];
+	RunFor(0.2);
 }
 
 static void TypeBeside(NSView *aView, NSString *aLabel, NSString *aText)	//	in the box that the label names
@@ -2268,6 +2395,86 @@ static void TestMaps(void)
 	RunFor(0.2);
 }
 
+//	What a table is told of its chosen row and of its rows, and who changes the choice:  for the messages when a
+//	check fails.  (In this test's first runs on GitHub's Mac the chosen command was lost before Set Key… was pressed.)
+static __weak NSTableView			*gWatchedTable	= nil;
+static NSMutableArray<NSString *>	*gTableStory	= nil;
+
+static void NoteCallsOf(SEL aSelector)
+{
+	//	The methods take up to two arguments, each an object, a number or a flag, and pass on here unread.
+	Method	theMethod	= class_getInstanceMethod([NSTableView class], aSelector);
+	void	(*theOld)(id, SEL, NSInteger, NSInteger);
+
+	CHECK(theMethod != NULL, @"a table has the method %@", NSStringFromSelector(aSelector));
+	if (theMethod == NULL)
+		return;
+	theOld = (void (*)(id, SEL, NSInteger, NSInteger)) method_getImplementation(theMethod);
+	(void) method_setImplementation(theMethod, imp_implementationWithBlock(^void(NSTableView *aTable, NSInteger aFirst, NSInteger aSecond)
+	{
+		const bool		theNoteFlag	= (aTable == gWatchedTable);
+		const NSInteger	theRow		= (theNoteFlag ? [aTable selectedRow] : -1);
+
+		(*theOld)(aTable, aSelector, aFirst, aSecond);
+		if (theNoteFlag)
+			[gTableStory addObject:[NSString stringWithFormat:@"%@:  row %ld before, row %ld after", NSStringFromSelector(aSelector), (long) theRow, (long) [aTable selectedRow]]];
+	}));
+}
+
+static NSString *CallsNow(void)	//	the functions that led here, from the latest to the first
+{
+	NSMutableArray<NSString *>	*theNames	= [NSMutableArray array];
+	NSRange						thePlace;
+	NSString					*theName;
+
+	for (NSString *theLine in [NSThread callStackSymbols])
+	{
+		thePlace = [theLine rangeOfString:@" 0x"];
+		if (thePlace.location == NSNotFound || [theNames count] >= 24)
+			continue;
+		theName		= [theLine substringFromIndex:thePlace.location + 1];	//	the address, and then the name
+		thePlace	= [theName rangeOfString:@" "];
+		[theNames addObject:(thePlace.location != NSNotFound ? [theName substringFromIndex:NSMaxRange(thePlace)] : theName)];
+	}
+	return [theNames componentsJoinedByString:@" < "];
+}
+
+static void WatchTable(NSTableView *aTable)
+{
+	gTableStory		= [NSMutableArray array];
+	gWatchedTable	= aTable;
+	NoteCallsOf(@selector(selectRowIndexes:byExtendingSelection:));
+	NoteCallsOf(@selector(deselectRow:));
+	NoteCallsOf(@selector(deselectAll:));
+	NoteCallsOf(@selector(reloadData));
+	NoteCallsOf(@selector(reloadDataForRowIndexes:columnIndexes:));
+	NoteCallsOf(@selector(noteNumberOfRowsChanged));
+	(void) [[NSNotificationCenter defaultCenter] addObserverForName:NSTableViewSelectionDidChangeNotification object:aTable queue:nil
+		usingBlock:^(NSNotification *aNotification)
+	{
+		[gTableStory addObject:[NSString stringWithFormat:@"row %ld is chosen now, by %@", (long) [(NSTableView *) [aNotification object] selectedRow], CallsNow()]];
+	}];
+}
+
+static void ClickOnRow(NSTableView *aTable, NSUInteger aRow, NSInteger aNumClicks)	//	the real pointer on the row's name
+{
+	NSView	*theName;
+	NSPoint	thePoint;
+
+	[aTable scrollRowToVisible:(NSInteger) aRow];
+	RunFor(0.1);
+	theName = [aTable viewAtColumn:0 row:(NSInteger) aRow makeIfNecessary:YES];
+	if (theName == nil || ! FindPlaceOn(theName, &thePoint))
+	{
+		CHECK(false, @"the pointer can't touch the name in row %lu (%@)", (unsigned long) aRow, WhatLiesAt(theName));
+		return;
+	}
+	PutPointer(thePoint);
+	RunFor(0.1);
+	PostClicks([aTable window], thePoint, aNumClicks);
+	RunFor(0.4);
+}
+
 static NSString *HowItWaitsForAKey(NSWindow *aWindow)	//	for messages
 {
 	CurvedSpacesSettingsWindowController	*theSettings	= [CurvedSpacesSettingsWindowController sharedController];
@@ -2277,6 +2484,20 @@ static NSString *HowItWaitsForAKey(NSWindow *aWindow)	//	for messages
 				(long) [(NSTableView *) [theSettings valueForKey:@"itsKeyTable"] selectedRow], [(NSButton *) [theSettings valueForKey:@"itsSetKeyButton"] title],
 				[(NSTextField *) [theSettings valueForKey:@"itsKeyMessage"] stringValue], ([aWindow isKeyWindow] ? "has" : "doesn't have"),
 				[[NSApp keyWindow] title], NSStringFromClass([[NSApp keyWindow] class]), ([NSApp isActive] ? "in front" : "not in front")];
+}
+
+static void CheckChosenCommand(NSWindow *aWindow, NSUInteger aRow, Command aWaitingCommand, NSString *aWhen)
+{
+	//	The command is chosen, so that the buttons below the list work on it, and it waits for a key, or none does.
+	CurvedSpacesSettingsWindowController	*theSettings	= [CurvedSpacesSettingsWindowController sharedController];
+	NSButton								*theButton		= [theSettings valueForKey:@"itsSetKeyButton"];
+
+	CHECK([(NSTableView *) [theSettings valueForKey:@"itsKeyTable"] selectedRow] == (NSInteger) aRow, @"%@ the command is chosen (row %lu):  %@", aWhen, (unsigned long) aRow,
+		HowItWaitsForAKey(aWindow));
+	CHECK([[theSettings valueForKey:@"itsRecordingCommand"] integerValue] == (NSInteger) aWaitingCommand, @"%@ %s:  %@", aWhen,
+		(aWaitingCommand != CommandNone ? "it waits for a key" : "none waits for a key"), HowItWaitsForAKey(aWindow));
+	CHECK([theButton isEnabled] && [[theButton title] isEqualToString:(aWaitingCommand != CommandNone ? @"Stop" : @"Set Key…")],
+		@"%@ the button can be pressed and says what it does (“%@”, %s)", aWhen, [theButton title], ([theButton isEnabled] ? "not dimmed" : "dimmed"));
 }
 
 static bool FlatComparisonShows(void)
@@ -2289,34 +2510,81 @@ static void TestKeyOfAnotherCommand(NSWindow *aWindow, NSTableView *aTable, NSUI
 	//	The window has the keys before Set Key… is pressed, as when the user presses it:  it stops waiting when
 	//	another window takes them.
 	CurvedSpacesSettingsWindowController	*theSettings	= [CurvedSpacesSettingsWindowController sharedController];
+	NSString								*theOldWhere	= gWhere;
 
 	gWhere = @"a key that another command has";
 	CHECK( ! FlatComparisonShows(), @"the flat comparison doesn't show before");
-	[aTable selectRowIndexes:[NSIndexSet indexSetWithIndex:aRow] byExtendingSelection:NO];
 	[aWindow makeKeyAndOrderFront:nil];
-	RunFor(0.3);
+	ClickOnRow(aTable, aRow, 1);
+	CheckChosenCommand(aWindow, aRow, CommandNone, @"before Set Key… is pressed,");
 	WalkSheet(aWindow, @"the question before a key goes to another command", @"Cancel",
 	^{
 		Press([theSettings valueForKey:@"itsSetKeyButton"]);
-		CHECK([[theSettings valueForKey:@"itsRecordingCommand"] integerValue] == CommandWireframes, @"Set Key… waits for the key:  %@", HowItWaitsForAKey(aWindow));
+		CheckChosenCommand(aWindow, aRow, CommandWireframes, @"once Set Key… has been pressed,");
 		[NSApp postEvent:KeyEvent('f', 3, NSEventModifierFlagCommand) atStart:NO];
 		RunFor(0.3);
 		CHECK([aWindow attachedSheet] != nil, @"Command-F comes to it:  %@", HowItWaitsForAKey(aWindow));
 	});
-	CHECK([[theSettings valueForKey:@"itsRecordingCommand"] integerValue] == CommandNone, @"then it waits no longer:  %@", HowItWaitsForAKey(aWindow));
+	CheckChosenCommand(aWindow, aRow, CommandNone, @"after Cancel,");
+	CHECK([[CurvedSpacesControlSettings sharedSettings] keys]->itsKeys[CommandWireframes].itsKey == 0
+	   && [[CurvedSpacesControlSettings sharedSettings] keys]->itsKeys[CommandFlatComparison].itsKey == 'f', @"and both commands have the keys that they had");
 	CHECK( ! FlatComparisonShows(), @"and the key did nothing else");
 	if (FlatComparisonShows())
 		ChooseCommand(@selector(commandFlatComparison:));
+	gWhere = theOldWhere;
+}
+
+static void TestKeysTab(NSWindow *aWindow, NSView *aTab, NSString *aWhere)
+{
+	//	The buttons below the list work on the chosen command, here one of the menus' that has no key.  It's chosen by a
+	//	click, as a user does it, and stays chosen whatever the buttons do.
+	CurvedSpacesSettingsWindowController	*theSettings	= [CurvedSpacesSettingsWindowController sharedController];
+	NSTableView								*theTable		= [theSettings valueForKey:@"itsKeyTable"];
+	const NSUInteger						theRow			= [(NSArray *) [theSettings valueForKey:@"itsKeyRows"] indexOfObject:@((NSInteger) CommandWireframes)];
+	const unsigned int						theOldFailures	= gNumFailures;
+
+	gWhere = aWhere;
+	CHECK([ControlsIn(aTab) containsObject:theTable] && theRow != NSNotFound, @"its list has the command Wireframes");
+	if (theRow == NSNotFound)
+		return;
+	WatchTable(theTable);
+	ClickOnRow(theTable, theRow, 1);
+	CheckChosenCommand(aWindow, theRow, CommandNone, @"clicked once,");
+	[theTable deselectAll:nil];
+	RunFor(0.2);
+	CHECK([theTable selectedRow] < 0 && ! [(NSButton *) [theSettings valueForKey:@"itsSetKeyButton"] isEnabled], @"with no command chosen Set Key… can't be pressed (row %ld)",
+		(long) [theTable selectedRow]);
+	[theTable selectRowIndexes:[NSIndexSet indexSetWithIndex:theRow] byExtendingSelection:NO];
+	CheckChosenCommand(aWindow, theRow, CommandNone, @"chosen without a click,");
+	RunFor(0.5);
+	CheckChosenCommand(aWindow, theRow, CommandNone, @"half a second later");
+
+	RestOnAllIn(aTab, aWhere);
+	CheckChosenCommand(aWindow, theRow, CommandNone, @"after the pointer has been on every control,");
+	ClickOnRow(theTable, theRow, 1);
+	PressAllTwice(aTab, aWhere);
+	CheckChosenCommand(aWindow, theRow, CommandNone, @"after Set Key… has been pressed twice,");
+
+	ClickOnRow(theTable, theRow, 2);
+	CheckChosenCommand(aWindow, theRow, CommandWireframes, @"clicked twice,");
+	[NSApp postEvent:KeyEvent(KEY_ESCAPE, 53, 0) atStart:NO];
+	RunFor(0.3);
+	CheckChosenCommand(aWindow, theRow, CommandNone, @"after Escape,");
+	CHECK([aWindow isVisible], @"and Escape closes nothing");
+	TestKeyOfAnotherCommand(aWindow, theTable, theRow);
+
+	if (gNumFailures > theOldFailures)
+		for (NSString *theLine in gTableStory)
+			fprintf(stderr, "explanations:  the list of keys:  %s\n", [theLine UTF8String]);
+	gWatchedTable = nil;
 }
 
 static void TestSettings(void)
 {
-	NSWindow		*theWindow	= nil;
-	NSTabView		*theTabs;
-	NSTableView		*theTable	= nil;
-	NSInteger		i;
-	NSUInteger		theRow		= NSNotFound;
-	NSString		*theText;
+	NSWindow	*theWindow	= nil;
+	NSTabView	*theTabs;
+	NSInteger	i;
+	NSString	*theText;
 
 	gWhere = @"the Settings window";
 	HidePanels(true);
@@ -2335,20 +2603,8 @@ static void TestSettings(void)
 		[theTabs selectTabViewItemAtIndex:i];
 		RunFor(0.3);
 		theText = [NSString stringWithFormat:@"the Settings window's %@ tab", [[theTabs selectedTabViewItem] label]];
-		if (i == 1)	//	the keys' buttons work on a chosen command, here one of the menus'
-		{
-			for (NSView *theControl in ControlsIn([[theTabs selectedTabViewItem] view]))
-				if ([theControl isKindOfClass:[NSTableView class]])
-					theTable = (NSTableView *) theControl;
-			theRow = [(NSArray *) [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsKeyRows"] indexOfObject:@((NSInteger) CommandWireframes)];
-			CHECK(theTable != nil && theRow != NSNotFound, @"its list has the command Wireframes");
-			if (theRow != NSNotFound)
-			{
-				[theTable selectRowIndexes:[NSIndexSet indexSetWithIndex:theRow] byExtendingSelection:NO];
-				[theTable scrollRowToVisible:(NSInteger) theRow];
-			}
-			RunFor(0.2);
-		}
+		if (i == 1)
+			TestKeysTab(theWindow, [[theTabs selectedTabViewItem] view], theText);
 		RestOnAllIn([[theTabs selectedTabViewItem] view], theText);
 		if (i == 0)
 		{
@@ -2360,9 +2616,8 @@ static void TestSettings(void)
 				Press(theBox);
 			}
 		}
-		PressAllTwice([[theTabs selectedTabViewItem] view], theText);
-		if (i == 1 && theRow != NSNotFound)	//	a key that another command has:  Command-F is the flat comparison's
-			TestKeyOfAnotherCommand(theWindow, theTable, theRow);
+		if (i != 1)	//	(the Keys tab's were)
+			PressAllTwice([[theTabs selectedTabViewItem] view], theText);
 		for (NSView *theControl in ControlsIn([[theTabs selectedTabViewItem] view]))
 			if ([theControl isKindOfClass:[NSButton class]] && [[(NSButton *) theControl title] hasPrefix:@"Restore Defaults"])
 			{
@@ -2997,6 +3252,7 @@ static void WatchForHang(void)
 		{1, "the stand-in field",		MakeStandInField},
 		{1, "the windows, once",		OpenEachOnce},
 		{1, "the panel",				TestPanel},
+		{1, "the panel on low screens",	TestPanelOnLowScreens},
 		{1, "the Deep Field window",	TestDeepField},
 		{1, "the downloads",			TestDownloads},
 		{1, "the saved views",			TestSavedViews},

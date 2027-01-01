@@ -25,7 +25,8 @@
 //	9.	the Help menu's item, which shows its key only while the menu is open;
 //	10.	an on/off button, which is colored and has another name while it's on;
 //	11.	how long a look at the pointer takes;  and a program that is hidden explains nothing;
-//	12.	a window about to open on a small screen:  it opens wholly on it, smaller if it must and may.
+//	12.	a window about to open on a small screen:  it opens wholly on it, smaller if it must and may;
+//	13.	contents that have to scroll there:  they keep their whole width wherever the room has it.
 //
 //	With --pictures <folder> it writes pictures of the explanations in light and dark colors.  With
 //	--tab-key it makes only part 5's checks, for a second run with the Mac's Keyboard navigation on.
@@ -1538,6 +1539,66 @@ static void TestWindowsOnScreen(void)
 		NSStringFromRect([theWindow frame]));
 }
 
+static void TestScrollingContents(void)
+{
+	//	ScrollingSize() with numbers, for a scroll bar that always shows and for one that lies over the contents.
+	//	Then a scroll view of that size shows the whole width wherever the room has it, and the whole height.
+	const CGFloat	theBar	= [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
+	const NSSize	theRoom	= {1016.0, 649.0};
+	const struct
+	{
+		NSSize		itsWhole,
+					itsSize,		//	with a bar that always shows
+					itsOtherSize;	//	with one that comes and goes
+		const char	*itsWhat;
+	}				theCases[]	=
+	{
+		{{512.0, 548.0},			{512.0, 548.0},				{512.0, 548.0},		"contents that fit keep their size"},
+		{{1016.0, 649.0},			{1016.0, 649.0},			{1016.0, 649.0},	"and so do those as large as the room"},
+		{{512.0, 705.0},			{512.0 + theBar, 649.0},	{512.0, 649.0},		"those too high are as high as the room, with a bar beside them"},
+		{{1016.0 - theBar, 705.0},	{1016.0, 649.0},			{1016.0 - theBar, 649.0},	"also where the bar just has the room"},
+		{{1010.0, 705.0},			{1016.0, 649.0},			{1010.0, 649.0},	"where it hasn't, they scroll both ways"},
+		{{1472.0, 500.0},			{1016.0, 500.0 + theBar},	{1016.0, 500.0},	"those too wide are as wide as the room, with a bar below them"},
+		{{1472.0, 640.0},			{1016.0, 649.0},			{1016.0, 640.0},	"where it hasn't the room, they scroll both ways too"},
+		{{1472.0, 992.0},			{1016.0, 649.0},			{1016.0, 649.0},	"those too large are as large as the room"}
+	};
+	NSScrollView	*theScroll;
+	NSView			*theDocument;
+	NSSize			theSize,
+					theClip;
+	size_t			i;
+	int				j;
+
+	printf("13.  Contents that scroll on a small screen\n");
+	gStep = "contents that scroll";
+	CHECK(theBar > 4.0 && theBar < 40.0, @"a bar that always shows is %g points wide", theBar);
+	CHECK(ScrollBarWidth() == ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? theBar : 0.0), @"on this Mac it takes %g", ScrollBarWidth());
+	for (i = 0; i < sizeof(theCases) / sizeof(theCases[0]); i++)
+		for (j = 0; j < 2; j++)
+		{
+			theSize = ScrollingSize(theCases[i].itsWhole, theRoom, (j == 0 ? theBar : 0.0));
+			CHECK(NSEqualSizes(theSize, (j == 0 ? theCases[i].itsSize : theCases[i].itsOtherSize)), @"%s (%@)", theCases[i].itsWhat, NSStringFromSize(theSize));
+			CHECK(theSize.width <= theRoom.width && theSize.height <= theRoom.height, @"%s, within the room", theCases[i].itsWhat);
+
+			theScroll	= [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, theSize}];
+			theDocument	= [[NSView alloc] initWithFrame:(NSRect){NSZeroPoint, theCases[i].itsWhole}];
+			[theScroll setScrollerStyle:(j == 0 ? NSScrollerStyleLegacy : NSScrollerStyleOverlay)];
+			[theScroll setHasVerticalScroller:YES];
+			[theScroll setHasHorizontalScroller:YES];
+			[theScroll setAutohidesScrollers:YES];
+			[theScroll setBorderType:NSNoBorder];
+			[theScroll setDocumentView:theDocument];
+			[theScroll tile];
+			theClip		= [[theScroll contentView] bounds].size;
+			if (theCases[i].itsWhole.width + (j == 0 && theCases[i].itsWhole.height > theRoom.height ? theBar : 0.0) <= theRoom.width)
+				CHECK(theClip.width >= theCases[i].itsWhole.width, @"%s:  nothing scrolls sideways (%g of %g points show)", theCases[i].itsWhat,
+					theClip.width, theCases[i].itsWhole.width);
+			if (theCases[i].itsWhole.height + (j == 0 && theCases[i].itsWhole.width > theRoom.width ? theBar : 0.0) <= theRoom.height)
+				CHECK(theClip.height >= theCases[i].itsWhole.height, @"%s:  nothing scrolls down (%g of %g points show)", theCases[i].itsWhat,
+					theClip.height, theCases[i].itsWhole.height);
+		}
+}
+
 
 #pragma mark -
 
@@ -1627,6 +1688,7 @@ int main(int argc, const char *argv[])
 			TestOnOffButton(thePictures);
 			TestCost();
 			TestWindowsOnScreen();
+			TestScrollingContents();
 		}
 
 		[[NSUserDefaults standardUserDefaults] removePersistentDomainForName:theDomain];

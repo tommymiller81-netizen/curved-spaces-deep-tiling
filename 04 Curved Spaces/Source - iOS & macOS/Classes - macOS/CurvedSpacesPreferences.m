@@ -409,6 +409,8 @@ static NSString *NoteOnKey(void)
 	[theScroll setAutohidesScrollers:YES];
 	[theScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
 	[theScroll setDocumentView:thePage];
+	[theScroll tile];
+	[thePage setFrameSize:NSMakeSize([theScroll contentSize].width, NSHeight(theFrame))];	//	(and it follows from here on)
 	return theScroll;
 }
 

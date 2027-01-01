@@ -13,6 +13,9 @@
 //	-commandSyntheticField: and the rest).
 //	Modified December 2026 (version 6.3.14):  the Maps window (-commandMaps: and the rest;
 //	see CurvedSpacesMapsWindow.h).
+//	Modified January 2027 (version 6.3.15):  the hover explanations (-setExplanation:, see
+//	CurvedSpacesExplained.h), on/off buttons that show what is on and turn it off again, and
+//	a Deep Tiling panel that scrolls on a screen too low for it (-showInPanel:).
 
 #include <stdatomic.h>	//	added November 2026 (version 5)
 #import "CurvedSpacesWindowController.h"
@@ -2106,6 +2109,11 @@ static bool HornBuildProgress(
 - (void)applySettingInPlace:(NSString *)aKey value:(id)aValue;
 - (void)restoreDefaultsForCurrentSpace;
 - (void)layOutDeepTilingPanel;
+- (NSRect)panelScreenRoom;						//	version 6.3.15
+- (NSSize)panelSize;							//	version 6.3.15
+- (void)showInPanel:(NSView *)aRoot;			//	version 6.3.15
+- (void)panelRoomDidChange:(NSNotification *)aNotification;	//	version 6.3.15
+- (NSView *)panelContents;						//	version 6.3.15
 - (void)makeSimplePanel;						//	version 6.0.1
 - (NSSlider *)simpleSliderFor:(NSSlider *)anOriginal frame:(NSRect)aFrame in:(NSView *)aView;
 - (NSTextField *)simpleLabelFor:(NSTextField *)anOriginal frame:(NSRect)aFrame in:(NSView *)aView small:(bool)aSmallFlag firstLine:(bool)aFirstLineFlag;
@@ -2308,6 +2316,9 @@ static bool HornBuildProgress(
 							*itsSimpleModePopUp;	//	the same, in the Simple panel
 	NSInteger				itsPanelMode;			//	DTP_PANEL_SIMPLE, DTP_PANEL_TABS or DTP_PANEL_ALL
 	CGFloat					itsTabsFormHeight;		//	version 6.3.6:  the panel's content height with tabs (see -makeDeepTilingPanel)
+	NSInteger				itsPanelModeLaidOut;	//	version 6.3.15:  the form that the panel has now,
+	NSSize					itsPanelWholeSize;		//		and its contents' whole size (see -showInPanel:)
+	CGFloat					itsPanelTestHeight;		//	0.0, or in test 27 a screen's height, without the menu bar and the Dock, to lay the panel out for
 	NSMutableArray<NSString *>	*itsSavedViewsTestMessages;	//	version 6.3.7:  while -runSavedViewsTest runs, the messages
 															//	that would have been shown (see -showSavedViewProblem:text:)
 	bool					itsBusyFlag;		//	a long computation is running
@@ -2433,6 +2444,11 @@ static bool HornBuildProgress(
 		[[NSNotificationCenter defaultCenter] addObserver:self	//	version 4:  save the space's state at quit
 										selector:@selector(deepTilingApplicationWillTerminate:)
 										name:NSApplicationWillTerminateNotification object:nil];
+		//	Version 6.3.15:  another screen, or scroll bars that always show from now on
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(panelRoomDidChange:)
+										name:NSApplicationDidChangeScreenParametersNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(panelRoomDidChange:)
+										name:NSPreferredScrollerStyleDidChangeNotification object:nil];
 
 #if (defined(CENTERPIECE_DISPLACEMENT)	\
   || defined(START_OUTSIDE))
@@ -2516,6 +2532,8 @@ static bool HornBuildProgress(
 	[self stopRecordingVideoAndWait:true];	//	version 6
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(openLastSpace) object:nil];
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:NSApplicationWillTerminateNotification object:nil];
+	[[NSNotificationCenter defaultCenter] removeObserver:self name:NSApplicationDidChangeScreenParametersNotification object:nil];	//	version 6.3.15
+	[[NSNotificationCenter defaultCenter] removeObserver:self name:NSPreferredScrollerStyleDidChangeNotification object:nil];
 
 	//	Added November 2026:  stop the timer (which retains this controller)
 	//	and close the Deep Tiling panel.
@@ -4234,7 +4252,7 @@ CleanUpOpenSpace:
 	itsPanelMode = DTP_PANEL_SIMPLE;
 	[self layOutDeepTilingPanel];
 	[self refreshDeepTilingPanel];
-	WritePictureOfView([itsDeepTilingPanel contentView], [theFolder stringByAppendingPathComponent:@"panel-simple.png"]);
+	WritePictureOfView([self panelContents], [theFolder stringByAppendingPathComponent:@"panel-simple.png"]);
 	fprintf(stderr, "PANEL LAYOUT the Simple form:  the panel %.0f by %.0f points\n",
 		NSWidth([itsDeepTilingPanel frame]), NSHeight([itsDeepTilingPanel frame]));
 	theCount += ReportLayoutOfView(itsSimpleView, @"the Simple form's view");
@@ -4249,7 +4267,7 @@ CleanUpOpenSpace:
 	{
 		[itsTabView selectTabViewItemAtIndex:theTab];
 		[self refreshDeepTilingPanel];
-		WritePictureOfView([itsDeepTilingPanel contentView], [theFolder stringByAppendingPathComponent:
+		WritePictureOfView([self panelContents], [theFolder stringByAppendingPathComponent:
 			[NSString stringWithFormat:@"panel-tab-%ld-%@.png", (long) theTab + 1, [[itsTabView tabViewItemAtIndex:theTab] label]]]);
 		theCount += ReportLayoutOfView([[itsTabView tabViewItemAtIndex:theTab] view],
 			[NSString stringWithFormat:@"tab %ld, %@", (long) theTab + 1, [[itsTabView tabViewItemAtIndex:theTab] label]]);
@@ -5603,7 +5621,7 @@ CleanUpOpenSpace:
 		Check([[itsSpaceLabel stringValue] isEqualToString:@(theBuffer)], [NSString stringWithFormat:@"and says what R gives:  %@", [itsSpaceLabel stringValue]]);
 		CheckTexts(@"With the frame budget's cut");
 	}
-	WritePictureOfView([itsDeepTilingPanel contentView], [theFolder stringByAppendingPathComponent:@"synthetic-field-1-panel.png"]);
+	WritePictureOfView([self panelContents], [theFolder stringByAppendingPathComponent:@"synthetic-field-1-panel.png"]);
 	WriteJPEG(ImageOfSize([itsCurvedSpacesView convertSizeToBacking:[itsCurvedSpacesView bounds].size]), @"synthetic-field-3-10-degrees.jpg");
 
 	//	---- How long the pictures take on this Mac ----
@@ -6285,7 +6303,7 @@ CleanUpOpenSpace:
 	[itsTabView selectTabViewItemAtIndex:DTP_TAB_VIEW];
 	[itsDeepTilingPanel orderFront:nil];
 	[self refreshDeepTilingPanel];
-	WritePictureOfView([itsDeepTilingPanel contentView], [theFolder stringByAppendingPathComponent:@"maps-window-0-view-tab.png"]);
+	WritePictureOfView([self panelContents], [theFolder stringByAppendingPathComponent:@"maps-window-0-view-tab.png"]);
 	for (i = 0; i < 9; i++)
 	{
 		//	Each step opens the window if it's closed, and closes it if it's open.
@@ -7750,20 +7768,17 @@ CleanUpOpenSpace:
 	//			Tiling, Objects and Synthetic;  before, two), each box only as tall as its tab's
 	//			contents, with the status area below the shortest column.
 	//	Simple:	one column of the controls used most (see -makeSimplePanel).
-	//	The panel keeps its top left corner and stays on the screen;  if the All view
-	//	is larger than the screen, it scrolls.
+	//	The panel keeps its top left corner and stays on the screen;  if its contents
+	//	are larger than the screen, they scroll (up to version 6.3.14 only in the All view).
 	NSRect			theOldFrame,
 					theScreenFrame,
 					theFrame;
 	NSPoint			theTopLeft;
-	NSScreen		*theScreen;
 	NSView			*theRoot;
-	NSScrollView	*theScrollView;
 	NSBox			*theBox;
 	NSSize			theTabSize,
 					theBoxSize[DTP_NUM_TABS],
-					theGridSize,
-					theContentSize;
+					theGridSize;
 	CGFloat			theUsed[DTP_NUM_TABS],
 					theColumnHeight[DTP_GRID_COLUMNS],
 					theColumnWidth,
@@ -7784,9 +7799,7 @@ CleanUpOpenSpace:
 
 	theOldFrame	= [itsDeepTilingPanel frame];
 	theTopLeft	= NSMakePoint(NSMinX(theOldFrame), NSMaxY(theOldFrame));
-	theScreen	= ([itsDeepTilingPanel screen] != nil ? [itsDeepTilingPanel screen] :
-				  ([itsWindow screen] != nil ? [itsWindow screen] : [NSScreen mainScreen]));
-	theScreenFrame = [theScreen visibleFrame];
+	theScreenFrame = [self panelScreenRoom];
 	theTabSize	= [itsTabView contentRect].size;
 
 	[itsBottomView removeFromSuperview];
@@ -7813,8 +7826,7 @@ CleanUpOpenSpace:
 		theRoot = [[NSView alloc] initWithFrame:[itsSimpleView bounds]];
 		[itsSimpleView setFrameOrigin:NSZeroPoint];
 		[theRoot addSubview:itsSimpleView];
-		[itsDeepTilingPanel setContentView:theRoot];
-		[itsDeepTilingPanel setContentSize:[itsSimpleView frame].size];
+		[self showInPanel:theRoot];
 	}
 	else if (itsPanelMode == DTP_PANEL_TABS)
 	{
@@ -7822,8 +7834,7 @@ CleanUpOpenSpace:
 		[theRoot addSubview:itsTabView];
 		[itsBottomView setFrameOrigin:NSZeroPoint];
 		[theRoot addSubview:itsBottomView];
-		[itsDeepTilingPanel setContentView:theRoot];
-		[itsDeepTilingPanel setContentSize:NSMakeSize(DTP_WIDTH, itsTabsFormHeight)];
+		[self showInPanel:theRoot];
 
 		//	Let the tab view show its selected tab's (restored) view.
 		theSelectedIndex = [itsTabView indexOfTabViewItem:[itsTabView selectedTabViewItem]];
@@ -7896,24 +7907,7 @@ CleanUpOpenSpace:
 		y = theGridSize.height - DTP_GRID_MARGIN - theColumnHeight[theShortest] - DTP_STATUS_HEIGHT + DTP_GRID_GAP;
 		[itsBottomView setFrameOrigin:NSMakePoint(x - DTP_MARGIN, y)];
 		[itsAllTabsView addSubview:itsBottomView];
-
-		theContentSize = NSMakeSize(	//	the screen less the panel's title bar
-			fmin(theGridSize.width,  theScreenFrame.size.width  - 8.0),
-			fmin(theGridSize.height, theScreenFrame.size.height
-				- ([itsDeepTilingPanel frame].size.height - [[itsDeepTilingPanel contentView] frame].size.height) - 4.0));
-		theScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0.0, 0.0, theContentSize.width, theContentSize.height)];
-		[theScrollView setHasVerticalScroller:YES];
-		[theScrollView setHasHorizontalScroller:YES];
-		[theScrollView setAutohidesScrollers:YES];
-		[theScrollView setBorderType:NSNoBorder];
-		[theScrollView setDrawsBackground:NO];
-		[theScrollView setDocumentView:itsAllTabsView];
-		[itsDeepTilingPanel setContentView:theScrollView];
-		[itsDeepTilingPanel setContentSize:theContentSize];
-
-		//	Show the top of the grid.
-		[[theScrollView contentView] scrollToPoint:NSMakePoint(0.0, fmax(0.0, theGridSize.height - [[theScrollView contentView] bounds].size.height))];
-		[theScrollView reflectScrolledClipView:[theScrollView contentView]];
+		[self showInPanel:itsAllTabsView];
 	}
 
 	//	Keep the panel's top left corner where it was, but on the screen.
@@ -7931,6 +7925,91 @@ CleanUpOpenSpace:
 
 	[itsPanelModePopUp	selectItemWithTag:itsPanelMode];
 	[itsSimpleModePopUp	selectItemWithTag:itsPanelMode];
+}
+
+- (NSRect)panelScreenRoom
+{
+	//	Added January 2027 (version 6.3.15):  the panel's screen without the menu bar and the Dock.
+	NSScreen	*theScreen	= ([itsDeepTilingPanel screen] != nil ? [itsDeepTilingPanel screen] :
+							  ([itsWindow screen] != nil ? [itsWindow screen] : [NSScreen mainScreen]));
+	NSRect		theRoom		= [theScreen visibleFrame];
+
+	if (itsPanelTestHeight > 0.0)	//	test 27:  the same with its lowest part taken away
+	{
+		theRoom.origin.y	= NSMaxY(theRoom) - itsPanelTestHeight;
+		theRoom.size.height	= itsPanelTestHeight;
+	}
+	return theRoom;
+}
+
+- (NSSize)panelSize
+{
+	//	Added January 2027 (version 6.3.15):  how large the panel's contents may be, without its title bar.
+	const NSSize	theRoom		= [self panelScreenRoom].size,
+					theBorder	= [itsDeepTilingPanel frameRectForContentRect:NSZeroRect].size;
+
+	return ScrollingSize(itsPanelWholeSize,
+				NSMakeSize(theRoom.width - theBorder.width - 8.0, theRoom.height - theBorder.height - 4.0), ScrollBarWidth());
+}
+
+- (void)showInPanel:(NSView *)aRoot
+{
+	//	Added January 2027 (version 6.3.15):  aRoot holds all of the panel's contents in their present form.  On a
+	//	screen without the room for them the panel is as large as the screen allows, and they scroll.  Laid out
+	//	again in the same form (with one more row of objects, say) they stay scrolled as far as they were;  a
+	//	form that has just been chosen shows its top.
+	NSScrollView	*theScroll	= nil;
+	NSPoint			theCorner	= NSZeroPoint;	//	how far they're scrolled, to the right and down
+	NSSize			theSize;
+
+	if ([[itsDeepTilingPanel contentView] isKindOfClass:[NSScrollView class]])
+		theScroll = (NSScrollView *) [itsDeepTilingPanel contentView];
+	if (theScroll != nil && itsPanelModeLaidOut == itsPanelMode)
+		theCorner = NSMakePoint(NSMinX([[theScroll contentView] bounds]), itsPanelWholeSize.height - NSMaxY([[theScroll contentView] bounds]));
+	itsPanelModeLaidOut	= itsPanelMode;
+	itsPanelWholeSize	= [aRoot frame].size;
+	theSize				= [self panelSize];
+	if (NSEqualSizes(theSize, itsPanelWholeSize))
+	{
+		[itsDeepTilingPanel setContentView:aRoot];
+		[itsDeepTilingPanel setContentSize:theSize];
+		return;
+	}
+
+	theScroll = [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, theSize}];
+	[theScroll setHasVerticalScroller:YES];
+	[theScroll setHasHorizontalScroller:YES];
+	[theScroll setAutohidesScrollers:YES];
+	if (theSize.width >= itsPanelWholeSize.width)
+		[theScroll setHorizontalScrollElasticity:NSScrollElasticityNone];
+	[theScroll setBorderType:NSNoBorder];
+	[theScroll setDrawsBackground:NO];
+	[theScroll setDocumentView:aRoot];
+	[itsDeepTilingPanel setContentView:theScroll];
+	[itsDeepTilingPanel setContentSize:theSize];
+	[theScroll tile];
+	[[theScroll contentView] scrollToPoint:NSMakePoint(
+		fmax(0.0, fmin(theCorner.x, itsPanelWholeSize.width - NSWidth([[theScroll contentView] bounds]))),
+		fmax(0.0, itsPanelWholeSize.height - NSHeight([[theScroll contentView] bounds]) - theCorner.y))];
+	[theScroll reflectScrolledClipView:[theScroll contentView]];
+}
+
+- (void)panelRoomDidChange:(NSNotification *)aNotification
+{
+	//	Added January 2027 (version 6.3.15):  the screen has changed (another resolution, a display unplugged, a Dock
+	//	that stays in sight now), or the scroll bars always show from now on.  The panel is laid out again if its
+	//	contents have to scroll now, or no longer have to.
+	if (itsDeepTilingPanel != nil && itsTabView != nil && itsPanelWholeSize.height > 0.0
+	 && ! NSEqualSizes([self panelSize], [[itsDeepTilingPanel contentView] frame].size))
+		[self layOutDeepTilingPanel];
+}
+
+- (NSView *)panelContents
+{
+	//	Added January 2027 (version 6.3.15):  for the tests' pictures, all of the panel's contents, also where they scroll.
+	NSView	*theView	= [itsDeepTilingPanel contentView];
+
+	return ([theView isKindOfClass:[NSScrollView class]] ? [(NSScrollView *) theView documentView] : theView);
 }
 
 //	Added November 2026 (version 6.0.1):  the Simple panel.

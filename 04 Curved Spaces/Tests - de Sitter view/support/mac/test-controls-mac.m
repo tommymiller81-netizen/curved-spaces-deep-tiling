@@ -25,11 +25,15 @@
 //	6.	the Preferences page (since version 6.3.15):  how the choices are on a Mac that has never
 //		made one, each choice made with its box or list, what is then saved and under which
 //		name, a choice that was made elsewhere, the line that names the key, and Back to the
-//		Usual Settings, which leaves everything else as it is.
+//		Usual Settings, which leaves everything else as it is;
+//	7.	a key set in the Settings window (since version 6.3.15):  Set Key…, which waits and stops, the
+//		modifiers held, a free key, one that macOS keeps, one that another command has, Escape,
+//		Delete, No Key and Default Key, while the command stays chosen in the list.
 //
 //	It needs no network and no game controller (GameController's snapshots stand in for one).
-//	It makes windows but doesn't show them.  It writes only its own settings (the defaults of the
-//	name test-controls-mac), which it removes at the end, and PDF files in a temporary folder.
+//	It makes windows and shows only one of them, for part 7.  It writes only its own settings (the
+//	defaults of the name test-controls-mac), which it removes at the end, and PDF files in a
+//	temporary folder.
 //
 //	To build and run it, in Terminal, from the folder "04 Curved Spaces":
 //
@@ -1764,6 +1768,212 @@ static void TestPreferencesScroll(void)
 
 
 #pragma mark -
+#pragma mark 7.  a key set in the Settings window
+
+//	What the test needs of CurvedSpacesSettings.m beside what its header has
+@interface CurvedSpacesSettingsWindowController (TestNeeds)
+- (NSEvent *)recordEvent:(NSEvent *)anEvent;
+@end
+
+static CurvedSpacesSettingsWindowController	*gKeysWindow	= nil;
+static NSPanel								*gKeysPanel		= nil;
+static NSTableView							*gKeyTable		= nil;
+static NSButton								*gSetKeyButton	= nil,
+											*gNoKeyButton	= nil,
+											*gDefaultButton	= nil;
+
+static NSInteger RowOf(Command aCommand)	//	-1 if the list doesn't have it
+{
+	const NSUInteger	theRow	= [(NSArray *) [gKeysWindow valueForKey:@"itsKeyRows"] indexOfObject:@((NSInteger) aCommand)];
+
+	return (theRow != NSNotFound ? (NSInteger) theRow : -1);
+}
+
+static NSString *KeyShownFor(Command aCommand)	//	in its row
+{
+	NSView	*theLabel	= [gKeyTable viewAtColumn:1 row:RowOf(aCommand) makeIfNecessary:YES];
+
+	return ([theLabel isKindOfClass:[NSTextField class]] ? [(NSTextField *) theLabel stringValue] : @"no text");
+}
+
+static void CheckKeysWindow(Command aChosen, bool aWaitsFlag, NSString *aKeyText, NSString *aMessagePart, NSString *aWhen)
+{
+	//	The chosen command, whether it waits for a key, and what its row, the button and the line below the list say
+	NSString	*theMessage	= [(NSTextField *) [gKeysWindow valueForKey:@"itsKeyMessage"] stringValue];
+	NSInteger	theWaiting	= [[gKeysWindow valueForKey:@"itsRecordingCommand"] integerValue];
+
+	CHECK([gKeyTable selectedRow] == RowOf(aChosen), @"%@:  “%@” is chosen (row %ld of %ld)", aWhen, Title(aChosen), (long) [gKeyTable selectedRow], (long) RowOf(aChosen));
+	CHECK(theWaiting == (NSInteger)(aWaitsFlag ? aChosen : CommandNone), @"%@:  it %s for a key (%ld)", aWhen, (aWaitsFlag ? "waits" : "doesn't wait"), (long) theWaiting);
+	CHECK([gSetKeyButton isEnabled] && [[gSetKeyButton title] isEqualToString:(aWaitsFlag ? @"Stop" : @"Set Key…")], @"%@:  the button says what it does (“%@”, %s)", aWhen,
+		[gSetKeyButton title], ([gSetKeyButton isEnabled] ? "not dimmed" : "dimmed"));
+	CHECK([KeyShownFor(aChosen) isEqualToString:aKeyText], @"%@:  its row shows “%@” (“%@”)", aWhen, aKeyText, KeyShownFor(aChosen));
+	CHECK(aMessagePart == nil ? [theMessage length] == 0 : [theMessage containsString:aMessagePart], @"%@:  the line below says %@ (“%@”)", aWhen,
+		(aMessagePart != nil ? aMessagePart : @"nothing"), theMessage);
+}
+
+static bool PressKeyThere(NSEvent *aKeyPress)	//	true if the Settings window keeps the key press for itself
+{
+	//	The window takes keys only while the keyboard is its own, which it never is in a program that isn't in front.
+	//	So for the moment of the key press it's told that it has the keyboard.
+	Method		theMethod	= class_getInstanceMethod(object_getClass(gKeysPanel), @selector(isKeyWindow));
+	IMP			theOld		= method_setImplementation(theMethod, imp_implementationWithBlock(^BOOL(NSWindow *aWindow) { return aWindow == gKeysPanel; }));
+	const bool	theKept		= ([gKeysWindow recordEvent:aKeyPress] == nil);
+
+	(void) method_setImplementation(theMethod, theOld);
+	return theKept;
+}
+
+static NSButton *ButtonNamed(NSView *aView, NSString *aTitle)
+{
+	NSButton	*theButton;
+
+	if ([aView isKindOfClass:[NSButton class]] && [[(NSButton *) aView title] isEqualToString:aTitle])
+		return (NSButton *) aView;
+	for (NSView *theSubview in [aView subviews])
+		if ((theButton = ButtonNamed(theSubview, aTitle)) != nil)
+			return theButton;
+	return nil;
+}
+
+static void AnswerKeyQuestion(NSString *aTitle)	//	that comes before a key goes from one command to another
+{
+	NSButton	*theButton;
+
+	CHECK(WaitFor(^bool(void) { return [gKeysPanel attachedSheet] != nil; }, 5.0), @"the question comes");
+	theButton = ButtonNamed([[gKeysPanel attachedSheet] contentView], aTitle);
+	CHECK(theButton != nil, @"it has the button “%@”", aTitle);
+	if (theButton != nil)
+		[theButton performClick:nil];
+	else
+	if ([gKeysPanel attachedSheet] != nil)
+		[gKeysPanel endSheet:[gKeysPanel attachedSheet]];
+	CHECK(WaitFor(^bool(void) { return [gKeysPanel attachedSheet] == nil; }, 5.0), @"which closes it");
+}
+
+static void TestKeysWindow(void)
+{
+	CurvedSpacesControlSettings	*theSettings	= [CurvedSpacesControlSettings sharedSettings];
+	NSTabView					*theTabs;
+	const Command				theCommand		= CommandWireframes,		//	has no key as the program comes
+								theOther		= CommandFlatComparison;	//	has Command-F
+	const KeyShortcut			theFreeKey		= Key('y', CMD | OPT);
+	const NSInteger				theNone			= CommandNone;
+	NSInteger					theRowNow,
+								theRowLater;
+	NSString					*theWaitText;
+	int							i;
+
+	printf("7.  A key set in the Settings window\n");
+	[theSettings restoreDefaultKeys];
+	gKeysWindow		= [CurvedSpacesSettingsWindowController sharedController];
+	gKeysPanel		= [gKeysWindow valueForKey:@"itsPanel"];
+	gKeyTable		= [gKeysWindow valueForKey:@"itsKeyTable"];
+	gSetKeyButton	= [gKeysWindow valueForKey:@"itsSetKeyButton"];
+	gNoKeyButton	= [gKeysWindow valueForKey:@"itsNoKeyButton"];
+	gDefaultButton	= [gKeysWindow valueForKey:@"itsDefaultKeyButton"];
+	theTabs			= [gKeysWindow valueForKey:@"itsTabView"];
+	[gKeysWindow showSettings];
+	[theTabs selectTabViewItemWithIdentifier:@"keys"];
+	(void) WaitFor(^bool(void) { return false; }, 0.3);
+	CHECK([gKeyTable numberOfRows] == NumCommands + NumMenus && RowOf(theCommand) >= 0 && RowOf(theOther) >= 0, @"the list has every command and the menus' names (%ld rows)",
+		(long) [gKeyTable numberOfRows]);
+	CHECK([theSettings keys]->itsKeys[theCommand].itsKey == 0 && CommandWithShortcut([theSettings keys], Key('f', CMD), CommandNone) == theOther
+	   && CommandWithShortcut([theSettings keys], theFreeKey, CommandNone) == theNone, @"the keys are as the test needs them");
+	CHECK([gKeyTable selectedRow] < 0 && ! [gSetKeyButton isEnabled] && ! [gNoKeyButton isEnabled] && ! [gDefaultButton isEnabled],
+		@"while no command is chosen the buttons are dimmed (row %ld)", (long) [gKeyTable selectedRow]);
+
+	//	A chosen command, and what macOS makes of the choice when a table reads its rows anew, as the Settings window
+	//	did up to version 6.3.14.  (Said here, not checked:  the window no longer depends on it.)
+	[gKeyTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger) RowOf(theCommand)] byExtendingSelection:NO];
+	[gKeyTable scrollRowToVisible:RowOf(theCommand)];
+	CheckKeysWindow(theCommand, false, @"—", nil, @"chosen");
+	(void) WaitFor(^bool(void) { return false; }, 0.3);
+	CheckKeysWindow(theCommand, false, @"—", nil, @"chosen a moment ago");
+	CHECK( ! [gNoKeyButton isEnabled] && ! [gDefaultButton isEnabled], @"a command without a key that came without one has none to lose or to get back");
+	for (i = 0; i < 2; i++)
+	{
+		if (i == 0)
+			[gKeyTable reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger) RowOf(theCommand)] columnIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 2)]];
+		else
+			[gKeyTable reloadData];
+		theRowNow = [gKeyTable selectedRow];
+		(void) WaitFor(^bool(void) { return false; }, 0.3);
+		theRowLater = [gKeyTable selectedRow];
+		printf("    when a table reads %s anew, the chosen row %s (row %ld before, %ld after, %ld a moment later)\n", (i == 0 ? "the chosen row" : "all its rows"),
+			(theRowLater == RowOf(theCommand) ? "stays chosen" : "is no longer chosen"), (long) RowOf(theCommand), (long) theRowNow, (long) theRowLater);
+		[gKeyTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger) RowOf(theCommand)] byExtendingSelection:NO];
+	}
+	CheckKeysWindow(theCommand, false, @"—", nil, @"chosen again");
+
+	//	Set Key… waits, and pressed again it stops.
+	theWaitText = [NSString stringWithFormat:@"Press the new key for “%@”.", Title(theCommand)];
+	[gSetKeyButton performClick:nil];
+	CheckKeysWindow(theCommand, true, @"Type a key…", theWaitText, @"Set Key… pressed");
+	(void) WaitFor(^bool(void) { return false; }, 0.3);
+	CheckKeysWindow(theCommand, true, @"Type a key…", theWaitText, @"Set Key… pressed a moment ago");
+	[gSetKeyButton performClick:nil];
+	CheckKeysWindow(theCommand, false, @"—", nil, @"pressed again");
+
+	//	The modifiers held, a key that macOS keeps, and a free one
+	[gSetKeyButton performClick:nil];
+	CHECK( ! PressKeyThere(KeyEvent(NSEventTypeFlagsChanged, 0, 0, NSEventModifierFlagCommand | NSEventModifierFlagOption, 55)), @"the modifiers go on to the program");
+	CheckKeysWindow(theCommand, true, @"⌥⌘…", theWaitText, @"with Option and Command held");
+	CHECK(PressKeyThere(KeyEventForShortcut(Key(KEY_TAB, CMD))), @"the window keeps Command-Tab");
+	CheckKeysWindow(theCommand, true, @"⌥⌘…", @"Press another key, or Escape to stop.", @"after Command-Tab");
+	CHECK(PressKeyThere(KeyEventForShortcut(theFreeKey)), @"the window keeps the new key");
+	CheckKeysWindow(theCommand, false, @"⌥⌘Y", nil, @"with a new key");
+	CHECK(ShortcutsAreEqual([theSettings keys]->itsKeys[theCommand], theFreeKey), @"the command has it");
+	CHECK([gNoKeyButton isEnabled] && [gDefaultButton isEnabled], @"which can be taken away again");
+
+	//	Escape leaves the key, Delete takes it away.
+	[gSetKeyButton performClick:nil];
+	CHECK(PressKeyThere(KeyEventForShortcut(Key(KEY_ESCAPE, 0))), @"the window keeps Escape");
+	CheckKeysWindow(theCommand, false, @"⌥⌘Y", nil, @"after Escape");
+	[gSetKeyButton performClick:nil];
+	CHECK(PressKeyThere(KeyEventForShortcut(Key(KEY_DELETE, 0))), @"the window keeps Delete");
+	CheckKeysWindow(theCommand, false, @"—", nil, @"after Delete");
+	CHECK([theSettings keys]->itsKeys[theCommand].itsKey == 0, @"the command has no key");
+
+	//	A key that another command has:  Cancel leaves it there, Give It moves it.
+	for (i = 0; i < 2; i++)
+	{
+		[gSetKeyButton performClick:nil];
+		CHECK(PressKeyThere(KeyEventForShortcut(Key('f', CMD))), @"the window keeps Command-F");
+		AnswerKeyQuestion(i == 0 ? @"Cancel" : @"Give It");
+		(void) WaitFor(^bool(void) { return false; }, 0.2);
+		CheckKeysWindow(theCommand, false, (i == 0 ? @"—" : @"⌘F"), nil, (i == 0 ? @"after Cancel" : @"after Give It"));
+		CHECK([KeyShownFor(theOther) isEqualToString:(i == 0 ? @"⌘F" : @"—")] && ([theSettings keys]->itsKeys[theOther].itsKey == 0) == (i == 1), @"“%@” %s it (“%@”)", Title(theOther),
+			(i == 0 ? "keeps" : "no longer has"), KeyShownFor(theOther));
+	}
+
+	//	No Key and Default Key, for the command that came with one
+	[gSetKeyButton performClick:nil];
+	[gKeyTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger) RowOf(theOther)] byExtendingSelection:NO];
+	CheckKeysWindow(theOther, false, @"—", nil, @"with another command chosen meanwhile");
+	CHECK([gDefaultButton isEnabled] && ! [gNoKeyButton isEnabled], @"it can have its own key back");
+	[gDefaultButton performClick:nil];
+	AnswerKeyQuestion(@"Give It");	//	(the first command has that key now)
+	(void) WaitFor(^bool(void) { return false; }, 0.2);
+	CheckKeysWindow(theOther, false, @"⌘F", nil, @"after Default Key");
+	CHECK([KeyShownFor(theCommand) isEqualToString:@"—"] && [theSettings keys]->itsKeys[theCommand].itsKey == 0, @"and the first has none (“%@”)", KeyShownFor(theCommand));
+	CHECK([gNoKeyButton isEnabled] && ! [gDefaultButton isEnabled], @"now it has its own key");
+	[gNoKeyButton performClick:nil];
+	CheckKeysWindow(theOther, false, @"—", nil, @"after No Key");
+
+	//	Another tab, or a closed window, stops the waiting.
+	[gSetKeyButton performClick:nil];
+	[theTabs selectTabViewItemWithIdentifier:@"pad"];
+	[theTabs selectTabViewItemWithIdentifier:@"keys"];
+	(void) WaitFor(^bool(void) { return false; }, 0.2);
+	CheckKeysWindow(theOther, false, @"—", nil, @"after a look at another tab");
+	[gSetKeyButton performClick:nil];
+	[gKeysPanel close];
+	CHECK([[gKeysWindow valueForKey:@"itsRecordingCommand"] integerValue] == theNone, @"a closed window waits for no key");
+	[theSettings restoreDefaultKeys];
+}
+
+
+#pragma mark -
 
 int main(int argc, const char *argv[])
 {
@@ -1786,6 +1996,7 @@ int main(int argc, const char *argv[])
 		TestPrintedCheatSheet(argv[2]);
 		TestPreferencesPage();
 		TestPreferencesScroll();
+		TestKeysWindow();
 
 		printf("keys and controller on a Mac:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

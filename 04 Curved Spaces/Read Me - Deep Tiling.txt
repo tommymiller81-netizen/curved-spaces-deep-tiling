@@ -2497,12 +2497,15 @@ another program is active.
 
 Since version 6.3.15 the windows fit a small screen, such as a MacBook's set to
 larger text in System Settings > Displays.  Each opens wholly on the screen,
-made smaller for it if it must be.  In a Settings window too low for the
-Preferences page the page scrolls, and the Downloads window scrolls as a whole
-where the screen has no room for three of its rows.  In a Deep Field window
-narrower than 720 points, as in Side by Side on a small screen, each row of
-controls above the field goes on in another line below it.  (Up to version
-6.3.14 the controls at the right were cut off there, and the Downloads window's
+made smaller for it if it must be.  The Deep Tiling panel is then as tall as
+the screen allows, and its contents scroll in each of its three forms (up to
+version 6.3.14 only with all tabs at once).  In a Settings window too low for
+the Preferences page the page scrolls, and the Downloads window scrolls as a
+whole where the screen has no room for three of its rows.  In a Deep Field
+window narrower than 720 points, as in Side by Side on a small screen, each
+row of controls above the field goes on in another line below it.  (Up to
+version 6.3.14 the controls at the right were cut off there, the lowest
+buttons of the panel with tabs lay behind the Dock, and the Downloads window's
 last rows and its last button could lie below the screen's edge.)
 
 
@@ -5396,16 +5399,22 @@ Version 6.3.15 (not yet released):
     Preferences page, in the Settings window;  light or dark windows
     ("WindowColors"), and whether How to Fly opens at launch
     ("HowToFlyAtLaunch").  CurvedSpacesSettings.m:  the page as the window's
-    first tab, and Set Key..., which stops when pressed again.
+    first tab;  Set Key..., which stops when pressed again;  and the list of
+    keys, where a key's label changes in its place (-refreshKeyOfCommand:) and
+    the rows are no longer read anew.
 -   Windows on a small screen (see "Windows").  CurvedSpacesExplained.m:
     FrameInRoom() and FitWindowOnScreen(), with which the Deep Field window,
     Downloads, Saved Views, Maps, Settings, the cheat sheet and the Help pages
-    open wholly on the screen.  CurvedSpacesSettings.m:  the smallest size is
-    640 by 480 points (560 by 600 up to version 6.3.14).
-    CurvedSpacesDeepField.m:  the Deep Field window's rows of controls go on in
-    further lines (-placeControlsInWidth:height:), and its smallest size is 420
-    by 480 points (420 by 330 before);  the Downloads window scrolls as a
-    whole where it must.
+    open wholly on the screen, and ScrollingSize(), how large contents are
+    that have to scroll.  CurvedSpacesWindowController.m:  the Deep Tiling
+    panel, which scrolls in every form where the screen is too low for it, and
+    follows when the screen changes (-showInPanel:, -panelRoomDidChange:).
+    CurvedSpacesSettings.m:  the smallest size is 640 by 480 points (560 by
+    600 up to version 6.3.14).  CurvedSpacesDeepField.m:  the Deep Field
+    window's rows of controls go on in further lines
+    (-placeControlsInWidth:height:), and its smallest size is 420 by 480
+    points (420 by 330 before);  the Downloads window scrolls as a whole where
+    it must.
 -   CurvedSpacesControls.c and CurvedSpacesControls.h:  the command Hover
     Explanations, with the key \, the explanation of every command, and two
     lines on them in the cheat sheet.

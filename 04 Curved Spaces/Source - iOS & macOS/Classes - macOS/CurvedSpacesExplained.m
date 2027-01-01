@@ -223,6 +223,29 @@ void FitWindowOnScreen(
 		[aWindow setFrame:theFrame display:[aWindow isVisible]];
 }
 
+NSSize ScrollingSize(
+	NSSize	aWholeSize,
+	NSSize	aRoom,
+	CGFloat	aBarWidth)
+{
+	bool	theTallFlag	= (aWholeSize.height > aRoom.height),
+			theWideFlag	= (aWholeSize.width  > aRoom.width);
+
+	//	One bar may take the room that the other direction needs.
+	if (theTallFlag && aWholeSize.width + aBarWidth > aRoom.width)
+		theWideFlag = true;
+	if (theWideFlag && aWholeSize.height + aBarWidth > aRoom.height)
+		theTallFlag = true;
+	return NSMakeSize(	fmin(aWholeSize.width  + (theTallFlag ? aBarWidth : 0.0), aRoom.width),
+						fmin(aWholeSize.height + (theWideFlag ? aBarWidth : 0.0), aRoom.height));
+}
+
+CGFloat ScrollBarWidth(void)
+{
+	return ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ?
+			[NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy] : 0.0);
+}
+
 void SetTabExplanations(
 	NSTabView								*aTabView,
 	NSDictionary<NSString *, NSString *>	*someExplanations)

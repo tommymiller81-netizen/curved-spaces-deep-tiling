@@ -1956,7 +1956,8 @@ static void TestDownloadsHeights(NSString *aFolder)
 		theProblems	= [NSMutableArray array];
 		AddParts([[c panel] contentView], theParts, theScrolls);
 		theScroll	= [theScrolls firstObject];
-		theMode		= (theScroll == nil ? '-' : theScroll == [[c panel] contentView] ? 'w' : 'r');	//	nothing, the window or the rows
+		theMode		= (theScroll == nil || NSHeight([[theScroll documentView] frame]) <= NSHeight([[theScroll contentView] bounds]) + 0.5 ? '-' :
+					   theScroll == [[c panel] contentView] ? 'w' : 'r');	//	nothing, the window or the rows
 		theWhat		= [NSString stringWithFormat:@"with room for %g points", theRooms[i]];
 		[theModes appendFormat:@"%c", theMode];
 
@@ -1992,7 +1993,7 @@ static void TestDownloadsHeights(NSString *aFolder)
 			(unsigned long) [theProblems count], [[theProblems subarrayWithRange:NSMakeRange(0, MIN([theProblems count], 4))] componentsJoinedByString:@";  "]]);
 
 		//	Scrolled to its end and refreshed, it stays there.
-		if (theScroll != nil)
+		if (theMode != '-')
 		{
 			theEnd = NSHeight([[theScroll documentView] frame]) - NSHeight([[theScroll contentView] bounds]);
 			[[theScroll contentView] scrollToPoint:NSMakePoint(0.0, theEnd)];

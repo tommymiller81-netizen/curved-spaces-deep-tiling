@@ -959,10 +959,8 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 {
 	NSInteger			theValue;
 	Command				theCommand;
-	KeyShortcut			theShortcut;
 	NSTextField			*theLabel;
 	NSPopUpButton		*thePopUp;
-	NSMutableString		*theModifiers;
 	const PadSettings	*thePad;
 
 	if (aTableView == itsKeyTable)
@@ -985,39 +983,9 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 			return theLabel;
 		}
 
-		if (theCommand == itsRecordingCommand)
-		{
-			//	The modifiers held so far, then the key.
-			theModifiers = [NSMutableString string];
-			if (itsRecordingModifiers & NSEventModifierFlagControl)
-				[theModifiers appendString:@"\u2303"];
-			if (itsRecordingModifiers & NSEventModifierFlagOption)
-				[theModifiers appendString:@"\u2325"];
-			if (itsRecordingModifiers & NSEventModifierFlagShift)
-				[theModifiers appendString:@"\u21E7"];
-			if (itsRecordingModifiers & NSEventModifierFlagCommand)
-				[theModifiers appendString:@"\u2318"];
-			theLabel = [NSTextField labelWithString:([theModifiers length] > 0 ?
-							[theModifiers stringByAppendingString:@"\u2026"] : @"Type a key\u2026")];
-			[theLabel setTextColor:[NSColor controlAccentColor]];
-			[theLabel setExplanation:@"Waits for this command's new key. Press the key, or Escape to keep the one that it has."];
-		}
-		else
-		{
-			theShortcut = [[CurvedSpacesControlSettings sharedSettings] keys]->itsKeys[theCommand];
-			if (theShortcut.itsKey != 0)
-			{
-				theLabel = [NSTextField labelWithString:ShortcutDisplayString(theShortcut)];
-				[theLabel setExplanation:@"The key that gives the command at the left. Double-click it to choose another one."];
-			}
-			else
-			{
-				theLabel = [NSTextField labelWithString:@"\u2014"];	//	no key
-				[theLabel setTextColor:[NSColor tertiaryLabelColor]];
-				[theLabel setExplanation:@"The command at the left has no key. Double-click here to give it one."];
-			}
-		}
+		theLabel = [NSTextField labelWithString:@""];
 		[theLabel setFont:[NSFont systemFontOfSize:SW_ROW_FONT_SIZE weight:NSFontWeightMedium]];
+		[self showKeyOfCommand:theCommand in:theLabel];
 		return theLabel;
 	}
 
@@ -1057,14 +1025,57 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	}
 }
 
-- (void)reloadKeyRowForCommand:(Command)aCommand
+- (void)showKeyOfCommand:(Command)aCommand in:(NSTextField *)aLabel
 {
-	NSUInteger	theRow;
+	//	The command's key, or that the command waits for one.  (Up to version 6.3.14 a part of the method that
+	//	makes the rows' views.)
+	NSMutableString	*theModifiers;
+	KeyShortcut		theShortcut;
 
-	theRow = [itsKeyRows indexOfObject:@(aCommand)];
-	if (theRow != NSNotFound)
-		[itsKeyTable reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:theRow]
-							   columnIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, (NSUInteger)[itsKeyTable numberOfColumns])]];
+	if (aCommand == itsRecordingCommand)
+	{
+		//	The modifiers held so far, then the key.
+		theModifiers = [NSMutableString string];
+		if (itsRecordingModifiers & NSEventModifierFlagControl)
+			[theModifiers appendString:@"\u2303"];
+		if (itsRecordingModifiers & NSEventModifierFlagOption)
+			[theModifiers appendString:@"\u2325"];
+		if (itsRecordingModifiers & NSEventModifierFlagShift)
+			[theModifiers appendString:@"\u21E7"];
+		if (itsRecordingModifiers & NSEventModifierFlagCommand)
+			[theModifiers appendString:@"\u2318"];
+		[aLabel setStringValue:([theModifiers length] > 0 ? [theModifiers stringByAppendingString:@"\u2026"] : @"Type a key\u2026")];
+		[aLabel setTextColor:[NSColor controlAccentColor]];
+		[aLabel setExplanation:@"Waits for this command's new key. Press the key, or Escape to keep the one that it has."];
+		return;
+	}
+	theShortcut = [[CurvedSpacesControlSettings sharedSettings] keys]->itsKeys[aCommand];
+	if (theShortcut.itsKey != 0)
+	{
+		[aLabel setStringValue:ShortcutDisplayString(theShortcut)];
+		[aLabel setTextColor:[NSColor labelColor]];
+		[aLabel setExplanation:@"The key that gives the command at the left. Double-click it to choose another one."];
+	}
+	else
+	{
+		[aLabel setStringValue:@"\u2014"];	//	no key
+		[aLabel setTextColor:[NSColor tertiaryLabelColor]];
+		[aLabel setExplanation:@"The command at the left has no key. Double-click here to give it one."];
+	}
+}
+
+- (void)refreshKeyOfCommand:(Command)aCommand
+{
+	//	Since version 6.3.15 the label in the command's row changes where it stands.  Up to version 6.3.14 the table
+	//	read its rows anew, which took the label away from under the pointer, and may have taken the choice of the
+	//	row with it.
+	NSUInteger	theRow		= [itsKeyRows indexOfObject:@(aCommand)];
+	NSView		*theLabel	= nil;
+
+	if (theRow != NSNotFound && (NSInteger) theRow < [itsKeyTable numberOfRows])
+		theLabel = [itsKeyTable viewAtColumn:[itsKeyTable columnWithIdentifier:@"key"] row:(NSInteger) theRow makeIfNecessary:NO];
+	if ([theLabel isKindOfClass:[NSTextField class]])	//	(a row out of sight gets its label when it scrolls in)
+		[self showKeyOfCommand:aCommand in:(NSTextField *) theLabel];
 }
 
 - (void)refreshKeyButtons
@@ -1146,7 +1157,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 							return (theSelf != nil ? [theSelf recordEvent:anEvent] : anEvent);
 						}];
 	[[CurvedSpacesExplainer sharedExplainer] setWaitsForKey:true];	//	version 6.3.15:  "\" may be the new key
-	[self reloadKeyRowForCommand:aCommand];
+	[self refreshKeyOfCommand:aCommand];
 	[self refreshKeyButtons];	//	version 6.3.15:  Set Key… is Stop now
 }
 
@@ -1163,7 +1174,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	theCommand			= itsRecordingCommand;
 	itsRecordingCommand	= CommandNone;
 	if (theCommand != CommandNone)
-		[self reloadKeyRowForCommand:theCommand];
+		[self refreshKeyOfCommand:theCommand];
 	[self refreshKeyButtons];
 }
 
@@ -1189,7 +1200,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	if ([anEvent type] == NSEventTypeFlagsChanged)
 	{
 		itsRecordingModifiers = [anEvent modifierFlags];
-		[self reloadKeyRowForCommand:theCommand];
+		[self refreshKeyOfCommand:theCommand];
 		return anEvent;
 	}
 
@@ -1460,7 +1471,10 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 
 - (void)controlsDidChange:(NSNotification *)aNotification
 {
-	[itsKeyTable reloadData];
+	unsigned int	i;
+
+	for (i = 0; i < NumCommands; i++)
+		[self refreshKeyOfCommand:(Command) i];
 	[itsPadTable reloadData];
 	[self refreshKeyButtons];
 	[self refreshPadControls];

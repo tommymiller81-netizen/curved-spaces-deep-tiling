@@ -990,7 +990,7 @@ What the tests check
     say when a window is in sight, and those of a minimized window need the
     Dock:  where the Mac can't do that, the test says so in a line that starts
     with "note:", which GitHub's summary shows, and doesn't count the checks
-    it couldn't make.  With all of them, test 12 has 322 checks (154 up to
+    it couldn't make.  With all of them, test 12 has 323 checks (154 up to
     version 6.3.10, 200 in versions 6.3.11 and 6.3.12, 243 in versions 6.3.13
     and 6.3.14).  A window on another desktop (Space) can't be made by a test,
     so that case is left to check 19 below.  On GitHub's Mac (macOS 26.7.3) on
@@ -1067,8 +1067,7 @@ What the tests check
     bring back the field that the window always opened on before, or none.
     Last, whatever the window has done meanwhile, it must come back as Side by
     Side found it:  its field, place, size and mode, or closed.  On 1 January
-    2027 test 12 passed its 316 checks on GitHub's Mac, without the 6 of a
-    covered window.
+    2027 test 12 passed its 323 checks on GitHub's Mac.
 
     The ninth part also makes the window 420 to 1,000 points wide, in steps of
     5.  In each width every control above the field must be there, whole, over
@@ -1203,7 +1202,8 @@ What the tests check
     The program's own macOS code for them (CurvedSpacesSettings.m and
     CurvedSpacesGamepad.m), with AppKit, GameController and WebKit.  Since
     version 6.3.15 it has the Preferences page too
-    (CurvedSpacesPreferences.m).  It opens no window on the screen.
+    (CurvedSpacesPreferences.m), and shows the Settings window for a moment.
+    It opens no other window on the screen.
 
     (1) Every action in the table of commands must be one that the program's
     menu bar (CurvedSpacesAppDelegate-Mac.m) builds, and the menu bar must
@@ -1258,6 +1258,17 @@ What the tests check
     under the box must name the key as it is set, or say that there is none.
     Back to the Usual Settings must bring back the page's choices, and leave
     the keys and what other parts of the program have saved as they are.
+    (7) A key set in the Settings window (since version 6.3.15).  For a
+    command chosen in the list, Set Key... must wait for a key, with the
+    command's row, the button and the line below saying so, and stop when it's
+    pressed again.  The modifiers held must show in the row.  A free key must
+    become the command's, a key that macOS keeps must be refused with the
+    reason, and for a key that another command has the question must come,
+    whose Cancel leaves both as they are and whose Give It moves the key.
+    Escape must leave the key, Delete and No Key must take it away, and
+    Default Key must bring it back.  All the while the command must stay
+    chosen.  Another command chosen, another tab or a closed window must end
+    the waiting.
 
     It needs no network and no game controller.
 
@@ -2166,8 +2177,13 @@ What the tests check
     fits stays as it is, one that sticks out moves in, one larger than the
     screen shrinks to it as far as it may, and one that can't be so small
     keeps its title bar in sight.  Then the same is done with real windows.
+    (13) Contents that have to scroll on a small screen, as the Deep Tiling
+    panel's do, must get the size worked out by hand in eight cases, each with
+    scroll bars that always show and with those that come and go.  In a real
+    scroll view of that size the contents must show their whole width wherever
+    the room has it, and their whole height.
 
-    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,346 checks passed,
+    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,379 checks passed,
     and all 32 of the second run.  The explanations came 0.53 to 0.60 seconds
     after the pointer, half of them within 0.58, and took about 1% of one
     processor core.
@@ -2208,7 +2224,20 @@ What the tests check
     (1,024 by 768 points).  Each that you can resize is then made as small as
     it goes, on each of its tabs, and the Deep Field window half as wide as
     the screen too, as beside the main view:  the pointer must reach every
-    control, which must be whole, by scrolling where the window scrolls.
+    control, which must be whole, by scrolling where the window scrolls.  The
+    Deep Tiling panel is also laid out for screens with room for 560 and 420
+    points, in each of its three forms:  it must be as high as the room and no
+    higher, show its top first, scroll down to every control and never
+    sideways with tabs or in the Simple form, stay as far down as it was when
+    it's laid out again, and follow when the screen changes.
+
+    The list of keys.  The real pointer clicks a command in the Settings
+    window, which must be chosen and stay so while the pointer goes over every
+    control and Set Key... is pressed twice.  Two clicks on the command must
+    do what Set Key... does, and Escape must stop it.  A key that another
+    command has must bring the question, whose Cancel leaves everything as it
+    was.  If one of these checks fails, the test prints what the list was told
+    of its chosen row, and by whom.
 
     The Preferences.  Each choice on the page is made, and looked for in the
     program.  Then the program is started once more:  the choices must be as
@@ -2224,7 +2253,9 @@ What the tests check
     windows were open.  The third failed 32 of 7,595 and found two more:  two
     spaces in a text that is put together as the program runs, and the
     Downloads window, whose lowest rows and last button lay below the edge of
-    a small screen.
+    a small screen.  The fourth failed 5 of 7,957.  One was the Deep Tiling
+    panel, which reached below the edge of a small screen too.  In the other
+    four Set Key... had lost the command that was chosen in the list.
 
 
 What the tests cannot check
@@ -2330,13 +2361,14 @@ computers:
     since version 6.3.11 with the panel that steps aside, and since version
     6.3.13 with the synthetic field's row, in two more pictures);  since
     version 6.3.3, test 15, the keys, a game controller and the printed cheat
-    sheet (since version 6.3.15 with the Preferences page);  since version
-    6.3.15, test 26, the hover explanations, twice, the second time with the
-    Mac's Keyboard navigation on;  then make-release-files.sh, from a second
-    build with stand-ins for the 11 fields' images, and
-    support/ci/check-release-files.sh, which unzips the two files:  each must
-    hold the program, signed, the one with the fields' 11 images and the other
-    none, with the same executable but for its signature.
+    sheet (since version 6.3.15 with the Preferences page and the list of
+    keys);  since version 6.3.15, test 26, the hover explanations, twice, the
+    second time with the Mac's Keyboard navigation on;  then
+    make-release-files.sh, from a second build with stand-ins for the 11
+    fields' images, and support/ci/check-release-files.sh, which unzips the
+    two files:  each must hold the program, signed, the one with the fields'
+    11 images and the other none, with the same executable but for its
+    signature.
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
     own because it takes long and moves the pointer.
@@ -3005,9 +3037,11 @@ until it is fixed.
 
     -   The panel has six tabs, Space, View, Tiling, Objects, Light and, since
         version 6.3.13, Synthetic.  With its title bar it is 729 points tall,
-        as GitHub's Mac measured it (698 in versions 6.3.6 to 6.3.12, 854 in
-        version 6.3.5).  Add kinds to Several per tile until there are
-        eight rows:  they still fit, with the line below them.
+        as GitHub's Mac measured it in version 6.3.14 (698 in versions 6.3.6
+        to 6.3.12, 854 in version 6.3.5).  On a screen without room for that,
+        such as GitHub's own, it is as tall as the room, since version 6.3.15,
+        and scrolls.  Add kinds to Several per tile until there are eight
+        rows:  they still fit, with the line below them.
     -   Space holds the seven spaces, Change Space..., Back to the starting
         point and the flat comparison;  View holds Field of view, Draw out
         to, Draw deeper as the view narrows, Deepen automatically, the

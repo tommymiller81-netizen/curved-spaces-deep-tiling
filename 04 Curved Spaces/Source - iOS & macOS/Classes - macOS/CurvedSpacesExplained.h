@@ -74,6 +74,13 @@ extern bool										WindowIsInSight(NSWindow *aWindow);
 extern NSRect									FrameInRoom(NSRect aFrame, NSSize aMinSize, NSRect aRoom);
 extern void										FitWindowOnScreen(NSWindow *aWindow);
 
+//	For contents that keep their size, such as the Deep Tiling panel's, and scroll in a window on a screen without
+//	the room for all of them:  how large the window's contents then are.  A scroll bar that always shows is
+//	ScrollBarWidth() wide and gets a place of its own beside them, so that nothing scrolls sideways for its sake;
+//	one that comes and goes lies over them (0).
+extern NSSize									ScrollingSize(NSSize aWholeSize, NSSize aRoom, CGFloat aBarWidth);
+extern CGFloat									ScrollBarWidth(void);
+
 //	One explanation for each tab of a tab view, by the tab's identifier.
 extern void										SetTabExplanations(NSTabView *aTabView, NSDictionary<NSString *, NSString *> *someExplanations);
 extern NSDictionary<NSString *, NSString *>		*TabExplanations(NSTabView *aTabView);	//	nil if it has none
