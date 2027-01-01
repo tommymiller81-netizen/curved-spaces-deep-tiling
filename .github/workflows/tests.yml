@@ -84,27 +84,27 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test 33
+      - name: Web pages in several ways
+        if: ${{ !cancelled() }}
         run: |
           set +e
           sw_vers
-          bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" 2>&1
-          true
+          bash .github/experiment/pages.sh "$RUNNER_TEMP/pages"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/pages/pictures" "page pictures"
 
-      - name: Test 12
+      - name: The program as it is
+        if: ${{ !cancelled() }}
         run: |
           set +e
-          S="$PROGRAM/Source - iOS & macOS"
-          clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
-                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
-                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
-                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
-                -I "Shared/Geometry Games Utilities" \
-                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
-                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-viewer-mode.m" \
-                -o "$RUNNER_TEMP/test-viewer-mode" \
-            && "$RUNNER_TEMP/test-viewer-mode" --pictures "$RUNNER_TEMP/card-pictures" 2>&1
-          true
+          bash .github/experiment/program.sh "$RUNNER_TEMP/asis" asis
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/asis/pictures" "page pictures"
+
+      - name: The program with its pages shown at once
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash .github/experiment/program.sh "$RUNNER_TEMP/plain" plain
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/plain/pictures" "page pictures"
 
   linux:
     name: Tests on Linux
