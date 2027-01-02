@@ -13137,8 +13137,10 @@ static NSString *FillPopoverTitle(
 	//	Added November 2026 (version 6):  Export > Record Video… and Stop Recording.
 	NSSavePanel		*thePanel;
 	NSView			*theAccessory;
-	NSTextField		*theLabel;
+	NSTextField		*theLabel,
+					*theNote;
 	NSPopUpButton	*theSizePopUp;
+	NSString		*theKey;
 	NSInteger		theSavedSize;
 
 	UNUSED_PARAMETER(sender);
@@ -13152,18 +13154,29 @@ static NSString *FillPopoverTitle(
 		return;
 
 	//	Where to, and how large:  the movie has the view's shape, 1920 or 3840 pixels across.
+	//	The Mac's panel has room for one line of about 70 letters, and cuts a longer message short (version 6.3.18).
+	theKey = ShortcutDisplayString([[CurvedSpacesControlSettings sharedSettings] keys]->itsKeys[CommandRecordVideo]);
+	if ([theKey length] > 0)
+		theKey = [NSString stringWithFormat:@" (%@)", theKey];
 	thePanel = [NSSavePanel savePanel];
 	[thePanel setTitle:@"Record Video"];
 	[thePanel setPrompt:@"Record"];
-	[thePanel setMessage:@"The movie records what the window shows until you choose Export > Stop Recording (⌘R).  The deepest views are drawn only while you are stationary."];
+	[thePanel setMessage:[NSString stringWithFormat:@"Records the view until you choose Export > Stop Recording%@.", theKey]];
 	[thePanel setAllowedContentTypes:@[UTTypeQuickTimeMovie]];
 	[thePanel setNameFieldStringValue:[[self baseWindowTitle] stringByAppendingString:@".mov"]];
-	theAccessory = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 360.0, 40.0)];
+	theAccessory = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 360.0, 74.0)];
 	theLabel = [NSTextField labelWithString:@"Size:"];
-	[theLabel setFrame:NSMakeRect(20.0, 11.0, 60.0, 18.0)];
+	[theLabel setFrame:NSMakeRect(20.0, 45.0, 60.0, 18.0)];
 	[theLabel setAlignment:NSTextAlignmentRight];
 	[theAccessory addSubview:theLabel];
-	theSizePopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(86.0, 6.0, 254.0, 26.0) pullsDown:NO];
+	theNote = [NSTextField wrappingLabelWithString:@"The deepest views are drawn only while you are stationary."];
+	[theNote setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+	[theNote setTextColor:[NSColor secondaryLabelColor]];
+	[theNote setAlignment:NSTextAlignmentCenter];
+	[theNote setSelectable:NO];
+	[theNote setFrame:NSMakeRect(10.0, 4.0, 340.0, 30.0)];
+	[theAccessory addSubview:theNote];
+	theSizePopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(86.0, 40.0, 254.0, 26.0) pullsDown:NO];
 	[theSizePopUp addItemWithTitle:@"1920 pixels across (HD)"];
 	[[theSizePopUp lastItem] setTag:1920];
 	[theSizePopUp addItemWithTitle:@"3840 pixels across (4K)"];

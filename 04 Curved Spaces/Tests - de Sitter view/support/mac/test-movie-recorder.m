@@ -12,7 +12,8 @@
 //		shows, and what some of the frames look like;
 //	3.	a movie whose view stands still at the end, one without a frame, and one whose window is too small;
 //	4.	a disk that gets full while the movie records:  the program must hear of it, and get a reason in
-//		words.  The disk is a small disk image of the test's own.
+//		words, and what was written until then, in pieces of ten seconds, must still be a movie.  The disk
+//		is a small disk image of the test's own.
 //
 //	To build and run it, in Terminal, from the folder "04 Curved Spaces":
 //
@@ -311,8 +312,9 @@ static void CheckMovie(
 	CHECK(theCount == [someTimes count], @"%@:  it has %u frames, not %lu", aWhat, theCount, (unsigned long) [someTimes count]);
 	CHECK(theWorstTime < 0.0001, @"%@:  each frame shows when it was drawn (%.6f seconds off)", aWhat, theWorstTime);
 	CHECK(theWorstColor <= COLOR_ERROR, @"%@:  and has its colors (%d of 255 off)", aWhat, theWorstColor);
-	printf("    %s:  %u x %u, %u frames, %.3f seconds, %.1f MB, %u fragments;  a color is %d of 255 off at most, a time %.6f seconds\n", [aWhat UTF8String],
-		aWidth, aHeight, theCount, theDuration, 1e-6 * (double) theBytes, NumFragments(aFile), theWorstColor, theWorstTime);
+	CHECK(NumFragments(aFile) == 0, @"%@:  it isn't in pieces any more (%u)", aWhat, NumFragments(aFile));
+	printf("    %s:  %u x %u, %u frames, %.3f seconds, %.2f MB;  a color is %d of 255 off at most, a time %.6f seconds\n", [aWhat UTF8String],
+		aWidth, aHeight, theCount, theDuration, 1e-6 * (double) theBytes, theWorstColor, theWorstTime);
 }
 
 static bool TestMovie(NSURL *aFile, unsigned int aWidth, unsigned int aHeight, double aLength, double aStill, NSString *aWhat)	//	false if no H.264 encoder runs
@@ -416,8 +418,10 @@ static void TestNone(NSURL *aFile)
 static void TestFullDisk(NSURL *aFile)
 {
 	NSError						*theError		= nil;
-	CurvedSpacesMovieRecorder	*theRecorder	= [[CurvedSpacesMovieRecorder alloc] initWithURL:aFile width:1920 height:1200 error:&theError];
+	CurvedSpacesMovieRecorder	*theRecorder	= [[CurvedSpacesMovieRecorder alloc] initWithURL:aFile width:960 height:600 error:&theError];
 	double						theStart		= CACurrentMediaTime(),
+								theSeconds,
+								theRest,
 								theTime;
 	uint32_t					theSeed			= 1917;
 	unsigned int				i				= 0;
@@ -444,15 +448,18 @@ static void TestFullDisk(NSURL *aFile)
 			}
 		}
 	}
+	theSeconds = CACurrentMediaTime() - theStart;
 	CHECK([theRecorder failed], @"the recorder tells that the disk is full");
-	printf("    it told after %.1f seconds and %u frames\n", CACurrentMediaTime() - theStart, [theRecorder framesWritten]);
+	printf("    it told after %.1f seconds and %u frames\n", theSeconds, [theRecorder framesWritten]);
 	theError = Finish(theRecorder, CACurrentMediaTime(), @"on a full disk");
 	CHECK([[theError localizedDescription] length] > 5, @"the end gives the reason in words (%@)", [theError localizedDescription]);
 	printf("    the reason:  %s  %s\n", [[theError localizedDescription] UTF8String], [([theError localizedRecoverySuggestion] ?: ([theError localizedFailureReason] ?: @"-")) UTF8String]);
 	CHECK( ! [theRecorder failed] && ! [theRecorder wantsFrameAtTime:CACurrentMediaTime()], @"after the end nothing more comes from it");
-	theMovie = [AVURLAsset URLAssetWithURL:aFile options:nil];
-	printf("    what is left:  %lld bytes, %lu tracks, %.1f seconds\n", (long long) [[[NSFileManager defaultManager] attributesOfItemAtPath:[aFile path] error:NULL] fileSize],
-		(unsigned long) [VideoTracks(theMovie) count], CMTimeGetSeconds([theMovie duration]));
+	theMovie	= [AVURLAsset URLAssetWithURL:aFile options:nil];
+	theRest		= ([VideoTracks(theMovie) count] == 1 ? CMTimeGetSeconds([theMovie duration]) : 0.0);
+	CHECK(theSeconds > 11.0, @"the disk holds more than one piece (%.1f seconds)", theSeconds);
+	CHECK(theRest > 9.9 && theRest < theSeconds + 0.1, @"what was written until then is a movie (of %.1f seconds)", theRest);
+	printf("    what is left:  %lld bytes, a movie of %.1f seconds\n", (long long) [[[NSFileManager defaultManager] attributesOfItemAtPath:[aFile path] error:NULL] fileSize], theRest);
 }
 
 
@@ -485,7 +492,7 @@ int main(int argc, const char *argv[])
 		theEncoderFlag = TestMovie([theFolder URLByAppendingPathComponent:@"small.mov"], 641, 401, 2.0, 0.0, @"a small movie");
 		if (theEncoderFlag)
 		{
-			TestMovie([theFolder URLByAppendingPathComponent:@"hd.mov"], 1920, 1200, 3.0, 0.0, @"1920 pixels across");
+			TestMovie([theFolder URLByAppendingPathComponent:@"hd.mov"], 1920, 1200, 12.0, 0.0, @"1920 pixels across");	//	longer than a piece
 			TestMovie([theFolder URLByAppendingPathComponent:@"4k.mov"], 3840, 2400, 3.0, 0.0, @"3840 pixels across");
 			TestMovie([theFolder URLByAppendingPathComponent:@"still.mov"], 640, 400, 1.0, 4.0, @"still at the end");
 			TestNone([theFolder URLByAppendingPathComponent:@"none.mov"]);

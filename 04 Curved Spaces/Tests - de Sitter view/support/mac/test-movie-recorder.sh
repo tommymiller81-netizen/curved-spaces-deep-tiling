@@ -12,7 +12,7 @@
 #
 #		bash test-movie-recorder.sh [<folder for the build and the movies>]
 #
-#	The folder is a temporary one unless given.  In it the script makes a disk image of 16
+#	The folder is a temporary one unless given.  In it the script makes a disk image of 48
 #	megabytes, which the test fills, and lets go of it at the end.  It needs clang, which the
 #	Command Line Tools or Xcode provide.  The exit status is the test's (0 when every check
 #	passes), or 3 if the test doesn't build, or if this Mac can't make H.264 movies.
@@ -38,7 +38,7 @@ clang -std=gnu11 -O2 -fobjc-arc "-mmacosx-version-min=${MIN_MACOS:-11.0}" -I "$C
 	|| { echo "The test didn't build."; exit 3; }
 
 rm -f "$OUT/small.dmg"
-hdiutil create -quiet -size 16m -fs HFS+ -volname "Test movie" "$OUT/small.dmg" \
+hdiutil create -quiet -size 48m -fs HFS+ -volname "Test movie" "$OUT/small.dmg" \
 	&& hdiutil attach -quiet -nobrowse -mountpoint "$OUT/small disk" "$OUT/small.dmg" \
 	|| { echo "The small disk couldn't be made."; exit 3; }
 

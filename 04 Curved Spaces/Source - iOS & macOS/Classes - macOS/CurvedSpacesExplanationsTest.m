@@ -53,6 +53,7 @@
 #import "CurvedSpacesDeepField.h"
 #import "CurvedSpacesExplainer.h"
 #import "CurvedSpacesMapsWindow.h"
+#import "CurvedSpacesMovieRecorder.h"
 #import "CurvedSpacesNotebook.h"
 #import "CurvedSpacesPreferences.h"
 #import "CurvedSpacesRoundControls.h"
@@ -62,6 +63,9 @@
 #import "CurvedSpacesVersionWatcher.h"
 #import "GeometryGamesAppDelegateMac.h"
 #import "GeometryGamesModel.h"
+#import "GeometryGamesUtilities-Mac-iOS.h"
+#import <AVFoundation/AVFoundation.h>
+#import <CoreMedia/CoreMedia.h>
 #import <Metal/Metal.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
@@ -2011,6 +2015,11 @@ static void ChooseItem(NSMenuItem *anItem)	//	as a click on it does
 		[anItem title], [[NSApp keyWindow] title]);
 	[[anItem menu] performActionForItemAtIndex:[[anItem menu] indexOfItem:anItem]];
 	RunFor(0.4);
+}
+
+static void ChooseHowToFly(void)	//	the first of the Help menu's pages, whose names are in the Mac's language
+{
+	ChooseItem(ItemWithAction([NSApp mainMenu], @selector(commandHelp:), -1));
 }
 
 static void ChooseCommand(SEL anAction)
@@ -3975,7 +3984,7 @@ static void TestSheets(void)
 	FitOnScreen(MainWindow());
 	[MainWindow() makeKeyAndOrderFront:nil];
 	RunFor(0.2);
-	WalkSheet(MainWindow(), @"the list of spaces", @"Cancel", ^{ ChooseCommand(@selector(commandChooseSpace:)); });
+	WalkSheet(MainWindow(), @"the list of spaces", GetLocalizedTextAsNSString(u"Cancel"), ^{ ChooseCommand(@selector(commandChooseSpace:)); });
 	HidePanels(false);
 
 	//	The window of a long computation
@@ -4118,7 +4127,7 @@ static void TestSheetsInFront(void)
 		if ([theSheet isKindOfClass:[NSSavePanel class]])
 			[(NSSavePanel *) theSheet cancel:nil];
 		else
-			Press(ButtonTitled([theSheet contentView], @"Cancel"));
+			Press(ButtonTitled([theSheet contentView], (theActions[i] == @selector(commandChooseSpace:) ? GetLocalizedTextAsNSString(u"Cancel") : @"Cancel")));
 		CHECK(WaitUntil(15.0, ^bool(void) { return [theMain attachedSheet] == nil; }), @"Cancel closes it");
 		CHECK([FloatingWindows() isEqual:theFloatingOnes], @"the three float as before (%@)", OrderOfWindows());
 	}
@@ -5206,7 +5215,7 @@ static void TestSizes(void)
 		CHECK(HasRoundLook([theWindow contentView]), @"it has the plain round look");
 		CheckSizesOf(theWindow, @"the list of spaces", nil);
 		WriteLooks(theWindow, @"spaces");
-		theButton = ButtonTitled([theWindow contentView], @"Cancel");
+		theButton = ButtonTitled([theWindow contentView], GetLocalizedTextAsNSString(u"Cancel"));
 		CHECK(theButton != nil, @"it has the button Cancel");
 		if (theButton != nil)
 			Press(theButton);
@@ -5355,9 +5364,9 @@ static void TestMenus(void)
 	ChooseCommand(@selector(commandSavedViews:));
 	TestOtherInFront([[CurvedSpacesSavedViews sharedViews] window]);
 	ChooseCommand(@selector(commandSavedViews:));
-	ChooseItem([theMenu itemWithTitle:@"How to Fly"]);
+	ChooseHowToFly();
 	TestOtherInFront([(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow]);
-	ChooseItem([theMenu itemWithTitle:@"How to Fly"]);
+	ChooseHowToFly();
 	ChooseCommand(@selector(commandMaps:));
 	if ( ! thePanelFlag )
 		ChooseCommand(@selector(commandDeepTilingPanel:));
@@ -5653,6 +5662,8 @@ static void TestSavePanels(void)
 			continue;
 		RunFor(2.0);
 		CHECK([ControlsIn([thePanel accessoryView]) count] > 1, @"it has the program's own controls");
+		CHECK([[thePanel message] sizeWithAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11.0]}].width < 390.0,
+			@"its message is whole on the one line that the Mac has for it (“%@”)", [thePanel message]);
 		RestOnAllIn([thePanel accessoryView], gWhere);
 		[thePanel cancel:nil];
 		CHECK(WaitUntil(15.0, ^bool(void) { return [MainWindow() attachedSheet] == nil; }), @"Cancel closes it");
@@ -5663,6 +5674,167 @@ static void TestSavePanels(void)
 	[Explainer() setOn:theOnFlag];
 	[Explainer() setDelay:theDelay];
 }
+
+#pragma mark -
+#pragma mark a movie of the view
+
+//	Export > Record Video… records a movie, and the same item, which reads Stop Recording meanwhile, ends it.  The save
+//	panel is the Mac's own, which TestSavePanels() only closes.  Here its button Record is pressed for once, while the view
+//	flies, and the finished movie is read back.  (Test 35 tries the movies themselves, of both sizes and on a full disk.)
+
+#define MOVIE_LENGTH	4.0		//	seconds
+#define MOVIE_NAME		@"recorded.mov"
+
+static bool MacStaysAwake(void)	//	for the sake of a movie, as the Mac's own list of reasons tells
+{
+	NSTask	*theTask	= [[NSTask alloc] init];
+	NSPipe	*thePipe	= [NSPipe pipe];
+	NSData	*theList;
+
+	[theTask setExecutableURL:[NSURL fileURLWithPath:@"/usr/bin/pmset"]];
+	[theTask setArguments:@[@"-g", @"assertions"]];
+	[theTask setStandardOutput:thePipe];
+	if ( ! [theTask launchAndReturnError:NULL] )
+		return false;
+	theList = [[thePipe fileHandleForReading] readDataToEndOfFile];
+	[theTask waitUntilExit];
+	for (NSString *theLine in [[[NSString alloc] initWithData:theList encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"])
+		if ([theLine containsString:@"PreventUserIdleDisplaySleep"] && [theLine containsString:@"Recording a movie"])
+			return true;
+	return false;
+}
+
+static NSData *SomePixels(CVPixelBufferRef aFrame)	//	how green 400 of them are, in rows of 20
+{
+	NSMutableData		*theData	= [NSMutableData dataWithLength:400];
+	unsigned char		*theGreens	= (unsigned char *) [theData mutableBytes];
+	const unsigned char	*thePixels;
+	size_t				x,
+						y,
+						i;
+
+	CVPixelBufferLockBaseAddress(aFrame, kCVPixelBufferLock_ReadOnly);
+	thePixels = (const unsigned char *) CVPixelBufferGetBaseAddress(aFrame);
+	for (i = 0; i < 400; i++)
+	{
+		x = (2 * (i % 20) + 1) * CVPixelBufferGetWidth(aFrame)  / 40;
+		y = (2 * (i / 20) + 1) * CVPixelBufferGetHeight(aFrame) / 40;
+		theGreens[i] = thePixels[y * CVPixelBufferGetBytesPerRow(aFrame) + 4 * x + 1];
+	}
+	CVPixelBufferUnlockBaseAddress(aFrame, kCVPixelBufferLock_ReadOnly);
+	return theData;
+}
+
+static void CheckRecordedMovie(NSURL *aFile)
+{
+	AVURLAsset					*theMovie	= [AVURLAsset URLAssetWithURL:aFile options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+	AVAssetTrack				*theTrack;
+	AVAssetReader				*theReader;
+	AVAssetReaderTrackOutput	*theOutput;
+	CMSampleBufferRef			theSample;
+	const NSSize				theSize		= [CurvedSpacesMovieRecorder movieSizeForViewSize:[(NSView *) [gController valueForKey:@"itsCurvedSpacesView"] bounds].size across:1920];
+	__block bool				theDoneFlag	= false;
+	NSData						*theFirst	= nil,
+								*theLast	= nil;
+	unsigned int				theCount	= 0,
+								theChange	= 0,
+								i;
+	double						theLength;
+
+	[theMovie loadValuesAsynchronouslyForKeys:@[@"tracks", @"duration"] completionHandler:^{ dispatch_async(dispatch_get_main_queue(), ^{ theDoneFlag = true; }); }];
+	CHECK(WaitUntil(20.0, ^bool(void) { return theDoneFlag; }) && [[theMovie tracksWithMediaType:AVMediaTypeVideo] count] == 1, @"the movie can be opened");
+	theTrack = [[theMovie tracksWithMediaType:AVMediaTypeVideo] firstObject];
+	if (theTrack == nil)
+		return;
+	theLength = CMTimeGetSeconds([theMovie duration]);
+	CHECK(fabs([theTrack naturalSize].width - theSize.width) < 0.5 && fabs([theTrack naturalSize].height - theSize.height) < 0.5,
+		@"it is as large as the view's shape wants it (%g x %g, and not %g x %g)", [theTrack naturalSize].width, [theTrack naturalSize].height, theSize.width, theSize.height);
+	CHECK(theLength > MOVIE_LENGTH - 0.5 && theLength < MOVIE_LENGTH + 6.0, @"it lasts as long as it was recorded (%.2f seconds)", theLength);
+
+	theReader	= [AVAssetReader assetReaderWithAsset:theMovie error:NULL];
+	theOutput	= [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:theTrack outputSettings:@{(id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
+	[theReader addOutput:theOutput];
+	CHECK([theReader startReading], @"it can be read (%@)", [[theReader error] localizedDescription]);
+	while ((theSample = [theOutput copyNextSampleBuffer]) != NULL)
+	{
+		if (CMSampleBufferGetImageBuffer(theSample) != NULL)
+		{
+			theLast = SomePixels(CMSampleBufferGetImageBuffer(theSample));
+			if (theCount++ == 0)
+				theFirst = theLast;
+		}
+		CFRelease(theSample);
+		gLastSign = Now();
+	}
+	for (i = 0; i < [theLast length]; i++)
+		theChange += (unsigned int) abs((int) ((const unsigned char *) [theFirst bytes])[i] - (int) ((const unsigned char *) [theLast bytes])[i]);
+	CHECK([theReader status] == AVAssetReaderStatusCompleted && theCount >= (unsigned int) (5.0 * MOVIE_LENGTH), @"it has %u frames", theCount);
+	CHECK(theChange > 1000, @"its last frame shows another place than its first one (%u)", theChange);
+	fprintf(stderr, "explanations:  note:  the movie has %u frames in %.2f seconds, %g x %g pixels;  from the first to the last one 400 pixels change by %.1f of 255 in the mean\n",
+		theCount, theLength, [theTrack naturalSize].width, [theTrack naturalSize].height, theChange / 400.0);
+}
+
+static void TestRecording(void)
+{
+	NSMenuItem					*theItem		= ItemWithAction([NSApp mainMenu], @selector(commandRecordVideo:), -1);
+	NSString					*theOldTitle	= [MainWindow() title],
+								*theOldName;
+	NSURL						*theFile		= [NSURL fileURLWithPath:[gFolder stringByAppendingPathComponent:MOVIE_NAME]];
+	NSSavePanel					*thePanel;
+	CurvedSpacesMovieRecorder	*theRecorder;
+
+	gWhere = @"a movie of the view";
+	HidePanels(true);
+	PutPointerAway();
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.3);
+	[[theItem menu] update];
+	theOldName = [theItem title];
+	CHECK( ! MacStaysAwake(), @"at first no movie keeps the Mac's screen on");
+
+	gSheetExpected = true;
+	ChooseCommand(@selector(commandRecordVideo:));
+	CHECK(WaitUntil(15.0, ^bool(void) { return [[MainWindow() attachedSheet] isKindOfClass:[NSSavePanel class]]; }), @"it asks where to save the movie");
+	thePanel = ([[MainWindow() attachedSheet] isKindOfClass:[NSSavePanel class]] ? (NSSavePanel *) [MainWindow() attachedSheet] : nil);
+	RunFor(1.0);
+	[thePanel setDirectoryURL:[theFile URLByDeletingLastPathComponent]];
+	[thePanel setNameFieldStringValue:MOVIE_NAME];
+	RunFor(1.0);
+	[thePanel ok:nil];
+	CHECK(WaitUntil(15.0, ^bool(void) { return [gController valueForKey:@"itsMovieRecorder"] != nil && [MainWindow() attachedSheet] == nil; }), @"Record begins (%@)", [thePanel URL]);
+	gSheetExpected = false;
+	theRecorder = [gController valueForKey:@"itsMovieRecorder"];
+	if (theRecorder != nil)
+	{
+		CHECK([[[theRecorder fileURL] lastPathComponent] isEqualToString:MOVIE_NAME], @"into the file named (%@)", [theRecorder fileURL]);
+		SetSpeed(0.1);
+		RunFor(0.5 * MOVIE_LENGTH);
+		[[theItem menu] update];
+		CHECK([[theItem title] isEqualToString:@"Stop Recording"], @"the menu's item has another name meanwhile (“%@”)", [theItem title]);
+		CHECK([[MainWindow() title] containsString:@"● Recording 0:0"], @"the window's title shows the time (“%@”)", [MainWindow() title]);
+		CHECK(MacStaysAwake(), @"the Mac keeps its screen on meanwhile");
+		WritePicture(@"look-recording.jpg", MainWindow());
+		RunFor(0.5 * MOVIE_LENGTH);
+
+		ChooseCommand(@selector(commandRecordVideo:));
+		SetSpeed(0.0);
+		gNumPressed++;
+		[[theItem menu] update];
+		CHECK([gController valueForKey:@"itsMovieRecorder"] == nil && [[theItem title] isEqualToString:theOldName] && ! [theOldName isEqualToString:@"Stop Recording"],
+			@"chosen again, it stops (“%@”)", [theItem title]);
+		CHECK([[MainWindow() title] isEqualToString:theOldTitle], @"the window has its title again (“%@”, before “%@”)", [MainWindow() title], theOldTitle);
+		CHECK( ! MacStaysAwake(), @"and the Mac may turn its screen off again");
+		CHECK(WaitUntil(20.0, ^bool(void) { return [[[theRecorder valueForKey:@"itsWriter"] valueForKey:@"status"] integerValue] == AVAssetWriterStatusCompleted; }), @"the movie is complete");
+		CHECK([MainWindow() attachedSheet] == nil, @"without a complaint");
+		CheckRecordedMovie(theFile);
+		[[NSFileManager defaultManager] removeItemAtURL:theFile error:NULL];
+	}
+	HidePanels(false);
+}
+
+
+#pragma mark -
+#pragma mark the next launch
 
 static void TestSecondLaunch(void)
 {
@@ -5760,9 +5932,7 @@ static void TestFullScreen(void)
 	unsigned int			i;
 
 	gWhere = @"the view that fills the screen";
-	for (NSMenuItem *theItem in [[[[NSApp mainMenu] itemWithTitle:@"Help"] submenu] itemArray])
-		if ([[theItem title] isEqualToString:@"How to Fly"])
-			ChooseItem(theItem);
+	ChooseHowToFly();
 	if (Maps() == nil || ! [[Maps() window] isVisible])
 		ChooseCommand(@selector(commandMaps:));
 	[PanelNow() orderFront:nil];
@@ -6144,6 +6314,7 @@ static void WatchLayouts(void)
 		{theLong,				"what was left out",		TestNothingLeftOut},
 		{theLong,				"the Preferences page",		TestPreferences},
 		{theLong,				"the save panels",			TestSavePanels},
+		{theLong,				"a movie of the view",		TestRecording},
 		{theFirst,				"the user's work",			TestLeaveWork},		//	(the last one, so that nothing changes after it)
 		{theNext,				"the user's work",			TestWorkIsThere},	//	(the first one)
 		{theNext,				"the next launch",			TestSecondLaunch},

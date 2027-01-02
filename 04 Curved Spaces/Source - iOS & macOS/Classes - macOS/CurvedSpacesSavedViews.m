@@ -1024,7 +1024,7 @@ static NSTableColumn *AddColumn(NSTableView *aTable, NSString *anIdentifier, NSS
 		if (theType != nil)
 			[theSavePanel setAllowedContentTypes:@[theType]];	//	so the panel adds ".csview"
 		[theSavePanel setNameFieldStringValue:[[thePaths firstObject] lastPathComponent]];
-		[theSavePanel setMessage:@"Export the view to a file, to keep it elsewhere or to give it to someone with the program."];
+		[theSavePanel setMessage:@"Saves a copy of the view, for you or for someone with the program."];	//	version 6.3.18:  whole on the panel's one line
 		[theSavePanel beginSheetModalForWindow:itsWindow completionHandler:^(NSModalResponse aResponse)
 		{
 			NSString	*theDestination;

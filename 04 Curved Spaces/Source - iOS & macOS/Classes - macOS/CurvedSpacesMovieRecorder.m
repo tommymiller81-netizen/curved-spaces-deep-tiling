@@ -9,6 +9,7 @@
 #define MOVIE_TIMESCALE			90000	//	the usual one for video
 #define MOVIE_BITS_PER_PIXEL	0.33	//	per frame, at 30 frames a second:  about 20 Mbit/s at 1920 x 1080
 #define MOVIE_MAX_PIXELS		(3840.0 * 2400.0)
+#define MOVIE_PIECE				10.0	//	seconds (version 6.3.18;  Apple advises no less for a disk that isn't the Mac's own)
 
 @implementation CurvedSpacesMovieRecorder
 {
@@ -129,6 +130,12 @@
 		return nil;
 	}
 	[itsWriter addInput:itsInput];
+
+	//	Added January 2027 (version 6.3.18):  the file grows by pieces that can be played by themselves.  So if the disk gets
+	//	full, or the Mac loses its power, what was recorded up to the last whole piece is still a movie.  The end turns the
+	//	pieces into an ordinary movie.
+	[itsWriter setMovieFragmentInterval:CMTimeMakeWithSeconds(MOVIE_PIECE, MOVIE_TIMESCALE)];
+
 	if ( ! [itsWriter startWriting] )
 	{
 		if (anError != NULL)
@@ -229,13 +236,6 @@
 			return;
 		itsFinishingFlag = true;
 		theWriter = itsWriter;
-		if ([theWriter status] == AVAssetWriterStatusFailed)
-		{
-			//	Added January 2027 (version 6.3.18):  the disk is full, say.  The calls below would throw then.
-			if (aCompletionHandler != nil)
-				aCompletionHandler([theWriter error]);
-			return;
-		}
 		if ( ! itsStartedFlag )	//	no frames:  nothing worth keeping
 		{
 			[theWriter cancelWriting];
