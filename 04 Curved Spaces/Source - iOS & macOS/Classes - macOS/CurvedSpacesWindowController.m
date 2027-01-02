@@ -4411,6 +4411,12 @@ CleanUpOpenSpace:
 	__block double			theLargestDifference	= 0.0;	//	between a view opened and the view saved
 	malloc_statistics_t		theMemoryBefore,			//	version 6.3.18
 							theMemoryAfter;
+	NSBitmapImageRep		*theDrawnSmall;				//	version 6.3.18
+	NSMutableData			*theSmallPixels,
+							*theDrawnPixels;
+	double					theDifferences[4];
+	size_t					w,
+							h;
 	void					(^Check)(bool aPassed, NSString *aWhat);
 	void					(^Spin)(double aSeconds);
 	void					(^CheckOpened)(NSDictionary *aContents, NSString *aHow, bool aTelescopeFlag);
@@ -4609,6 +4615,27 @@ CleanUpOpenSpace:
 		&& fabs((double) [theRep pixelsWide] / (double) [theRep pixelsHigh] - theAspect) < 0.01 * theAspect + 2.0 / [theRep pixelsHigh],
 		[NSString stringWithFormat:@"the picture is %ld by %ld pixels:  at most %d across, with the view's shape (%.0f by %.0f)",
 			(long) [theRep pixelsWide], (long) [theRep pixelsHigh], SAVED_VIEW_PICTURE_SIZE, thePixels.width, thePixels.height]);
+
+	//	Added January 2027 (version 6.3.18):  the picture shows the view as it is, neither mirrored nor upside down.
+	//	It is much closer to the view drawn at the picture's own size than to the same one turned over.
+	//	(The space's centerpiece turns meanwhile, so they aren't equal.)
+	w				= (theRep != nil ? (size_t) [theRep pixelsWide] : 0);
+	h				= (theRep != nil ? (size_t) [theRep pixelsHigh] : 0);
+	theDrawnSmall	= (w > 0 && h > 0 ? [NSBitmapImageRep imageRepWithData:[itsCurvedSpacesView imageAsPNGofSize:CGSizeMake(w, h) alphaChannel:false]] : nil);
+	theFlag			= (theDrawnSmall != nil && [theDrawnSmall pixelsWide] == [theRep pixelsWide] && [theDrawnSmall pixelsHigh] == [theRep pixelsHigh]);
+	Check(theFlag, @"the view drawn at the picture's own size");
+	if (theFlag)
+	{
+		theSmallPixels	= PixelsOfPicture(theRep, kCGColorSpaceDisplayP3);
+		theDrawnPixels	= PixelsOfPicture(theDrawnSmall, kCGColorSpaceDisplayP3);
+		for (i = 0; i < 4; i++)
+			theDifferences[i] = PictureDifference([theSmallPixels bytes], [theDrawnPixels bytes], w, h, (i & 1) != 0, (i & 2) != 0, NULL);
+		Check(theDifferences[0] < 0.6 * fmin(theDifferences[1], fmin(theDifferences[2], theDifferences[3])),
+			[NSString stringWithFormat:@"the picture differs from the view by %.2f on average, and by %.2f, %.2f and %.2f from the view mirrored, "
+				@"upside down and both", theDifferences[0], theDifferences[1], theDifferences[2], theDifferences[3]]);
+		fprintf(stderr, "saved views:  the picture differs from the view by %.2f, and from the view turned over by %.2f, %.2f and %.2f\n",
+			theDifferences[0], theDifferences[1], theDifferences[2], theDifferences[3]);
+	}
 
 	//	Added January 2027 (version 6.3.18):  ten more such pictures, as ten notes make them, leave nothing in the
 	//	Mac's memory.  (Each left the view's pixels, 8 bytes for each, in the Mac's cache of pictures.)

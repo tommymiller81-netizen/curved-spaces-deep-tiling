@@ -1459,13 +1459,21 @@ What the tests check
         size of its type (15 and 14 points) and Move to Trash;  and the sheet
         of Save This View..., with the name it offers and the picture,
         cancelled (nothing is saved) and then saved;
+    -   the small picture of the view (since version 6.3.18):  it shows the
+        view neither mirrored nor upside down, since it is much closer to the
+        view drawn at the picture's own size than to the same one turned over;
     -   the small picture that a note keeps of the view (since version 6.3.18):
         ten of them in a row may leave less behind in memory than the view's
         pixels take once.  (On 1 January 2027 a count of the memory over 25
         turns of all the windows showed that each opening of Write a Note had
         left 3.3 MB there, 8 bytes for each pixel of the view.  The Mac keeps
         the pixels of a picture that it has made smaller until another program
-        needs the room.  Now the program tells it not to.)
+        needs the room, also when it is told not to.  So the graphics processor
+        makes the picture smaller before the Mac gets it.  On 2 January 2027
+        ten pictures left 0.03 to 0.34 MB on GitHub's Macs with macOS 15, 26
+        and 27.  One of a view of 3456 by 2160 pixels took 0.05 to 0.44 seconds
+        there, and 1.5 to 2.3 before;  on a Mac with an Intel processor 1.4 to
+        1.8, and 4.9 to 8.9 before.)
 
     It also writes three pictures (the empty window, the list and the sheet),
     which saved-views.sh puts into the job's log as panel-pictures.sh puts the

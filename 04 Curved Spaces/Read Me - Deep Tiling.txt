@@ -5936,11 +5936,15 @@ Version 6.3.18 (not yet released):
     opens in the middle of the screen for the first time.  So Settings, Saved
     Views, Cheat Sheet, My Notes, Deep Field Downloads and About open beside
     them where there is room, and elsewhere where the least is covered.
--   CurvedSpacesSavedViews.m:  the small picture of the view that each note and
-    each saved view keeps leaves nothing behind in memory.  Before, the Mac
-    kept the pixels of the whole view, 8 bytes for each, until another program
-    needed the room:  62 MB for a view that fills a 16-inch MacBook Pro's
-    screen.
+-   The graphics processor makes the small picture of the view that each note
+    and each saved view keeps (CurvedSpacesSavedViews.m;  in Shared
+    GeometryGamesRenderer.m and .h and GeometryGamesGraphicsViewMac.m and .h).
+    Before, the picture came from a PNG of the whole view.  On GitHub's Macs
+    that took about 2 seconds for a view as large as a 16-inch MacBook Pro's
+    screen and 3 for one as large as a 24-inch iMac's, and so long Write a Note
+    and Save This View took to open.  Now it takes a tenth of a second or two.
+    The Mac also kept 3 to 5 MB in memory for each such picture until another
+    program needed the room.  Now it keeps nothing.
 -   CurvedSpacesMapsWindow.m:  the maps take less of the processor while you
     fly.  Before, they made and measured the names in them anew at each
     drawing.  Now they keep them.
