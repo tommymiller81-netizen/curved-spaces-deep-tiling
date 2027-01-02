@@ -634,6 +634,23 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 #pragma mark -
 #pragma mark Image as PNG
 
+- (CGImageRef)newSmallImageWithLongerSide:(unsigned int)aLongerSidePx	//	in pixels
+{
+	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+	//	The view as -imageAsPNGWithAlphaChannel: draws it, at its full size,
+	//	and then made smaller if it is larger than asked for.  The caller releases it.  May be NULL.
+	ModelData	*md	= NULL;
+	CGImageRef	theCGImage;
+
+	[itsModel lockModelData:&md];
+	theCGImage = [itsRenderer newOffscreenImageWithSize:	[self convertSizeToBacking:[self bounds].size]
+									reducedToLongerSide:	aLongerSidePx
+											  modelData:	md];
+	[itsModel unlockModelData:&md];
+
+	return theCGImage;
+}
+
 - (NSData *)imageAsPNGWithAlphaChannel:(bool)anAlphaChannelIsDesired
 {
 	CGSize	theSizePt,	//	the view size in points

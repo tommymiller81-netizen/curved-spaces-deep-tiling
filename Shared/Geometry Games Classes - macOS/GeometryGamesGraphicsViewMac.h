@@ -63,6 +63,7 @@
 - (DisplayPointInC)mouseLocation:(NSEvent *)anEvent;
 - (DisplayPointMotionInC)mouseDisplacement:(NSEvent *)anEvent;
 
+- (CGImageRef)newSmallImageWithLongerSide:(unsigned int)aLongerSidePx;	//	added January 2027 (Curved Spaces Deep Tiling, version 6.3.18)
 - (NSData *)imageAsPNGWithAlphaChannel:(bool)anAlphaChannelIsDesired;
 - (NSData *)imageAsPNGofSize:(CGSize)aPreferredImageSizePx alphaChannel:(bool)anAlphaChannelIsDesired
 #ifdef SAVE_FOUR_SIZES_WITH_MAGENTA_TOOLBAR_AREA

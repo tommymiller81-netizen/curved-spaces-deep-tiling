@@ -83,6 +83,9 @@
 
 - (CGImageRef)newOffscreenImageWithSize:(CGSize)aPreferredImageSizePx
 				modelData:(ModelData *)md;
+- (CGImageRef)newOffscreenImageWithSize:(CGSize)aPreferredImageSizePx
+				reducedToLongerSide:(unsigned int)aLongerSidePx
+				modelData:(ModelData *)md;	//	added January 2027 (Curved Spaces Deep Tiling, version 6.3.18)
 #if (TARGET_OS_OSX)
 - (bool)renderOffscreenIntoPixelBuffer:(CVPixelBufferRef)aPixelBuffer modelData:(ModelData *)md;	//	added November 2026 (Curved Spaces Deep Tiling, version 6)
 #endif

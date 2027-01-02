@@ -9744,7 +9744,7 @@ static double NarrowestFieldForDepth(
 
 	//	The picture, as Copy Image makes it, made small (the model's lock isn't held here:
 	//	the picture takes it).
-	thePicture	= SavedViewPicture([itsCurvedSpacesView imageAsPNGWithAlphaChannel:false]);
+	thePicture	= SavedViewPicture(itsCurvedSpacesView);
 	if (thePicture != nil)
 		[theContents setObject:thePicture									forKey:kSavedViewPicture];
 
@@ -9936,7 +9936,7 @@ static double NarrowestFieldForDepth(
 	theView = [self contentsOfDisplay];
 	if (theView != nil)
 		[theDisplay setObject:theView				forKey:kNoteView];
-	thePicture = SavedViewPicture([itsCurvedSpacesView imageAsPNGWithAlphaChannel:false]);	//	(the model's lock isn't held here)
+	thePicture = SavedViewPicture(itsCurvedSpacesView);	//	(the model's lock isn't held here)
 	if (thePicture != nil)
 		[theDisplay setObject:thePicture			forKey:kNotePicture];
 

@@ -18,6 +18,8 @@
 
 #import <Cocoa/Cocoa.h>
 
+@class GeometryGamesGraphicsViewMac;
+
 
 //	A saved view's file is a property list (XML):  a dictionary with these keys.
 extern NSString * const	kSavedViewFormat;			//	"Format":  kSavedViewFormatName
@@ -96,6 +98,6 @@ extern NSString * const	kSavedViewEntryDate;		//	when it was saved
 @end
 
 
-//	A saved view's picture, from a picture of the whole view (PNG):  JPEG, at most
-//	SAVED_VIEW_PICTURE_SIZE pixels across, or nil.
-extern NSData	*SavedViewPicture(NSData *aPNG);
+//	The small picture of the main view that a saved view or a note keeps:  JPEG, at most
+//	SAVED_VIEW_PICTURE_SIZE pixels across, or nil.  The model must not be locked.
+extern NSData	*SavedViewPicture(GeometryGamesGraphicsViewMac *aView);

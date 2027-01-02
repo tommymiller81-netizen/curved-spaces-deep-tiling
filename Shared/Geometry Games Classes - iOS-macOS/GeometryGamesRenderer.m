@@ -909,6 +909,17 @@ static void ReportGPUFunctionLibraryFailure(
 - (CGImageRef)newOffscreenImageWithSize: (CGSize)aPreferredImageSizePx	//	in pixels, not points
 							  modelData: (ModelData *)md
 {
+	return [self newOffscreenImageWithSize:aPreferredImageSizePx reducedToLongerSide:0 modelData:md];
+}
+
+- (CGImageRef)newOffscreenImageWithSize: (CGSize)aPreferredImageSizePx	//	in pixels, not points
+					reducedToLongerSide: (unsigned int)aLongerSidePx	//	in pixels;  0 for the image as it is drawn
+							  modelData: (ModelData *)md
+{
+	//	Modified January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  aLongerSidePx,
+	//	for the small picture of the view that a note or a saved view keeps.  The GPU makes
+	//	the image smaller, so that the full one, 8 bytes for each pixel, never goes through
+	//	a PNG and the computer's own memory.
 	CGSize									theImageSizePx;
 	unsigned int							theWidthPx,
 											theHeightPx;
@@ -919,7 +930,8 @@ static void ReportGPUFunctionLibraryFailure(
 	id<MTLTexture>							theColorBuffer;
 	CGColorSpaceRef							theWorkingColorSpace,
 											theOutputColorSpace;
-	CIFormat								theCIPixelFormat;
+	CIFormat								theCIPixelFormat,
+											theOutputPixelFormat;
 	NSDictionary<CIContextOption, id>		*theCIContextOptions	= nil;
 	CIContext								*theCIContext			= nil;
 	CIImage									*theCIImage				= nil,
@@ -1028,10 +1040,27 @@ static void ReportGPUFunctionLibraryFailure(
 	if (theFlippedCIImage == nil)
 		goto CleanUpNewOffscreenImageWithSize;
 
-	theRect = CGRectMake(0.0, 0.0, theWidthPx, theHeightPx);
+	theRect					= CGRectMake(0.0, 0.0, theWidthPx, theHeightPx);
+	theOutputPixelFormat	= theCIPixelFormat;
+
+	if (aLongerSidePx > 0 && MAX(theWidthPx, theHeightPx) > aLongerSidePx)
+	{
+		//	Beyond its edges the image goes on with the color that it has there,
+		//	so that nothing transparent gets into the smaller image's edges.
+		theRect.size.width		= MAX(1.0, round((double) theWidthPx  * aLongerSidePx / MAX(theWidthPx, theHeightPx)));
+		theRect.size.height		= MAX(1.0, round((double) theHeightPx * aLongerSidePx / MAX(theWidthPx, theHeightPx)));
+		theOutputPixelFormat	= kCIFormatRGBA8;
+		theFlippedCIImage		= [[theFlippedCIImage imageByClampingToExtent]
+									imageByApplyingTransform: CGAffineTransformMakeScale(	theRect.size.width  / theWidthPx,
+																							theRect.size.height / theHeightPx)
+									   highQualityDownsample: YES];
+		if (theFlippedCIImage == nil)
+			goto CleanUpNewOffscreenImageWithSize;
+	}
+
 	theCGImage = [theCIContext createCGImage: theFlippedCIImage
 									fromRect: theRect
-									  format: theCIPixelFormat
+									  format: theOutputPixelFormat
 								  colorSpace: theOutputColorSpace];
 
 CleanUpNewOffscreenImageWithSize:
