@@ -1,5 +1,4 @@
-#   An experiment of an hour:  test 7 alone, on a Mac.
-#   (The tests' own workflow comes back with the next commit.)
+#   An experiment for a few minutes, in place of the tests' workflow:  how a script makes GitHub's Mac dark, as System Settings does.
 name: Tests
 
 on:
@@ -8,30 +7,61 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: bash
-
-env:
-  PROGRAM: 04 Curved Spaces
-  TESTS: 04 Curved Spaces/Tests - de Sitter view
-
 jobs:
-  cutouts:
-    name: Test 7 alone
-    runs-on: macos-latest
-    timeout-minutes: 15
+  dark:
+    name: How a Mac turns dark (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
-      - name: Test the Deep Field window's sky cutouts (test 7)
+      - name: Try the ways
         run: |
-          S="$PROGRAM/Source - iOS & macOS"
-          clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
-              -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
-              -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
-              -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
-              -I "Shared/Geometry Games Utilities" \
-              "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
-              "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-sky-cutouts.m" \
-              -o "$RUNNER_TEMP/test-sky-cutouts"
-          "$RUNNER_TEMP/test-sky-cutouts" --live
+          set +e
+          cd "$RUNNER_TEMP"
+          cat > look.m <<'END'
+          #import <AppKit/AppKit.h>
+          int main(void)
+          {
+              @autoreleasepool
+              {
+                  [NSApplication sharedApplication];
+                  printf("    a program that starts now is %s;  the setting says %s\n",
+                         [[[NSApp effectiveAppearance] name] UTF8String],
+                         [([[NSUserDefaults standardUserDefaults] stringForKey:@"AppleInterfaceStyle"] ?: @"nothing") UTF8String]);
+              }
+              return 0;
+          }
+          END
+          cat > theme.m <<'END'
+          #import <Foundation/Foundation.h>
+          #import <dlfcn.h>
+          int main(int argc, char **argv)
+          {
+              void *h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
+              void (*set)(BOOL) = h ? (void (*)(BOOL)) dlsym(h, "SLSSetAppearanceThemeLegacy") : NULL;
+              BOOL (*get)(void) = h ? (BOOL (*)(void)) dlsym(h, "SLSGetAppearanceThemeLegacy") : NULL;
+              printf("    SkyLight:  set %s, get %s\n", set ? "there" : "missing", get ? "there" : "missing");
+              if (argc > 1 && set) set(argv[1][0] == 'd');
+              if (get) printf("    SkyLight says %s\n", get() ? "dark" : "light");
+              return 0;
+          }
+          END
+          clang -fobjc-arc -framework AppKit look.m -o look
+          clang -fobjc-arc -framework Foundation theme.m -o theme
+          sw_vers | tr '\n' ' '; echo
+          echo "1.  as it comes"; ./look; ./theme
+          echo "2.  after the setting alone"
+          defaults write -g AppleInterfaceStyle -string Dark; sleep 1; ./look; ./theme
+          defaults delete -g AppleInterfaceStyle; sleep 1
+          echo "3.  by System Events"
+          ( osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' > events.txt 2>&1; echo "    osascript ended with $?" >> events.txt ) & 
+          THE_SCRIPT=$!
+          for i in $(seq 20); do kill -0 $THE_SCRIPT 2>/dev/null || break; sleep 1; done
+          kill -0 $THE_SCRIPT 2>/dev/null && { echo "    osascript didn't answer in 20 seconds"; pkill -P $THE_SCRIPT; kill $THE_SCRIPT; }
+          cat events.txt; sleep 1; ./look; ./theme
+          echo "4.  light again, by SkyLight"; ./theme light; sleep 1; ./look
+          echo "5.  dark by SkyLight"; ./theme dark; sleep 1; ./look
+          echo "6.  the setting deleted, while the Mac is dark"; defaults delete -g AppleInterfaceStyle; sleep 1; ./look; ./theme
