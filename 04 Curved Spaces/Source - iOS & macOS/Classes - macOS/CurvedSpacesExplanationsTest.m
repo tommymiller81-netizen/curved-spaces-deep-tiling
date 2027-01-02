@@ -1238,7 +1238,8 @@ static bool IsMadeByTheMac(NSView *aView)	//	a web page, a button or the like, a
 static void NotePlaces(NSView *aView, NSString *aPath, NSMutableDictionary<NSString *, NSValue *> *somePlaces)
 {
 	//	Where the program has put each part of a view, measured from the top of the one around it, also on the pages of its
-	//	tabs that don't show.  (The parts that the Mac makes, and the rows of lists, are left out.)
+	//	tabs that don't show.  (The parts that the Mac makes, and the rows of lists, are left out.)  The parts go by their
+	//	names without the numbers in them, which may change meanwhile, as that of the free space on the disk does.
 	NSArray<NSView *>	*theParts	= @[];
 	const CGFloat		theHeight	= NSHeight(OwnFrame(aView));
 	NSUInteger			i;
@@ -1255,7 +1256,9 @@ static void NotePlaces(NSView *aView, NSString *aPath, NSMutableDictionary<NSStr
 	{
 		NSView		*thePart	= [theParts objectAtIndex:i];
 		NSRect		theFrame	= OwnFrame(thePart);
-		NSString	*thePath	= [NSString stringWithFormat:@"%@/%@ %lu", aPath, ([thePart isKindOfClass:[NSControl class]] ? NameOf(thePart) : [thePart className]), (unsigned long) i];
+		NSString	*theName	= ([thePart isKindOfClass:[NSControl class]] ? NameOf(thePart) : [thePart className]),
+					*thePath	= [NSString stringWithFormat:@"%@/%@ %lu", aPath,
+									[theName stringByReplacingOccurrencesOfString:@"[0-9]+" withString:@"#" options:NSRegularExpressionSearch range:NSMakeRange(0, [theName length])], (unsigned long) i];
 
 		if ([aView isKindOfClass:[NSScrollView class]])	//	(how far it's scrolled doesn't count)
 			theFrame.origin = NSZeroPoint;
