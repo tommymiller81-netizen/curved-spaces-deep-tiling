@@ -459,6 +459,7 @@ static void TestFullDisk(NSURL *aFile)
 	theRest		= ([VideoTracks(theMovie) count] == 1 ? CMTimeGetSeconds([theMovie duration]) : 0.0);
 	CHECK(theSeconds > 11.0, @"the disk holds more than one piece (%.1f seconds)", theSeconds);
 	CHECK(theRest > 9.9 && theRest < theSeconds + 0.1, @"what was written until then is a movie (of %.1f seconds)", theRest);
+	CHECK(fabs([theRecorder secondsKept] - theRest) < 0.01, @"and the recorder knows how much of it there is (%.1f seconds)", [theRecorder secondsKept]);
 	printf("    what is left:  %lld bytes, a movie of %.1f seconds\n", (long long) [[[NSFileManager defaultManager] attributesOfItemAtPath:[aFile path] error:NULL] fileSize], theRest);
 }
 

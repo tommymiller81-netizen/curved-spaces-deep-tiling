@@ -219,6 +219,18 @@
 	}
 }
 
+- (double)secondsKept
+{
+	//	Added January 2027 (version 6.3.18):  the whole pieces that were written before the end.
+	AVURLAsset	*theMovie	= [AVURLAsset URLAssetWithURL:_fileURL options:nil];
+	double		theSeconds	= 0.0;
+
+	if ([[theMovie tracksWithMediaType:AVMediaTypeVideo] count] > 0)
+		theSeconds = CMTimeGetSeconds([theMovie duration]);
+
+	return (theSeconds > 0.0 ? theSeconds : 0.0);	//	(not a number, where there is none)
+}
+
 - (void)finishWithCompletion:(void (^)(NSError *anError))aCompletionHandler
 {
 	[self finishAtTime:-1.0 completion:aCompletionHandler];

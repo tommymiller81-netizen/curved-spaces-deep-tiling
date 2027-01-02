@@ -13260,8 +13260,12 @@ static NSString *FillPopoverTitle(
 	{
 		if (anError != nil && ! aWaitFlag)
 			dispatch_async(dispatch_get_main_queue(), ^{
-				NSAlert	*theAlert	= [NSAlert alertWithError:anError];
+				NSAlert				*theAlert	= [NSAlert alertWithError:anError];
+				const unsigned int	theSeconds	= (unsigned int) [theRecorder secondsKept];
 
+				if (theSeconds > 0)	//	version 6.3.18
+					[theAlert setInformativeText:[[NSString stringWithFormat:@"%@\n\nThe movie can be played up to %u:%02u.",
+						[theAlert informativeText], theSeconds / 60, theSeconds % 60] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]];
 				AddAlertOKButton(theAlert);	//	version 6.3.15
 				[theAlert beginSheetModalForWindow:theWindow completionHandler:nil];
 			});
