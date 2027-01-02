@@ -2995,34 +2995,36 @@ window's menu of fields, asks for a sky map, a place, a width and a size in
 pixels, and has CDS (the Strasbourg astronomical Data Center,
 https://cds.unistra.fr) cut the picture from that map with its hips2fits
 service (https://alasky.cds.unistra.fr/hips-image-services/hips2fits).  The
-picture is a gnomonic (TAN) projection, like the main view, with north up
-and east to the left, as the sky is seen;  its larger side spans the width
-asked for as an angle, so its scale at the center is 2 tan(width/2) over the
-number of pixels along that side (as hips2fits's own FITS headers give it,
-and as test 7 checked on 13 December 2026, with the orientation).  The maps
-listed are Euclid's quick release Q1 (three deep fields, about 65 square
-degrees), Webb's COSMOS-Web data release 1 (NIRCam, the COSMOS field), Rubin's
-First Look (the Virgo cluster and the Trifid and Lagoon Nebulae), the DESI
-Legacy Imaging Surveys' data release 10, and the Digitized Sky Survey 2, which
-covers the whole sky;  any other map at CDS can be given by its identifier
-(they are listed at https://aladin.cds.unistra.fr/hips/list).  A place is a
-name that SIMBAD, NED or VizieR knows, found with CDS's Sesame service, or
-right ascension and declination (ICRS), as two numbers in degrees, or in
-hours, minutes and seconds and degrees, minutes and seconds.  The question
-offers the center of the image shown when it is known (from its tags, or as a
-cutout's), and that image's width and shape;  pixels typed one way change
-those the other way to keep that shape, until both have been typed.  A picture
-of up to 50 million pixels can be asked for, the most that hips2fits makes;  a
-cutout where the map has nothing comes back black and is refused.  This needs
-the network:  the program sends CDS the name or the coordinates, the map's
-identifier and the size, and nothing else.  The cutouts are saved in
-Application Support/Curved Spaces Deep Tiling/Sky Cutouts and listed in the
-menu of fields under "Sky cutouts";  Remove This Cutout from the Menu moves
-its file to the Trash.  Below a cutout the window shows its map, center, size
-and scale, and two credits:  the map's copyright and acknowledgment, from its
-record at CDS (an acknowledgment longer than 300 characters is cut after its
-first sentence, as DSS2's is;  the five maps' texts as their records gave them
-on 13 December 2026 are kept in the program for when the record can't be
+picture is a gnomonic (TAN) projection, like the main view, with north up and
+east to the left, as the sky is seen;  its larger side spans the width asked
+for as an angle, so its scale at the center is 2 tan(width/2) over the number
+of pixels along that side (as hips2fits's own FITS headers give it, and as test
+7 checked on 13 December 2026, with the orientation).  The maps listed are
+Euclid's quick release Q1 (three deep fields, about 65 square degrees), Webb's
+COSMOS-Web data release 1 (NIRCam, the COSMOS field), Rubin's First Look (the
+Virgo cluster and the Trifid and Lagoon Nebulae), the DESI Legacy Imaging
+Surveys' data release 10, and the Digitized Sky Survey 2, which covers the
+whole sky;  any other map at CDS can be given by its identifier (they are
+listed at https://aladin.cds.unistra.fr/hips/list).  A place is a name that
+SIMBAD, NED or VizieR knows, found with CDS's Sesame service or, when that
+can't be reached or doesn't know it, with Sesame's mirror in South Africa
+(https://vizier.idia.ac.za) or by NED itself (https://ned.ipac.caltech.edu), or
+right ascension and declination (ICRS), as two numbers in degrees, or in hours,
+minutes and seconds and degrees, minutes and seconds.  The question offers the
+center of the image shown when it is known (from its tags, or as a cutout's),
+and that image's width and shape;  pixels typed one way change those the other
+way to keep that shape, until both have been typed.  A picture of up to 50
+million pixels can be asked for, the most that hips2fits makes;  a cutout where
+the map has nothing comes back black and is refused.  This needs the network:
+the program sends CDS the name or the coordinates, the map's identifier and the
+size, and nothing else;  the mirror and NED get only the name.  The cutouts are
+saved in Application Support/Curved Spaces Deep Tiling/Sky Cutouts and listed
+in the menu of fields under "Sky cutouts";  Remove This Cutout from the Menu
+moves its file to the Trash.  Below a cutout the window shows its map, center,
+size and scale, and two credits:  the map's copyright and acknowledgment, from
+its record at CDS (an acknowledgment longer than 300 characters is cut after
+its first sentence, as DSS2's is;  the five maps' texts as their records gave
+them on 13 December 2026 are kept in the program for when the record can't be
 read), and the line that CDS asks for, "This research made use of hips2fits, a
 service provided by CDS."
 
@@ -5852,6 +5854,15 @@ Version 6.3.18 (not yet released):
     explains itself as always.  Before, each step of that zoom counted as a
     scroll by hand, which hides an explanation.  Fingers that only rest on the
     trackpad no longer hide one either.
+-   CurvedSpacesDeepField.m (and .h):  the place of a sky cutout is found by
+    its name again.  CDS tells in its notice of 7 December 2026 of a
+    cybersecurity incident, and on 1 January 2027 its name service, Sesame,
+    sent every question on to its mirror at Harvard, which sent it on to itself
+    without an end.  When Sesame can't be reached, or doesn't know the name,
+    the program now asks its mirror in South Africa, and then NED.  The next
+    time it begins with the one of Sesame's that found a place.  It also asks
+    for SIMBAD's answer alone when SIMBAD knows the name, which is quicker than
+    those of all three databases.
 -   HowToFly.css and Contact.css (Help - legacy format), NSF.html and
     Translators.html (Thanks):  the pages in the same colors, light or dark,
     and in the Mac's own typeface.
@@ -5871,10 +5882,11 @@ Version 6.3.18 (not yet released):
     support/mac/test-explainer.m and test-explainer.sh (test 26:  an
     explanation while the colors change, and two fingers on a trackpad);
     support/mac/trackpad.m (new), which scrolls as such fingers do, for the
-    tests 26 and 33;  support/ci/explanations.sh;  run-tests.sh (test 32);
-    support/breakages.py (U01 to U39);  .github/workflows/tests.yml (test 33,
-    test 27 on a larger screen, and all of the Mac's tests on macOS 27 too);
-    the tests' Read Me.  They are not part of the program.
+    tests 26 and 33;  support/mac/test-sky-cutouts.m (test 7:  the services
+    that find a place by its name);  support/ci/explanations.sh;  run-tests.sh
+    (test 32);  support/breakages.py (U01 to U39);  .github/workflows/tests.yml
+    (test 33, test 27 on a larger screen, and all of the Mac's tests on macOS
+    27 too);  the tests' Read Me.  They are not part of the program.
 
 
 Timings and memory

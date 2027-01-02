@@ -8,12 +8,13 @@
 //
 //	-	places typed as coordinates, in degrees or in hours and degrees, and the texts that are names
 //		or mistakes;  a place written out in hours and degrees;
-//	-	Sesame's answers, the sky maps' records, and the addresses asked of CDS's services;
+//	-	Sesame's and NED's answers, the sky maps' records, and the addresses asked;
 //	-	the check of a returned picture (a JPEG of the size asked for, not black all over);
-//	-	whole requests, with answers made up by the test instead of the network;
+//	-	whole requests, with answers made up by the test instead of the network, also when Sesame can't be
+//		reached and its mirror or NED has to help (version 6.3.18);
 //	-	the list of sky cutouts in the settings, and a cutout's file moved to the Trash when it's removed.
 //
-//	With --live it also asks CDS's services themselves, a few small requests:  Sesame for M 51, the
+//	With --live it also asks CDS's services themselves, a few small requests:  Sesame, its mirror and NED for M 51, the
 //	records of the program's five sky maps, a small cutout of each, and three cutouts and a FITS file
 //	that show how hips2fits orients and scales its pictures (on 13 December 2026:  north up, east to the
 //	left, and the larger side spanning the fov as an angle).  Those checks say what CDS does today,
@@ -38,7 +39,7 @@
 //
 //	exit status:	0	every check passed
 //					1	a check failed (each failure is printed)
-//					3	only with --live:  CDS's services couldn't be reached, so those checks weren't made
+//					3	only with --live:  some of CDS's services were away, so not all of those checks were made
 
 #import "CurvedSpacesDeepField.h"
 #import <ImageIO/ImageIO.h>
@@ -197,6 +198,74 @@ static void TestPositions(void)
 		@"a place written out reads back");
 }
 
+#define NAMES_NED	2	//	NED among the services that find a place by its name;  the others are Sesame's
+
+//	What the mirror in South Africa and NED answered for M 51 and for a name that there isn't (on 2 January 2027, UTC).
+static const char	gSesameM51[]	= "# M51\t#Q372314\n#=Si=Simbad, all IDs (via url):    1   308ms\n%@ 587337\n%I.0 M 51\n%C.0 Sy2\n"
+										"%J 202.4695750 +47.1952583 = 13:29:52.69 +47:11:42.9\n%J.E [~ ~ ~] C 2006AJ....131.1163S\n"
+										"%V c 523 0.001745 [0.000007] C 2022ApJS..261....6K\n\n#====Done (2027-Jan-02,00:59:34z)====\n",
+					gSesameNothing[]	= "# Nowhere at all\t#Q372366\n#! *** NNNothing found *** \n\n#====Done (2027-Jan-02,01:04:41z)====\n",
+					gNEDM51[]		= "{\"QueryTime\": \"Sat Jan  2 01:00:42 2027\", \"Version\": \"2.1\", \"Supplied\": \"M51\", \"NameResolver\": \"NED-NNS\", "
+										"\"Interpreted\": {\"Name\": \"MESSIER 051\"}, \"Preferred\": {\"Name\": \"Messier 051\", \"Position\": {\"RA\": 202.4841667, "
+										"\"Dec\": 47.23055556, \"UncSemiMajor\": 0.03666666667, \"RefCode\": \"2011NEDR....1H...1C\"}, \"ObjType\": {\"Value\": \"GPair\", "
+										"\"RefCode\": null}, \"Redshift\": {\"Value\": 0.002, \"Uncertainty\": null}}, \"StatusCode\": 100, \"ResultCode\": 3}",
+					gNEDNothing[]	= "{\"QueryTime\": \"Sat Jan  2 01:00:42 2027\", \"Version\": \"2.1\", \"Supplied\": \"Nowhere at all\", "
+										"\"NameResolver\": \"NED-NNS\", \"StatusCode\": 100, \"ResultCode\": 0}",
+					gOtherPage[]	= "<!DOCTYPE html>\n<html><body># A notice:  services away</body></html>";
+
+static void TestNameAnswers(void)
+{
+	//	each service's answer, and what is none of its answers
+	typedef struct
+	{
+		unsigned int	itsService;
+		const char		*itsAnswer;		//	NULL for none
+		bool			itsAnswerFlag;	//	expected:  it's an answer of that service
+		double			itsRA,			//	expected, NAN for none
+						itsDec;
+	} NameCase;
+	static const NameCase	theCases[] =
+	{
+		{0,			gSesameM51,				true,	202.469575,		47.1952583},
+		{1,			gSesameM51,				true,	202.469575,		47.1952583},
+		{NAMES_NED,	gNEDM51,				true,	202.4841667,	47.23055556},
+		{0,			gSesameNothing,			true,	NAN,			NAN},
+		{NAMES_NED,	gNEDNothing,			true,	NAN,			NAN},
+		{NAMES_NED,	"{\"Interpreted\": {\"Aliases\": [\"ABELL 2744\", \"ABELL S2744\"]}, \"StatusCode\": 100, \"ResultCode\": 1}",	true,	NAN,	NAN},
+		{NAMES_NED,	"{\"Preferred\": {\"Position\": {\"RA\": 360.0, \"Dec\": -90}}, \"ResultCode\": 3}",	true,	0.0,	-90.0},
+		{NAMES_NED,	"{\"Preferred\": {\"Position\": {\"RA\": 361.0, \"Dec\": 0.0}}, \"ResultCode\": 3}",	true,	NAN,	NAN},
+		{NAMES_NED,	"{\"Preferred\": {\"Position\": {\"RA\": \"202.5\", \"Dec\": \"47.2\"}}, \"ResultCode\": 3}",	true,	NAN,	NAN},
+		{NAMES_NED,	"{\"Preferred\": {\"Position\": null}, \"ResultCode\": 3}",	true,	NAN,	NAN},
+		{NAMES_NED,	"{\"Preferred\": \"M 51\", \"ResultCode\": 3}",	true,	NAN,	NAN},
+		{0,			gNEDM51,				false,	NAN,			NAN},
+		{NAMES_NED,	gSesameM51,				false,	NAN,			NAN},
+		{0,			gOtherPage,				false,	NAN,			NAN},
+		{NAMES_NED,	gOtherPage,				false,	NAN,			NAN},
+		{NAMES_NED,	"[]",					false,	NAN,			NAN},
+		{NAMES_NED,	"{\"StatusCode\": 400}",	false,	NAN,			NAN},
+		{0,			"",						false,	NAN,			NAN},
+		{NAMES_NED,	"",						false,	NAN,			NAN},
+		{0,			NULL,					false,	NAN,			NAN},
+		{NAMES_NED,	NULL,					false,	NAN,			NAN}
+	};
+	double			theRA,
+					theDec;
+	bool			theFoundFlag,
+					theAnswerFlag;
+	unsigned int	i;
+
+	for (i = 0; i < sizeof(theCases) / sizeof(theCases[0]); i++)
+	{
+		const NameCase	*c	= &theCases[i];
+
+		theFoundFlag = DeepFieldReadNameAnswer(c->itsAnswer != NULL ? [NSData dataWithBytes:c->itsAnswer length:strlen(c->itsAnswer)] : nil,
+						c->itsService, &theRA, &theDec, &theAnswerFlag);
+		Check(theFoundFlag == ! isnan(c->itsRA) && theAnswerFlag == c->itsAnswerFlag
+			&& (theFoundFlag ? fabs(theRA - c->itsRA) < 1e-9 && fabs(theDec - c->itsDec) < 1e-9 : isnan(theRA) && isnan(theDec)),
+			[NSString stringWithFormat:@"service %u, answer %u:  found %d, answered %d, %.7f %+.7f", c->itsService, i, theFoundFlag, theAnswerFlag, theRA, theDec]);
+	}
+}
+
 static void TestAnswersAndAddresses(void)
 {
 	double		theRA,
@@ -206,7 +275,7 @@ static void TestAnswersAndAddresses(void)
 				*theError,
 				*theURL;
 
-	printf("3.  Sesame's answers, the sky maps' records, and the addresses\n");
+	printf("3.  Sesame's and NED's answers, the sky maps' records, and the addresses\n");
 	Check(DeepFieldReadSesameAnswer(@"# M 51\t#Q1234\n#=S=Simbad (CDS, via url):    1\n%@ 503952\n%I.0 M 51\n%C.0 Sy2\n"
 										@"%J.E [0.12 0.12 0] A 2006AJ....131.1163S\n%J 202.46963 +47.19519 = 13:29:52.71 +47:11:42.6\n#====Done (2026-Dec-13)====\n",
 									&theRA, &theDec)
@@ -217,10 +286,15 @@ static void TestAnswersAndAddresses(void)
 	Check( ! DeepFieldReadSesameAnswer(@"# Nowhere\t#\n#=S=Simbad:\n#! *** Nothing found *** \n", &theRA, &theDec)
 		&& isnan(theRA) && isnan(theDec), @"an answer that found nothing");
 
-	theURL = [DeepFieldSesameURL(@"M 51") absoluteString];
-	Check([theURL isEqualToString:@"https://cds.unistra.fr/cgi-bin/nph-sesame/A?M%2051"], theURL);
-	theURL = [DeepFieldSesameURL(@"NGC 1365+x&y") absoluteString];
-	Check([theURL isEqualToString:@"https://cds.unistra.fr/cgi-bin/nph-sesame/A?NGC%201365%2Bx%26y"], theURL);
+	TestNameAnswers();
+	theURL = [DeepFieldNameURL(@"M 51", 0) absoluteString];
+	Check([theURL isEqualToString:@"https://cds.unistra.fr/cgi-bin/nph-sesame/SNV?M%2051"], theURL);
+	theURL = [DeepFieldNameURL(@"M 51", 1) absoluteString];
+	Check([theURL isEqualToString:@"https://vizier.idia.ac.za/viz-bin/nph-sesame/SNV?M%2051"], theURL);
+	theURL = [DeepFieldNameURL(@"M 51", 2) absoluteString];
+	Check([theURL isEqualToString:@"https://ned.ipac.caltech.edu/srs/ObjectLookup?name=M%2051"], theURL);
+	theURL = [DeepFieldNameURL(@"NGC 1365+x&y", 0) absoluteString];
+	Check([theURL isEqualToString:@"https://cds.unistra.fr/cgi-bin/nph-sesame/SNV?NGC%201365%2Bx%26y"], theURL);
 	theURL = [DeepFieldSkyMapRecordURL(@"CDS/P/DSS2/color") absoluteString];
 	Check([theURL isEqualToString:@"https://alasky.cds.unistra.fr/MocServer/query?ID=CDS%2FP%2FDSS2%2Fcolor&get=record&fmt=json"], theURL);
 	theURL = [DeepFieldCutoutURL(@"CDS/P/DSS2/color", 202.469575, 47.195258, 0.25, 2048, 1536) absoluteString];
@@ -317,6 +391,112 @@ static NSValue *Answer(NSInteger aStatus, const char *aBody)
 	return [NSValue valueWithBytes:&a objCType:@encode(CannedAnswer)];
 }
 
+static NSString *HostsOf(DeepFieldCutoutRequest *aRequest)	//	that it has asked, in order
+{
+	NSMutableArray	*theHosts	= [NSMutableArray array];
+
+	for (NSURL *theURL in [aRequest requested])
+		[theHosts addObject:[theURL host]];
+	return [theHosts componentsJoinedByString:@" "];
+}
+
+static void TestNameServices(void)
+{
+	//	One service of the three finds the place, while the others can't be reached, or send something else, or find nothing.  They
+	//	are asked one after another:  first the one of Sesame's that found the last place, and NED always last.
+	static NSString * const		theMap			= @"CDS/P/DSS2/color",
+								* const theServices[NUM_NAME_SERVICES]	=
+								{
+									@"https://cds.unistra.fr/cgi-bin/nph-sesame/SNV?",
+									@"https://vizier.idia.ac.za/viz-bin/nph-sesame/SNV?",
+									@"https://ned.ipac.caltech.edu/srs/ObjectLookup?name="
+								},
+								* const theHosts[NUM_NAME_SERVICES]		= {@"cds.unistra.fr", @"vizier.idia.ac.za", @"ned.ipac.caltech.edu"},
+								* const theRest								= @" alasky.cds.unistra.fr alasky.cds.unistra.fr";
+	static const unsigned int	theFinders[]	= {1, 0, 2, 2, 0, 1, 1, 2, 0};	//	each after each
+	const unsigned int			theNumFinders	= sizeof(theFinders) / sizeof(theFinders[0]);
+	NSValue						*theCutout		= Answer(200, NULL),
+								*theBad[5][NUM_NAME_SERVICES],
+								*theFound[NUM_NAME_SERVICES];
+	NSMutableDictionary			*theAnswers;
+	NSArray<NSString *>			*theStatuses;
+	NSMutableString				*theExpected;
+	NSString					*theResult,
+								*theWhat;
+	DeepFieldCutoutRequest		*r;
+	unsigned int				theFirst		= 0,
+								theOne,
+								theNumAsked,
+								i,
+								j,
+								k;
+
+	for (j = 0; j < NUM_NAME_SERVICES; j++)
+	{
+		theFound[j]		= Answer(200, j == NAMES_NED ? gNEDM51 : gSesameM51);
+		theBad[0][j]	= Answer(-1, NULL);			//	no answer at all
+		theBad[1][j]	= Answer(503, "Service Unavailable");
+		theBad[2][j]	= Answer(200, gOtherPage);	//	a page that says why
+		theBad[3][j]	= Answer(200, j == NAMES_NED ? gNEDNothing : gSesameNothing);
+		theBad[4][j]	= Answer(200, "");
+	}
+
+	for (k = 0; k < 5; k++)
+		for (i = 0; i < theNumFinders; i++)
+		{
+			theOne		= theFinders[i];
+			theWhat		= [NSString stringWithFormat:@"only %@ finds M 51 (%u, after %@)", theHosts[theOne], k, theHosts[theFirst]];
+			theAnswers	= [NSMutableDictionary dictionaryWithObject:theCutout forKey:@"https://alasky.cds.unistra.fr/hips-image-services/"];
+			for (j = 0; j < NUM_NAME_SERVICES; j++)
+				theAnswers[theServices[j]] = (j == theOne ? theFound[j] : theBad[k][j]);
+			theExpected	= [NSMutableString string];
+			theNumAsked	= 0;
+			for (NSNumber *theNext in (theFirst == 0 ? @[@0, @1, @2] : @[@1, @0, @2]))
+			{
+				[theExpected appendFormat:(theNumAsked++ > 0 ? @" %@" : @"%@"), theHosts[[theNext unsignedIntValue]]];
+				if ([theNext unsignedIntValue] == theOne)
+					break;
+			}
+			[theExpected appendString:theRest];
+
+			r = [[DeepFieldCutoutRequest alloc] initWithMap:theMap place:@"M 51" fieldOfView:0.25 width:96 height:64];
+			theResult = RunRequest(r, theAnswers, &theStatuses);
+			Check([theResult isEqualToString:@""] && [[r picture] length] > 100
+				&& fabs([r ra] - (theOne == NAMES_NED ? 202.4841667 : 202.469575)) < 1e-9 && fabs([r dec] - (theOne == NAMES_NED ? 47.23055556 : 47.1952583)) < 1e-9,
+				[NSString stringWithFormat:@"%@:  the cutout is made, at %.7f %+.7f (%@)", theWhat, [r ra], [r dec], theResult]);
+			Check([HostsOf(r) isEqualToString:theExpected], [NSString stringWithFormat:@"%@:  asked are %@, expected %@", theWhat, HostsOf(r), theExpected]);
+			Check([theStatuses count] == theNumAsked + 2 && [[NSSet setWithArray:theStatuses] count] == theNumAsked + 2
+				&& [theStatuses[theNumAsked - 1] rangeOfString:(theOne == NAMES_NED ? @"NED" : @"Sesame")].location != NSNotFound,
+				[NSString stringWithFormat:@"%@:  the steps shown are %@", theWhat, theStatuses]);
+			if (theOne != NAMES_NED)
+				theFirst = theOne;
+		}
+
+	//	None of them finds it:  each has been asked once.  (CDS's own found the last place.)
+	for (k = 0; k < 5; k++)
+	{
+		theAnswers = [NSMutableDictionary dictionary];
+		for (j = 0; j < NUM_NAME_SERVICES; j++)
+			theAnswers[theServices[j]] = theBad[k][j];
+		r = [[DeepFieldCutoutRequest alloc] initWithMap:theMap place:@"Nowhere" fieldOfView:0.25 width:96 height:64];
+		theResult = RunRequest(r, theAnswers, &theStatuses);
+		Check([theResult rangeOfString:(k == 3 ? @"no place called “Nowhere”" : @"couldn't be reached (")].location != NSNotFound,
+			[NSString stringWithFormat:@"none finds it (%u):  %@", k, theResult]);
+		Check([HostsOf(r) isEqualToString:[[NSArray arrayWithObjects:theHosts count:NUM_NAME_SERVICES] componentsJoinedByString:@" "]] && [theStatuses count] == NUM_NAME_SERVICES,
+			[NSString stringWithFormat:@"none finds it (%u):  asked are %@", k, HostsOf(r)]);
+	}
+	for (j = 0; j < NUM_NAME_SERVICES; j++)	//	only one answers, and finds nothing
+	{
+		theAnswers = [NSMutableDictionary dictionary];
+		for (i = 0; i < NUM_NAME_SERVICES; i++)
+			theAnswers[theServices[i]] = theBad[i == j ? 3 : i % 3][i];
+		r = [[DeepFieldCutoutRequest alloc] initWithMap:theMap place:@"Nowhere" fieldOfView:0.25 width:96 height:64];
+		theResult = RunRequest(r, theAnswers, NULL);
+		Check([theResult rangeOfString:@"no place called “Nowhere”"].location != NSNotFound && [[r requested] count] == NUM_NAME_SERVICES,
+			[NSString stringWithFormat:@"only %@ answers, and finds nothing:  %@", theHosts[j], theResult]);
+	}
+}
+
 static void TestRequests(void)
 {
 	NSString				*theSesame	= @"https://cds.unistra.fr/cgi-bin/nph-sesame/",
@@ -352,7 +532,7 @@ static void TestRequests(void)
 	//	the mistakes
 	r = [[DeepFieldCutoutRequest alloc] initWithMap:@"CDS/P/DSS2/color" place:@"Nowhere" fieldOfView:0.1 width:96 height:64];
 	theResult = RunRequest(r, @{theSesame: Answer(200, "#! *** Nothing found ***\n")}, NULL);
-	Check([theResult rangeOfString:@"no place called"].location != NSNotFound && [[r requested] count] == 1, theResult);
+	Check([theResult rangeOfString:@"no place called"].location != NSNotFound && [[r requested] count] == NUM_NAME_SERVICES, theResult);
 	r = [[DeepFieldCutoutRequest alloc] initWithMap:@"CDS/P/DSS2/color" place:@"M 51" fieldOfView:0.1 width:96 height:64];
 	theResult = RunRequest(r, @{theSesame: Answer(-1, NULL)}, NULL);
 	Check([theResult rangeOfString:@"couldn't be reached"].location != NSNotFound, theResult);
@@ -578,14 +758,15 @@ static NSString *RecordValue(NSDictionary *aRecord, NSString *aKey)
 
 static int TestLive(void)
 {
-	//	Returns 3 if CDS's services couldn't be reached, else 0 (the checks count their own failures).
+	//	Returns 3 if some of CDS's services were away, else 0 (the checks count their own failures).
 	NSData			*theData;
 	NSInteger		theStatus;
 	NSString		*theError,
 					*theHeader,
 					*theTitle,
 					*theCredit,
-					*theAnswer	= nil;	//	version 6.3.12
+					*theAnswer,		//	version 6.3.12
+					*theHost;		//	version 6.3.18
 	double			theRA,
 					theDec,
 					theFOV,
@@ -593,8 +774,11 @@ static int TestLive(void)
 					theTangent,
 					theAngular,
 					theCorrelation;
-	unsigned int	i;
-	bool			theFound	= false;	//	version 6.3.12
+	bool			theAnswerFlag;
+	unsigned int	i,
+					theTry,
+					theNumFound		= 0,	//	version 6.3.18
+					theNumAway		= 0;
 	id				theList;
 	NSDictionary	*theRecord;
 	Gray			theBase,
@@ -605,42 +789,59 @@ static int TestLive(void)
 	NSURL			*theURL;
 
 	printf("7.  CDS's services themselves\n");
-	theRA	= NAN;
-	theDec	= NAN;
 
-	//	Sesame.  (Version 6.3.12:  when Sesame answers without a position, as it did once on 25 December 2026
-	//	between two runs in which it answered, it is asked once more 10 seconds later, and its answer is printed
-	//	if the check still fails.  A person who meets such an answer in the program can simply ask again.)
-	for (i = 0; i < 2; i++)
+	//	The services that find a place by its name, of which the program needs one (since version 6.3.18).  If none of them finds
+	//	M 51, they are asked once more, as a person would.  (On 25 December 2026 CDS's own Sesame had answered without a position,
+	//	between two runs in which it found M 51.)  The answers without a position are printed.
+	for (theTry = 0; theTry < 2 && theNumFound == 0; theTry++)
 	{
-		theData = Fetch(DeepFieldSesameURL(@"M 51"), &theStatus, &theError);
-		if (theData == nil)
+		if (theTry > 0)
 		{
-			printf("    warning:  Sesame couldn't be reached (%s);  the live checks weren't made.\n", [theError UTF8String]);
-			return 3;
-		}
-		theAnswer = [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding];
-		theRA		= NAN;
-		theDec		= NAN;
-		theFound	= (theStatus == 200 && DeepFieldReadSesameAnswer(theAnswer, &theRA, &theDec));
-		if (theFound)
-			break;
-		if (i == 0)
-		{
-			printf("    warning:  Sesame answered without a position (status %ld);  asking once more in 10 seconds\n", (long) theStatus);
+			printf("    warning:  no service found M 51;  asking once more in 10 seconds\n");
 			[NSThread sleepForTimeInterval:10.0];
 		}
+		for (i = 0; i < NUM_NAME_SERVICES; i++)
+		{
+			theURL		= DeepFieldNameURL(@"M 51", i);
+			theHost		= [theURL host];
+			theData		= Fetch(theURL, &theStatus, &theError);
+			theAnswer	= (theData != nil ? [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding] : nil);
+			if (theData == nil)
+				printf("    a place by its name:  %s couldn't be reached (%s)\n", [theHost UTF8String], [theError UTF8String]);
+			else
+			if (theStatus == 200 && DeepFieldReadNameAnswer(theData, i, &theRA, &theDec, &theAnswerFlag))
+			{
+				theNumFound++;
+				Check(DeepFieldAngleBetween(theRA, theDec, 202.4696, 47.1952) < (i == NAMES_NED ? 0.05 : 0.01),
+					[NSString stringWithFormat:@"%@ finds M 51 near 202.4696 +47.1952:  %.5f %+.5f", theHost, theRA, theDec]);
+				printf("    a place by its name:  M 51 at %.5f %+.5f (%s), says %s\n", theRA, theDec, [DeepFieldPositionText(theRA, theDec) UTF8String], [theHost UTF8String]);
+			}
+			else
+			{
+				Check(theStatus != 200 || theAnswer == nil || ([theAnswer rangeOfString:@"%J"].location == NSNotFound && [theAnswer rangeOfString:@"\"Position\""].location == NSNotFound),
+					[NSString stringWithFormat:@"the program can read the position that %@ gives", theHost]);
+				printf("    a place by its name:  %s answered without a position (status %ld);  its answer began:  %s\n", [theHost UTF8String], (long) theStatus,
+					(theAnswer != nil ? [[[theAnswer substringToIndex:MIN((NSUInteger) 400, [theAnswer length])] stringByReplacingOccurrencesOfString:@"\n" withString:@" | "] UTF8String] : "(not text)"));
+			}
+		}
 	}
-	Check(theFound
-		&& fabs(theRA - 202.4696) < 0.01 && fabs(theDec - 47.1952) < 0.01,
-		[NSString stringWithFormat:@"Sesame finds M 51 near 202.4696 +47.1952:  status %ld, %.5f %+.5f;  its answer began:  %@", (long) theStatus, theRA, theDec,
-			(theAnswer != nil ? [theAnswer substringToIndex:MIN((NSUInteger) 400, [theAnswer length])] : @"(not text)")]);
-	printf("    Sesame:  M 51 at %.5f %+.5f (%s)\n", theRA, theDec, [DeepFieldPositionText(theRA, theDec) UTF8String]);
+	if (theNumFound == 0)
+	{
+		theNumAway++;
+		printf("    warning:  no service found M 51.\n");
+	}
 
 	//	the five maps:  their records, and a small cutout of each at the place that the record suggests
 	for (i = 0; i < NUM_DEEP_FIELD_SKY_MAPS; i++)
 	{
 		theData = Fetch(DeepFieldSkyMapRecordURL(@(gDeepFieldSkyMaps[i].itsID)), &theStatus, &theError);
+		if (theData == nil || theStatus >= 500)	//	(version 6.3.18:  this is no fault of the program's)
+		{
+			theNumAway++;
+			printf("    warning:  %s:  the MocServer gave no record (status %ld, %s)\n", gDeepFieldSkyMaps[i].itsID, (long) theStatus,
+				theError != nil ? [theError UTF8String] : "no error");
+			continue;
+		}
 		theList = (theData != nil ? [NSJSONSerialization JSONObjectWithData:theData options:0 error:NULL] : nil);
 		theRecord = ([theList isKindOfClass:[NSArray class]] && [theList count] > 0 && [theList[0] isKindOfClass:[NSDictionary class]] ? theList[0] : nil);
 		Check(theStatus == 200 && theRecord != nil
@@ -664,6 +865,13 @@ static int TestLive(void)
 		}
 		theURL	= DeepFieldCutoutURL(@(gDeepFieldSkyMaps[i].itsID), theRA, theDec, theFOV, 192, 128);
 		theData	= Fetch(theURL, &theStatus, &theError);
+		if (theData == nil || theStatus >= 500)
+		{
+			theNumAway++;
+			printf("    warning:  %s:  hips2fits gave no cutout (status %ld, %s)\n", gDeepFieldSkyMaps[i].itsID, (long) theStatus,
+				theError != nil ? [theError UTF8String] : "no error");
+			continue;
+		}
 		theError = (theData != nil && theStatus == 200 ? DeepFieldCheckCutout(theData, 192, 128) :
 					[NSString stringWithFormat:@"status %ld, %@", (long) theStatus, theError]);
 		Check(theError == nil, [NSString stringWithFormat:@"%s:  a cutout of 192 x 128 at %.5f %+.5f, %.3g degrees:  %@",
@@ -679,6 +887,11 @@ static int TestLive(void)
 	//	How hips2fits turns its pictures:  three of the Digitized Sky Survey at M 51, the second centered
 	//	an eighth of the width to the north, the third an eighth of it to the east.  With north up, the
 	//	galaxy moves down in the second;  with east to the left, as on the sky, it moves right in the third.
+	if (theNumAway > (theNumFound == 0 ? 1 : 0))
+	{
+		printf("    warning:  the other checks of hips2fits weren't made.\n");
+		return 3;
+	}
 	printf("    How hips2fits turns its JPEG pictures (DSS2 color at M 51, 256 x 256, 0.5 degree)\n");
 	theRA	= 202.4696;
 	theDec	= 47.1952;
@@ -739,7 +952,7 @@ static int TestLive(void)
 			[NSString stringWithFormat:@"hips2fits's pixels are 2 tan(fov/2) / width apart, as the program takes them:  %.8g", fabs(theScale)]);
 		Check(theScale < 0.0, @"east to the left in the FITS file too (CDELT1 below zero)");
 	}
-	return 0;
+	return (theNumAway == 0 ? 0 : 3);
 }
 
 int main(int argc, const char *argv[])
@@ -758,13 +971,14 @@ int main(int argc, const char *argv[])
 		TestAnswersAndAddresses();
 		TestPictures();
 		TestRequests();
+		TestNameServices();
 		TestLibrary(theFolder);
 		if (theLiveFlag)
 			theLiveResult = TestLive();
 
 		[[NSFileManager defaultManager] removeItemAtPath:theFolder error:NULL];
 		printf("sky cutouts:  %u checks, %u failed%s\n", gChecks, gFailures,
-			theLiveFlag ? (theLiveResult == 3 ? " (CDS not reached)" : " (with CDS's services)") : "");
+			theLiveFlag ? (theLiveResult == 3 ? " (some of CDS's services were away)" : " (with CDS's services)") : "");
 		if (gFailures == 0)
 			printf("ALL OF THE CHECKS PASSED.\n");
 		return gFailures != 0 ? 1 : theLiveResult;

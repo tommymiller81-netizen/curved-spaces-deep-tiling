@@ -131,11 +131,12 @@ typedef struct
 } DeepFieldSkyMap;
 #define NUM_DEEP_FIELD_SKY_MAPS	5
 extern const DeepFieldSkyMap	gDeepFieldSkyMaps[NUM_DEEP_FIELD_SKY_MAPS];
-extern NSString					*gDeepFieldSkyMapServer,	//	https://alasky.cds.unistra.fr (hips2fits and the MocServer)
-								*gDeepFieldNameServer;		//	https://cds.unistra.fr (Sesame)
+extern NSString					*gDeepFieldSkyMapServer;	//	https://alasky.cds.unistra.fr (hips2fits and the MocServer)
+#define NUM_NAME_SERVICES		3	//	that find a place by its name:  Sesame, its mirror, and NED (version 6.3.18)
 extern bool						DeepFieldParseSkyPosition(NSString *aText, double *aRA, double *aDec, NSString **anError);
 extern NSString					*DeepFieldPositionText(double aRA, double aDec);
-extern NSURL					*DeepFieldSesameURL(NSString *aName);
+extern NSURL					*DeepFieldNameURL(NSString *aName, unsigned int aService);
+extern bool						DeepFieldReadNameAnswer(NSData *anAnswer, unsigned int aService, double *aRA, double *aDec, bool *anAnswerFlag);
 extern bool						DeepFieldReadSesameAnswer(NSString *anAnswer, double *aRA, double *aDec);
 extern NSURL					*DeepFieldSkyMapRecordURL(NSString *aMap);
 extern NSString					*DeepFieldReadSkyMapRecord(NSData *aRecord, NSString *aMap, NSString **aTitle, NSString **aCredit);
@@ -143,7 +144,7 @@ extern NSURL					*DeepFieldCutoutURL(NSString *aMap, double aRA, double aDec, do
 extern NSString					*DeepFieldCheckCutout(NSData *aData, unsigned int aWidth, unsigned int aHeight);
 extern double					DeepFieldCutoutArcsecPerPixel(double aFieldOfView, unsigned int aWidth, unsigned int aHeight);
 
-//	One cutout:  the place found by name if need be (Sesame), the map's record read (the MocServer), and
+//	One cutout:  the place found by name if need be (Sesame or NED), the map's record read (the MocServer), and
 //	the picture made (hips2fits) and checked.  The status and the completion come on the main queue;  the
 //	completion's error is nil when the picture is here.  A request cancelled calls neither again.
 typedef void (^DeepFieldLoader)(NSURL *aURL, void (^aDone)(NSData *aData, NSInteger anHTTPStatus, NSString *anError));

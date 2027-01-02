@@ -1206,12 +1206,36 @@ NSString *DeepFieldNorthText(
 
 //	Added after version 6.2.1 (step B of the image-viewer plan):  a picture of any place on the sky, cut
 //	from one of the sky maps (HiPS) of the Centre de Données astronomiques de Strasbourg (CDS) by its
-//	hips2fits service, at the place typed as coordinates or found by name with its Sesame service.
+//	hips2fits service, at the place typed as coordinates or found by name with its Sesame service or NED.
 //	The picture is a gnomonic (TAN) projection, like the main view, with north up.
 
-//	The servers, which the tests may point to folders of their own (file URLs).
-NSString	*gDeepFieldSkyMapServer	= @"https://alasky.cds.unistra.fr",
-			*gDeepFieldNameServer	= @"https://cds.unistra.fr";
+//	The server of the sky maps, which the tests may point to a folder of their own (a file URL).
+NSString	*gDeepFieldSkyMapServer	= @"https://alasky.cds.unistra.fr";
+
+//	The services that find a place by its name, in the order in which they are asked until one of them does (version 6.3.18):
+//	Sesame at CDS, its mirror at the Inter-University Institute for Data Intensive Astronomy in South Africa, and the name lookup
+//	of NED, the NASA/IPAC Extragalactic Database.  Sesame asks SIMBAD first, and NED and VizieR only when SIMBAD doesn't know the
+//	name (SNV).  NED's own lookup needs nothing of CDS's, but it knows little of the Milky Way, and for a name that two galaxies
+//	share, such as M 51, it gives the place between them.
+//
+//	CDS tells on its pages (notice of 7 December 2026) of a cybersecurity incident.  On 1 January 2027 its own Sesame sent every
+//	question on to its mirror at Harvard, which sent it on to itself without an end.  The mirror in South Africa answered after
+//	2 to 10 seconds, and NED within one.
+static const struct
+{
+	const char	*itsAddress,	//	which the name follows
+				*itsName;
+	bool		itsNEDFlag;		//	It answers as NED does, not as Sesame.
+}					gNameServices[NUM_NAME_SERVICES]	=
+{
+	{"https://cds.unistra.fr/cgi-bin/nph-sesame/SNV?",			"Sesame",							false},
+	{"https://vizier.idia.ac.za/viz-bin/nph-sesame/SNV?",		"Sesame's mirror in South Africa",	false},
+	{"https://ned.ipac.caltech.edu/srs/ObjectLookup?name=",		"NED",								true}
+};
+static unsigned int	gNameService	= 0;	//	the one of Sesame's that found a place last, which is asked first
+
+#define NAME_TIME_LIMIT		20.0	//	seconds without an answer, before the next one is asked
+#define CUTOUT_TIME_LIMIT	120.0	//	(a large cutout takes CDS a while)
 
 //	The credits are the copyright and acknowledgment that the maps' records at CDS gave on 13 December
 //	2026 (read by test 7 on GitHub's Mac), shortened as DeepFieldReadSkyMapRecord() shortens them;  the
@@ -1400,12 +1424,11 @@ static NSString *QueryText(NSString *aText)
 	return [aText stringByAddingPercentEncodingWithAllowedCharacters:theAllowed];
 }
 
-NSURL *DeepFieldSesameURL(
-	NSString	*aName)
+NSURL *DeepFieldNameURL(
+	NSString		*aName,
+	unsigned int	aService)	//	one of gNameServices[]
 {
-	//	Sesame's plain-text answer from all of its databases (A:  SIMBAD, NED and VizieR), whose line
-	//	"%J ra dec = ..." gives the position in degrees, as astropy asks it (SkyCoord.from_name()).
-	return [NSURL URLWithString:[NSString stringWithFormat:@"%@/cgi-bin/nph-sesame/A?%@", gDeepFieldNameServer, QueryText(aName)]];
+	return [NSURL URLWithString:[@(gNameServices[aService % NUM_NAME_SERVICES].itsAddress) stringByAppendingString:QueryText(aName)]];
 }
 
 bool DeepFieldReadSesameAnswer(
@@ -1413,6 +1436,8 @@ bool DeepFieldReadSesameAnswer(
 	double		*aRA,	//	output, degrees
 	double		*aDec)	//	output
 {
+	//	Sesame's plain-text answer, whose line "%J ra dec = ..." gives the position in degrees, as astropy reads it
+	//	(SkyCoord.from_name()).
 	NSScanner	*theScanner;
 	double		theRA,
 				theDec;
@@ -1432,6 +1457,57 @@ bool DeepFieldReadSesameAnswer(
 			}
 		}
 	return false;
+}
+
+static bool ReadNEDLookup(
+	NSData	*anAnswer,
+	double	*aRA,			//	output, degrees
+	double	*aDec,			//	output
+	bool	*anAnswerFlag)	//	output
+{
+	//	NED's answer as JSON, whose "Preferred" has the "Position" with "RA" and "Dec" in degrees when its "ResultCode" is 3.
+	//	The codes 0 to 2 are for what isn't a name, a name of several objects, and a name that NED doesn't know
+	//	(https://ned.ipac.caltech.edu/Documents/Guides/Interface/ObjectLookup, read 1 January 2027).
+	id		theAnswer	= (anAnswer != nil ? [NSJSONSerialization JSONObjectWithData:anAnswer options:0 error:NULL] : nil),
+			theObject,
+			thePosition,
+			theRA,
+			theDec;
+
+	if ( ! [theAnswer isKindOfClass:[NSDictionary class]] || ! [theAnswer[@"ResultCode"] isKindOfClass:[NSNumber class]])
+		return false;
+	*anAnswerFlag	= true;
+	theObject		= theAnswer[@"Preferred"];
+	thePosition		= ([theObject	isKindOfClass:[NSDictionary class]]	? theObject[@"Position"]	: nil);
+	theRA			= ([thePosition	isKindOfClass:[NSDictionary class]]	? thePosition[@"RA"]		: nil);
+	theDec			= ([thePosition	isKindOfClass:[NSDictionary class]]	? thePosition[@"Dec"]		: nil);
+	if ( ! [theRA isKindOfClass:[NSNumber class]] || ! [theDec isKindOfClass:[NSNumber class]]
+	 || ! ([theRA doubleValue] >= 0.0 && [theRA doubleValue] <= 360.0 && fabs([theDec doubleValue]) <= 90.0))
+		return false;
+	*aRA	= fmod([theRA doubleValue], 360.0);
+	*aDec	= [theDec doubleValue];
+	return true;
+}
+
+bool DeepFieldReadNameAnswer(
+	NSData			*anAnswer,
+	unsigned int	aService,		//	one of gNameServices[], which gave it
+	double			*aRA,			//	output, degrees
+	double			*aDec,			//	output
+	bool			*anAnswerFlag)	//	output:  true for an answer of that service, if only that it knows no such place, and false
+									//				for anything else, such as a page that says that it's away
+{
+	NSString	*theText;
+
+	*aRA			= NAN;
+	*aDec			= NAN;
+	*anAnswerFlag	= false;
+	if (gNameServices[aService % NUM_NAME_SERVICES].itsNEDFlag)
+		return ReadNEDLookup(anAnswer, aRA, aDec, anAnswerFlag);
+	theText = (anAnswer != nil ? [[NSString alloc] initWithData:anAnswer encoding:NSUTF8StringEncoding] : nil);
+	theText = [theText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	*anAnswerFlag = ([theText hasPrefix:@"#"] || [theText hasPrefix:@"%"]);
+	return DeepFieldReadSesameAnswer(theText, aRA, aDec);
 }
 
 NSURL *DeepFieldSkyMapRecordURL(
@@ -1643,6 +1719,7 @@ static NSString *AnswerExcerpt(NSData *aData)
 	NSURLSession			*itsSession;
 	NSURLSessionDataTask	*itsTask;
 	bool					itsCancelledFlag;
+	unsigned int			itsFirstNameService;	//	which it asks first (version 6.3.18)
 	void					(^itsStatus)(NSString *aStatus);
 	void					(^itsCompletion)(NSString *anError);
 }
@@ -1664,9 +1741,10 @@ static NSString *AnswerExcerpt(NSData *aData)
 	return self;
 }
 
-- (void)load:(NSURL *)aURL then:(void (^)(NSData *aData, NSInteger aStatus, NSString *anError))aNext
+- (void)load:(NSURL *)aURL within:(NSTimeInterval)aTimeLimit then:(void (^)(NSData *aData, NSInteger aStatus, NSString *anError))aNext
 {
-	//	The answer at aURL, on the main queue:  its bytes and HTTP status, or why there's none.
+	//	The answer at aURL, on the main queue:  its bytes and HTTP status, or why there's none.  aTimeLimit is how long
+	//	nothing may come, in seconds.
 	__weak DeepFieldCutoutRequest	*theRequest	= self;
 	void							(^theDone)(NSData *, NSInteger, NSString *) =
 	^(NSData *aData, NSInteger aStatus, NSString *anError)
@@ -1680,6 +1758,7 @@ static NSString *AnswerExcerpt(NSData *aData)
 		});
 	};
 	NSURLSessionConfiguration	*theConfiguration;
+	NSURLRequest				*theURLRequest;
 
 	[_requested addObject:aURL];
 	if (_loader != nil)
@@ -1690,10 +1769,11 @@ static NSString *AnswerExcerpt(NSData *aData)
 	if (itsSession == nil)
 	{
 		theConfiguration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-		[theConfiguration setTimeoutIntervalForRequest:120.0];	//	a large cutout takes CDS a while
+		[theConfiguration setTimeoutIntervalForRequest:CUTOUT_TIME_LIMIT];
 		itsSession = [NSURLSession sessionWithConfiguration:theConfiguration];
 	}
-	itsTask = [itsSession dataTaskWithURL:aURL completionHandler:^(NSData *aData, NSURLResponse *aResponse, NSError *anError)
+	theURLRequest = [NSURLRequest requestWithURL:aURL cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:aTimeLimit];
+	itsTask = [itsSession dataTaskWithRequest:theURLRequest completionHandler:^(NSData *aData, NSURLResponse *aResponse, NSError *anError)
 	{
 		theDone(aData, [aResponse isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *) aResponse statusCode] : 200,
 				anError != nil ? [anError localizedDescription] : nil);
@@ -1743,27 +1823,46 @@ static NSString *AnswerExcerpt(NSData *aData)
 
 - (void)findPlace
 {
-	//	A name, found by Sesame, which asks SIMBAD, NED and VizieR.
-	[self status:[NSString stringWithFormat:@"Finding “%@” with Sesame…", _place]];
-	[self load:DeepFieldSesameURL(_place) then:^(NSData *aData, NSInteger aStatus, NSString *anError)
-	{
-		double	theRA,
-				theDec;
+	//	A name, which Sesame or NED finds.
+	itsFirstNameService = gNameService;
+	[self askNameService:0 answered:false error:nil];
+}
 
-		if (anError != nil || aStatus != 200)
-			[self finish:[NSString stringWithFormat:@"Sesame, CDS's service that finds places by name, couldn't be reached (%@).  "
-													@"Type the place's coordinates instead, or try again later.",
-													anError != nil ? anError : [NSString stringWithFormat:@"HTTP status %ld", (long) aStatus]]];
+- (void)askNameService:(unsigned int)aNumAsked answered:(bool)anAnsweredFlag error:(NSString *)anError
+{
+	//	When a service can't be reached, or doesn't know the name, the next one is asked (version 6.3.18).  aNumAsked of them
+	//	have been asked so far, anAnsweredFlag says whether any has answered, and anError why the first that didn't has not.
+	const unsigned int	theService	= (aNumAsked == 0 ? itsFirstNameService : aNumAsked <= itsFirstNameService ? aNumAsked - 1 : aNumAsked);
+
+	if (aNumAsked >= NUM_NAME_SERVICES)
+	{
+		if (anAnsweredFlag)
+			[self finish:[NSString stringWithFormat:@"Found no place called “%@”.  "
+													@"Check its spelling (such as M 51, NGC 1365 or Abell 2744), or type its coordinates.", _place]];
 		else
-		if ( ! DeepFieldReadSesameAnswer([[NSString alloc] initWithData:aData encoding:NSUTF8StringEncoding], &theRA, &theDec) )
-			[self finish:[NSString stringWithFormat:@"Sesame found no place called “%@”.  "
-													@"Check its spelling (such as M 51, NGC 1365 or Abell 2744), or type its coordinates.", self->_place]];
-		else
+			[self finish:[NSString stringWithFormat:@"The services that find places by name couldn't be reached (%@).  "
+													@"Type the place's coordinates instead, or try again later.", anError]];
+		return;
+	}
+	[self status:[NSString stringWithFormat:@"Finding “%@” with %s…", _place, gNameServices[theService].itsName]];
+	[self load:DeepFieldNameURL(_place, theService) within:NAME_TIME_LIMIT then:^(NSData *aData, NSInteger aStatus, NSString *aNewError)
+	{
+		double		theRA,
+					theDec;
+		bool		theAnswerFlag	= false;
+		NSString	*theError;
+
+		if (aNewError == nil && aStatus == 200 && DeepFieldReadNameAnswer(aData, theService, &theRA, &theDec, &theAnswerFlag))
 		{
+			if ( ! gNameServices[theService].itsNEDFlag)
+				gNameService = theService;
 			self->_ra	= theRA;
 			self->_dec	= theDec;
 			[self readRecord];
+			return;
 		}
+		theError = (aNewError != nil ? aNewError : aStatus != 200 ? [NSString stringWithFormat:@"HTTP status %ld", (long) aStatus] : @"no proper answer came");
+		[self askNameService:aNumAsked + 1 answered:(anAnsweredFlag || theAnswerFlag) error:(anError != nil ? anError : theError)];
 	}];
 }
 
@@ -1772,7 +1871,7 @@ static NSString *AnswerExcerpt(NSData *aData)
 	//	The map's record, for its title and credit, and to know that the map exists.  A record that
 	//	can't be had isn't an error:  hips2fits answers for itself.
 	[self status:@"Reading the sky map's record at CDS…"];
-	[self load:DeepFieldSkyMapRecordURL(_map) then:^(NSData *aData, NSInteger aStatus, NSString *anError)
+	[self load:DeepFieldSkyMapRecordURL(_map) within:CUTOUT_TIME_LIMIT then:^(NSData *aData, NSInteger aStatus, NSString *anError)
 	{
 		NSString	*theError,
 					*theTitle,
@@ -1796,7 +1895,7 @@ static NSString *AnswerExcerpt(NSData *aData)
 - (void)cutOut
 {
 	[self status:[NSString stringWithFormat:@"Asking CDS for the picture, %u × %u pixels…", _width, _height]];
-	[self load:DeepFieldCutoutURL(_map, _ra, _dec, _fieldOfView, _width, _height) then:^(NSData *aData, NSInteger aStatus, NSString *anError)
+	[self load:DeepFieldCutoutURL(_map, _ra, _dec, _fieldOfView, _width, _height) within:CUTOUT_TIME_LIMIT then:^(NSData *aData, NSInteger aStatus, NSString *anError)
 	{
 		NSString	*theError;
 
