@@ -103,7 +103,12 @@ NSData *SavedViewPicture(
 {
 	NSDictionary			*theNoCache;
 	CGImageSourceRef		theSource;
-	CGImageRef				thePicture;
+	CGImageRef				theWholeView,
+							thePicture	= NULL;
+	size_t					theWidth,
+							theHeight;
+	double					theFactor;
+	CGContextRef			theContext;
 	CFMutableDataRef		theJPEG;
 	CGImageDestinationRef	theDestination;
 	bool					theSuccess	= false;
@@ -113,17 +118,36 @@ NSData *SavedViewPicture(
 
 	//	Modified January 2027 (version 6.3.18):  each picture is made only once, so the Mac needn't keep
 	//	its pixels for another time.  (It kept those of the whole view, 8 bytes for each, after every note
-	//	and every saved view, until it was short of memory.)
+	//	and every saved view, until it was short of memory.  On a Mac with an Intel processor and macOS 15
+	//	CGImageSourceCreateThumbnailAtIndex() keeps them even when it is told not to, so the smaller picture
+	//	is drawn here, as that function draws it.)
 	theNoCache	= @{(__bridge NSString *) kCGImageSourceShouldCache: @NO};
 	theSource	= CGImageSourceCreateWithData((__bridge CFDataRef) aPNG, (__bridge CFDictionaryRef) theNoCache);
 	if (theSource == NULL)
 		return nil;
-	thePicture = CGImageSourceCreateThumbnailAtIndex(theSource, 0, (__bridge CFDictionaryRef) @{
-					(__bridge NSString *) kCGImageSourceShouldCache:					@NO,
-					(__bridge NSString *) kCGImageSourceCreateThumbnailFromImageAlways:	@YES,
-					(__bridge NSString *) kCGImageSourceCreateThumbnailWithTransform:	@YES,
-					(__bridge NSString *) kCGImageSourceThumbnailMaxPixelSize:			@(SAVED_VIEW_PICTURE_SIZE)});
+	theWholeView = CGImageSourceCreateImageAtIndex(theSource, 0, (__bridge CFDictionaryRef) theNoCache);
 	CFRelease(theSource);
+	if (theWholeView == NULL)
+		return nil;
+
+	theWidth	= CGImageGetWidth (theWholeView);
+	theHeight	= CGImageGetHeight(theWholeView);
+	theFactor	= (double) SAVED_VIEW_PICTURE_SIZE / (double) MAX(MAX(theWidth, theHeight), (size_t) 1);
+	if (theFactor < 1.0)	//	a picture never gets larger than the view
+	{
+		theWidth	= (size_t) MAX(1.0, round(theFactor * (double) theWidth ));
+		theHeight	= (size_t) MAX(1.0, round(theFactor * (double) theHeight));
+	}
+	theContext = CGBitmapContextCreate(	NULL, theWidth, theHeight, 8, 0, CGImageGetColorSpace(theWholeView),
+										(CGBitmapInfo) kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Host);
+	if (theContext != NULL)
+	{
+		CGContextSetInterpolationQuality(theContext, kCGInterpolationHigh);
+		CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, (CGFloat) theWidth, (CGFloat) theHeight), theWholeView);
+		thePicture = CGBitmapContextCreateImage(theContext);
+		CGContextRelease(theContext);
+	}
+	CGImageRelease(theWholeView);
 	if (thePicture == NULL)
 		return nil;
 
