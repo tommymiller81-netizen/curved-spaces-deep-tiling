@@ -96,7 +96,8 @@ typedef NS_ENUM(NSInteger, RoundButtonKind)
 @interface CurvedSpacesScaledView : NSView
 - (instancetype)initWithView:(NSView *)aView factor:(CGFloat)aFactor;
 - (void)fit;	//	after the view has taken another size by itself
-- (void)takeOffPixels;	//	before the program lays the views in it out anew, if it reads their frames or a view around them changes its size
+- (void)takeOffPixels;	//	before the program lays the views in it out anew:  it reads and sets their own frames then.  (A view that gets a frame
+						//		while it stands on the pixels counts as unchanged if that is the very one that it stands on, and keeps its old own one.)
 - (void)putOnPixels;	//	after that
 @property (nonatomic) CGFloat				factor;
 @property (nonatomic) BOOL					keepsSize;

@@ -2624,6 +2624,8 @@ static bool HornBuildProgress(
 	[itsDeepTilingTimer invalidate];
 	itsDeepTilingTimer = nil;
 	itsMainWindowClosing = true;	//	version 6.3.1:  so that the panel isn't remembered as hidden
+	[itsPanelMinder panelToggledByUser];	//	version 6.3.18:  a panel that stepped aside doesn't come back as the Deep Field window closes below,
+	[itsMapsMinder panelToggledByUser];		//		and neither do the maps
 	[itsDeepTilingPanel close];
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowWillCloseNotification object:itsDeepTilingPanel];
 	[itsDeepField closeWindow];	//	version 6.1

@@ -1276,6 +1276,7 @@ static void TestPlaces(void)
 								*thePixelFrames	= [NSMutableArray array];
 	NSUInteger					i,
 								j;
+	NSRect						thePixelPlace;
 	NSString					*theWhen;
 	void						(^CheckPlaces)(NSString *);
 
@@ -1381,6 +1382,20 @@ static void TestPlaces(void)
 	CHECK(FramesMatch([[theCard body] frame], NSMakeRect(0.0, 0.0, 177.0, 47.0)), @"what is in the part with a title has followed it (%@)", NSStringFromRect([[theCard body] frame]));
 	CHECK(FramesMatch(OwnFrame(theHeading), NSOffsetRect(NSMakeRect(NSMinX(theHeadingFrame), NSMinY(theHeadingFrame), NSWidth(theHeadingFrame) - 4.0, NSHeight(theHeadingFrame)), 0.0, 2.0)),
 		@"and so has its title (%@, was %@)", NSStringFromRect(OwnFrame(theHeading)), NSStringFromRect(theHeadingFrame));
+
+	//	In a layout the program may give a view the very place that it has on the pixels already.  That is its own one from then on.
+	thePixelPlace = [theButton frame];
+	CHECK(fabs(NSMinX(thePixelPlace) - 15.0) > 0.01 && fabs(NSMinY(thePixelPlace) - 103.0) > 0.01, @"the button's place on the pixels is another than its own (%@)",
+		NSStringFromRect(thePixelPlace));
+	[theScaled takeOffPixels];
+	[theButton setFrameOrigin:thePixelPlace.origin];
+	[theScaled putOnPixels];
+	CHECK(FramesMatch(OwnFrame(theButton), NSMakeRect(NSMinX(thePixelPlace), NSMinY(thePixelPlace), 91.0, LOOK_PILL_HEIGHT)) && LiesOnPixels(theButton),
+		@"given the place that it has on the pixels, it has that as its own (%@, on the pixels %@)", NSStringFromRect(OwnFrame(theButton)), NSStringFromRect(thePixelPlace));
+	[theScaled takeOffPixels];
+	[theButton setFrameOrigin:NSMakePoint(15.0, 103.0)];
+	[theScaled putOnPixels];
+	CheckPlaces(@"and given its former one again");
 
 	//	another page of the tabs, and what scrolls
 	[theTabs selectTabViewItemAtIndex:1];

@@ -15,7 +15,8 @@
 //		-	opens every menu and goes through its items with the arrow keys, which explain themselves too;
 //		-	clicks every on/off button twice.  The first click turns it on (or off), and its color or its
 //			name shows that;  the second brings every setting, every window and the view back to what they
-//			were.  Each click hides the explanation, and a move of the pointer brings it back;
+//			were.  Each click hides the explanation, and a move of the pointer brings it back.  The Deep Field
+//			window also comes and goes while another window than the main one is in front (version 6.3.18);
 //		-	gives a command another key in the Settings window, step by step;
 //		-	writes notes, while the view stands still, keeps one for later and copies another, and goes back
 //			to the view of the first (version 6.3.17);
@@ -2867,6 +2868,42 @@ static void TestMissingFields(NSWindow *aWindow)
 	}
 }
 
+static void TestBarPlaces(NSWindow *aWindow)
+{
+	//	The Deep Field window's controls stand in rows, at whole points from the left and from the top of their bar, in their own
+	//	measures, in which the bar shows larger or smaller as the window's size allows.  A control that kept its place of another
+	//	size, because the new one happened to be where it stood on the screen's pixels already, would be a part of a point away.
+	const NSSize				theSizes[]	= {{720.0, 560.0}, {640.0, 609.0}, {480.0, 480.0}, {900.0, 640.0}, {600.0, 640.0}, {1000.0, 500.0}, {640.0, 609.0}};
+	const NSRect				theOldFrame	= [aWindow frame];
+	NSView						*theBar		= [Field() bar];
+	NSMutableArray<NSString *>	*theFaults;
+	size_t						i,
+								j;
+
+	gWhere = @"the rows of the Deep Field window's controls";
+	for (i = 0; i < sizeof(theSizes)/sizeof(theSizes[0]); i++)
+	{
+		[aWindow setContentSize:theSizes[i]];
+		RunFor(0.05);
+		theFaults = [NSMutableArray array];
+		for (NSView *theControl in [theBar subviews])
+		{
+			const NSRect	theFrame		= OwnFrame(theControl);
+			const CGFloat	theMeasures[4]	= {NSMinX(theFrame), NSHeight([theBar bounds]) - NSMaxY(theFrame), NSWidth(theFrame), NSHeight(theFrame)};
+
+			for (j = 0; j < 4 && fabs(theMeasures[j] - round(theMeasures[j])) < 1.0e-3; j++)
+				;
+			if (j < 4)
+				[theFaults addObject:[NSString stringWithFormat:@"%@ is %.3f from the left and %.3f from the top, %.3f × %.3f points", NameOf(theControl),
+					theMeasures[0], theMeasures[1], theMeasures[2], theMeasures[3]]];
+		}
+		CHECK([[theBar subviews] count] > 10 && [theFaults count] == 0, @"with %.0f × %.0f points, %lu of %lu stand off their place:  %@", theSizes[i].width, theSizes[i].height,
+			(unsigned long) [theFaults count], (unsigned long) [[theBar subviews] count], FirstOf(theFaults));
+	}
+	[aWindow setFrame:theOldFrame display:YES];
+	RunFor(0.1);
+}
+
 static void TestDeepField(void)
 {
 	DeepFieldLibrary	*theLibrary	= [DeepFieldLibrary sharedLibrary];
@@ -2959,6 +2996,7 @@ static void TestDeepField(void)
 	[Field() removeOpenedImage];
 	RunFor(0.3);
 	ShowField(@"HUDF_2004");
+	TestBarPlaces(theWindow);
 	CheckSmallest(theWindow, nil);
 }
 
@@ -4535,6 +4573,33 @@ static void TestSyntheticField(void)
 	RunFor(0.5);
 }
 
+static void TestOtherInFront(NSWindow *aWindow)
+{
+	//	The Deep Tiling panel and the maps step aside for the Deep Field window, and are back once it has gone:  when another of
+	//	the program's windows was in front before it came (the Mac brings the main window forward then), and when one is in front
+	//	of it as it closes with its red button (that one stays in front, and keeps the keyboard;  mended in version 6.3.18).
+	gWhere = @"the menus' on/off items";
+	CHECK([aWindow isVisible], @"a window is there to be in front");
+	[aWindow makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	CHECK([aWindow isKeyWindow] && [PanelNow() isVisible] && [[Maps() window] isVisible], @"“%@” is in front, and the panel and the maps show", [aWindow title]);
+	ChooseTwice(@selector(commandDeepField:), -1, [NSString stringWithFormat:@"commandDeepField:, with “%@” in front before", [aWindow title]]);
+	fprintf(stderr, "explanations:  note:  once the Deep Field window has closed, “%s” is in front, where “%s” was before\n", [[[NSApp keyWindow] title] UTF8String],
+		[[aWindow title] UTF8String]);
+
+	gWhere = [NSString stringWithFormat:@"the Deep Field window behind “%@”", [aWindow title]];
+	ChooseCommand(@selector(commandDeepField:));
+	CHECK([[Field() window] isKeyWindow] && ! [PanelNow() isVisible] && ! [[Maps() window] isVisible], @"the panel and the maps step aside for it");
+	[aWindow makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	CHECK([aWindow isKeyWindow] && ! [PanelNow() isVisible] && ! [[Maps() window] isVisible], @"and stay so while another window is in front of it");
+	[[Field() window] performClose:nil];
+	WaitUntil(1.0, ^{ return (bool) ([PanelNow() isVisible] && [[Maps() window] isVisible]); });
+	CHECK( ! [[Field() window] isVisible] && [PanelNow() isVisible] && [[Maps() window] isVisible], @"closed with its red button, it's gone (%s), and the panel (%s) and the maps (%s) are back",
+		([[Field() window] isVisible] ? "no" : "yes"), ([PanelNow() isVisible] ? "yes" : "no"), ([[Maps() window] isVisible] ? "yes" : "no"));
+	CHECK([aWindow isKeyWindow], @"and the keyboard stays with the window in front (“%@”)", [[NSApp keyWindow] title]);
+}
+
 static void TestMenus(void)
 {
 	const SEL			theActions[]	=
@@ -4547,6 +4612,7 @@ static void TestMenus(void)
 	};
 	NSMenu				*theMenu;
 	NSMutableArray		*theHelpTags	= [NSMutableArray array];
+	bool				thePanelFlag;
 	size_t				i;
 
 	for (NSMenuItem *theItem in [[NSApp mainMenu] itemArray])
@@ -4565,6 +4631,24 @@ static void TestMenus(void)
 	for (NSMenuItem *theItem in [theMenu itemArray])
 		if ([theItem action] == @selector(commandHelp:))
 			[theHelpTags addObject:@([theItem tag])];
+
+	//	The Deep Field window again, with Saved Views and with How to Fly in front
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.2);
+	thePanelFlag = [PanelNow() isVisible];
+	if ( ! thePanelFlag )
+		ChooseCommand(@selector(commandDeepTilingPanel:));
+	ChooseCommand(@selector(commandMaps:));
+	ChooseCommand(@selector(commandSavedViews:));
+	TestOtherInFront([[CurvedSpacesSavedViews sharedViews] window]);
+	ChooseCommand(@selector(commandSavedViews:));
+	ChooseItem([theMenu itemWithTitle:@"How to Fly"]);
+	TestOtherInFront([(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow]);
+	ChooseItem([theMenu itemWithTitle:@"How to Fly"]);
+	ChooseCommand(@selector(commandMaps:));
+	if ( ! thePanelFlag )
+		ChooseCommand(@selector(commandDeepTilingPanel:));
+
 	gWhere = @"the Help menu";
 	CHECK([theHelpTags count] > 0, @"it has pages");
 	for (NSNumber *theTag in theHelpTags)

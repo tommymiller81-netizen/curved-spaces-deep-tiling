@@ -28,7 +28,9 @@
 //		windows, that the panel hides, goes behind the Deep Field window or stays in front while that is the
 //		key window, as chosen, and comes back as it was when the main window is;  that a panel the user hid
 //		or showed (Command-D) is the user's;  that a change of the setting while the panel is aside puts it
-//		back;  and that the Downloads window no longer floats over the program's other windows;
+//		back;  that the Downloads window no longer floats over the program's other windows;  and since version
+//		6.3.18 that the panel also comes back when the Deep Field window closes or goes into the Dock while
+//		another window is in front of it;
 //	-	since version 6.3.13, the window's row for the main view's synthetic deep field:  its checkbox and
 //		buttons with a main view that has such a field and with one that hasn't, what each asks of the main
 //		window, that the two sliders set the main view's brightness and stretch while the field shows (and
@@ -1006,7 +1008,7 @@ static void TestPanelStepsAside(void)
 	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 	theMain		= [[TestStandInWindow alloc] initWithContentRect:NSMakeRect(100.0, 100.0, 640.0, 420.0) styleMask:theStyle
 													backing:NSBackingStoreBuffered defer:NO];
-	theField	= [[TestStandInWindow alloc] initWithContentRect:NSMakeRect(300.0, 160.0, 640.0, 420.0) styleMask:theStyle
+	theField	= [[TestStandInWindow alloc] initWithContentRect:NSMakeRect(300.0, 160.0, 640.0, 420.0) styleMask:(theStyle | NSWindowStyleMaskMiniaturizable)
 													backing:NSBackingStoreBuffered defer:NO];
 	thePanel	= [[TestStandInPanel alloc] initWithContentRect:NSMakeRect(500.0, 220.0, 260.0, 360.0)
 													styleMask:(theStyle | NSWindowStyleMaskUtilityWindow)
@@ -1097,6 +1099,54 @@ static void TestPanelStepsAside(void)
 	//	Other windows' turns in front change nothing.
 	BecameKey(theDownloads);
 	Check([thePanel isVisible] && ! [m panelSteppedAside], @"another window in front changes nothing");
+
+	//	Since version 6.3.18:  the Deep Field window closes, or goes into the Dock, while another window is in front of it,
+	//	which stays there.  The panel comes back all the same.
+	for (DeepFieldPanelChoice c = DeepFieldPanelHides; c <= DeepFieldPanelGoesBehind; c++)
+	{
+		DeepFieldSetPanelChoice(c);
+		[theField orderFront:nil];
+		BecameKey(theField);
+		BecameKey(theDownloads);
+		Check([m panelSteppedAside], [NSString stringWithFormat:@"%@:  aside once more, also with another window in front of the Deep Field window", ChoiceName(c)]);
+		[theField close];
+		Check(WaitFor(^bool{ return ! [m panelSteppedAside]; }, 2.0) && [thePanel isVisible] && [thePanel isFloatingPanel] && ! [thePanel isKeyWindow],
+			[NSString stringWithFormat:@"%@:  the Deep Field window closed behind that one, the panel is back, floating, and doesn't take the keys", ChoiceName(c)]);
+	}
+	DeepFieldSetPanelChoice(DeepFieldPanelHides);
+	[theField orderFront:nil];
+	BecameKey(theField);
+	[theDownloads close];
+	RunFor(0.2);
+	Check( ! [thePanel isVisible] && [m panelSteppedAside], @"hide:  another window's closing doesn't bring it back");
+	[theField close];
+	[theField orderFront:nil];
+	RunFor(0.2);
+	Check( ! [thePanel isVisible] && [m panelSteppedAside], @"hide:  a Deep Field window that is there again at once keeps it aside");
+	[theField miniaturize:nil];
+	if ( ! WaitFor(^bool{ return [theField isMiniaturized]; }, 5.0) )
+		printf("    note:  this Mac didn't put the window in the Dock, so the check of a minimized Deep Field window wasn't made\n");
+	else
+	{
+		Check(WaitFor(^bool{ return ! [m panelSteppedAside]; }, 2.0) && [thePanel isVisible], @"hide:  the Deep Field window in the Dock, the panel is back");
+		[theField deminiaturize:nil];
+		(void) WaitFor(^bool{ return ! [theField isMiniaturized] && [theField isVisible]; }, 5.0);
+	}
+	[thePanel orderOut:nil];
+	[m panelToggledByUser];
+	BecameKey(theField);
+	[theField close];
+	RunFor(0.2);
+	Check( ! [thePanel isVisible], @"a panel that the user hid doesn't come back when the Deep Field window closes");
+	[theField orderFront:nil];
+	[thePanel orderFront:nil];
+	[m panelToggledByUser];
+	BecameKey(theField);
+	Check([m panelSteppedAside], @"hide:  aside, before the main window goes");
+	[theMain orderOut:nil];
+	[theField close];
+	RunFor(0.2);
+	Check( ! [thePanel isVisible], @"and without the main window it doesn't come back either");
 
 	m = nil;
 	for (NSWindow *w in @[thePanel, theField, theMain])

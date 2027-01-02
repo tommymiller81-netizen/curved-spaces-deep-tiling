@@ -5543,12 +5543,16 @@ static CGFloat WidthForNames(
 					theTextHeight	= fmax(HeightOfLabel(_infoText, theTextWidth), INFO_HEIGHT - 10.0),
 					theInfoHeight	= ceil(theInfoFactor * (theTextHeight + 10.0) - 1.0e-6);
 
+	[itsBarFrame takeOffPixels];	//	so that each control gets its own place, also where that is the one on the screen's pixels already
+	[itsInfoFrame takeOffPixels];
 	[itsBarFrame setFactor:theFactor];
 	[itsBarFrame setFrame:NSMakeRect(0.0, theSize.height - theBarHeight, theSize.width, theBarHeight)];
 	[self placeControls];
 	[itsInfoFrame setFactor:theInfoFactor];
 	[itsInfoFrame setFrame:NSMakeRect(0.0, 0.0, theSize.width, theInfoHeight)];
 	[_infoText setFrame:NSMakeRect(BAR_MARGIN, theInfoHeight / theInfoFactor - 5.0 - theTextHeight, theTextWidth, theTextHeight)];
+	[itsBarFrame putOnPixels];
+	[itsInfoFrame putOnPixels];
 	[_fieldView setFrame:NSMakeRect(0.0, theInfoHeight, theSize.width, fmax(theSize.height - theBarHeight - theInfoHeight, 0.0))];
 }
 
@@ -9134,6 +9138,8 @@ void DeepFieldSetPanelChoice(
 		itsMainWindow	= aMainWindow;
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowBecameKey:)
 													 name:NSWindowDidBecomeKeyNotification object:nil];
+		for (NSNotificationName theName in @[NSWindowWillCloseNotification, NSWindowDidMiniaturizeNotification])
+			[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowGoes:) name:theName object:nil];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(choiceChanged:)
 													 name:DeepFieldPanelChoiceChangedNotification object:nil];
 	}
@@ -9155,6 +9161,29 @@ void DeepFieldSetPanelChoice(
 		[self fieldWindowBecameKey];
 	else
 	if (theWindow == itsMainWindow)
+		[self mainWindowBecameKey];
+}
+
+- (void)windowGoes:(NSNotification *)aNotification
+{
+	//	Added January 2027 (version 6.3.18):  the Deep Field window closes, or has gone into the Dock.  If it was in front,
+	//	the Mac brings the main window forward, past Saved Views or any other window of the program that waited behind it
+	//	(those are panels, which an application can't have as its main window), and the panel comes back with that, as before.
+	//	But if such a window was in front of it, that stays in front, and the panel stayed away until the main window was.
+	NSWindow	*theField	= _fieldWindow;
+
+	if (theField != nil && [aNotification object] == theField)
+		[self performSelector:@selector(fieldWindowHasGone) withObject:nil afterDelay:0.0 inModes:@[NSRunLoopCommonModes]];
+}
+
+- (void)fieldWindowHasGone
+{
+	NSWindow	*theField	= _fieldWindow,
+				*theMain	= itsMainWindow;
+
+	if ([theField isVisible] && ! [theField isMiniaturized])	//	it's there again already
+		return;
+	if ([theMain isVisible] || [theMain isMiniaturized])	//	(not when the main window closes, and the panel with it)
 		[self mainWindowBecameKey];
 }
 
@@ -9223,9 +9252,9 @@ void DeepFieldSetPanelChoice(
 	NSArray<NSArray *>	*theChoices	=
 	@[
 		@[@(DeepFieldPanelHides),		@"Hide the Deep Tiling Panel",
-			@"Hides the panel and the maps while the Deep Field window is in front. Click the main window to bring them back."],
+			@"Hides the panel and the maps while the Deep Field window is in front. They come back when you click the main window or close the Deep Field window."],
 		@[@(DeepFieldPanelGoesBehind),	@"Put the Deep Tiling Panel Behind It",
-			@"Puts the panel and the maps behind the Deep Field window while that is in front. Click the main window to bring them to the front again."],
+			@"Puts the panel and the maps behind the Deep Field window while that is in front. They come to the front again when you click the main window or close the Deep Field window."],
 		@[@(DeepFieldPanelStays),		@"Keep the Deep Tiling Panel in Front",
 			@"Keeps the panel and the maps in front of every window of the program. Use it to change settings while you look at a field."]
 	];

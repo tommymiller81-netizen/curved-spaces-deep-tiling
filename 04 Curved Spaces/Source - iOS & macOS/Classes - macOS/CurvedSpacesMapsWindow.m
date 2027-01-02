@@ -585,10 +585,12 @@ static bool SetText(	//	returns true if the text has changed
 					theHeight	= itsLayout.itsTextRect.itsHeight;
 	unsigned int	i			= LookSizeIndex(ChosenLookFactor());
 
+	[itsTextFrame takeOffPixels];	//	so that each part gets its own place, also where that is the one on the screen's pixels already
 	while ( ! [self layOutTextInWidth:theWidth/gLookSizes[i].itsFactor height:theHeight/gLookSizes[i].itsFactor] && i > 0)
 		i--;
 	[itsTextFrame setFrame:NSMakeRect(itsLayout.itsTextRect.itsLeft + MAPS_TEXT_MARGIN, itsLayout.itsTextRect.itsTop, theWidth, theHeight)];
 	[itsTextFrame setFactor:gLookSizes[i].itsFactor];
+	[itsTextFrame putOnPixels];
 }
 
 - (bool)layOutTextInWidth:(CGFloat)aWidth height:(CGFloat)aHeight	//	returns whether all of it has room
