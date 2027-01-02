@@ -134,6 +134,7 @@ static unsigned int					gNumChecks		= 0,
 									gNumRandomSteps	= 0;	//	how many sizes, tabs and scrolled places of windows were tried at random
 static NSHashTable<NSView *>		*gVisited		= nil;	//	the controls that the pointer has rested on
 static NSMutableSet<NSString *>		*gVisitedKinds	= nil;	//		and what they were (see KindOf()), for a window that makes its controls anew
+static NSHashTable<NSWindow *>		*gClosedSheets	= nil;	//	those of TestSheetsInFront(), if they're still there:  the pointer visits others like them
 static double						gLongestItem	= 0.0;	//	the longest time until a menu's item explained itself
 static volatile double				gLastSign		= 0.0;	//	when the test last showed a sign of life
 static atomic_uint					gNumRequests;			//	how many requests the program has made of the internet
@@ -4093,6 +4094,12 @@ static void TestSheetsInFront(void)
 		theSheet = [theMain attachedSheet];
 		if (theSheet == nil)
 			continue;
+		if (theActions[i] != @selector(commandChooseSpace:))	//	(that one is made once and kept)
+		{
+			[gClosedSheets addObject:theSheet];
+			if ([theSheet isKindOfClass:[NSSavePanel class]] && [[(NSSavePanel *) theSheet accessoryView] window] != nil)
+				[gClosedSheets addObject:[[(NSSavePanel *) theSheet accessoryView] window]];
+		}
 		RunFor(1.0);
 		theInFront	= [[@[theSheet] arrayByAddingObjectsFromArray:theFloatingOnes] arrayByAddingObject:theMain];
 		theBehind	= [[theFloatingOnes arrayByAddingObject:theSheet] arrayByAddingObject:theMain];
@@ -5401,7 +5408,7 @@ static void TestNothingLeftOut(void)
 	gWhere = @"the whole program";
 	for (NSWindow *theWindow in [NSApp windows])
 	{
-		if ([theWindow ignoresMouseEvents])
+		if ([theWindow ignoresMouseEvents] || [gClosedSheets containsObject:theWindow])
 			continue;
 		theControls = [NSMutableArray array];
 		AddControls([theWindow contentView], true, theControls);
@@ -6375,6 +6382,7 @@ static void WatchLayouts(void)
 	gFolder		= [(NSString *) theFolder stringByStandardizingPath];
 	gVisited		= [NSHashTable weakObjectsHashTable];
 	gVisitedKinds	= [NSMutableSet set];
+	gClosedSheets	= [NSHashTable weakObjectsHashTable];
 	gLastSign		= theStart;
 	WatchForHang();
 	WatchLayouts();
@@ -6393,13 +6401,16 @@ static void WatchLayouts(void)
 		if ((theParts[i].itsLaunches & (1 << (theLaunch - 1))) == 0)
 			continue;
 		thePartStart = Now();
-		@try	//	(a part that fails doesn't keep the others from being tested)
+		@autoreleasepool	//	(so that what a part has closed goes away with it)
 		{
-			(*theParts[i].itsPart)();
-		}
-		@catch (NSException *anException)
-		{
-			CHECK(false, @"an exception:  %@:  %@", [anException name], [anException reason]);
+			@try	//	(a part that fails doesn't keep the others from being tested)
+			{
+				(*theParts[i].itsPart)();
+			}
+			@catch (NSException *anException)
+			{
+				CHECK(false, @"an exception:  %@:  %@", [anException name], [anException reason]);
+			}
 		}
 		gQuestionExpected	= false;
 		gSheetExpected		= false;

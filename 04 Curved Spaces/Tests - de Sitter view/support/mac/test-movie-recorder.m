@@ -40,6 +40,7 @@
 #define HANG_TIME		240.0	//	seconds
 #define SCREEN_RATE		60.0	//	pictures a second
 #define COLOR_ERROR		6		//	of 255, which H.264 may change the middle of a plain patch by
+#define MOVIE_TICK		(1.0 / 600.0)	//	seconds:  the Mac writes a movie's times as whole numbers of these
 
 static unsigned int	gChecks		= 0,
 					gFailures	= 0;
@@ -311,7 +312,7 @@ static void CheckMovie(
 	}
 	CHECK([theReader status] == AVAssetReaderStatusCompleted, @"%@:  it can be read to its end (%@)", aWhat, [[theReader error] localizedDescription]);
 	CHECK(theCount == [someTimes count], @"%@:  it has %u frames, not %lu", aWhat, theCount, (unsigned long) [someTimes count]);
-	CHECK(theWorstTime < 0.0001, @"%@:  each frame shows when it was drawn (%.6f seconds off)", aWhat, theWorstTime);
+	CHECK(theWorstTime < 0.501 * MOVIE_TICK, @"%@:  each frame shows when it was drawn (%.6f seconds off)", aWhat, theWorstTime);
 	CHECK(theWorstColor <= COLOR_ERROR, @"%@:  and has its colors (%d of 255 off)", aWhat, theWorstColor);
 	CHECK(NumFragments(aFile) == 0, @"%@:  it isn't in pieces any more (%u)", aWhat, NumFragments(aFile));
 	printf("    %s:  %u x %u, %u frames, %.3f seconds, %.2f MB;  a color is %d of 255 off at most, a time %.6f seconds\n", [aWhat UTF8String],
