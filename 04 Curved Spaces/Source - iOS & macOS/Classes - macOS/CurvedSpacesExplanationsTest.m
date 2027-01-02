@@ -5663,7 +5663,7 @@ static void TestSavePanels(void)
 		RunFor(2.0);
 		CHECK([ControlsIn([thePanel accessoryView]) count] > 1, @"it has the program's own controls");
 		CHECK([[thePanel message] sizeWithAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11.0]}].width < 390.0,
-			@"its message is whole on the one line that the Mac has for it (“%@”)", [thePanel message]);
+			@"its message is whole on the one line that macOS 15 has for it (“%@”)", [thePanel message]);
 		RestOnAllIn([thePanel accessoryView], gWhere);
 		[thePanel cancel:nil];
 		CHECK(WaitUntil(15.0, ^bool(void) { return [MainWindow() attachedSheet] == nil; }), @"Cancel closes it");
@@ -5675,15 +5675,23 @@ static void TestSavePanels(void)
 	[Explainer() setDelay:theDelay];
 }
 
+static void AskScript(NSString *aRequest)	//	explanations.sh looks for it five times a second
+{
+	[@"" writeToFile:[gFolder stringByAppendingPathComponent:aRequest] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+
 #pragma mark -
 #pragma mark a movie of the view
 
 //	Export > Record Video… records a movie, and the same item, which reads Stop Recording meanwhile, ends it.  The save
-//	panel is the Mac's own, which TestSavePanels() only closes.  Here its button Record is pressed for once, while the view
+//	panel is the Mac's own, which TestSavePanels() only closes.  Here it gets a press of the Return key for once, the view
 //	flies, and the finished movie is read back.  (Test 35 tries the movies themselves, of both sizes and on a full disk.)
+//
+//	That panel belongs to another program of the Mac's.  It takes no key from this one, and once it shows, no other folder
+//	or name either.  So it gets its folder beforehand, as the one used last, and explanations.sh presses the key.
 
-#define MOVIE_LENGTH	4.0		//	seconds
-#define MOVIE_NAME		@"recorded.mov"
+#define MOVIE_LENGTH		4.0		//	seconds
+#define MAC_LAST_FOLDER		@"NSNavLastRootDirectory"
 
 static bool MacStaysAwake(void)	//	for the sake of a movie, as the Mac's own list of reasons tells
 {
@@ -5776,10 +5784,12 @@ static void CheckRecordedMovie(NSURL *aFile)
 
 static void TestRecording(void)
 {
+	NSUserDefaults				*theDefaults	= [NSUserDefaults standardUserDefaults];
 	NSMenuItem					*theItem		= ItemWithAction([NSApp mainMenu], @selector(commandRecordVideo:), -1);
 	NSString					*theOldTitle	= [MainWindow() title],
+								*theOldFolder	= [theDefaults stringForKey:MAC_LAST_FOLDER],
 								*theOldName;
-	NSURL						*theFile		= [NSURL fileURLWithPath:[gFolder stringByAppendingPathComponent:MOVIE_NAME]];
+	NSURL						*theFile;
 	NSSavePanel					*thePanel;
 	CurvedSpacesMovieRecorder	*theRecorder;
 
@@ -5793,20 +5803,30 @@ static void TestRecording(void)
 	CHECK( ! MacStaysAwake(), @"at first no movie keeps the Mac's screen on");
 
 	gSheetExpected = true;
+	[theDefaults setObject:gFolder forKey:MAC_LAST_FOLDER];
 	ChooseCommand(@selector(commandRecordVideo:));
 	CHECK(WaitUntil(15.0, ^bool(void) { return [[MainWindow() attachedSheet] isKindOfClass:[NSSavePanel class]]; }), @"it asks where to save the movie");
 	thePanel = ([[MainWindow() attachedSheet] isKindOfClass:[NSSavePanel class]] ? (NSSavePanel *) [MainWindow() attachedSheet] : nil);
-	RunFor(1.0);
-	[thePanel setDirectoryURL:[theFile URLByDeletingLastPathComponent]];
-	[thePanel setNameFieldStringValue:MOVIE_NAME];
-	RunFor(1.0);
-	[thePanel ok:nil];
-	CHECK(WaitUntil(15.0, ^bool(void) { return [gController valueForKey:@"itsMovieRecorder"] != nil && [MainWindow() attachedSheet] == nil; }), @"Record begins (%@)", [thePanel URL]);
-	gSheetExpected = false;
+	RunFor(2.0);	//	(it comes empty, and is filled then)
+	AskScript(@"return.key");
+	CHECK(WaitUntil(20.0, ^bool(void) { return [gController valueForKey:@"itsMovieRecorder"] != nil && [MainWindow() attachedSheet] == nil; }),
+		@"the key Return presses its button, and the recording begins");
 	theRecorder = [gController valueForKey:@"itsMovieRecorder"];
+	if (theRecorder == nil && thePanel != nil && [MainWindow() attachedSheet] == thePanel)	//	(so that it isn't in the way of what follows)
+	{
+		[thePanel cancel:nil];
+		(void) WaitUntil(15.0, ^bool(void) { return [MainWindow() attachedSheet] == nil; });
+	}
+	gSheetExpected = false;
+	if (theOldFolder != nil)
+		[theDefaults setObject:theOldFolder forKey:MAC_LAST_FOLDER];
+	else
+		[theDefaults removeObjectForKey:MAC_LAST_FOLDER];
 	if (theRecorder != nil)
 	{
-		CHECK([[[theRecorder fileURL] lastPathComponent] isEqualToString:MOVIE_NAME], @"into the file named (%@)", [theRecorder fileURL]);
+		theFile = [theRecorder fileURL];
+		CHECK([[[[theFile URLByDeletingLastPathComponent] URLByResolvingSymlinksInPath] path] isEqualToString:[[[NSURL fileURLWithPath:gFolder] URLByResolvingSymlinksInPath] path]]
+		   && [[theFile lastPathComponent] isEqualToString:[theOldTitle stringByAppendingString:@".mov"]], @"into a file with the space's name (%@)", [theFile path]);
 		SetSpeed(0.1);
 		RunFor(0.5 * MOVIE_LENGTH);
 		[[theItem menu] update];
@@ -5910,11 +5930,6 @@ static bool FillScreen(NSWindow *aWindow, bool aFlag)	//	false:  back to its own
 	[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
 	RunFor(1.0);
 	return theDoneFlag && (([aWindow styleMask] & NSWindowStyleMaskFullScreen) != 0) == aFlag;
-}
-
-static void AskScript(NSString *aRequest)	//	explanations.sh looks for it five times a second
-{
-	[@"" writeToFile:[gFolder stringByAppendingPathComponent:aRequest] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 }
 
 static void TestFullScreen(void)

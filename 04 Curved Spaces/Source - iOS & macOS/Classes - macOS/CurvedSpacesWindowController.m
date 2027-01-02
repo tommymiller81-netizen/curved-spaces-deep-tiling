@@ -13154,7 +13154,7 @@ static NSString *FillPopoverTitle(
 		return;
 
 	//	Where to, and how large:  the movie has the view's shape, 1920 or 3840 pixels across.
-	//	The Mac's panel has room for one line of about 70 letters, and cuts a longer message short (version 6.3.18).
+	//	On macOS 15 the panel has room for one line of about 70 letters, and cuts a longer message short (version 6.3.18).
 	theKey = ShortcutDisplayString([[CurvedSpacesControlSettings sharedSettings] keys]->itsKeys[CommandRecordVideo]);
 	if ([theKey length] > 0)
 		theKey = [NSString stringWithFormat:@" (%@)", theKey];
