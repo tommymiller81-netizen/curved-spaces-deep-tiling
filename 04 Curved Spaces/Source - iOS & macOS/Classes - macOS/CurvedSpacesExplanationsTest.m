@@ -1921,6 +1921,7 @@ static bool Answer(NSString *aTitle, NSString *aWhere, bool aRestFlag, void (^aP
 			return;
 		theAnsweredFlag	= true;
 		RunFor(0.3);
+		CHECK([theQuestion level] > NSFloatingWindowLevel, @"it lies in front of the windows that float (%ld)", (long) [theQuestion level]);
 		if (aRestFlag)
 			RestOnAllIn([theQuestion contentView], aWhere);
 		if (aPreparation != nil)
@@ -3921,6 +3922,7 @@ static void TestProgressWindow(NSPopUpButton *aList)
 			theDelay = Now() - theStart;
 			CheckShownExplanation(NameOf(theButton), thePoint, false, false);
 			CHECK(HasRoundLook([[theButton window] contentView]), @"it has the plain round look");
+			CHECK([[theButton window] level] > NSFloatingWindowLevel, @"it lies in front of the windows that float (%ld)", (long) [[theButton window] level]);
 			CheckLayoutOf([[theButton window] contentView], @"");
 		}
 		else
@@ -3995,26 +3997,44 @@ static NSString *OrderOfWindows(void)	//	for messages, from the front to the bac
 	for (NSNumber *theNumber in [NSWindow windowNumbersWithOptions:0])
 	{
 		theWindow = [NSApp windowWithWindowNumber:[theNumber integerValue]];
-		[theNames addObject:[NSString stringWithFormat:@"%@“%@” (%ld)", ([theWindow isSheet] ? @"the sheet " : @""), [theWindow title], (long) [theWindow level]]];
+		if (theWindow != nil)
+			[theNames addObject:[NSString stringWithFormat:@"%@“%@” (%ld)", ([theWindow isSheet] ? @"the sheet " : @""), [theWindow title], (long) [theWindow level]]];
 	}
 	return [theNames componentsJoinedByString:@", "];
 }
 
+static bool LieInThisOrder(NSArray<NSWindow *> *someWindows)	//	from the front to the back, and all of them in sight
+{
+	NSArray<NSNumber *>	*theOrder	= [NSWindow windowNumbersWithOptions:0];
+	NSUInteger			theLast		= 0,
+						thePlace;
+
+	for (NSWindow *theWindow in someWindows)
+	{
+		thePlace = [theOrder indexOfObject:@([theWindow windowNumber])];
+		if (thePlace == NSNotFound || thePlace < theLast)
+			return false;
+		theLast = thePlace;
+	}
+	return true;
+}
+
 static void TestSheetsInFront(void)
 {
-	//	The Deep Tiling panel, the maps and How to Fly float over the main window, but not over a sheet that hangs from it, though
-	//	they lie in the same place here.  They stay in front of the main window then too, and float again once the sheet has gone.
+	//	The Deep Tiling panel, the maps and How to Fly float over the main window, but not over a sheet that hangs from it and
+	//	is in use, though they lie in the same place here.  They keep their own places and their order.
 	const SEL					theActions[3]	= {@selector(commandSaveView:), @selector(commandChooseSpace:), @selector(commandSaveImageRGB:)};
 	NSWindow					*theMain		= MainWindow(),
 								*theHelp		= [(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow],
 								*theMaps		= [Maps() window],
 								*thePanel		= PanelNow(),
+								*theViews,
 								*theSheet;
 	NSMutableArray<NSValue *>	*theOldFrames	= [NSMutableArray array];
 	NSArray<NSWindow *>			*theThree,
-								*theFloatingOnes;
-	NSArray<NSNumber *>			*theOrder;
-	NSUInteger					thePlace;
+								*theFloatingOnes,
+								*theInFront,	//	the sheet, what floats, the main window
+								*theBehind;		//	what floats, the sheet, the main window
 	__block NSPoint				thePoint;
 	bool						theOldFlags[3];
 	NSUInteger					i;
@@ -4051,30 +4071,43 @@ static void TestSheetsInFront(void)
 		theSheet = [theMain attachedSheet];
 		if (theSheet == nil)
 			continue;
-		RunFor(1.5);
-		theOrder = [NSWindow windowNumbersWithOptions:0];
-		thePlace = [theOrder indexOfObject:@([theSheet windowNumber])];
+		RunFor(1.0);
+		theInFront	= [[@[theSheet] arrayByAddingObjectsFromArray:theFloatingOnes] arrayByAddingObject:theMain];
+		theBehind	= [[theFloatingOnes arrayByAddingObject:theSheet] arrayByAddingObject:theMain];
 		for (NSWindow *theWindow in theFloatingOnes)
-		{
 			CHECK(NSIntersectsRect([theWindow frame], [theSheet frame]), @"“%@” lies in the same place (%@ and %@)", [theWindow title],
 				NSStringFromRect([theWindow frame]), NSStringFromRect([theSheet frame]));
-			CHECK([theOrder indexOfObject:@([theWindow windowNumber])] != NSNotFound && [theOrder indexOfObject:@([theWindow windowNumber])] > thePlace
-			   && [theOrder indexOfObject:@([theWindow windowNumber])] < [theOrder indexOfObject:@([theMain windowNumber])],
-				@"“%@” lies behind it, and in front of the main window (%@)", [theWindow title], OrderOfWindows());
-			thePlace = [theOrder indexOfObject:@([theWindow windowNumber])];	//	(and in the same order as before)
-		}
+		CHECK(WaitUntil(2.0, ^bool(void) { return LieInThisOrder(theInFront); }), @"it lies in front of them, and they of the main window (%@)", OrderOfWindows());
 		if ( ! [theSheet isKindOfClass:[NSSavePanel class]] )	//	(the Mac's own gets its controls from another program)
 			for (NSView *theControl in ControlsIn([theSheet contentView]))
 				if ( ! NSIsEmptyRect([theControl visibleRect]) )
 					CHECK(WaitUntil(2.0, ^bool(void) { return FindPointOn(theControl, &thePoint); }), @"%@:  the pointer can touch it (%@)", NameOf(theControl), WhatLiesAt(theControl));
 		if (i == 0)
+		{
 			WritePicture(@"explanation-sheet.jpg", nil);
+
+			//	With another window in front, the sheet stays with its own window behind that one, and with one of the three
+			//	in use these lie in front of the sheet.
+			ChooseCommand(@selector(commandSavedViews:));
+			RunFor(0.5);
+			theViews = [NSApp keyWindow];
+			CHECK(theViews != theSheet && theViews != theMain && ! [theFloatingOnes containsObject:theViews], @"Saved Views opens (“%@”)", [theViews title]);
+			CHECK(WaitUntil(2.0, ^bool(void) { return LieInThisOrder(@[theViews, theSheet, theMain]) && LieInThisOrder(theBehind); }),
+				@"the sheet lies behind it, and in front of the main window (%@)", OrderOfWindows());
+			[theViews performClose:nil];
+			[theSheet makeKeyAndOrderFront:nil];
+			CHECK(WaitUntil(2.0, ^bool(void) { return LieInThisOrder(theInFront); }), @"once it's closed, the sheet is in front again (%@)", OrderOfWindows());
+			[thePanel makeKeyWindow];
+			CHECK(WaitUntil(2.0, ^bool(void) { return LieInThisOrder(theBehind); }), @"with the Deep Tiling panel in use, the sheet lies behind it (%@)", OrderOfWindows());
+			[theMain makeKeyAndOrderFront:nil];
+			CHECK(WaitUntil(2.0, ^bool(void) { return LieInThisOrder(theInFront); }), @"and with its window in use, in front again (%@)", OrderOfWindows());
+		}
 		if ([theSheet isKindOfClass:[NSSavePanel class]])
 			[(NSSavePanel *) theSheet cancel:nil];
 		else
 			Press(ButtonTitled([theSheet contentView], @"Cancel"));
 		CHECK(WaitUntil(15.0, ^bool(void) { return [theMain attachedSheet] == nil; }), @"Cancel closes it");
-		CHECK(WaitUntil(3.0, ^bool(void) { return [FloatingWindows() isEqual:theFloatingOnes]; }), @"the three float again, in the same order (%@)", OrderOfWindows());
+		CHECK([FloatingWindows() isEqual:theFloatingOnes], @"the three float as before (%@)", OrderOfWindows());
 	}
 	gSheetExpected = false;
 

@@ -2419,19 +2419,29 @@ What the tests check
     pass the checks named above, an explanation must show, and the main view
     must have that screen's pixels, fly on, and be drawn no more often than the
     screen shows pictures.  While it flies, the rest of the program mustn't
-    wait for it:  of 200 times that it asks for the model, fewer than half may
-    take longer than 4 milliseconds.  (Before the view kept time with the
-    screen that its window is on, 8 or 9 of 10 did on the slower one.)  Back on
-    the first screen each part must be where it was, to a thousandth of a
-    point.  The Mac's own pointer also drags the panel there by its title bar
-    (support/mac/trackpad.m), and the panel must keep its size until the button
-    comes up.  Then all the windows open on the larger screen, and the script
+    wait for it:  of 200 times that it asks for the model, fewer than 140 may
+    take longer than 4 milliseconds.  (Since the view keeps time with the
+    screen that its window is on, none does as a rule, and up to 100 on one of
+    GitHub's Macs when it's slow.  Before, 169 to 188 did on the slower
+    screen.)  Back on the first screen each part must be where it was, to a
+    thousandth of a point.  The Mac's own pointer also drags the panel there by
+    its title bar (support/mac/trackpad.m), and the panel must keep its size
+    until the button comes up.  Then all the windows open on the larger screen,
+    and the script
     takes that one away, as if it were unplugged.  The Mac moves the windows to
     the screen that is left.  There each must have its title bar in reach and
     controls of a size that has room, and the view must fly on.  At the next
     start, for which the test has written each window's saved place as one on a
     screen that's gone, each must open wholly on the one that's there.  The
     pictures' names begin with "two-" in the log.
+
+    What hangs from a window (since version 6.3.18).  The Deep Tiling panel,
+    the maps and How to Fly, which float over the main window, are put over its
+    middle.  Then Save This View, the list of spaces and the Mac's own save
+    panel come there.  Each must lie in front of the three, and these in front
+    of the main window, and the pointer must reach every control of the
+    program's own two.  Once it has gone, the three must float again, in the
+    same order.
 
     The list of keys.  It must show every command as soon as the Settings
     window opens, and the controller's list every button.  The real pointer
@@ -2479,7 +2489,7 @@ What the tests check
     must open from another space.
 
     Besides the pictures in dark and in light, and the five in which it looks
-    for the text of the web pages, it writes 13 into the job's log, as the
+    for the text of the web pages, it writes 14 into the job's log, as the
     panel's are (see "Tests on GitHub").  Its first run, on 1 January 2027,
     failed 207 of 4,911 checks, all but one by faults of the test itself.  The
     second failed 19 of 6,699 and found four small mistakes of the program:

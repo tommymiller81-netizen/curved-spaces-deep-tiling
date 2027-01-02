@@ -118,68 +118,71 @@ void FollowWindowsToOtherScreens(void)
 	}];
 }
 
-static void PutFloatingWindowsBehindSheets(void)
+static NSWindow *WindowUnder(NSWindow *aWindow, bool aSheetsOnlyFlag)	//	the one from which a sheet hangs, or a popover, at the end of the chain, or itself
 {
-	//	It may be called at any time, and looks by itself whether there is a sheet.
-	static NSMutableArray<NSWindow *>	*theLoweredOnes	= nil;	//	they float at other times;  from the back to the front
-	NSArray<NSNumber *>					*theNumbers		= [NSWindow windowNumbersWithOptions:0];	//	of the windows in sight, from the front to the back
-	NSWindow							*theWindow,
-										*theSheet		= nil;	//	the one farthest back
+	NSWindow	*theNext;
 
-	if (theLoweredOnes == nil)
-		theLoweredOnes = [NSMutableArray arrayWithCapacity:4];
+	while ((theNext = [aWindow sheetParent]) != nil || ( ! aSheetsOnlyFlag && (theNext = [aWindow parentWindow]) != nil))
+		aWindow = theNext;
+	return aWindow;
+}
 
-	for (NSNumber *theNumber in theNumbers)
+static void PutSheetsInFront(
+	NSWindow	*aParent,		//	the window that has just got a sheet, or nil
+	bool		anActiveFlag)	//	is the program the active one?
+{
+	//	A sheet has the level of its window, over which the others float.  It gets one above theirs while the program is active
+	//	and that window is in use, so that the keys go to the sheet or to its window, or the sheet is new.  If you click on
+	//	another window, or on one of those that float, that one comes in front of the sheet, as on any Mac.
+	//	(Floating windows that go down to the sheet's level instead hide behind its window, and in full screen they cover the
+	//	sheet all the same:  tried on macOS 15, 26 and 27.)
+	NSWindow	*theUsedOne	= WindowUnder([NSApp keyWindow], false),
+				*theWindow;
+	NSInteger	theLevel;
+
+	aParent = WindowUnder(aParent, true);
+	for (NSWindow *theSheet in [NSApp windows])
 	{
-		theWindow = [NSApp windowWithWindowNumber:[theNumber integerValue]];
-		if ([theWindow isSheet])
-			theSheet = theWindow;
-	}
-
-	if (theSheet == nil)
-	{
-		//	(The note window doesn't float while another program is in front, see -programWentBehind: in CurvedSpacesNotebook.m.)
-		for (theWindow in theLoweredOnes)
-			if ([theWindow level] == NSNormalWindowLevel && ([NSApp isActive] || [theWindow hidesOnDeactivate]))
-				[theWindow setLevel:NSFloatingWindowLevel];
-		[theLoweredOnes removeAllObjects];
-		return;
-	}
-
-	//	From the back to the front, so that they keep their order:  a window that comes to another level, or right behind
-	//	the sheet, comes in front of those that were there before it.
-	for (NSNumber *theNumber in [theNumbers reverseObjectEnumerator])
-	{
-		theWindow = [NSApp windowWithWindowNumber:[theNumber integerValue]];
-		if (theWindow != nil && [theWindow level] == NSFloatingWindowLevel && [theWindow attachedSheet] == nil
-		 && ! [theWindow isSheet] && [theWindow parentWindow] == nil && ! [theWindow ignoresMouseEvents])
+		theWindow = WindowUnder(theSheet, true);
+		if (theWindow == theSheet || [theWindow level] >= NSFloatingWindowLevel)	//	(no sheet, or one that floats with its window)
+			continue;
+		theLevel = (anActiveFlag && (theWindow == theUsedOne || theWindow == aParent) ? NSFloatingWindowLevel + 1 : [theWindow level]);
+		if ([theSheet level] != theLevel)
 		{
-			[theLoweredOnes removeObject:theWindow];
-			[theLoweredOnes addObject:theWindow];
-			[theWindow setLevel:NSNormalWindowLevel];
+			[theSheet setLevel:theLevel];
+			if (theLevel == [theWindow level] && [theSheet isVisible])	//	(a new level puts a window in front of all others that have it)
+				[theSheet orderWindow:NSWindowAbove relativeTo:[[theSheet sheetParent] windowNumber]];
 		}
 	}
-	for (theWindow in theLoweredOnes)
-		if ([theWindow isVisible])
-			[theWindow orderWindow:NSWindowBelow relativeTo:[theSheet windowNumber]];
 }
 
 void KeepSheetsInFront(void)
 {
-	static bool	theFlag	= false;
+	NSNotificationCenter	*theCenter	= [NSNotificationCenter defaultCenter];
+	static bool				theFlag		= false;
 
 	if (theFlag)
 		return;
 	theFlag = true;
 
-	//	The sheet is there, or has gone, once the Mac is done with what it tells of.  And when the program comes to the front
-	//	again, the windows that hide while another one is in front come back in front of a sheet.
-	for (NSNotificationName theName in @[NSWindowWillBeginSheetNotification, NSWindowDidEndSheetNotification, NSApplicationDidBecomeActiveNotification])
-		[[NSNotificationCenter defaultCenter] addObserverForName:theName object:nil queue:nil usingBlock:^(NSNotification *aNotification)
+	//	(The sheet hangs from its window once the Mac is done with what it tells of.)
+	[theCenter addObserverForName:NSWindowWillBeginSheetNotification object:nil queue:nil usingBlock:^(NSNotification *aNotification)
+	{
+		NSWindow	*theParent	= [aNotification object];
+
+		[[NSRunLoop mainRunLoop] performInModes:@[NSRunLoopCommonModes] block:^{ PutSheetsInFront(theParent, [NSApp isActive]); }];
+	}];
+	for (NSNotificationName theName in @[NSWindowDidBecomeKeyNotification, NSApplicationDidBecomeActiveNotification])
+		[theCenter addObserverForName:theName object:nil queue:nil usingBlock:^(NSNotification *aNotification)
 		{
 			(void) aNotification;
-			[[NSRunLoop mainRunLoop] performInModes:@[NSRunLoopCommonModes] block:^{ PutFloatingWindowsBehindSheets(); }];
+			[[NSRunLoop mainRunLoop] performInModes:@[NSRunLoopCommonModes] block:^{ PutSheetsInFront(nil, [NSApp isActive]); }];
 		}];
+	[theCenter addObserverForName:NSApplicationWillResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *aNotification)
+	{
+		(void) aNotification;
+		PutSheetsInFront(nil, false);	//	before another program's windows come, and not in front of them
+	}];
 }
 
 CGFloat ScaleOfView(

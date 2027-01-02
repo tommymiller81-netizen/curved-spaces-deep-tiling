@@ -5940,6 +5940,12 @@ Version 6.3.18 (not yet released):
     opens in the middle of the screen for the first time.  So Settings, Saved
     Views, Cheat Sheet, My Notes, Deep Field Downloads and About open beside
     them where there is room, and elsewhere where the least is covered.
+-   What hangs from a window, such as Save This View, the list of spaces, a
+    question or the Mac's own save panel, lies in front of the Deep Tiling
+    panel, the maps, How to Fly and Write a Note.  Before, these covered a part
+    of it where they lay over the middle of that window too, on a small screen
+    the button Save.  (CurvedSpacesRoundControls.m and .h,
+    CurvedSpacesAppDelegate-Mac.m.)
 -   The graphics processor makes the small picture of the view that each note
     and each saved view keeps (CurvedSpacesSavedViews.m;  in Shared
     GeometryGamesRenderer.m and .h and GeometryGamesGraphicsViewMac.m and .h).
