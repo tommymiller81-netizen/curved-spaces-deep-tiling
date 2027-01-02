@@ -21,6 +21,10 @@
 #endif
 
 
+//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  see -drawViewWithModelData:
+#define LONG_WAIT_FOR_DRAWABLE	0.05	//	seconds
+
+
 static MTLRenderPassDescriptor *CreateRenderTarget(id<MTLDevice> aDevice,
 	MTLPixelFormat aColorPixelFormat, MTLPixelFormat aDepthPixelFormat, MTLPixelFormat aStencilPixelFormat,
 	NSUInteger aWidthPx, NSUInteger aHeightPx, bool aMultisamplingFlag,
@@ -101,6 +105,9 @@ static void ReportGPUFunctionLibraryFailure(
 	//	done with that buffer.
 	unsigned int			itsInflightBufferIndex;	//	= 0, 1, … , (NUM_INFLIGHT_BUFFERS - 1)
 	dispatch_semaphore_t	itsInflightBufferSemaphore;
+
+	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+	bool					itsCoveredWindowWaits;	//	whether this computer has kept a covered window waiting for a drawable
 
 	//	Pipeline states for utility functions.
 	id<MTLComputePipelineState>	itsSolidColorPipelineState,
@@ -459,6 +466,7 @@ static void ReportGPUFunctionLibraryFailure(
 		//	inserts a TilingBufferSet along with an id<MTLBuffer>.
 		NSDictionary<NSString *, id>	*theInflightDataBuffers;
 		id<CAMetalDrawable>				theCurrentDrawable;
+		CFTimeInterval					theStartTime;
 		MTLRenderPassDescriptor			*theRenderPassDescriptor;
 		id<MTLCommandBuffer>			theCommandBuffer;
 
@@ -528,7 +536,26 @@ static void ReportGPUFunctionLibraryFailure(
 		theInflightDataBuffers = [self prepareInflightDataBuffersAtIndex:itsInflightBufferIndex modelData:(ModelData *)md];
 
 		//	Ask itsMetalLayer for the next available color buffer.
-		theCurrentDrawable = [itsMetalLayer nextDrawable];
+		//
+		//		Modified January 2027 (Curved Spaces Deep Tiling, version 6.3.18):
+		//		While other windows cover this one completely, nobody sees what gets drawn here.
+		//		macOS 15 then hands out a drawable only after a long wait, each time, and
+		//		the ModelData is locked meanwhile, so the main thread has to wait as well
+		//		whenever it needs the ModelData.  (macOS 26 and 27 hand them out at once.)
+		//		So where that has happened, do without a drawable for as long as the window
+		//		is covered.  All else goes on, a flight and the frames of a video too,
+		//		and the view gets drawn again as soon as a part of its window shows
+		//		(see GeometryGamesGraphicsViewMac.m, which sets windowIsCovered).
+		//
+		if (itsCoveredWindowWaits && [self windowIsCovered])
+			theCurrentDrawable = nil;
+		else
+		{
+			theStartTime		= CACurrentMediaTime();
+			theCurrentDrawable	= [itsMetalLayer nextDrawable];
+			if ([self windowIsCovered] && CACurrentMediaTime() - theStartTime > LONG_WAIT_FOR_DRAWABLE)
+				itsCoveredWindowWaits = true;
+		}
 
 		//	The call to nextDrawable will time out and return nil
 		//	if no drawable becomes available within 1 second, and

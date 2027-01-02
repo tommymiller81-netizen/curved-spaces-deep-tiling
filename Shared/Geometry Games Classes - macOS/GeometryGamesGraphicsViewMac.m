@@ -196,6 +196,12 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 			selector:		@selector(handlePossibleScreenChangeNotification:)
 			name:			NSApplicationDidChangeScreenParametersNotification
 			object:			nil];
+
+		[[NSNotificationCenter defaultCenter]
+			addObserver:	self
+			selector:		@selector(handleWindowDidChangeOcclusionStateNotification:)
+			name:			NSWindowDidChangeOcclusionStateNotification
+			object:			nil];
 	}
 	return self;
 }
@@ -465,6 +471,22 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 		[self setUpDisplayLink];
 		if (theRunningFlag)
 			[self resumeAnimation];
+	}
+}
+
+- (void)handleWindowDidChangeOcclusionStateNotification:(NSNotification *)aNotification
+{
+	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+	//	While other windows cover this view's window completely, the renderer may have to wait long
+	//	for its drawables, and then does without them (see -drawViewWithModelData: in GeometryGamesRenderer.m).
+	bool	theCoveredFlag;
+
+	if ([aNotification object] == [self window])
+	{
+		theCoveredFlag = (([[self window] occlusionState] & NSWindowOcclusionStateVisible) == 0);
+		[itsRenderer setWindowIsCovered:theCoveredFlag];
+		if ( ! theCoveredFlag )
+			itsSizeOrScaleFactorDidChange = true;	//	draw the view once more, even if nothing moves
 	}
 }
 

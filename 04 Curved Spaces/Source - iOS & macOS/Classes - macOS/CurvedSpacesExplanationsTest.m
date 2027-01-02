@@ -5958,6 +5958,104 @@ static bool FillScreen(NSWindow *aWindow, bool aFlag)	//	false:  back to its own
 	return theDoneFlag && (([aWindow styleMask] & NSWindowStyleMaskFullScreen) != 0) == aFlag;
 }
 
+static void TestOutOfSight(void)
+{
+	//	While another window covers the view completely, nobody can see what it draws.  macOS 15 then keeps the view's thread
+	//	waiting for each of its pictures, and the main thread as well, which needs the model (macOS 26 and 27 don't):  before
+	//	version 6.3.18 the program hardly answered there with a view that flew behind a large Deep Field window.
+	//	Here the Deep Field window fills the screen, and the view flies behind it.  The program must answer as ever, and the
+	//	flight go on.  When the Deep Field window closes, the view must be drawn again, at rest too.
+	NSWindow							*theMain		= MainWindow(),
+										*theWindow;
+	GeometryGamesModel					*theModel		= [gController valueForKey:@"itsModel"];
+	ModelData							*md				= NULL;
+	const Class							theClass		= [[[gController valueForKey:@"itsCurvedSpacesView"] valueForKey:@"itsRenderer"] class];
+	const SEL							theSelector		= NSSelectorFromString(@"encodeCommandsToCommandBuffer:withRenderPassDescriptor:inflightDataBuffers:modelData:");
+	const Method						theMethod		= class_getInstanceMethod(theClass, theSelector);
+	void								(*theOld)(id, SEL, id, id, id, ModelData *);
+	IMP									theNew;
+	static _Atomic(unsigned int)		theNumDrawn;	//	pictures of the view that come on the screen
+	unsigned int						theOldNumber,
+										i;
+	uint64_t							theOldSteps;
+	NSRect								theOldFrame;
+	double								theStart,
+										theWait,
+										theLongest		= 0.0,
+										theRates[3],	//	pictures a second:  in sight, covered, in sight again
+										theSteps;		//	of the flight, a second, covered
+
+	gWhere = @"the view out of sight";
+	CHECK(theMethod != NULL, @"its pictures can be counted");
+	if (theMethod == NULL)
+		return;
+	theOld = (void (*)(id, SEL, id, id, id, ModelData *)) method_getImplementation(theMethod);
+	theNew = imp_implementationWithBlock(^(id aRenderer, id aCommandBuffer, id aDescriptor, id someBuffers, ModelData *aModelData)
+	{
+		theNumDrawn++;
+		(*theOld)(aRenderer, theSelector, aCommandBuffer, aDescriptor, someBuffers, aModelData);
+	});
+	method_setImplementation(theMethod, theNew);
+
+	HidePanels(true);
+	SetSpeed(0.05);
+	RunFor(0.5);
+	theOldNumber	= theNumDrawn;
+	theStart		= Now();
+	RunFor(1.0);
+	theRates[0]		= (double) (theNumDrawn - theOldNumber) / (Now() - theStart);
+	CHECK(theRates[0] > 10.0, @"in sight it's drawn %.1f times a second", theRates[0]);
+
+	ChooseCommand(@selector(commandDeepField:));
+	theWindow	= [Field() window];
+	theOldFrame	= [theWindow frame];
+	[theWindow setFrame:ScreenRoom() display:YES];
+	CHECK([theWindow isVisible] && WaitUntil(10.0, ^bool(void) { return ([theMain occlusionState] & NSWindowOcclusionStateVisible) == 0; }),
+		@"the Deep Field window covers it (%@, and the view's window %@)", NSStringFromRect([theWindow frame]), NSStringFromRect([theMain frame]));
+	RunFor(2.5);	//	(the first picture that it has to wait for may take a second)
+	theOldNumber	= theNumDrawn;
+	theOldSteps		= NumPictures();
+	theStart		= Now();
+	for (i = 0; i < 100; i++)
+	{
+		RunFor(0.01);
+		theWait = Now();
+		[theModel lockModelData:&md];
+		[theModel unlockModelData:&md];
+		theWait = Now() - theWait;
+		if (theWait > theLongest)
+			theLongest = theWait;
+	}
+	theRates[1]	= (double) (theNumDrawn - theOldNumber) / (Now() - theStart);
+	theSteps	= (double) (NumPictures() - theOldSteps) / (Now() - theStart);
+	CHECK(theLongest < 0.25, @"the main thread waits for the model for %.0f milliseconds at most", 1000.0 * theLongest);
+	CHECK(theSteps > 10.0, @"the flight goes on with %.1f steps a second", theSteps);
+
+	SetSpeed(0.0);
+	RunFor(0.3);
+	theOldNumber = theNumDrawn;
+	ChooseCommand(@selector(commandDeepField:));
+	CHECK( ! [theWindow isVisible] && WaitUntil(10.0, ^bool(void) { return ([theMain occlusionState] & NSWindowOcclusionStateVisible) != 0; }), @"it's in sight again");
+	CHECK(WaitUntil(2.0, ^bool(void) { return theNumDrawn > theOldNumber; }), @"and drawn anew, though it rests");
+	SetSpeed(0.05);
+	RunFor(0.3);
+	theOldNumber	= theNumDrawn;
+	theStart		= Now();
+	RunFor(1.0);
+	theRates[2]		= (double) (theNumDrawn - theOldNumber) / (Now() - theStart);
+	CHECK(theRates[2] > 10.0, @"in sight again it's drawn %.1f times a second", theRates[2]);
+	fprintf(stderr, "explanations:  note:  %s:  drawn %.1f times a second in sight, %.1f covered (with %.1f steps of the flight, and waits of %.1f ms at most), and %.1f in sight again\n",
+		[gWhere UTF8String], theRates[0], theRates[1], theSteps, 1000.0 * theLongest, theRates[2]);
+
+	SetSpeed(0.0);
+	RunFor(0.2);
+	[theWindow setFrame:theOldFrame display:NO];
+	HidePanels(false);
+	method_setImplementation(theMethod, (IMP) theOld);
+	RunFor(0.2);	//	(the view's thread may still be in the block)
+	imp_removeBlock(theNew);
+}
+
 static void TestFullScreen(void)
 {
 	//	The main window fills the screen, with the Deep Tiling panel, the maps and How to Fly in front of it.  Another program
@@ -6356,6 +6454,7 @@ static void WatchLayouts(void)
 		{theLong,				"the Preferences page",		TestPreferences},
 		{theLong,				"the save panels",			TestSavePanels},
 		{theLong,				"a movie of the view",		TestRecording},
+		{theLong,				"the view out of sight",	TestOutOfSight},
 		{theFirst,				"the user's work",			TestLeaveWork},		//	(the last one, so that nothing changes after it)
 		{theNext,				"the user's work",			TestWorkIsThere},	//	(the first one)
 		{theNext,				"the next launch",			TestSecondLaunch},
