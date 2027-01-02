@@ -135,7 +135,7 @@ static void PutSheetsInFront(
 	//	and that window is in use, so that the keys go to the sheet or to its window, or the sheet is new.  If you click on
 	//	another window, or on one of those that float, that one comes in front of the sheet, as on any Mac.
 	//	(Floating windows that go down to the sheet's level instead hide behind its window, and in full screen they cover the
-	//	sheet all the same:  tried on macOS 15, 26 and 27.)
+	//	sheet all the same:  tried on macOS 15 and 26.)
 	NSWindow	*theUsedOne	= WindowUnder([NSApp keyWindow], false),
 				*theWindow;
 	NSInteger	theLevel;

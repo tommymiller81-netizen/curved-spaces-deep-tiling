@@ -4028,7 +4028,7 @@ static void TestSheetsInFront(void)
 								*theHelp		= [(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow],
 								*theMaps		= [Maps() window],
 								*thePanel		= PanelNow(),
-								*theViews,
+								*theSettings,
 								*theSheet;
 	NSMutableArray<NSValue *>	*theOldFrames	= [NSMutableArray array];
 	NSArray<NSWindow *>			*theThree,
@@ -4088,13 +4088,13 @@ static void TestSheetsInFront(void)
 
 			//	With another window in front, the sheet stays with its own window behind that one, and with one of the three
 			//	in use these lie in front of the sheet.
-			ChooseCommand(@selector(commandSavedViews:));
+			ChooseCommand(@selector(commandSettings:));
 			RunFor(0.5);
-			theViews = [NSApp keyWindow];
-			CHECK(theViews != theSheet && theViews != theMain && ! [theFloatingOnes containsObject:theViews], @"Saved Views opens (“%@”)", [theViews title]);
-			CHECK(WaitUntil(2.0, ^bool(void) { return LieInThisOrder(@[theViews, theSheet, theMain]) && LieInThisOrder(theBehind); }),
+			theSettings = [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsPanel"];
+			CHECK([theSettings isKeyWindow] && theSettings != theMain && theSettings != theSheet, @"the Settings window comes to the front (%@)", OrderOfWindows());
+			CHECK(WaitUntil(2.0, ^bool(void) { return LieInThisOrder(@[theSettings, theSheet, theMain]) && LieInThisOrder(theBehind); }),
 				@"the sheet lies behind it, and in front of the main window (%@)", OrderOfWindows());
-			[theViews performClose:nil];
+			[theSettings performClose:nil];
 			[theSheet makeKeyAndOrderFront:nil];
 			CHECK(WaitUntil(2.0, ^bool(void) { return LieInThisOrder(theInFront); }), @"once it's closed, the sheet is in front again (%@)", OrderOfWindows());
 			[thePanel makeKeyWindow];
