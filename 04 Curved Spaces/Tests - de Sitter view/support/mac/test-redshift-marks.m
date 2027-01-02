@@ -42,7 +42,8 @@
 //
 //	exit status:	0	every check passed
 //					1	a check failed (each failure is printed)
-//					3	only with --live:  NED couldn't be reached, so those checks weren't made
+//					3	only with --live:  NED or hips2fits was away or had a fault of its own, so not all of those
+//						checks were made
 
 #import "CurvedSpacesDeepField.h"
 #include <stdio.h>
@@ -466,7 +467,7 @@ static void TestRequests(void)
 
 #pragma mark - live
 
-static NSData *Fetch(NSURL *aURL, NSInteger *aStatus, NSString **anError)
+static NSData *FetchOnce(NSURL *aURL, NSInteger *aStatus, NSString **anError)
 {
 	//	Waits for the answer (at most 5 minutes, NED's own limit).
 	__block NSData		*theData	= nil;
@@ -486,6 +487,37 @@ static NSData *Fetch(NSURL *aURL, NSInteger *aStatus, NSString **anError)
 	*aStatus	= theStatus;
 	*anError	= theError;
 	return theData;
+}
+
+#define MAX_TRIES		3	//	for one answer
+#define MAX_MORE_TRIES	6	//	in the whole test
+
+static NSData *Fetch(NSURL *aURL, NSInteger *aStatus, NSString **anError)
+{
+	//	A server's own fault (a status of 500 or more, or no answer) may pass in a moment.  So this asks up to three times,
+	//	ten seconds apart.  (Version 6.3.18:  on January 2, 2027, hips2fits answered one of two like questions with the status 500.)
+	static unsigned int	theNumMore	= 0;
+	NSData				*theData	= FetchOnce(aURL, aStatus, anError);
+	unsigned int		i;
+
+	for (i = 1; i < MAX_TRIES && theNumMore < MAX_MORE_TRIES && (theData == nil || *aStatus == 0 || *aStatus >= 500); i++)
+	{
+		printf("    warning:  %s didn't answer as it should (status %ld, %s);  asking once more in 10 seconds\n", [[aURL host] UTF8String], (long) *aStatus,
+			(*anError != nil ? [*anError UTF8String] : "no error"));
+		[NSThread sleepForTimeInterval:10.0];
+		theNumMore++;
+		theData = FetchOnce(aURL, aStatus, anError);
+	}
+	return theData;
+}
+
+static bool ServersFault(NSData *aData, NSInteger aStatus, NSString *anError, NSString *aWhat)	//	which says nothing of the program
+{
+	if (aData != nil && aStatus != 0 && aStatus < 500)
+		return false;
+	printf("    warning:  %s wasn't checked, since the server didn't answer as it should (status %ld, %s)\n", [aWhat UTF8String], (long) aStatus,
+		(anError != nil ? [anError UTF8String] : "no error"));
+	return true;
 }
 
 static double HeaderNumber(NSString *aHeader, NSString *aKey)
@@ -527,7 +559,8 @@ static int TestLive(void)
 	NSURL						*theURL;
 	unsigned int				w,
 								h,
-								k;
+								k,
+								theNumAway			= 0;	//	answers that a server didn't give
 	double						theScale;
 	bool						theNamesFlag,
 								theOthersFlag;
@@ -542,21 +575,23 @@ static int TestLive(void)
 	theData = Fetch(theURL, &theStatus, &theError);
 	if (theData == nil || theStatus == 0)
 	{
-		printf("    NED:  not reached (%s);  the live checks weren't made.\n", [theError UTF8String]);
+		printf("    warning:  NED:  not reached (%s);  the live checks weren't made.\n", [theError UTF8String]);
 		return 3;
 	}
-	theText = [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding];
-	theRows = DeepFieldReadCSV(theText != nil ? theText : @"");
-	Check(theStatus == 200 && [theRows count] > 3, [NSString stringWithFormat:@"NED lists its object table's columns (status %ld, %lu rows)",
-			(long) theStatus, (unsigned long) [theRows count]]);
-	printf("    NED:  the columns of NEDTAP.objdir (status %ld):\n", (long) theStatus);
-	for (i = 0; i < [theRows count] && i < 60; i++)
-		printf("        column  %s\n", [[[theRows[i] componentsJoinedByString:@" | "] substringToIndex:MIN((NSUInteger) 150,
-					[[theRows[i] componentsJoinedByString:@" | "] length])] UTF8String]);
-
+	if (ServersFault(theData, theStatus, theError, @"the list of the columns of NED's object table"))
+		theNumAway++;
+	else
 	{
 		NSMutableSet<NSString *>	*theNames	= [NSMutableSet set];
 
+		theText = [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding];
+		theRows = DeepFieldReadCSV(theText != nil ? theText : @"");
+		Check(theStatus == 200 && [theRows count] > 3, [NSString stringWithFormat:@"NED lists its object table's columns (status %ld, %lu rows)",
+				(long) theStatus, (unsigned long) [theRows count]]);
+		printf("    NED:  the columns of NEDTAP.objdir (status %ld):\n", (long) theStatus);
+		for (i = 0; i < [theRows count] && i < 60; i++)
+			printf("        column  %s\n", [[[theRows[i] componentsJoinedByString:@" | "] substringToIndex:MIN((NSUInteger) 150,
+						[[theRows[i] componentsJoinedByString:@" | "] length])] UTF8String]);
 		for (i = 1; i < [theRows count]; i++)
 			[theNames addObject:[[theRows[i][0] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] lowercaseString]];
 		Check([[NSSet setWithArray:@[@"prefname", @"ra", @"dec", @"prefphytype", @"z", @"zflag"]] isSubsetOfSet:theNames],
@@ -577,6 +612,11 @@ static int TestLive(void)
 		theText	= (theData != nil ? [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding] : nil);
 		printf("    NED, %s:\n", k == 0 ? "the HUDF's spectroscopic redshifts within 0.02 degree" :
 								   k == 1 ? "every redshift in the HUDF within 0.01 degree" : "every redshift within 0.1 degree of M 87");
+		if (ServersFault(theData, theStatus, theError, @"this answer"))
+		{
+			theNumAway++;
+			continue;
+		}
 		Check(theStatus == 200 && theData != nil, [NSString stringWithFormat:@"NED answers the program's query (status %ld, %@)", (long) theStatus, theError]);
 		if (theText == nil)
 			continue;
@@ -631,6 +671,11 @@ static int TestLive(void)
 		theURL = [NSURL URLWithString:[[DeepFieldCutoutURL(@"CDS/P/DSS2/red", 180.0, 0.0, 20.0, w, h) absoluteString]
 					stringByReplacingOccurrencesOfString:@"&format=jpg" withString:@"&format=fits"]];
 		theData = Fetch(theURL, &theStatus, &theError);
+		if (ServersFault(theData, theStatus, theError, [NSString stringWithFormat:@"hips2fits's FITS header of %u x %u", w, h]))
+		{
+			theNumAway++;
+			continue;
+		}
 		theHeader = (theData != nil && [theData length] >= 2880 ?
 					[[NSString alloc] initWithData:[theData subdataWithRange:NSMakeRange(0, MIN([theData length], (NSUInteger) 5 * 2880))]
 										  encoding:NSASCIIStringEncoding] : nil);
@@ -646,7 +691,7 @@ static int TestLive(void)
 		CheckNear(HeaderNumber(theHeader, @"CRPIX2"), 0.5 * h, 1e-6, [NSString stringWithFormat:@"hips2fits, %u x %u:  CRPIX2 is height / 2", w, h]);
 		CheckNear(theScale, DeepFieldCutoutArcsecPerPixel(20.0, w, h) / 3600.0, 1e-9, [NSString stringWithFormat:@"hips2fits, %u x %u:  CDELT2", w, h]);
 	}
-	return 0;
+	return (theNumAway == 0 ? 0 : 3);
 }
 
 
@@ -666,7 +711,7 @@ int main(int argc, const char *argv[])
 			theLiveResult = TestLive();
 
 		printf("redshift marks:  %u checks, %u failed%s\n", gChecks, gFailures,
-			theLiveFlag ? (theLiveResult == 3 ? " (NED not reached)" : " (with NED and hips2fits)") : "");
+			theLiveFlag ? (theLiveResult == 3 ? " (some of NED's or CDS's answers were missing)" : " (with NED and hips2fits)") : "");
 		if (gFailures == 0)
 			printf("ALL OF THE CHECKS PASSED.\n");
 		return gFailures != 0 ? 1 : theLiveResult;

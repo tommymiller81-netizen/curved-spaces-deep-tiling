@@ -5932,6 +5932,17 @@ Version 6.3.18 (not yet released):
     opens in the middle of the screen for the first time.  So Settings, Saved
     Views, Cheat Sheet, My Notes, Deep Field Downloads and About open beside
     them where there is room, and elsewhere where the least is covered.
+-   CurvedSpacesSavedViews.m:  the small picture of the view that each note and
+    each saved view keeps leaves nothing behind in memory.  Before, the Mac
+    kept the pixels of the whole view, 8 bytes for each, until another program
+    needed the room:  62 MB for a view that fills a 16-inch MacBook Pro's
+    screen.
+-   CurvedSpacesMapsWindow.m:  the maps take less of the processor while you
+    fly.
+-   CurvedSpacesWindowController.m, CurvedSpacesMapsWindow.m,
+    CurvedSpacesDeepField.m, CurvedSpacesExplainer.m and CurvedSpacesGamepad.m:
+    what their timers make is cleared away at once on each macOS.  The newest
+    ones do that by themselves.
 -   HowToFly.css and Contact.css (Help - legacy format), NSF.html and
     Translators.html (Thanks):  the pages in the same colors, light or dark,
     and in the Mac's own typeface.
@@ -5951,11 +5962,13 @@ Version 6.3.18 (not yet released):
     support/mac/test-explainer.m and test-explainer.sh (test 26:  an
     explanation while the colors change, and two fingers on a trackpad);
     support/mac/trackpad.m (new), which scrolls as such fingers do, for the
-    tests 26 and 33;  support/mac/test-sky-cutouts.m (test 7:  the services
-    that find a place by its name);  support/ci/explanations.sh;  run-tests.sh
-    (test 32);  support/breakages.py (U01 to U39);  .github/workflows/tests.yml
-    (test 33, test 27 on a larger screen, and all of the Mac's tests on macOS
-    27 too);  the tests' Read Me.  They are not part of the program.
+    tests 26 and 33, and drags the pointer;  support/mac/test-sky-cutouts.m
+    (test 7:  the services that find a place by its name) and
+    test-redshift-marks.m (test 8), which ask a server again when it has a
+    fault of its own;  support/ci/explanations.sh;  run-tests.sh (test 32);
+    support/breakages.py (U01 to U39);  .github/workflows/tests.yml (test 33,
+    test 27 on a larger screen, and all of the Mac's tests on macOS 27 and
+    macOS 15 too);  the tests' Read Me.  They are not part of the program.
 
 
 Timings and memory

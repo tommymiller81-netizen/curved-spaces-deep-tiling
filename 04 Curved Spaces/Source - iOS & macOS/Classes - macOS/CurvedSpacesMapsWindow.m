@@ -189,13 +189,20 @@ static bool SetText(	//	returns true if the text has changed
 		theShape	= &thePicture->itsShapes[i];
 		thePoints	= &thePicture->itsPoints[theShape->itsFirstPoint];
 
-		CGContextSaveGState(theContext);
-		if (theShape->itsMap >= 0 && theShape->itsMap < NUM_MAPS)	//	with round corners since version 6.3.18
+		//	Each map's shapes come one after another and share one clip:  a clip with round corners
+		//	costs more time than most shapes.  (Every shape sets its own color, width and ends.)
+		if (i == 0 || theShape->itsMap != theShape[-1].itsMap)
 		{
-			theMap		= NSMakeRect(theLayout->itsMaps[theShape->itsMap].itsLeft,	theLayout->itsMaps[theShape->itsMap].itsTop,
-									 theLayout->itsMaps[theShape->itsMap].itsWidth,	theLayout->itsMaps[theShape->itsMap].itsHeight);
-			theCorner	= MAPS_MAP_CORNER * NSWidth(theMap);
-			[[NSBezierPath bezierPathWithRoundedRect:theMap xRadius:theCorner yRadius:theCorner] addClip];
+			if (i > 0)
+				CGContextRestoreGState(theContext);
+			CGContextSaveGState(theContext);
+			if (theShape->itsMap >= 0 && theShape->itsMap < NUM_MAPS)	//	with round corners since version 6.3.18
+			{
+				theMap		= NSMakeRect(theLayout->itsMaps[theShape->itsMap].itsLeft,	theLayout->itsMaps[theShape->itsMap].itsTop,
+										 theLayout->itsMaps[theShape->itsMap].itsWidth,	theLayout->itsMaps[theShape->itsMap].itsHeight);
+				theCorner	= MAPS_MAP_CORNER * NSWidth(theMap);
+				[[NSBezierPath bezierPathWithRoundedRect:theMap xRadius:theCorner yRadius:theCorner] addClip];
+			}
 		}
 		[ColorOfMaps(theShape->itsColor) set];
 
@@ -240,8 +247,9 @@ static bool SetText(	//	returns true if the text has changed
 					thePoints[0][1] - 0.5 * theTextSize.height)];
 				break;
 		}
-		CGContextRestoreGState(theContext);
 	}
+	if (thePicture->itsNumShapes > 0)
+		CGContextRestoreGState(theContext);
 }
 
 //	The mouse
@@ -534,7 +542,10 @@ static bool SetText(	//	returns true if the text has changed
 		itsTimer = [NSTimer timerWithTimeInterval:MAPS_REFRESH_INTERVAL repeats:YES block:^(NSTimer *aTimer)
 		{
 			(void) aTimer;
-			[theWeakSelf refreshIfVisible];
+			@autoreleasepool	//	(version 6.3.18, as for the Deep Tiling panel's timer)
+			{
+				[theWeakSelf refreshIfVisible];
+			}
 		}];
 		[[NSRunLoop currentRunLoop] addTimer:itsTimer forMode:NSRunLoopCommonModes];	//	also while the mouse drags or a menu is open
 	}

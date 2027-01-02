@@ -199,7 +199,7 @@ static void AskForButton(
 	{
 		//	In the default run loop mode only, so that the controller rests while a menu is open,
 		//	a window is being resized, or an alert waits for an answer.
-		itsTimer = [NSTimer timerWithTimeInterval:GAMEPAD_STEP target:self selector:@selector(readController:)
+		itsTimer = [NSTimer timerWithTimeInterval:GAMEPAD_STEP target:self selector:@selector(timerFired:)
 							userInfo:nil repeats:YES];
 		[itsTimer setTolerance:0.1 * GAMEPAD_STEP];
 		[[NSRunLoop mainRunLoop] addTimer:itsTimer forMode:NSDefaultRunLoopMode];
@@ -213,7 +213,18 @@ static void AskForButton(
 	}
 }
 
-- (void)readController:(NSTimer *)aTimer
+- (void)timerFired:(NSTimer *)aTimer
+{
+	//	On an older macOS what a timer's method makes may stay in memory until the next key press or click comes,
+	//	which may take hours, so it has a pool of its own.  (macOS 15, 26 and 27 clear it away at once.  Version 6.3.18.)
+	//	(A controller's sticks and buttons are no key presses or clicks.)
+	@autoreleasepool
+	{
+		[self readController];
+	}
+}
+
+- (void)readController
 {
 	PadState		theState;
 	PadOutput		theOutput;

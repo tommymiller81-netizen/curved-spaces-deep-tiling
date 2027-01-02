@@ -590,7 +590,7 @@ static NSSize TextSize(
 	{
 		if (itsTimer == nil)
 		{
-			itsTimer = [NSTimer timerWithTimeInterval:EXPLAINER_INTERVAL target:self selector:@selector(look:) userInfo:nil repeats:YES];
+			itsTimer = [NSTimer timerWithTimeInterval:EXPLAINER_INTERVAL target:self selector:@selector(timerFired:) userInfo:nil repeats:YES];
 			[itsTimer setTolerance:0.2 * EXPLAINER_INTERVAL];
 			//	also while a menu is open, or a window waits for an answer
 			[[NSRunLoop mainRunLoop] addTimer:itsTimer forMode:NSRunLoopCommonModes];
@@ -741,6 +741,16 @@ static NSSize TextSize(
 {
 	if (itsTimer != nil)	//	(they're on, and the program is active)
 		[self look:nil];
+}
+
+- (void)timerFired:(NSTimer *)aTimer
+{
+	//	On an older macOS what a timer's method makes may stay in memory until the next key press or click comes,
+	//	which may take hours, so it has a pool of its own.  (macOS 15, 26 and 27 clear it away at once.  Version 6.3.18.)
+	@autoreleasepool
+	{
+		[self look:aTimer];
+	}
 }
 
 - (void)look:(NSTimer *)aTimer

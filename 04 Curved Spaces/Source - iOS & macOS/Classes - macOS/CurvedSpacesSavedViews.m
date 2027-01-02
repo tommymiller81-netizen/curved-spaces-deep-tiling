@@ -101,6 +101,7 @@ static NSString *FileNameForViewName(
 NSData *SavedViewPicture(
 	NSData	*aPNG)
 {
+	NSDictionary			*theNoCache;
 	CGImageSourceRef		theSource;
 	CGImageRef				thePicture;
 	CFMutableDataRef		theJPEG;
@@ -110,10 +111,15 @@ NSData *SavedViewPicture(
 	if (aPNG == nil)
 		return nil;
 
-	theSource = CGImageSourceCreateWithData((__bridge CFDataRef) aPNG, NULL);
+	//	Modified January 2027 (version 6.3.18):  each picture is made only once, so the Mac needn't keep
+	//	its pixels for another time.  (It kept those of the whole view, 8 bytes for each, after every note
+	//	and every saved view, until it was short of memory.)
+	theNoCache	= @{(__bridge NSString *) kCGImageSourceShouldCache: @NO};
+	theSource	= CGImageSourceCreateWithData((__bridge CFDataRef) aPNG, (__bridge CFDictionaryRef) theNoCache);
 	if (theSource == NULL)
 		return nil;
 	thePicture = CGImageSourceCreateThumbnailAtIndex(theSource, 0, (__bridge CFDictionaryRef) @{
+					(__bridge NSString *) kCGImageSourceShouldCache:					@NO,
 					(__bridge NSString *) kCGImageSourceCreateThumbnailFromImageAlways:	@YES,
 					(__bridge NSString *) kCGImageSourceCreateThumbnailWithTransform:	@YES,
 					(__bridge NSString *) kCGImageSourceThumbnailMaxPixelSize:			@(SAVED_VIEW_PICTURE_SIZE)});

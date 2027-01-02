@@ -601,19 +601,20 @@ What the tests check
     of the width to the north and the third an eighth to the east, whose shifts
     (measured by cross-correlation) show that north is up and east to the left;
     and the header of a FITS cutout, whose scale shows how hips2fits spaces the
-    pixels:  the larger side spans the fov as an angle, so the pixels are
-    2 tan(fov/2) / width apart at the center, as the program takes them.  Those
+    pixels:  the larger side spans the fov as an angle, so the pixels are 2
+    tan(fov/2) / width apart at the center, as the program takes them.  Those
     checks say what CDS does on the day.  A service that can't be reached, or
-    has an error of its own, is skipped with a warning, and the others are
-    asked all the same (since version 6.3.18;  before, all of these checks were
-    skipped when Sesame couldn't be reached).  If none of the three finds M 51
-    (on 25 December 2026 CDS's own Sesame answered once on GitHub without a
-    position, with status 200), the test warns and asks once more 10 seconds
-    later.  It prints the start of each answer without a position.  On 13
-    December 2026 these checks found north up, east to the left (each shift 32
-    pixels, as expected, correlation 1.000), and 0.10102792 degree a pixel for
-    20 degrees over 200 pixels, not the 0.1 that fov / width would give, so the
-    program's first formula was changed.
+    has an error of its own, is asked up to three times, ten seconds apart, and
+    then skipped with a warning, and the others are asked all the same (since
+    version 6.3.18;  before, all of these checks were skipped when Sesame
+    couldn't be reached).  If none of the three finds M 51 (on 25 December 2026
+    CDS's own Sesame answered once on GitHub without a position, with status
+    200), the test warns and asks once more 10 seconds later.  It prints the
+    start of each answer without a position.  On 13 December 2026 these checks
+    found north up, east to the left (each shift 32 pixels, as expected,
+    correlation 1.000), and 0.10102792 degree a pixel for 20 degrees over 200
+    pixels, not the 0.1 that fov / width would give, so the program's first
+    formula was changed.
 
 8.  The Deep Field window's redshift marks (support/mac/test-redshift-marks.m;
     since step C of the image-viewer plan, and on a Mac only).
@@ -653,19 +654,22 @@ What the tests check
     Python gave about 0.003 and 2.7, 13 December 2026;  the test prints
     both).  A picture of the far side of the sky must not be placed.
 
-    With --live, as on GitHub, it also asks NED's table service for the
-    columns of its object table (NEDTAP.objdir), which it prints and which
-    must hold the six that the program asks for, and, as the program asks
-    for them, for the spectroscopic redshifts within 72 arcseconds of the
-    Hubble Ultra Deep Field's center (every flag must start with S), every
-    redshift within 36 arcseconds of it (photometric ones must come too) and
-    every redshift within 0.1 degree of M 87, whose flags it prints:  the
-    program must read the answers and, in the Ultra Deep Field, find at
-    least 10 spectroscopic redshifts and NED's name and type columns.  It also
-    asks hips2fits for the FITS headers of cutouts of 200 x 100 and 201 x 101
-    pixels:  the tangent point must be at pixel (width / 2, height / 2), as
-    the program takes it.  If NED can't be reached, those checks are
-    skipped with a warning.
+    With --live, as on GitHub, it also asks NED's table service for the columns
+    of its object table (NEDTAP.objdir), which it prints and which must hold
+    the six that the program asks for, and, as the program asks for them, for
+    the spectroscopic redshifts within 72 arcseconds of the Hubble Ultra Deep
+    Field's center (every flag must start with S), every redshift within 36
+    arcseconds of it (photometric ones must come too) and every redshift within
+    0.1 degree of M 87, whose flags it prints:  the program must read the
+    answers and, in the Ultra Deep Field, find at least 10 spectroscopic
+    redshifts and NED's name and type columns.  It also asks hips2fits for the
+    FITS headers of cutouts of 200 x 100 and 201 x 101 pixels:  the tangent
+    point must be at pixel (width / 2, height / 2), as the program takes it.
+    If NED can't be reached, those checks are skipped with a warning.  Since
+    version 6.3.18 it asks for each answer up to three times, ten seconds
+    apart, and one that tells of the server's own fault is then skipped with a
+    warning too.  (On 2 January 2027 hips2fits gave one of the two headers, and
+    answered the other question with the status 500.)
 
 9.  The Deep Field window's brightness and log stretch
     (support/mac/test-deep-field-brightness.m;  since step E of the
@@ -1453,7 +1457,14 @@ What the tests check
     -   the Saved Views window:  its rows, the selection, its six buttons, the
         size of its type (15 and 14 points) and Move to Trash;  and the sheet
         of Save This View..., with the name it offers and the picture,
-        cancelled (nothing is saved) and then saved.
+        cancelled (nothing is saved) and then saved;
+    -   the small picture that a note keeps of the view (since version 6.3.18):
+        ten of them in a row may leave less behind in memory than the view's
+        pixels take once.  (On 1 January 2027 a count of the memory over 25
+        turns of all the windows showed that each opening of Write a Note had
+        left 3.3 MB there, 8 bytes for each pixel of the view.  The Mac keeps
+        the pixels of a picture that it has made smaller until another program
+        needs the room.  Now the program tells it not to.)
 
     It also writes three pictures (the empty window, the list and the sheet),
     which saved-views.sh puts into the job's log as panel-pictures.sh puts the
@@ -2668,7 +2679,11 @@ What the tests check
     be the look's, and no name may be cut short.
     (2) A click must do what it does with the Mac's own control, in the larger
     sizes too:  press the button, tick the box, move the knob under the
-    pointer, open the list with its items, and choose the tab.
+    pointer, open the list with its items, and choose the tab.  The slider's
+    knob must also follow a drag.  On macOS 15 no slider follows a mouse that a
+    program only plays to itself, the Mac's own one neither, as an experiment
+    on 2 January 2027 showed.  So the tool trackpad.m (see test 26) drags the
+    Mac's own pointer, on each macOS.
     (3) Return must press the main button, the space bar the one that has the
     keyboard, Tab must go to the next one, and a box must take what is typed.
     (4) In the larger sizes each must be drawn sharp, in as many pixels as the
@@ -2834,13 +2849,13 @@ So the program must be looked at on a Mac before a release.  The section
 Tests on GitHub
 ---------------
 
-The file .github/workflows/tests.yml, at the top of the repository, has
-GitHub run these tests at every push to any branch, and for every pull request
-from another copy of the repository.  It runs four jobs, on GitHub's computers,
-and the two for the Mac twice since version 6.3.18:  on macOS 26 as GitHub
-gives it, light and with scroll bars that always show, and on macOS 27, where
-the Mac is made dark, and its scroll bars show only while one scrolls, as on a
-Mac with a trackpad:
+The file .github/workflows/tests.yml, at the top of the repository, has GitHub
+run these tests at every push to any branch, and for every pull request from
+another copy of the repository.  It runs four jobs, on GitHub's computers, and
+the two for the Mac on three systems since version 6.3.18:  on macOS 26 and on
+macOS 15 as GitHub gives them, light and with scroll bars that always show, and
+on macOS 27, where the Mac is made dark, and its scroll bars show only while
+one scrolls, as on a Mac with a trackpad:
 
 -   Tests on Linux:  the full set;  then, since version 6.3.9, the steady
     dots' light table (support/dots/check-dot-light.sh;  see test 18).
@@ -2898,22 +2913,24 @@ Mac with a trackpad:
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
     own because it takes long and moves the pointer, and since version 6.3.18 a
-    second one does it on a larger screen (on each of the two systems, so four
-    do it).
+    second one does it on a larger screen.  Both do it on macOS 26 and on macOS
+    27, and a fifth one, with the small screen, on macOS 15.  GitHub runs at
+    most five Macs at once for one account, so at most three of these and two
+    of the kind before run at the same time, and the others begin after them.
 -   Deliberate breakages:  support/breakages.py (see the next section), since
     version 6.3.13 in three parts, on three computers at once, and since
     version 6.3.14 in four, on four, and since version 6.3.18 in six, on six.
 
-The results show on the repository's Actions page, and as a green check mark
-or a red cross beside each commit.  Each job's page begins with a few lines
-of summary:  the counts of checks, the compiler, and the build's warnings
-(support/ci/report.sh).  GitHub shows a step's notice only up to a length,
-so since version 6.3.11 a notice of more than 40 lines, or of more than 3000
-bytes, keeps as many of its first lines as fit and its last 6, with a line
-that says how many were left out in between;  the step's own log has them
-all.  So a step's summary, at its end, and its warnings still show.
-A run can also be started by hand there ("Run workflow"), since version 6.3.18
-with the jobs for the Mac alone too, or with those for macOS 27.  The workflow
+The results show on the repository's Actions page, and as a green check mark or
+a red cross beside each commit.  Each job's page begins with a few lines of
+summary:  the counts of checks, the compiler, and the build's warnings
+(support/ci/report.sh).  GitHub shows a step's notice only up to a length, so
+since version 6.3.11 a notice of more than 40 lines, or of more than 3000
+bytes, keeps as many of its first lines as fit and its last 6, with a line that
+says how many were left out in between;  the step's own log has them all.  So a
+step's summary, at its end, and its warnings still show.  A run can also be
+started by hand there ("Run workflow"), since version 6.3.18 with the jobs for
+the Mac alone too, or with those for macOS 27 or macOS 15 alone.  The workflow
 only reads the repository.  GitHub makes no charge for these runs while the
 repository is public (its rule on 9 December 2026).
 
@@ -4141,9 +4158,9 @@ support/mac/test-round-controls.sh
                                 builds and runs test 33
 support/mac/larger-screen.m     makes a larger screen for test 27 (macOS;
                                 since version 6.3.18)
-support/mac/trackpad.m          scrolls as two fingers on a trackpad do, for
-                                the tests 26 and 33 (macOS;  since version
-                                6.3.18)
+support/mac/trackpad.m          scrolls as two fingers on a trackpad do, and
+                                drags the pointer, for the tests 26 and 33
+                                (macOS;  since version 6.3.18)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;

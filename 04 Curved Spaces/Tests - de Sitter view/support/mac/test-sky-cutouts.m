@@ -600,7 +600,7 @@ static void TestLibrary(NSString *aFolder)
 
 #pragma mark - live
 
-static NSData *Fetch(NSURL *aURL, NSInteger *aStatus, NSString **anError)
+static NSData *FetchOnce(NSURL *aURL, NSInteger *aStatus, NSString **anError)
 {
 	//	Waits for the answer (at most 2 minutes).
 	__block NSData		*theData	= nil;
@@ -620,6 +620,37 @@ static NSData *Fetch(NSURL *aURL, NSInteger *aStatus, NSString **anError)
 	*aStatus	= theStatus;
 	*anError	= theError;
 	return theData;
+}
+
+#define MAX_TRIES		3	//	for one answer
+#define MAX_MORE_TRIES	6	//	in the whole test
+
+static NSData *Fetch(NSURL *aURL, NSInteger *aStatus, NSString **anError)
+{
+	//	A server's own fault (a status of 500 or more, or no answer) may pass in a moment.  So this asks up to three times,
+	//	ten seconds apart.  (Version 6.3.18:  on January 2, 2027, hips2fits answered one of two like questions with the status 500.)
+	static unsigned int	theNumMore	= 0;
+	NSData				*theData	= FetchOnce(aURL, aStatus, anError);
+	unsigned int		i;
+
+	for (i = 1; i < MAX_TRIES && theNumMore < MAX_MORE_TRIES && (theData == nil || *aStatus == 0 || *aStatus >= 500); i++)
+	{
+		printf("    warning:  %s didn't answer as it should (status %ld, %s);  asking once more in 10 seconds\n", [[aURL host] UTF8String], (long) *aStatus,
+			(*anError != nil ? [*anError UTF8String] : "no error"));
+		[NSThread sleepForTimeInterval:10.0];
+		theNumMore++;
+		theData = FetchOnce(aURL, aStatus, anError);
+	}
+	return theData;
+}
+
+static bool ServersFault(NSData *aData, NSInteger aStatus, NSString *anError, NSString *aWhat)	//	which says nothing of the program
+{
+	if (aData != nil && aStatus != 0 && aStatus < 500)
+		return false;
+	printf("    warning:  %s wasn't checked, since the server didn't answer as it should (status %ld, %s)\n", [aWhat UTF8String], (long) aStatus,
+		(anError != nil ? [anError UTF8String] : "no error"));
+	return true;
 }
 
 typedef struct
@@ -804,7 +835,7 @@ static int TestLive(void)
 		{
 			theURL		= DeepFieldNameURL(@"M 51", i);
 			theHost		= [theURL host];
-			theData		= Fetch(theURL, &theStatus, &theError);
+			theData		= FetchOnce(theURL, &theStatus, &theError);
 			theAnswer	= (theData != nil ? [[NSString alloc] initWithData:theData encoding:NSUTF8StringEncoding] : nil);
 			if (theData == nil)
 				printf("    a place by its name:  %s couldn't be reached (%s)\n", [theHost UTF8String], [theError UTF8String]);
@@ -896,12 +927,18 @@ static int TestLive(void)
 	theRA	= 202.4696;
 	theDec	= 47.1952;
 	theData	= Fetch(DeepFieldCutoutURL(@"CDS/P/DSS2/color", theRA, theDec, 0.5, 256, 256), &theStatus, &theError);
-	if ( ! (theData != nil && theStatus == 200 && ReadGray(theData, &theBase)) )
+	if (ServersFault(theData, theStatus, theError, @"how hips2fits turns its pictures"))
+		theNumAway++;
+	else
+	if ( ! (theStatus == 200 && ReadGray(theData, &theBase)) )
 		Check(false, [NSString stringWithFormat:@"the first picture (status %ld, %@)", (long) theStatus, theError]);
 	else
 	{
 		theData = Fetch(DeepFieldCutoutURL(@"CDS/P/DSS2/color", theRA, theDec + 0.0625, 0.5, 256, 256), &theStatus, &theError);
-		if (theData != nil && theStatus == 200 && ReadGray(theData, &theNorth))
+		if (ServersFault(theData, theStatus, theError, @"that north is up in hips2fits's pictures"))
+			theNumAway++;
+		else
+		if (theStatus == 200 && ReadGray(theData, &theNorth))
 		{
 			Shift(&theBase, &theNorth, &dx, &dy, &theCorrelation);
 			printf("        centered to the north:  the picture moved %d columns right, %d rows down (correlation %.3f)\n", dx, dy, theCorrelation);
@@ -912,7 +949,10 @@ static int TestLive(void)
 		else
 			Check(false, @"the second picture");
 		theData = Fetch(DeepFieldCutoutURL(@"CDS/P/DSS2/color", theRA + 0.0625 / cos(theDec * M_PI / 180.0), theDec, 0.5, 256, 256), &theStatus, &theError);
-		if (theData != nil && theStatus == 200 && ReadGray(theData, &theEast))
+		if (ServersFault(theData, theStatus, theError, @"that east is to the left in hips2fits's pictures"))
+			theNumAway++;
+		else
+		if (theStatus == 200 && ReadGray(theData, &theEast))
 		{
 			Shift(&theBase, &theEast, &dx, &dy, &theCorrelation);
 			printf("        centered to the east:  the picture moved %d columns right, %d rows down (correlation %.3f)\n", dx, dy, theCorrelation);
@@ -932,6 +972,8 @@ static int TestLive(void)
 	theURL = [NSURL URLWithString:[[DeepFieldCutoutURL(@"CDS/P/DSS2/red", 180.0, 0.0, 20.0, 200, 100) absoluteString]
 				stringByReplacingOccurrencesOfString:@"&format=jpg" withString:@"&format=fits"]];
 	theData = Fetch(theURL, &theStatus, &theError);
+	if (ServersFault(theData, theStatus, theError, @"how hips2fits scales its pictures"))
+		return 3;
 	theHeader = (theData != nil && [theData length] >= 2880 ?
 				[[NSString alloc] initWithData:[theData subdataWithRange:NSMakeRange(0, MIN([theData length], (NSUInteger) 5 * 2880))] encoding:NSASCIIStringEncoding] : nil);
 	Check(theStatus == 200 && [theHeader hasPrefix:@"SIMPLE  ="], [NSString stringWithFormat:@"a FITS file (status %ld, %@)", (long) theStatus, theError]);

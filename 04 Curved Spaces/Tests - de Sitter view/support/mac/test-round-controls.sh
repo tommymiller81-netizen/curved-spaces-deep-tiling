@@ -114,7 +114,7 @@ clang "$TARGET" "${OBJECTS[@]}" -framework Cocoa -framework CoreGraphics -framew
 	-o "$APP/Contents/MacOS/test-round-controls" \
 	|| { echo "The test didn't link."; exit 3; }
 
-#	The tool that scrolls as two fingers on a trackpad do waits in a folder for the test to ask it.
+#	The tool that scrolls as two fingers on a trackpad do, and drags the pointer, waits in a folder for the test to ask it.
 clang -fobjc-arc "$TARGET" -framework Cocoa -o "$OUT/trackpad" "$HERE/trackpad.m" \
 	|| { echo "The tool that scrolls as fingers on a trackpad do didn't build."; exit 3; }
 rm -rf "$OUT/fingers"

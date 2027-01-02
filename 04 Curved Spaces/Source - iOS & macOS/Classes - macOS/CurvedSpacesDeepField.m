@@ -4552,7 +4552,10 @@ static NSString *ObjectTypeText(NSString *aType)
 	}
 	s = DeepFieldZoomStep(_pointsPerPixel, _zoomSpeed, fmin(theTime - itsZoomTime, 0.1), theMin, theMax, &theLimitFlag);
 	itsZoomTime = theTime;
-	[self setPointsPerPixel:s];
+	@autoreleasepool	//	(version 6.3.18, as for the Deep Tiling panel's timer)
+	{
+		[self setPointsPerPixel:s];
+	}
 	if (theLimitFlag)
 		[self setZoomSpeed:0.0];
 }
@@ -7347,12 +7350,15 @@ static NSString *RedshiftListKey(NSString *aField, bool anAllFlag)
 
 - (void)timerFired:(NSTimer *)aTimer
 {
-	[self followMainView];
-	if ([_fieldView marks] != nil)	//	step C:  the main view's redshift colors may have changed
-		[self refreshMarkColors];
-	[self refreshViewerControls];	//	since version 6.2.2
-	[self refreshSyntheticControls];	//	since version 6.3.13
-	[self refreshDownloadsButton];	//	since version 6.3.15
+	@autoreleasepool	//	(version 6.3.18, as for the Deep Tiling panel's timer)
+	{
+		[self followMainView];
+		if ([_fieldView marks] != nil)	//	step C:  the main view's redshift colors may have changed
+			[self refreshMarkColors];
+		[self refreshViewerControls];	//	since version 6.2.2
+		[self refreshSyntheticControls];	//	since version 6.3.13
+		[self refreshDownloadsButton];	//	since version 6.3.15
+	}
 }
 
 - (void)closeWindow

@@ -34,8 +34,9 @@
 //		the top and at the end and spring back, and stand on whole pixels all the while.
 //
 //	With --pictures <folder> it writes a picture of all the controls for each of the six.  Part 12 needs
-//	--fingers <folder>, the folder where trackpad.m, beside this file, waits to be asked.  The test changes no
-//	setting of the Mac or of the program:  the size that it chooses is saved with this test's own name.
+//	--fingers <folder>, the folder where trackpad.m, beside this file, waits to be asked, and so does a drag of the
+//	slider in part 2 on macOS 15.  The test changes no setting of the Mac or of the program:  the size that it
+//	chooses is saved with this test's own name.
 //
 //	To build and run it, in Terminal, from the folder "04 Curved Spaces":
 //
@@ -454,6 +455,39 @@ static void Drag(NSWindow *aWindow, NSPoint aStart, NSPoint anEnd)	//	with the m
 	RunFor(0.2);
 }
 
+static NSString	*gFingers	= nil;	//	the folder where the tool trackpad.m, beside this file, waits to be asked
+
+static int AskTool(NSString *aFile, NSString *aText, NSString *anAnswer)
+{
+	//	The Mac doesn't let this program make events for the whole Mac, but on GitHub's computers the script that started it may,
+	//	with the tool trackpad.m.  That waits in a folder for a file with what it's to do, and leaves another with a number:  0,
+	//	or 3 where this Mac doesn't let it either.  This gives that number, or -1 without an answer.
+	NSString		*theAnswer	= [gFingers stringByAppendingPathComponent:anAnswer],
+					*theText	= nil;
+	const double	theEnd		= Now() + 20.0;
+
+	[[NSFileManager defaultManager] removeItemAtPath:theAnswer error:NULL];
+	[aText writeToFile:[gFingers stringByAppendingPathComponent:aFile] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	while (theText == nil && Now() < theEnd)
+	{
+		RunFor(0.02);
+		theText = [NSString stringWithContentsOfFile:theAnswer encoding:NSUTF8StringEncoding error:NULL];
+	}
+	return (theText != nil ? [theText intValue] : -1);
+}
+
+static int DragPointer(NSWindow *aWindow, NSPoint aStart, NSPoint anEnd)	//	the Mac's own pointer, as Drag() above, and gives the tool's number
+{
+	const CGFloat	theTop		= NSMaxY([[[NSScreen screens] firstObject] frame]);
+	const NSPoint	theStart	= [aWindow convertPointToScreen:aStart],
+					theEnd		= [aWindow convertPointToScreen:anEnd];
+	const int		theStatus	= AskTool(@"mouse.drag", [NSString stringWithFormat:@"%.2f %.2f %.2f %.2f\n", theStart.x, theTop - theStart.y, theEnd.x, theTop - theEnd.y],
+									@"mouse.done");
+
+	RunFor(0.2);
+	return theStatus;
+}
+
 static void DrawEdge(NSTableView *aTable, NSInteger aColumn, CGFloat aChange)	//	the right edge of a column's heading
 {
 	NSTableHeaderView	*theHeader	= [aTable headerView];
@@ -579,9 +613,28 @@ static void CheckClicks(Sheet *aSheet, bool aDarkFlag, NSString *aWhen)
 	ClickAt([aSheet slider], 0.75*w, 12.0);
 	theValue = [[aSheet slider] doubleValue];
 	CHECK(fabs(theValue - 0.77) < 0.05, @"%@:  a click at three quarters of the slider sets %g", aWhen, theValue);
-	Drag([aSheet window], [[aSheet slider] convertPoint:NSMakePoint(9.0 + theValue*(w - 18.0), 12.0) toView:nil],
-		[[aSheet slider] convertPoint:NSMakePoint(9.0 + 0.3*(w - 18.0), 12.0) toView:nil]);
-	CHECK(fabs([[aSheet slider] doubleValue] - 0.3) < 0.03, @"%@:  dragged back to 0.3 it's at %g", aWhen, [[aSheet slider] doubleValue]);
+	{
+		//	On macOS 15 no slider follows events that a program posts to itself, the Mac's own one neither, while from macOS 26
+		//	on all do.  (An experiment showed that on January 2, 2027.)  The Mac's own pointer moves them on each.
+		const NSPoint	theStart	= [[aSheet slider] convertPoint:NSMakePoint(9.0 + theValue*(w - 18.0), 12.0) toView:nil],
+						theEnd		= [[aSheet slider] convertPoint:NSMakePoint(9.0 + 0.3*(w - 18.0), 12.0) toView:nil];
+		const int		theStatus	= (gFingers != nil ? DragPointer([aSheet window], theStart, theEnd) : 3);
+		bool			theDragFlag	= (theStatus == 0);
+
+		CHECK(theStatus == 0 || theStatus == 3, @"%@:  the tool that drags the pointer answers (%d)", aWhen, theStatus);
+		if ( ! theDragFlag)
+		{
+			if (@available(macOS 26.0, *))
+			{
+				Drag([aSheet window], theStart, theEnd);
+				theDragFlag = true;
+			}
+			else
+				printf("    note:  the slider wasn't dragged, since here it follows the Mac's own pointer only, which the test may not move\n");
+		}
+		if (theDragFlag)
+			CHECK(fabs([[aSheet slider] doubleValue] - 0.3) < 0.03, @"%@:  dragged back to 0.3 it's at %g", aWhen, [[aSheet slider] doubleValue]);
+	}
 	[[aSheet slider] setDoubleValue:0.3];
 
 	//	the list:  its menu opens, and the arrow key and Return choose
@@ -2619,26 +2672,13 @@ static double	gLastMove		= 0.0,	//	when they moved last
 				gLastChange		= 0.0;	//	and how far
 static CGFloat	gPixelsOfPoint	= 1.0;
 
-static int MoveFingers(NSString *aFolder, NSView *aView, const char *someSteps)	//	in the middle of aView
+static int MoveFingers(NSView *aView, const char *someSteps)	//	in the middle of aView, and gives the tool's number
 {
-	//	The Mac doesn't let this program make such events, but on GitHub's computers the script that started it may, with the tool
-	//	trackpad.m.  That waits in aFolder for a file with the steps, and leaves another with a number:  0, or 3 where this Mac
-	//	doesn't let it either.  This gives that number, or -1 without an answer.
 	const NSPoint	theMiddle	= [[aView window] convertPointToScreen:[aView convertPoint:NSMakePoint(NSMidX([aView bounds]), NSMidY([aView bounds])) toView:nil]];
-	NSString		*theAnswer	= [aFolder stringByAppendingPathComponent:@"fingers.done"],
-					*theText	= nil;
-	const double	theEnd		= Now() + 20.0;
 
 	(void) CGWarpMouseCursorPosition(CGPointMake(round(theMiddle.x), round(NSMaxY([[[NSScreen screens] firstObject] frame]) - theMiddle.y)));
 	RunFor(0.1);
-	[[NSFileManager defaultManager] removeItemAtPath:theAnswer error:NULL];
-	[@(someSteps) writeToFile:[aFolder stringByAppendingPathComponent:@"fingers.scroll"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-	while (theText == nil && Now() < theEnd)
-	{
-		RunFor(0.02);
-		theText = [NSString stringWithContentsOfFile:theAnswer encoding:NSUTF8StringEncoding error:NULL];
-	}
-	return (theText != nil ? [theText intValue] : -1);
+	return AskTool(@"fingers.scroll", @(someSteps), @"fingers.done");
 }
 
 static double EdgeOf(NSClipView *aClip, bool anEndFlag)	//	where the contents rest at the top or at the end, as the Mac asks for it
@@ -2650,7 +2690,7 @@ static double EdgeOf(NSClipView *aClip, bool anEndFlag)	//	where the contents re
 }
 
 //	Has the fingers make a gesture on what a scroll view scrolls, and waits until that has come to rest, for six seconds at most.
-static int MakeGesture(NSString *aFolder, NSScrollView *aScroll, const Gesture *aGesture, Ride *aRide)
+static int MakeGesture(NSScrollView *aScroll, const Gesture *aGesture, Ride *aRide)
 {
 	NSClipView		*theClip	= [aScroll contentView];
 	CountingWindow	*theWindow	= (CountingWindow *) [aScroll window];
@@ -2698,7 +2738,7 @@ static int MakeGesture(NSString *aFolder, NSScrollView *aScroll, const Gesture *
 		[theWindow setNumLayouts:0];
 	}];
 	[[NSRunLoop mainRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
-	theStatus	= MoveFingers(aFolder, aScroll, aGesture->itsSteps);
+	theStatus	= MoveFingers(aScroll, aGesture->itsSteps);
 	gLastMove	= fmax(gLastMove, Now());
 	theLimit	= Now() + 6.0;
 	do
@@ -2710,7 +2750,7 @@ static int MakeGesture(NSString *aFolder, NSScrollView *aScroll, const Gesture *
 	return theStatus;
 }
 
-static void TestFingers(NSString *aFolder)
+static void TestFingers(void)
 {
 	//	With two fingers on a trackpad, or one on a Magic Mouse, the contents follow the fingers, run on once they have lifted,
 	//	and give way a little at the top and at the end, from where they spring back.  Meanwhile the Mac asks the clip view again
@@ -2734,7 +2774,7 @@ static void TestFingers(NSString *aFolder)
 	NSInteger				t;
 
 	printf("two fingers on a trackpad\n");
-	if (aFolder == nil)
+	if (gFingers == nil)
 	{
 		printf("    note:  without --fingers <folder> this part makes no checks\n");
 		return;
@@ -2763,7 +2803,7 @@ static void TestFingers(NSString *aFolder)
 			double			theStretch;
 			NSArray			*theProblems;
 			Ride			theRide;
-			int				theStatus	= MakeGesture(aFolder, theScroll, theGesture, &theRide);
+			int				theStatus	= MakeGesture(theScroll, theGesture, &theRide);
 
 			if (theStatus == 3)
 			{
@@ -2811,8 +2851,7 @@ int main(int argc, const char *argv[])
 	@autoreleasepool
 	{
 		static const CGFloat	theFactors[3]	= {1.0, 1.25, 1.5};
-		NSString				*thePictures	= nil,
-								*theFingers		= nil;
+		NSString				*thePictures	= nil;
 		Sheet					*theSheet;
 		NSWindow				*theWindow;
 		NSString				*theWhen;
@@ -2825,7 +2864,7 @@ int main(int argc, const char *argv[])
 				thePictures = @(argv[++i]);
 			else
 			if (strcmp(argv[i], "--fingers") == 0 && i + 1 < argc)
-				theFingers = @(argv[++i]);
+				gFingers = @(argv[++i]);
 			else
 			{
 				printf("usage:  test-round-controls [--pictures <folder>] [--fingers <folder>]\n");
@@ -2902,7 +2941,7 @@ int main(int argc, const char *argv[])
 		TestGivingIn();
 		TestWindows();
 		TestFirstPlaces();
-		TestFingers(theFingers);	//	the last, since the Mac may show its scroll bars otherwise afterwards
+		TestFingers();	//	the last, since the Mac may show its scroll bars otherwise afterwards
 
 		printf("the round controls on a Mac:  %u checks, %u failed\n", gChecks, gFailures);
 		if (gFailures == 0)

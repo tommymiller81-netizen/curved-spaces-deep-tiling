@@ -42,6 +42,7 @@
 #import "CurvedSpacesNotebook.h"		//	version 6.3.17:  notes
 #include "CurvedSpacesNotes.h"
 #import "CurvedSpacesRoundControls.h"	//	version 6.3.18:  the plain round look
+#include <malloc/malloc.h>	//	version 6.3.18:  for -runSavedViewsTest
 #include <sys/sysctl.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>	//	version 6:  the movie save panel
 #import "GeometryGamesUtilities-Mac-iOS.h"
@@ -2139,6 +2140,7 @@ static bool HornBuildProgress(
 - (void)refreshDeepTilingPanel;
 - (void)reloadCurrentSpace;
 - (ErrorText)loadFlatComparison;
+- (void)deepTilingTimerTicks:(NSTimer *)aTimer;
 - (void)deepTilingTimerFired:(NSTimer *)aTimer;
 - (bool)automaticDeepBuildAllowed:(ModelData *)md;	//	version 5
 - (bool)deepTilingPossible:(ModelData *)md;			//	version 6.0.1
@@ -2488,7 +2490,7 @@ static bool HornBuildProgress(
 		itsVersionNotice = [[CurvedSpacesVersionNotice alloc] initWithWindow:itsWindow watcher:[CurvedSpacesVersionWatcher sharedWatcher]];	//	version 6.3.16
 		itsDeepTilingTimer = [NSTimer timerWithTimeInterval:0.5
 								target:		self
-								selector:	@selector(deepTilingTimerFired:)
+								selector:	@selector(deepTilingTimerTicks:)
 								userInfo:	nil
 								repeats:	YES];
 		[[NSRunLoop currentRunLoop] addTimer:itsDeepTilingTimer forMode:NSRunLoopCommonModes];
@@ -4407,6 +4409,8 @@ CleanUpOpenSpace:
 	__block unsigned int	theChecks		= 0,
 							theFailures		= 0;
 	__block double			theLargestDifference	= 0.0;	//	between a view opened and the view saved
+	malloc_statistics_t		theMemoryBefore,			//	version 6.3.18
+							theMemoryAfter;
 	void					(^Check)(bool aPassed, NSString *aWhat);
 	void					(^Spin)(double aSeconds);
 	void					(^CheckOpened)(NSDictionary *aContents, NSString *aHow, bool aTelescopeFlag);
@@ -4605,6 +4609,25 @@ CleanUpOpenSpace:
 		&& fabs((double) [theRep pixelsWide] / (double) [theRep pixelsHigh] - theAspect) < 0.01 * theAspect + 2.0 / [theRep pixelsHigh],
 		[NSString stringWithFormat:@"the picture is %ld by %ld pixels:  at most %d across, with the view's shape (%.0f by %.0f)",
 			(long) [theRep pixelsWide], (long) [theRep pixelsHigh], SAVED_VIEW_PICTURE_SIZE, thePixels.width, thePixels.height]);
+
+	//	Added January 2027 (version 6.3.18):  ten more such pictures, as ten notes make them, leave nothing in the
+	//	Mac's memory.  (Each left the view's pixels, 8 bytes for each, in the Mac's cache of pictures.)
+	for (i = 0; i < 12; i++)
+	{
+		if (i == 2)	//	what the Mac sets up only once doesn't count
+			malloc_zone_statistics(NULL, &theMemoryBefore);
+		@autoreleasepool
+		{
+			thePicture = [[self displayForNote] objectForKey:kNotePicture];
+			Check([thePicture length] > 3 && memcmp([thePicture bytes], "\xFF\xD8\xFF", 3) == 0, @"a note's picture, in JPEG");
+			thePicture = nil;
+		}
+	}
+	malloc_zone_statistics(NULL, &theMemoryAfter);
+	fprintf(stderr, "saved views:  ten pictures for notes leave %.3f MB in memory (one has %.3f MB of pixels)\n",
+		1.0e-6 * ((double) theMemoryAfter.size_in_use - (double) theMemoryBefore.size_in_use), 8.0e-6 * thePixels.width * thePixels.height);
+	Check((double) theMemoryAfter.size_in_use - (double) theMemoryBefore.size_in_use < 8.0 * thePixels.width * thePixels.height,
+		@"ten pictures for notes leave less in memory than one has pixels");
 
 	//	---- Saving it, and its file ----
 
@@ -9421,6 +9444,16 @@ static double NarrowestFieldForDepth(
 	[itsModel unlockModelData:&md];
 
 	return theText;
+}
+
+- (void)deepTilingTimerTicks:(NSTimer *)aTimer
+{
+	//	On an older macOS what a timer's method makes may stay in memory until the next key press or click comes,
+	//	which may take hours, so it has a pool of its own.  (macOS 15, 26 and 27 clear it away at once.  Version 6.3.18.)
+	@autoreleasepool
+	{
+		[self deepTilingTimerFired:aTimer];
+	}
 }
 
 - (void)deepTilingTimerFired:(NSTimer *)aTimer
