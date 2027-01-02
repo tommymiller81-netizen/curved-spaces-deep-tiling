@@ -8034,6 +8034,7 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 	NSMutableArray<NSURL *>	*itsSources,		//	still to try, in order
 							*itsTried;
 	DeepFieldDownloader		*itsDownloader;		//	the source's download under way, or nil
+	id<NSObject>			itsActivity;		//	since version 6.3.18:  the Mac doesn't fall asleep by itself meanwhile
 	bool					itsStartedFlag,
 							itsCancelledFlag,
 							itsFinishedFlag;
@@ -8085,6 +8086,7 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 	if (itsStartedFlag)
 		return;
 	itsStartedFlag = true;
+	itsActivity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiated reason:@"Downloading a deep field"];
 	if (itsField == NULL)
 	{
 		dispatch_async(dispatch_get_main_queue(), ^{ [theFetch finish:@"There's no such field."]; });
@@ -8181,6 +8183,11 @@ static bool ReadContentRange(NSString *aText, int64_t *aFirst, int64_t *aLength)
 	itsFinishedFlag	= true;
 	itsCompletion	= NULL;
 	itsProgress		= NULL;
+	if (itsActivity != nil)
+	{
+		[[NSProcessInfo processInfo] endActivity:itsActivity];
+		itsActivity = nil;
+	}
 	if (theCompletion != NULL)
 		theCompletion(anError);
 }

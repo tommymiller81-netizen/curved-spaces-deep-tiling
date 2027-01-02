@@ -20,6 +20,7 @@
 									framesWritten,
 									framesDropped;
 @property (readonly) double			recordedSeconds;	//	from the first frame to the latest
+@property (readonly) bool			failed;				//	(version 6.3.18)  true once the file can't be written any more, as on a full disk
 @property (readonly) NSURL			*fileURL;
 
 + (NSSize)movieSizeForViewSize:(NSSize)aViewSize across:(unsigned int)aPixelsAcross;

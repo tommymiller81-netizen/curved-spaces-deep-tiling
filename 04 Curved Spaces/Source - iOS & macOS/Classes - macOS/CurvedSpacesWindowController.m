@@ -2211,6 +2211,7 @@ static bool HornBuildProgress(
 {
 	CurvedSpacesGraphicsViewMac	*itsCurvedSpacesView;
 	CurvedSpacesMovieRecorder	*itsMovieRecorder;	//	version 6:  while a video is recording
+	id<NSObject>				itsRecordingActivity;	//	version 6.3.18:  which keeps the Mac and its screen awake meanwhile
 	DeepFieldWindowController	*itsDeepField;		//	version 6.1:  the Deep Field window, once opened
 	DeepFieldPanelMinder		*itsPanelMinder;	//	version 6.3.11:  the panel steps aside while the Deep Field window is in front
 	CurvedSpacesMapsWindowController	*itsMaps;	//	version 6.3.14:  the Maps window, nil until it's first asked for
@@ -9523,7 +9524,12 @@ static double NarrowestFieldForDepth(
 	if (aTimer != nil)
 		[self checkAutomaticDeepBuild];	//	added November 2026 (version 5)
 	if (itsMovieRecorder != nil)
-		[self refreshRecordingTitle];	//	version 6
+	{
+		if ([itsMovieRecorder failed])
+			[self stopRecordingVideoAndWait:false];	//	version 6.3.18:  says at once that the disk is full, say
+		else
+			[self refreshRecordingTitle];	//	version 6
+	}
 
 	if (itsDeepTilingPanel == nil || ! [itsDeepTilingPanel isVisible])
 		return;
@@ -13195,6 +13201,12 @@ static NSString *FillPopoverTitle(
 			return;
 		}
 		self->itsMovieRecorder = theRecorder;
+
+		//	Added January 2027 (version 6.3.18):  while a movie records, the Mac neither turns its screen off nor falls
+		//	asleep by itself, even if nobody touches it, as on a long flight at one speed.
+		self->itsRecordingActivity = [[NSProcessInfo processInfo]
+			beginActivityWithOptions:(NSActivityUserInitiated | NSActivityIdleDisplaySleepDisabled) reason:@"Recording a movie"];
+
 		[self applyNoteHold];	//	version 6.3.17
 		[[CurvedSpacesNotebook sharedNotebook] motionDidChange];
 		[self->itsCurvedSpacesView setMovieRecorder:theRecorder];
@@ -13221,6 +13233,11 @@ static NSString *FillPopoverTitle(
 
 	[itsCurvedSpacesView setMovieRecorder:nil];	//	no more frames
 	itsMovieRecorder = nil;
+	if (itsRecordingActivity != nil)	//	version 6.3.18
+	{
+		[[NSProcessInfo processInfo] endActivity:itsRecordingActivity];
+		itsRecordingActivity = nil;
+	}
 	[self applyNoteHold];	//	version 6.3.17
 	[[CurvedSpacesNotebook sharedNotebook] motionDidChange];
 	[self refreshRecordingTitle];

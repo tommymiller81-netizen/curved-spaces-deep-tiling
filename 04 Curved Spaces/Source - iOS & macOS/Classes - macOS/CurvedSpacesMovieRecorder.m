@@ -139,6 +139,14 @@
 	return self;
 }
 
+- (bool)failed
+{
+	@synchronized (self)
+	{
+		return ( ! itsFinishingFlag && [itsWriter status] == AVAssetWriterStatusFailed);
+	}
+}
+
 - (bool)wantsFrameAtTime:(double)aTime
 {
 	@synchronized (self)
@@ -221,6 +229,13 @@
 			return;
 		itsFinishingFlag = true;
 		theWriter = itsWriter;
+		if ([theWriter status] == AVAssetWriterStatusFailed)
+		{
+			//	Added January 2027 (version 6.3.18):  the disk is full, say.  The calls below would throw then.
+			if (aCompletionHandler != nil)
+				aCompletionHandler([theWriter error]);
+			return;
+		}
 		if ( ! itsStartedFlag )	//	no frames:  nothing worth keeping
 		{
 			[theWriter cancelWriting];
