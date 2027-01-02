@@ -91,6 +91,7 @@
 
 #define HANG_LIMIT		150.0	//	seconds without a sign of life, before the test gives up
 #define REST_LIMIT		2.5		//	seconds to wait for an explanation (which the test sets to come after a quarter of one)
+#define ITEM_LIMIT		5.0		//		and for that of a menu's item
 #define SURPRISE_LIMIT	4.0		//	seconds that a question may show which the test hasn't asked for
 #define MAX_DIFFERENCES	12		//	how many a failure names
 #define MAX_LAYOUTS		30		//	how often the Mac may lay out a window in a row
@@ -110,6 +111,7 @@ static unsigned int					gNumChecks		= 0,
 									gNumRandomSteps	= 0;	//	how many sizes, tabs and scrolled places of windows were tried at random
 static NSHashTable<NSView *>		*gVisited		= nil;	//	the controls that the pointer has rested on
 static NSMutableSet<NSString *>		*gVisitedKinds	= nil;	//		and what they were (see KindOf()), for a window that makes its controls anew
+static double						gLongestItem	= 0.0;	//	the longest time until a menu's item explained itself
 static volatile double				gLastSign		= 0.0;	//	when the test last showed a sign of life
 static atomic_uint					gNumRequests;			//	how many requests the program has made of the internet
 static bool							gQuestionExpected	= false,	//	the test is waiting for a question, or answering it
@@ -2012,10 +2014,15 @@ static void WalkMenu(NSMenu *aMenu, NSString *aName)
 {
 	//	Opens the menu, and goes through it with the arrow key.  Each highlighted item shows its explanation
 	//	beside the menu.  Then the same for the menus within it.
+	//
+	//	The arrow key goes on once the item's explanation shows, or after ITEM_LIMIT seconds without it.  (At
+	//	first it went on every 0.45 seconds.  On a Mac that stalls for a moment that is too early now and then.)
 	NSMutableArray<NSMenuItem *>	*theItems	= [NSMutableArray array];
 	NSMutableArray<NSString *>		*theTexts	= [NSMutableArray array];
 	NSMutableArray<NSValue *>		*theBoxes	= [NSMutableArray array];
-	__block unsigned int			theTicks	= 0;
+	__block NSMenuItem				*theLast	= nil;		//	the item that was highlighted at the last look
+	__block double					theSince	= Now();	//	when it was first seen highlighted, or when the arrow key was pressed
+	__block unsigned int			thePresses	= 0;		//	of the arrow key, while nothing was highlighted
 	__block bool					theDoneFlag	= false;
 	NSTimer							*theTimer;
 	NSUInteger						i;
@@ -2023,28 +2030,61 @@ static void WalkMenu(NSMenu *aMenu, NSString *aName)
 
 	gWhere = [NSString stringWithFormat:@"the menu %@", aName];
 	PutPointerAway();
-	theTimer = [NSTimer timerWithTimeInterval:0.45 repeats:YES block:^(NSTimer *aTimer)
+	theTimer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *aTimer)
 	{
 		NSMenuItem	*theItem	= [aMenu highlightedItem];
+		NSString	*theText	= ([Explainer() shownExplanation] != nil ? [Explainer() shownExplanation] : @"");
+		double		theTime;
 
 		(void) aTimer;
-		gLastSign = Now();
-		theTicks++;
 		if (theDoneFlag)
 			return;
-		if ((theItem != nil && [theItems containsObject:theItem]) || theTicks > 2 * (unsigned int) [aMenu numberOfItems] + 6)
+		gLastSign = Now();
+		if (theItem != theLast)
 		{
-			theDoneFlag = true;
-			[aMenu cancelTracking];
-			return;
+			theLast		= theItem;
+			theSince	= Now();
 		}
-		if (theItem != nil)
+		theTime = Now() - theSince;
+
+		if (theItem == nil)	//	The menu has just opened.
 		{
+			if (theTime < 0.45)
+				return;
+			theDoneFlag = (++thePresses > 10);
+		}
+		else
+		if ([theItems containsObject:theItem])
+		{
+			//	Either the press of the arrow key is still on its way, or the walk has come round to the first item,
+			//	or there is no further one.
+			if (theItem == [theItems lastObject] && theTime < 2.0)
+				return;
+			theDoneFlag = true;
+		}
+		else
+		{
+			if ([theItem explanation] != nil)
+			{
+				if ( ! [theText isEqualToString:[theItem explanation]] && theTime < ITEM_LIMIT)
+					return;
+				gLongestItem = MAX(gLongestItem, theTime);
+			}
+			else
+			if (theTime < 0.45)	//	(one that shouldn't show would show by then)
+				return;
 			[theItems addObject:theItem];
-			[theTexts addObject:([Explainer() shownExplanation] != nil ? [Explainer() shownExplanation] : @"")];
+			[theTexts addObject:theText];
 			[theBoxes addObject:[NSValue valueWithRect:[Explainer() shownFrame]]];
 		}
-		[NSApp postEvent:KeyEvent(NSDownArrowFunctionKey, 125, NSEventModifierFlagNumericPad | NSEventModifierFlagFunction) atStart:NO];
+
+		if (theDoneFlag)
+			[aMenu cancelTracking];
+		else
+		{
+			theSince = Now();
+			[NSApp postEvent:KeyEvent(NSDownArrowFunctionKey, 125, NSEventModifierFlagNumericPad | NSEventModifierFlagFunction) atStart:NO];
+		}
 	}];
 	[[NSRunLoop mainRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
 	(void) [aMenu popUpMenuPositioningItem:nil atLocation:NSMakePoint(NSMinX(ScreenRoom()) + 60.0, NSMaxY(ScreenRoom()) - 10.0) inView:nil];
@@ -2054,6 +2094,8 @@ static void WalkMenu(NSMenu *aMenu, NSString *aName)
 	CHECK([theItems count] > 0, @"the arrow key highlights its items");
 	for (i = 0; i < [theItems count]; i++)
 	{
+		if ([theItems[i] explanation] == nil)
+			CHECK([theTexts[i] length] == 0, @"“%@” has no explanation, but this one shows:  “%@”", [theItems[i] title], theTexts[i]);
 		if ( ! IsOurOwn(theItems[i]) && [theItems[i] explanation] == nil && [theItems[i] submenu] == nil )
 			continue;
 		if ([theItems[i] submenu] != nil && [theItems[i] explanation] == nil)
@@ -2075,6 +2117,7 @@ static void WalkMenu(NSMenu *aMenu, NSString *aName)
 			gNumItems++;
 			CHECK([theItem explanation] != nil && WhatIsWrongWithExplanation([[theItem explanation] UTF8String]) == NULL,
 				@"“%@”, dimmed, has no good explanation (“%@”)", [theItem title], [theItem explanation]);
+			CHECK( ! [theItem isEnabled], @"“%@” isn't dimmed, but the arrow key doesn't come to it", [theItem title]);
 		}
 	for (NSMenuItem *theItem in [aMenu itemArray])
 		if ([theItem submenu] != nil && [theItem submenu] != [NSApp servicesMenu] && [theItem isEnabled])
@@ -5256,8 +5299,9 @@ static void WatchLayouts(void)
 	fprintf(stderr, "explanations:  the pointer rested on %u controls, %u of them dimmed;  %u menu items;  %u on/off buttons and items used twice;  "
 		"%u layouts of windows, and %u more at random;  %u requests of the internet, none of them sent;  %.0f seconds\n", gNumRests, gNumDimmed, gNumItems, gNumPressed,
 		gNumLayouts, gNumRandomSteps, atomic_load(&gNumRequests), Now() - theStart);
-	fprintf(stderr, "explanations:  note:  the Mac laid out a window %u times in a row at most, %s, and moved one part of a window in %u layouts in a row at most;  the smallest window had %u views\n",
-		gMostLayouts, [gMostLayoutsWhere UTF8String], MostMovesInARow(), gFewestViews);
+	fprintf(stderr, "explanations:  note:  the Mac laid out a window %u times in a row at most, %s, and moved one part of a window in %u layouts in a row at most;  the smallest window had %u views;  "
+		"a menu's item explained itself after %.2f seconds at most\n",
+		gMostLayouts, [gMostLayoutsWhere UTF8String], MostMovesInARow(), gFewestViews, gLongestItem);
 	fprintf(stderr, "explanations:  %u checks, %u failed\n", gNumChecks, gNumFailures);
 	[NSApp terminate:nil];
 }
