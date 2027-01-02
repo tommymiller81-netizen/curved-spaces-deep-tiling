@@ -1,610 +1,528 @@
-#   An experiment:  how the round slider follows a mouse on macOS 15, where three of test 33's checks failed,
-#   and what the Mac keeps of a picture that was made small for a note.
-#   (The tests' own workflow comes back with the next commit.)
+#   Has GitHub run the tests of the de Sitter view at every push, on Linux and
+#   on macOS.  On macOS it also builds the program with build-mac.sh, checks
+#   the built program's icon file, compiles the GPU functions with Metal's
+#   compiler, as the program does when it starts, and tests the Deep Field
+#   window's images opened from files, its sky cutouts, its redshift marks
+#   and its brightness and log stretch (tests 6 to 9), its downloads (test
+#   10), its opening field and the program's icons (test 11), and its viewer
+#   mode (test 12);  the keys as the menus take them, the saved settings,
+#   a game controller and the printed cheat sheet (test 15);  the hover
+#   explanations, with the Mac's own pointer on a control of each kind
+#   (test 26);  the look for a newer version (test 29);  and, in the built
+#   program itself, the saved views (test 17), the synthetic deep field
+#   (test 22) and the Maps window (test 24).
+#   A job of its own, on another Mac, rests the pointer on every button,
+#   list and box of the built program and presses every on/off button twice
+#   (test 27).  Another job breaks the program on purpose, one change at a
+#   time, and sees that the tests notice.
+#   See "Tests on GitHub" in
+#   "04 Curved Spaces/Tests - de Sitter view/Read Me - Tests.txt".
+#
+#   The results show on the repository's Actions page, and as a mark beside
+#   each commit.  The workflow reads the repository and writes nothing to it.
+#
+#   Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
+#   The check of the icon file was added with version 6.2.1, and tests 6
+#   and 7 with the changes after it.  Test 7 also asks CDS's services
+#   (Sesame with its mirror, the MocServer and hips2fits) and NED for a few
+#   small answers.  Test 8 (step C of the image-viewer plan) asks NED's
+#   table service and hips2fits for a few more.  Test 9 (step E) needs no
+#   network.  Test 10 (the download choices) asks NASA's server for one
+#   byte of each file that the program downloads.  Tests 11 and 12 (version
+#   6.2.2) need no network, and neither does test 15 (version 6.3.3), which
+#   needs no game controller, nor tests 26 and 27 (version 6.3.15).  Test
+#   29 (version 6.3.16) answers in place of GitHub, and then asks the real
+#   one once for the version of the program's latest release.
+
 name: Tests
 
 on:
   push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options:
+          - everything
+          - only the Macs
+          - only macOS 27
+        default: everything
 
 permissions:
   contents: read
+
+#   A newer push to the same branch stops the run of the older one.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 defaults:
   run:
     shell: bash
 
+env:
+  PROGRAM: 04 Curved Spaces
+  TESTS: 04 Curved Spaces/Tests - de Sitter view
+
 jobs:
-  slider:
-    name: The slider, on ${{ matrix.system }}
-    runs-on: ${{ matrix.system }}
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [macos-15, macos-latest]
-    timeout-minutes: 15
+
+  linux:
+    name: Tests on Linux
+    #   A pull request from a branch of this repository is already tested by its push.
+    if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Get this version
+      - name: Get the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-          ref: db359375ac33b2f27810d08c7d6aad45c578f3c1
-          path: new
-      - name: Drag sliders in three ways
+
+      #   (Version 6.3.9:  numpy and Pillow for the steady dots' light table, below.)
+      - name: Install clang, the blocks runtime, numpy and Pillow
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev python3-numpy python3-pil
+
+      - name: Run the tests (full set)
         run: |
           set +e
-          mkdir -p "$RUNNER_TEMP/look"
-          cat > "$RUNNER_TEMP/look/slide.m" <<'END_OF_TOOL'
-          //	slide <folder>:  drags the program's round slider, the Mac's own one, and two in between, in three ways.
-          //	For the real pointer the tool drag.m waits in the folder.
-          #import "CurvedSpacesRoundControls.h"
-          #import "CurvedSpacesExplained.h"
-          #import <Cocoa/Cocoa.h>
-          #import <objc/runtime.h>
-          #include <stdio.h>
-          #include <unistd.h>
+          bash "$TESTS/run-tests.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Tests on Linux" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'system:|compiler:|^[0-9]+ checks, |identical:|ALL OF THE TESTS PASSED'
 
-          static unsigned int	gStarts, gContinues, gStops, gActions;
-          static bool			gTracking;
-          static NSMutableString	*gLog;
+      #   Version 6.3.9:  the steady dots' light table, worked out again from the program's own
+      #   meshes and images, must agree with CurvedSpacesDotLight.h (see "Read Me - Tests.txt").
+      - name: Check the steady dots' light table
+        if: success() || failure()
+        run: |
+          set +e
+          bash "$TESTS/support/dots/check-dot-light.sh" 2>&1 | tee "$RUNNER_TEMP/dot-light.txt"
+          bash "$TESTS/support/ci/report.sh" "The steady dots' light table" "${PIPESTATUS[0]}" "$RUNNER_TEMP/dot-light.txt" \
+              'system:|FAILED|the header:'
 
-          static double Now(void)
-          {
-          	return [[NSProcessInfo processInfo] systemUptime];
-          }
-
-          static void RunFor(double aTime)
-          {
-          	NSDate	*theEnd	= [NSDate dateWithTimeIntervalSinceNow:aTime];
-          	NSEvent	*theEvent;
-
-          	do
-          	{
-          		theEvent = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.01] inMode:NSDefaultRunLoopMode dequeue:YES];
-          		if (theEvent != nil)
-          			[NSApp sendEvent:theEvent];
-          	} while ([theEnd timeIntervalSinceNow] > 0.0);
-          }
-
-          static void Watch(void)	//	counts what the slider's cell is asked for while the mouse is down
-          {
-          	Class	c	= [NSSliderCell class];
-          	SEL		s1	= @selector(startTrackingAt:inView:),
-          			s2	= @selector(continueTracking:at:inView:),
-          			s3	= @selector(stopTracking:at:inView:mouseIsUp:),
-          			s4	= @selector(trackMouse:inRect:ofView:untilMouseUp:),
-          			s5	= @selector(nextEventMatchingMask:untilDate:inMode:dequeue:);
-          	Method	m1	= class_getInstanceMethod(c, s1),
-          			m2	= class_getInstanceMethod(c, s2),
-          			m3	= class_getInstanceMethod(c, s3),
-          			m4	= class_getInstanceMethod(c, s4),
-          			m5	= class_getInstanceMethod([NSApplication class], s5);
-          	BOOL	(*f1)(id, SEL, NSPoint, NSView *)					= (BOOL (*)(id, SEL, NSPoint, NSView *)) method_getImplementation(m1);
-          	BOOL	(*f2)(id, SEL, NSPoint, NSPoint, NSView *)			= (BOOL (*)(id, SEL, NSPoint, NSPoint, NSView *)) method_getImplementation(m2);
-          	void	(*f3)(id, SEL, NSPoint, NSPoint, NSView *, BOOL)	= (void (*)(id, SEL, NSPoint, NSPoint, NSView *, BOOL)) method_getImplementation(m3);
-          	BOOL	(*f4)(id, SEL, NSEvent *, NSRect, NSView *, BOOL)	= (BOOL (*)(id, SEL, NSEvent *, NSRect, NSView *, BOOL)) method_getImplementation(m4);
-          	NSEvent *(*f5)(id, SEL, NSEventMask, NSDate *, NSString *, BOOL)	= (NSEvent *(*)(id, SEL, NSEventMask, NSDate *, NSString *, BOOL)) method_getImplementation(m5);
-
-          	class_replaceMethod(c, s1, imp_implementationWithBlock(^BOOL(id me, NSPoint a, NSView *v)
-          	{
-          		BOOL	r	= f1(me, s1, a, v);
-
-          		gStarts++;
-          		[gLog appendFormat:@" start(%g, %g)=%d:%g", a.x, a.y, r, [me doubleValue]];
-          		return r;
-          	}), method_getTypeEncoding(m1));
-          	class_replaceMethod(c, s2, imp_implementationWithBlock(^BOOL(id me, NSPoint a, NSPoint b, NSView *v)
-          	{
-          		BOOL	r	= f2(me, s2, a, b, v);
-
-          		gContinues++;
-          		[gLog appendFormat:@" on(%g to %g)=%d:%g", a.x, b.x, r, [me doubleValue]];
-          		return r;
-          	}), method_getTypeEncoding(m2));
-          	class_replaceMethod(c, s3, imp_implementationWithBlock(^(id me, NSPoint a, NSPoint b, NSView *v, BOOL u)
-          	{
-          		f3(me, s3, a, b, v, u);
-          		gStops++;
-          		[gLog appendFormat:@" stop(%g, %g, up %d):%g", a.x, b.x, u, [me doubleValue]];
-          	}), method_getTypeEncoding(m3));
-          	class_replaceMethod(c, s4, imp_implementationWithBlock(^BOOL(id me, NSEvent *e, NSRect f, NSView *v, BOOL u)
-          	{
-          		BOOL	r;
-
-          		[gLog appendFormat:@" track[%g, %g, %g, %g, until up %d", NSMinX(f), NSMinY(f), NSWidth(f), NSHeight(f), u];
-          		gTracking = true;
-          		r = f4(me, s4, e, f, v, u);
-          		gTracking = false;
-          		[gLog appendFormat:@" ]=%d", r];
-          		return r;
-          	}), method_getTypeEncoding(m4));
-          	class_replaceMethod([NSApplication class], s5, imp_implementationWithBlock(^NSEvent *(id me, NSEventMask k, NSDate *d, NSString *o, BOOL q)
-          	{
-          		NSEvent	*e	= f5(me, s5, k, d, o, q);
-
-          		if (gTracking)
-          			[gLog appendFormat:@" {%@%ld", (q ? @"" : @"look "), (long) [e type]];
-          		if (gTracking && e != nil && ([e type] == NSEventTypeLeftMouseDragged || [e type] == NSEventTypeLeftMouseUp))
-          			[gLog appendFormat:@" at %g", [e locationInWindow].x];
-          		if (gTracking)
-          			[gLog appendString:@"}"];
-          		return e;
-          	}), method_getTypeEncoding(m5));
-          }
-
-          //	the Mac's own slider with only the bar's height changed, as the round one's cell does
-          @interface LowBarCell : NSSliderCell
-          @end
-          @implementation LowBarCell
-          - (NSRect)barRectFlipped:(BOOL)aFlippedFlag
-          {
-          	NSRect	r	= [super barRectFlipped:aFlippedFlag];
-
-          	return NSMakeRect(NSMinX(r), NSMidY(r) - 2.0, NSWidth(r), 4.0);
-          }
-          @end
-
-          //	the Mac's own slider that only draws itself by drawRect:
-          @interface DrawnCell : NSSliderCell
-          @end
-          @implementation DrawnCell
-          - (void)drawWithFrame:(NSRect)aFrame inView:(NSView *)aView
-          {
-          	[[NSColor grayColor] setFill];
-          	NSRectFill(aFrame);
-          }
-          @end
-          @interface DrawnSlider : NSSlider
-          @end
-          @implementation DrawnSlider
-          - (BOOL)wantsUpdateLayer
-          {
-          	return NO;
-          }
-          - (void)drawRect:(NSRect)aDirtyRect
-          {
-          	[[self cell] drawWithFrame:[self bounds] inView:self];
-          }
-          @end
-
-          @interface Target : NSObject
-          @end
-          @implementation Target
-          - (void)moved:(id)aSender
-          {
-          	gActions++;
-          }
-          @end
-
-          static NSEvent *MouseEvent(NSEventType aType, NSInteger aWindow, NSPoint aPoint)
-          {
-          	return [NSEvent mouseEventWithType:aType location:aPoint modifierFlags:0 timestamp:Now() windowNumber:aWindow context:nil
-          				eventNumber:0 clickCount:1 pressure:(aType == NSEventTypeLeftMouseUp ? 0.0 : 1.0)];
-          }
-
-          static void Drag(NSWindow *aWindow, NSPoint a, NSPoint b, int aWay, NSString *aFolder)
-          {
-          	const NSInteger	w	= [aWindow windowNumber];
-
-          	if (aWay == 0)	//	all at once, as test 33 does
-          	{
-          		[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDown, w, a) atStart:NO];
-          		if (a.x != b.x)
-          		{
-          			[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDragged, w, NSMakePoint(0.5*(a.x + b.x), a.y)) atStart:NO];
-          			[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDragged, w, b) atStart:NO];
-          		}
-          		[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseUp, w, b) atStart:NO];
-          		RunFor(0.3);
-          	}
-          	if (aWay == 1)	//	one after the other, as a hand gives them
-          	{
-          		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
-          			int	i;
-
-          			[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDown, w, a) atStart:NO];
-          			usleep(40000);
-          			for (i = 1; i <= 10 && a.x != b.x; i++)
-          			{
-          				[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseDragged, w, NSMakePoint(a.x + 0.1*i*(b.x - a.x), a.y)) atStart:NO];
-          				usleep(15000);
-          			}
-          			[NSApp postEvent:MouseEvent(NSEventTypeLeftMouseUp, w, b) atStart:NO];
-          		});
-          		RunFor(0.8);
-          	}
-          	if (aWay == 2)	//	the real pointer, by the tool that waits
-          	{
-          		const CGFloat	h	= NSHeight([[NSScreen screens][0] frame]);
-          		const NSPoint	p	= [aWindow convertPointToScreen:a],
-          						q	= [aWindow convertPointToScreen:b];
-          		NSString		*theAsk	= [aFolder stringByAppendingPathComponent:@"ask"];
-          		double			theEnd;
-
-          		[[NSString stringWithFormat:@"%g %g %g %g\n", p.x, h - p.y, q.x, h - q.y] writeToFile:[theAsk stringByAppendingString:@".new"] atomically:NO encoding:NSUTF8StringEncoding error:NULL];
-          		rename([[theAsk stringByAppendingString:@".new"] UTF8String], [theAsk UTF8String]);
-          		theEnd = Now() + 5.0;
-          		while (Now() < theEnd && access([[theAsk stringByAppendingString:@".done"] UTF8String], F_OK) != 0)
-          			RunFor(0.05);
-          		if (Now() >= theEnd)
-          			printf("    the tool gave no answer\n");
-          		unlink([[theAsk stringByAppendingString:@".done"] UTF8String]);
-          		RunFor(0.3);
-          	}
-          }
-
-          int main(int argc, const char *argv[])
-          {
-          	@autoreleasepool
-          	{
-          		static NSString * const	theWays[3]	= {@"all at once", @"one by one", @"by the real pointer"};
-          		NSString	*theFolder	= @(argc > 1 ? argv[1] : "/tmp");
-          		Target		*theTarget	= [[Target alloc] init];
-          		NSWindow	*theWindow;
-          		NSMutableArray<NSSlider *>	*theSliders	= [NSMutableArray array];
-          		NSMutableArray<NSString *>	*theNames	= [NSMutableArray array];
-          		NSSlider	*s;
-          		NSView		*theSheet;
-          		NSUInteger	i;
-          		int			theWay,
-          					n;
-
-          		setvbuf(stdout, NULL, _IOLBF, 0);
-          		gLog = [NSMutableString string];
-          		[NSApplication sharedApplication];
-          		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-          		[NSApp finishLaunching];
-          		[NSApp activateIgnoringOtherApps:YES];
-          		RunFor(0.5);
-          		Watch();
-          		theWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(60.0, 300.0, 500.0, 300.0) styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable) backing:NSBackingStoreBuffered defer:NO];
-          		[theWindow setReleasedWhenClosed:NO];
-
-          		s = [CurvedSpacesRoundSlider sliderWithValue:0.5 minValue:0.0 maxValue:1.0 target:theTarget action:@selector(moved:)];
-          		[theSliders addObject:s];	[theNames addObject:@"the program's round slider"];
-          		s = [NSSlider sliderWithValue:0.5 minValue:0.0 maxValue:1.0 target:theTarget action:@selector(moved:)];
-          		[theSliders addObject:s];	[theNames addObject:@"the Mac's own slider"];
-          		s = [NSSlider sliderWithValue:0.5 minValue:0.0 maxValue:1.0 target:theTarget action:@selector(moved:)];
-          		[s setCell:[[LowBarCell alloc] init]];
-          		[s setMinValue:0.0]; [s setMaxValue:1.0]; [s setTarget:theTarget]; [s setAction:@selector(moved:)]; [s setContinuous:YES];
-          		[theSliders addObject:s];	[theNames addObject:@"the Mac's own with a low bar"];
-          		s = [[DrawnSlider alloc] initWithFrame:NSMakeRect(0.0, 0.0, 100.0, 24.0)];
-          		[s setCell:[[DrawnCell alloc] init]];
-          		[s setMinValue:0.0]; [s setMaxValue:1.0]; [s setTarget:theTarget]; [s setAction:@selector(moved:)]; [s setContinuous:YES];
-          		[theSliders addObject:s];	[theNames addObject:@"the Mac's own, drawn by hand"];
-          		for (i = 0; i < [theSliders count]; i++)
-          		{
-          			[theSliders[i] setFrame:NSMakeRect(120.0, 220.0 - 50.0*i, 200.0, 24.0)];
-          			[[theWindow contentView] addSubview:theSliders[i]];
-          		}
-          		//	the round one at 125 percent, in the program's own way
-          		theSheet = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 300.0, 40.0)];
-          		s = [CurvedSpacesRoundSlider sliderWithValue:0.5 minValue:0.0 maxValue:1.0 target:theTarget action:@selector(moved:)];
-          		[s setFrame:NSMakeRect(40.0, 8.0, 200.0, 24.0)];
-          		[theSheet addSubview:s];
-          		{
-          			CurvedSpacesScaledView	*theScaled	= [[CurvedSpacesScaledView alloc] initWithView:theSheet factor:1.25];
-
-          			[theScaled setFrameOrigin:NSMakePoint(0.0, 0.0)];
-          			[[theWindow contentView] addSubview:theScaled];
-          		}
-          		[theSliders addObject:s];	[theNames addObject:@"the program's round slider at 125 percent"];
-
-          		[theWindow makeKeyAndOrderFront:nil];
-          		RunFor(0.5);
-          		printf("slide:  %s;  the program is %s\n", [[[NSProcessInfo processInfo] operatingSystemVersionString] UTF8String], ([NSApp isActive] ? "in front" : "not in front"));
-          		for (i = 0; i < [theSliders count]; i++)
-          			for (theWay = 0; theWay < 3; theWay++)
-          				for (n = 0; n < 2; n++)
-          				{
-          					const double	w	= NSWidth([theSliders[i] bounds]);
-          					double			theValue;
-          					NSPoint			a,
-          									b;
-
-          					s = theSliders[i];
-          					[s setDoubleValue:0.5];
-          					RunFor(0.1);
-          					gStarts = gContinues = gStops = gActions = 0;
-          					[gLog setString:@""];
-          					a = [s convertPoint:NSMakePoint(0.75*w, 12.0) toView:nil];
-          					Drag(theWindow, a, a, theWay, theFolder);
-          					theValue = [s doubleValue];
-          					printf("slide:  %s, %s, #%d:  a click at three quarters:  %g (start %u, on %u, stop %u, told %u times)%s\n",
-          						[theNames[i] UTF8String], [theWays[theWay] UTF8String], n + 1, theValue, gStarts, gContinues, gStops, gActions, (fabs(theValue - 0.77) < 0.05 ? "" : "  WRONG"));
-          					if (n == 0)
-          						printf("        %s\n", [gLog UTF8String]);
-          					gStarts = gContinues = gStops = gActions = 0;
-          					[gLog setString:@""];
-          					a = [s convertPoint:NSMakePoint(9.0 + theValue*(w - 18.0), 12.0) toView:nil];
-          					b = [s convertPoint:NSMakePoint(9.0 + 0.3*(w - 18.0), 12.0) toView:nil];
-          					Drag(theWindow, a, b, theWay, theFolder);
-          					printf("slide:  %s, %s, #%d:  dragged to 0.3:  %g (start %u, on %u, stop %u, told %u times)%s\n",
-          						[theNames[i] UTF8String], [theWays[theWay] UTF8String], n + 1, [s doubleValue], gStarts, gContinues, gStops, gActions, (fabs([s doubleValue] - 0.3) < 0.03 ? "" : "  WRONG"));
-          					if (n == 0)
-          						printf("        %s\n", [[gLog substringToIndex:MIN([gLog length], 1400)] UTF8String]);
-          				}
-          		printf("slide:  done\n");
-          	}
-          	return 0;
-          }
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/look/drag.m" <<'END_OF_TOOL'
-          //	drag <folder>:  waits for the file "ask" there ("x1 y1 x2 y2", from the screen's upper left), and drags the real pointer so
-          #import <Cocoa/Cocoa.h>
-          #include <stdio.h>
-          #include <unistd.h>
-
-          static void Post(CGEventType aType, double x, double y)
-          {
-          	CGEventRef	theEvent	= CGEventCreateMouseEvent(NULL, aType, CGPointMake(x, y), kCGMouseButtonLeft);
-
-          	CGEventPost(kCGHIDEventTap, theEvent);
-          	CFRelease(theEvent);
-          }
-
-          int main(int argc, char **argv)
-          {
-          	char	theAsk[1024],
-          			theDone[1040];
-          	double	x1, y1, x2, y2;
-          	FILE	*f;
-          	int		i;
-
-          	if (argc < 2)
-          		return 2;
-          	snprintf(theAsk, sizeof(theAsk), "%s/ask", argv[1]);
-          	snprintf(theDone, sizeof(theDone), "%s/ask.done", argv[1]);
-          	while (true)
-          	{
-          		usleep(20000);
-          		f = fopen(theAsk, "r");
-          		if (f == NULL)
-          			continue;
-          		i = fscanf(f, "%lf %lf %lf %lf", &x1, &y1, &x2, &y2);
-          		fclose(f);
-          		unlink(theAsk);
-          		if (i != 4)
-          			continue;
-          		Post(kCGEventMouseMoved, x1 - 2.0, y1);
-          		usleep(60000);
-          		Post(kCGEventMouseMoved, x1, y1);
-          		usleep(60000);
-          		Post(kCGEventLeftMouseDown, x1, y1);
-          		usleep(60000);
-          		for (i = 1; i <= 12 && x1 != x2; i++)
-          		{
-          			Post(kCGEventLeftMouseDragged, x1 + i*(x2 - x1)/12.0, y1 + i*(y2 - y1)/12.0);
-          			usleep(16000);
-          		}
-          		Post(kCGEventLeftMouseUp, x2, y2);
-          		usleep(60000);
-          		f = fopen(theDone, "w");
-          		if (f != NULL)
-          			fclose(f);
-          	}
-          }
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/look/slide.sh" <<'END_OF_TOOL'
-          #	slide.sh <the repository> <a new folder>:  drags sliders in three ways
-          W="$1"; F="$2"; HERE="$(cd "$(dirname "$0")" && pwd)"; mkdir -p "$F/asks"
-          T="$W/04 Curved Spaces/Tests - de Sitter view/support/mac"
-          export SLIDE="$HERE/slide.m"
-          sed -e 's|"\$HERE/test-round-controls.m"|"$SLIDE"|' -e '/^#	The tool that scrolls as two fingers/,$d' "$T/test-round-controls.sh" > "$T/slide-build.sh"
-          bash "$T/slide-build.sh" "$F/build" 2>&1 | grep -vi 'warning' | tail -15
-          A="$F/build/test-round-controls.app"
-          [ -x "$A/Contents/MacOS/test-round-controls" ] || { echo "slide:  it didn't build"; exit 1; }
-          clang -fobjc-arc -framework Cocoa "$HERE/drag.m" -o "$F/drag" || exit 1
-          "$F/drag" "$F/asks" &
-          D=$!
-          open -W -n --stdout "$F/out.txt" --stderr "$F/out.txt" "$A" --args "$F/asks" &
-          O=$!
-          for i in $(seq 240); do kill -0 $O 2> /dev/null || break; sleep 1; done
-          kill $D 2> /dev/null
-          grep -v 'IMKClient\|IMKInputSession' "$F/out.txt"
-          END_OF_TOOL
-          bash "$RUNNER_TEMP/look/slide.sh" "$PWD/new" "$RUNNER_TEMP/slide" 2>&1
-  kept:
-    name: What the Mac keeps of a picture, on ${{ matrix.system }}
+  #   Since version 6.3.18 two Macs do this, one with the macOS that GitHub gives when none is
+  #   named (macOS 26) and one with macOS 27 (GitHub's name for it is xcode-27), because how the
+  #   windows look depends on much that the Mac itself does, and that may change with each macOS.
+  #   The one with macOS 27 is dark, and its scroll bars show only while one scrolls, as on a Mac
+  #   with a trackpad.  (System Events makes it dark.  The setting AppleInterfaceStyle alone would
+  #   leave it light, as an experiment on 1 January 2027 showed.)  The other is as GitHub gives it:
+  #   light, with scroll bars that always show.  (That is set too, since otherwise the Mac would
+  #   change it once the tests have scrolled as two fingers on a trackpad do.)
+  macos:
+    name: Tests and build on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, macos-latest, xcode-27]
-    timeout-minutes: 15
+        system: ${{ fromJSON(inputs.what == 'only macOS 27' && '["xcode-27"]' || '["macos-latest", "xcode-27"]') }}
+    timeout-minutes: 45
     steps:
-      - name: Make pictures small in several ways
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show the system and the tools
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version || true
+          xcrun --sdk macosx --show-sdk-version
+          clang --version
+          python3 --version
+
+      - name: Make this Mac dark, with scroll bars that show only while one scrolls
+        if: matrix.system == 'xcode-27'
+        run: |
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+          defaults write -g AppleShowScrollBars -string WhenScrolling
+
+      - name: Let the scroll bars always show, as they do here anyway
+        if: matrix.system != 'xcode-27'
+        run: defaults write -g AppleShowScrollBars -string Always
+
+      - name: Run the tests (full set)
         run: |
           set +e
-          mkdir -p "$RUNNER_TEMP/look"
-          cat > "$RUNNER_TEMP/look/keep.m" <<'END_OF_TOOL'
-          //	keep <folder>:  what ImageIO and CoreGraphics keep of a picture that was made small, in several ways, 20 times each
-          #import <Cocoa/Cocoa.h>
-          #import <ImageIO/ImageIO.h>
-          #import <CoreImage/CoreImage.h>
-          #include <mach/mach.h>
-          #include <malloc/malloc.h>
-          #include <stdio.h>
-          #include <unistd.h>
+          bash "$TESTS/run-tests.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Tests on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'system:|compiler:|^[0-9]+ checks, |identical:|ALL OF THE TESTS PASSED'
 
-          #define W		688
-          #define H		600
-          #define TIMES	20
+      - name: Build the program
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Build on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building|compiler:|SDK:|Compiling|deep fields:|icon:|program icons:|Done:'
 
-          static double Footprint(void)	//	MB
+      - name: Check the built program's icon file
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/check-icon.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$PROGRAM/Source - iOS & macOS/Supporting files - macOS/CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Icon on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" 'icon:'
+
+      - name: Pictures of the Deep Tiling panel, to look at its layout
+        if: ${{ !cancelled() }}
+        env:
+          WARN_STATUS: 1    # no picture written:  a warning, as the pictures check nothing
+        run: |
+          set +e
+          bash "$TESTS/support/ci/panel-pictures.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/panel-pictures" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Panel pictures on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'panel pictures:'
+
+      - name: Test the saved views (test 17)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/saved-views.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/saved-views" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Saved views on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'saved views:  [0-9]+ checks|pictures written|ran for about|warning:'
+
+      - name: Test the synthetic deep field in the program (test 22)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/synthetic-field.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/synthetic-field" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Synthetic deep field on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'synthetic field:  [0-9]+ checks|synthetic field:  FAILED|pictures written|ran for about|the whole picture and|side by side|warning:'
+
+      - name: Test the Maps window in the program (test 24)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/maps-window.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/maps-window" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Maps window on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'maps window:  [0-9]+ checks|maps window:  FAILED|making the maps takes|pictures written|ran for about|warning:'
+
+      - name: Compile the GPU functions as the program does when it starts
+        if: ${{ !cancelled() }}
+        env:
+          WARN_STATUS: 3    # the tool's exit status on a computer with no Metal device
+        run: |
+          set +e
           {
-          	task_vm_info_data_t		theInfo;
-          	mach_msg_type_number_t	theCount	= TASK_VM_INFO_COUNT;
+            clang -fobjc-arc -framework Foundation -framework Metal \
+                "$TESTS/support/mac/compile-gpu-functions.m" -o "$RUNNER_TEMP/compile-gpu-functions" \
+            && "$RUNNER_TEMP/compile-gpu-functions" \
+                "$PROGRAM/Source - common/CurvedSpacesGPUFunctions.metal"       "$PROGRAM/Source - common/CurvedSpacesGPUDefinitions.h" \
+                "$PROGRAM/Source - common/CurvedSpacesGPUFunctions-v2.1.metal"  "$PROGRAM/Source - common/CurvedSpacesGPUDefinitions-v2.1.h" \
+                "Shared/GeometryGamesGPUFunctions.metal"                        "Shared/GeometryGamesGPUDefinitions.h"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "GPU functions on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Metal device|compiled|COMPILED'
 
-          	return (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t) &theInfo, &theCount) == KERN_SUCCESS ? theInfo.phys_footprint/1e6 : -1.0);
-          }
-
-          static double InUse(void)	//	MB, by all the malloc zones
+      - name: Test the Deep Field window's images opened from files (test 6)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
           {
-          	malloc_statistics_t	theStatistics;
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-deep-field-files.m" \
+                -o "$RUNNER_TEMP/test-deep-field-files" \
+            && "$RUNNER_TEMP/test-deep-field-files" \
+            && clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/read-image-tags.m" \
+                -o "$RUNNER_TEMP/read-image-tags" \
+            && "$RUNNER_TEMP/read-image-tags" "$PROGRAM/Source - common/CurvedSpacesImages.xcassets/AppIcon.appiconset/Galaxy-120.png"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Deep Field files on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'deep field files:|ALL OF THE CHECKS PASSED|"/px|refused:|XMP parser|Galaxy-120|pixels|tags not used'
 
-          	malloc_zone_statistics(NULL, &theStatistics);
-          	return theStatistics.size_in_use/1e6;
-          }
-
-          static CGImageRef CreateMade(size_t w, size_t h, bool aHalfFlag)	//	a picture as the program's view gives one:  half floats, Display P3
+      - name: Test the Deep Field window's sky cutouts (test 7)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
           {
-          	CGColorSpaceRef	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
-          	CIFilter		*theNoise	= [CIFilter filterWithName:@"CIRandomGenerator"];
-          	CIImage			*thePicture	= [[theNoise outputImage] imageByCroppingToRect:CGRectMake(0.0, 0.0, w, h)];
-          	CIContext		*theContext	= [CIContext contextWithOptions:nil];
-          	CGImageRef		theImage;
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-sky-cutouts.m" \
+                -o "$RUNNER_TEMP/test-sky-cutouts" \
+            && "$RUNNER_TEMP/test-sky-cutouts" --live
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          #   Status 3:  some of CDS's services were away, so not all of the checks with the network were made.
+          WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Sky cutouts on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'sky cutouts:|ALL OF THE CHECKS PASSED|a place by its name:|CDS/P/|obs_|hips_|moc_|prov_|bib_|cutout:|moved|scale is|FITS header|warning:'
 
-          	thePicture	= [thePicture imageByApplyingFilter:@"CIGaussianBlur" withInputParameters:@{@"inputRadius": @3.0}];
-          	theImage	= [theContext createCGImage:thePicture fromRect:CGRectMake(0.0, 0.0, w, h) format:(aHalfFlag ? kCIFormatRGBAh : kCIFormatRGBA8) colorSpace:theSpace];
-          	CGColorSpaceRelease(theSpace);
-          	return theImage;
-          }
-
-          static NSData *DataOf(CGImageRef anImage, bool aJPEGFlag)
+      - name: Test the Deep Field window's redshift marks (test 8)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
           {
-          	NSBitmapImageRep	*theBitmap	= [[NSBitmapImageRep alloc] initWithCGImage:anImage];
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-redshift-marks.m" \
+                -o "$RUNNER_TEMP/test-redshift-marks" \
+            && "$RUNNER_TEMP/test-redshift-marks" --live
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          #   Status 3:  NED couldn't be reached, so only the checks without the network were made.
+          WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Redshift marks on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'redshift marks:|ALL OF THE CHECKS PASSED|NED:|NED, |header:|row [0-9]|marks:|hips2fits, |blink:|warning:'
 
-          	return [theBitmap representationUsingType:(aJPEGFlag ? NSBitmapImageFileTypeJPEG : NSBitmapImageFileTypePNG) properties:@{}];
-          }
-
-          static NSData *JPEGOf(CGImageRef aPicture)	//	as SavedViewPicture() writes it
+      - name: Test the Deep Field window's brightness and log stretch (test 9)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
           {
-          	CFMutableDataRef		theJPEG			= CFDataCreateMutable(NULL, 0);
-          	CGImageDestinationRef	theDestination	= CGImageDestinationCreateWithData(theJPEG, CFSTR("public.jpeg"), 1, NULL);
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-deep-field-brightness.m" \
+                -o "$RUNNER_TEMP/test-deep-field-brightness" \
+            && "$RUNNER_TEMP/test-deep-field-brightness"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Brightness on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'brightness:|ALL OF THE CHECKS PASSED|warning:'
 
-          	CGImageDestinationAddImage(theDestination, aPicture, (__bridge CFDictionaryRef) @{(__bridge NSString *) kCGImageDestinationLossyCompressionQuality: @0.85});
-          	CGImageDestinationFinalize(theDestination);
-          	CFRelease(theDestination);
-          	return (NSData *) CFBridgingRelease(theJPEG);
-          }
-
-          static CGImageRef CreateThumbnail(NSData *aData, bool aCacheFlag)
+      - name: Test the Deep Field window's downloads (test 10)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          T="$TESTS/support/mac"
           {
-          	NSDictionary		*theWay		= (aCacheFlag ? nil : @{(__bridge NSString *) kCGImageSourceShouldCache: @NO});
-          	CGImageSourceRef	theSource	= CGImageSourceCreateWithData((__bridge CFDataRef) aData, (__bridge CFDictionaryRef) theWay);
-          	NSMutableDictionary	*theOptions	= [@{	(__bridge NSString *) kCGImageSourceCreateThumbnailFromImageAlways:	@YES,
-          											(__bridge NSString *) kCGImageSourceCreateThumbnailWithTransform:	@YES,
-          											(__bridge NSString *) kCGImageSourceThumbnailMaxPixelSize:			@640} mutableCopy];
-          	CGImageRef			theImage;
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                -Wl,-sectcreate,__TEXT,__info_plist,"$T/test-deep-field-downloads-Info.plist" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$T/test-deep-field-downloads.m" \
+                -o "$RUNNER_TEMP/test-deep-field-downloads" \
+            && "$RUNNER_TEMP/test-deep-field-downloads" --server "$T/download-test-server.py" --live
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          #   Status 3:  NASA's server couldn't be reached, so only the checks without the network were made.
+          WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Downloads on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'deep field downloads:|ALL OF THE CHECKS PASSED|fields, |free on|Roman.s deep field|this Mac:|test server|a whole download|broken:|resumed:|changed on the server|a whole part|a wrong byte|speed noted|MB a second notes|speed test measured|bytes, ETag|GitHub.s releases|not reached|note:|warning:'
 
-          	if ( ! aCacheFlag )
-          		[theOptions addEntriesFromDictionary:theWay];
-          	theImage = CGImageSourceCreateThumbnailAtIndex(theSource, 0, (__bridge CFDictionaryRef) theOptions);
-          	CFRelease(theSource);
-          	return theImage;
-          }
-
-          static CGImageRef CreateDrawn(CGImageRef anImage, size_t w, size_t h)	//	in a bitmap of our own
+      - name: Test the Deep Field window's opening field and the program's icon (test 11)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
           {
-          	CGColorSpaceRef	theSpace	= CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-          	CGContextRef	theContext	= CGBitmapContextCreate(NULL, w, h, 8, 0, theSpace, (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
-          	CGImageRef		theResult;
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-program-icon.m" \
+                -o "$RUNNER_TEMP/test-program-icon" \
+            && "$RUNNER_TEMP/test-program-icon" "$PROGRAM/Read Me - Deep Tiling.txt"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Opening field and icon on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'program icon:|ALL OF THE CHECKS PASSED|warning:'
 
-          	CGColorSpaceRelease(theSpace);
-          	CGContextSetInterpolationQuality(theContext, kCGInterpolationHigh);
-          	CGContextDrawImage(theContext, CGRectMake(0.0, 0.0, w, h), anImage);
-          	theResult = CGBitmapContextCreateImage(theContext);
-          	CGContextRelease(theContext);
-          	return theResult;
-          }
-
-          static CGImageRef CreateRead(NSData *aData, bool aCacheFlag)
+      - name: Test the Deep Field window's viewer mode, its card for a missing field and that it comes to the front (test 12)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
           {
-          	NSDictionary		*theWay		= @{(__bridge NSString *) kCGImageSourceShouldCache: @(aCacheFlag)};
-          	CGImageSourceRef	theSource	= CGImageSourceCreateWithData((__bridge CFDataRef) aData, (__bridge CFDictionaryRef) theWay);
-          	CGImageRef			theImage	= CGImageSourceCreateImageAtIndex(theSource, 0, (__bridge CFDictionaryRef) theWay);
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-viewer-mode.m" \
+                -o "$RUNNER_TEMP/test-viewer-mode" \
+            && "$RUNNER_TEMP/test-viewer-mode" --pictures "$RUNNER_TEMP/card-pictures"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          #   Since version 6.3.8:  the pictures of the window's card for a field that isn't on the Mac,
+          #   into the log only, to look at (they check nothing;  the test checks that they're written).
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/card-pictures" "card pictures"
+          #   Since version 6.3.9 its notes too:  a check of the window in front that this runner couldn't make.
+          bash "$TESTS/support/ci/report.sh" "Viewer mode on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'viewer mode:|note:|ALL OF THE CHECKS PASSED|warning:'
 
-          	CFRelease(theSource);
-          	return theImage;
-          }
+      - name: Test the keys, the game controller and the printed cheat sheet (test 15)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-controls-mac.sh" "$RUNNER_TEMP/test-controls-mac" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Keys, controller and cheat sheet on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'keys and controller on a Mac:| keys$| actions$|stand-in controller|paper, |the type is|ALL OF THE CHECKS PASSED|warning:'
 
-          static void Settle(double aTime)
+      #   Version 6.3.15.  Its pictures go into the log only, to look at, as test 12's do.
+      - name: Test the hover explanations with the Mac's pointer (test 26)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          KEYBOARD_NAVIGATION=1 \
+            bash "$TESTS/support/mac/test-explainer.sh" "$RUNNER_TEMP/test-explainer" "$RUNNER_TEMP/explanation-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/explanation-pictures" "explanation pictures"
+          bash "$TESTS/support/ci/report.sh" "Hover explanations on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'hover explanations on a Mac:|ALL OF THE CHECKS PASSED|a screen|shown after|the box is|processor core|Tab key reaches|come to the front|note:|warning:'
+
+      #   Version 6.3.16.  Its pictures go into the log only, to look at.
+      - name: Test how the program looks for a newer version, and how it tells of one (test 29)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-version-watcher.sh" "$RUNNER_TEMP/test-version-watcher" "$RUNNER_TEMP/version-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/version-pictures" "version pictures"
+          bash "$TESTS/support/ci/report.sh" "Newer version on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'whether a newer version is out, on a Mac:|ALL OF THE CHECKS PASSED|to version 1.0|warning:'
+
+      #   Version 6.3.17.  Its pictures go into the log only, to look at.
+      - name: Test the notes' windows, files and keys (test 31)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-notebook.sh" "$RUNNER_TEMP/test-notebook" "$RUNNER_TEMP/note-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/note-pictures" "note pictures"
+          bash "$TESTS/support/ci/report.sh" "Notes on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'notes on a Mac:|ALL OF THE CHECKS PASSED|note:|warning:'
+
+      #   Version 6.3.18.  Its pictures go into the log only, to look at.
+      - name: Test the plain round look's buttons, lists, boxes and sliders (test 33)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/round-pictures" "round pictures"
+          bash "$TESTS/support/ci/report.sh" "The round look's controls on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'the round controls on a Mac:|ALL OF THE CHECKS PASSED|note:|warning:'
+
+      - name: Make the release files, with stand-ins for the fields' images
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
           {
-          	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:aTime]];
-          }
+            mkdir -p "$RUNNER_TEMP/stand-ins"
+            for i in 01 02 03 04 05 06 07 08 09 10 11; do
+              cp "$PROGRAM/Source - common/CurvedSpacesImages.xcassets/AppIcon.appiconset/Galaxy-120.png" \
+                 "$RUNNER_TEMP/stand-ins/stand-in-$i.png"
+            done
+            DEEP_FIELDS_DIR="$RUNNER_TEMP/stand-ins" BUILD_DIR="$RUNNER_TEMP/release-build" \
+                bash "$PROGRAM/make-release-files.sh" \
+            && bash "$TESTS/support/ci/check-release-files.sh" "$RUNNER_TEMP/release-build/Release files"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Release files on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building version|deep fields:|MB  |release files:'
 
-          static void Try(NSString *aName, void (^aBlock)(void))
-          {
-          	double	u0, u1, f0, f1, theTime;
-          	int		i;
+  #   Version 6.3.15.  This test takes about twenty minutes in the program itself, so it has a
+  #   Mac of its own, and can be run again alone.  Its pictures go into the log only, to look at.
+  #   Since version 6.3.18 a second Mac does the same on a larger screen with finer pixels, as
+  #   most people have one, and two more do both on macOS 27.
+  explanations:
+    name: Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.what == 'only macOS 27' && '["xcode-27"]' || '["macos-latest", "xcode-27"]') }}
+        screen: ["", larger]
+    timeout-minutes: 75
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
 
-          	@autoreleasepool { aBlock(); aBlock(); }	//	what is kept but once doesn't count
-          	Settle(0.3);
-          	u0	= InUse();
-          	f0	= Footprint();
-          	theTime = [[NSProcessInfo processInfo] systemUptime];
-          	for (i = 0; i < TIMES; i++)
-          		@autoreleasepool { aBlock(); }
-          	theTime = [[NSProcessInfo processInfo] systemUptime] - theTime;
-          	Settle(0.5);
-          	u1	= InUse();
-          	f1	= Footprint();
-          	printf("keep:  %-78s  kept each time:  %7.3f MB in use, %7.3f MB of memory;  %5.1f ms\n", [aName UTF8String], (u1 - u0)/TIMES, (f1 - f0)/TIMES, 1000.0*theTime/TIMES);
-          }
+      - name: Make this Mac dark, with scroll bars that show only while one scrolls
+        if: matrix.system == 'xcode-27'
+        run: |
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+          defaults write -g AppleShowScrollBars -string WhenScrolling
 
-          int main(int argc, const char *argv[])
-          {
-          	@autoreleasepool
-          	{
-          		NSString	*theFolder	= @(argc > 1 ? argv[1] : "/tmp");
-          		CGImageRef	theHalf		= CreateMade(W, H, true),
-          					theByte		= CreateMade(W, H, false),
-          					theLarge	= CreateMade(2400, 1800, false);
-          		NSData		*theHalfPNG	= DataOf(theHalf, false),
-          					*theBytePNG	= DataOf(theByte, false),
-          					*theJPEG	= DataOf(theByte, true),
-          					*theLargePNG	= DataOf(theLarge, false),
-          					*theLargeJPEG	= DataOf(theLarge, true);
-          		int			i;
+      - name: Build the program
+        run: |
+          set +e
+          BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Build for test 27 on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building|compiler:|SDK:|Done:'
 
-          		setvbuf(stdout, NULL, _IOLBF, 0);
-          		printf("keep:  %s;  a picture of %d x %d pixels:  %zu bits a part, PNG %.1f MB;  8 bytes a pixel are %.3f MB\n",
-          			[[[NSProcessInfo processInfo] operatingSystemVersionString] UTF8String], W, H, CGImageGetBitsPerComponent(theHalf), [theHalfPNG length]/1e6, 8.0*W*H/1e6);
-          		Try(@"the picture written as a PNG", ^{ (void) DataOf(theHalf, false); });
-          		Try(@"a new picture, 16 bits, written as a PNG", ^{ CGImageRef p = CreateMade(W, H, true); (void) DataOf(p, false); CGImageRelease(p); });
-          		Try(@"as the program does it:  ImageIO's thumbnail of a 16-bit PNG, as a JPEG", ^{ CGImageRef p = CreateThumbnail(theHalfPNG, true); (void) JPEGOf(p); CGImageRelease(p); });
-          		Try(@"the thumbnail alone", ^{ CGImageRef p = CreateThumbnail(theHalfPNG, true); CGImageRelease(p); });
-          		Try(@"the thumbnail, told to cache nothing", ^{ CGImageRef p = CreateThumbnail(theHalfPNG, false); (void) JPEGOf(p); CGImageRelease(p); });
-          		Try(@"the 16-bit PNG read and drawn in our own bitmap", ^{ CGImageRef p = CreateRead(theHalfPNG, true), q = CreateDrawn(p, 640, 558); (void) JPEGOf(q); CGImageRelease(p); CGImageRelease(q); });
-          		Try(@"the same, told to cache nothing", ^{ CGImageRef p = CreateRead(theHalfPNG, false), q = CreateDrawn(p, 640, 558); (void) JPEGOf(q); CGImageRelease(p); CGImageRelease(q); });
-          		Try(@"the view's picture itself drawn in our own bitmap, no PNG between", ^{ CGImageRef p = CreateMade(W, H, true), q = CreateDrawn(p, 640, 558); (void) JPEGOf(q); CGImageRelease(p); CGImageRelease(q); });
-          		Try(@"(a new picture alone)", ^{ CGImageRef p = CreateMade(W, H, true); CGImageRelease(p); });
-          		Try(@"ImageIO's thumbnail of an 8-bit PNG", ^{ CGImageRef p = CreateThumbnail(theBytePNG, true); CGImageRelease(p); });
-          		Try(@"ImageIO's thumbnail of a JPEG, as My Notes and the sky cutouts do it", ^{ CGImageRef p = CreateThumbnail(theJPEG, true); CGImageRelease(p); });
-          		Try(@"a large 8-bit PNG (2400 x 1800) read and drawn at half its size", ^{ CGImageRef p = CreateRead(theLargePNG, true), q = CreateDrawn(p, 1200, 900); CGImageRelease(p); CGImageRelease(q); });
-          		Try(@"a large JPEG read and drawn at its size", ^{ CGImageRef p = CreateRead(theLargeJPEG, true), q = CreateDrawn(p, 2400, 1800); CGImageRelease(p); CGImageRelease(q); });
-          		Try(@"ImageIO's thumbnail of a large JPEG", ^{ CGImageRef p = CreateThumbnail(theLargeJPEG, true); CGImageRelease(p); });
-          		printf("keep:  in the end:  %.1f MB in use, %.1f MB of memory\n", InUse(), Footprint());
+      - name: Rest the pointer on every button, press every on/off button twice, and make every choice on the Preferences page (test 27)
+        run: |
+          set +e
+          bash "$TESTS/support/ci/explanations.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/explanations" ${{ matrix.screen }} 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'explanations:  [0-9]+ checks|explanations:  FAILED|the pointer rested on|ran for about|pictures written|larger screen|warning:'
 
-          		//	the script's tools look at the program now, and press its memory
-          		[@"now" writeToFile:[theFolder stringByAppendingPathComponent:@"look"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-          		for (i = 0; i < 600 && access([[theFolder stringByAppendingPathComponent:@"go"] UTF8String], F_OK) != 0; i++)
-          			Settle(0.2);
-          		printf("keep:  after the Mac has asked for memory:  %.1f MB in use, %.1f MB of memory\n", InUse(), Footprint());
-          		CGImageRelease(theHalf);
-          		CGImageRelease(theByte);
-          		CGImageRelease(theLarge);
-          	}
-          	return 0;
-          }
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/look/keep.sh" <<'END_OF_TOOL'
-          #	keep.sh <a new folder>
-          F="$1"; HERE="$(cd "$(dirname "$0")" && pwd)"; mkdir -p "$F"; rm -f "$F/look" "$F/go"
-          clang -O1 -fobjc-arc -framework Cocoa -framework ImageIO -framework CoreImage "$HERE/keep.m" -o "$F/keep" 2>&1 | grep -E 'error' ; [ -x "$F/keep" ] || exit 1
-          MallocStackLogging=1 "$F/keep" "$F" > "$F/out.txt" 2>&1 &
-          P=$!
-          for i in $(seq 180); do [ -f "$F/look" ] && break; kill -0 $P 2> /dev/null || break; sleep 1; done
-          sudo heap "$P" -addresses all 2> /dev/null | grep -oE '0x[0-9a-f]+.*\((3[0-9]{6}|1[0-9]{7}) bytes\)' > "$F/big.txt"
-          echo "keep:  $(wc -l < "$F/big.txt") large pieces;  who refers to the last one and to the first one:"
-          for a in $(tail -1 "$F/big.txt" | grep -oE '^0x[0-9a-f]+') $(head -1 "$F/big.txt" | grep -oE '^0x[0-9a-f]+'); do
-          	sudo leaks "$P" "--traceTree=$a" 2> /dev/null | grep -v '^$' | tail -n +8 | head -25 | cut -c1-220
-          done
-          sudo leaks "$P" 2> /dev/null | grep -E 'leaks for' | head -2
-          sudo footprint "$P" 2> /dev/null | head -25 | cut -c1-120
-          sudo memory_pressure -S -l critical -s 4 2>&1 | tail -4 | cut -c1-150
-          touch "$F/go"
-          wait $P
-          cat "$F/out.txt"
-          END_OF_TOOL
-          bash "$RUNNER_TEMP/look/keep.sh" "$RUNNER_TEMP/keep" 2>&1
+  breakages:
+    name: Deliberate breakages (part ${{ matrix.part }} of 6)
+    if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-24.04
+    #   The 111 breakages, four at a time, took 34 to 37 minutes on 21 December
+    #   2026, and the 212 of version 6.3.12 took 93.  The 279 of version 6.3.13, with
+    #   a longer test, took three computers 50 to 94 minutes each.  Version 6.3.14
+    #   made them 338, which took four computers 47 to 76 minutes each, and version
+    #   6.3.15 made them 385, which took 54 to 81.  Version 6.3.18 makes them 480,
+    #   for six computers.  The limit only ends a run that hangs.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 120
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang and the blocks runtime
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev
+
+      - name: Break the program on purpose, one change at a time
+        run: |
+          set +e
+          python3 "$TESTS/support/breakages.py" --part ${{ matrix.part }}/6 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          theStatus="${PIPESTATUS[0]}"
+          #   The report gets one line for each breakage, without the tests' own lines.
+          grep -v '^        ' "$RUNNER_TEMP/output.txt" > "$RUNNER_TEMP/verdicts.txt"
+          bash "$TESTS/support/ci/report.sh" "Deliberate breakages, part ${{ matrix.part }} of 6" "$theStatus" "$RUNNER_TEMP/verdicts.txt" \
+              'Deliberate breakages:|BREAKAGES WERE NOTICED'
