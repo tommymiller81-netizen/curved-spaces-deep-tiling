@@ -2272,16 +2272,19 @@ What the tests check
     6.3.16):  so a download starts, shows itself and can be stopped, and
     nothing leaves the Mac.
 
-    Every explanation.  The test opens every window, tab, form, sheet,
-    popover, question and message of the program's own, and rests the pointer
-    on every button, list, slider and box in it, also on the dimmed ones and
-    on the labels that end in a colon, until the explanation shows.  It must
-    be the control's own, one or two plain sentences, with the reason where
-    the control is dimmed, wholly on the screen and not over the control.  The
-    test opens every menu too, and goes through its items with the arrow keys.
-    It knows the controls from the windows themselves and not from a list, so
-    that it finds a button that was added without an explanation, and at the
-    end it names every control that the pointer has never touched.
+    Every explanation.  The test opens every window, tab, form, sheet, popover,
+    question and message of the program's own, and rests the pointer on every
+    button, list, slider and box in it, also on the dimmed ones and on the
+    labels that end in a colon, until the explanation shows.  It must be the
+    control's own, one or two plain sentences, with the reason where the
+    control is dimmed, wholly on the screen and not over the control.  The test
+    opens every menu too, and goes through its items with the arrow key, which
+    goes on once the item's own explanation shows, or after 5 seconds without
+    it.  It must come to every item that isn't dimmed, and an item without an
+    explanation, as macOS's own are, must show none.  The test knows the
+    controls from the windows themselves and not from a list, so that it finds
+    a button that was added without an explanation, and at the end it names
+    every control that the pointer has never touched.
 
     Every on/off button.  A click of the real pointer's turns it on (or off):
     its color, its name or its check mark must show that, and the explanation
