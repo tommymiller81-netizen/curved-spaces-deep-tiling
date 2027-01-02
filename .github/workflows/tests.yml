@@ -1,13 +1,62 @@
-#   An experiment:  the Mac's tests on macOS 15, which is two years older than the newest, and what piles up in the program while
-#   nobody touches the Mac for some minutes, on macOS 15, 26 and 27.
-#   (The tests' own workflow comes back with the next commit.)
+#   Has GitHub run the tests of the de Sitter view at every push, on Linux and
+#   on macOS.  On macOS it also builds the program with build-mac.sh, checks
+#   the built program's icon file, compiles the GPU functions with Metal's
+#   compiler, as the program does when it starts, and tests the Deep Field
+#   window's images opened from files, its sky cutouts, its redshift marks
+#   and its brightness and log stretch (tests 6 to 9), its downloads (test
+#   10), its opening field and the program's icons (test 11), and its viewer
+#   mode (test 12);  the keys as the menus take them, the saved settings,
+#   a game controller and the printed cheat sheet (test 15);  the hover
+#   explanations, with the Mac's own pointer on a control of each kind
+#   (test 26);  the look for a newer version (test 29);  and, in the built
+#   program itself, the saved views (test 17), the synthetic deep field
+#   (test 22) and the Maps window (test 24).
+#   A job of its own, on another Mac, rests the pointer on every button,
+#   list and box of the built program and presses every on/off button twice
+#   (test 27).  Another job breaks the program on purpose, one change at a
+#   time, and sees that the tests notice.
+#   See "Tests on GitHub" in
+#   "04 Curved Spaces/Tests - de Sitter view/Read Me - Tests.txt".
+#
+#   The results show on the repository's Actions page, and as a mark beside
+#   each commit.  The workflow reads the repository and writes nothing to it.
+#
+#   Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
+#   The check of the icon file was added with version 6.2.1, and tests 6
+#   and 7 with the changes after it.  Test 7 also asks CDS's services
+#   (Sesame with its mirror, the MocServer and hips2fits) and NED for a few
+#   small answers.  Test 8 (step C of the image-viewer plan) asks NED's
+#   table service and hips2fits for a few more.  Test 9 (step E) needs no
+#   network.  Test 10 (the download choices) asks NASA's server for one
+#   byte of each file that the program downloads.  Tests 11 and 12 (version
+#   6.2.2) need no network, and neither does test 15 (version 6.3.3), which
+#   needs no game controller, nor tests 26 and 27 (version 6.3.15).  Test
+#   29 (version 6.3.16) answers in place of GitHub, and then asks the real
+#   one once for the version of the program's latest release.
+
 name: Tests
 
 on:
   push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options:
+          - everything
+          - only the Macs
+          - only macOS 27
+        default: everything
 
 permissions:
   contents: read
+
+#   A newer push to the same branch stops the run of the older one.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 defaults:
   run:
@@ -18,270 +67,58 @@ env:
   TESTS: 04 Curved Spaces/Tests - de Sitter view
 
 jobs:
-  idle:
-    name: Left alone for some minutes, on ${{ matrix.system }}
-    runs-on: ${{ matrix.system }}
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [macos-15, macos-latest, xcode-27]
-    timeout-minutes: 25
+
+  linux:
+    name: Tests on Linux
+    #   A pull request from a branch of this repository is already tested by its push.
+    if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Get the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the program
+
+      #   (Version 6.3.9:  numpy and Pillow for the steady dots' light table, below.)
+      - name: Install clang, the blocks runtime, numpy and Pillow
         run: |
-          set -o pipefail
-          sw_vers
-          NOTES_FOR_CLAUDE=1 BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | grep -E 'Building|compiler:|SDK:|Done:|error:|warning:' | cut -c1-200
-      - name: Left alone for some minutes
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev python3-numpy python3-pil
+
+      - name: Run the tests (full set)
         run: |
           set +e
-          mkdir -p "$RUNNER_TEMP/idle"
-          cat > "$RUNNER_TEMP/idle/press.m" <<'END_OF_TOOL'
-          //	press key <key code> [cmd] [shift] [opt]:  one press of a key;  press windows <process>;  press tour <process> <window> <seconds>
-          #import <Cocoa/Cocoa.h>
-          #include <stdio.h>
-          #include <stdlib.h>
-          #include <string.h>
-          #include <unistd.h>
+          bash "$TESTS/run-tests.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Tests on Linux" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'system:|compiler:|^[0-9]+ checks, |identical:|ALL OF THE TESTS PASSED'
 
-          static void Move(CGPoint aPoint)
-          {
-          	CGEventRef	theEvent	= CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, aPoint, kCGMouseButtonLeft);
+      #   Version 6.3.9:  the steady dots' light table, worked out again from the program's own
+      #   meshes and images, must agree with CurvedSpacesDotLight.h (see "Read Me - Tests.txt").
+      - name: Check the steady dots' light table
+        if: success() || failure()
+        run: |
+          set +e
+          bash "$TESTS/support/dots/check-dot-light.sh" 2>&1 | tee "$RUNNER_TEMP/dot-light.txt"
+          bash "$TESTS/support/ci/report.sh" "The steady dots' light table" "${PIPESTATUS[0]}" "$RUNNER_TEMP/dot-light.txt" \
+              'system:|FAILED|the header:'
 
-          	CGEventPost(kCGHIDEventTap, theEvent);
-          	CFRelease(theEvent);
-          }
-
-          int main(int argc, char **argv)
-          {
-          	@autoreleasepool
-          	{
-          		NSArray	*theWindows	= CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
-
-          		if (argc >= 3 && strcmp(argv[1], "key") == 0)
-          		{
-          			CGEventFlags	theFlags	= 0;
-          			int				i;
-
-          			for (i = 3; i < argc; i++)
-          			{
-          				if (strcmp(argv[i], "cmd") == 0)	theFlags |= kCGEventFlagMaskCommand;
-          				if (strcmp(argv[i], "shift") == 0)	theFlags |= kCGEventFlagMaskShift;
-          				if (strcmp(argv[i], "opt") == 0)	theFlags |= kCGEventFlagMaskAlternate;
-          			}
-          			for (i = 1; i >= 0; i--)
-          			{
-          				CGEventRef	theEvent	= CGEventCreateKeyboardEvent(NULL, (CGKeyCode) atoi(argv[2]), i == 1);
-
-          				CGEventSetFlags(theEvent, theFlags);
-          				CGEventPost(kCGHIDEventTap, theEvent);
-          				CFRelease(theEvent);
-          				usleep(80000);
-          			}
-          			return 0;
-          		}
-          		if (argc == 2 && strcmp(argv[1], "nudge") == 0)
-          		{
-          			Move(CGPointMake(300.0, 300.0));
-          			usleep(50000);
-          			Move(CGPointMake(306.0, 303.0));
-          			usleep(50000);
-          			return 0;
-          		}
-          		if (argc == 3 && strcmp(argv[1], "windows") == 0)
-          		{
-          			for (NSDictionary *theWindow in theWindows)
-          				if ([theWindow[(__bridge NSString *) kCGWindowOwnerPID] intValue] == atoi(argv[2]))
-          					printf("“%s” ", [(theWindow[(__bridge NSString *) kCGWindowName] ?: @"") UTF8String]);
-          			printf("\n");
-          			return 0;
-          		}
-          		if (argc == 5 && strcmp(argv[1], "tour") == 0)
-          		{
-          			CGRect	theBounds	= CGRectNull;
-          			NSDate	*theEnd		= [NSDate dateWithTimeIntervalSinceNow:atof(argv[4])];
-          			CGFloat	x			= 20.0,
-          					y			= 40.0;
-          			int		theNumber	= 0;
-
-          			for (NSDictionary *theWindow in theWindows)
-          				if ([theWindow[(__bridge NSString *) kCGWindowOwnerPID] intValue] == atoi(argv[2])
-          				 && [theWindow[(__bridge NSString *) kCGWindowName] isEqualToString:@(argv[3])])
-          					CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef) theWindow[(__bridge NSString *) kCGWindowBounds], &theBounds);
-          			if (CGRectIsNull(theBounds))
-          			{
-          				printf("no window “%s”\n", argv[3]);
-          				return 1;
-          			}
-          			while ([theEnd timeIntervalSinceNow] > 0.0)
-          			{
-          				Move(CGPointMake(CGRectGetMinX(theBounds) + x + 4.0, CGRectGetMinY(theBounds) + y));
-          				usleep(20000);
-          				Move(CGPointMake(CGRectGetMinX(theBounds) + x, CGRectGetMinY(theBounds) + y));
-          				usleep(700000);
-          				theNumber++;
-          				x += 60.0;
-          				if (x > CGRectGetWidth(theBounds) - 10.0)
-          				{
-          					x = 20.0;
-          					y += 32.0;
-          					if (y > CGRectGetHeight(theBounds) - 10.0)
-          						y = 40.0;
-          				}
-          			}
-          			printf("%d places in %g × %g points\n", theNumber, CGRectGetWidth(theBounds), CGRectGetHeight(theBounds));
-          			return 0;
-          		}
-          	}
-          	return 2;
-          }
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/idle/pools.m" <<'END_OF_TOOL'
-          //	pools:  whether this Mac clears away what a timer makes while no event comes (without ARC)
-          #import <Cocoa/Cocoa.h>
-          #include <stdatomic.h>
-          #include <stdio.h>
-          #include <unistd.h>
-
-          static atomic_int	gMade[4], gGone[4], gEvents;
-          static const char	*kNames[4] = {"a timer with a target", "a timer with a block", "a source on the main queue", "a timer with a pool of its own"};
-
-          @interface Thing : NSObject { int itsKind; }
-          - (id)initWithKind:(int)aKind;
-          @end
-          @implementation Thing
-          - (id)initWithKind:(int)aKind { self = [super init]; if (self != nil) { itsKind = aKind; gMade[aKind]++; } return self; }
-          - (void)dealloc { gGone[itsKind]++; [super dealloc]; }
-          @end
-
-          @interface Counter : NSApplication
-          @end
-          @implementation Counter
-          - (void)sendEvent:(NSEvent *)anEvent { gEvents++; [super sendEvent:anEvent]; }
-          @end
-
-          @interface Keeper : NSObject <NSApplicationDelegate>
-          @end
-          @implementation Keeper
-          - (void)tick:(NSTimer *)aTimer { [[[Thing alloc] initWithKind:0] autorelease]; }
-          - (void)tickWithPool:(NSTimer *)aTimer { @autoreleasepool { [[[Thing alloc] initWithKind:3] autorelease]; } }
-          - (void)applicationDidFinishLaunching:(NSNotification *)aNotification
-          {
-          	NSWindow			*theWindow	= [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 200, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-          	dispatch_source_t	theSource	= dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-
-          	[theWindow makeKeyAndOrderFront:nil];
-          	[[NSRunLoop mainRunLoop] addTimer:[NSTimer timerWithTimeInterval:0.05 target:self selector:@selector(tick:) userInfo:nil repeats:YES] forMode:NSRunLoopCommonModes];
-          	[[NSRunLoop mainRunLoop] addTimer:[NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *aTimer) { [[[Thing alloc] initWithKind:1] autorelease]; }] forMode:NSRunLoopCommonModes];
-          	[[NSRunLoop mainRunLoop] addTimer:[NSTimer timerWithTimeInterval:0.05 target:self selector:@selector(tickWithPool:) userInfo:nil repeats:YES] forMode:NSRunLoopCommonModes];
-          	dispatch_source_set_timer(theSource, DISPATCH_TIME_NOW, 50*NSEC_PER_MSEC, 0);
-          	dispatch_source_set_event_handler(theSource, ^{ [[[Thing alloc] initWithKind:2] autorelease]; });
-          	dispatch_resume(theSource);
-          	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0),
-          	^{
-          		for (int i = 1; i <= 4; i++)
-          		{
-          			sleep(3);
-          			printf("pools:  after %2d seconds and %d events:", 3*i, (int) gEvents);
-          			for (int k = 0; k < 4; k++)
-          				printf("%s  %s, %d made, %d of them still there", k ? ";" : "", kNames[k], (int) gMade[k], (int) (gMade[k] - gGone[k]));
-          			printf("\n");
-          			fflush(stdout);
-          		}
-          		exit(0);
-          	});
-          }
-          @end
-
-          int main(void)
-          {
-          	@autoreleasepool
-          	{
-          		[Counter sharedApplication];
-          		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-          		[NSApp setDelegate:[[Keeper alloc] init]];
-          		[NSApp run];
-          	}
-          	return 0;
-          }
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/idle/grown.py" <<'END_OF_TOOL'
-          #	grown.py <heap before> <heap after> <number of turns>:  what there is more of by at least one a turn
-          import re, sys
-          def read(p):
-              t = {}
-              for l in open(p, encoding="utf-8", errors="replace"):
-                  m = re.match(r"\s*(\d+)\s+(\d+)\s+[\d.]+\s+(.+?)(?:\s{2,}(\S.*))?$", l.rstrip("\n"))
-                  if m:
-                      k = m.group(3).strip() + "  " + re.sub(r"\s+", " ", (m.group(4) or "").strip())
-                      a = t.setdefault(k, [0, 0])
-                      a[0] += int(m.group(1)); a[1] += int(m.group(2))
-              return t
-          a, b, n = read(sys.argv[1]), read(sys.argv[2]), int(sys.argv[3])
-          sa = [sum(v[i] for v in a.values()) for i in (0, 1)]
-          sb = [sum(v[i] for v in b.values()) for i in (0, 1)]
-          print("    in all %d blocks, %.1f MB before;  %d blocks, %.1f MB after" % (sa[0], sa[1]/1e6, sb[0], sb[1]/1e6))
-          g = [(b[k][1] - a.get(k, [0, 0])[1], b[k][0] - a.get(k, [0, 0])[0], k) for k in b if b[k][0] - a.get(k, [0, 0])[0] >= n]
-          for d, c, k in sorted(g, reverse=True)[:22]:
-              print("    %+7d  %+10d bytes  %s" % (c, d, k[:110]))
-          if not g:
-              print("    nothing grew by one a turn")
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/idle/idle.sh" <<'END_OF_TOOL'
-          #	idle.sh <the program> <a new folder>:  what piles up while nobody touches the Mac
-          APP="$1"; F="$2"; mkdir -p "$F"
-          DOMAIN=org.example.CurvedSpaces-DeepTiling
-          press() { "$F/../press" "$@"; }
-          say() { echo "idle:  $*"; }
-          pid() { ps -axo pid=,comm= | awk '/\/Contents\/MacOS\/CurvedSpaces-DeepTiling$/ {print $1; exit}'; }
-          memory() { sudo footprint "$P" 2> /dev/null | awk '/phys_footprint:/ {print $2, $3}'; }
-          heapnow() { sudo heap "$P" > "$F/heap-$1.txt" 2> /dev/null; say "memory $(memory)"; }
-          grown() { say "$1"; python3 "$F/../grown.py" "$F/heap-$2.txt" "$F/heap-$3.txt" "$4"; }
-          front() { say "in front:  $(lsappinfo info -only name "$(lsappinfo front)")"; }
-
-          defaults delete $DOMAIN 2> /dev/null
-          defaults write $DOMAIN DeepTilingLastSpace "Hyperbolic/Hyperbolic First.gen"
-          defaults write $DOMAIN DeepTilingPanelMode -int 1
-          open -n "$APP"
-          sleep 20
-          P=$(pid)
-          [ -z "$P" ] && { say "FAILED:  it doesn't run"; exit 1; }
-          front
-          press key 46 cmd shift; sleep 3
-          say "its windows:  $(press windows "$P")"
-          sleep 20
-          heapnow 1
-          sleep 150
-          heapnow 2
-          grown "what 150 seconds in front, with the maps, have left behind" 1 2 15
-          press nudge; sleep 2
-          heapnow 3
-          grown "after one move of the pointer" 2 3 15
-          open -a Finder; sleep 20
-          front
-          heapnow 4
-          sleep 120
-          heapnow 5
-          grown "what 120 seconds behind another program have left behind" 4 5 12
-          kill "$P"; sleep 2; P=$(pid); [ -n "$P" ] && kill -9 "$P"
-          say "done"
-          END_OF_TOOL
-          cd "$RUNNER_TEMP/idle"
-          clang -fobjc-arc -framework Cocoa press.m -o press
-          clang -fno-objc-arc -mmacosx-version-min=11.0 -framework Cocoa pools.m -o pools && ./pools
-          bash idle.sh "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" "$RUNNER_TEMP/idle/run" 2>&1
-
+  #   Since version 6.3.18 two Macs do this, one with the macOS that GitHub gives when none is
+  #   named (macOS 26) and one with macOS 27 (GitHub's name for it is xcode-27), because how the
+  #   windows look depends on much that the Mac itself does, and that may change with each macOS.
+  #   The one with macOS 27 is dark, and its scroll bars show only while one scrolls, as on a Mac
+  #   with a trackpad.  (System Events makes it dark.  The setting AppleInterfaceStyle alone would
+  #   leave it light, as an experiment on 1 January 2027 showed.)  The other is as GitHub gives it:
+  #   light, with scroll bars that always show.  (That is set too, since otherwise the Mac would
+  #   change it once the tests have scrolled as two fingers on a trackpad do.)
   macos:
-    name: Tests and build on macOS 15
+    name: Tests and build on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15]
+        system: ${{ fromJSON(inputs.what == 'only macOS 27' && '["xcode-27"]' || '["macos-latest", "xcode-27"]') }}
     timeout-minutes: 45
     steps:
       - name: Get the source
@@ -613,14 +450,19 @@ jobs:
           bash "$TESTS/support/ci/report.sh" "Release files on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'Building version|deep fields:|MB  |release files:'
 
+  #   Version 6.3.15.  This test takes about twenty minutes in the program itself, so it has a
+  #   Mac of its own, and can be run again alone.  Its pictures go into the log only, to look at.
+  #   Since version 6.3.18 a second Mac does the same on a larger screen with finer pixels, as
+  #   most people have one, and two more do both on macOS 27.
   explanations:
-    name: Every button in the program on macOS 15
+    name: Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15]
-        screen: [""]
+        system: ${{ fromJSON(inputs.what == 'only macOS 27' && '["xcode-27"]' || '["macos-latest", "xcode-27"]') }}
+        screen: ["", larger]
     timeout-minutes: 75
     steps:
       - name: Get the source
@@ -648,3 +490,39 @@ jobs:
               "$RUNNER_TEMP/explanations" ${{ matrix.screen }} 2>&1 | tee "$RUNNER_TEMP/output.txt"
           bash "$TESTS/support/ci/report.sh" "Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'explanations:  [0-9]+ checks|explanations:  FAILED|the pointer rested on|ran for about|pictures written|larger screen|warning:'
+
+  breakages:
+    name: Deliberate breakages (part ${{ matrix.part }} of 6)
+    if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-24.04
+    #   The 111 breakages, four at a time, took 34 to 37 minutes on 21 December
+    #   2026, and the 212 of version 6.3.12 took 93.  The 279 of version 6.3.13, with
+    #   a longer test, took three computers 50 to 94 minutes each.  Version 6.3.14
+    #   made them 338, which took four computers 47 to 76 minutes each, and version
+    #   6.3.15 made them 385, which took 54 to 81.  Version 6.3.18 makes them 480,
+    #   for six computers.  The limit only ends a run that hangs.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 120
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang and the blocks runtime
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev
+
+      - name: Break the program on purpose, one change at a time
+        run: |
+          set +e
+          python3 "$TESTS/support/breakages.py" --part ${{ matrix.part }}/6 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          theStatus="${PIPESTATUS[0]}"
+          #   The report gets one line for each breakage, without the tests' own lines.
+          grep -v '^        ' "$RUNNER_TEMP/output.txt" > "$RUNNER_TEMP/verdicts.txt"
+          bash "$TESTS/support/ci/report.sh" "Deliberate breakages, part ${{ matrix.part }} of 6" "$theStatus" "$RUNNER_TEMP/verdicts.txt" \
+              'Deliberate breakages:|BREAKAGES WERE NOTICED'
