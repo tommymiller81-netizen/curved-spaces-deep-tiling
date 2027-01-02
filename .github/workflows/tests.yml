@@ -8,10 +8,12 @@
 #   mode (test 12);  the keys as the menus take them, the saved settings,
 #   a game controller and the printed cheat sheet (test 15);  the hover
 #   explanations, with the Mac's own pointer on a control of each kind
-#   (test 26);  the look for a newer version (test 29);  and, in the built
-#   program itself, the saved views (test 17), the synthetic deep field
-#   (test 22) and the Maps window (test 24).  Then it builds the program from
-#   the Xcode project too, and compares and tests that one (test 34).
+#   (test 26);  the look for a newer version (test 29);  the notes (test 31);
+#   the round look's buttons, lists, boxes and sliders (test 33);  the movies
+#   of Record Video (test 35);  and, in the built program itself, the saved
+#   views (test 17), the synthetic deep field (test 22) and the Maps window
+#   (test 24).  Then it builds the program from the Xcode project too, and
+#   compares and tests that one (test 34).
 #   A job of its own, on another Mac, rests the pointer on every button,
 #   list and box of the built program and presses every on/off button twice
 #   (test 27).  Another job breaks the program on purpose, one change at a
@@ -450,6 +452,15 @@ jobs:
           bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/round-pictures" "round pictures"
           bash "$TESTS/support/ci/report.sh" "The round look's controls on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
               'the round controls on a Mac:|ALL OF THE CHECKS PASSED|note:|warning:'
+
+      #   Version 6.3.18.  It needs the Mac's video encoder, and fills a small disk of its own.
+      - name: Test the movies of Record Video (test 35)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-movie-recorder.sh" "$RUNNER_TEMP/test-movie-recorder" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Movies on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'the movies of Record Video|ALL OF THE CHECKS PASSED|note:|warning:'
 
       - name: Make the release files, with stand-ins for the fields' images
         if: ${{ !cancelled() }}

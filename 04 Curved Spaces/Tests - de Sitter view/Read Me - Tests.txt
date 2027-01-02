@@ -23,7 +23,8 @@ it (test 29), since version 6.3.17 the notes:  their words (test 30) and, on
 GitHub's Mac, their windows, their files and the copying (test 31), and since
 version 6.3.18 the plain, round look:  its colors and its sizes (test 32) and,
 on GitHub's Mac, the buttons, lists, boxes and sliders that draw themselves
-(test 33), and the program as Xcode builds it (test 34).
+(test 33), the program as Xcode builds it (test 34), and the movies that it
+records (test 35).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -805,9 +806,12 @@ What the tests check
     part from the field's own address must go on from there, though a release
     now has the file;  if that address then refuses, the part must be dropped
     and the next address give the whole file.  When every source refuses, the
-    fetch must say so and keep nothing.  A fetch cancelled during its
-    download, or while it waits for GitHub's list, must end "Cancelled." and
-    keep nothing, and no download must begin when the list comes after that.
+    fetch must say so and keep nothing.  A fetch cancelled during its download,
+    or while it waits for GitHub's list, must end "Cancelled." and keep
+    nothing, and no download must begin when the list comes after that.  Since
+    version 6.3.18 the Mac's own list of what keeps it awake must name each of
+    these downloads while it runs, and no longer once it has ended, however it
+    ended.
 
     With --live, it also asks NASA's server for the first byte of each file
     that the program downloads from NASA (the 11 fields in the program, the
@@ -2428,13 +2432,12 @@ What the tests check
     thousandth of a point.  The Mac's own pointer also drags the panel there by
     its title bar (support/mac/trackpad.m), and the panel must keep its size
     until the button comes up.  Then all the windows open on the larger screen,
-    and the script
-    takes that one away, as if it were unplugged.  The Mac moves the windows to
-    the screen that is left.  There each must have its title bar in reach and
-    controls of a size that has room, and the view must fly on.  At the next
-    start, for which the test has written each window's saved place as one on a
-    screen that's gone, each must open wholly on the one that's there.  The
-    pictures' names begin with "two-" in the log.
+    and the script takes that one away, as if it were unplugged.  The Mac moves
+    the windows to the screen that is left.  There each must have its title bar
+    in reach and controls of a size that has room, and the view must fly on.
+    At the next start, for which the test has written each window's saved place
+    as one on a screen that's gone, each must open wholly on the one that's
+    there.  The pictures' names begin with "two-" in the log.
 
     What hangs from a window (since version 6.3.18).  The Deep Tiling panel,
     the maps and How to Fly, which float over the main window, are put over its
@@ -2445,6 +2448,26 @@ What the tests check
     must stay with the main window behind it, and while the Deep Tiling panel
     has the keyboard, behind that.  Each question of the program's and the
     window of a long computation must lie in front of the three too.
+
+    A movie (since version 6.3.18).  The test chooses Export > Record Video...,
+    and explanations.sh presses the Return key for it, since the Mac's own save
+    panel takes no key from the program itself.  The view flies for 2 seconds.
+    Meanwhile the command must read Stop Recording, the window's title must
+    show the time, and the Mac's own list of what keeps it awake must name the
+    movie.  Then the Finder is in front for 5 seconds.  The title must say that
+    the recording waits, and the Mac may rest.  Back in front, the view flies
+    for 2 seconds more, and the recording must go on.  Chosen again, the
+    command must have its name back, the window its title, and the Mac its
+    rest.  The movie must open, be as large as the view's shape wants it, last
+    as long as it was recorded without those 5 seconds, and end at another
+    place than it began.  What the program says in the Mac's two save panels
+    must be short enough for the one line that macOS 15 has for it.
+
+    The Mac's language (since version 6.3.18).  The names of Weeks' menus, and
+    the button Cancel in the list of spaces, are in the Mac's language where
+    the program has them in it.  The test finds such items by what they do, or
+    asks the program for the name, so that it can also run on a Mac that is set
+    to another language.
 
     The list of keys.  It must show every command as soon as the Settings
     window opens, and the controller's list every button.  The real pointer
@@ -2865,6 +2888,42 @@ What the tests check
     test 17.  Before that, Xcode 27.1 had refused the project, which still
     named macOS 11 as its oldest system.
 
+35. The movies of Export > Record Video (support/mac/test-movie-recorder.m,
+    macOS, built and run by test-movie-recorder.sh;  since version 6.3.18).
+
+    The program's own code (CurvedSpacesMovieRecorder.m) writes movies with the
+    Mac's H.264 encoder, of frames that the test draws, and the test reads them
+    back with the Mac's own reader.  The frames come as often as a screen of 60
+    pictures a second shows them.
+
+    (1) How large a movie is, for ten sizes of the view, worked out by hand:
+    the longer side has 1920 or 3840 pixels, both are even, and there are never
+    more than 9,216,000 pixels.
+    (2) Movies of 640 x 400, 1920 x 1200 and 3840 x 2400 pixels, the second of
+    them longer than one of the pieces in which a movie is written.  Each must
+    have one track, its size, its format and the marks of its colors, all of
+    its frames, at most 30 a second, each with its colors to 6 of 255 and at
+    the time when it was drawn, and it must no longer be in pieces.  (The Mac
+    writes a movie's times as whole numbers of 600ths of a second, so half of
+    one is allowed.)
+    (3) A view that stands still at the end stays in the movie until it's
+    stopped, also for longer than a piece.  By a clock of the test's own, a
+    view stands still for 13 seconds in the middle, and the recording waits
+    four times:  before the first frame, for an hour, until a frame ends it,
+    and at the end.  The movie must leave those times out, and each frame must
+    be at its place.  A movie without a frame must leave no file, and one that
+    can't be begun must give a reason.
+    (4) A disk that gets full.  The script makes a disk image of 48 MB, and the
+    movie of a picture of noise fills it.  The program's code must tell that it
+    can't go on, the end must give the reason in words, and what was written
+    until then must be a movie of at least one piece of ten seconds.
+
+    The first runs, on 2 January 2027, passed all of the 145 checks on macOS
+    15, 26 and 27.  A color was 1 of 255 off at most.  The disk of 48 MB was
+    full after 27 seconds, and the first 20 of them could be played.  Before
+    the program wrote its movies in pieces, such a movie couldn't be opened at
+    all, as a trial showed.
+
 
 What the tests cannot check
 ---------------------------
@@ -2980,14 +3039,14 @@ one scrolls, as on a Mac with a trackpad:
     second time with the Mac's Keyboard navigation on;  since version 6.3.16,
     test 29, the look for a newer version, which asks GitHub itself once for
     the version of the program's latest release;  since version 6.3.17, test
-    31, the notes;  since version 6.3.18, test 33, the round look's controls;
-    then make-release-files.sh, from a second build with stand-ins for the 11
-    fields' images, and support/ci/check-release-files.sh, which unzips the
-    two files:  each must hold the program, signed, the one with the fields'
-    11 images and the other none, with the same executable but for its
-    signature, and since version 6.3.16 the release's third file,
-    version.json, must name the version that both have, and since version
-    6.3.17 neither may be a copy for Claude.
+    31, the notes;  since version 6.3.18, test 33, the round look's controls,
+    and test 35, the movies;  then make-release-files.sh, from a second build
+    with stand-ins for the 11 fields' images, and
+    support/ci/check-release-files.sh, which unzips the two files:  each must
+    hold the program, signed, the one with the fields' 11 images and the other
+    none, with the same executable but for its signature, and since version
+    6.3.16 the release's third file, version.json, must name the version that
+    both have, and since version 6.3.17 neither may be a copy for Claude.
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
     own because it takes long and moves the pointer, and since version 6.3.18 a
@@ -4235,6 +4294,10 @@ support/mac/test-round-controls.m
                                 test 33 (macOS;  since version 6.3.18)
 support/mac/test-round-controls.sh
                                 builds and runs test 33
+support/mac/test-movie-recorder.m
+                                test 35 (macOS;  since version 6.3.18)
+support/mac/test-movie-recorder.sh
+                                builds and runs test 35
 support/mac/larger-screen.m     makes a larger screen for test 27 (macOS;
                                 since version 6.3.18)
 support/mac/trackpad.m          scrolls as two fingers on a trackpad do, and

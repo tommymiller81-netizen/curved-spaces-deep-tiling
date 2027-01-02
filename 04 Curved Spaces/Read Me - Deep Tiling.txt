@@ -3669,6 +3669,19 @@ Export > Stop Recording (Command-R again) ends the movie; closing the window or
 quitting the program ends it too.  Since the full tiling comes back when you
 move, a movie of a moving view shows the full tiling's depth.
 
+Since version 6.3.18 a movie leaves out the time in which another program is in
+front, the window is in the Dock, or Save Image asks for a file.  The view
+stands still then, as it always has, and the movie used to show it standing
+still for as long.  Now the recording waits, and the window's title says so,
+until you come back.  While a movie records, the Mac keeps its screen on, also
+on a long flight that nobody steers.
+
+The movie is written in pieces of ten seconds, which its end makes into an
+ordinary movie.  If the disk gets full, the recording ends by itself, and the
+program gives the Mac's reason and tells how far the movie can be played:  to
+the end of its last whole piece.  As much is left if the program is ended by
+force.
+
 
 Long computations
 -----------------
@@ -4543,11 +4556,20 @@ The modifications were made on an Apple M1 Mac.
     the Mac's tests passed again on eight of GitHub's Macs, now with macOS
     15.8.3 too, where test 27 made 10,956 checks as well.  New in it were two
     screens, of which one was taken away while the program ran (621 checks, and
-    64 at the next start).  How the windows look on a Mac's own screen is still
-    to be seen, and so is the text of How to Fly and of the Cheat Sheet on
-    macOS 27, where the screen of GitHub's Macs, which are virtual ones, shows
-    the text of web pages only now and then, that of version 6.3.12 too (check
-    29 in the tests' Read Me).
+    64 at the next start).  Later that day the newest parts were tried there.
+    Every window opened over a view that filled the screen and went away again
+    (macOS 26 and 27), and every question came in front of the panels that
+    float.  Xcode 16.4, 26.6 and 27.1 built the program (test 34).  Test 27
+    went through the program on Macs set to Japanese, to Turkish and to French,
+    and on a Mac set to Catalan the menus were in English.  The key \ did its
+    work on a German and on a French keyboard, which type it with Option.  For
+    the first time the tests recorded movies:  the program's own code alone
+    (test 35, 145 checks), and the program itself, also onto a disk that got
+    full, and while another program was in front.  How the windows look on a
+    Mac's own screen is still to be seen, and so is the text of How to Fly and
+    of the Cheat Sheet on macOS 27, where the screen of GitHub's Macs, which
+    are virtual ones, shows the text of web pages only now and then, that of
+    version 6.3.12 too (check 29 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -5994,6 +6016,21 @@ Version 6.3.18 (not yet released):
     CurvedSpacesDeepField.m, CurvedSpacesExplainer.m and CurvedSpacesGamepad.m:
     what their timers make is cleared away at once on each macOS.  The newest
     ones do that by themselves.
+-   CurvedSpacesMovieRecorder.m (and .h), CurvedSpacesGraphicsViewMac.m and
+    CurvedSpacesWindowController.m:  a recording waits while another program is
+    in front or the window is in the Dock.  Before, the movie showed the view
+    standing still for as long.  While a movie records, the Mac neither turns
+    its screen off nor falls asleep by itself.  When the disk gets full, the
+    recording ends by itself, and what was written until then can be played,
+    but for the last seconds (see "Recording video").  Before, the program went
+    on as if it recorded, told of the full disk only when you stopped it, and
+    left a file that nothing could play.
+-   The Mac's save panels for a movie and for a saved view (Export) say in a
+    short sentence what they do.  Before, they said more than macOS 15 has room
+    for.  It cut the words short, in a movie's panel before those that tell how
+    to stop.  (CurvedSpacesWindowController.m, CurvedSpacesSavedViews.m.)
+-   CurvedSpacesDeepField.m:  the Mac doesn't fall asleep by itself while a
+    deep field downloads.
 -   HowToFly.css and Contact.css (Help - legacy format), NSF.html and
     Translators.html (Thanks):  the pages in the same colors, light or dark,
     and in the Mac's own typeface.
@@ -6013,11 +6050,11 @@ Version 6.3.18 (not yet released):
 -   Tests - de Sitter view:  test-look.c (new, test 32);
     support/mac/test-round-controls.m and test-round-controls.sh (new, test
     33);  CurvedSpacesExplanationsTest.m (test 27), which looks at the layout
-    of every window in each size, and takes a picture of each in light and in
-    dark;  support/mac/larger-screen.m (new), which makes a larger screen for
-    it;  tests 10, 12, 15, 29 and 31, which try their windows in each size;
-    test-controls.c and support/mac/test-controls-mac.m (tests 14 and 15:  the
-    cheat sheet's colors, and its print from a dark window);
+    of every window in each size, takes a picture of each in light and in dark,
+    and records a movie;  support/mac/larger-screen.m (new), which makes a
+    larger screen for it;  tests 10, 12, 15, 29 and 31, which try their windows
+    in each size;  test-controls.c and support/mac/test-controls-mac.m (tests
+    14 and 15:  the cheat sheet's colors, and its print from a dark window);
     support/mac/test-explainer.m and test-explainer.sh (test 26:  an
     explanation while the colors change, and two fingers on a trackpad);
     support/mac/trackpad.m (new), which scrolls as such fingers do, for the
@@ -6025,11 +6062,12 @@ Version 6.3.18 (not yet released):
     (test 7:  the services that find a place by its name) and
     test-redshift-marks.m (test 8), which ask a server again when it has a
     fault of its own;  support/ci/explanations.sh;  support/ci/xcode-build.sh
-    (new, test 34), and saved-views.sh, which it uses;  run-tests.sh (test 32);
-    support/breakages.py (U01 to U39);  .github/workflows/tests.yml (tests 33
-    and 34, test 27 on a larger screen and on two, and all of the Mac's tests
-    on macOS 27 and macOS 15 too);  the tests' Read Me.  They are not part of
-    the program.
+    (new, test 34), and saved-views.sh, which it uses;
+    support/mac/test-movie-recorder.m and test-movie-recorder.sh (new, test
+    35);  run-tests.sh (test 32);  support/breakages.py (U01 to U39);
+    .github/workflows/tests.yml (tests 33 to 35, test 27 on a larger screen and
+    on two, and all of the Mac's tests on macOS 27 and macOS 15 too);  the
+    tests' Read Me.  They are not part of the program.
 
 
 Timings and memory
