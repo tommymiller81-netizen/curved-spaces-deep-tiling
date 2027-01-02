@@ -716,34 +716,67 @@ static WKWebView *PageIn(NSView *aView)	//	or nil
 
 #define PAGE_INK	0.01	//	the least share of a page's pixels that are text (How to Fly:  0.08)
 
-static double Brightness(NSBitmapImageRep *aPicture, NSInteger anX, NSInteger aY)	//	of a pixel, 0.0 to 1.0
+static NSUInteger Brightness(NSBitmapImageRep *aPicture, NSInteger anX, NSInteger aY)	//	of a pixel, 0 to 255
 {
 	NSUInteger	theSamples[5]	= {0, 0, 0, 0, 0};
 
 	[aPicture getPixel:theSamples atX:anX y:aY];
-	return (double) MAX(theSamples[0], MAX(theSamples[1], theSamples[2])) / 255.0;
+	return MAX(theSamples[0], MAX(theSamples[1], theSamples[2]));
 }
 
 static double InkIn(NSBitmapImageRep *aPicture, NSString *aName)	//	how much of a page's picture stands out from the page's ground
 {
-	double			theGround;
-	unsigned int	theNumPixels	= 0,
+	//	The ground is the brightness that most of the picture has.  (A pixel in the page's corner doesn't tell it:  it may lie
+	//	outside the window's round corner, where the screen shows what is behind.)
+	unsigned int	theCounts[256]	= {0},
+					theNumPixels	= 0,
 					theNumOthers	= 0;
+	int				i,
+					theGround		= 0;
 	NSInteger		x,
 					y;
 
 	CHECK([aPicture bitsPerSample] == 8 && [aPicture samplesPerPixel] >= 3, @"the picture %@ has three colors of 8 bits", aName);
 	if ([aPicture bitsPerSample] != 8 || [aPicture samplesPerPixel] < 3)
 		return 0.0;
-	theGround = Brightness(aPicture, 3, 3);
 	for (y = 0; y < [aPicture pixelsHigh]; y += 2)
 		for (x = 0; x < [aPicture pixelsWide]; x += 2)
-		{
-			theNumPixels++;
-			if (fabs(Brightness(aPicture, x, y) - theGround) > 0.35)
-				theNumOthers++;
-		}
+			theCounts[MIN(Brightness(aPicture, x, y), 255u)]++;
+	for (i = 1; i < 256; i++)
+		if (theCounts[i] > theCounts[theGround])
+			theGround = i;
+	for (i = 0; i < 256; i++)
+	{
+		theNumPixels += theCounts[i];
+		if (abs(i - theGround) > 89)	//	35 percent
+			theNumOthers += theCounts[i];
+	}
 	return (double) theNumOthers / MAX(theNumPixels, 1);
+}
+
+static void CheckInk(void)
+{
+	//	A page without its text must not pass, whatever lies in the corner of its picture, and one with some text must.
+	NSBitmapImageRep	*thePicture	= [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:200 pixelsHigh:200 bitsPerSample:8 samplesPerPixel:3
+										hasAlpha:NO isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:600 bitsPerPixel:24];
+	unsigned char		*theBytes	= [thePicture bitmapData];
+	double				theInk;
+	int					thePage,
+						i,
+						j;
+
+	CHECK(theBytes != NULL, @"there is a picture to check the count of a page's text with");
+	if (theBytes == NULL)
+		return;
+	for (thePage = 0; thePage < 4; thePage++)	//	light and dark, without text and with some
+	{
+		for (i = 0; i < 200; i++)
+			for (j = 0; j < 600; j++)
+				theBytes[600*i + j] = ((i < 8 && j < 24) || (thePage >= 2 && i >= 40 && i < 50) ? (thePage % 2 == 0 ? 0 : 232) : (thePage % 2 == 0 ? 255 : 28));
+		theInk = InkIn(thePicture, @"made to check the count");
+		CHECK((theInk >= PAGE_INK) == (thePage >= 2), @"a %s page %s counts as %.1f percent of text", (thePage % 2 == 0 ? "light" : "dark"),
+			(thePage >= 2 ? "with a line" : "without text"), 100.0*theInk);
+	}
 }
 
 static double InkOnScreen(WKWebView *aPage, NSString *aName)	//	less than 0.0 if nobody takes the picture
@@ -2156,6 +2189,7 @@ static void TestStart(void)
 	CheckOnScreen(theHelp);
 	PutPointerAway();
 	CHECK(WaitUntil(20.0, ^bool(void) { return PageShows(PageIn([theHelp contentView])); }), @"and its page, once it has loaded");
+	CheckInk();
 	CheckPageOnScreen(PageIn([theHelp contentView]), @"at-the-start");
 	CheckOnScreen(MainWindow());
 	CheckOnScreen(PanelNow());

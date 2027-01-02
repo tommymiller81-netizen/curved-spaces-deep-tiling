@@ -2342,12 +2342,12 @@ What the tests check
     The pages (since version 6.3.18).  How to Fly, as it opens with the
     program, and it and the cheat sheet in dark and in light colors must be on
     the screen itself, and not only their ground:  within 5 seconds at least 1
-    percent of a page's pixels in the script's picture of it must be text (they
-    are about 8).  Each page must have its text in WebKit's own picture of it
-    too.  GitHub's Macs are virtual ones, and since macOS 27 the screen of such
-    a one shows the text of web pages only now and then, be they as plain as
-    can be.  So there the test only says how much of each page was on the
-    screen.
+    percent of a page's pixels in the script's picture of it must be text, that
+    is, much lighter or darker than most of them are (about 8 percent are).
+    Each page must have its text in WebKit's own picture of it too.  GitHub's
+    Macs are virtual ones, and since macOS 27 the screen of such a one shows
+    the text of web pages only now and then, be they as plain as can be.  So
+    there the test only says how much of each page was on the screen.
 
     The columns of a list (since version 6.3.18).  In the list of saved views,
     the list of keys and that of the controller's buttons the pointer draws the
