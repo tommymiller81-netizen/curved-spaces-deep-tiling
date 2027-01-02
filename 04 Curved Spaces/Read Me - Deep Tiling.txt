@@ -4565,11 +4565,14 @@ The modifications were made on an Apple M1 Mac.
     work on a German and on a French keyboard, which type it with Option.  For
     the first time the tests recorded movies:  the program's own code alone
     (test 35, 145 checks), and the program itself, also onto a disk that got
-    full, and while another program was in front.  How the windows look on a
-    Mac's own screen is still to be seen, and so is the text of How to Fly and
-    of the Cheat Sheet on macOS 27, where the screen of GitHub's Macs, which
-    are virtual ones, shows the text of web pages only now and then, that of
-    version 6.3.12 too (check 29 in the tests' Read Me).
+    full, and while another program was in front.  A view that flew on behind
+    another window was tried on macOS 15, 26 and 27:  the program stood still
+    for 63 milliseconds at most when that window came (before, for a second),
+    and the view kept its pace.  How the windows look on a Mac's own screen is
+    still to be seen, and so is the text of How to Fly and of the Cheat Sheet
+    on macOS 27, where the screen of GitHub's Macs, which are virtual ones,
+    shows the text of web pages only now and then, that of version 6.3.12 too
+    (check 29 in the tests' Read Me).
 
 
 Changes from Weeks' code
@@ -6012,6 +6015,18 @@ Version 6.3.18 (not yet released):
     with 60, the view kept the rest of the program waiting while it flew:  10
     milliseconds at every step of the mouse on one of GitHub's Macs, where it
     now waits for half a millisecond.
+-   GeometryGamesRenderer.m (and .h) and GeometryGamesGraphicsViewMac.m:  the
+    program doesn't stand still any more when a window comes to cover the view.
+    When a Deep Field window that fills the screen came in front of a view that
+    flew, the Mac kept the view waiting for its next picture for a whole second
+    (macOS 15, 26 and 27;  the code was the same in the earlier versions).  The
+    rest of the program waited with it, since the view had locked the model.
+    Now a picture that the Mac keeps waiting for more than a twentieth of a
+    second is put off.  The program goes on meanwhile, and so do the flight and
+    a movie.  A synthetic picture made for such a frame gives its texture back
+    (CurvedSpacesRenderer.m).  On GitHub's Macs the program now stood still for
+    63 milliseconds at most when such a window came, and the view drew as many
+    pictures a second as before.
 -   CurvedSpacesWindowController.m, CurvedSpacesMapsWindow.m,
     CurvedSpacesDeepField.m, CurvedSpacesExplainer.m and CurvedSpacesGamepad.m:
     what their timers make is cleared away at once on each macOS.  The newest

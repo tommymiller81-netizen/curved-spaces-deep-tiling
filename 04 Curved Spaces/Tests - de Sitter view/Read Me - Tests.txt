@@ -2463,6 +2463,14 @@ What the tests check
     place than it began.  What the program says in the Mac's two save panels
     must be short enough for the one line that macOS 15 has for it.
 
+    Behind another window (since version 6.3.18).  While the view flies, the
+    Deep Field window comes to fill the screen, so that nobody can see the
+    view.  In the three seconds from then on, no turn of the program's main
+    thread may take half a second, and the flight must go on.  (Before, the Mac
+    kept the view waiting for a second at that moment, and the whole program
+    with it.)  Then the view rests, and a change must still be drawn.  When the
+    Deep Field window closes, the view must fly on as before.
+
     The Mac's language (since version 6.3.18).  The names of Weeks' menus, and
     the button Cancel in the list of spaces, are in the Mac's language where
     the program has them in it.  The test finds such items by what they do, or
