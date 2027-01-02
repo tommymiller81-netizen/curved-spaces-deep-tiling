@@ -16,32 +16,21 @@ jobs:
   probe:
     name: What the name services answer
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - name: Ask each of them for a few places
         run: |
           set +e
           ask() {
             echo "=== $1"
-            curl -sS -m 20 -o answer.txt -D head.txt -w '    status %{http_code}, %{size_download} bytes, %{time_total} s, %{num_redirects} redirects, %{content_type}\n' "${@:2}" "$1" 2>&1
-            grep -i '^location:' head.txt | head -4 | cut -c1-300
-            head -c 900 answer.txt | tr -d '\r' | sed 's/^/    | /'
-            echo
+            curl -sS -m 25 -o answer.txt -D head.txt -w '    status %{http_code}, %{size_download} bytes, %{time_total} s, %{num_redirects} redirects, %{content_type}\n' "${@:2}" "$1" 2>&1
+            [ -f answer.txt ] && head -c 1500 answer.txt | tr -d '\r' | grep -v '^%[TVD@]\|^ *$' | sed 's/^/    | /'
             rm -f answer.txt head.txt
           }
-          C=https://cds.unistra.fr/cgi-bin/nph-sesame; H=https://vizier.cfa.harvard.edu/viz-bin/nph-sesame; Z=https://vizier.idia.ac.za/viz-bin/nph-sesame
-          ask "$C/A?M%2051"
-          ask "$C/A?M%2051" -L --max-redirs 6
-          for s in "$H" "$Z"; do
-            ask "$s/A?M%2051"; ask "$s/A?M51"; ask "$s/SNV?M51"; ask "$s/S?M51"; ask "$s/N?M51"; ask "$s/V?M51"
-            ask "$s/~A?M51"; ask "$s/-oI/A?M51"; ask "$s/-ox/SNV?M51"; ask "$s/A?NGC%201365"; ask "$s/A?Nowhere%20at%20all"; ask "$s?M51"
+          Z=https://vizier.idia.ac.za/viz-bin/nph-sesame; N=https://ned.ipac.caltech.edu/srs/ObjectLookup
+          for name in 'M%2051' 'Abell%202744' 'Vega' 'Orion%20Nebula' "Stephan%27s%20Quintet" 'WISEA%20J033336.40-360824.6' 'NGC%204038' 'HUDF' 'Hubble%20Ultra%20Deep%20Field' 'SMACS%20J0723.3-7327' 'TN%20J0924-2201' '%CE%B1%20Cen' 'Nowhere%20at%20all'; do
+            ask "$Z/SNV?$name"; ask "$N?name=$name"
           done
-          ask "https://vizier.cfa.harvard.edu/viz-bin/Sesame"
-          ask "https://simbad.cds.unistra.fr/simbad/sim-id?output.format=ASCII&Ident=M51"
-          ask "https://simbad.cfa.harvard.edu/simbad/sim-id?output.format=ASCII&Ident=M51"
-          ask "https://simbad.cds.unistra.fr/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&query=select%20ra,dec%20from%20basic%20join%20ident%20on%20oidref=oid%20where%20id='M%20%2051'"
-          ask "https://ned.ipac.caltech.edu/srs/ObjectLookup?name=M51"
-          ask "https://ned.ipac.caltech.edu/srs/ObjectLookup?name=Nowhere%20at%20all"
-          ask "https://alasky.cds.unistra.fr/MocServer/query?ID=CDS%2FP%2FDSS2%2Fcolor&get=record&fmt=json"
-          ask "https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FDSS2%2Fcolor&ra=202.4696&dec=47.1952&fov=0.2&width=64&height=48&projection=TAN&format=jpg" -L
+          ask "$Z/SNV?"
+          ask "$N?name="
           exit 0
