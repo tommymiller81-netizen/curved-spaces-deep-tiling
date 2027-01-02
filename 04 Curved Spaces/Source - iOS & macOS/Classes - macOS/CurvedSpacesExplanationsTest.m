@@ -5960,11 +5960,11 @@ static bool FillScreen(NSWindow *aWindow, bool aFlag)	//	false:  back to its own
 
 static void TestOutOfSight(void)
 {
-	//	While another window covers the view completely, nobody can see what it draws.  macOS 15 then keeps the view's thread
-	//	waiting for each of its pictures, and the main thread as well, which needs the model (macOS 26 and 27 don't):  before
-	//	version 6.3.18 the program hardly answered there with a view that flew behind a large Deep Field window.
-	//	Here the Deep Field window fills the screen, and the view flies behind it.  The program must answer as ever, and the
-	//	flight go on.  When the Deep Field window closes, the view must be drawn again, at rest too.
+	//	When another window comes to cover the view completely while it flies, the Mac keeps the view waiting for its next
+	//	picture for a whole second (macOS 15, 26 and 27 alike).  Before version 6.3.18 the view waited with the model locked,
+	//	so the whole program stood still for that second.  Now the view puts the picture off instead.
+	//	Here the Deep Field window comes to fill the screen while the view flies.  The program must answer as ever, and the
+	//	flight go on.  A change must be drawn behind the other window too, and the view must fly on when that window closes.
 	NSWindow							*theMain		= MainWindow(),
 										*theWindow;
 	GeometryGamesModel					*theModel		= [gController valueForKey:@"itsModel"];
@@ -5974,19 +5974,16 @@ static void TestOutOfSight(void)
 	const Method						theMethod		= class_getInstanceMethod(theClass, theSelector);
 	void								(*theOld)(id, SEL, id, id, id, ModelData *);
 	IMP									theNew;
-	static _Atomic(unsigned int)		theNumDrawn;	//	pictures of the view that come on the screen
-	static _Atomic(double)				theFirstTime;	//	when the first of them came, since this was 0
-	unsigned int						theOldNumber,
-										i;
+	static _Atomic(unsigned int)		theNumDrawn;	//	pictures that the view draws for the screen
+	unsigned int						theOldNumber;
 	uint64_t							theOldSteps;
 	const NSRect						theRoom			= ScreenRoom(),
 										theMainFrame	= [theMain frame];
 	const NSSize						theSize			= NSMakeSize(fmin(NSWidth(theMainFrame), NSWidth(theRoom) - 120.0), fmin(NSHeight(theMainFrame), NSHeight(theRoom) - 120.0));
 	NSRect								theOldFrame;
 	double								theStart,
-										theWait,
-										theLongest		= 0.0,
-										theDelay,		//	until the first picture after the other window has closed
+										theTurn,
+										theLongest		= 0.0,	//	of the main thread's turns since the other window has come
 										theRates[3],	//	pictures a second:  in sight, covered, in sight again
 										theSteps;		//	of the flight, a second, covered
 
@@ -5998,8 +5995,6 @@ static void TestOutOfSight(void)
 	theNew = imp_implementationWithBlock(^(id aRenderer, id aCommandBuffer, id aDescriptor, id someBuffers, ModelData *aModelData)
 	{
 		theNumDrawn++;
-		if (theFirstTime == 0.0)
-			theFirstTime = Now();
 		(*theOld)(aRenderer, theSelector, aCommandBuffer, aDescriptor, someBuffers, aModelData);
 	});
 	method_setImplementation(theMethod, theNew);
@@ -6016,39 +6011,42 @@ static void TestOutOfSight(void)
 	CHECK(theRates[0] > 10.0, @"in sight it's drawn %.1f times a second", theRates[0]);
 
 	ChooseCommand(@selector(commandDeepField:));
-	theWindow	= [Field() window];
-	theOldFrame	= [theWindow frame];
-	[theWindow setFrame:theRoom display:YES];
-	CHECK([theWindow isVisible] && WaitUntil(10.0, ^bool(void) { return ([theMain occlusionState] & NSWindowOcclusionStateVisible) == 0; }),
-		@"the Deep Field window covers it (%@, and the view's window %@)", NSStringFromRect([theWindow frame]), NSStringFromRect([theMain frame]));
-	RunFor(2.5);	//	(the first picture that it has to wait for may take a second)
+	theWindow		= [Field() window];
+	theOldFrame		= [theWindow frame];
+	[theWindow setFrameOrigin:NSMakePoint(round(NSMidX(theRoom)), NSMinY(theRoom))];
+	CHECK(WaitUntil(10.0, ^bool(void) { return ([theMain occlusionState] & NSWindowOcclusionStateVisible) != 0; }), @"the view shows beside the Deep Field window");
+	RunFor(1.5);	//	(if the Deep Field window has covered it until now, until the view flies as before)
 	theOldNumber	= theNumDrawn;
 	theOldSteps		= NumPictures();
 	theStart		= Now();
-	for (i = 0; i < 100; i++)
+	[theWindow setFrame:theRoom display:YES];
+	while (Now() - theStart < 3.0)
 	{
+		theTurn = Now();
 		RunFor(0.01);
-		theWait = Now();
 		[theModel lockModelData:&md];
 		[theModel unlockModelData:&md];
-		theWait = Now() - theWait;
-		if (theWait > theLongest)
-			theLongest = theWait;
+		theTurn = Now() - theTurn;
+		if (theTurn > theLongest)
+			theLongest = theTurn;
 	}
 	theRates[1]	= (double) (theNumDrawn - theOldNumber) / (Now() - theStart);
 	theSteps	= (double) (NumPictures() - theOldSteps) / (Now() - theStart);
-	CHECK(theLongest < 0.25, @"the main thread waits for the model for %.0f milliseconds at most", 1000.0 * theLongest);
+	CHECK([theWindow isVisible] && ([theMain occlusionState] & NSWindowOcclusionStateVisible) == 0,
+		@"the Deep Field window covers it (%@, and the view's window %@)", NSStringFromRect([theWindow frame]), NSStringFromRect([theMain frame]));
+	CHECK(theLongest < 0.5, @"the program stands still for %.0f milliseconds at most", 1000.0 * theLongest);
 	CHECK(theSteps > 10.0, @"the flight goes on with %.1f steps a second", theSteps);
 
 	SetSpeed(0.0);
 	RunFor(0.3);
-	theOldNumber	= theNumDrawn;
-	theFirstTime	= 0.0;
-	theStart		= Now();
+	theOldNumber = theNumDrawn;
+	[theModel lockModelData:&md];
+	md->itsChangeCount++;	//	(as any change does)
+	[theModel unlockModelData:&md];
+	CHECK(WaitUntil(3.0, ^bool(void) { return theNumDrawn > theOldNumber; }), @"a change is drawn, though the view rests");
+
 	ChooseCommand(@selector(commandDeepField:));
 	CHECK( ! [theWindow isVisible] && WaitUntil(10.0, ^bool(void) { return ([theMain occlusionState] & NSWindowOcclusionStateVisible) != 0; }), @"it's in sight again");
-	CHECK(WaitUntil(2.0, ^bool(void) { return theNumDrawn > theOldNumber; }), @"and drawn anew, though it rests");
-	theDelay		= theFirstTime - theStart;
 	SetSpeed(0.05);
 	RunFor(0.3);
 	theOldNumber	= theNumDrawn;
@@ -6056,8 +6054,8 @@ static void TestOutOfSight(void)
 	RunFor(1.0);
 	theRates[2]		= (double) (theNumDrawn - theOldNumber) / (Now() - theStart);
 	CHECK(theRates[2] > 10.0, @"in sight again it's drawn %.1f times a second", theRates[2]);
-	fprintf(stderr, "explanations:  note:  %s:  drawn %.1f times a second in sight, %.1f covered (with %.1f steps of the flight, and waits of %.1f ms at most), %.1f in sight again, first after %.0f ms\n",
-		[gWhere UTF8String], theRates[0], theRates[1], theSteps, 1000.0 * theLongest, theRates[2], 1000.0 * theDelay);
+	fprintf(stderr, "explanations:  note:  %s:  drawn %.1f times a second in sight, %.1f covered (%.1f steps of the flight, and the program still for %.0f ms at most), %.1f in sight again\n",
+		[gWhere UTF8String], theRates[0], theRates[1], theSteps, 1000.0 * theLongest, theRates[2]);
 
 	SetSpeed(0.0);
 	RunFor(0.2);

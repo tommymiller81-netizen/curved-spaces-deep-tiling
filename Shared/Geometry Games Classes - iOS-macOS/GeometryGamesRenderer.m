@@ -21,9 +21,11 @@
 #endif
 
 
-//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  see -drawViewWithModelData:
-#define LONG_WAIT_FOR_DRAWABLE	0.05	//	seconds
-#define LONG_WAITS_IN_A_ROW		0.5		//	seconds altogether
+#if TARGET_OS_OSX
+//	How long may a frame wait for its drawable, in seconds?  (See -drawableWithoutLongWait.)
+//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+#define LONGEST_WAIT_FOR_DRAWABLE	0.05
+#endif
 
 
 static MTLRenderPassDescriptor *CreateRenderTarget(id<MTLDevice> aDevice,
@@ -107,9 +109,15 @@ static void ReportGPUFunctionLibraryFailure(
 	unsigned int			itsInflightBufferIndex;	//	= 0, 1, … , (NUM_INFLIGHT_BUFFERS - 1)
 	dispatch_semaphore_t	itsInflightBufferSemaphore;
 
-	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
-	bool					itsCoveredWindowWaits;	//	whether this computer keeps a covered window waiting for each drawable
-	double					itsLongWaitsInARow;		//	in seconds, until now
+	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  see -drawableWithoutLongWait.
+	bool					itsDrawingWasPutOff;
+#if TARGET_OS_OSX
+	dispatch_queue_t		itsDrawableQueue;
+	dispatch_semaphore_t	itsDrawableSemaphore;	//	gets signaled when the drawable has come
+	id<CAMetalDrawable>		itsDrawable;			//	the one that has come (or nil), until a frame takes it
+	bool					itsDrawableIsAwaited;	//	a frame has asked for it, and no frame has taken it yet
+	CGSize					itsDrawableSizePx;		//	the view's size when the frame asked for it
+#endif
 
 	//	Pipeline states for utility functions.
 	id<MTLComputePipelineState>	itsSolidColorPipelineState,
@@ -242,6 +250,16 @@ static void ReportGPUFunctionLibraryFailure(
 
 		itsInflightBufferIndex		= 0;
 		itsInflightBufferSemaphore	= dispatch_semaphore_create(NUM_INFLIGHT_BUFFERS);
+
+		itsDrawingWasPutOff			= false;	//	added January 2027 (Curved Spaces Deep Tiling, version 6.3.18)
+#if TARGET_OS_OSX
+		itsDrawableQueue			= dispatch_queue_create("Geometry Games drawables",
+										dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+		itsDrawableSemaphore		= dispatch_semaphore_create(0);
+		itsDrawable					= nil;
+		itsDrawableIsAwaited		= false;
+		itsDrawableSizePx			= CGSizeZero;
+#endif
 		
 
 		//	Does the host support non-uniform threadgroup sizes?
@@ -434,8 +452,79 @@ static void ReportGPUFunctionLibraryFailure(
 #pragma mark -
 #pragma mark render
 
+- (bool)drawingWasPutOff
+{
+	return itsDrawingWasPutOff;
+}
+
+#if TARGET_OS_OSX
+- (id<CAMetalDrawable>)drawableWithoutLongWait
+{
+	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+	//	The layer's next drawable, or nil if it doesn't come soon.
+	//
+	//	When another window comes to cover the view completely while the view is moving,
+	//	the Mac keeps -nextDrawable waiting for a whole second (seen on macOS 15, 26 and 27),
+	//	and the Mac's word that the window is covered may come only after that.
+	//	The caller has locked the ModelData, so the main thread had to wait for that second as well,
+	//	and the whole program stood still.
+	//
+	//	So now a thread of its own asks for the drawable, and the frame waits for it
+	//	no longer than LONGEST_WAIT_FOR_DRAWABLE, which the waits of ordinary use don't reach.
+	//	If the drawable hasn't come by then, itsDrawableIsAwaited remains true.  The caller puts
+	//	the frame off, the ModelData gets unlocked, and the drawable serves a later frame,
+	//	which finds it here without any wait.
+	//
+	//	Only the thread that draws the view may call this method.
+	CAMetalLayer		*theLayer;
+	double				theLongestWait;	//	in seconds
+	id<CAMetalDrawable>	theDrawable;
+
+	do
+	{
+		if (itsDrawableIsAwaited)
+		{
+			theLongestWait = 0.0;
+		}
+		else
+		{
+			theLayer				= itsMetalLayer;	//	The block keeps the layer until -nextDrawable has returned.
+			itsDrawableSizePx		= itsOnscreenNativeSizePx;
+			itsDrawableIsAwaited	= true;
+			dispatch_async(itsDrawableQueue, ^
+			{
+				@autoreleasepool
+				{
+					self->itsDrawable = [theLayer nextDrawable];
+				}
+				dispatch_semaphore_signal(self->itsDrawableSemaphore);
+			});
+			theLongestWait = LONGEST_WAIT_FOR_DRAWABLE;
+		}
+
+		if (dispatch_semaphore_wait(itsDrawableSemaphore,
+				dispatch_time(DISPATCH_TIME_NOW, (int64_t)(theLongestWait * (double)NSEC_PER_SEC))) != 0)
+		{
+			return nil;
+		}
+
+		theDrawable				= itsDrawable;
+		itsDrawable				= nil;
+		itsDrawableIsAwaited	= false;
+
+		//	Has the view's size changed since an earlier frame asked for this drawable?
+		//	If so, let it go and ask for one of the new size.
+
+	} while ( ! CGSizeEqualToSize(itsDrawableSizePx, itsOnscreenNativeSizePx) );
+
+	return theDrawable;
+}
+#endif	//	TARGET_OS_OSX
+
 - (void)drawViewWithModelData:(ModelData *)md
 {
+	itsDrawingWasPutOff = false;	//	added January 2027 (Curved Spaces Deep Tiling, version 6.3.18)
+
 	//	I'm not sure whether we'll ever get called with a zero-size view or not,
 	//	but just to be safe...
 	if (itsOnscreenNativeSizePx.width <= 0.0 || itsOnscreenNativeSizePx.height <= 0.0)
@@ -467,11 +556,24 @@ static void ReportGPUFunctionLibraryFailure(
 		//	but there are some exceptions, for example Curved Spaces
 		//	inserts a TilingBufferSet along with an id<MTLBuffer>.
 		NSDictionary<NSString *, id>	*theInflightDataBuffers;
-		id<CAMetalDrawable>				theCurrentDrawable;
-		CFTimeInterval					theStartTime,
-										theWait;
+		id<CAMetalDrawable>				theCurrentDrawable	= nil;
 		MTLRenderPassDescriptor			*theRenderPassDescriptor;
 		id<MTLCommandBuffer>			theCommandBuffer;
+
+#if TARGET_OS_OSX
+		//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+		//	If an earlier frame's drawable still hasn't come (see -drawableWithoutLongWait),
+		//	don't even begin to prepare this frame.
+		if (itsDrawableIsAwaited)
+		{
+			theCurrentDrawable = [self drawableWithoutLongWait];
+			if (itsDrawableIsAwaited)
+			{
+				itsDrawingWasPutOff = true;
+				return;
+			}
+		}
+#endif
 
 		//	Apple's page
 		//
@@ -539,28 +641,13 @@ static void ReportGPUFunctionLibraryFailure(
 		theInflightDataBuffers = [self prepareInflightDataBuffersAtIndex:itsInflightBufferIndex modelData:(ModelData *)md];
 
 		//	Ask itsMetalLayer for the next available color buffer.
-		//
-		//		Modified January 2027 (Curved Spaces Deep Tiling, version 6.3.18):
-		//		While other windows cover this one completely, nobody sees what gets drawn here.
-		//		macOS 15 then hands out a drawable only after a long wait, each time, and
-		//		the ModelData is locked meanwhile, so the main thread has to wait as well
-		//		whenever it needs the ModelData.  (On macOS 26 and 27 that happens once at most.)
-		//		So on such a computer, do without a drawable for as long as the window
-		//		is covered.  All else goes on, a flight and the frames of a video too,
-		//		and the view gets drawn again as soon as a part of its window shows
-		//		(see GeometryGamesGraphicsViewMac.m, which sets windowIsCovered).
-		//
-		if (itsCoveredWindowWaits && [self windowIsCovered])
-			theCurrentDrawable = nil;
-		else
-		{
-			theStartTime		= CACurrentMediaTime();
-			theCurrentDrawable	= [itsMetalLayer nextDrawable];
-			theWait				= CACurrentMediaTime() - theStartTime;
-			itsLongWaitsInARow	= ([self windowIsCovered] && theWait > LONG_WAIT_FOR_DRAWABLE ? itsLongWaitsInARow + theWait : 0.0);
-			if (itsLongWaitsInARow > LONG_WAITS_IN_A_ROW)
-				itsCoveredWindowWaits = true;
-		}
+#if TARGET_OS_OSX
+		//	Modified January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  don't wait for long.
+		if (theCurrentDrawable == nil)
+			theCurrentDrawable = [self drawableWithoutLongWait];
+#else
+		theCurrentDrawable = [itsMetalLayer nextDrawable];
+#endif
 
 		//	The call to nextDrawable will time out and return nil
 		//	if no drawable becomes available within 1 second, and
@@ -572,8 +659,12 @@ static void ReportGPUFunctionLibraryFailure(
 		//	fail unexpectedly (maybe upon waking from sleep, for example),
 		//	simply abort this call to -drawViewWithModelData and wait
 		//	for the animation timer to fire again.
+		//	(Modified January 2027 (Curved Spaces Deep Tiling, version 6.3.18):
+		//	on macOS, theCurrentDrawable is nil also if it takes long to come.)
 		if (theCurrentDrawable == nil)
 		{
+			itsDrawingWasPutOff = true;	//	added January 2027 (Curved Spaces Deep Tiling, version 6.3.18)
+
 			//	To "undo" the calls
 			//
 			//		dispatch_semaphore_wait(itsInflightBufferSemaphore, DISPATCH_TIME_FOREVER);

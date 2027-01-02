@@ -70,9 +70,8 @@
 
 - (void)viewSizeOrScaleFactorDidChange:(CGSize)aNativeSizePx modelData:(ModelData *)md;
 
-@property (atomic, assign) bool	windowIsCovered;	//	added January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  see -drawViewWithModelData:
-
 - (void)drawViewWithModelData:(ModelData *)md;
+- (bool)drawingWasPutOff;	//	added January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  whether the latest -drawViewWithModelData: got no drawable
 - (NSDictionary<NSString *, id> *)prepareInflightDataBuffersAtIndex:(unsigned int)anInflightBufferIndex modelData:(ModelData *)md;
 - (NSDictionary<NSString *, id> *)prepareInflightDataBuffersForOffscreenRenderingAtSize:(CGSize)anImageSize modelData:(ModelData *)md;
 - (bool)wantsClearWithModelData:(ModelData *)md;
