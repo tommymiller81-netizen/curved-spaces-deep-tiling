@@ -35,6 +35,12 @@ extern NSString * const		LookFactorDidChangeNotification;
 extern void					FollowWindowsToOtherScreens(void);
 extern NSString * const		WindowCameToOtherScreenNotification;
 
+//	The Deep Tiling panel, the maps, How to Fly and the note window float over the program's other windows.  A sheet (a question,
+//	the list of spaces, or one of the Mac's own open and save panels) hangs from one of those others, so that a floating window
+//	could cover its buttons.  The program calls this function once.  From then on the floating ones lie behind a sheet as long
+//	as it's there, and float again afterwards.
+extern void					KeepSheetsInFront(void);
+
 //	A button, a checkbox, a radio button, one of a tab bar's tabs, or a link to a page on the web
 typedef NS_ENUM(NSInteger, RoundButtonKind)
 {

@@ -2173,6 +2173,9 @@ static void ChooseTwice(SEL anAction, NSInteger aTag, NSString *aName)
 	[[theItem menu] update];
 	CHECK([theItem state] == theState && [[theItem title] isEqualToString:theTitle], @"“%@”:  chosen twice, it's “%@”, %s", aName, [theItem title],
 		([theItem state] == NSControlStateValueOn ? "on" : "off"));
+	//	(A button of the panel's that is colored while its window is in sight looks twice a second whether it is.  And the Mac
+	//	says only a moment after the Deep Field window has gone that a window which it covered can be seen again.)
+	(void) WaitUntil(1.5, ^bool(void) { return [Differences(theBefore, Snapshot()) count] == 0; });
 	theDifferences = Differences(theBefore, Snapshot());
 	CHECK([theDifferences count] == 0, @"“%@”:  chosen twice, it leaves %lu things changed:  %@", aName, (unsigned long) [theDifferences count], FirstOf(theDifferences));
 }
@@ -3970,6 +3973,121 @@ static void TestSheets(void)
 		TestProgressWindow(theList);
 }
 
+static NSArray<NSWindow *> *FloatingWindows(void)	//	from the front to the back
+{
+	NSMutableArray<NSWindow *>	*theWindows	= [NSMutableArray array];
+	NSWindow					*theWindow;
+
+	for (NSNumber *theNumber in [NSWindow windowNumbersWithOptions:0])
+	{
+		theWindow = [NSApp windowWithWindowNumber:[theNumber integerValue]];
+		if (theWindow != nil && [theWindow level] == NSFloatingWindowLevel && ! [theWindow ignoresMouseEvents])
+			[theWindows addObject:theWindow];
+	}
+	return theWindows;
+}
+
+static NSString *OrderOfWindows(void)	//	for messages, from the front to the back
+{
+	NSMutableArray<NSString *>	*theNames	= [NSMutableArray array];
+	NSWindow					*theWindow;
+
+	for (NSNumber *theNumber in [NSWindow windowNumbersWithOptions:0])
+	{
+		theWindow = [NSApp windowWithWindowNumber:[theNumber integerValue]];
+		[theNames addObject:[NSString stringWithFormat:@"%@“%@” (%ld)", ([theWindow isSheet] ? @"the sheet " : @""), [theWindow title], (long) [theWindow level]]];
+	}
+	return [theNames componentsJoinedByString:@", "];
+}
+
+static void TestSheetsInFront(void)
+{
+	//	The Deep Tiling panel, the maps and How to Fly float over the main window, but not over a sheet that hangs from it, though
+	//	they lie in the same place here.  They stay in front of the main window then too, and float again once the sheet has gone.
+	const SEL					theActions[3]	= {@selector(commandSaveView:), @selector(commandChooseSpace:), @selector(commandSaveImageRGB:)};
+	NSWindow					*theMain		= MainWindow(),
+								*theHelp		= [(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow],
+								*theMaps		= [Maps() window],
+								*thePanel		= PanelNow(),
+								*theSheet;
+	NSMutableArray<NSValue *>	*theOldFrames	= [NSMutableArray array];
+	NSArray<NSWindow *>			*theThree,
+								*theFloatingOnes;
+	NSArray<NSNumber *>			*theOrder;
+	NSUInteger					thePlace;
+	__block NSPoint				thePoint;
+	bool						theOldFlags[3];
+	NSUInteger					i;
+
+	gWhere = @"a sheet, and the windows that float";
+	CHECK(theMain != nil && theHelp != nil && theMaps != nil && thePanel != nil, @"all of them are there");
+	if (theMain == nil || theHelp == nil || theMaps == nil || thePanel == nil)
+		return;
+	FitOnScreen(theMain);
+	[theMain makeKeyAndOrderFront:nil];
+	theThree = @[theMaps, theHelp, thePanel];
+	for (i = 0; i < 3; i++)
+	{
+		theOldFlags[i] = [theThree[i] isVisible];
+		[theThree[i] orderFront:nil];
+	}
+	RunFor(0.3);
+	theFloatingOnes = FloatingWindows();
+	CHECK([theFloatingOnes isEqual:[[theThree reverseObjectEnumerator] allObjects]], @"the three float (%@)", OrderOfWindows());
+	for (NSWindow *theWindow in theFloatingOnes)
+	{
+		[theOldFrames addObject:[NSValue valueWithRect:[theWindow frame]]];
+		[theWindow setFrameOrigin:NSMakePoint(round(NSMidX([theMain frame]) - 0.5 * NSWidth([theWindow frame])),
+											  round(NSMidY([theMain frame]) - 0.5 * NSHeight([theWindow frame])))];
+	}
+
+	gSheetExpected = true;
+	for (i = 0; i < 3; i++)
+	{
+		gWhere = [NSString stringWithFormat:@"the sheet of %@, and the windows that float", NSStringFromSelector(theActions[i])];
+		PutPointerAway();
+		ChooseCommand(theActions[i]);
+		CHECK(WaitUntil(15.0, ^bool(void) { return [[theMain attachedSheet] isVisible]; }), @"it comes");
+		theSheet = [theMain attachedSheet];
+		if (theSheet == nil)
+			continue;
+		RunFor(1.5);
+		theOrder = [NSWindow windowNumbersWithOptions:0];
+		thePlace = [theOrder indexOfObject:@([theSheet windowNumber])];
+		for (NSWindow *theWindow in theFloatingOnes)
+		{
+			CHECK(NSIntersectsRect([theWindow frame], [theSheet frame]), @"“%@” lies in the same place (%@ and %@)", [theWindow title],
+				NSStringFromRect([theWindow frame]), NSStringFromRect([theSheet frame]));
+			CHECK([theOrder indexOfObject:@([theWindow windowNumber])] != NSNotFound && [theOrder indexOfObject:@([theWindow windowNumber])] > thePlace
+			   && [theOrder indexOfObject:@([theWindow windowNumber])] < [theOrder indexOfObject:@([theMain windowNumber])],
+				@"“%@” lies behind it, and in front of the main window (%@)", [theWindow title], OrderOfWindows());
+			thePlace = [theOrder indexOfObject:@([theWindow windowNumber])];	//	(and in the same order as before)
+		}
+		if ( ! [theSheet isKindOfClass:[NSSavePanel class]] )	//	(the Mac's own gets its controls from another program)
+			for (NSView *theControl in ControlsIn([theSheet contentView]))
+				if ( ! NSIsEmptyRect([theControl visibleRect]) )
+					CHECK(WaitUntil(2.0, ^bool(void) { return FindPointOn(theControl, &thePoint); }), @"%@:  the pointer can touch it (%@)", NameOf(theControl), WhatLiesAt(theControl));
+		if (i == 0)
+			WritePicture(@"explanation-sheet.jpg", nil);
+		if ([theSheet isKindOfClass:[NSSavePanel class]])
+			[(NSSavePanel *) theSheet cancel:nil];
+		else
+			Press(ButtonTitled([theSheet contentView], @"Cancel"));
+		CHECK(WaitUntil(15.0, ^bool(void) { return [theMain attachedSheet] == nil; }), @"Cancel closes it");
+		CHECK(WaitUntil(3.0, ^bool(void) { return [FloatingWindows() isEqual:theFloatingOnes]; }), @"the three float again, in the same order (%@)", OrderOfWindows());
+	}
+	gSheetExpected = false;
+
+	gWhere = @"a sheet, and the windows that float";
+	for (i = 0; i < [theFloatingOnes count]; i++)
+		[theFloatingOnes[i] setFrameOrigin:[theOldFrames[i] rectValue].origin];
+	for (i = 0; i < 3; i++)
+		if ( ! theOldFlags[i] )
+			[theThree[i] orderOut:nil];
+	[theMain makeKeyAndOrderFront:nil];
+	RunFor(0.3);
+}
+
 static void TestAbout(void)
 {
 	//	The About window, and what tells of a newer version:  the window itself, a button in the main window's
@@ -4345,7 +4463,9 @@ static void CheckWaits(void)
 	//	While the view flies, the main thread mustn't wait long for the model, which it needs at each step of the mouse.
 	//	The view's own thread keeps the model while it draws.  If that one keeps time with a quicker screen than the one that
 	//	shows the window, it waits for the slower one in there.  (So it was before version 6.3.18:  on a screen with 60
-	//	pictures a second beside one with 120, this thread waited 10 milliseconds nearly each time.)
+	//	pictures a second beside one with 120, this thread waited 10 milliseconds nearly each time, and longer than 4
+	//	milliseconds in 169 to 188 of 200 times.  Since then it does so in none at best, and in up to 100 while one of
+	//	GitHub's Macs, which are virtual ones, is slow in giving the view its next picture.)
 	GeometryGamesModel	*theModel	= [gController valueForKey:@"itsModel"];
 	ModelData			*md			= NULL;
 	double				theWait,
@@ -4368,7 +4488,7 @@ static void CheckWaits(void)
 	}
 	SetSpeed(0.0);
 	RunFor(0.2);
-	CHECK(theNumLong < 100, @"the main thread waited for the model longer than 4 milliseconds in %u of 200 times", theNumLong);
+	CHECK(theNumLong < 140, @"the main thread waited for the model longer than 4 milliseconds in %u of 200 times", theNumLong);
 	fprintf(stderr, "explanations:  note:  %s:  the main thread waits %.2f ms for the model, longer than 4 ms in %u of 200 times\n", [gWhere UTF8String], 1000.0 * theSum / 200.0, theNumLong);
 }
 
@@ -5866,6 +5986,7 @@ static void WatchLayouts(void)
 		{theLong,				"the notes",				TestNotes},
 		{theLong,				"the settings",				TestSettings},
 		{theLong,				"the sheets",				TestSheets},
+		{theLong,				"what lies behind a sheet",	TestSheetsInFront},
 		{theLong,				"the About window",			TestAbout},
 		{theLong,				"the sizes and the looks",	TestSizes},
 		{theLong,				"the synthetic field",		TestSyntheticField},

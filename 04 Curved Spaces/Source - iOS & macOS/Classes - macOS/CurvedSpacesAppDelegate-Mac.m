@@ -147,6 +147,9 @@ static bool IsTestLaunch(void)
 	//	Added January 2027 (version 6.3.18):  a window that comes to another screen takes the size that has room there.
 	FollowWindowsToOtherScreens();
 
+	//	Added January 2027 (version 6.3.18):  the Deep Tiling panel and the other windows that float don't cover a question.
+	KeepSheetsInFront();
+
 	//	Added January 2027 (version 6.3.17):  notes, about what the main window shows.
 	if ([[itsWindowControllers lastObject] conformsToProtocol:@protocol(CurvedSpacesNotesOwner)])
 		[[CurvedSpacesNotebook sharedNotebook] startWithOwner:(id<CurvedSpacesNotesOwner>)[itsWindowControllers lastObject]];
