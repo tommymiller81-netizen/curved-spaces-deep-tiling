@@ -499,6 +499,9 @@ static NSSize TextSize(
 #pragma mark -
 #pragma mark the explainer
 
+bool	gOldWheel	= false,	//	(the experiment)
+		gOldHeld	= false;
+
 @implementation CurvedSpacesExplainer
 {
 	NSTimer						*itsTimer,
@@ -714,7 +717,7 @@ static NSSize TextSize(
 
 	//	Fingers that only rest on a trackpad, or lift from it, hide nothing.  Nor does a list that runs on by itself
 	//	afterwards:  that takes a second or two, and by then the pointer may rest on a button.  (Version 6.3.18.)
-	if ([anEvent type] == NSEventTypeScrollWheel
+	if ( ! gOldWheel && [anEvent type] == NSEventTypeScrollWheel
 	 && ([anEvent momentumPhase] != NSEventPhaseNone
 	  || ([anEvent phase] != NSEventPhaseNone && ([anEvent phase] & (NSEventPhaseBegan | NSEventPhaseChanged)) == 0)))
 	{
@@ -766,7 +769,7 @@ static NSSize TextSize(
 	theMoment.itsActiveFlag	= ([self isOn] && [NSApp isActive] && ! [NSApp isHidden]);
 	theMoment.itsHeldFlag	= ([NSEvent pressedMouseButtons] != 0
 							|| itsOpenMenu != nil
-							|| (itsScrolling == nil		//	(what runs on by itself isn't held)
+							|| ((gOldHeld || itsScrolling == nil)		//	(what runs on by itself isn't held)
 							 && [[[NSRunLoop currentRunLoop] currentMode] isEqualToString:NSEventTrackingRunLoopMode]));
 	theMoment.itsPointerX	= thePointer.x;
 	theMoment.itsPointerY	= thePointer.y;

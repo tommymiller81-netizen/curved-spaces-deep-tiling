@@ -28,8 +28,8 @@
 //	11.	how long a look at the pointer takes;  and a program that is hidden explains nothing;
 //	12.	a window about to open on a small screen:  it opens wholly on it, smaller if it must and may;
 //	13.	contents that have to scroll there:  they keep their whole width wherever the room has it;
-//	14.	two fingers on a trackpad:  a list that runs on by itself once they have lifted holds up no
-//		explanation, and fingers that only rest hide none (version 6.3.18).
+//	14.	two fingers on a trackpad:  what runs on by itself once they have lifted, a list or a picture,
+//		holds up no explanation, and fingers that only rest hide none (version 6.3.18).
 //
 //	With --pictures <folder> it writes pictures of the explanations in light and dark colors.  With
 //	--tab-key it makes only part 5's checks, for a second run with the Mac's Keyboard navigation on.
@@ -1699,170 +1699,286 @@ static void TestScrollingContents(void)
 #pragma mark -
 #pragma mark 14.  two fingers on a trackpad
 
+//	Takes the wheel itself, as the program's main view, its maps and the Deep Field's picture do.  So each step of the fingers
+//	comes to it, and each of those by which the Mac goes on once they have lifted.  (Of the steps on a list the program sees
+//	only the first.  The Mac does the rest by itself.)
+@interface WheelView : NSView
+{
+	@public
+	double			itsPlace;			//	how far the steps have moved it, in points
+	unsigned int	itsNumOwnSteps;		//	how many of them the Mac made by itself
+}
+@end
+@implementation WheelView
+- (void)scrollWheel:(NSEvent *)anEvent
+{
+	itsPlace -= [anEvent scrollingDeltaY];
+	if ([anEvent momentumPhase] != NSEventPhaseNone)
+		itsNumOwnSteps++;
+}
+- (void)drawRect:(NSRect)aRect
+{
+	(void) aRect;
+	[[NSColor systemTealColor] setFill];
+	NSRectFill([self bounds]);
+}
+@end
+
 typedef struct
 {
-	double	itsTime;
-	CGFloat	itsPlace;		//	how far the list is scrolled
-	bool	itsListFlag,	//	does the list explain itself?
-			itsButtonFlag;	//	does the button?
+	double	itsTime,
+			itsPlace;		//	how far the contents have moved, in points
+	bool	itsFirstFlag,	//	does what lies under the fingers explain itself?
+			itsSecondFlag,	//	does what the pointer goes to?
+			itsModeFlag;	//	is the run loop in the mode in which it follows the mouse over a button or a menu?
 } FingerMoment;
 
-static NSString		*gFingers	= nil;	//	the folder where trackpad.m waits to be asked
-static FingerMoment	gMoments[3000];
-static unsigned int	gNumMoments	= 0;
+static NSString		*gFingers		= nil;	//	the folder where trackpad.m waits to be asked
+static FingerMoment	gMoments[6000];
+static unsigned int	gNumMoments		= 0;
+static double		gPointerTime	= -1.0,	//	when the pointer went to its second place
+					gLastMove		= -1.0;	//	when the contents moved last
 
-//	Has the fingers do what trackpad.m reads in someSteps, and notes in each hundredth of a second where the list stands
-//	and what shows.  If aPoint isn't (0, 0), the pointer goes there, 0.6 second after the list has begun to move.  A timer
-//	does this, since the Mac may come back to the test only when the list has come to rest.  Gives the time when the
-//	pointer went there (or -1), and the tool's answer:  0, 3 where the Mac doesn't let it scroll, or -1 if none came.
-static int MoveFingers(NSString *someSteps, NSPoint aPoint, double *aPointerTime)
+static bool FingersHaveLifted(void)
 {
-	NSString	*theAsk			= [gFingers stringByAppendingPathComponent:@"fingers.scroll"],
-				*theAnswer		= [gFingers stringByAppendingPathComponent:@"fingers.done"],
-				*theListText	= [[gTable enclosingScrollView] explanation],
-				*theButtonText	= [gButton explanation];
-	NSClipView	*theClip		= [[gTable enclosingScrollView] contentView];
-	CGFloat		theFirstPlace	= [theClip bounds].origin.y;
-	NSTimer		*theTimer;
-	__block double	theStart		= -1.0,
-					thePointerTime	= -1.0;
+	return [[NSFileManager defaultManager] fileExistsAtPath:[gFingers stringByAppendingPathComponent:@"fingers.lifted"]];
+}
 
-	gNumMoments	= 0;
-	theTimer	= [NSTimer timerWithTimeInterval:0.01 repeats:YES block:^(NSTimer *aTimer)
+//	Has the fingers do what trackpad.m reads in someSteps, and notes in each hundredth of a second how far that has moved the
+//	contents, and what explains itself.  If aPoint isn't (0, 0), the pointer goes there as soon as aRunOnFlag says that the
+//	contents run on by themselves.  A timer does all this, since the Mac may come back to the test only when they have come
+//	to rest.  Gives the tool's answer:  0, 3 where the Mac doesn't let it scroll, or -1 if none came.
+static int MoveFingers(NSString *someSteps, double (^aPlace)(void), NSString *aText, bool (^aRunOnFlag)(void), NSPoint aPoint, NSString *aSecondText)
+{
+	NSFileManager	*theFiles	= [NSFileManager defaultManager];
+	NSString		*theAnswer	= [gFingers stringByAppendingPathComponent:@"fingers.done"],
+					*theText;
+	NSTimer			*theTimer;
+	double			theAnswerTime;
+
+	gNumMoments		= 0;
+	gPointerTime	= -1.0;
+	gLastMove		= -1.0;
+	[theFiles removeItemAtPath:theAnswer error:NULL];
+	[theFiles removeItemAtPath:[gFingers stringByAppendingPathComponent:@"fingers.lifted"] error:NULL];
+	theTimer = [NSTimer timerWithTimeInterval:0.01 repeats:YES block:^(NSTimer *aTimer)
 	{
 		FingerMoment	theMoment;
 
 		(void) aTimer;
 		theMoment.itsTime		= Now();
-		theMoment.itsPlace		= [theClip bounds].origin.y;
-		theMoment.itsListFlag	= [[Explainer() shownExplanation] isEqualToString:theListText];
-		theMoment.itsButtonFlag	= [[Explainer() shownExplanation] isEqualToString:theButtonText];
+		theMoment.itsPlace		= aPlace();
+		theMoment.itsFirstFlag	= [[Explainer() shownExplanation] isEqualToString:aText];
+		theMoment.itsSecondFlag	= (aSecondText != nil && [[Explainer() shownExplanation] isEqualToString:aSecondText]);
+		theMoment.itsModeFlag	= [[[NSRunLoop currentRunLoop] currentMode] isEqualToString:NSEventTrackingRunLoopMode];
+		if (gNumMoments > 0 && theMoment.itsPlace != gMoments[gNumMoments - 1].itsPlace)
+			gLastMove = theMoment.itsTime;
 		if (gNumMoments < sizeof(gMoments) / sizeof(gMoments[0]))
 			gMoments[gNumMoments++] = theMoment;
 
-		if (theStart < 0.0 && fabs(theMoment.itsPlace - theFirstPlace) >= 1.0)
-			theStart = theMoment.itsTime;
-		if (theStart >= 0.0 && thePointerTime < 0.0 && ! NSEqualPoints(aPoint, NSZeroPoint) && theMoment.itsTime - theStart >= 0.6)
+		if (gPointerTime < 0.0 && ! NSEqualPoints(aPoint, NSZeroPoint) && aRunOnFlag())
 		{
 			PutPointer(aPoint);
-			thePointerTime = Now();
+			gPointerTime = Now();
 		}
 	}];
 	[[NSRunLoop mainRunLoop] addTimer:theTimer forMode:NSRunLoopCommonModes];
-
-	[[NSFileManager defaultManager] removeItemAtPath:theAnswer error:NULL];
-	[someSteps writeToFile:theAsk atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-	(void) WaitFor(^bool{ return [[NSFileManager defaultManager] fileExistsAtPath:theAnswer]; }, 20.0);
-	RunFor(1.0);
+	[someSteps writeToFile:[gFingers stringByAppendingPathComponent:@"fingers.scroll"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	(void) WaitFor(^bool{ return [theFiles fileExistsAtPath:theAnswer]; }, 30.0);
+	theAnswerTime = Now();
+	(void) WaitFor(^bool{ return Now() >= fmax(theAnswerTime, fmax(gLastMove, gPointerTime)) + 1.0; }, 10.0);	//	until the contents have come to rest
 	[theTimer invalidate];
 
-	*aPointerTime = thePointerTime;
-	someSteps = [NSString stringWithContentsOfFile:theAnswer encoding:NSUTF8StringEncoding error:NULL];
-	return (someSteps != nil ? [someSteps intValue] : -1);
+	theText = [NSString stringWithContentsOfFile:theAnswer encoding:NSUTF8StringEncoding error:NULL];
+	return (theText != nil ? [theText intValue] : -1);
 }
 
-//	The pointer went to another place while the list ran on.  Did what lies there explain itself as it always does, and
-//	did it stay so to the end?
-static void CheckMeanwhile(const char *aWhere, double aPointerTime, bool aListFlag)
+static unsigned int NumLooks(bool aSecondFlag, double aFirstTime, double aLastTime, unsigned int *aNumAll)	//	at which it explained itself
 {
 	unsigned int	i,
-					theFirst,
-					theNumHidden	= 0;
-	double			theTime;
+					theNumShown	= 0;
 
-	CHECK(aPointerTime >= 0.0, @"%s:  the pointer went there while the list ran on", aWhere);
-	if (aPointerTime < 0.0)
+	*aNumAll = 0;
+	for (i = 0; i < gNumMoments; i++)
+		if (gMoments[i].itsTime >= aFirstTime && gMoments[i].itsTime <= aLastTime)
+		{
+			(*aNumAll)++;
+			if (aSecondFlag ? gMoments[i].itsSecondFlag : gMoments[i].itsFirstFlag)
+				theNumShown++;
+		}
+	return theNumShown;
+}
+
+//	The pointer went to another place while the contents ran on by themselves.  Did what lies there explain itself as soon as it
+//	always does, and did it stay so to the end?
+static void CheckMeanwhile(const char *aWhere, double aTimeToRunOn)
+{
+	unsigned int	i,
+					theNumAll,
+					theNumShown,
+					theNumInMode	= 0;
+	double			theTime			= -1.0;
+
+	CHECK(gPointerTime >= 0.0, @"%s:  the contents run on once the fingers have lifted", aWhere);
+	if (gPointerTime < 0.0)
 		return;
-	for (theFirst = 0; theFirst < gNumMoments; theFirst++)
-		if (gMoments[theFirst].itsTime > aPointerTime && (aListFlag ? gMoments[theFirst].itsListFlag : gMoments[theFirst].itsButtonFlag))
-			break;
-	CHECK(theFirst < gNumMoments, @"%s:  the explanation comes", aWhere);
-	if (theFirst >= gNumMoments)
-		return;
-	theTime = gMoments[theFirst].itsTime - aPointerTime;
-	CHECK(theTime >= 0.47 && theTime <= 1.0, @"%s:  after half a second (%.3f)", aWhere, theTime);
-	CHECK(gMoments[gNumMoments - 1].itsPlace - gMoments[theFirst].itsPlace >= 10.0, @"%s:  the list still ran on, from %g to %g points",
-		aWhere, gMoments[theFirst].itsPlace, gMoments[gNumMoments - 1].itsPlace);
-	for (i = theFirst; i < gNumMoments; i++)
-		if ( ! (aListFlag ? gMoments[i].itsListFlag : gMoments[i].itsButtonFlag))
-			theNumHidden++;
-	CHECK(theNumHidden == 0, @"%s:  and it stays (gone at %u of %u looks)", aWhere, theNumHidden, gNumMoments - theFirst);
+	for (i = 0; i < gNumMoments; i++)
+	{
+		if (gMoments[i].itsModeFlag)
+			theNumInMode++;
+		if (theTime < 0.0 && gMoments[i].itsTime > gPointerTime && gMoments[i].itsSecondFlag)
+			theTime = gMoments[i].itsTime - gPointerTime;
+	}
+	printf("    %s:  they ran on for another %.2f s, and the explanation came after %.3f s (%u looks, %u of them in the mode that follows the mouse)\n",
+		aWhere, gLastMove - gPointerTime, theTime, gNumMoments, theNumInMode);
+	CHECK(gLastMove - gPointerTime >= aTimeToRunOn, @"%s:  they still run on for a while (%.2f s)", aWhere, gLastMove - gPointerTime);
+	CHECK(theTime >= 0.47 && theTime <= 1.0, @"%s:  the explanation comes after half a second all the same (%.3f)", aWhere, theTime);
+	if (theTime >= 0.0)
+	{
+		theNumShown = NumLooks(true, gPointerTime + theTime, Now(), &theNumAll);
+		CHECK(theNumShown == theNumAll, @"%s:  and it stays (at %u of %u looks)", aWhere, theNumShown, theNumAll);
+	}
+}
+
+extern bool	gOldWheel,
+			gOldHeld;
+
+static void TestSpeeds(void)	//	(the experiment)
+{
+	NSScrollView	*theScroll	= [gTable enclosingScrollView];
+	NSClipView		*theClip	= [theScroll contentView];
+	static const char * const	theFlicks[]	= {"20 30 30 30 30 30", "40 60 60 60 60 60", "100 150 150 150 150 150", "200 400 400 400 400 400"};
+	size_t			i;
+
+	for (i = 0; i < 4; i++)
+	{
+		__block double	theLifted		= -1.0,
+						thePlaceThen	= 0.0;
+		const double	theStart		= Now(),
+						theFirstPlace	= [theClip bounds].origin.y;
+		unsigned int	j;
+		NSMutableString	*theSeries	= [NSMutableString string];
+		int				theStatus;
+
+		PutPointer(MiddleOf(theScroll));
+		theStatus = MoveFingers(@(theFlicks[i]), ^double
+		{
+			if (theLifted < 0.0 && Now() > theStart + 0.03 && FingersHaveLifted())
+			{
+				theLifted		= Now();
+				thePlaceThen	= [theClip bounds].origin.y;
+			}
+			return [theClip bounds].origin.y;
+		}, @"", nil, NSZeroPoint, nil);
+		for (j = 1; j < gNumMoments; j++)
+			if (gMoments[j].itsPlace != gMoments[j - 1].itsPlace)
+				[theSeries appendFormat:@" %.0f:%.0f", 1000.0*(gMoments[j].itsTime - theStart), gMoments[j].itsPlace - theFirstPlace];
+		printf("    speed %s:  %d, lifted after %.3f s at %.0f points, and ran on for %.2f s and %.0f points\n      %s\n", theFlicks[i], theStatus,
+			theLifted - theStart, thePlaceThen - theFirstPlace, gLastMove - theLifted, [theClip bounds].origin.y - thePlaceThen, [theSeries UTF8String]);
+	}
 }
 
 static void TestFingers(void)
 {
-	NSScrollView	*theScroll	= [gTable enclosingScrollView];
-	NSString		*theText	= [theScroll explanation];
-	NSMutableString	*theFlick	= [NSMutableString stringWithString:@"10 10 10 10 10 10 10 10 /"];	//	the fingers' own part
-	NSPoint			thePoint,
-					theOtherPoint;
+	NSScrollView	*theScroll		= [gTable enclosingScrollView];
+	NSClipView		*theClip		= [theScroll contentView];
+	WheelView		*theWheel		= [[WheelView alloc] initWithFrame:NSMakeRect(168.0, 12.0, 64.0, 46.0)];
+	NSString		*theListText	= [theScroll explanation],
+					*theButtonText	= [gButton explanation],
+					*theWheelText	= @"Takes the wheel itself, as the program's pictures do.";
+	double			(^theListPlace)(void)	= ^double{ return [theClip bounds].origin.y; },
+					(^theWheelPlace)(void)	= ^double{ return theWheel->itsPlace; };
+	bool			(^theListFlag)(void)	= ^bool{ return FingersHaveLifted(); },
+					(^theWheelFlag)(void)	= ^bool{ return theWheel->itsNumOwnSteps >= 2; };
+	NSString * const	theFlick	= @"40 100 200 300 300 300";	//	for a list, which runs on by itself
+	NSMutableString	*theOtherFlick	= [NSMutableString stringWithString:@"10 10 10 10 10 10 10 10 /"];
+	NSPoint			thePoint		= MiddleOf(theScroll),
+					theOtherPoint	= NSMakePoint(thePoint.x + 30.0, thePoint.y - 20.0);
 	double			theTime;
 	unsigned int	i,
+					theNumAll,
 					theNumShown;
 	int				theStatus;
 
 	printf("14.  Two fingers on a trackpad\n");
+	printf("    (the scroll bars show %s)\n", ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
 	gStep = "two fingers on a trackpad";
 	if (gFingers == nil)
 	{
 		printf("    note:  without --fingers <folder> this part makes no checks\n");
 		return;
 	}
-	for (i = 0; i < 200; i++)	//	then the list runs on for more than three seconds, slower and slower
-		[theFlick appendFormat:@" %d", (i < 40 ? 20 - (int) i / 4 : i < 120 ? 10 - ((int) i - 40) / 10 : 2)];
+	for (i = 0; i < 90; i++)	//	a second and a half at least, slower and slower
+		[theOtherFlick appendFormat:@" %u", 10 - i / 10];
 
-	gNumRows = 400;
+	//	The part on the cost has hidden the program.
+	[NSApp unhide:nil];
+	[NSApp activateIgnoringOtherApps:YES];
+	[gWindow makeKeyAndOrderFront:nil];
+	CHECK(WaitFor(^bool{ return [NSApp isActive] && ! [NSApp isHidden] && [gWindow isKeyWindow]; }, 5.0), @"the program is in front again");
+	gNumRows = 4000;
 	[gTable reloadData];
 	[gTable scrollRowToVisible:0];
-	thePoint		= MiddleOf(theScroll);
-	theOtherPoint	= NSMakePoint(thePoint.x + 30.0, thePoint.y - 20.0);
+	[theWheel setExplanation:theWheelText];
+	[[gWindow contentView] addSubview:theWheel];
 
 	//	Fingers that only rest there, and lift again
 	PutPointer(EmptyPoint());
-	RunFor(0.15);
+	RunFor(0.3);
 	PutPointer(thePoint);
-	CHECK(TimeUntil(theText, 2.5) >= 0.47, @"the list explains itself (%@)", Shown());
-	theStatus = MoveFingers(@" ", NSZeroPoint, &theTime);
+	CHECK(TimeUntil(theListText, 2.5) >= 0.47, @"the list explains itself (%@)", Shown());
+	theStatus = MoveFingers(@" ", theListPlace, theListText, nil, NSZeroPoint, nil);
 	if (theStatus == 3)
 		printf("    note:  this Mac doesn't let a tool scroll as fingers on a trackpad do\n");
 	else
 	{
 		CHECK(theStatus == 0, @"the tool that moves the fingers answers (%d)", theStatus);
-		for (i = theNumShown = 0; i < gNumMoments; i++)
-			if (gMoments[i].itsListFlag)
-				theNumShown++;
-		CHECK(theNumShown == gNumMoments && gNumMoments > 50, @"fingers that only rest on the trackpad hide nothing (it shows at %u of %u looks)", theNumShown, gNumMoments);
+		theNumShown = NumLooks(false, 0.0, Now(), &theNumAll);
+		CHECK(theNumShown == theNumAll && theNumAll > 50, @"fingers that only rest on the trackpad hide nothing (it shows at %u of %u looks)", theNumShown, theNumAll);
 
 		//	A flick, while the pointer rests on the list
 		gStep = "a flick on a trackpad";
-		theStatus = MoveFingers(theFlick, NSZeroPoint, &theTime);
+		theStatus = MoveFingers(theFlick, theListPlace, theListText, nil, NSZeroPoint, nil);
 		CHECK(theStatus == 0, @"the tool answers after a flick too (%d)", theStatus);
-		CHECK(gNumMoments > 0 && gMoments[gNumMoments - 1].itsPlace - gMoments[0].itsPlace >= 200.0, @"the flick scrolls the list (from %g to %g points)",
+		CHECK(gMoments[gNumMoments - 1].itsPlace - gMoments[0].itsPlace >= 1000.0, @"the flick scrolls the list (from %g to %g points)",
 			gMoments[0].itsPlace, gMoments[gNumMoments - 1].itsPlace);
 		for (i = theNumShown = 0; i < gNumMoments; i++)
-			if (gMoments[i].itsPlace - gMoments[0].itsPlace >= 30.0 && gMoments[i].itsListFlag)
+			if (gMoments[i].itsPlace - gMoments[0].itsPlace >= 500.0 && gMoments[i].itsFirstFlag)
 				theNumShown++;
-		CHECK(theNumShown == 0, @"a scroll by hand hides the list's explanation, and it stays away while the pointer rests (it shows at %u of %u looks)", theNumShown, gNumMoments);
+		CHECK(theNumShown == 0, @"a scroll hides the list's explanation, and it stays away while the pointer rests (it shows at %u of %u looks)", theNumShown, gNumMoments);
 		thePoint.x += 6.0;
 		PutPointer(thePoint);
-		theTime = TimeUntil(theText, 2.5);
+		theTime = TimeUntil(theListText, 2.5);
 		CHECK(theTime >= 0.47, @"it comes back once the pointer moves (%.3f seconds, %@)", theTime, Shown());
 
 		//	A flick, and then the pointer goes to a button while the list still runs on
 		gStep = "a button while a list runs on";
-		theStatus = MoveFingers(theFlick, MiddleOf(gButton), &theTime);
+		theStatus = MoveFingers(theFlick, theListPlace, theListText, theListFlag, MiddleOf(gButton), theButtonText);
 		CHECK(theStatus == 0, @"the tool answers after the second flick (%d)", theStatus);
-		CheckMeanwhile("on a button while a list runs on", theTime, false);
+		CheckMeanwhile("a button while a list runs on", 0.2);
 
 		//	A flick, and then the pointer moves on the list itself
 		gStep = "a list that runs on";
 		PutPointer(thePoint);
-		CHECK(TimeUntil(theText, 2.5) >= 0.47, @"the list explains itself again (%@)", Shown());
-		theStatus = MoveFingers(theFlick, theOtherPoint, &theTime);
+		CHECK(TimeUntil(theListText, 2.5) >= 0.47, @"the list explains itself again (%@)", Shown());
+		theStatus = MoveFingers(theFlick, theListPlace, theListText, theListFlag, theOtherPoint, theListText);
 		CHECK(theStatus == 0, @"the tool answers after the third flick (%d)", theStatus);
-		CheckMeanwhile("on a list that runs on", theTime, true);
+		CheckMeanwhile("a list that runs on", 0.2);
+
+		//	The same where each step comes to the program
+		gStep = "a button while a picture runs on";
+		PutPointer(MiddleOf(theWheel));
+		CHECK(TimeUntil(theWheelText, 2.5) >= 0.47, @"what takes the wheel itself explains itself too (%@)", Shown());
+		theStatus = MoveFingers(theOtherFlick, theWheelPlace, theWheelText, theWheelFlag, MiddleOf(gButton), theButtonText);
+		CHECK(theStatus == 0, @"the tool answers after the fourth flick (%d)", theStatus);
+		CHECK(theWheel->itsPlace >= 400.0, @"each step comes to it (%u of them by themselves, %g points in all)", theWheel->itsNumOwnSteps, theWheel->itsPlace);
+		CheckMeanwhile("a button while a picture runs on", 1.1);
+		if ( ! gOldWheel && ! gOldHeld)
+			TestSpeeds();
 	}
 
+	printf("    (then the scroll bars show %s)\n", ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
+	[theWheel removeFromSuperview];
 	gNumRows = NUM_ROWS;
 	[gTable reloadData];
 	[gTable scrollRowToVisible:0];
@@ -1879,7 +1995,8 @@ int main(int argc, const char *argv[])
 	{
 		NSString	*thePictures	= nil,
 					*theDomain		= [[NSBundle mainBundle] bundleIdentifier];
-		bool		theTabKeyFlag	= false;
+		bool		theTabKeyFlag	= false,
+					theOnlyFlag		= false;
 		int			i;
 
 		for (i = 1; i < argc; i++)
@@ -1889,6 +2006,15 @@ int main(int argc, const char *argv[])
 			else
 			if (strcmp(argv[i], "--fingers") == 0 && i + 1 < argc)
 				gFingers = @(argv[++i]);
+			else
+			if (strcmp(argv[i], "--only-fingers") == 0)
+				theOnlyFlag = true;
+			else
+			if (strcmp(argv[i], "--old-wheel") == 0)
+				gOldWheel = true;
+			else
+			if (strcmp(argv[i], "--old-held") == 0)
+				gOldHeld = true;
 			else
 			if (strcmp(argv[i], "--tab-key") == 0)
 				theTabKeyFlag = true;
@@ -1941,6 +2067,12 @@ int main(int argc, const char *argv[])
 		MakeWindow();
 		[Explainer() start];
 
+		if (theOnlyFlag)
+		{
+			printf("ONLY THE FINGERS, with the old way for the wheel:  %d, and for what is held:  %d\n", gOldWheel, gOldHeld);
+			TestFingers();
+		}
+		else
 		if (theTabKeyFlag)
 			TestTabKey(true);
 		else

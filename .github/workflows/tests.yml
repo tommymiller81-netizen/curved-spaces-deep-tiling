@@ -85,21 +85,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Two fingers, with scroll bars that always show
-        if: matrix.system != 'xcode-27'
+      - name: Two fingers on a trackpad
         run: |
           set +e
           sw_vers
+          defaults read -g AppleShowScrollBars
           bash "$TESTS/support/mac/test-explainer.sh" "$RUNNER_TEMP/test-explainer" 2>&1
-          bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" 2>&1
-          true
-
-      - name: Two fingers, with scroll bars that show only while one scrolls
-        run: |
-          set +e
-          sw_vers
-          defaults write -g AppleShowScrollBars -string WhenScrolling
-          bash "$TESTS/support/mac/test-explainer.sh" "$RUNNER_TEMP/test-explainer" 2>&1
+          defaults write -g AppleShowScrollBars -string Always
           bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" 2>&1
           true
 
