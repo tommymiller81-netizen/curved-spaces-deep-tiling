@@ -502,6 +502,15 @@ jobs:
           bash "$TESTS/support/ci/report.sh" "Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || matrix.system == 'macos-15' && ' 15' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
               'explanations:  [0-9]+ checks|explanations:  FAILED|the pointer rested on|ran for about|pictures written|larger screen|warning:'
 
+      - name: Move the windows between two screens, and take one screen away (test 27)
+        if: ${{ !cancelled() && matrix.screen == 'larger' }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/explanations.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/two-screens" two-screens 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "The windows on two screens, on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'explanations:  [0-9]+ checks|explanations:  FAILED|the pointer rested on|ran for about|pictures written|larger screen|warning:'
+
   breakages:
     name: Deliberate breakages (part ${{ matrix.part }} of 6)
     if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}

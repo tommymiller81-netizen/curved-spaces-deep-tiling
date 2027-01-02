@@ -41,7 +41,8 @@
 //
 //	With -ExplanationsTestStage 4, on such a screen and a smaller one with coarser pixels beside it, it takes every window
 //	from the one to the other and back.  Then the first screen goes away, as if it were unplugged, with all the windows
-//	open on it (version 6.3.18).
+//	open on it.  With -ExplanationsTestStage 5, at the next launch, it opens them all again, whose saved places are on a
+//	screen that isn't there (version 6.3.18).
 //
 //	It knows the controls from the windows themselves, not from a list, so that it finds a button that was
 //	added without an explanation.  At the end it looks for controls that the pointer never touched.
@@ -4295,17 +4296,41 @@ static void PutOnScreen(NSWindow *aWindow, NSUInteger aScreen)	//	in its upper l
 	RunFor(0.6);	//	(every tenth of a second the program looks whether the user has let go of the window)
 }
 
+static uint64_t NumPictures(void)	//	that the main view has drawn while it flies:  each step of the flight is one
+{
+	GeometryGamesModel	*theModel	= [gController valueForKey:@"itsModel"];
+	ModelData			*md			= NULL;
+	uint64_t			theNumber;
+
+	[theModel lockModelData:&md];
+	theNumber = md->itsChangeCount;
+	[theModel unlockModelData:&md];
+	return theNumber;
+}
+
 static void CheckMainView(void)
 {
-	//	The main view has as many pixels as its screen gives it, and the flight goes on.
+	//	The main view has as many pixels as its screen gives it, and the flight goes on, in time with that screen:
+	//	pictures that come quicker than the screen shows them would only cost time.
 	NSView			*theView	= [gController valueForKey:@"itsCurvedSpacesView"];
 	const NSSize	thePixels	= [theView convertSizeToBacking:[theView bounds].size];
-	double			theFlight;
+	double			theFlight,
+					theStart,
+					theRate,
+					theScreensRate	= 0.0;
+	uint64_t		theNumber;
 
+	if (@available(macOS 12.0, *))
+		theScreensRate = (double) [TestScreen() maximumFramesPerSecond];
 	SetSpeed(0.05);
 	RunFor(0.2);
-	theFlight = Flight(1.0);
-	CHECK(theFlight > 1.0e-4, @"the view flies (by %g in a second)", theFlight);
+	theStart	= Now();
+	theNumber	= NumPictures();
+	theFlight	= Flight(2.0);
+	theRate		= (double) (NumPictures() - theNumber) / (Now() - theStart);
+	CHECK(theFlight > 1.0e-4, @"the view flies (by %g in two seconds)", theFlight);
+	CHECK(theScreensRate <= 0.0 || theRate < 1.1 * theScreensRate + 2.0, @"it's drawn %.1f times a second, and the screen shows %g pictures", theRate, theScreensRate);
+	fprintf(stderr, "explanations:  note:  %s:  the view is drawn %.1f times a second, and its screen shows %g pictures\n", [gWhere UTF8String], theRate, theScreensRate);
 	SetSpeed(0.0);
 	RunFor(0.2);
 	CHECK(NSEqualSizes([[[theView layer] valueForKey:@"drawableSize"] sizeValue], thePixels), @"it's drawn with %@ pixels, and has %@ on its screen",
@@ -4320,8 +4345,8 @@ static void TestOnBothScreens(NSWindow *aWindow, NSTabView *aTabView, NSString *
 	const NSInteger								theTab			= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0);
 	NSMutableDictionary<NSString *, NSValue *>	*theOldPlaces	= [NSMutableDictionary dictionary],
 												*theNewPlaces	= [NSMutableDictionary dictionary];
-	NSSize										theSize;
-	bool										theCutFlag		= false;	//	the window itself was larger than the second screen
+	NSSize										theSize,
+												theRoom			= NSZeroSize;	//	on the second screen
 	NSButton									*theButton;
 	NSUInteger									s;
 	NSInteger									i;
@@ -4335,14 +4360,17 @@ static void TestOnBothScreens(NSWindow *aWindow, NSTabView *aTabView, NSString *
 		if (s == 1)
 		{
 			FitOnScreen(aWindow);	//	(as its user would.  The program leaves a window as large as the user made it)
-			theCutFlag = ! NSEqualSizes([aWindow frame].size, theSize);
+			theRoom = ScreenRoom().size;
 		}
 		else
 		{
-			CHECK(fabs(FactorIn([aWindow contentView]) - theOldFactor) < 1.0e-6, @"its controls have the size of before (%g percent, was %g)", 100.0*FactorIn([aWindow contentView]), 100.0*theOldFactor);
-			CHECK(theCutFlag || (fabs(theSize.width - NSWidth(theOldFrame)) < 1.01 && fabs(theSize.height - NSHeight(theOldFrame)) < 1.01),
+			//	(A window that was larger than the second screen was cut to its room there, and stays so.)
+			CHECK((fabs(theSize.width - NSWidth(theOldFrame)) < 1.01	|| (NSWidth(theOldFrame) > theRoom.width	&& theSize.width <= NSWidth(theOldFrame)))
+			   && (fabs(theSize.height - NSHeight(theOldFrame)) < 1.01	|| (NSHeight(theOldFrame) > theRoom.height	&& theSize.height <= NSHeight(theOldFrame))),
 				@"it's as large as before (%@, was %@)", NSStringFromSize(theSize), NSStringFromSize(theOldFrame.size));
 			[aWindow setFrame:theOldFrame display:YES];
+			RunFor(0.1);
+			CHECK(fabs(FactorIn([aWindow contentView]) - theOldFactor) < 1.0e-6, @"its controls have the size of before (%g percent, was %g)", 100.0*FactorIn([aWindow contentView]), 100.0*theOldFactor);
 		}
 		RunFor(0.2);
 		if (HasRoundLook([aWindow contentView]))
@@ -4446,7 +4474,9 @@ static void TestDragToOtherScreen(void)
 
 	gWhere	= @"the panel, dragged to the second screen";
 	gScreen	= 1;
-	theEnd	= NSMakePoint(NSMinX(ScreenRoom()) + 400.0, NSMaxY(ScreenRoom()) - 30.0);
+	theEnd	= NSMakePoint(NSMinX(ScreenRoom()) + NSWidth(theOldFrame)/2.0 + 200.0, NSMaxY(ScreenRoom()) - 30.0);
+					//	(On macOS 27 a window stays behind by the first of the pointer's twelve steps, here some 140 points.
+					//	The Mac leaves a window where the user lets go of it, be it across the edge of two screens.)
 	[[NSFileManager defaultManager] removeItemAtPath:theAnswer error:NULL];
 	[[NSString stringWithFormat:@"%.2f %.2f %.2f %.2f\n", theStart.x, theTop - theStart.y, theEnd.x, theTop - theEnd.y]
 		writeToFile:[theFolder stringByAppendingPathComponent:@"mouse.drag"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
@@ -4612,11 +4642,9 @@ static void TestScreenGoes(void)
 
 	//	They still do what they did.
 	gWhere = @"the panel, once its screen is gone";
-	HidePanels(true);
 	for (NSWindow *theOther in [NSArray arrayWithArray:[NSApp windows]])
-		if ([theOther isVisible] && theOther != MainWindow() && ! [theOther ignoresMouseEvents] && [theOther level] < NSMainMenuWindowLevel)
+		if ([theOther isVisible] && theOther != MainWindow() && theOther != PanelNow() && ! [theOther ignoresMouseEvents] && [theOther level] < NSMainMenuWindowLevel)
 			[theOther close];
-	HidePanels(false);
 	[MainWindow() makeKeyAndOrderFront:nil];
 	RunFor(0.3);
 	theButton = PlainButtonAt(PanelNow(), 0);
@@ -4629,6 +4657,70 @@ static void TestScreenGoes(void)
 		CHECK(theWindow != nil, @"it opens");
 		if (theWindow == nil)
 			continue;
+		CheckOnScreen(theWindow);
+		if (HasRoundLook([theWindow contentView]))
+		{
+			CheckFactorOf(theWindow);
+			CheckLayoutOf([theWindow contentView], @"");
+		}
+		[theWindow close];
+		RunFor(0.3);
+	}
+}
+
+
+static void TestLeavePlaces(void)
+{
+	//	The windows' places are saved as if all of them were on a screen to the right of this one.  At the next launch it's gone.
+	NSUserDefaults		*theDefaults	= [NSUserDefaults standardUserDefaults];
+	const CGFloat		theRight		= NSMaxX([TestScreen() frame]);
+	NSArray<NSString *>	*theNumbers;
+	unsigned int		theNumPlaces	= 0;
+
+	gWhere = @"the saved places";
+	for (NSString *theKey in [[theDefaults persistentDomainForName:[[NSBundle mainBundle] bundleIdentifier]] allKeys])
+	{
+		if ( ! [theKey hasPrefix:@"NSWindow Frame "] )
+			continue;
+		theNumbers = [[theDefaults stringForKey:theKey] componentsSeparatedByString:@" "];	//	the window's place and its screen's
+		if ([theNumbers count] < 8)
+			continue;
+		fprintf(stderr, "explanations:  note:  %s was saved as %s\n", [theKey UTF8String], [[theDefaults stringForKey:theKey] UTF8String]);
+		[theDefaults setObject:[NSString stringWithFormat:@"%g 250 %@ %@ %g 0 1920 1055 ", theRight + 700.0, [theNumbers objectAtIndex:2], [theNumbers objectAtIndex:3], theRight] forKey:theKey];
+		theNumPlaces++;
+	}
+	CHECK(theNumPlaces >= 7, @"%u windows have a saved place", theNumPlaces);
+}
+
+static void TestPlacesOfGoneScreen(void)
+{
+	NSWindow	*theWindow;
+	size_t		w;
+
+	gWhere = @"the next start, without that screen";
+	if ( ! [NSApp isActive] )
+		[NSApp activateIgnoringOtherApps:YES];
+	CHECK(WaitUntil(8.0, ^bool(void) { return [NSApp isActive]; }), @"the program is in front");
+	RunFor(1.0);
+	WritePicture(@"look-next-start.jpg", nil);
+	for (NSWindow *theOther in [NSArray arrayWithArray:[NSApp windows]])
+	{
+		if ( ! [theOther isVisible] || [theOther ignoresMouseEvents] || [theOther level] >= NSMainMenuWindowLevel )
+			continue;
+		fprintf(stderr, "explanations:  note:  “%s” comes up at %s\n", [[theOther title] UTF8String], [NSStringFromRect([theOther frame]) UTF8String]);
+		CheckOnScreen(theOther);
+		if (theOther != MainWindow() && theOther != PanelNow())
+			[theOther close];
+	}
+	CHECK([MainWindow() isVisible] && [PanelNow() isVisible], @"the main window and the panel show");
+	for (w = 0; w < NUM_WINDOWS_TO_MOVE; w++)
+	{
+		gWhere		= [NSString stringWithFormat:@"%s, at the next start without that screen", gWindowsToMove[w].itsName];
+		theWindow	= OpenWindowToMove(w);
+		CHECK(theWindow != nil, @"it opens");
+		if (theWindow == nil)
+			continue;
+		fprintf(stderr, "explanations:  note:  %s opens at %s\n", gWindowsToMove[w].itsName, [NSStringFromRect([theWindow frame]) UTF8String]);
 		CheckOnScreen(theWindow);
 		if (HasRoundLook([theWindow contentView]))
 		{
@@ -5714,8 +5806,8 @@ static void WatchLayouts(void)
 
 - (void)runExplanationsTest
 {
-	enum { theFirst = 1, theNext = 2, theLarger = 4, theTwo = 8, theLong = theFirst + theLarger, theStarts = theLong + theTwo };
-		//	launches:  the third is on a larger screen, and the fourth on two screens
+	enum { theFirst = 1, theNext = 2, theLarger = 4, theTwo = 8, theOne = 16, theLong = theFirst + theLarger, theStarts = theLong + theTwo };
+		//	launches:  the third is on a larger screen, the fourth on two screens, and the fifth on the one that is left
 	const struct { int itsLaunches; const char *itsName; void (*itsPart)(void); }	theParts[]	=
 	{
 		{theLarger + theTwo,	"the larger screen",		TestLargerScreen},
@@ -5724,6 +5816,8 @@ static void WatchLayouts(void)
 		{theStarts,				"the windows, once",		OpenEachOnce},
 		{theTwo,				"two screens",				TestTwoScreens},
 		{theTwo,				"a screen that goes away",	TestScreenGoes},
+		{theTwo,				"the saved places",			TestLeavePlaces},	//	(the last one)
+		{theOne,				"the next start",			TestPlacesOfGoneScreen},
 		{theLarger,				"the panel's looks",		TestPanelLooks},
 		{theLong,				"the panel",				TestPanel},
 		{theLong,				"the panel on low screens",	TestPanelOnLowScreens},
@@ -5753,7 +5847,7 @@ static void WatchLayouts(void)
 	double			theStart		= Now(),
 					thePartStart;
 	ModelData		*md				= NULL;
-	const int		theLaunch		= (theStage >= 2 && theStage <= 4 ? (int) theStage : 1);
+	const int		theLaunch		= (theStage >= 2 && theStage <= 5 ? (int) theStage : 1);
 	size_t			i;
 
 	if ( ! [theFolder isKindOfClass:[NSString class]] )

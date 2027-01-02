@@ -17,9 +17,14 @@
 //		clang -fobjc-arc -framework Cocoa -o /tmp/larger-screen "Tests - de Sitter view/support/mac/larger-screen.m"
 //
 //	usage:	larger-screen <points across> <points down> <seconds> <a file to write once the screen is there>
+//				[<pictures a second> [<points across of the Mac's own screen> <points down>]]
 //
 //	It keeps the screen for so many seconds, or until it is stopped.  Then the Mac has its own screen again.  Don't
 //	run it on a Mac that somebody uses:  the menu bar and the windows move to the new screen, which nobody sees.
+//
+//	The new screen shows 60 pictures a second unless another number is given.  Beside it the Mac may give its own
+//	screen another size (GitHub's Macs take 1920 by 1080 points then).  With the last two numbers that one has the
+//	size that they say, if it can, with one pixel for each point.
 //
 //	exit status:	0	the screen was there, and its time is over
 //					2	wrong arguments
@@ -66,23 +71,44 @@ static void PrintScreens(const char *aWhen)
 		const CGRect		thePlace	= CGDisplayBounds(theDisplays[i]);
 		CGDisplayModeRef	theMode		= CGDisplayCopyDisplayMode(theDisplays[i]);
 
-		printf("larger-screen:  %s, the screen %u%s:  %g by %g points at (%g, %g), %zu by %zu pixels\n", aWhen, theDisplays[i],
+		printf("larger-screen:  %s, the screen %u%s:  %g by %g points at (%g, %g), %zu by %zu pixels, %g pictures a second\n", aWhen, theDisplays[i],
 			(theDisplays[i] == CGMainDisplayID() ? " with the menu bar" : ""), thePlace.size.width, thePlace.size.height, thePlace.origin.x, thePlace.origin.y,
-			(theMode != NULL ? CGDisplayModeGetPixelWidth(theMode) : 0), (theMode != NULL ? CGDisplayModeGetPixelHeight(theMode) : 0));
+			(theMode != NULL ? CGDisplayModeGetPixelWidth(theMode) : 0), (theMode != NULL ? CGDisplayModeGetPixelHeight(theMode) : 0),
+			(theMode != NULL ? CGDisplayModeGetRefreshRate(theMode) : 0.0));
 		if (theMode != NULL)
 			CGDisplayModeRelease(theMode);
 	}
 	fflush(stdout);
 }
 
+static CGDisplayModeRef CopyPlainMode(	//	the one with so many points, of one pixel each;  NULL if the screen has none
+	CGDirectDisplayID	aDisplay,
+	size_t				aWidth,
+	size_t				aHeight)
+{
+	NSArray	*theModes	= CFBridgingRelease(CGDisplayCopyAllDisplayModes(aDisplay, NULL));
+
+	for (id theItem in theModes)
+	{
+		CGDisplayModeRef	theMode	= (__bridge CGDisplayModeRef) theItem;
+
+		if (CGDisplayModeGetWidth(theMode) == aWidth && CGDisplayModeGetHeight(theMode) == aHeight && CGDisplayModeGetPixelWidth(theMode) == aWidth)
+			return CGDisplayModeRetain(theMode);
+	}
+	return NULL;
+}
+
 static bool ChooseMode(	//	the screen gets the menu bar, and its largest mode up to that size;  then the file is written
 	CGDirectDisplayID	aDisplay,
 	size_t				aWidth,		//	in points
 	size_t				aHeight,
+	size_t				anOldWidth,	//	of the screen that had the menu bar;  0 to leave its size to the Mac
+	size_t				anOldHeight,
 	CGConfigureOption	anOption,	//	how long it lasts
 	const char			*aFile)
 {
 	const CGDirectDisplayID	theOldOne	= CGMainDisplayID();
+	CGDisplayModeRef		theOldMode	= (theOldOne != aDisplay && anOldWidth > 0 ? CopyPlainMode(theOldOne, anOldWidth, anOldHeight) : NULL);
 	NSDictionary			*theWish	= @{(__bridge NSString *) kCGDisplayShowDuplicateLowResolutionModes: @YES};
 	NSArray					*theModes	= CFBridgingRelease(CGDisplayCopyAllDisplayModes(aDisplay, (__bridge CFDictionaryRef) theWish));
 	CGDisplayModeRef		theBest		= NULL;
@@ -111,8 +137,11 @@ static bool ChooseMode(	//	the screen gets the menu bar, and its largest mode up
 		printf("larger-screen:  the screen %u has no larger mode\n", aDisplay);
 		fflush(stdout);
 		CGDisplayModeRelease(theBest);
+		CGDisplayModeRelease(theOldMode);
 		return false;
 	}
+	if (theOldOne != aDisplay && anOldWidth > 0 && theOldMode == NULL)
+		printf("larger-screen:  the screen %u has no mode with %zu by %zu points\n", theOldOne, anOldWidth, anOldHeight);
 
 	theError = CGBeginDisplayConfiguration(&theChange);
 	if (theError == kCGErrorSuccess)
@@ -122,12 +151,15 @@ static bool ChooseMode(	//	the screen gets the menu bar, and its largest mode up
 		theError = CGConfigureDisplayOrigin(theChange, aDisplay, 0, 0);
 		if (theError == kCGErrorSuccess)
 			theError = CGConfigureDisplayOrigin(theChange, theOldOne, (int32_t) CGDisplayModeGetWidth(theBest), 0);
+		if (theError == kCGErrorSuccess && theOldMode != NULL)
+			theError = CGConfigureDisplayWithDisplayMode(theChange, theOldOne, theOldMode, NULL);
 	}
 	if (theError == kCGErrorSuccess)
 		theError = CGCompleteDisplayConfiguration(theChange, anOption);
 	else if (theChange != NULL)
 		(void) CGCancelDisplayConfiguration(theChange);
 	CGDisplayModeRelease(theBest);
+	CGDisplayModeRelease(theOldMode);
 	WaitFor(3.0);	//	(the windows move, and the menu bar)
 	PrintScreens("now");
 	if (theError != kCGErrorSuccess)
@@ -153,7 +185,8 @@ static void SetValue(NSObject *anObject, NSString *aName, id aValue)	//	(one tha
 
 static id MakeScreen(	//	nil if this Mac can't
 	unsigned int	aWidth,
-	unsigned int	aHeight)
+	unsigned int	aHeight,
+	double			aRate)	//	pictures a second
 {
 	Class			theDescriptorClass	= NSClassFromString(@"CGVirtualDisplayDescriptor"),
 					theModeClass		= NSClassFromString(@"CGVirtualDisplayMode"),
@@ -189,8 +222,8 @@ static id MakeScreen(	//	nil if this Mac can't
 		theScreen = [(id <VirtualScreen>) [theScreenClass alloc] initWithDescriptor:theDescriptor];
 
 		theModes = @[
-			[(id <VirtualScreenMode>) [theModeClass alloc] initWithWidth:2*aWidth	height:2*aHeight	refreshRate:60.0],
-			[(id <VirtualScreenMode>) [theModeClass alloc] initWithWidth:aWidth		height:aHeight		refreshRate:60.0]];
+			[(id <VirtualScreenMode>) [theModeClass alloc] initWithWidth:2*aWidth	height:2*aHeight	refreshRate:aRate],
+			[(id <VirtualScreenMode>) [theModeClass alloc] initWithWidth:aWidth		height:aHeight		refreshRate:aRate]];
 		theSettings = [[theSettingsClass alloc] init];
 		SetValue(theSettings, @"hiDPI", @1);		//	(modes with four pixels to a point as well)
 		SetValue(theSettings, @"modes", theModes);
@@ -221,30 +254,42 @@ int main(int argc, const char *argv[])
 		NSTask			*theHelper;
 		unsigned int	theWidth,
 						theHeight,
+						theOldWidth,
+						theOldHeight,
 						theDisplay;
-		double			theSeconds;
+		double			theSeconds,
+						theRate;
 		bool			theDoneFlag	= false;
 
 		//	The program that makes a screen may not see all of its modes, so a second copy of this tool chooses one.
-		if (argc == 6 && strcmp(argv[1], "choose") == 0)
-			return (ChooseMode((CGDirectDisplayID) strtoul(argv[2], NULL, 10), strtoul(argv[3], NULL, 10), strtoul(argv[4], NULL, 10), kCGConfigureForSession, argv[5]) ? 0 : 3);
+		if (argc == 8 && strcmp(argv[1], "choose") == 0)
+			return (ChooseMode((CGDirectDisplayID) strtoul(argv[2], NULL, 10), strtoul(argv[3], NULL, 10), strtoul(argv[4], NULL, 10), strtoul(argv[5], NULL, 10), strtoul(argv[6], NULL, 10),
+						kCGConfigureForSession, argv[7]) ? 0 : 3);
 
-		theWidth	= (argc == 5 ? (unsigned int) strtoul(argv[1], NULL, 10) : 0);
-		theHeight	= (argc == 5 ? (unsigned int) strtoul(argv[2], NULL, 10) : 0);
-		theSeconds	= (argc == 5 ? strtod(argv[3], NULL) : 0.0);
-		if (theWidth < SMALLEST_WIDTH || theHeight < SMALLEST_HEIGHT || theWidth > 8000 || theHeight > 8000 || theSeconds <= 0.0)
+		if (argc != 5 && argc != 6 && argc != 8)
+			argc = 1;
+		theWidth		= (argc >= 5 ? (unsigned int) strtoul(argv[1], NULL, 10) : 0);
+		theHeight		= (argc >= 5 ? (unsigned int) strtoul(argv[2], NULL, 10) : 0);
+		theSeconds		= (argc >= 5 ? strtod(argv[3], NULL) : 0.0);
+		theRate			= (argc >= 6 ? strtod(argv[5], NULL) : 60.0);
+		theOldWidth		= (argc == 8 ? (unsigned int) strtoul(argv[6], NULL, 10) : 0);
+		theOldHeight	= (argc == 8 ? (unsigned int) strtoul(argv[7], NULL, 10) : 0);
+		if (theWidth < SMALLEST_WIDTH || theHeight < SMALLEST_HEIGHT || theWidth > 8000 || theHeight > 8000 || theSeconds <= 0.0 || theRate < 1.0
+		 || (argc == 8 && (theOldWidth == 0 || theOldHeight == 0)))
 		{
-			fprintf(stderr, "usage:  larger-screen <points across> <points down> <seconds> <a file to write once the screen is there>\n");
+			fprintf(stderr, "usage:  larger-screen <points across> <points down> <seconds> <a file to write once the screen is there>"
+				" [<pictures a second> [<points across of the Mac's own screen> <points down>]]\n");
 			return 2;
 		}
 
 		PrintScreens("before");
-		theScreen = MakeScreen(theWidth, theHeight);
+		theScreen = MakeScreen(theWidth, theHeight, theRate);
 		if (theScreen != nil)
 		{
 			theDisplay	= [[theScreen valueForKey:@"displayID"] unsignedIntValue];
 			theHelper	= [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:[[NSBundle mainBundle] executablePath]]
-							arguments:@[@"choose", [NSString stringWithFormat:@"%u", theDisplay], [NSString stringWithFormat:@"%u", theWidth], [NSString stringWithFormat:@"%u", theHeight], @(argv[4])]
+							arguments:@[@"choose", [NSString stringWithFormat:@"%u", theDisplay], [NSString stringWithFormat:@"%u", theWidth], [NSString stringWithFormat:@"%u", theHeight],
+								[NSString stringWithFormat:@"%u", theOldWidth], [NSString stringWithFormat:@"%u", theOldHeight], @(argv[4])]
 							error:NULL terminationHandler:nil];
 			[theHelper waitUntilExit];
 			theDoneFlag = (theHelper != nil && [theHelper terminationStatus] == 0);
@@ -252,7 +297,7 @@ int main(int argc, const char *argv[])
 		if ( ! theDoneFlag )	//	the Mac's own screen, as long as this tool runs
 		{
 			theScreen	= nil;
-			theDoneFlag	= ChooseMode(CGMainDisplayID(), theWidth, theHeight, kCGConfigureForAppOnly, argv[4]);
+			theDoneFlag	= ChooseMode(CGMainDisplayID(), theWidth, theHeight, 0, 0, kCGConfigureForAppOnly, argv[4]);
 		}
 		if ( ! theDoneFlag )
 		{

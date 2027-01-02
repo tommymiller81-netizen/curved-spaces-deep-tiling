@@ -2399,6 +2399,26 @@ What the tests check
     screen and on the larger one, run on a Mac that is dark, and whose scroll
     bars show only while one scrolls and take no place beside what scrolls.
 
+    Two screens (since version 6.3.18).  On the Mac with the larger screen the
+    program then starts once more, with the Mac's own screen beside the larger
+    one:  a smaller one, with coarser pixels, as if an older display stood
+    beside a new Mac.  The test takes the main window, each form and tab of the
+    Deep Tiling panel and every other window from the larger one to the smaller
+    one and back.  On each screen the controls must have the size that the user
+    chose, or the largest smaller one that has room there.  The layout must
+    pass the checks named above, an explanation must show, and the main view
+    must have that screen's pixels and fly on.  Back on the first screen each
+    part must be where it was, to a thousandth of a point.  The Mac's own
+    pointer also drags the panel there by its title bar
+    (support/mac/trackpad.m), and the panel must keep its size until the button
+    comes up.  Then all the windows open on the larger screen, and the script
+    takes that one away, as if it were unplugged.  The Mac moves the windows to
+    the screen that is left.  There each must have its title bar in reach and
+    controls of a size that has room, and the view must fly on.  At the next
+    start, for which the test has written each window's saved place as one on a
+    screen that's gone, each must open wholly on the one that's there.  The
+    pictures' names begin with "two-" in the log.
+
     The list of keys.  It must show every command as soon as the Settings
     window opens, and the controller's list every button.  The real pointer
     clicks a command, which must be chosen and stay so while the pointer goes
@@ -2913,10 +2933,11 @@ one scrolls, as on a Mac with a trackpad:
 -   Every button in the program on macOS, since version 6.3.15:  build-mac.sh,
     then test 27 in the program that it has built.  It has a computer of its
     own because it takes long and moves the pointer, and since version 6.3.18 a
-    second one does it on a larger screen.  Both do it on macOS 26 and on macOS
-    27, and a fifth one, with the small screen, on macOS 15.  GitHub runs at
-    most five Macs at once for one account, so at most three of these and two
-    of the kind before run at the same time, and the others begin after them.
+    second one does it on a larger screen, and then moves the windows between
+    that screen and its own.  Both do it on macOS 26 and on macOS 27, and a
+    fifth one, with the small screen, on macOS 15.  GitHub runs at most five
+    Macs at once for one account, so at most three of these and two of the kind
+    before run at the same time, and the others begin after them.
 -   Deliberate breakages:  support/breakages.py (see the next section), since
     version 6.3.13 in three parts, on three computers at once, and since
     version 6.3.14 in four, on four, and since version 6.3.18 in six, on six.
@@ -4159,7 +4180,7 @@ support/mac/test-round-controls.sh
 support/mac/larger-screen.m     makes a larger screen for test 27 (macOS;
                                 since version 6.3.18)
 support/mac/trackpad.m          scrolls as two fingers on a trackpad do, and
-                                drags the pointer, for the tests 26 and 33
+                                drags the pointer, for the tests 26, 27 and 33
                                 (macOS;  since version 6.3.18)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub

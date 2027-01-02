@@ -29,6 +29,7 @@
 #	one to the other and back.  Then it opens all of them on the larger one and asks this
 #	script, by the file "screen.away", to take that screen away, as if it were unplugged.
 #	A second tool of the tests, support/mac/trackpad.m, drags a window with the pointer.
+#	Then it's launched once more, with its windows' saved places on a screen that's gone.
 #
 #	Meanwhile the program's requests of the internet stay in the test, which answers only
 #	the question for the latest version.  At each launch the program prints each failed
@@ -185,7 +186,7 @@ passed()	#	<the number of a launch>
 	grep -Eq '^explanations:  [0-9]+ checks, 0 failed$' "$FOLDER/program-output-$1.txt"
 }
 
-make_larger_screen()
+make_larger_screen()	#	[<pictures a second> [<points across of the Mac's own screen> <points down>]]
 {
 	#	As many points as a 24-inch iMac's screen, with four pixels each.  It becomes the first screen, with the menu bar.
 	local TRY
@@ -194,7 +195,7 @@ make_larger_screen()
 		echo "explanations:  FAILED (support/mac/larger-screen.m doesn't build)"
 		exit 1
 	fi
-	"$FOLDER/larger-screen" 2240 1260 3000 "$FOLDER/larger-screen.txt" &
+	"$FOLDER/larger-screen" 2240 1260 3000 "$FOLDER/larger-screen.txt" "$@" &
 	SCREEN=$!
 	for TRY in $(seq 120)
 	do
@@ -238,7 +239,8 @@ then
 	passed 3 && exit 0
 elif [ "${3:-}" = "two-screens" ]
 then
-	make_larger_screen
+	#	a MacBook Pro's 120 pictures a second, beside an old display with 60
+	make_larger_screen 120 1024 768
 	if ! clang -fobjc-arc -framework Cocoa -o "$FOLDER/trackpad" "$(dirname "$0")/../mac/trackpad.m"
 	then
 		echo "explanations:  FAILED (support/mac/trackpad.m doesn't build)"
@@ -252,9 +254,10 @@ then
 	kill "$TRACKPAD" 2> /dev/null
 	wait "$TRACKPAD" 2> /dev/null
 	take_screen_away
+	launch 5 300 "$APP"
 	make_pictures_smaller
 	print_pictures "two-"
-	passed 4 && exit 0
+	passed 4 && passed 5 && exit 0
 else
 	launch 1 1800 "$APP"
 
