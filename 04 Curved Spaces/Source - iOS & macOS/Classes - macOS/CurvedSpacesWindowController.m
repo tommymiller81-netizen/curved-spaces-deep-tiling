@@ -1843,7 +1843,7 @@ static void WriteModelSettings(
 		}
 		if (SETTING(ObjectSettingKey(s, kObjectFillFarPercent)))	md->itsObjects[s].itsFillFarPercent		= ClampDouble([v doubleValue], 0.0, 100.0);
 		if (SETTING(ObjectSettingKey(s, kObjectFillDistance)))		md->itsObjects[s].itsFillDistance		= ClampDouble([v doubleValue], MIN_FILL_DISTANCE, MAX_FILL_DISTANCE);
-		if (SETTING(ObjectSettingKey(s, kObjectFillTiles)))		md->itsObjects[s].itsFillTiles			= (int) ClampWhole([v doubleValue], (double) FILL_TILES_OWN, NUM_OBJECT_SLOTS - 1.0);
+		if (SETTING(ObjectSettingKey(s, kObjectFillTiles)))		md->itsObjects[s].itsFillTiles			= (int) ClampWhole([v doubleValue], (double) FILL_TILES_OWN, (double) NUM_OBJECT_SLOTS - 1.0);
 		if (SETTING(ObjectSettingKey(s, kObjectCountTrend)))
 		{
 			n = [v intValue];
@@ -1860,18 +1860,18 @@ static void WriteModelSettings(
 		}
 		if (SETTING(ObjectSettingKey(s, kObjectOwnPoints)))		md->itsObjects[s].itsOwnPoints			= [v boolValue];
 		//	Version 6.1:  the row's variety (FitTileFillSettings() below checks the ranges and laws).
-		if (SETTING(ObjectSettingKey(s, kObjectOrientation)) && [v doubleValue] >= OrientationFixed && [v doubleValue] <= OrientationRandom)
+		if (SETTING(ObjectSettingKey(s, kObjectOrientation)) && [v doubleValue] >= (double) OrientationFixed && [v doubleValue] <= (double) OrientationRandom)
 			md->itsObjects[s].itsOrientation = (ObjectOrientation) [v intValue];	//	unknown values ignored, as for the trends
-		if (SETTING(ObjectSettingKey(s, kObjectBrightnessLaw)) && [v doubleValue] >= BrightnessNone && [v doubleValue] <= BrightnessSchechter)
+		if (SETTING(ObjectSettingKey(s, kObjectBrightnessLaw)) && [v doubleValue] >= (double) BrightnessNone && [v doubleValue] <= (double) BrightnessSchechter)
 			md->itsObjects[s].itsBrightnessLaw = (BrightnessLaw) [v intValue];
 		if (SETTING(ObjectSettingKey(s, kObjectBrightnessSpread)))	md->itsObjects[s].itsBrightnessSpread	= ClampDouble([v doubleValue], 0.0, MAX_BRIGHTNESS_SPREAD);
 		if (SETTING(ObjectSettingKey(s, kObjectSchechterAlpha)))	md->itsObjects[s].itsSchechterAlpha		= ClampDouble([v doubleValue], MIN_SCHECHTER_ALPHA, MAX_SCHECHTER_ALPHA);
 		if (SETTING(ObjectSettingKey(s, kObjectSchechterFaint)))	md->itsObjects[s].itsSchechterFaintLimit	= ClampDouble([v doubleValue], MIN_SCHECHTER_FAINT_LIMIT, MAX_SCHECHTER_FAINT_LIMIT);
-		if (SETTING(ObjectSettingKey(s, kObjectSizeLaw)) && [v doubleValue] >= SizeNone && [v doubleValue] <= SizeTied)
+		if (SETTING(ObjectSettingKey(s, kObjectSizeLaw)) && [v doubleValue] >= (double) SizeNone && [v doubleValue] <= (double) SizeTied)
 			md->itsObjects[s].itsSizeLaw = (SizeLaw) [v intValue];
 		if (SETTING(ObjectSettingKey(s, kObjectSizeSpread)))		md->itsObjects[s].itsSizeSpread			= ClampDouble([v doubleValue], 0.0, MAX_SIZE_SPREAD);
 		if (SETTING(ObjectSettingKey(s, kObjectSizeExponent)))		md->itsObjects[s].itsSizeExponent		= ClampDouble([v doubleValue], 0.0, MAX_SIZE_EXPONENT);
-		if (SETTING(ObjectSettingKey(s, kObjectColorLaw)) && [v doubleValue] >= ColorNone && [v doubleValue] <= ColorTwoPopulations)
+		if (SETTING(ObjectSettingKey(s, kObjectColorLaw)) && [v doubleValue] >= (double) ColorNone && [v doubleValue] <= (double) ColorTwoPopulations)
 			md->itsObjects[s].itsColorLaw = (ColorLaw) [v intValue];
 		if (SETTING(ObjectSettingKey(s, kObjectColorSpread)))		md->itsObjects[s].itsColorSpread		= ClampDouble([v doubleValue], 0.0, MAX_COLOR_SPREAD);
 		if (SETTING(ObjectSettingKey(s, kObjectRedFraction)))		md->itsObjects[s].itsRedFraction		= ClampDouble([v doubleValue], 0.0, 1.0);
@@ -10510,7 +10510,7 @@ static double NarrowestFieldForDepth(
 	else if ([aField isEqualToString:kObjectFillTrend])		SetFillTrend(md, s, (DistanceTrend) ClampWhole([aValue doubleValue], TrendNone, TrendExponential));
 	else if ([aField isEqualToString:kObjectFillFarPercent])	SetFillFarPercent(md, s, ClampDouble([aValue doubleValue], 0.0, 100.0));
 	else if ([aField isEqualToString:kObjectFillDistance])		SetFillDistance(md, s, ClampDouble([aValue doubleValue], MIN_FILL_DISTANCE, MAX_FILL_DISTANCE));
-	else if ([aField isEqualToString:kObjectFillTiles])		SetFillTiles(md, s, (int) ClampWhole([aValue doubleValue], (double) FILL_TILES_OWN, NUM_OBJECT_SLOTS - 1.0));
+	else if ([aField isEqualToString:kObjectFillTiles])		SetFillTiles(md, s, (int) ClampWhole([aValue doubleValue], (double) FILL_TILES_OWN, (double) NUM_OBJECT_SLOTS - 1.0));
 	else if ([aField isEqualToString:kObjectCountTrend])		SetCountTrend(md, s, (DistanceTrend) ClampWhole([aValue doubleValue], TrendNone, TrendExponential));
 	else if ([aField isEqualToString:kObjectCountFarFactor])	SetCountFarFactor(md, s, ClampDouble([aValue doubleValue], 0.0, MAX_COUNT_FAR_FACTOR));
 	else if ([aField isEqualToString:kObjectCountDistance])	SetCountDistance(md, s, ClampDouble([aValue doubleValue], MIN_FILL_DISTANCE, MAX_FILL_DISTANCE));

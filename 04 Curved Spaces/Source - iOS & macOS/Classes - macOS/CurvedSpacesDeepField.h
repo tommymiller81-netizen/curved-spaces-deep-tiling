@@ -404,7 +404,7 @@ extern NSPoint	DeepFieldCenterKeeping(NSPoint anImagePoint, NSPoint aViewPoint, 
 extern bool	DeepFieldFrameIsReachable(NSRect aFrame, const NSRect *someVisibleFrames, unsigned int aNumScreens);
 extern bool	DeepFieldWindowIsReachable(NSWindow *aWindow);
 
-@interface DeepFieldWindowController : NSObject <NSWindowDelegate>
+@interface DeepFieldWindowController : NSObject <NSWindowDelegate, NSMenuItemValidation>
 - (instancetype)initWithHost:(id<DeepFieldHost>)aHost;
 @property (nonatomic, readonly)	NSWindow			*window;
 @property (nonatomic, readonly)	DeepFieldView		*fieldView;

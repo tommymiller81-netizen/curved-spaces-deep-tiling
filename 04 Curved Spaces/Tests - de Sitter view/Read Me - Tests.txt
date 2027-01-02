@@ -23,7 +23,7 @@ it (test 29), since version 6.3.17 the notes:  their words (test 30) and, on
 GitHub's Mac, their windows, their files and the copying (test 31), and since
 version 6.3.18 the plain, round look:  its colors and its sizes (test 32) and,
 on GitHub's Mac, the buttons, lists, boxes and sliders that draw themselves
-(test 33).
+(test 33), and the program as Xcode builds it (test 34).
 
 GitHub runs them at every push (see "Tests on GitHub").
 
@@ -80,8 +80,8 @@ version 6.3.17, which adds test 30, the full set took 9 minutes 48 seconds and
 the short set 2 minutes 39 seconds, on the same computer the same day.  With
 version 6.3.18, which adds test 32, the full set took 11 minutes and the short
 set 3 minutes, with other work running beside them, on the same computer the
-same day.  Tests 17, 22, 24, 26, 27, 29, 31 and 33 run on GitHub's Mac only,
-and give their own dates too.  On macOS the numbers differ a little (see
+same day.  Tests 17, 22, 24, 26, 27, 29, 31, 33 and 34 run on GitHub's Mac
+only, and give their own dates too.  On macOS the numbers differ a little (see
 "Tests on GitHub").
 
 Since version 6.3.13 run-tests.sh fills new memory with a pattern before a
@@ -2493,10 +2493,12 @@ What the tests check
     The full screen (since version 6.3.18).  At the end of the second launch
     the main window fills the screen, with the Deep Tiling panel, the maps and
     How to Fly in front of it.  The script brings the Finder to the front and
-    then the program again, as Command-Tab does.  The view must come back, with
-    the three in front of it, and the keyboard must be where it was.  Then the
-    same with Save This View, which must lie in front of them all.  At last the
-    window must go back to its place.
+    then the program again, by opening it once more.  The view must come back,
+    with the three in front of it, and the keyboard must be where it was.  Then
+    the same after a click in How to Fly, which gives it the keyboard:  the Mac
+    doesn't bring the view then, so the program must.  And then with Save This
+    View, which must lie in front of them all.  At last the window must go back
+    to its place.
 
     Besides the pictures in dark and in light, and the five in which it looks
     for the text of the web pages, it writes 15 into the job's log, as the
@@ -2843,6 +2845,25 @@ What the tests check
     end of the page (see (12)).  The last run passed all 5,459, on macOS 15, 26
     and 27.
 
+34. The program as Xcode builds it (support/ci/xcode-build.sh, macOS;  since
+    version 6.3.18).
+
+    The main Read Me tells how to build the program from the Xcode project, and
+    the other tests use the one that build-mac.sh builds.  Here Xcode builds
+    it, with a signature for that Mac alone, and the script prints each warning
+    that Xcode gives.  The program must have the same version as
+    build-mac.sh's, and all of that one's files but those that Xcode has in a
+    form of its own (the GPU functions, the textures and the icon) and those
+    that the main Read Me names as missing (the deep fields' images and the
+    folder Program Icons).  The program's name in Catalan may be missing too,
+    as in Weeks' project.  Then it must pass test 17, the saved views.
+
+    The first runs, on 2 January 2027, built it on GitHub's Macs with Xcode
+    16.4, 26.6 and 27.1, in 30 to 48 seconds.  The versions agreed, none of the
+    138 files compared was missing, and the program passed all 109 checks of
+    test 17.  Before that, Xcode 27.1 had refused the project, which still
+    named macOS 11 as its oldest system.
+
 
 What the tests cannot check
 ---------------------------
@@ -2860,44 +2881,43 @@ run them.
 The renderer and the Light tab's controls are written in Objective-C.  GitHub
 compiles them at every push, with the rest of the program, and runs the program
 for the panel's pictures (since version 6.3.6), for test 17 (since version
-6.3.7), for test 22 (since version 6.3.13), for test 24 (since version 6.3.14)
-and for test 27 (since version 6.3.15).  Test 22 checks what the view shows of
-the synthetic deep field, but not how it looks to the eye, nor how smoothly it
-moves on a Mac of one's own (check 24).  Test 24 gives the Maps window the
-mouse's and the trackpad's events, but can't say how well a person finds the
-way with it (check 25).  Test 27 rests the pointer on every control, but can't
-say whether a person finds the explanations clear (check 26).  Test 29 sees
-which page the program asks for, but opens none (check 27).  Tests 27 and 31
-see what a press copies, but not how it reads in the program where it's pasted
-(check 28).  Tests 27 and 33 find a name that is cut short or covered, but
-can't say whether the round look is easy on the eye (check 29).  No test there
-checks what the view draws of the tiling.  Among what no test runs are the
-renderer's parts of version 6.3.9:  the mark on each draw of a placement's
-objects that spares them the inverse-square factor
-(-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m), which check 18
-looks at, and the steady dots' pipelines, their light table's buffer, each
-mesh's light model, the objects' frames and radii, the faintest dot that the
-color buffer keeps (-dotLeastPeakWithModelData:) and the passes that draw the
-dots, which check 20 looks at;  and those of version 6.3.10:  each mesh's fade
-mode, the quasar's outline in each frame, the mesh's own vertices passed to
-the vertex function for a mesh of squares, and the triangle fill mode that
-draws the wireframes' lines (and the dots between them filled), which check 21
-looks at;  and those of version 6.3.12:  the cut of each draw of the rows of
-several per tile (the opaque objects' levels of detail and their dots, the
-transparent objects' bands and the points), the buffers of the numbers in full
-and where they are bound, the cut given to the legend, and the View tab's
-Frame budget, which check 23 looks at.  Nor does any test run the GPU's own
-blending of the dots:  test 18 checks the colors and alphas that their
-fragments give, for blending with premultiplied colors.  The runs for the
-panel's pictures and for test 17 do make the dots' pipelines, their light
-table's buffer and their quad, with Metal on GitHub's Mac:  if Metal can't
-make one of them, the program runs on without the dots and writes a line that
-starts with "warning:  the steady dots are off" in its log, which those steps
-show.  (Apple's documentation, under NSLogv, says that such a line also goes
-to the standard error when that has been sent elsewhere, and those steps send
-it to a file.)  On GitHub's Mac (macOS 26.7.3) on 24 December 2026 neither run
-wrote that line, nor the one that says that the version 3 GPU functions could
-not be used.
+6.3.7), for test 22 (since version 6.3.13), for test 24 (since version 6.3.14),
+for test 27 (since version 6.3.15) and for test 34 (since version 6.3.18).
+Test 22 checks what the view shows of the synthetic deep field, but not how it
+looks to the eye, nor how smoothly it moves on a Mac of one's own (check 24).
+Test 24 gives the Maps window the mouse's and the trackpad's events, but can't
+say how well a person finds the way with it (check 25).  Test 27 rests the
+pointer on every control, but can't say whether a person finds the explanations
+clear (check 26).  Test 29 sees which page the program asks for, but opens none
+(check 27).  Tests 27 and 31 see what a press copies, but not how it reads in
+the program where it's pasted (check 28).  Tests 27 and 33 find a name that is
+cut short or covered, but can't say whether the round look is easy on the eye
+(check 29).  No test there checks what the view draws of the tiling.  Among
+what no test runs are the renderer's parts of version 6.3.9:  the mark on each
+draw of a placement's objects that spares them the inverse-square factor
+(-setSlotPlacementForFrame:... in CurvedSpacesRenderer.m), which check 18 looks
+at, and the steady dots' pipelines, their light table's buffer, each mesh's
+light model, the objects' frames and radii, the faintest dot that the color
+buffer keeps (-dotLeastPeakWithModelData:) and the passes that draw the dots,
+which check 20 looks at;  and those of version 6.3.10:  each mesh's fade mode,
+the quasar's outline in each frame, the mesh's own vertices passed to the
+vertex function for a mesh of squares, and the triangle fill mode that draws
+the wireframes' lines (and the dots between them filled), which check 21 looks
+at;  and those of version 6.3.12:  the cut of each draw of the rows of several
+per tile (the opaque objects' levels of detail and their dots, the transparent
+objects' bands and the points), the buffers of the numbers in full and where
+they are bound, the cut given to the legend, and the View tab's Frame budget,
+which check 23 looks at.  Nor does any test run the GPU's own blending of the
+dots:  test 18 checks the colors and alphas that their fragments give, for
+blending with premultiplied colors.  The runs for the panel's pictures and for
+test 17 do make the dots' pipelines, their light table's buffer and their quad,
+with Metal on GitHub's Mac:  if Metal can't make one of them, the program runs
+on without the dots and writes a line that starts with "warning:  the steady
+dots are off" in its log, which those steps show.  (Apple's documentation,
+under NSLogv, says that such a line also goes to the standard error when that
+has been sent elsewhere, and those steps send it to a file.)  On GitHub's Mac
+(macOS 26.7.3) on 24 December 2026 neither run wrote that line, nor the one
+that says that the version 3 GPU functions could not be used.
 
 So the program must be looked at on a Mac before a release.  The section
 "Checks to make on a Mac" lists what to look for.
@@ -2935,10 +2955,10 @@ one scrolls, as on a Mac with a trackpad:
     a run that writes no picture gives a warning);  since version 6.3.7, test
     17, the saved views, since version 6.3.13 test 22, the synthetic deep
     field, and since version 6.3.14 test 24, the Maps window, all in the same
-    program;  then the program's three sets of
-    GPU functions through Metal's own compiler, in the way the program compiles
-    them when it starts.  (The small tool support/mac/compile-gpu-functions.m
-    does that.  It opens no window.)
+    program;  since version 6.3.18 test 34, the program as Xcode builds it;
+    then the program's three sets of GPU functions through Metal's own
+    compiler, in the way the program compiles them when it starts.  (The small
+    tool support/mac/compile-gpu-functions.m does that.  It opens no window.)
     Then, since the changes after version 6.2.1, test 6, the Deep Field
     window's images opened from files, and test 7, its sky cutouts, with a
     few small requests to CDS's services, and since step C test 8, its
@@ -3002,10 +3022,10 @@ can keep slightly different objects.
 
 GitHub's computers run the program itself only for the panel's pictures (since
 version 6.3.6), for test 17 (since version 6.3.7), for test 22 (since version
-6.3.13), for test 24 (since version 6.3.14) and for test 27 (since version
-6.3.15).  What it draws, and how the panel, the Saved Views window, the Deep
-Field window and the Maps window work in a person's hands, must still be
-looked at on a Mac.
+6.3.13), for test 24 (since version 6.3.14), for test 27 (since version 6.3.15)
+and for test 34 (since version 6.3.18).  What it draws, and how the panel, the
+Saved Views window, the Deep Field window and the Maps window work in a
+person's hands, must still be looked at on a Mac.
 
 
 The deliberate breakages
@@ -4234,6 +4254,7 @@ support/ci/saved-views.sh       test 17 (macOS;  since version 6.3.7)
 support/ci/synthetic-field.sh   test 22 (macOS;  since version 6.3.13)
 support/ci/maps-window.sh       test 24 (macOS;  since version 6.3.14)
 support/ci/explanations.sh      test 27 (macOS;  since version 6.3.15)
+support/ci/xcode-build.sh       test 34 (macOS;  since version 6.3.18)
 support/ci/print-pictures.sh    puts the pictures of tests 12, 26, 29, 31 and
                                 33 into the job's log (macOS;  since version
                                 6.3.8)

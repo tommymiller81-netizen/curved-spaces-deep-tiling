@@ -158,7 +158,7 @@ launch()	#	<its number> <the most seconds that it may take> <the program>
 			take_screen_away
 			echo "explanations:  the larger screen is gone after $theSeconds seconds"
 		fi
-		if [ -f "$FOLDER/finder.front" ]	#	(as Command-Tab does:  another program, and then this one again)
+		if [ -f "$FOLDER/finder.front" ]	#	(another program, and then this one, by opening it once more)
 		then
 			rm -f "$FOLDER/finder.front"
 			osascript -e 'tell application "Finder" to activate'

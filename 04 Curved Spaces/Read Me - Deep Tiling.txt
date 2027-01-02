@@ -469,6 +469,13 @@ Building with Xcode (free from the Mac App Store)
     org.example.CurvedSpaces-DeepTiling.
 5.  Product > Run (Command-R).
 
+The program built this way needs macOS 12 or later, the oldest system that
+Xcode 27 builds for.  (build-mac.sh's needs macOS 11.)  Since version 6.3.18
+GitHub's Macs build it with Xcode too, at every push, and test it (test 34 in
+the tests' Read Me).  The project's other target, CurvedSpaces-mobile, is
+Weeks' version for the iPhone and the iPad.  It is not a part of this program,
+and has not been checked.
+
 The Xcode project does not include the deep fields' images, so a program built
 with Xcode starts without them; Window > Deep Field Downloads... downloads each
 one from NASA (see "The Deep Field window").  Nor does it include the folder
@@ -5948,10 +5955,12 @@ Version 6.3.18 (not yet released):
     of that window too:  in full screen and on a small screen even the button
     Save.  (CurvedSpacesRoundControls.m and .h, CurvedSpacesAppDelegate-Mac.m.)
 -   CurvedSpacesAppDelegate-Mac.m:  when the main window fills the screen and
-    you go to another program and come back, the view comes back while How to
-    Fly is open too.  Before, one saw How to Fly and the panels on the desktop
-    then, and no view.  How to Fly now takes the keyboard only by a click in
-    its page, as the panels do.
+    you come back from another program while How to Fly is open, the keys go to
+    the view, as before you left.  Up to now the Mac gave How to Fly the
+    keyboard then, and if you had opened the program's icon again, it even
+    showed How to Fly and the panels on the desktop, without the view.  How to
+    Fly now takes the keyboard only by a click in its page, and if the Mac
+    doesn't bring the view, the program does after a second.
 -   The graphics processor makes the small picture of the view that each note
     and each saved view keeps (CurvedSpacesSavedViews.m;  in Shared
     GeometryGamesRenderer.m and .h and GeometryGamesGraphicsViewMac.m and .h).
@@ -5986,7 +5995,12 @@ Version 6.3.18 (not yet released):
     and in the Mac's own typeface.
 -   build-mac.sh:  version 6.3.18 (build 41), with CurvedSpacesLook.c and
     CurvedSpacesRoundControls.m among its source files.  The Xcode project has
-    those files too, and its Mac target version 6.3.18 (41).
+    those files too, and its Mac target version 6.3.18 (41) and macOS 12 as its
+    oldest system, since the newest Xcode, 27, refuses a project that names an
+    older one.  Small changes without effect leave six of the warnings that
+    Xcode's stricter settings gave:  four about lines of Weeks', and two about
+    values in CurvedSpacesDirichlet.c that are set before they are used, which
+    the compiler can't see.
 -   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
     version, and the page's colors on a screen.
 -   Tests - de Sitter view:  test-look.c (new, test 32);
@@ -6003,11 +6017,12 @@ Version 6.3.18 (not yet released):
     tests 26 and 33, and drags the pointer;  support/mac/test-sky-cutouts.m
     (test 7:  the services that find a place by its name) and
     test-redshift-marks.m (test 8), which ask a server again when it has a
-    fault of its own;  support/ci/explanations.sh;  run-tests.sh (test 32);
-    support/breakages.py (U01 to U39);  .github/workflows/tests.yml (test 33,
-    test 27 on a larger screen and on two, and all of the Mac's tests on macOS
-    27 and macOS 15 too);  the tests' Read Me.  They are not part of the
-    program.
+    fault of its own;  support/ci/explanations.sh;  support/ci/xcode-build.sh
+    (new, test 34), and saved-views.sh, which it uses;  run-tests.sh (test 32);
+    support/breakages.py (U01 to U39);  .github/workflows/tests.yml (tests 33
+    and 34, test 27 on a larger screen and on two, and all of the Mac's tests
+    on macOS 27 and macOS 15 too);  the tests' Read Me.  They are not part of
+    the program.
 
 
 Timings and memory
@@ -6128,8 +6143,9 @@ they still made their names anew at each drawing.
 Computer requirements
 ---------------------
 
-The program needs macOS 11 or later.  build-mac.sh builds it for the kind of
-Mac it runs on; the copy built for this release is for Apple silicon.
+The program needs macOS 11 or later, or macOS 12 if it is built with Xcode.
+build-mac.sh builds it for the kind of Mac it runs on; the copy built for this
+release is for Apple silicon.
 
 Memory.  While a full tiling is built, the program's memory peaks at about 330
 bytes per tile (version 6.1, measured one build per process on eight cores:

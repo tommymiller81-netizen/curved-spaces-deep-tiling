@@ -759,7 +759,7 @@ static NSArray<NSNumber *> *AVMNumbers(
 	NSMutableArray<NSNumber *>	*theNumbers	= [NSMutableArray array];
 	NSArray						*theItems;
 	id							theText;
-	double						x;
+	double						x			= 0.0;
 
 	if (aValue == nil)
 		return nil;
@@ -2180,9 +2180,9 @@ NSArray<DeepFieldMark *> *DeepFieldReadRedshiftTable(
 		return (k >= 0 && (NSUInteger) k < [aRow count] ?
 					[aRow[(NSUInteger) k] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"");
 	};
-	double				ra,
-						dec,
-						z;
+	double				ra	= 0.0,
+						dec	= 0.0,
+						z	= 0.0;
 	NSString			*theTypeText;
 	NSUInteger			i;
 
@@ -2824,8 +2824,8 @@ static NSString *TextIn(NSDictionary *aRecord, NSString *aKey)
 							credit:(NSString *)aCredit terms:(NSString *)aTerms
 {
 	DeepFieldOpenedImage	*theImage;
-	double					theRA,
-							theDec;
+	double					theRA	= 0.0,
+							theDec	= 0.0;
 
 	theImage = [self newImageAtPath:aPath name:aName width:aWidth height:aHeight arcsecPerPx:aScale northDegCCW:aNorth];
 	[theImage setCredit:aCredit];
@@ -6090,8 +6090,8 @@ static bool ReadNumber(NSString *aText, double *aValue)
 							*thePlace,
 							*theText,
 							*theError;
-	double					theRA,
-							theDec,
+	double					theRA			= 0.0,
+							theDec			= 0.0,
 							theDegrees,
 							theAngle,
 							theAspect,
@@ -6702,7 +6702,7 @@ static NSString *ZoomPercentText(double aPercent)
 {
 	//	Step F:  where the field's pixels are on the sky, when the program knows it, for the position under
 	//	the pointer.
-	DeepFieldSkyMapping	theMapping;
+	DeepFieldSkyMapping	theMapping		= {0};
 	bool				theKnownFlag	= (_field != NULL && [self skyMapping:&theMapping ofField:_field] == nil);
 
 	if (theKnownFlag)

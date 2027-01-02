@@ -804,7 +804,7 @@ static CurvedSpacesSettingsWindowController	*gSettingsController	= nil;
 	unsigned int				i,
 								j;
 
-	theRows = [NSMutableArray arrayWithCapacity:NumCommands + NumMenus];
+	theRows = [NSMutableArray arrayWithCapacity:(NSUInteger) NumCommands + (NSUInteger) NumMenus];
 	for (j = 0; j < BUFFER_LENGTH(gSettingsMenuOrder); j++)
 	{
 		[theRows addObject:@(-1 - (NSInteger) gSettingsMenuOrder[j])];

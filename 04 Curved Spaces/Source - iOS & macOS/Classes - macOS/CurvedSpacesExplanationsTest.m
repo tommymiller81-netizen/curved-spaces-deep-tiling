@@ -1311,7 +1311,7 @@ static void DrawCorner(NSWindow *aWindow, NSSize aSize)	//	as the user does, in 
 
 	for (i = 1; i <= theNumSteps; i++)
 	{
-		const double	theShare	= pow((double) i / theNumSteps, 1.3);
+		const double	theShare	= pow((double) i / (double) theNumSteps, 1.3);
 
 		[aWindow setContentSize:NSMakeSize(round(theOld.width + theShare*(aSize.width - theOld.width)), round(theOld.height + theShare*(aSize.height - theOld.height)))];
 		RunFor(0.005);
@@ -3732,7 +3732,7 @@ static void TestKeysTab(NSWindow *aWindow, NSView *aTab, NSString *aWhere)
 
 	gWhere = aWhere;
 	CHECK([ControlsIn(aTab) containsObject:theTable] && theRow != NSNotFound, @"its list has the command Wireframes");
-	CHECK([theTable numberOfRows] == NumCommands + NumMenus, @"the list shows every command and the menus' names as soon as it's opened (%ld rows, not %d)",
+	CHECK([theTable numberOfRows] == (NSInteger) NumCommands + (NSInteger) NumMenus, @"the list shows every command and the menus' names as soon as it's opened (%ld rows, not %d)",
 		(long) [theTable numberOfRows], (int) NumCommands + (int) NumMenus);
 	if (theRow == NSNotFound || (NSInteger) theRow >= [theTable numberOfRows])
 		return;

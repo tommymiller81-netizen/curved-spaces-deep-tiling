@@ -3624,7 +3624,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 {
 	unsigned int				thePerTile;			//	added November 2026 (version 5)
 	bool						theVarietySeedsFlag	= false;	//	added December 2026 (version 6.1)
-	ObjectPlacementData			thePlacementData;
+	ObjectPlacementData			thePlacementData	= itsSlotPlacement;	//	(several objects a tile change it below)
 	bool						theFillFlag;		//	added December 2026 (version 6.1)
 	ObjectPlacementData			theLevelPlacement;	//	added December 2026 (version 6.3.9) from here on
 	bool						theDotSeedsFlag,
@@ -5784,7 +5784,7 @@ CGImageRef CreateLegendImage(
 
 	//	The backing, then the text.
 	theContext = CGBitmapContextCreate(NULL, theImageWidth, theImageHeight, 8, 0, theColorSpace,
-					kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+					(uint32_t) kCGImageAlphaPremultipliedLast | (uint32_t) kCGBitmapByteOrder32Big);
 	theImage = NULL;
 	if (theContext != NULL)
 	{
