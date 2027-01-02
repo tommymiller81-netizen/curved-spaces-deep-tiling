@@ -4529,15 +4529,16 @@ The modifications were made on an Apple M1 Mac.
     too, both found M 51 (297 checks).  The step from version 6.3.12 to this
     one was tried on macOS 26 and 27, and the way back too:  each of the 754
     values that version 6.3.12 had saved, such as its last space, view,
-    settings and windows, stayed as it was.  On 2 January 2027 every one of the
-    Mac's tests passed again on eight of GitHub's Macs, now with macOS 15.8.3
-    too, where test 27 made 10,956 checks as well.  New in it were two screens,
-    of which one was taken away while the program ran (621 checks, and 64 at
-    the next start).  How the windows look on a Mac's own screen is still to be
-    seen, and so is the text of How to Fly and of the Cheat Sheet on macOS 27,
-    where the screen of GitHub's Macs, which are virtual ones, shows the text
-    of web pages only now and then, that of version 6.3.12 too (check 29 in the
-    tests' Read Me).
+    settings and windows, stayed as it was.  So did each of the 742 values that
+    version 6.2.2, the public one, had saved.  On 2 January 2027 every one of
+    the Mac's tests passed again on eight of GitHub's Macs, now with macOS
+    15.8.3 too, where test 27 made 10,956 checks as well.  New in it were two
+    screens, of which one was taken away while the program ran (621 checks, and
+    64 at the next start).  How the windows look on a Mac's own screen is still
+    to be seen, and so is the text of How to Fly and of the Cheat Sheet on
+    macOS 27, where the screen of GitHub's Macs, which are virtual ones, shows
+    the text of web pages only now and then, that of version 6.3.12 too (check
+    29 in the tests' Read Me).
 
 
 Changes from Weeks' code
