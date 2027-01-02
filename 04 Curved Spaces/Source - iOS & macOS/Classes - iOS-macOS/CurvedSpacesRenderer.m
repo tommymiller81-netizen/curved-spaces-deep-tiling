@@ -688,6 +688,7 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	SyntheticPacer				itsSyntheticPacer;
 	id<MTLTexture>				itsSyntheticTextures[NUM_INFLIGHT_BUFFERS];
 	unsigned int				itsSyntheticTextureIndex;	//	the latest picture's
+	bool						itsSyntheticPictureIsShown;	//	a frame on the screen has the latest picture (added January 2027, version 6.3.18)
 	NSMutableData				*itsSyntheticPixels;		//	where the pictures are made
 	SyntheticReport				itsSyntheticScreenReport;
 	bool						itsMovieFrame;				//	while a video's frame is being drawn
@@ -2551,7 +2552,11 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 
 	//	Added December 2026 (version 6.3.13):  the synthetic deep field instead of the tiling, or...
 	if (theSyntheticPicture != nil)
+	{
 		[self encodeSyntheticPicture:theSyntheticPicture withEncoder:theRenderEncoder];
+		if (theSyntheticPicture == itsSyntheticTextures[itsSyntheticTextureIndex] && ! itsMovieFrame)
+			itsSyntheticPictureIsShown = true;	//	added January 2027 (version 6.3.18)
+	}
 	else
 	//	...draw a tiling only if itsTotalNumTiles > 0.
 	if (theTilingBufferSet != nil && theTilingBufferSet->itsTotalNumTiles > 0)
@@ -2708,7 +2713,12 @@ static bool							WriteVisibleTileMatricesInParallel(Honeycomb *aHoneycomb, Matr
 	{
 		//	The frames before this one that the GPU may still be drawing, at most NUM_INFLIGHT_BUFFERS - 1
 		//	of them, show the latest pictures, so the oldest texture is free.
-		itsSyntheticTextureIndex = (itsSyntheticTextureIndex + 1) % NUM_INFLIGHT_BUFFERS;
+		//	(Modified January 2027 (version 6.3.18):  a frame may be put off when its picture is made already
+		//	(see -drawableWithoutLongWait in GeometryGamesRenderer.m).  No frame shows that picture,
+		//	so the free texture is its own.)
+		if (itsSyntheticPictureIsShown)
+			itsSyntheticTextureIndex = (itsSyntheticTextureIndex + 1) % NUM_INFLIGHT_BUFFERS;
+		itsSyntheticPictureIsShown = false;
 		itsSyntheticTextures[itsSyntheticTextureIndex]
 			= [self syntheticPictureOfWidth:	theWidth
 									 height:	theHeight
