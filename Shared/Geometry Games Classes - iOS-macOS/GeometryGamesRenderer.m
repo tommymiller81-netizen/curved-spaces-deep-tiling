@@ -23,6 +23,7 @@
 
 //	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18):  see -drawViewWithModelData:
 #define LONG_WAIT_FOR_DRAWABLE	0.05	//	seconds
+#define LONG_WAITS_IN_A_ROW		0.5		//	seconds altogether
 
 
 static MTLRenderPassDescriptor *CreateRenderTarget(id<MTLDevice> aDevice,
@@ -107,7 +108,8 @@ static void ReportGPUFunctionLibraryFailure(
 	dispatch_semaphore_t	itsInflightBufferSemaphore;
 
 	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
-	bool					itsCoveredWindowWaits;	//	whether this computer has kept a covered window waiting for a drawable
+	bool					itsCoveredWindowWaits;	//	whether this computer keeps a covered window waiting for each drawable
+	double					itsLongWaitsInARow;		//	in seconds, until now
 
 	//	Pipeline states for utility functions.
 	id<MTLComputePipelineState>	itsSolidColorPipelineState,
@@ -466,7 +468,8 @@ static void ReportGPUFunctionLibraryFailure(
 		//	inserts a TilingBufferSet along with an id<MTLBuffer>.
 		NSDictionary<NSString *, id>	*theInflightDataBuffers;
 		id<CAMetalDrawable>				theCurrentDrawable;
-		CFTimeInterval					theStartTime;
+		CFTimeInterval					theStartTime,
+										theWait;
 		MTLRenderPassDescriptor			*theRenderPassDescriptor;
 		id<MTLCommandBuffer>			theCommandBuffer;
 
@@ -541,8 +544,8 @@ static void ReportGPUFunctionLibraryFailure(
 		//		While other windows cover this one completely, nobody sees what gets drawn here.
 		//		macOS 15 then hands out a drawable only after a long wait, each time, and
 		//		the ModelData is locked meanwhile, so the main thread has to wait as well
-		//		whenever it needs the ModelData.  (macOS 26 and 27 hand them out at once.)
-		//		So where that has happened, do without a drawable for as long as the window
+		//		whenever it needs the ModelData.  (On macOS 26 and 27 that happens once at most.)
+		//		So on such a computer, do without a drawable for as long as the window
 		//		is covered.  All else goes on, a flight and the frames of a video too,
 		//		and the view gets drawn again as soon as a part of its window shows
 		//		(see GeometryGamesGraphicsViewMac.m, which sets windowIsCovered).
@@ -553,7 +556,9 @@ static void ReportGPUFunctionLibraryFailure(
 		{
 			theStartTime		= CACurrentMediaTime();
 			theCurrentDrawable	= [itsMetalLayer nextDrawable];
-			if ([self windowIsCovered] && CACurrentMediaTime() - theStartTime > LONG_WAIT_FOR_DRAWABLE)
+			theWait				= CACurrentMediaTime() - theStartTime;
+			itsLongWaitsInARow	= ([self windowIsCovered] && theWait > LONG_WAIT_FOR_DRAWABLE ? itsLongWaitsInARow + theWait : 0.0);
+			if (itsLongWaitsInARow > LONG_WAITS_IN_A_ROW)
 				itsCoveredWindowWaits = true;
 		}
 

@@ -5975,6 +5975,7 @@ static void TestOutOfSight(void)
 	void								(*theOld)(id, SEL, id, id, id, ModelData *);
 	IMP									theNew;
 	static _Atomic(unsigned int)		theNumDrawn;	//	pictures of the view that come on the screen
+	static _Atomic(double)				theFirstTime;	//	when the first of them came, since this was 0
 	unsigned int						theOldNumber,
 										i;
 	uint64_t							theOldSteps;
@@ -5985,6 +5986,7 @@ static void TestOutOfSight(void)
 	double								theStart,
 										theWait,
 										theLongest		= 0.0,
+										theDelay,		//	until the first picture after the other window has closed
 										theRates[3],	//	pictures a second:  in sight, covered, in sight again
 										theSteps;		//	of the flight, a second, covered
 
@@ -5996,6 +5998,8 @@ static void TestOutOfSight(void)
 	theNew = imp_implementationWithBlock(^(id aRenderer, id aCommandBuffer, id aDescriptor, id someBuffers, ModelData *aModelData)
 	{
 		theNumDrawn++;
+		if (theFirstTime == 0.0)
+			theFirstTime = Now();
 		(*theOld)(aRenderer, theSelector, aCommandBuffer, aDescriptor, someBuffers, aModelData);
 	});
 	method_setImplementation(theMethod, theNew);
@@ -6038,10 +6042,13 @@ static void TestOutOfSight(void)
 
 	SetSpeed(0.0);
 	RunFor(0.3);
-	theOldNumber = theNumDrawn;
+	theOldNumber	= theNumDrawn;
+	theFirstTime	= 0.0;
+	theStart		= Now();
 	ChooseCommand(@selector(commandDeepField:));
 	CHECK( ! [theWindow isVisible] && WaitUntil(10.0, ^bool(void) { return ([theMain occlusionState] & NSWindowOcclusionStateVisible) != 0; }), @"it's in sight again");
 	CHECK(WaitUntil(2.0, ^bool(void) { return theNumDrawn > theOldNumber; }), @"and drawn anew, though it rests");
+	theDelay		= theFirstTime - theStart;
 	SetSpeed(0.05);
 	RunFor(0.3);
 	theOldNumber	= theNumDrawn;
@@ -6049,8 +6056,8 @@ static void TestOutOfSight(void)
 	RunFor(1.0);
 	theRates[2]		= (double) (theNumDrawn - theOldNumber) / (Now() - theStart);
 	CHECK(theRates[2] > 10.0, @"in sight again it's drawn %.1f times a second", theRates[2]);
-	fprintf(stderr, "explanations:  note:  %s:  drawn %.1f times a second in sight, %.1f covered (with %.1f steps of the flight, and waits of %.1f ms at most), and %.1f in sight again\n",
-		[gWhere UTF8String], theRates[0], theRates[1], theSteps, 1000.0 * theLongest, theRates[2]);
+	fprintf(stderr, "explanations:  note:  %s:  drawn %.1f times a second in sight, %.1f covered (with %.1f steps of the flight, and waits of %.1f ms at most), %.1f in sight again, first after %.0f ms\n",
+		[gWhere UTF8String], theRates[0], theRates[1], theSteps, 1000.0 * theLongest, theRates[2], 1000.0 * theDelay);
 
 	SetSpeed(0.0);
 	RunFor(0.2);
