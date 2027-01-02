@@ -1,4 +1,4 @@
-#   An experiment:  the step from version 6.3.12 to this one, with the preferences that 6.3.12 leaves, and back.
+#   An experiment:  the step from version 6.3.12 to this one, and back, and whether the panel comes back with the Deep Field window closed.
 #   (The tests' own workflow comes back with the next commit.)
 name: Tests
 
@@ -179,6 +179,29 @@ jobs:
           	press windows "$(pid)"
           }
           clang -fobjc-arc -framework Cocoa -o "$F/press" "$F/../press.m" || exit 1
+          panel() {	#	<what was done>:  whether the Deep Tiling panel shows
+          	"$F/press" windows "$(pid)" > "$F/windows.txt"
+          	if grep -q "“Deep Tiling”" "$F/windows.txt"; then a="the panel shows"; else a="NO PANEL"; fi
+          	say "$1:  $a;  the windows from the front:  $(sed -E 's/^ *window “([^”]*)”.*/\1/' "$F/windows.txt" | tr '\n' ',')"
+          }
+          comesback() {	#	the Deep Field window opened and closed again, with another window in front before
+          	say "whether the panel comes back"
+          	panel "at first"
+          	press key 2 cmd shift; sleep 2; panel "Deep Field open"
+          	press key 2 cmd shift; sleep 1; panel "and closed again"
+          	press click "$1" 400; sleep 1; panel "How to Fly clicked"
+          	press key 2 cmd shift; sleep 2; panel "Deep Field open"
+          	press key 2 cmd shift; sleep 1; panel "and closed again"
+          	press click "$2" 500; sleep 1; panel "the main window clicked"
+          	press key 1 cmd opt; sleep 2; panel "Saved Views open"
+          	press key 2 cmd shift; sleep 2; panel "Deep Field open"
+          	press key 2 cmd shift; sleep 1; panel "and closed again"
+          	press key 53; sleep 1; panel "Saved Views closed with Esc"
+          	press click "$2" 500; sleep 1; panel "the main window clicked"
+          	press key 2 cmd shift; sleep 2; panel "Deep Field open"
+          	press key 46 cmd; sleep 2; panel "and in the Dock"
+          	press click "$2" 500; sleep 1; panel "the main window clicked"
+          }
           defaults delete $DOMAIN 2> /dev/null
           APPS=/Applications; NAME="Curved Spaces Deep Tiling"
           ditto "$OLD" "$APPS/$NAME.app" || exit 1
@@ -202,6 +225,8 @@ jobs:
           press key 1 cmd opt; sleep 2; picture old-views; press key 53; sleep 1	#	Saved Views
           press key 2 cmd shift; sleep 3; picture old-deep-field
           press key 44 cmd; sleep 2; picture old-all
+          press key 53; sleep 1; press key 2 cmd shift; sleep 1		#	the cheat sheet and the Deep Field window closed
+          comesback 160 480
           quit old-2
           ls -R "$WORK" | head -20
 
@@ -219,6 +244,8 @@ jobs:
           press key 1 cmd opt; sleep 2; picture new-views; press key 53; sleep 1
           press key 2 cmd shift; sleep 3; picture new-deep-field
           press key 44 cmd; sleep 3; picture new-all
+          press key 53; sleep 1; press key 2 cmd shift; sleep 1		#	the cheat sheet and the Deep Field window closed
+          comesback 200 480
           quit new-2
           say "what that changed:"
           python3 "$F/../compare.py" "$F/new-1.plist" "$F/new-2.plist"
