@@ -1,4 +1,4 @@
-#   An experiment:  how long each press takes on a Retina screen, with what it pressed.
+#   An experiment:  the program's windows while the main window fills the screen.
 #   (The tests' own workflow comes back with the next commit.)
 name: Tests
 
@@ -16,14 +16,14 @@ defaults:
     shell: bash
 
 jobs:
-  presses:
-    name: Each press, on ${{ matrix.system }}
+  full:
+    name: Full screen, on ${{ matrix.system }}
     runs-on: ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
         system: [macos-latest, xcode-27]
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - name: Get this version
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -31,132 +31,186 @@ jobs:
           persist-credentials: false
           ref: 8300563f66876341510d3371f4341fb29530af5c
           path: now
-      - name: Time each press
+      - name: Get version 6.3.12
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 6331f1b52bb18e2a0c40c81cf0cab7c425849a3f
+          path: before
+      - name: Fill the screen with the main window, and open each other window
         run: |
           set +e
-          mkdir -p "$RUNNER_TEMP/look"
-          cat > "$RUNNER_TEMP/look/PressTimes.m" <<'END_OF_TOOL'
-          //	PressTimes.m:  an experiment's own file, in no version of the program.
-          //	Times each press on a control or a menu item, from its action's start until the program rests again,
-          //	with everything that the press changed drawn.
+          mkdir -p "$RUNNER_TEMP/look/pictures"
+          cat > "$RUNNER_TEMP/look/tool.m" <<'END_OF_TOOL'
+          //	tool key <key code> [cmd] [shift] [opt] [ctrl] | windows <process> | move <x> <y> | click <x> <y>
           #import <Cocoa/Cocoa.h>
-          #import <objc/runtime.h>
 
-          static double	gStart	= 0.0;
-          static int		gDepth	= 0;
-          static NSString	*gWhat	= nil;
-
-          static double Now(void)
+          static void Post(CGEventType aType, CGPoint aPoint)
           {
-          	return [[NSProcessInfo processInfo] systemUptime];
+          	CGEventRef	e	= CGEventCreateMouseEvent(NULL, aType, aPoint, kCGMouseButtonLeft);
+          	if (aType != kCGEventMouseMoved)
+          		CGEventSetIntegerValueField(e, kCGMouseEventClickState, 1);
+          	CGEventPost(kCGHIDEventTap, e);
+          	CFRelease(e);
           }
 
-          static NSString *NameOf(id aSender)
+          int main(int argc, char **argv)
           {
-          	NSString	*theTitle	= nil;
-
-          	if ([aSender isKindOfClass:[NSMenuItem class]])
-          		theTitle = [(NSMenuItem *) aSender title];
-          	else
-          	if ([aSender isKindOfClass:[NSPopUpButton class]])
-          		theTitle = [NSString stringWithFormat:@"list, %@", [(NSPopUpButton *) aSender titleOfSelectedItem]];
-          	else
-          	if ([aSender isKindOfClass:[NSButton class]])
-          		theTitle = [(NSButton *) aSender title];
-          	if ([aSender isKindOfClass:[NSGestureRecognizer class]])
-          		return [NSString stringWithFormat:@"{%@, state %ld}", NameOf([(NSGestureRecognizer *) aSender view]), (long) [(NSGestureRecognizer *) aSender state]];
-          	if ([theTitle length] == 0 && [aSender isKindOfClass:[NSView class]])
-          		theTitle = [(NSView *) aSender accessibilityLabel];
-          	return [NSString stringWithFormat:@"%@ (%@)", ([theTitle length] > 0 ? theTitle : @"?"), NSStringFromClass([aSender class])];
-          }
-
-          @interface NSApplication (PressTimes)
-          - (BOOL)timedSendAction:(SEL)anAction to:(id)aTarget from:(id)aSender;
-          @end
-
-          @implementation NSApplication (PressTimes)
-
-          + (void)load
-          {
-          	CFRunLoopObserverRef	theObserver;
-
-          	method_exchangeImplementations(	class_getInstanceMethod([NSApplication class], @selector(sendAction:to:from:)),
-          									class_getInstanceMethod([NSApplication class], @selector(timedSendAction:to:from:)));
-          	theObserver = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeWaiting, true, LONG_MAX, ^(CFRunLoopObserverRef anObserver, CFRunLoopActivity anActivity)
+          	@autoreleasepool
           	{
-          		if (gStart > 0.0)
+          		if (argc >= 3 && strcmp(argv[1], "key") == 0)
           		{
-          			printf("press time:  %7.1f ms  %s\n", 1000.0 * (Now() - gStart), [gWhat UTF8String]);
-          			fflush(stdout);
-          			gStart = 0.0;
+          			CGEventFlags	theFlags	= 0;
+          			for (int i = 3; i < argc; i++)
+          			{
+          				if (strcmp(argv[i], "cmd") == 0)	theFlags |= kCGEventFlagMaskCommand;
+          				if (strcmp(argv[i], "shift") == 0)	theFlags |= kCGEventFlagMaskShift;
+          				if (strcmp(argv[i], "opt") == 0)	theFlags |= kCGEventFlagMaskAlternate;
+          				if (strcmp(argv[i], "ctrl") == 0)	theFlags |= kCGEventFlagMaskControl;
+          			}
+          			for (int i = 1; i >= 0; i--)
+          			{
+          				CGEventRef	e	= CGEventCreateKeyboardEvent(NULL, (CGKeyCode) atoi(argv[2]), i == 1);
+          				CGEventSetFlags(e, theFlags);
+          				CGEventPost(kCGHIDEventTap, e);
+          				CFRelease(e);
+          				usleep(80000);
+          			}
+          			return 0;
           		}
-          	});
-          	CFRunLoopAddObserver(CFRunLoopGetMain(), theObserver, kCFRunLoopCommonModes);
-          }
-
-          - (BOOL)timedSendAction:(SEL)anAction to:(id)aTarget from:(id)aSender
-          {
-          	BOOL	theResult;
-
-          	if (gStart == 0.0)
-          	{
-          		gWhat	= [NSString stringWithFormat:@"%@  %@", NSStringFromSelector(anAction), NameOf(aSender)];
-          		gStart	= Now();
+          		if (argc == 3 && strcmp(argv[1], "windows") == 0)
+          		{
+          			NSArray	*theWindows	= CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+          			for (NSDictionary *theWindow in theWindows)
+          				if ([theWindow[(__bridge NSString *) kCGWindowOwnerPID] intValue] == atoi(argv[2]))
+          				{
+          					CGRect	r	= CGRectNull;
+          					CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef) theWindow[(__bridge NSString *) kCGWindowBounds], &r);
+          					printf("%s\t%d\t%d\t%g\t%g\t%g\t%g\n", [(theWindow[(__bridge NSString *) kCGWindowName] ?: @"") UTF8String],
+          						[theWindow[(__bridge NSString *) kCGWindowNumber] intValue], [theWindow[(__bridge NSString *) kCGWindowLayer] intValue],
+          						r.origin.x, r.origin.y, r.size.width, r.size.height);
+          				}
+          			return 0;
+          		}
+          		if (argc == 4)
+          		{
+          			CGPoint	p	= CGPointMake(atof(argv[2]), atof(argv[3]));
+          			Post(kCGEventMouseMoved, CGPointMake(p.x + 4.0, p.y + 1.0));
+          			usleep(50000);
+          			Post(kCGEventMouseMoved, p);
+          			if (strcmp(argv[1], "click") == 0)
+          			{
+          				usleep(200000);
+          				Post(kCGEventLeftMouseDown, p);
+          				usleep(80000);
+          				Post(kCGEventLeftMouseUp, p);
+          			}
+          			usleep(80000);
+          			return 0;
+          		}
           	}
-          	else	//	what a click on a control does in its turn
-          		gWhat	= [gWhat stringByAppendingFormat:@" > %@  %@", NSStringFromSelector(anAction), NameOf(aSender)];
-          	gDepth++;
-          	theResult = [self timedSendAction:anAction to:aTarget from:aSender];
-          	gDepth--;
-          	return theResult;
+          	return 2;
           }
-
-          @end
           END_OF_TOOL
-          cat > "$RUNNER_TEMP/look/patch.sh" <<'END_OF_TOOL'
-          #	patch.sh <a copy of the repository>:  the press times go into the program and the test runs on a larger screen
-          cd "$1/04 Curved Spaces" || exit 1
-          cp "$2/PressTimes.m" "Source - iOS & macOS/Classes - macOS/PressTimes.m"
-          python3 - <<'END_OF_PATCH'
-          p = 'build-mac.sh'
-          s = open(p, encoding='utf-8').read()
-          a = '	"$APPLE/Classes - macOS/CurvedSpacesExplanationsTest.m"\n'
-          assert s.count(a) == 1
-          open(p, 'w', encoding='utf-8').write(s.replace(a, a + '	"$APPLE/Classes - macOS/PressTimes.m"\n'))
-          p = 'Tests - de Sitter view/support/ci/explanations.sh'
-          s = open(p, encoding='utf-8').read()
-          a = '	launch 1 1800 "$APP"\n'
-          assert s.count(a) == 1
-          open(p, 'w', encoding='utf-8').write(s.replace(a, '	make_larger_screen\n	launch 1 2400 "$APP"\n	take_screen_away\n	exit 0\n'))
-          END_OF_PATCH
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/look/summary.py" <<'END_OF_TOOL'
-          import re, sys, statistics
-          d = {}
-          for l in open(sys.argv[1], encoding='utf-8', errors='replace'):
-              m = re.match(r'^press time:\s+([\d.]+) ms  (.*)$', l.rstrip('\n'))
-              if m:
-                  d.setdefault(re.sub(r'\d+', '#', m.group(2)), []).append(float(m.group(1)))
-          n = sum(len(v) for v in d.values())
-          print('press times:  %d presses of %d kinds' % (n, len(d)))
-          for k, v in sorted(d.items(), key=lambda t: -max(t[1]))[:int(sys.argv[2])]:
-              print('press times:  most %7.0f ms, middle %6.0f ms, %3d times  %s' % (max(v), statistics.median(v), len(v), k[:110]))
-
-          #	in their order, the slow ones, each with what the test said last before it
-          last = ''
-          for l in open(sys.argv[1], encoding='utf-8', errors='replace'):
-              l = l.rstrip('\n')
-              m = re.match(r'^press time:\s+([\d.]+) ms  (.*)$', l)
-              if not m:
-                  if l.startswith('explanations:'):
-                      last = l[:100]
+          cat > "$RUNNER_TEMP/look/full.py" <<'END_OF_TOOL'
+          #	full.py <program.app> <folder for the pictures> <name>:  the program's windows while the main window fills the screen
+          import os, subprocess, sys, time
+          app, out, name = sys.argv[1:4]
+          domain = 'org.example.CurvedSpaces-DeepTiling'
+          here = os.path.dirname(os.path.abspath(__file__))
+          def say(t): print('full screen:  %s, %s' % (name, t), flush=True)
+          def run(*a): return subprocess.run(a, capture_output=True, text=True).stdout
+          def tool(*a): return run(here + '/tool', *[str(x) for x in a])
+          def pid():
+              for l in run('ps', '-axo', 'pid=,comm=').split('\n'):
+                  if l.strip().endswith('/Contents/MacOS/CurvedSpaces-DeepTiling'):
+                      return int(l.split()[0])
+          def windows():
+              w = {}
+              for l in tool('windows', p).split('\n'):
+                  f = l.split('\t')
+                  if len(f) == 7:
+                      w[int(f[1])] = (f[0], int(f[2]), *[float(x) for x in f[3:]])
+              return w
+          def text(w): return '“%s” (level %d) at %g, %g, %g × %g' % w
+          count = 0
+          def shot(what):
+              global count
+              count += 1
+              f = '%s/%s-%02d-%s.jpg' % (out, name, count, what)
+              run('screencapture', '-x', '-t', 'jpg', f)
+              run('sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '45', f)
+          for a in (['delete', domain], ['write', domain, 'is first launch', '-bool', 'NO'], ['write', domain, 'HowToFlyAtLaunch', '-bool', 'NO'],
+                    ['write', domain, 'DeepTilingLastSpace', 'Deep Tiling/3-Torus.gen']):
+              run('defaults', *a)
+          run('open', '-n', app)
+          time.sleep(8)
+          p = pid()
+          if p is None:
+              say('FAILED:  it does not run'); sys.exit(1)
+          before = windows()
+          for w in before.values(): say('at first:  ' + text(w))
+          shot('window')
+          tool('key', 3, 'ctrl', 'cmd'); time.sleep(4)
+          full = windows()
+          for w in full.values(): say('in full screen:  ' + text(w))
+          shot('full')
+          #	an explanation over it
+          panel = [w for w in full.values() if 'Deep Tiling' in w[0] and w[1] > 0]
+          if panel:
+              w = panel[0]
+              for k in range(5):
+                  tool('move', w[2] + 0.25 * w[4], w[3] + w[5] * (0.25 + 0.14 * k)); time.sleep(1.2)
+                  new = [v for n, v in windows().items() if n not in full]
+                  if new:
+                      say('with the pointer on the panel:  ' + '; '.join(text(v) for v in new)); shot('explanation'); break
+              else:
+                  say('no explanation at five places of the panel'); shot('explanation')
+              tool('move', 400, 765); time.sleep(0.6)
+          main = max(full.values(), key=lambda w: w[4] * w[5] if w[1] == 0 else 0)
+          for what, keys in (('settings', (43, 'cmd')), ('saved-views', (1, 'opt', 'cmd')), ('maps', (46, 'shift', 'cmd')), ('note', (45, 'cmd')),
+                             ('my-notes', (45, 'opt', 'cmd')), ('cheat-sheet', (44, 'cmd')), ('deep-field', (2, 'shift', 'cmd'))):
+              if name.endswith('6.3.12') and what in ('note', 'my-notes', 'maps'):
                   continue
-              if float(m.group(1)) > 250.0:
-                  print('slow press:  %6.0f ms  %s   [after: %s]' % (float(m.group(1)), m.group(2)[:150], last))
+              b = windows(); tool('key', *keys); time.sleep(2.5); a = windows()
+              new = {n: v for n, v in a.items() if n not in b}
+              gone = [v for n, v in b.items() if n not in a]
+              say('%s:  %s%s' % (what, '; '.join(text(v) for v in new.values()) or 'NO NEW WINDOW on the screen', ';  gone: ' + '; '.join(text(v) for v in gone) if gone else ''))
+              shot(what)
+              for v in new.values():
+                  if v[1] < 20:
+                      tool('click', v[2] + 14, v[3] + 14); time.sleep(1.5)
+              c = windows()
+              still = [v for n, v in c.items() if n not in b]
+              if still:
+                  say('%s:  still there after a click on its close button:  %s' % (what, '; '.join(text(v) for v in still)))
+              lost = [v for n, v in b.items() if n not in c]
+              if lost:
+                  say('%s:  once it was closed, gone:  %s' % (what, '; '.join(text(v) for v in lost)))
+                  shot(what + '-closed')
+          tool('key', 3, 'ctrl', 'cmd'); time.sleep(4)
+          after = windows()
+          for n, w in after.items(): say('back from full screen:  ' + text(w) + ('' if before.get(n) == w else '  (before: %s)' % (text(before[n]) if n in before else 'not there')))
+          shot('back')
+          subprocess.run(['kill', str(p)]); time.sleep(2)
+          subprocess.run(['kill', '-9', str(p)], capture_output=True)
+          say('done')
           END_OF_TOOL
-          bash "$RUNNER_TEMP/look/patch.sh" "$GITHUB_WORKSPACE/now" "$RUNNER_TEMP/look"
-          BUILD_DIR="$RUNNER_TEMP/build" bash "now/04 Curved Spaces/build-mac.sh" 2>&1 | grep -E 'Building|Done:|error:|warning:' | cut -c1-200
-          bash "now/$TESTS/support/ci/explanations.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" "$RUNNER_TEMP/test" > "$RUNNER_TEMP/test.txt" 2>&1
-          grep -a "explanations:" "$RUNNER_TEMP/test.txt" | grep -a "FAILED\|checks\|larger screen\|ran for\|still running" | cut -c1-1500 | head -60
-          python3 "$RUNNER_TEMP/look/summary.py" "$RUNNER_TEMP/test/program-output-1.txt" 90
-
+          for V in before now; do
+            BUILD_DIR="$RUNNER_TEMP/$V" bash "$V/04 Curved Spaces/build-mac.sh" 2>&1 | grep -E 'Building|Done:|error:' | cut -c1-200
+          done
+          cd "$RUNNER_TEMP/look"
+          clang -fobjc-arc -framework Cocoa tool.m -o tool
+          clang -fobjc-arc -framework Cocoa -o larger-screen "$GITHUB_WORKSPACE/now/$TESTS/support/mac/larger-screen.m"
+          python3 full.py "$RUNNER_TEMP/now/Curved Spaces Deep Tiling.app" pictures small-6.3.18 2>&1
+          python3 full.py "$RUNNER_TEMP/before/Curved Spaces Deep Tiling.app" pictures small-6.3.12 2>&1
+          ./larger-screen 2240 1260 900 "$RUNNER_TEMP/look/larger-screen.txt" &
+          SCREEN=$!
+          for TRY in $(seq 120); do [ -s larger-screen.txt ] && break; sleep 0.5; done
+          echo "full screen:  on a larger screen, $(cat larger-screen.txt)"
+          python3 full.py "$RUNNER_TEMP/now/Curved Spaces Deep Tiling.app" pictures large-6.3.18 2>&1
+          kill "$SCREEN"; wait "$SCREEN"
+          for PICTURE in pictures/large-*.jpg; do sips -Z 1680 -s format jpeg -s formatOptions 45 "$PICTURE" > /dev/null; done
+          for PICTURE in pictures/*.jpg; do
+            echo "PANEL PICTURE $(basename "$PICTURE")"; base64 -b 960 -i "$PICTURE"; echo "END OF PANEL PICTURE"
+          done
