@@ -1005,6 +1005,27 @@ static NSString *Download(const DeepFieldInfo *aField, NSString *aFolder, bool a
 	return (theError != nil ? theError : @"");
 }
 
+static bool KeepsMacAwake(void)
+{
+	//	Since version 6.3.18:  whether the Mac's own list of what keeps it awake names a download of this program's.
+	NSTask		*theTask	= [[NSTask alloc] init];
+	NSPipe		*thePipe	= [NSPipe pipe];
+	NSData		*theList;
+	NSString	*theProcess	= [NSString stringWithFormat:@"pid %d(", [[NSProcessInfo processInfo] processIdentifier]];
+
+	[theTask setExecutableURL:[NSURL fileURLWithPath:@"/usr/bin/pmset"]];
+	[theTask setArguments:@[@"-g", @"assertions"]];
+	[theTask setStandardOutput:thePipe];
+	if ( ! [theTask launchAndReturnError:NULL] )
+		return false;
+	theList = [[thePipe fileHandleForReading] readDataToEndOfFile];
+	[theTask waitUntilExit];
+	for (NSString *theLine in [[[NSString alloc] initWithData:theList encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"])
+		if ([theLine containsString:theProcess] && [theLine containsString:@"PreventUserIdleSystemSleep"] && [theLine containsString:@"Downloading a deep field"])
+			return true;
+	return false;
+}
+
 static NSString *Fetch(const DeepFieldInfo *aField, NSString *aFolder, int aCancel, DeepFieldFetch **aFetch, unsigned int *aStarts,
 	double *aLastFraction)
 {
@@ -1034,6 +1055,7 @@ static NSString *Fetch(const DeepFieldInfo *aField, NSString *aFolder, int aCanc
 			theDoneFlag	= true;
 		}];
 	[theFetch start];
+	Check(KeepsMacAwake(), @"the Mac stays awake while the field downloads");
 	if (aCancel == 2)
 		[theFetch cancel];
 	while ( ! theDoneFlag && [theLimit timeIntervalSinceNow] > 0.0 )
@@ -1043,6 +1065,7 @@ static NSString *Fetch(const DeepFieldInfo *aField, NSString *aFolder, int aCanc
 		[theFetch cancel];
 		theError = @"(the fetch didn't end within a minute)";
 	}
+	Check( ! KeepsMacAwake(), @"and may sleep again at the end, however it came");
 	theResult	= theFetch;
 	theFetch	= nil;	//	(the progress block held it)
 	if (aFetch != NULL)
