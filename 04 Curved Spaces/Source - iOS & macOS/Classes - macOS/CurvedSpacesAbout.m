@@ -160,7 +160,7 @@ static CGFloat AddLink(NSView *aView, NSString *aText, id aTarget, SEL anAction,
 		if (theNewerVersion != nil)
 			DescribeVersionAnswer([[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] UTF8String], [theNewerVersion UTF8String], theText);
 		[self showAnswer:@(theText) newerVersion:theNewerVersion];
-		[_panel center];
+		PutInTheClear(_panel);
 		FitWindowOnScreen(_panel);
 	}
 	[_panel makeKeyAndOrderFront:nil];

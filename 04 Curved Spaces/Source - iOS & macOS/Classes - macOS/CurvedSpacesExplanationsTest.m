@@ -2317,6 +2317,37 @@ static void ShowField(NSString *aKey)
 	RunFor(0.5);
 }
 
+static bool OpensInTheClear(NSWindow *aWindow)
+{
+	//	As it opens for the first time, a window isn't covered by the Deep Tiling panel or another one that floats over it, if
+	//	there is a place on the screen where none would cover it.  Returns whether there is.
+	const NSRect				theFrame		= [aWindow frame];
+	NSRect						thePlace		= theFrame;
+	NSMutableArray<NSWindow *>	*thePanels		= [NSMutableArray array];
+	bool						theRoomFlag		= false,
+								theCoveredFlag	= false;
+
+	for (NSWindow *theOther in [NSApp windows])
+		if (theOther != aWindow && [theOther isVisible] && [theOther level] == NSFloatingWindowLevel && ! [theOther ignoresMouseEvents])
+			[thePanels addObject:theOther];
+	CHECK([thePanels containsObject:PanelNow()], @"the Deep Tiling panel floats over “%@”", [aWindow title]);
+	for (thePlace.origin.x = NSMinX(ScreenRoom()); ! theRoomFlag && NSMaxX(thePlace) <= NSMaxX(ScreenRoom()); thePlace.origin.x += 1.0)
+	{
+		theRoomFlag = true;
+		for (NSWindow *thePanel in thePanels)
+			if (NSIntersectsRect(NSInsetRect([thePanel frame], -8.0, 0.0), thePlace))	//	with 8 points between them
+				theRoomFlag = false;
+	}
+	for (NSWindow *thePanel in thePanels)
+		if (NSIntersectsRect([thePanel frame], theFrame))
+			theCoveredFlag = true;
+	CHECK( ! (theRoomFlag && theCoveredFlag), @"“%@” opens beside the panel, where there is room for it (%@, the panel %@)", [aWindow title], NSStringFromRect(theFrame),
+		NSStringFromRect([PanelNow() frame]));
+	fprintf(stderr, "explanations:  note:  “%s” opens at %s, %s\n", [[aWindow title] UTF8String], [NSStringFromRect(theFrame) UTF8String],
+		( ! theCoveredFlag ? "beside the panel" : "in part under the panel, since there's no room beside it"));
+	return theRoomFlag;
+}
+
 static void OpenEachOnce(void)
 {
 	//	Each window is made when it first opens, and the program notes that for good.  All of them open once
@@ -2325,7 +2356,8 @@ static void OpenEachOnce(void)
 											@selector(commandMaps:), @selector(commandSettings:), @selector(commandCheatSheet:), @selector(commandAboutDeepTiling:)};
 	NSMutableSet		*theOpenOnes	= [NSMutableSet set];
 	NSString			*theFirstField	= nil;
-	unsigned int		theNumOpened	= 0;
+	unsigned int		theNumOpened	= 0,
+						theNumClear		= 0;	//	for which there was room beside the panel
 	size_t				i;
 
 	gWhere = @"the windows, opened once";
@@ -2350,6 +2382,8 @@ static void OpenEachOnce(void)
 			{
 				theNumOpened++;
 				CheckOnScreen(theWindow);
+				if ([theWindow level] < NSFloatingWindowLevel && theActions[i] != @selector(commandDeepField:))	//	(the panel steps aside for that one)
+					theNumClear += (OpensInTheClear(theWindow) ? 1 : 0);
 				FitOnScreen(theWindow);
 				CHECK(HasRoundLook([theWindow contentView]), @"“%@” has the plain round look", [theWindow title]);
 				CheckLayoutOf([theWindow contentView], [NSString stringWithFormat:@"“%@”:  ", [theWindow title]]);
@@ -2358,6 +2392,7 @@ static void OpenEachOnce(void)
 		RunFor(0.3);
 	}
 	CHECK(theNumOpened == sizeof(theActions) / sizeof(theActions[0]), @"%u windows have opened", theNumOpened);
+	CHECK(theNumClear > 0, @"there was room beside the panel for %u of them", theNumClear);
 	[MainWindow() makeKeyAndOrderFront:nil];
 	RunFor(0.2);
 }

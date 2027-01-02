@@ -1031,29 +1031,34 @@ What the tests check
     were.  On 25 December 2026 version 6.3.11's test 12 passed its 194 checks
     there, again without the 6 of a covered window.
 
-    Since version 6.3.11 a seventh part checks that the Deep Tiling panel
-    steps aside for the Deep Field window (DeepFieldPanelMinder).  The
-    setting must be hide at first, keep each of its three choices, and read a
-    setting that isn't one of them as hide.  The Window menu's submenu When
-    the Deep Field Window Is in Front must have its three items, with their
-    titles, no key, an explanation and the tag of each choice;  the chosen
-    item must be checked, and choosing an item must set its choice and check
-    it.  The Downloads window must not float, not be a utility window, not
-    hide when the program isn't active, and be at the windows' normal level.
-    Then the test shows three stand-in windows, a main window, a Deep Field
-    window and a panel that floats over the others as the Deep Tiling panel
-    does, with a minder for them, and tells the minder which window became the
-    key window, as macOS's notice does.  With hide, the panel must hide while
-    the Deep Field window is in front, stay hidden, and come back, floating
-    and not the key window, when the main window is in front.  With behind, it
-    must stay shown but not float, behind the Deep Field window, and float in
-    front again when the main window is in front.  With stay, it must stay in
-    front of both.  A panel that the user hid must not step aside or come back
-    by itself;  Command-D while the panel is aside must make it the user's
-    again, hidden or shown, and floating;  a change of the setting while the
-    panel is aside must put it back at once;  and another window in front must
-    change nothing.  On a Mac without a screen the window checks are left out,
-    with a line that begins "note:".  The setting is put back as it was.
+    Since version 6.3.11 a seventh part checks that the Deep Tiling panel steps
+    aside for the Deep Field window (DeepFieldPanelMinder).  The setting must
+    be hide at first, keep each of its three choices, and read a setting that
+    isn't one of them as hide.  The Window menu's submenu When the Deep Field
+    Window Is in Front must have its three items, with their titles, no key, an
+    explanation and the tag of each choice;  the chosen item must be checked,
+    and choosing an item must set its choice and check it.  The Downloads
+    window must not float, not be a utility window, not hide when the program
+    isn't active, and be at the windows' normal level.  Then the test shows
+    three stand-in windows, a main window, a Deep Field window and a panel that
+    floats over the others as the Deep Tiling panel does, with a minder for
+    them, and tells the minder which window became the key window, as macOS's
+    notice does.  With hide, the panel must hide while the Deep Field window is
+    in front, stay hidden, and come back, floating and not the key window, when
+    the main window is in front.  With behind, it must stay shown but not
+    float, behind the Deep Field window, and float in front again when the main
+    window is in front.  With stay, it must stay in front of both.  A panel
+    that the user hid must not step aside or come back by itself;  Command-D
+    while the panel is aside must make it the user's again, hidden or shown,
+    and floating;  a change of the setting while the panel is aside must put it
+    back at once;  and another window in front must change nothing.  Since
+    version 6.3.18 the panel must also come back when the Deep Field window
+    closes, or goes into the Dock, while another window is in front of it, but
+    not if that window is there again at once, if the user had hidden the
+    panel, or without the main window.  On a Mac without a screen the window
+    checks are left out, and on one that doesn't put the window into the Dock
+    that one, with a line that begins "note:".  The setting is put back as it
+    was.
 
     Since version 6.3.13 an eighth part checks the window's second row, for
     the main view's synthetic deep field.  With a stand-in for a main window
@@ -2291,27 +2296,33 @@ What the tests check
     must hide, and come back when the pointer moves on the button again.  A
     second click must bring every setting, every window and the view back to
     what they were.  The menus' on/off items are chosen twice in the same way.
-    Only Zoom In and Zoom Out don't bring the view back:  clicked again, they
-    stop.
+    Since version 6.3.18 the Deep Field window also comes and goes while Saved
+    Views, and then How to Fly, is in front, and is closed behind them:  the
+    Deep Tiling panel and the maps, which step aside for it, must be back each
+    time.  Only Zoom In and Zoom Out don't bring the view back:  clicked again,
+    they stop.
 
     Every window.  Each must open wholly on the screen, which is small here
-    (1,024 by 768 points).  Each that you can resize is then made as small as
-    it goes, on each of its tabs, and the Deep Field window half as wide as the
-    screen too, as beside the main view:  the pointer must reach every control,
-    which must be whole, by scrolling where the window scrolls.  Since version
-    6.3.18 the test makes the window smaller in 24 steps, as a user's hand
-    would, and larger again in as many, after which every part of it must be
-    where it was, to a thousandth of a point, and what is in a list's panel to
-    a pixel.  The Deep Tiling panel is also laid out for screens with room for
-    560 and 420 points, in each of its three forms:  it must be as high as the
-    room and no higher, show its top first, scroll down to every control and
-    never sideways with tabs or in the Simple form, stay as far down as it was
-    when it's laid out again, and follow when the screen changes.  Since
-    version 6.3.18 nothing in a window may lack the room for its name, cover
-    something else, stick out of its place, be drawn in too few pixels or lie
-    between two of the screen's.  Each list must fill its place, each one to
-    choose from must show one of its items, and a folder's arrow must stand
-    beside its name.
+    (1,024 by 768 points), and since version 6.3.18, the first time, beside the
+    Deep Tiling panel if there is room for it.  Each that you can resize is
+    then made as small as it goes, on each of its tabs, and the Deep Field
+    window half as wide as the screen too, as beside the main view:  the
+    pointer must reach every control, which must be whole, by scrolling where
+    the window scrolls.  Since version 6.3.18 the test makes the window smaller
+    in 24 steps, as a user's hand would, and larger again in as many, after
+    which every part of it must be where it was, to a thousandth of a point,
+    and what is in a list's panel to a pixel.  The Deep Tiling panel is also
+    laid out for screens with room for 560 and 420 points, in each of its three
+    forms:  it must be as high as the room and no higher, show its top first,
+    scroll down to every control and never sideways with tabs or in the Simple
+    form, stay as far down as it was when it's laid out again, and follow when
+    the screen changes.  Since version 6.3.18 nothing in a window may lack the
+    room for its name, cover something else, stick out of its place, be drawn
+    in too few pixels or lie between two of the screen's.  Each list must fill
+    its place, each one to choose from must show one of its items, and a
+    folder's arrow must stand beside its name.  In seven sizes of the Deep
+    Field window each of its controls must have its place at whole points of
+    the program's own measures.
 
     How often the Mac lays out a window (since version 6.3.18).  It does so
     once more after each layout in which something has changed, and ends the
@@ -2656,10 +2667,15 @@ What the tests check
     that the screen has room for, keep its place on the screen when another
     size is chosen, and open again where it was.  With the size of before it
     must be as large as it was, unless its user has changed that meanwhile.
+    The first time it must open where the panels that float over it cover as
+    little of it as can be, and as near to the middle of the screen as that
+    allows:  in 100 cases at random, with up to three panels, the test looks at
+    every place, a point at a time.
     (8) In each size, wherever its window puts it, every control must stand on
     whole pixels of the screen, less than one from the place that the program
     gave it, and with all of its room.  The program must still find that place
-    as it was given, and 20 new layouts must move nothing.
+    as it was given, be it the very one that the control has on the pixels
+    already, and 20 new layouts must move nothing.
     (9) A window with tabs, a list, a page that scrolls and a part with a title
     is drawn by its corner, in 480 steps and in each size.  Each margin that
     has to stay must stay, to a millionth of a point, on every one of its tabs,
@@ -2713,11 +2729,13 @@ What the tests check
     (12) A page and a list, at 125 and at 100 percent, must follow two fingers
     on a trackpad (see test 26):  slowly, with a flick, and with three short
     ones in quick succession.  They must never jump back, and after a flick run
-    on once the fingers have lifted.  At the top and at the end they must give
-    way a little, and spring back to exactly where they were.  All the while
-    they must stand on whole pixels.  (An experiment did the same with the
-    Mac's own clip view.  It moves in the same way, but at 125 percent it
-    leaves a page's buttons between the pixels.)
+    on once the fingers have lifted.  (On 1 January 2027 a flick ran to the end
+    of the page and sprang back there, which the test took for a jump.  It
+    knows the ends now.)  At the top and at the end they must give way a
+    little, and spring back to exactly where they were.  All the while they
+    must stand on whole pixels.  (An experiment did the same with the Mac's own
+    clip view.  It moves in the same way, but at 125 percent it leaves a page's
+    buttons between the pixels.)
 
     It writes six pictures of all the controls into the job's log, in dark and
     in light and in each size (see "Tests on GitHub").  Its first run there,
@@ -3754,6 +3772,11 @@ until it is fixed.
     -   Click the Deep Field window:  the panel hides.  Click the main
         window:  the panel comes back where it was.  (Up to version 6.3.10 it
         stayed in front of the field.)
+    -   Bring the Deep Field window to the front again, open Settings...
+        (Command-,) in front of it, and close the Deep Field window with its
+        red button:  the panel comes back, and the Settings window stays in
+        front (since version 6.3.18).  Close that, and open Window > Deep
+        Field once more.
     -   With the Deep Field window in front, press Command-D:  the panel
         shows, and stays.  Press it again:  it hides.  Click the main window,
         and press Command-D to show the panel again.
@@ -3952,6 +3975,9 @@ until it is fixed.
         Say whether Large, with which the program starts, is comfortable to
         read and to press, and whether the panel takes too much of the screen
         with it.
+    -   Open Settings, Saved Views, the Cheat Sheet and My Notes, each for the
+        first time with this version.  On a screen that has room for them
+        beside the Deep Tiling panel it covers none of them.
     -   Scroll in the panel (All tabs at once), in My Notes, in Saved Views,
         in the Downloads window and in the list of keys:  nothing blurs, jumps
         or leaves traces behind.  After a flick on a trackpad or a Magic Mouse

@@ -27,6 +27,8 @@
 #define LABEL_MARGIN		 2.0	//	a label of the Mac's begins its letters this far in
 #define LIST_HEADER_HEIGHT	28.0
 #define LIST_ROW_STEP		 4.0	//	from one row to the next is a multiple of this, which is a whole number of pixels in every size
+#define MAX_COVERS			 8		//	more than the program has windows that float over the others
+#define COVER_GAP			 8.0	//	between such a window and one that opens beside it
 
 
 NSColor *LookNSColor(
@@ -2255,6 +2257,112 @@ static void GiveWindowRoom(
 
 @end
 
+typedef struct
+{
+	CGFloat	itsLeft,	//	of what a window that floats over the others takes of the screen's width
+			itsRight;
+} Cover;
+
+static CGFloat CoveredWidth(	//	how much of what reaches from aLeft to aRight lies under the covers, which may lie over each other
+	CGFloat			aLeft,
+	CGFloat			aRight,
+	const Cover		*someCovers,
+	unsigned int	aNumCovers)
+{
+	CGFloat			theSum		= 0.0,
+					thePlace	= aLeft,
+					theNextPlace;
+	bool			theCoveredFlag;
+	unsigned int	i;
+
+	while (thePlace < aRight)
+	{
+		//	Under a cover, go on to where the one that reaches farthest ends, and elsewhere to where the next one begins.
+		theCoveredFlag	= false;
+		theNextPlace	= thePlace;
+		for (i = 0; i < aNumCovers; i++)
+			if (someCovers[i].itsLeft <= thePlace && someCovers[i].itsRight > theNextPlace)
+			{
+				theCoveredFlag	= true;
+				theNextPlace	= someCovers[i].itsRight;
+			}
+		if ( ! theCoveredFlag )
+		{
+			theNextPlace = aRight;
+			for (i = 0; i < aNumCovers; i++)
+				if (someCovers[i].itsLeft > thePlace && someCovers[i].itsLeft < theNextPlace)
+					theNextPlace = someCovers[i].itsLeft;
+		}
+		if (theCoveredFlag)
+			theSum += fmin(theNextPlace, aRight) - thePlace;
+		thePlace = theNextPlace;
+	}
+
+	return theSum;
+}
+
+void PutInTheClear(
+	NSWindow	*aWindow)
+{
+	NSScreen		*theScreen;
+	NSRect			theRoom,
+					theFrame,
+					thePart;
+	Cover			theCovers[MAX_COVERS];
+	CGFloat			thePlaces[4*MAX_COVERS + 2],
+					theMiddle,
+					theBest,
+					theWidth,
+					theLeastWidth;
+	unsigned int	theNumCovers	= 0,
+					theNumPlaces	= 0,
+					i;
+
+	[aWindow center];
+	theScreen	= ([aWindow screen] != nil ? [aWindow screen] : [NSScreen mainScreen]);
+	theFrame	= [aWindow frame];
+	if (theScreen == nil || [aWindow level] >= NSFloatingWindowLevel)
+		return;
+	theRoom = [theScreen visibleFrame];
+
+	for (NSWindow *theOther in [NSApp windows])
+	{
+		thePart = NSInsetRect([theOther frame], -COVER_GAP, 0.0);
+		if (theOther != aWindow && theNumCovers < MAX_COVERS
+		 && [theOther level] == NSFloatingWindowLevel && [theOther isVisible] && [theOther isOnActiveSpace] && ! [theOther ignoresMouseEvents]
+		 && NSIntersectsRect(thePart, NSMakeRect(NSMinX(theRoom), NSMinY(theFrame), NSWidth(theRoom), NSHeight(theFrame))))
+			theCovers[theNumCovers++] = (Cover) {NSMinX(thePart), NSMaxX(thePart)};
+	}
+
+	//	As the window moves across the screen, what is covered of it changes at a steady rate from where one of its edges
+	//	meets an edge of a cover to where that happens next.  So the place sought is one of those, an end of the room or
+	//	the middle.
+	thePlaces[theNumPlaces++] = NSMinX(theRoom);
+	thePlaces[theNumPlaces++] = NSMaxX(theRoom) - NSWidth(theFrame);
+	for (i = 0; i < theNumCovers; i++)
+	{
+		thePlaces[theNumPlaces++] = theCovers[i].itsRight;
+		thePlaces[theNumPlaces++] = theCovers[i].itsRight - NSWidth(theFrame);
+		thePlaces[theNumPlaces++] = theCovers[i].itsLeft;
+		thePlaces[theNumPlaces++] = theCovers[i].itsLeft - NSWidth(theFrame);
+	}
+	theMiddle		= theBest	= NSMinX(theFrame);
+	theLeastWidth	= CoveredWidth(theMiddle, theMiddle + NSWidth(theFrame), theCovers, theNumCovers);
+	for (i = 0; i < theNumPlaces; i++)
+	{
+		if (thePlaces[i] < NSMinX(theRoom) || thePlaces[i] > NSMaxX(theRoom) - NSWidth(theFrame))
+			continue;
+		theWidth = CoveredWidth(thePlaces[i], thePlaces[i] + NSWidth(theFrame), theCovers, theNumCovers);
+		if (theWidth < theLeastWidth - 1.0e-6 || (theWidth < theLeastWidth + 1.0e-6 && fabs(thePlaces[i] - theMiddle) < fabs(theBest - theMiddle)))
+		{
+			theBest			= thePlaces[i];
+			theLeastWidth	= theWidth;
+		}
+	}
+	if (theBest != theMiddle)
+		[aWindow setFrameOrigin:NSMakePoint(theBest, NSMinY(theFrame))];
+}
+
 void PutWhereItWas(
 	NSWindow	*aWindow,
 	NSString	*aName)
@@ -2264,7 +2372,7 @@ void PutWhereItWas(
 	NSSize			theSize;
 
 	if ( ! [aWindow setFrameUsingName:theName] )
-		[aWindow center];
+		PutInTheClear(aWindow);
 	else
 	{
 		theSize = [aWindow contentRectForFrameRect:[aWindow frame]].size;

@@ -270,10 +270,11 @@ across stay steady dots (see "Wireframes" under "Objects you are inside").
 
 Version 6.3.11 (not yet released) gets the Deep Tiling panel out of the Deep
 Field window's way.  The panel floats over the program's other windows, so it
-covered the field.  Now it steps aside while the Deep Field window is in
-front:  it hides, and comes back as it was when you click the main window.
-Window > When the Deep Field Window Is in Front can put it behind the Deep
-Field window instead, or keep it in front as before (see "Windows").
+covered the field.  Now it steps aside while the Deep Field window is in front:
+it hides, and comes back as it was when you click the main window or close the
+Deep Field window.  Window > When the Deep Field Window Is in Front can put it
+behind the Deep Field window instead, or keep it in front as before (see
+"Windows").
 
 Version 6.3.11 also has the fields ready at once.  At the top of Deep Field
 Downloads, Get Everything Ready downloads every field that isn't on this Mac
@@ -2537,11 +2538,10 @@ below it, the panel moves up, and it goes back with a shorter one, unless you
 have moved it meanwhile.
 
 Five windows need more room than before:  Settings, Cheat Sheet, Saved Views,
-Write a Note and My Notes.  Each opens the first time in the middle of the
-screen, in a size of its own.  Its size and place are then kept under a new
-name in the preferences, the old one with "in the round look" after it, such as
-"NSWindow Frame Settings in the round look".  What earlier versions saved is
-left alone.
+Write a Note and My Notes.  Each opens the first time in a size of its own (see
+"Windows" for where).  Its size and place are then kept under a new name in the
+preferences, the old one with "in the round look" after it, such as "NSWindow
+Frame Settings in the round look".  What earlier versions saved is left alone.
 
 
 Newer versions
@@ -2698,24 +2698,33 @@ window is in front (the active window), as chosen in Window > When the Deep
 Field Window Is in Front:
 
 -   Hide the Deep Tiling Panel, the default:  the panel hides, and shows again,
-    as it was, when you click the main window.
+    as it was, when you click the main window or close the Deep Field window.
 -   Put the Deep Tiling Panel Behind It:  the panel goes behind the Deep Field
-    window, and comes back in front when you click the main window.
+    window, and comes back in front when you click the main window or close the
+    Deep Field window.
 -   Keep the Deep Tiling Panel in Front:  the panel stays in front of the
     program's other windows, as up to version 6.3.10.
 
-Another window in front, such as Deep Field Downloads, changes nothing.
-Command-D works while the Deep Field window is in front too (since version
-6.3.11).  Command-D, or the panel's close button, while the panel is aside is
-your own say:  the panel then shows or hides as you ask, and doesn't come back
-by itself.  A panel that stepped aside is not remembered as hidden at the next
-launch.  The choice is kept from launch to launch, and is on the Preferences
-page too.  The Maps window (since version 6.3.14) does as the panel does.
-Since version 6.3.11 the Deep Field Downloads window is a window like the
-program's others:  it no longer floats over them, and no longer hides while
-another program is active.  The window Write a Note (since version 6.3.17)
-stays in front of the program's others while the program is in front, and My
-Notes is a window like the others.
+Another window in front, such as Deep Field Downloads, changes nothing.  (When
+the Deep Field window closed behind such a window, the panel stayed away up to
+version 6.3.17, until you clicked the main window.)  Command-D works while the
+Deep Field window is in front too (since version 6.3.11).  Command-D, or the
+panel's close button, while the panel is aside is your own say:  the panel then
+shows or hides as you ask, and doesn't come back by itself.  A panel that
+stepped aside is not remembered as hidden at the next launch.  The choice is
+kept from launch to launch, and is on the Preferences page too.  The Maps
+window (since version 6.3.14) does as the panel does.  Since version 6.3.11 the
+Deep Field Downloads window is a window like the program's others:  it no
+longer floats over them, and no longer hides while another program is active.
+The window Write a Note (since version 6.3.17) stays in front of the program's
+others while the program is in front, and My Notes is a window like the others.
+
+    Settings, Saved Views, Cheat Sheet and My Notes open the first time in the
+    middle of the screen, and since version 6.3.18, where the Deep Tiling
+    panel, the maps or the How to Fly window would cover a part of them there,
+    beside those, or where they cover the least.  Deep Field Downloads and
+    About do so each time.
+
 
 Since version 6.3.15 the windows fit a small screen, such as a MacBook's set to
 larger text in System Settings > Displays.  Each opens wholly on the screen,
@@ -5863,6 +5872,15 @@ Version 6.3.18 (not yet released):
     time it begins with the one of Sesame's that found a place.  It also asks
     for SIMBAD's answer alone when SIMBAD knows the name, which is quicker than
     those of all three databases.
+-   The Deep Tiling panel and the maps, which step aside for the Deep Field
+    window, come back whenever that window closes or goes into the Dock.
+    Before, when another window, such as Settings, was in front of it then,
+    they stayed away until the main window was clicked.
+-   With larger buttons the windows are wider, and the Deep Tiling panel, the
+    maps and How to Fly, which stay in front, would cover a part of one that
+    opens in the middle of the screen for the first time.  So Settings, Saved
+    Views, Cheat Sheet, My Notes, Deep Field Downloads and About open beside
+    them where there is room, and elsewhere where the least is covered.
 -   HowToFly.css and Contact.css (Help - legacy format), NSF.html and
     Translators.html (Thanks):  the pages in the same colors, light or dark,
     and in the Mac's own typeface.

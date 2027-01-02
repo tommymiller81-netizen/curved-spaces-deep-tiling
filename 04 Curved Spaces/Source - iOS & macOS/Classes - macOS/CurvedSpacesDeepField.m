@@ -9471,7 +9471,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	[self refresh];
 	if ( ! [_panel isVisible] || ! DeepFieldWindowIsReachable(_panel) )	//	since version 6.3.9:  or off the screens
 	{
-		[_panel center];
+		PutInTheClear(_panel);		//	since version 6.3.18 beside the panels, not under them
 		FitWindowOnScreen(_panel);	//	since version 6.3.15
 	}
 	[_panel makeKeyAndOrderFront:nil];

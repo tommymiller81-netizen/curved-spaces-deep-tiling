@@ -136,7 +136,11 @@ extern void		ScrollByWholePixels(NSScrollView *aScrollView);
 + (instancetype)putView:(NSView *)aView inWindow:(NSWindow *)aWindow smallestSize:(NSSize)aSmallestSize;
 @end
 
-//	A window goes where it was last, in the size that it had, or for the first time in the middle of the screen.
+//	A window goes to the middle of the screen, or as near to it as the program's floating windows cover least of it:  the
+//	Deep Tiling panel, the maps and the Help window stay in front of the others.
+extern void	PutInTheClear(NSWindow *aWindow);
+
+//	A window goes where it was last, in the size that it had, or for the first time where PutInTheClear() puts it.
 //	It gets no less room than its contents need now:  the size was another one perhaps when it was saved.  Up to
 //	version 6.3.17 the same windows had smaller contents, so what those versions saved is left alone.
 extern void	PutWhereItWas(NSWindow *aWindow, NSString *aName);

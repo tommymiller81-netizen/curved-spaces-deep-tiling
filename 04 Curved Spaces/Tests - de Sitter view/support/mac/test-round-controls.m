@@ -17,7 +17,8 @@
 //	6.	that the check which the other tests make of every window (LayoutProblems()) notices a name without
 //		room, a control over another one, and one that sticks out of its window;
 //	7.	the windows:  they take the size that one chooses, or the largest for which the screen has room, keep
-//		their place, and open again where they were;
+//		their place, and open again where they were, or the first time where the panels that float over them
+//		cover as little of them as can be, and as near to the middle of the screen as that allows;
 //	8.	that every control stands on whole pixels of the screen in each size, without losing the place that the
 //		program gave it, also in what scrolls;
 //	9.	that what is in a window follows its size exactly, over hundreds of steps as the user draws its corner,
@@ -48,8 +49,10 @@
 #import "CurvedSpacesExplained.h"
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define HANG_TIME		600.0	//	seconds
@@ -2444,6 +2447,148 @@ static void TestWindows(void)
 	ChooseLookFactor(1.25);
 }
 
+static void CheckClearPlace(NSWindow *aWindow, NSArray<NSPanel *> *somePanels, NSString *aWhere)
+{
+	//	The program looks only at the places where an edge meets an edge.  Here the window goes across the screen a point at a
+	//	time, and the columns of points are counted that lie under a panel, or less than 8 points beside one.
+	const NSRect	theRoom		= [[NSScreen mainScreen] visibleFrame],
+					theFrame	= [aWindow frame];
+	const int		theRoomSize	= (int) NSWidth(theRoom),
+					theSize		= (int) NSWidth(theFrame),
+					thePlace	= (int) (NSMinX(theFrame) - NSMinX(theRoom));
+	unsigned int	*theSums	= calloc((size_t) theRoomSize + 1, sizeof(unsigned int)),
+					theNumber,
+					theLeast	= UINT_MAX;
+	CGFloat			theDistance,
+					theNearest	= INFINITY;
+	int				i;
+
+	for (i = 0; i < theRoomSize; i++)
+	{
+		theSums[i + 1] = theSums[i];
+		for (NSPanel *thePanel in somePanels)
+		{
+			const NSRect	thePart	= [thePanel frame];
+
+			if (NSMinX(theRoom) + i + 1.0 > NSMinX(thePart) - 8.0 && NSMinX(theRoom) + i < NSMaxX(thePart) + 8.0
+			 && NSMaxY(theFrame) > NSMinY(thePart) && NSMinY(theFrame) < NSMaxY(thePart))
+			{
+				theSums[i + 1]++;
+				break;
+			}
+		}
+	}
+	for (i = 0; i + theSize <= theRoomSize; i++)
+	{
+		theNumber	= theSums[i + theSize] - theSums[i];
+		theDistance	= fabs(i + 0.5 * theSize - 0.5 * theRoomSize);
+		if (theNumber < theLeast || (theNumber == theLeast && theDistance < theNearest))
+		{
+			theLeast	= theNumber;
+			theNearest	= theDistance;
+		}
+	}
+	CHECK(thePlace >= 0 && thePlace + theSize <= theRoomSize, @"%@:  the window opens on the screen (%@)", aWhere, NSStringFromRect(theFrame));
+	if (thePlace >= 0 && thePlace + theSize <= theRoomSize)
+	{
+		theNumber	= theSums[thePlace + theSize] - theSums[thePlace];
+		theDistance	= fabs(thePlace + 0.5 * theSize - 0.5 * theRoomSize);
+		CHECK(theNumber == theLeast, @"%@:  the panels cover as little of it as can be (%u points, and %u at least;  %@)", aWhere, theNumber, theLeast, NSStringFromRect(theFrame));
+		CHECK(theDistance < theNearest + 1.01, @"%@:  and it's as near to the middle as it can be then (%g points from it, not %g)", aWhere, theDistance, theNearest);
+	}
+	free(theSums);
+}
+
+static void TestFirstPlaces(void)
+{
+	//	The Deep Tiling panel, the maps and the Help window float over the program's other windows.  Where one of those opens
+	//	for the first time, they cover as little of it as can be.
+	static NSString * const		kName		= @"Test 33, beside a panel";
+	const NSRect				theRoom		= [[NSScreen mainScreen] visibleFrame];
+	NSMutableArray<NSPanel *>	*thePanels	= [NSMutableArray array];
+	NSPanel						*thePanel;
+	NSWindow					*theWindow	= EmptyWindow(300.0, 200.0),
+								*theNext;
+	NSRect						theFrame;
+	unsigned int				theNumPanels,
+								theNumMoved	= 0,
+								i;
+
+	for (theNumPanels = 0; theNumPanels <= 3; theNumPanels++)
+	{
+		if (theNumPanels > 0)
+		{
+			thePanel = [[NSPanel alloc] initWithContentRect:NSMakeRect(NSMinX(theRoom), NSMinY(theRoom), 100.0, 100.0)
+							styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskUtilityWindow) backing:NSBackingStoreBuffered defer:NO];
+			[thePanel setFloatingPanel:YES];
+			[thePanel setHidesOnDeactivate:NO];
+			[thePanel setReleasedWhenClosed:NO];
+			[thePanel orderFront:nil];
+			[thePanels addObject:thePanel];
+			RunFor(0.1);
+		}
+		for (i = 0; i < 25; i++)
+		{
+			for (NSPanel *theOne in thePanels)
+			{
+				const CGFloat	theWidth	= 60.0 + AtRandom(440),
+								theHeight	= 60.0 + AtRandom(440);
+
+				[theOne setFrame:NSMakeRect(NSMinX(theRoom) + AtRandom((uint32_t) (NSWidth(theRoom) - theWidth)), NSMinY(theRoom) + AtRandom((uint32_t) (NSHeight(theRoom) - theHeight)),
+					theWidth, theHeight) display:NO];
+			}
+			[theWindow setContentSize:NSMakeSize(150.0 + AtRandom(700), 80.0 + AtRandom(300))];
+			PutInTheClear(theWindow);
+			CheckClearPlace(theWindow, thePanels, [NSString stringWithFormat:@"with %u panels, case %u", theNumPanels, i]);
+			if (fabs(NSMidX([theWindow frame]) - NSMidX(theRoom)) > 1.01)
+				theNumMoved++;
+		}
+		CHECK(theNumPanels > 0 || theNumMoved == 0, @"without a panel each window opens in the middle (%u don't)", theNumMoved);
+	}
+	printf("the first places of windows, on a screen %g points wide:  in %u of %u cases beside the middle\n", NSWidth(theRoom), theNumMoved, 4*25);
+	CHECK(theNumMoved >= 25, @"%u windows have made way for a panel", theNumMoved);
+
+	//	One panel at the right edge, as the Deep Tiling panel stands:  a window for which there is room opens beside it, 8 points
+	//	from it.  One that floats itself stays in the middle, and a panel that doesn't show takes no room.
+	thePanel = [thePanels firstObject];
+	for (NSPanel *theOne in thePanels)
+		if (theOne != thePanel)
+			[theOne orderOut:nil];
+	[thePanel setFrame:NSMakeRect(NSMaxX(theRoom) - floor(0.3 * NSWidth(theRoom)), NSMinY(theRoom), floor(0.3 * NSWidth(theRoom)), NSHeight(theRoom) - 20.0) display:NO];
+	RunFor(0.1);
+	[theWindow setContentSize:NSMakeSize(floor(0.6 * NSWidth(theRoom)), 300.0)];
+	PutInTheClear(theWindow);
+	CHECK(fabs(NSMaxX([theWindow frame]) - NSMinX([thePanel frame]) + 8.0) < 0.01, @"a window that has room beside the panel opens 8 points from it (%@, the panel %@)",
+		NSStringFromRect([theWindow frame]), NSStringFromRect([thePanel frame]));
+	[theWindow setLevel:NSFloatingWindowLevel];
+	PutInTheClear(theWindow);
+	CHECK(fabs(NSMidX([theWindow frame]) - NSMidX(theRoom)) < 1.01, @"one that floats itself opens in the middle (%@)", NSStringFromRect([theWindow frame]));
+	[theWindow setLevel:NSNormalWindowLevel];
+	[thePanel orderOut:nil];
+	PutInTheClear(theWindow);
+	CHECK(fabs(NSMidX([theWindow frame]) - NSMidX(theRoom)) < 1.01, @"without a panel that shows, in the middle (%@)", NSStringFromRect([theWindow frame]));
+
+	//	That holds only for the first time.  Afterwards it opens where it was, under the panel too.
+	[thePanel orderFront:nil];
+	RunFor(0.1);
+	[NSWindow removeFrameUsingName:[kName stringByAppendingString:@" in the round look"]];
+	PutWhereItWas(theWindow, kName);
+	CHECK(fabs(NSMaxX([theWindow frame]) - NSMinX([thePanel frame]) + 8.0) < 0.01, @"a window opens there for the first time (%@)", NSStringFromRect([theWindow frame]));
+	[theWindow setFrameOrigin:NSMakePoint(NSMaxX(theRoom) - NSWidth([theWindow frame]) - 11.0, NSMinY(theRoom) + 44.0)];
+	theFrame = [theWindow frame];
+	[theWindow saveFrameUsingName:[theWindow frameAutosaveName]];
+	[theWindow setFrameAutosaveName:@""];
+	theNext = EmptyWindow(300.0, 200.0);
+	PutWhereItWas(theNext, kName);
+	CHECK(NSEqualRects([theNext frame], theFrame), @"and the next time where it was, also if the panel covers it there (%@, was %@)", NSStringFromRect([theNext frame]), NSStringFromRect(theFrame));
+	[theNext setFrameAutosaveName:@""];
+	[NSWindow removeFrameUsingName:[kName stringByAppendingString:@" in the round look"]];
+	[theNext close];
+	[theWindow close];
+	for (NSPanel *theOne in thePanels)
+		[theOne close];
+}
+
 
 #pragma mark -
 #pragma mark two fingers on a trackpad
@@ -2465,7 +2610,7 @@ typedef struct	//	how the contents have moved, in their own points
 					itsMost,
 					itsLast;
 	unsigned int	itsNumMoves,
-					itsNumTurns,		//	moves back, against the one before
+					itsNumTurns,		//	moves back, against the one before, but for those from beyond an end, from where they spring back
 					itsNumBetween;		//	places that lie between two pixels
 } Ride;
 
@@ -2509,6 +2654,8 @@ static int MakeGesture(NSString *aFolder, NSScrollView *aScroll, const Gesture *
 {
 	NSClipView		*theClip	= [aScroll contentView];
 	CountingWindow	*theWindow	= (CountingWindow *) [aScroll window];
+	const double	theTop		= EdgeOf(theClip, false),
+					theEnd		= EdgeOf(theClip, true);
 	double			theLimit;
 	NSTimer			*theTimer;
 	id				theObserver;
@@ -2531,7 +2678,7 @@ static int MakeGesture(NSString *aFolder, NSScrollView *aScroll, const Gesture *
 
 		if (fabs(thePixels - round(thePixels)) > 0.001)
 			gRide.itsNumBetween++;
-		if (theChange * gLastChange < 0.0)
+		if (theChange * gLastChange < 0.0 && gRide.itsLast > theTop - 0.001 && gRide.itsLast < theEnd + 0.001)
 			gRide.itsNumTurns++;
 		if (theChange != 0.0)
 		{
@@ -2643,7 +2790,9 @@ static void TestFingers(NSString *aFolder)
 			{
 				CHECK((theRide.itsLast - theRide.itsStart) / theSum >= (theGesture->itsFlickFlag ? 1.1 : 0.98), @"%@:  they follow the fingers%s (by %.2f points for %.2f)", theWhere,
 					(theGesture->itsFlickFlag ? ", and run on once those have lifted" : ""), theRide.itsLast - theRide.itsStart, theSum);
+				//	(A flick runs on farther on a Mac that stalls for a moment, and may come to the end of the page.  There it springs back.)
 				CHECK(theRide.itsNumTurns == 0, @"%@:  they never jump back (%u times)", theWhere, theRide.itsNumTurns);
+				CHECK(theRide.itsLast > theTop - 0.001 && theRide.itsLast < theEnd + 0.001, @"%@:  nor do they stay beyond an end (at %.2f, between %.2f and %.2f)", theWhere, theRide.itsLast, theTop, theEnd);
 			}
 			CHECK(theRide.itsNumBetween == 0, @"%@:  they always stand on whole pixels (%u times not)", theWhere, theRide.itsNumBetween);
 			CHECK([theProblems count] == 0, @"%@:  nothing is wrong then (%@)", theWhere, [theProblems componentsJoinedByString:@";  "]);
@@ -2752,6 +2901,7 @@ int main(int argc, const char *argv[])
 		TestSamePlace();
 		TestGivingIn();
 		TestWindows();
+		TestFirstPlaces();
 		TestFingers(theFingers);	//	the last, since the Mac may show its scroll bars otherwise afterwards
 
 		printf("the round controls on a Mac:  %u checks, %u failed\n", gChecks, gFailures);
