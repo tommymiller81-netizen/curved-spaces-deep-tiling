@@ -5710,6 +5710,97 @@ static void TestSecondLaunch(void)
 
 
 #pragma mark -
+#pragma mark the view that fills the screen
+
+static bool FillScreen(NSWindow *aWindow, bool aFlag)	//	false:  back to its own size.  It waits until the Mac is done with it.
+{
+	__block bool	theDoneFlag	= false;
+	id				theObserver;
+
+	theObserver = [[NSNotificationCenter defaultCenter]
+		addObserverForName:(aFlag ? NSWindowDidEnterFullScreenNotification : NSWindowDidExitFullScreenNotification) object:aWindow queue:nil
+		usingBlock:^(NSNotification *aNotification) { (void) aNotification;  theDoneFlag = true; }];
+	[aWindow toggleFullScreen:nil];
+	(void) WaitUntil(30.0, ^bool(void) { return theDoneFlag; });
+	[[NSNotificationCenter defaultCenter] removeObserver:theObserver];
+	RunFor(1.0);
+	return theDoneFlag && (([aWindow styleMask] & NSWindowStyleMaskFullScreen) != 0) == aFlag;
+}
+
+static void AskScript(NSString *aRequest)	//	explanations.sh looks for it five times a second
+{
+	[@"" writeToFile:[gFolder stringByAppendingPathComponent:aRequest] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+
+static void TestFullScreen(void)
+{
+	//	The main window fills the screen, with the Deep Tiling panel, the maps and How to Fly in front of it.  Another program
+	//	comes to the front, as with Command-Tab, and then this one again:  with its view, and the keyboard where it was.  Then
+	//	the same with a sheet, which must lie in front of them all.
+	NSWindow				*theMain		= MainWindow(),
+							*theSheet		= nil,
+							*theKeyWindow;
+	const NSRect			theOldFrame		= [theMain frame];
+	NSArray<NSWindow *>		*theFloatingOnes;
+	unsigned int			i;
+
+	gWhere = @"the view that fills the screen";
+	for (NSMenuItem *theItem in [[[[NSApp mainMenu] itemWithTitle:@"Help"] submenu] itemArray])
+		if ([[theItem title] isEqualToString:@"How to Fly"])
+			ChooseItem(theItem);
+	if (Maps() == nil || ! [[Maps() window] isVisible])
+		ChooseCommand(@selector(commandMaps:));
+	[PanelNow() orderFront:nil];
+	[theMain makeKeyAndOrderFront:nil];
+	RunFor(0.5);
+	CHECK(FillScreen(theMain, true), @"it does (%@)", NSStringFromRect([theMain frame]));
+	CHECK([theMain isKeyWindow], @"it has the keyboard (“%@”)", [[NSApp keyWindow] title]);
+	theFloatingOnes = FloatingWindows();
+	CHECK([theFloatingOnes count] == 3 && LieInThisOrder([theFloatingOnes arrayByAddingObject:theMain]), @"the three float in front of it (%@)", OrderOfWindows());
+
+	for (i = 0; i < 2; i++)
+	{
+		gWhere = (i == 0 ? @"the view that fills the screen" : @"the view that fills the screen, with a sheet");
+		if (i == 1)
+		{
+			gSheetExpected = true;
+			ChooseCommand(@selector(commandSaveView:));
+			CHECK(WaitUntil(15.0, ^bool(void) { return [[theMain attachedSheet] isVisible]; }), @"it comes");
+			theSheet = [theMain attachedSheet];
+			if (theSheet == nil)
+				break;
+			RunFor(1.0);
+		}
+		theKeyWindow = [NSApp keyWindow];
+		AskScript(@"finder.front");
+		CHECK(WaitUntil(20.0, ^bool(void) { return ! [NSApp isActive]; }), @"another program comes to the front");
+		RunFor(2.0);
+		AskScript(@"program.front");
+		CHECK(WaitUntil(20.0, ^bool(void) { return [NSApp isActive]; }), @"this one comes back");
+		CHECK(WaitUntil(10.0, ^bool(void) { return [theMain isOnActiveSpace] && [NSApp keyWindow] == theKeyWindow; }),
+			@"with its view, and the keyboard is where it was (“%@”, %@)", [[NSApp keyWindow] title], ([theMain isOnActiveSpace] ? @"with the view" : @"without the view"));
+		RunFor(1.0);
+		theFloatingOnes = FloatingWindows();
+		CHECK([theFloatingOnes count] == 3, @"the three float (%@)", OrderOfWindows());
+		CHECK(LieInThisOrder([(theSheet != nil ? [@[theSheet] arrayByAddingObjectsFromArray:theFloatingOnes] : theFloatingOnes) arrayByAddingObject:theMain]),
+			@"in front of the view, and behind the sheet if there is one (%@)", OrderOfWindows());
+		if (i == 1)
+			WritePicture(@"explanation-full-screen.jpg", nil);
+	}
+	if (theSheet != nil)
+	{
+		Press(ButtonTitled([theSheet contentView], @"Cancel"));
+		CHECK(WaitUntil(15.0, ^bool(void) { return [theMain attachedSheet] == nil; }), @"Cancel closes it");
+	}
+	gSheetExpected = false;
+
+	gWhere = @"the view that fills the screen";
+	CHECK(FillScreen(theMain, false) && NSEqualRects([theMain frame], theOldFrame), @"the window goes back to its place (%@, before %@)",
+		NSStringFromRect([theMain frame]), NSStringFromRect(theOldFrame));
+}
+
+
+#pragma mark -
 #pragma mark the user's work, kept through an update
 
 //	A later version takes the place of the program's file, and what the user has made is kept apart from that file.  The
@@ -6029,7 +6120,8 @@ static void WatchLayouts(void)
 		{theLong,				"the save panels",			TestSavePanels},
 		{theFirst,				"the user's work",			TestLeaveWork},		//	(the last one, so that nothing changes after it)
 		{theNext,				"the user's work",			TestWorkIsThere},	//	(the first one)
-		{theNext,				"the next launch",			TestSecondLaunch}
+		{theNext,				"the next launch",			TestSecondLaunch},
+		{theNext,				"the full screen",			TestFullScreen}
 	};
 	NSDictionary	*theArguments	= [[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain];
 	id				theFolder		= [theArguments objectForKey:@"ExplanationsTestFolder"];

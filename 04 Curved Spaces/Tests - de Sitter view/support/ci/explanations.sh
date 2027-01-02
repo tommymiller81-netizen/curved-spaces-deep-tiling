@@ -155,6 +155,16 @@ launch()	#	<its number> <the most seconds that it may take> <the program>
 			take_screen_away
 			echo "explanations:  the larger screen is gone after $theSeconds seconds"
 		fi
+		if [ -f "$FOLDER/finder.front" ]	#	(as Command-Tab does:  another program, and then this one again)
+		then
+			rm -f "$FOLDER/finder.front"
+			osascript -e 'tell application "Finder" to activate'
+		fi
+		if [ -f "$FOLDER/program.front" ]
+		then
+			rm -f "$FOLDER/program.front"
+			open "$theApp"
+		fi
 		sleep 0.2
 		theSeconds=$((SECONDS - theStart))
 	done
@@ -268,7 +278,7 @@ else
 	&& plutil -replace CFBundleShortVersionString -string "99.0" "$NEWER/Contents/Info.plist" \
 	&& codesign --force --sign - --timestamp=none "$NEWER"
 	then
-		launch 2 240 "$NEWER"
+		launch 2 360 "$NEWER"
 	else
 		echo "explanations:  the copy with a later version couldn't be made" | tee "$FOLDER/program-output-2.txt"
 	fi

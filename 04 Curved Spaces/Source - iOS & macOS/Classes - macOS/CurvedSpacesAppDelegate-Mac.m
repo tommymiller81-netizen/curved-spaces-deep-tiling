@@ -84,7 +84,8 @@ static bool IsTestLaunch(void)
 
 @implementation CurvedSpacesAppDelegate
 {
-	NSMenuItem	*itsNewerVersionItem;	//	version 6.3.16:  in the program's menu, hidden unless a newer version is out
+	NSMenuItem		*itsNewerVersionItem;	//	version 6.3.16:  in the program's menu, hidden unless a newer version is out
+	__weak NSWindow	*itsWindowInUse;		//	version 6.3.18:  the main window or the Deep Field window, as the program went behind another one
 }
 
 
@@ -163,6 +164,37 @@ static bool IsTestLaunch(void)
 	//	Modified November 2026 (version 6):  How to Fly opens at every launch,
 	//	just after the Deep Tiling panel, beside it.
 	[self performSelector:@selector(showHowToFlyAtLaunch) withObject:nil afterDelay:0.75];
+}
+
+- (void)applicationWillResignActive:(NSNotification *)aNotification
+{
+	//	Added January 2027 (version 6.3.18):  see -applicationDidBecomeActive:.  (None of the program's panels is ever
+	//	the Mac's "main window", whichever has the keyboard.)
+	UNUSED_PARAMETER(aNotification);
+
+	itsWindowInUse = [NSApp mainWindow];
+}
+
+- (void)applicationDidBecomeActive:(NSNotification *)aNotification
+{
+	//	Added January 2027 (version 6.3.18).
+	//
+	//	A window that fills the screen has a Space of its own.  When the program comes back from behind another one, the Mac
+	//	goes to the Space of the window that gets the keyboard.  But How to Fly and the panels, which hide while the program
+	//	is behind, show again in the Space that is in sight, and when one of them gets the keyboard, the Mac stays there:
+	//	up to version 6.3.17 one saw How to Fly, and no view.  Now the view's window takes the keyboard then.
+	UNUSED_PARAMETER(aNotification);
+
+	[[NSRunLoop mainRunLoop] performInModes:@[NSRunLoopCommonModes] block:^	//	(once the Mac has made its choice)
+	{
+		NSWindow	*theWindow	= self->itsWindowInUse;
+
+		if ([NSApp isActive] && [[NSApp keyWindow] hidesOnDeactivate]	//	(so that one wasn't there to be clicked)
+		 && ([theWindow styleMask] & NSWindowStyleMaskFullScreen) && [theWindow isVisible] && ! [theWindow isOnActiveSpace])
+		{
+			[theWindow makeKeyAndOrderFront:nil];
+		}
+	}];
 }
 
 - (void)addPreferences
@@ -329,6 +361,7 @@ static bool IsTestLaunch(void)
 	theWindow = [self helpWindow];
 	if (theNewFlag && theWindow != nil)	//	version 6.3.18:  in the plain round look
 	{
+		[(NSPanel *)theWindow setBecomesKeyOnlyIfNeeded:YES];	//	as the other panels:  only a click in its page gives it the keyboard
 		SetPlainLook(theWindow);
 		for (NSView *theView in [[theWindow contentView] subviews])
 			if ([theView isKindOfClass:[WKWebView class]])
