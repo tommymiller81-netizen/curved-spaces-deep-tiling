@@ -499,9 +499,6 @@ static NSSize TextSize(
 #pragma mark -
 #pragma mark the explainer
 
-bool	gOldWheel	= false,	//	(the experiment)
-		gOldHeld	= false;
-
 @implementation CurvedSpacesExplainer
 {
 	NSTimer						*itsTimer,
@@ -521,8 +518,6 @@ bool	gOldWheel	= false,	//	(the experiment)
 	NSMenuItem					*itsHighlightedItem;
 	NSTimeInterval				itsHighlightTime;
 	bool						itsMenuBoxFlag;	//	does the box explain a menu's item?
-
-	__weak NSScrollView			*itsScrolling;	//	what two fingers on a trackpad scroll, or the scroll bar (version 6.3.18)
 
 	__weak NSMenuItem			*itsHelpMenuItem;	//	Help : Hover Explanations
 }
@@ -583,8 +578,6 @@ bool	gOldWheel	= false,	//	(the experiment)
 	[theCenter addObserver:self selector:@selector(programDidChangeState:) name:NSApplicationDidResignActiveNotification object:nil];
 	[theCenter addObserver:self selector:@selector(menuBegins:) name:NSMenuDidBeginTrackingNotification object:nil];
 	[theCenter addObserver:self selector:@selector(menuEnds:) name:NSMenuDidEndTrackingNotification object:nil];
-	[theCenter addObserver:self selector:@selector(scrollBegins:) name:NSScrollViewWillStartLiveScrollNotification object:nil];
-	[theCenter addObserver:self selector:@selector(scrollEnds:) name:NSScrollViewDidEndLiveScrollNotification object:nil];
 	[self programDidChangeState:nil];
 }
 
@@ -715,9 +708,10 @@ bool	gOldWheel	= false,	//	(the experiment)
 				 || theKey.itsKey == KEY_UP_ARROW   || theKey.itsKey == KEY_DOWN_ARROW) ? PressMovingKey : PressOtherKey);
 	}
 
-	//	Fingers that only rest on a trackpad, or lift from it, hide nothing.  Nor does a list that runs on by itself
-	//	afterwards:  that takes a second or two, and by then the pointer may rest on a button.  (Version 6.3.18.)
-	if ( ! gOldWheel && [anEvent type] == NSEventTypeScrollWheel
+	//	Fingers that only rest on a trackpad, or lift from it, hide nothing.  Nor do the steps by which the Mac goes on
+	//	afterwards, where the view's zoom runs on for a second or two:  by then the pointer may rest on a button.  (Version
+	//	6.3.18.  Of a list's steps only the first comes here.  The Mac does the rest by itself.)
+	if ([anEvent type] == NSEventTypeScrollWheel
 	 && ([anEvent momentumPhase] != NSEventPhaseNone
 	  || ([anEvent phase] != NSEventPhaseNone && ([anEvent phase] & (NSEventPhaseBegan | NSEventPhaseChanged)) == 0)))
 	{
@@ -769,8 +763,7 @@ bool	gOldWheel	= false,	//	(the experiment)
 	theMoment.itsActiveFlag	= ([self isOn] && [NSApp isActive] && ! [NSApp isHidden]);
 	theMoment.itsHeldFlag	= ([NSEvent pressedMouseButtons] != 0
 							|| itsOpenMenu != nil
-							|| ((gOldHeld || itsScrolling == nil)		//	(what runs on by itself isn't held)
-							 && [[[NSRunLoop currentRunLoop] currentMode] isEqualToString:NSEventTrackingRunLoopMode]));
+							|| [[[NSRunLoop currentRunLoop] currentMode] isEqualToString:NSEventTrackingRunLoopMode]);
 	theMoment.itsPointerX	= thePointer.x;
 	theMoment.itsPointerY	= thePointer.y;
 	thePointerText			= ExplanationOfView(ViewAtPoint(thePointer), thePointer, false, &theMoment.itsPointerControl);
@@ -823,20 +816,6 @@ bool	gOldWheel	= false,	//	(the experiment)
 	[itsBox hide];
 	itsShownControl	= NO_EXPLAINED_CONTROL;
 	itsMenuBoxFlag	= false;
-}
-
-
-#pragma mark scrolling
-
-- (void)scrollBegins:(NSNotification *)aNotification
-{
-	itsScrolling = [aNotification object];
-}
-
-- (void)scrollEnds:(NSNotification *)aNotification	//	once the contents have come to rest
-{
-	if ([aNotification object] == itsScrolling)
-		itsScrolling = nil;
 }
 
 

@@ -1729,8 +1729,7 @@ typedef struct
 	double	itsTime,
 			itsPlace;		//	how far the contents have moved, in points
 	bool	itsFirstFlag,	//	does what lies under the fingers explain itself?
-			itsSecondFlag,	//	does what the pointer goes to?
-			itsModeFlag;	//	is the run loop in the mode in which it follows the mouse over a button or a menu?
+			itsSecondFlag;	//	does what the pointer goes to?
 } FingerMoment;
 
 static NSString		*gFingers		= nil;	//	the folder where trackpad.m waits to be asked
@@ -1746,8 +1745,8 @@ static bool FingersHaveLifted(void)
 
 //	Has the fingers do what trackpad.m reads in someSteps, and notes in each hundredth of a second how far that has moved the
 //	contents, and what explains itself.  If aPoint isn't (0, 0), the pointer goes there as soon as aRunOnFlag says that the
-//	contents run on by themselves.  A timer does all this, since the Mac may come back to the test only when they have come
-//	to rest.  Gives the tool's answer:  0, 3 where the Mac doesn't let it scroll, or -1 if none came.
+//	contents run on by themselves.  A timer does all this, whatever the Mac does meanwhile.  Gives the tool's answer:  0, 3
+//	where the Mac doesn't let it scroll, or -1 if none came.
 static int MoveFingers(NSString *someSteps, double (^aPlace)(void), NSString *aText, bool (^aRunOnFlag)(void), NSPoint aPoint, NSString *aSecondText)
 {
 	NSFileManager	*theFiles	= [NSFileManager defaultManager];
@@ -1770,7 +1769,6 @@ static int MoveFingers(NSString *someSteps, double (^aPlace)(void), NSString *aT
 		theMoment.itsPlace		= aPlace();
 		theMoment.itsFirstFlag	= [[Explainer() shownExplanation] isEqualToString:aText];
 		theMoment.itsSecondFlag	= (aSecondText != nil && [[Explainer() shownExplanation] isEqualToString:aSecondText]);
-		theMoment.itsModeFlag	= [[[NSRunLoop currentRunLoop] currentMode] isEqualToString:NSEventTrackingRunLoopMode];
 		if (gNumMoments > 0 && theMoment.itsPlace != gMoments[gNumMoments - 1].itsPlace)
 			gLastMove = theMoment.itsTime;
 		if (gNumMoments < sizeof(gMoments) / sizeof(gMoments[0]))
@@ -1815,66 +1813,22 @@ static void CheckMeanwhile(const char *aWhere, double aTimeToRunOn)
 {
 	unsigned int	i,
 					theNumAll,
-					theNumShown,
-					theNumInMode	= 0;
-	double			theTime			= -1.0;
+					theNumShown;
+	double			theTime		= -1.0;
 
 	CHECK(gPointerTime >= 0.0, @"%s:  the contents run on once the fingers have lifted", aWhere);
 	if (gPointerTime < 0.0)
 		return;
-	for (i = 0; i < gNumMoments; i++)
-	{
-		if (gMoments[i].itsModeFlag)
-			theNumInMode++;
-		if (theTime < 0.0 && gMoments[i].itsTime > gPointerTime && gMoments[i].itsSecondFlag)
+	for (i = 0; i < gNumMoments && theTime < 0.0; i++)
+		if (gMoments[i].itsTime > gPointerTime && gMoments[i].itsSecondFlag)
 			theTime = gMoments[i].itsTime - gPointerTime;
-	}
-	printf("    %s:  they ran on for another %.2f s, and the explanation came after %.3f s (%u looks, %u of them in the mode that follows the mouse)\n",
-		aWhere, gLastMove - gPointerTime, theTime, gNumMoments, theNumInMode);
+	printf("    %s:  they ran on for another %.2f s, and the explanation came after %.3f s\n", aWhere, gLastMove - gPointerTime, theTime);
 	CHECK(gLastMove - gPointerTime >= aTimeToRunOn, @"%s:  they still run on for a while (%.2f s)", aWhere, gLastMove - gPointerTime);
 	CHECK(theTime >= 0.47 && theTime <= 1.0, @"%s:  the explanation comes after half a second all the same (%.3f)", aWhere, theTime);
 	if (theTime >= 0.0)
 	{
 		theNumShown = NumLooks(true, gPointerTime + theTime, Now(), &theNumAll);
 		CHECK(theNumShown == theNumAll, @"%s:  and it stays (at %u of %u looks)", aWhere, theNumShown, theNumAll);
-	}
-}
-
-extern bool	gOldWheel,
-			gOldHeld;
-
-static void TestSpeeds(void)	//	(the experiment)
-{
-	NSScrollView	*theScroll	= [gTable enclosingScrollView];
-	NSClipView		*theClip	= [theScroll contentView];
-	static const char * const	theFlicks[]	= {"20 30 30 30 30 30", "40 60 60 60 60 60", "100 150 150 150 150 150", "200 400 400 400 400 400"};
-	size_t			i;
-
-	for (i = 0; i < 4; i++)
-	{
-		__block double	theLifted		= -1.0,
-						thePlaceThen	= 0.0;
-		const double	theStart		= Now(),
-						theFirstPlace	= [theClip bounds].origin.y;
-		unsigned int	j;
-		NSMutableString	*theSeries	= [NSMutableString string];
-		int				theStatus;
-
-		PutPointer(MiddleOf(theScroll));
-		theStatus = MoveFingers(@(theFlicks[i]), ^double
-		{
-			if (theLifted < 0.0 && Now() > theStart + 0.03 && FingersHaveLifted())
-			{
-				theLifted		= Now();
-				thePlaceThen	= [theClip bounds].origin.y;
-			}
-			return [theClip bounds].origin.y;
-		}, @"", nil, NSZeroPoint, nil);
-		for (j = 1; j < gNumMoments; j++)
-			if (gMoments[j].itsPlace != gMoments[j - 1].itsPlace)
-				[theSeries appendFormat:@" %.0f:%.0f", 1000.0*(gMoments[j].itsTime - theStart), gMoments[j].itsPlace - theFirstPlace];
-		printf("    speed %s:  %d, lifted after %.3f s at %.0f points, and ran on for %.2f s and %.0f points\n      %s\n", theFlicks[i], theStatus,
-			theLifted - theStart, thePlaceThen - theFirstPlace, gLastMove - theLifted, [theClip bounds].origin.y - thePlaceThen, [theSeries UTF8String]);
 	}
 }
 
@@ -1901,7 +1855,6 @@ static void TestFingers(void)
 	int				theStatus;
 
 	printf("14.  Two fingers on a trackpad\n");
-	printf("    (the scroll bars show %s)\n", ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
 	gStep = "two fingers on a trackpad";
 	if (gFingers == nil)
 	{
@@ -1973,11 +1926,8 @@ static void TestFingers(void)
 		CHECK(theStatus == 0, @"the tool answers after the fourth flick (%d)", theStatus);
 		CHECK(theWheel->itsPlace >= 400.0, @"each step comes to it (%u of them by themselves, %g points in all)", theWheel->itsNumOwnSteps, theWheel->itsPlace);
 		CheckMeanwhile("a button while a picture runs on", 1.1);
-		if ( ! gOldWheel && ! gOldHeld)
-			TestSpeeds();
 	}
 
-	printf("    (then the scroll bars show %s)\n", ([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));
 	[theWheel removeFromSuperview];
 	gNumRows = NUM_ROWS;
 	[gTable reloadData];
@@ -1995,8 +1945,7 @@ int main(int argc, const char *argv[])
 	{
 		NSString	*thePictures	= nil,
 					*theDomain		= [[NSBundle mainBundle] bundleIdentifier];
-		bool		theTabKeyFlag	= false,
-					theOnlyFlag		= false;
+		bool		theTabKeyFlag	= false;
 		int			i;
 
 		for (i = 1; i < argc; i++)
@@ -2006,15 +1955,6 @@ int main(int argc, const char *argv[])
 			else
 			if (strcmp(argv[i], "--fingers") == 0 && i + 1 < argc)
 				gFingers = @(argv[++i]);
-			else
-			if (strcmp(argv[i], "--only-fingers") == 0)
-				theOnlyFlag = true;
-			else
-			if (strcmp(argv[i], "--old-wheel") == 0)
-				gOldWheel = true;
-			else
-			if (strcmp(argv[i], "--old-held") == 0)
-				gOldHeld = true;
 			else
 			if (strcmp(argv[i], "--tab-key") == 0)
 				theTabKeyFlag = true;
@@ -2067,12 +2007,6 @@ int main(int argc, const char *argv[])
 		MakeWindow();
 		[Explainer() start];
 
-		if (theOnlyFlag)
-		{
-			printf("ONLY THE FINGERS, with the old way for the wheel:  %d, and for what is held:  %d\n", gOldWheel, gOldHeld);
-			TestFingers();
-		}
-		else
 		if (theTabKeyFlag)
 			TestTabKey(true);
 		else

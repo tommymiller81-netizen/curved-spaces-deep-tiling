@@ -170,10 +170,6 @@ run()	#	<the test's arguments>:  sets theStatus
 }
 
 run "${ARGUMENTS[@]}"
-run "${ARGUMENTS[@]}" --only-fingers
-run "${ARGUMENTS[@]}" --only-fingers --old-wheel
-run "${ARGUMENTS[@]}" --only-fingers --old-held
-run "${ARGUMENTS[@]}" --only-fingers --old-wheel --old-held
 
 #	Which controls the Tab key reaches is the whole Mac's setting, so only GitHub's Mac, which
 #	nobody uses, tests the other one too:  with KEYBOARD_NAVIGATION set, the script turns the

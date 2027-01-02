@@ -2230,6 +2230,19 @@ What the tests check
     scroll bars that always show and with those that come and go.  In a real
     scroll view of that size the contents must show their whole width wherever
     the room has it, and their whole height.
+    (14) Two fingers on a trackpad, since version 6.3.18.  A small tool
+    (support/mac/trackpad.m) does what the Mac makes of such fingers, which not
+    every program may;  where the Mac doesn't let it, this part makes no checks
+    and says so.  Fingers that only rest on the trackpad must hide nothing.
+    Fingers that scroll a list must hide its explanation, and it must stay away
+    while the pointer rests.  Once they have lifted, the list runs on by itself
+    for about a second.  If the pointer goes to a button meanwhile, or moves on
+    the list, what lies there must explain itself after half a second as
+    always, and go on showing.  The same is done with a picture that takes the
+    wheel itself, as the program's main view does, whose zoom runs on.  (At
+    first each step by which that ran on counted as a scroll by hand, which
+    hides every explanation, and so did fingers that only rested.  In a list
+    the Mac makes those steps by itself, and the program sees only the first.)
 
     On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,431 checks passed,
     and all 32 of the second run.  The explanations came 0.53 to 0.60 seconds
@@ -2684,6 +2697,15 @@ What the tests check
     pixels within 3.5 seconds once the Mac lets it.  In all that the test did
     before, the program must never have given in, and neither may it when a
     button is moved 50 times in a row, or the window takes 50 sizes at once.
+
+    (12) A page and a list, at 125 and at 100 percent, must follow two fingers
+    on a trackpad (see test 26):  slowly, with a flick, and with three short
+    ones in quick succession.  They must never jump back, and after a flick run
+    on once the fingers have lifted.  At the top and at the end they must give
+    way a little, and spring back to exactly where they were.  All the while
+    they must stand on whole pixels.  (An experiment did the same with the
+    Mac's own clip view.  It moves in the same way, but at 125 percent it
+    leaves a page's buttons between the pixels.)
 
     It writes six pictures of all the controls into the job's log, in dark and
     in light and in each size (see "Tests on GitHub").  Its first run there,
@@ -3920,7 +3942,10 @@ until it is fixed.
         with it.
     -   Scroll in the panel (All tabs at once), in My Notes, in Saved Views,
         in the Downloads window and in the list of keys:  nothing blurs, jumps
-        or leaves traces behind.  Drag a slider while you fly:  the knob stays
+        or leaves traces behind.  After a flick on a trackpad or a Magic Mouse
+        the list runs on and springs back at its ends, as in other programs.
+        A button that you point at meanwhile explains itself, also while the
+        view's zoom runs on.  Drag a slider while you fly:  the knob stays
         under the pointer, and the view follows.
     -   Go through a window with the Tab key, with Keyboard navigation on in
         the Mac's own settings (Keyboard):  a ring shows where you are, and
@@ -4050,6 +4075,9 @@ support/mac/test-round-controls.sh
                                 builds and runs test 33
 support/mac/larger-screen.m     makes a larger screen for test 27 (macOS;
                                 since version 6.3.18)
+support/mac/trackpad.m          scrolls as two fingers on a trackpad do, for
+                                the tests 26 and 33 (macOS;  since version
+                                6.3.18)
 support/ci/report.sh            turns a step's output into a summary on
                                 GitHub
 support/ci/check-icon.sh        checks the built program's icon file (macOS;
