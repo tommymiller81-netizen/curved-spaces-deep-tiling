@@ -308,6 +308,21 @@
 	CVPixelBufferRelease(thePixelBuffer);
 }
 
+- (void)pauseAnimation
+{
+	//	Added January 2027 (version 6.3.18):  the view stands still while another program is in front or the window is in the
+	//	Dock.  A recording waits meanwhile, or the movie would show the view standing still for as long.
+	[super pauseAnimation];	//	(it waits for the frame that is being drawn, if any)
+	[[self movieRecorder] pauseAtTime:CACurrentMediaTime()];
+}
+
+- (void)resumeAnimation
+{
+	//	Added January 2027 (version 6.3.18).
+	[[self movieRecorder] resumeAtTime:CACurrentMediaTime()];
+	[super resumeAnimation];
+}
+
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gestureRecognizer
 	shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)otherGestureRecognizer
 {

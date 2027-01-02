@@ -17,9 +17,11 @@
 	AVAssetWriterInput						*itsInput;
 	AVAssetWriterInputPixelBufferAdaptor	*itsAdaptor;
 	bool									itsStartedFlag,
+											itsPausedFlag,		//	version 6.3.18
 											itsFinishingFlag;
 	double									itsFirstTime,
-											itsLastTime;
+											itsPauseStart,		//	version 6.3.18
+											itsPausedSeconds;	//	of all pauses that are over
 	CFStringRef								itsTransferFunction;
 }
 
@@ -160,7 +162,8 @@
 	{
 		if (itsFinishingFlag || [itsWriter status] != AVAssetWriterStatusWriting)
 			return false;
-		if (itsStartedFlag && aTime - itsLastTime < (1.0 / MOVIE_MAX_FRAME_RATE) * 0.98)
+		[self resumeAtTime:aTime];	//	version 6.3.18:  the view draws again
+		if (itsStartedFlag && [self movieTimeAt:aTime] - _recordedSeconds < (1.0 / MOVIE_MAX_FRAME_RATE) * 0.98)
 			return false;	//	at most 30 a second (the 2% leaves room for a 60 Hz display's jitter)
 		if ( ! [itsInput isReadyForMoreMediaData] )
 		{
@@ -190,7 +193,7 @@
 
 - (bool)appendPixelBuffer:(CVPixelBufferRef)aPixelBuffer atTime:(double)aTime
 {
-	CMTime	theTime;
+	double	theMovieTime;
 
 	@synchronized (self)
 	{
@@ -203,19 +206,67 @@
 			itsStartedFlag	= true;
 		}
 		else
-		if (aTime <= itsLastTime)	//	time stamps must increase
+		if ([self movieTimeAt:aTime] <= _recordedSeconds)	//	time stamps must increase
 			return false;
 
-		theTime = CMTimeMakeWithSeconds(aTime - itsFirstTime, MOVIE_TIMESCALE);
-		if ( ! [itsInput isReadyForMoreMediaData] || ! [itsAdaptor appendPixelBuffer:aPixelBuffer withPresentationTime:theTime] )
+		theMovieTime = [self movieTimeAt:aTime];
+		if ( ! [itsInput isReadyForMoreMediaData]
+		 || ! [itsAdaptor appendPixelBuffer:aPixelBuffer withPresentationTime:CMTimeMakeWithSeconds(theMovieTime, MOVIE_TIMESCALE)] )
 		{
 			_framesDropped++;
 			return false;
 		}
-		itsLastTime		= aTime;
 		_framesWritten++;
-		_recordedSeconds = aTime - itsFirstTime;
+		_recordedSeconds = theMovieTime;
 		return true;
+	}
+}
+
+- (double)movieTimeAt:(double)aTime
+{
+	//	Added January 2027 (version 6.3.18).  How far into the movie aTime is:  from its first frame, without the pauses.
+	//	(Call it with the recorder locked.)
+	if ( ! itsStartedFlag )
+		return 0.0;
+	return (itsPausedFlag ? itsPauseStart : aTime) - itsFirstTime - itsPausedSeconds;
+}
+
+- (void)pauseAtTime:(double)aTime
+{
+	@synchronized (self)
+	{
+		if (itsPausedFlag)
+			return;
+		itsPauseStart	= (itsStartedFlag ? fmax(aTime, itsFirstTime + itsPausedSeconds + _recordedSeconds) : aTime);	//	(not before the last frame)
+		itsPausedFlag	= true;
+	}
+}
+
+- (void)resumeAtTime:(double)aTime
+{
+	@synchronized (self)
+	{
+		if ( ! itsPausedFlag )
+			return;
+		if (itsStartedFlag)
+			itsPausedSeconds += fmax(aTime - itsPauseStart, 0.0);
+		itsPausedFlag = false;
+	}
+}
+
+- (bool)paused
+{
+	@synchronized (self)
+	{
+		return itsPausedFlag;
+	}
+}
+
+- (double)secondsAtTime:(double)aTime
+{
+	@synchronized (self)
+	{
+		return fmax([self movieTimeAt:aTime], _recordedSeconds);
 	}
 }
 
@@ -240,6 +291,7 @@
 {
 	//	The movie ends at aTime (on the clock of the frames' times), so a view that stood still
 	//	at the end stays in the movie until then; aTime < 0 ends it one frame after the last frame.
+	//	(Version 6.3.18:  in a pause it ends where the pause began.)
 	AVAssetWriter	*theWriter;
 
 	@synchronized (self)
@@ -259,7 +311,7 @@
 		}
 		[itsInput markAsFinished];
 		[theWriter endSessionAtSourceTime:CMTimeMakeWithSeconds(
-			fmax(_recordedSeconds + 1.0 / MOVIE_MAX_FRAME_RATE, aTime >= 0.0 ? aTime - itsFirstTime : 0.0), MOVIE_TIMESCALE)];
+			fmax(_recordedSeconds + 1.0 / MOVIE_MAX_FRAME_RATE, aTime >= 0.0 ? [self movieTimeAt:aTime] : 0.0), MOVIE_TIMESCALE)];
 	}
 	[theWriter finishWritingWithCompletionHandler:^{
 		if (aCompletionHandler != nil)

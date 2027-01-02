@@ -13120,16 +13120,38 @@ static NSString *FillPopoverTitle(
 - (void)refreshRecordingTitle
 {
 	//	Added November 2026 (version 6):  while recording, the title shows the time recorded so far.
+	//	Modified January 2027 (version 6.3.18):  it goes on while the view stands still, as the movie does, and when the
+	//	recording waits, since another program is in front, the title says so.
 	NSString		*theTitle	= [self baseWindowTitle];
 	unsigned int	s;
 
 	if (itsMovieRecorder != nil)
 	{
-		s = (unsigned int) floor([itsMovieRecorder recordedSeconds]);
-		theTitle = [theTitle stringByAppendingFormat:@"  —  ● Recording %u:%02u", s / 60, s % 60];
+		s = (unsigned int) floor([itsMovieRecorder secondsAtTime:CACurrentMediaTime()]);
+		if ([itsMovieRecorder paused])
+			theTitle = [theTitle stringByAppendingFormat:@"  —  Recording paused at %u:%02u", s / 60, s % 60];
+		else
+			theTitle = [theTitle stringByAppendingFormat:@"  —  ● Recording %u:%02u", s / 60, s % 60];
 	}
 	if ( ! [[itsWindow title] isEqualToString:theTitle] )
 		[itsWindow setTitle:theTitle];
+	[self keepAwakeForRecording];
+}
+
+- (void)keepAwakeForRecording
+{
+	//	Added January 2027 (version 6.3.18):  while a movie records, the Mac neither turns its screen off nor falls asleep by
+	//	itself, even if nobody touches it, as on a long flight at one speed.  While the recording waits, the Mac may.
+	const bool	theFlag	= (itsMovieRecorder != nil && ! [itsMovieRecorder paused]);
+
+	if (theFlag && itsRecordingActivity == nil)
+		itsRecordingActivity = [[NSProcessInfo processInfo]
+			beginActivityWithOptions:(NSActivityUserInitiated | NSActivityIdleDisplaySleepDisabled) reason:@"Recording a movie"];
+	if ( ! theFlag && itsRecordingActivity != nil)
+	{
+		[[NSProcessInfo processInfo] endActivity:itsRecordingActivity];
+		itsRecordingActivity = nil;
+	}
 }
 
 - (void)commandRecordVideo:(id)sender
@@ -13215,11 +13237,6 @@ static NSString *FillPopoverTitle(
 		}
 		self->itsMovieRecorder = theRecorder;
 
-		//	Added January 2027 (version 6.3.18):  while a movie records, the Mac neither turns its screen off nor falls
-		//	asleep by itself, even if nobody touches it, as on a long flight at one speed.
-		self->itsRecordingActivity = [[NSProcessInfo processInfo]
-			beginActivityWithOptions:(NSActivityUserInitiated | NSActivityIdleDisplaySleepDisabled) reason:@"Recording a movie"];
-
 		[self applyNoteHold];	//	version 6.3.17
 		[[CurvedSpacesNotebook sharedNotebook] motionDidChange];
 		[self->itsCurvedSpacesView setMovieRecorder:theRecorder];
@@ -13246,11 +13263,6 @@ static NSString *FillPopoverTitle(
 
 	[itsCurvedSpacesView setMovieRecorder:nil];	//	no more frames
 	itsMovieRecorder = nil;
-	if (itsRecordingActivity != nil)	//	version 6.3.18
-	{
-		[[NSProcessInfo processInfo] endActivity:itsRecordingActivity];
-		itsRecordingActivity = nil;
-	}
 	[self applyNoteHold];	//	version 6.3.17
 	[[CurvedSpacesNotebook sharedNotebook] motionDidChange];
 	[self refreshRecordingTitle];

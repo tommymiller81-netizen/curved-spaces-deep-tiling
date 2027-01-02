@@ -7,6 +7,9 @@
 //	and later (ITU-R 709 before), and the 709 YCbCr matrix.
 //	Thread-safe:  the frames may come from the display link's thread,
 //	-finishWithCompletion: from the main thread.
+//
+//	Modified January 2027 (version 6.3.18):  the recording waits while the view doesn't draw, as when another program is in
+//	front.  The movie leaves that time out.  (Before, it showed the view standing still for as long.)
 
 #import <Foundation/Foundation.h>
 #import <CoreVideo/CoreVideo.h>
@@ -19,7 +22,8 @@
 									height,
 									framesWritten,
 									framesDropped;
-@property (readonly) double			recordedSeconds;	//	from the first frame to the latest
+@property (readonly) double			recordedSeconds;	//	from the first frame to the latest, without the pauses
+@property (readonly) bool			paused;				//	(version 6.3.18)
 @property (readonly) bool			failed;				//	(version 6.3.18)  true once the file can't be written any more, as on a full disk
 @property (readonly) double			secondsKept;		//	(version 6.3.18)  of a movie that failed:  how much of it can be played all the same
 @property (readonly) NSURL			*fileURL;
@@ -33,6 +37,9 @@
 - (bool)wantsFrameAtTime:(double)aTime;			//	in seconds, any clock that runs at real speed
 - (CVPixelBufferRef)newPixelBuffer;				//	BGRA, tagged Display P3; the caller fills it, then appends it or releases it
 - (bool)appendPixelBuffer:(CVPixelBufferRef)aPixelBuffer atTime:(double)aTime;	//	doesn't take ownership
+- (void)pauseAtTime:(double)aTime;				//	(version 6.3.18)  the movie goes on where it is now, at the next frame or
+- (void)resumeAtTime:(double)aTime;				//		when it's told to
+- (double)secondsAtTime:(double)aTime;			//	(version 6.3.18)  how long the movie would be if it ended at aTime
 - (void)finishWithCompletion:(void (^)(NSError *anError))aCompletionHandler;	//	ends one frame after the last frame
 - (void)finishAtTime:(double)aTime completion:(void (^)(NSError *anError))aCompletionHandler;	//	ends at aTime
 

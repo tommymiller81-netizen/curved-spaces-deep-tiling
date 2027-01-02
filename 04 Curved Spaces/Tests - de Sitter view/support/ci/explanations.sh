@@ -9,12 +9,12 @@
 #	box until its explanation shows, clicks every on/off button twice and compares all
 #	settings, windows and the view before and after, and makes every choice on the
 #	Preferences page.  It looks at every window's layout in each size of the buttons and
-#	letters (since version 6.3.18).  It records a movie, for which this script presses the
-#	Return key in the Mac's own save panel, when it finds the file "return.key" (since
-#	version 6.3.18).  It writes notes too, in a folder and with a clipboard of the test's
-#	own.  At the end it leaves some work behind:  a place in a space, with
-#	settings of its own, a saved view, a key, a note, and words in the note window, which
-#	is open when the program quits.
+#	letters (since version 6.3.18).  It records a movie:  this script presses the Return key
+#	for it in the Mac's own save panel, when it finds the file "return.key", and brings the
+#	Finder to the front for a while (since version 6.3.18).  It writes notes too, in a
+#	folder and with a clipboard of the test's own.  At the end it leaves some work behind:
+#	a place in a space, with settings of its own, a saved view, a key, a note, and words in
+#	the note window, which is open when the program quits.
 #
 #	The next launch is made with -ExplanationsTestStage 2, as after an update, by a copy of
 #	the program that says it is a later version (since version 6.3.16).  It must find the

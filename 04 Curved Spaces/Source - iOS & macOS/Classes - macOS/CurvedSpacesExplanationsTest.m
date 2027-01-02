@@ -5686,11 +5686,13 @@ static void AskScript(NSString *aRequest)	//	explanations.sh looks for it five t
 //	Export > Record Video… records a movie, and the same item, which reads Stop Recording meanwhile, ends it.  The save
 //	panel is the Mac's own, which TestSavePanels() only closes.  Here it gets a press of the Return key for once, the view
 //	flies, and the finished movie is read back.  (Test 35 tries the movies themselves, of both sizes and on a full disk.)
+//	In the middle the Finder is in front for a while:  the view stands still then, and the movie must leave that time out.
 //
 //	That panel belongs to another program of the Mac's.  It takes no key from this one, and once it shows, no other folder
 //	or name either.  So it gets its folder beforehand, as the one used last, and explanations.sh presses the key.
 
 #define MOVIE_LENGTH		4.0		//	seconds
+#define MOVIE_WAITS			5.0
 #define MAC_LAST_FOLDER		@"NSNavLastRootDirectory"
 
 static bool MacStaysAwake(void)	//	for the sake of a movie, as the Mac's own list of reasons tells
@@ -5733,7 +5735,7 @@ static NSData *SomePixels(CVPixelBufferRef aFrame)	//	how green 400 of them are,
 	return theData;
 }
 
-static void CheckRecordedMovie(NSURL *aFile)
+static void CheckRecordedMovie(NSURL *aFile, double aLength)
 {
 	AVURLAsset					*theMovie	= [AVURLAsset URLAssetWithURL:aFile options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
 	AVAssetTrack				*theTrack;
@@ -5757,7 +5759,7 @@ static void CheckRecordedMovie(NSURL *aFile)
 	theLength = CMTimeGetSeconds([theMovie duration]);
 	CHECK(fabs([theTrack naturalSize].width - theSize.width) < 0.5 && fabs([theTrack naturalSize].height - theSize.height) < 0.5,
 		@"it is as large as the view's shape wants it (%g x %g, and not %g x %g)", [theTrack naturalSize].width, [theTrack naturalSize].height, theSize.width, theSize.height);
-	CHECK(theLength > MOVIE_LENGTH - 0.5 && theLength < MOVIE_LENGTH + 6.0, @"it lasts as long as it was recorded (%.2f seconds)", theLength);
+	CHECK(fabs(theLength - aLength) < 0.5 * MOVIE_WAITS, @"it lasts as long as it was recorded, without the time in which it waited (%.2f seconds, by the clock %.2f)", theLength, aLength);
 
 	theReader	= [AVAssetReader assetReaderWithAsset:theMovie error:NULL];
 	theOutput	= [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:theTrack outputSettings:@{(id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
@@ -5792,6 +5794,9 @@ static void TestRecording(void)
 	NSURL						*theFile;
 	NSSavePanel					*thePanel;
 	CurvedSpacesMovieRecorder	*theRecorder;
+	double						theStart,
+								theWait,
+								theLength;
 
 	gWhere = @"a movie of the view";
 	HidePanels(true);
@@ -5811,7 +5816,8 @@ static void TestRecording(void)
 	AskScript(@"return.key");
 	CHECK(WaitUntil(20.0, ^bool(void) { return [gController valueForKey:@"itsMovieRecorder"] != nil && [MainWindow() attachedSheet] == nil; }),
 		@"the key Return presses its button, and the recording begins");
-	theRecorder = [gController valueForKey:@"itsMovieRecorder"];
+	theStart	= Now();
+	theRecorder	= [gController valueForKey:@"itsMovieRecorder"];
 	if (theRecorder == nil && thePanel != nil && [MainWindow() attachedSheet] == thePanel)	//	(so that it isn't in the way of what follows)
 	{
 		[thePanel cancel:nil];
@@ -5831,11 +5837,24 @@ static void TestRecording(void)
 		RunFor(0.5 * MOVIE_LENGTH);
 		[[theItem menu] update];
 		CHECK([[theItem title] isEqualToString:@"Stop Recording"], @"the menu's item has another name meanwhile (“%@”)", [theItem title]);
-		CHECK([[MainWindow() title] containsString:@"● Recording 0:0"], @"the window's title shows the time (“%@”)", [MainWindow() title]);
+		CHECK([[MainWindow() title] containsString:@"● Recording 0:"], @"the window's title shows the time (“%@”)", [MainWindow() title]);
 		CHECK(MacStaysAwake(), @"the Mac keeps its screen on meanwhile");
 		WritePicture(@"look-recording.jpg", MainWindow());
-		RunFor(0.5 * MOVIE_LENGTH);
 
+		AskScript(@"finder.front");
+		CHECK(WaitUntil(20.0, ^bool(void) { return ! [NSApp isActive]; }), @"another program comes to the front");
+		theWait = Now();
+		RunFor(MOVIE_WAITS);
+		CHECK([theRecorder paused] && [[MainWindow() title] containsString:@"Recording paused at 0:"], @"the recording waits, and the title says so (“%@”)", [MainWindow() title]);
+		CHECK( ! MacStaysAwake(), @"the Mac may turn its screen off then");
+		AskScript(@"program.front");
+		CHECK(WaitUntil(20.0, ^bool(void) { return [NSApp isActive]; }), @"this one comes back");
+		theWait = Now() - theWait;
+		RunFor(0.5 * MOVIE_LENGTH);
+		CHECK( ! [theRecorder paused] && [[MainWindow() title] containsString:@"● Recording 0:"], @"and the recording goes on (“%@”)", [MainWindow() title]);
+		CHECK(MacStaysAwake(), @"with the Mac's screen on again");
+
+		theLength = Now() - theStart - theWait;
 		ChooseCommand(@selector(commandRecordVideo:));
 		SetSpeed(0.0);
 		gNumPressed++;
@@ -5846,7 +5865,7 @@ static void TestRecording(void)
 		CHECK( ! MacStaysAwake(), @"and the Mac may turn its screen off again");
 		CHECK(WaitUntil(20.0, ^bool(void) { return [[[theRecorder valueForKey:@"itsWriter"] valueForKey:@"status"] integerValue] == AVAssetWriterStatusCompleted; }), @"the movie is complete");
 		CHECK([MainWindow() attachedSheet] == nil, @"without a complaint");
-		CheckRecordedMovie(theFile);
+		CheckRecordedMovie(theFile, theLength);
 		[[NSFileManager defaultManager] removeItemAtURL:theFile error:NULL];
 	}
 	HidePanels(false);

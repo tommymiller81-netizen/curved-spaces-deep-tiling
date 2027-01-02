@@ -10,7 +10,8 @@
 //	2.	movies of both sizes, whose frames come as often as a screen of 60 pictures a second shows them:
 //		their size, format and colors, how long they are, how many frames they have and when each one
 //		shows, and what some of the frames look like;
-//	3.	a movie whose view stands still at the end, one without a frame, and one whose window is too small;
+//	3.	a movie whose view stands still at the end, a recording that waits, as while another program is in front,
+//		a movie without a frame, and one whose window is too small;
 //	4.	a disk that gets full while the movie records:  the program must hear of it, and get a reason in
 //		words, and what was written until then, in pieces of ten seconds, must still be a movie.  The disk
 //		is a small disk image of the test's own.
@@ -388,14 +389,100 @@ static bool TestMovie(NSURL *aFile, unsigned int aWidth, unsigned int aHeight, d
 
 
 #pragma mark -
-#pragma mark 3.  a movie that stands still, and none at all
+#pragma mark 3.  a recording that waits, and none at all
+
+static void AddFrames(
+	CurvedSpacesMovieRecorder	*aRecorder,
+	double						aTime,			//	of the first one, on the recorder's clock
+	double						aMovieTime,		//	the same in the movie
+	unsigned int				aCount,			//	30 a second
+	NSMutableArray<NSNumber *>	*someTimes,
+	NSMutableArray<NSNumber *>	*someNumbers,
+	NSString					*aWhat)
+{
+	unsigned int	i,
+					n,
+					theNumMissing	= 0;
+
+	for (i = 0; i < aCount; i++)
+	{
+		const double		theTime		= aTime + i / MOVIE_MAX_FRAME_RATE;
+		CVPixelBufferRef	theBuffer;
+		bool				theFlag		= false;
+
+		usleep(10000);
+		for (n = 0; n < 200 && ! [aRecorder wantsFrameAtTime:theTime]; n++)	//	(they come faster than a screen shows them)
+			usleep(5000);
+		theBuffer = [aRecorder newPixelBuffer];
+		if (theBuffer != NULL)
+		{
+			DrawFrame(theBuffer, i);
+			theFlag = [aRecorder appendPixelBuffer:theBuffer atTime:theTime];
+			CVPixelBufferRelease(theBuffer);
+		}
+		if (theFlag)
+		{
+			[someTimes addObject:@(aMovieTime + i / MOVIE_MAX_FRAME_RATE)];
+			[someNumbers addObject:@(i)];
+		}
+		else
+			theNumMissing++;
+	}
+	CHECK(theNumMissing == 0, @"%@:  it takes every frame (%u of %u not)", aWhat, theNumMissing, aCount);
+}
+
+static void TestWaits(NSURL *aFile)
+{
+	//	By a clock of the test's own, which starts at 400 seconds.  The movie's times are worked out by hand.
+	NSError						*theError		= nil;
+	CurvedSpacesMovieRecorder	*theRecorder	= [[CurvedSpacesMovieRecorder alloc] initWithURL:aFile width:640 height:400 error:&theError];
+	NSMutableArray<NSNumber *>	*theTimes		= [NSMutableArray array],
+								*theNumbers		= [NSMutableArray array];
+	NSString					*theWhat		= @"a recording that waits";
+
+	printf("3.  A recording that waits, and no movie\n");
+	CHECK(theRecorder != nil, @"a recorder (%@)", [theError localizedDescription]);
+	if (theRecorder == nil)
+		return;
+
+	[theRecorder pauseAtTime:400.0];	//	before the first frame:  there is nothing to leave out
+	CHECK([theRecorder paused] && [theRecorder secondsAtTime:450.0] == 0.0, @"%@:  it may do so before the first frame", theWhat);
+	AddFrames(theRecorder, 500.0, 0.0, 30, theTimes, theNumbers, theWhat);	//	the last one 0.967 seconds into the movie
+	CHECK( ! [theRecorder paused], @"%@:  the first frame begins the movie", theWhat);
+
+	AddFrames(theRecorder, 514.0, 14.0, 30, theTimes, theNumbers, theWhat);	//	the view stood still for longer than a piece
+	CHECK(fabs([theRecorder secondsAtTime:515.5] - 15.5) < 1e-9 && fabs([theRecorder recordedSeconds] - (14.0 + 29.0 / 30.0)) < 1e-9,
+		@"%@:  the time goes on while the view stands still (%.4f, and %.4f to the last frame)", theWhat, [theRecorder secondsAtTime:515.5], [theRecorder recordedSeconds]);
+
+	[theRecorder pauseAtTime:515.5];	//	15.5 seconds into the movie, which a second word doesn't change
+	[theRecorder pauseAtTime:600.0];
+	CHECK([theRecorder paused] && fabs([theRecorder secondsAtTime:4000.0] - 15.5) < 1e-9, @"%@:  the time stands still meanwhile (%.4f)", theWhat, [theRecorder secondsAtTime:4000.0]);
+	[theRecorder resumeAtTime:4115.5];	//	an hour later
+	[theRecorder resumeAtTime:4200.0];
+	CHECK( ! [theRecorder paused] && fabs([theRecorder secondsAtTime:4116.0] - 16.0) < 1e-9, @"%@:  and goes on from there (%.4f)", theWhat, [theRecorder secondsAtTime:4116.0]);
+	AddFrames(theRecorder, 4116.0, 16.0, 30, theTimes, theNumbers, theWhat);
+
+	[theRecorder pauseAtTime:4117.0];
+	AddFrames(theRecorder, 5000.0, 17.0, 30, theTimes, theNumbers, theWhat);	//	a frame ends it without a word
+	CHECK( ! [theRecorder paused], @"%@:  a frame ends it", theWhat);
+
+	[theRecorder pauseAtTime:5000.968];	//	just after the last frame, so the next one must wait for its turn
+	usleep(300000);	//	(so that it's ready for one more)
+	CHECK( ! [theRecorder wantsFrameAtTime:6000.0] && [theRecorder wantsFrameAtTime:6000.0 + 1.0 / 30.0], @"%@:  never more than 30 frames a second", theWhat);
+	AddFrames(theRecorder, 6000.0 + 1.0 / 30.0, 17.968 + 1.0 / 30.0, 15, theTimes, theNumbers, theWhat);
+
+	[theRecorder pauseAtTime:6000.75];
+	CHECK( ! [theRecorder failed], @"%@:  nothing has failed", theWhat);
+	theError = Finish(theRecorder, 9000.0, theWhat);	//	it ends where it waits
+	CHECK(theError == nil, @"%@:  it is complete (%@)", theWhat, [theError localizedDescription]);
+	CheckMovie(aFile, 640, 400, theTimes, theNumbers, 17.968 + 0.75, theWhat);
+}
 
 static void TestNone(NSURL *aFile)
 {
 	NSError						*theError		= nil;
 	CurvedSpacesMovieRecorder	*theRecorder;
 
-	printf("3.  No movie\n");
 	theRecorder = [[CurvedSpacesMovieRecorder alloc] initWithURL:aFile width:640 height:400 error:&theError];
 	CHECK(theRecorder != nil, @"a recorder (%@)", [theError localizedDescription]);
 	theError = Finish(theRecorder, CACurrentMediaTime(), @"without a frame");
@@ -495,7 +582,8 @@ int main(int argc, const char *argv[])
 		{
 			TestMovie([theFolder URLByAppendingPathComponent:@"hd.mov"], 1920, 1200, 12.0, 0.0, @"1920 pixels across");	//	longer than a piece
 			TestMovie([theFolder URLByAppendingPathComponent:@"4k.mov"], 3840, 2400, 3.0, 0.0, @"3840 pixels across");
-			TestMovie([theFolder URLByAppendingPathComponent:@"still.mov"], 640, 400, 1.0, 4.0, @"still at the end");
+			TestMovie([theFolder URLByAppendingPathComponent:@"still.mov"], 640, 400, 1.0, 14.0, @"still at the end");	//	for longer than a piece
+			TestWaits([theFolder URLByAppendingPathComponent:@"waits.mov"]);
 			TestNone([theFolder URLByAppendingPathComponent:@"none.mov"]);
 			TestFullDisk([theDisk URLByAppendingPathComponent:@"full.mov"]);
 		}
