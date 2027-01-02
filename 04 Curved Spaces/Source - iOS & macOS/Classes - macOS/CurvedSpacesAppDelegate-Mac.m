@@ -788,7 +788,8 @@ static bool IsTestLaunch(void)
 	//	have a check mark while their windows are open.
 	if (theAction == @selector(commandSettings:))
 	{
-		[aMenuItem setState:([[CurvedSpacesSettingsWindowController sharedController] isInFront] ? NSControlStateValueOn : NSControlStateValueOff)];
+		//	(Up to version 6.3.17 this made the window, long before it opened.  It finds its first place on the screen when it's made.)
+		[aMenuItem setState:([CurvedSpacesSettingsWindowController settingsWindowIsKey] ? NSControlStateValueOn : NSControlStateValueOff)];
 		return YES;
 	}
 	if (theAction == @selector(commandCheatSheet:))

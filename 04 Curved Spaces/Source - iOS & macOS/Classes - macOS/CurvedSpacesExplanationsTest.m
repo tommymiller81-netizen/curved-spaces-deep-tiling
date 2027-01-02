@@ -2368,6 +2368,12 @@ static void OpenEachOnce(void)
 	{
 		[MainWindow() makeKeyAndOrderFront:nil];
 		RunFor(0.2);
+		if (theActions[i] == @selector(commandSettings:))
+		{
+			//	It takes its place beside what floats there when it's made, so that must wait until it opens.
+			[[[[NSApp mainMenu] itemAtIndex:0] submenu] update];
+			CHECK([[[NSApp windows] valueForKey:@"title"] indexOfObject:@"Settings"] == NSNotFound, @"the Settings window isn't made before it opens");
+		}
 		ChooseCommand(theActions[i]);
 		if (theActions[i] == @selector(commandDeepField:) && Field() != nil)	//	the picture is prepared once, too
 		{
