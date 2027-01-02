@@ -1,345 +1,548 @@
-#   An experiment:  the step from the public version 6.2.2 to this one, and back.
-#   (The tests' own workflow comes back with the next commit.)
+#   Has GitHub run the tests of the de Sitter view at every push, on Linux and
+#   on macOS.  On macOS it also builds the program with build-mac.sh, checks
+#   the built program's icon file, compiles the GPU functions with Metal's
+#   compiler, as the program does when it starts, and tests the Deep Field
+#   window's images opened from files, its sky cutouts, its redshift marks
+#   and its brightness and log stretch (tests 6 to 9), its downloads (test
+#   10), its opening field and the program's icons (test 11), and its viewer
+#   mode (test 12);  the keys as the menus take them, the saved settings,
+#   a game controller and the printed cheat sheet (test 15);  the hover
+#   explanations, with the Mac's own pointer on a control of each kind
+#   (test 26);  the look for a newer version (test 29);  and, in the built
+#   program itself, the saved views (test 17), the synthetic deep field
+#   (test 22) and the Maps window (test 24).
+#   A job of its own, on another Mac, rests the pointer on every button,
+#   list and box of the built program and presses every on/off button twice
+#   (test 27).  Another job breaks the program on purpose, one change at a
+#   time, and sees that the tests notice.
+#   See "Tests on GitHub" in
+#   "04 Curved Spaces/Tests - de Sitter view/Read Me - Tests.txt".
+#
+#   The results show on the repository's Actions page, and as a mark beside
+#   each commit.  The workflow reads the repository and writes nothing to it.
+#
+#   Added December 2026 (Curved Spaces Deep Tiling, version 6.2).
+#   The check of the icon file was added with version 6.2.1, and tests 6
+#   and 7 with the changes after it.  Test 7 also asks CDS's services
+#   (Sesame with its mirror, the MocServer and hips2fits) and NED for a few
+#   small answers.  Test 8 (step C of the image-viewer plan) asks NED's
+#   table service and hips2fits for a few more.  Test 9 (step E) needs no
+#   network.  Test 10 (the download choices) asks NASA's server for one
+#   byte of each file that the program downloads.  Tests 11 and 12 (version
+#   6.2.2) need no network, and neither does test 15 (version 6.3.3), which
+#   needs no game controller, nor tests 26 and 27 (version 6.3.15).  Test
+#   29 (version 6.3.16) answers in place of GitHub, and then asks the real
+#   one once for the version of the program's latest release.
+
 name: Tests
 
 on:
   push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options:
+          - everything
+          - only the Macs
+          - only macOS 27
+          - only macOS 15
+        default: everything
 
 permissions:
   contents: read
 
-env:
-  TESTS: 04 Curved Spaces/Tests - de Sitter view
+#   A newer push to the same branch stops the run of the older one.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 defaults:
   run:
     shell: bash
 
+env:
+  PROGRAM: 04 Curved Spaces
+  TESTS: 04 Curved Spaces/Tests - de Sitter view
+
 jobs:
-  step:
-    name: The step from 6.2.2, on ${{ matrix.system }}
+
+  linux:
+    name: Tests on Linux
+    #   A pull request from a branch of this repository is already tested by its push.
+    if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      #   (Version 6.3.9:  numpy and Pillow for the steady dots' light table, below.)
+      - name: Install clang, the blocks runtime, numpy and Pillow
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev python3-numpy python3-pil
+
+      - name: Run the tests (full set)
+        run: |
+          set +e
+          bash "$TESTS/run-tests.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Tests on Linux" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'system:|compiler:|^[0-9]+ checks, |identical:|ALL OF THE TESTS PASSED'
+
+      #   Version 6.3.9:  the steady dots' light table, worked out again from the program's own
+      #   meshes and images, must agree with CurvedSpacesDotLight.h (see "Read Me - Tests.txt").
+      - name: Check the steady dots' light table
+        if: success() || failure()
+        run: |
+          set +e
+          bash "$TESTS/support/dots/check-dot-light.sh" 2>&1 | tee "$RUNNER_TEMP/dot-light.txt"
+          bash "$TESTS/support/ci/report.sh" "The steady dots' light table" "${PIPESTATUS[0]}" "$RUNNER_TEMP/dot-light.txt" \
+              'system:|FAILED|the header:'
+
+  #   Since version 6.3.18 three Macs do this, because how the windows look and how the mouse
+  #   works in them depends on much that the Mac itself does, and that may change with each macOS:
+  #   one with the macOS that GitHub gives when none is named (macOS 26), one with macOS 27
+  #   (GitHub's name for it is xcode-27), and one with macOS 15, for those who have an older one.
+  #   The one with macOS 27 is dark, and its scroll bars show only while one scrolls, as on a Mac
+  #   with a trackpad.  (System Events makes it dark.  The setting AppleInterfaceStyle alone would
+  #   leave it light, as an experiment on 1 January 2027 showed.)  The others are as GitHub gives
+  #   them:  light, with scroll bars that always show.  (That is set too, since otherwise the Mac
+  #   would change it once the tests have scrolled as two fingers on a trackpad do.)
+  #
+  #   GitHub runs at most five Macs at once for one account, and gives up a job that has waited too
+  #   long for one.  So at most two of these and three of the next kind run at the same time.
+  macos:
+    name: Tests and build on macOS${{ matrix.system == 'xcode-27' && ' 27' || matrix.system == 'macos-15' && ' 15' || '' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.system }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        system: [macos-latest, xcode-27]
-    timeout-minutes: 30
+        system: ${{ fromJSON(inputs.what == 'only macOS 27' && '["xcode-27"]' || inputs.what == 'only macOS 15' && '["macos-15"]' || '["macos-latest", "xcode-27", "macos-15"]') }}
+    timeout-minutes: 45
     steps:
-      - name: Get this version
+      - name: Get the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-          ref: 0e42756929047ee82df60a86bc37cb91407d1be2
-          path: now
-      - name: Get version 6.2.2
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ee1ce01a37866495f463153943bcae53926dadfb
-          path: before
-      - name: Go from version 6.2.2 to this one, and back
+
+      - name: Show the system and the tools
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version || true
+          xcrun --sdk macosx --show-sdk-version
+          clang --version
+          python3 --version
+
+      - name: Make this Mac dark, with scroll bars that show only while one scrolls
+        if: matrix.system == 'xcode-27'
+        run: |
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+          defaults write -g AppleShowScrollBars -string WhenScrolling
+
+      - name: Let the scroll bars always show, as they do here anyway
+        if: matrix.system != 'xcode-27'
+        run: defaults write -g AppleShowScrollBars -string Always
+
+      - name: Run the tests (full set)
         run: |
           set +e
-          mkdir -p "$RUNNER_TEMP/look/pictures"
-          cat > "$RUNNER_TEMP/look/tool.m" <<'END_OF_TOOL'
-          //	tool key <key code> [cmd] [shift] [opt] [ctrl] | windows <process> | move <x> <y> | click <x> <y>
-          //	     list <process> | full <process> <title> <0|1> | close <process> <title> | menu <process> <item's title>
-          #import <Cocoa/Cocoa.h>
+          bash "$TESTS/run-tests.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Tests on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'system:|compiler:|^[0-9]+ checks, |identical:|ALL OF THE TESTS PASSED'
 
-          static void Post(CGEventType aType, CGPoint aPoint)
-          {
-          	CGEventRef	e	= CGEventCreateMouseEvent(NULL, aType, aPoint, kCGMouseButtonLeft);
-          	if (aType != kCGEventMouseMoved)
-          		CGEventSetIntegerValueField(e, kCGMouseEventClickState, 1);
-          	CGEventSetFlags(e, 0);
-          	CGEventPost(kCGHIDEventTap, e);
-          	CFRelease(e);
-          }
+      - name: Build the program
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Build on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building|compiler:|SDK:|Compiling|deep fields:|icon:|program icons:|Done:'
 
-          static void PostKey(int aKeyCode, bool aDownFlag, CGEventFlags aFlags)
-          {
-          	CGEventRef	e	= CGEventCreateKeyboardEvent(NULL, (CGKeyCode) aKeyCode, aDownFlag);
-          	CGEventSetFlags(e, aFlags);
-          	CGEventPost(kCGHIDEventTap, e);
-          	CFRelease(e);
-          	usleep(40000);
-          }
+      - name: Check the built program's icon file
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/check-icon.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$PROGRAM/Source - iOS & macOS/Supporting files - macOS/CurvedSpacesImages-Mac.xcassets/AppIcon.appiconset" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Icon on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" 'icon:'
 
-          static id Value(AXUIElementRef anElement, CFStringRef aName)
-          {
-          	CFTypeRef	v	= NULL;
-          	if (AXUIElementCopyAttributeValue(anElement, aName, &v) != kAXErrorSuccess)
-          		return nil;
-          	return CFBridgingRelease(v);
-          }
+      - name: Pictures of the Deep Tiling panel, to look at its layout
+        if: ${{ !cancelled() }}
+        env:
+          WARN_STATUS: 1    # no picture written:  a warning, as the pictures check nothing
+        run: |
+          set +e
+          bash "$TESTS/support/ci/panel-pictures.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/panel-pictures" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Panel pictures on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'panel pictures:'
 
-          static AXUIElementRef WindowNamed(pid_t aProcess, NSString *aTitle)
-          {
-          	AXUIElementRef	theProgram	= AXUIElementCreateApplication(aProcess);
-          	for (id w in (NSArray *) Value(theProgram, kAXWindowsAttribute))
-          		if ([(NSString *) Value((__bridge AXUIElementRef) w, kAXTitleAttribute) hasPrefix:aTitle])
-          			return (AXUIElementRef) CFBridgingRetain(w);
-          	return NULL;
-          }
+      - name: Test the saved views (test 17)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/saved-views.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/saved-views" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Saved views on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'saved views:  [0-9]+ checks|pictures written|ran for about|warning:'
 
-          static bool PressItem(AXUIElementRef anElement, NSString *aTitle, int aDepth)
-          {
-          	for (id c in (NSArray *) Value(anElement, kAXChildrenAttribute))
-          	{
-          		AXUIElementRef	e	= (__bridge AXUIElementRef) c;
-          		if ([(NSString *) Value(e, kAXRoleAttribute) isEqual:@"AXMenuItem"] && [(NSString *) Value(e, kAXTitleAttribute) isEqual:aTitle])
-          		{
-          			printf("pressed: %d\n", AXUIElementPerformAction(e, kAXPressAction));
-          			return true;
-          		}
-          		if (aDepth < 5 && PressItem(e, aTitle, aDepth + 1))
-          			return true;
-          	}
-          	return false;
-          }
+      - name: Test the synthetic deep field in the program (test 22)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/synthetic-field.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/synthetic-field" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Synthetic deep field on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'synthetic field:  [0-9]+ checks|synthetic field:  FAILED|pictures written|ran for about|the whole picture and|side by side|warning:'
 
-          int main(int argc, char **argv)
+      - name: Test the Maps window in the program (test 24)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/maps-window.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/maps-window" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Maps window on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'maps window:  [0-9]+ checks|maps window:  FAILED|making the maps takes|pictures written|ran for about|warning:'
+
+      - name: Compile the GPU functions as the program does when it starts
+        if: ${{ !cancelled() }}
+        env:
+          WARN_STATUS: 3    # the tool's exit status on a computer with no Metal device
+        run: |
+          set +e
           {
-          	@autoreleasepool
-          	{
-          		if (argc >= 3 && strcmp(argv[1], "key") == 0)
-          		{
-          			static const struct { const char *itsName; int itsKey; CGEventFlags itsFlag; } theModifiers[] =
-          			{
-          				{"ctrl", 59, kCGEventFlagMaskControl}, {"opt", 58, kCGEventFlagMaskAlternate}, {"shift", 56, kCGEventFlagMaskShift}, {"cmd", 55, kCGEventFlagMaskCommand}
-          			};
-          			CGEventFlags	theFlags	= 0;
-          			for (int m = 0; m < 4; m++)
-          				for (int i = 3; i < argc; i++)
-          					if (strcmp(argv[i], theModifiers[m].itsName) == 0)
-          					{
-          						theFlags |= theModifiers[m].itsFlag;
-          						PostKey(theModifiers[m].itsKey, true, theFlags);
-          					}
-          			PostKey(atoi(argv[2]), true,  theFlags);
-          			PostKey(atoi(argv[2]), false, theFlags);
-          			for (int m = 3; m >= 0; m--)
-          				if (theFlags & theModifiers[m].itsFlag)
-          				{
-          					theFlags &= ~theModifiers[m].itsFlag;
-          					PostKey(theModifiers[m].itsKey, false, theFlags);
-          				}
-          			return 0;
-          		}
-          		if (argc == 3 && strcmp(argv[1], "windows") == 0)
-          		{
-          			NSArray	*theWindows	= CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
-          			for (NSDictionary *theWindow in theWindows)
-          				if ([theWindow[(__bridge NSString *) kCGWindowOwnerPID] intValue] == atoi(argv[2]))
-          				{
-          					CGRect	r	= CGRectNull;
-          					CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef) theWindow[(__bridge NSString *) kCGWindowBounds], &r);
-          					printf("%s\t%d\t%d\t%g\t%g\t%g\t%g\n", [(theWindow[(__bridge NSString *) kCGWindowName] ?: @"") UTF8String],
-          						[theWindow[(__bridge NSString *) kCGWindowNumber] intValue], [theWindow[(__bridge NSString *) kCGWindowLayer] intValue],
-          						r.origin.x, r.origin.y, r.size.width, r.size.height);
-          				}
-          			return 0;
-          		}
-          		if (argc == 3 && strcmp(argv[1], "list") == 0)
-          		{
-          			AXUIElementRef	theProgram	= AXUIElementCreateApplication(atoi(argv[2]));
-          			printf("trusted %d", AXIsProcessTrusted());
-          			for (id c in (NSArray *) Value(theProgram, kAXWindowsAttribute))
-          			{
-          				AXUIElementRef	w	= (__bridge AXUIElementRef) c;
-          				printf(";  “%s” %s%s%s%s", [(NSString *) Value(w, kAXTitleAttribute) UTF8String], [(NSString *) Value(w, kAXSubroleAttribute) UTF8String],
-          					[(NSNumber *) Value(w, CFSTR("AXFullScreen")) boolValue] ? " FULL" : "", [(NSNumber *) Value(w, kAXMainAttribute) boolValue] ? " main" : "",
-          					[(NSNumber *) Value(w, kAXFocusedAttribute) boolValue] ? " key" : "");
-          			}
-          			printf("\n");
-          			return 0;
-          		}
-          		if (argc == 5 && strcmp(argv[1], "full") == 0)
-          		{
-          			AXUIElementRef	w	= WindowNamed(atoi(argv[2]), @(argv[3]));
-          			printf("full: %d\n", w == NULL ? -1 : AXUIElementSetAttributeValue(w, CFSTR("AXFullScreen"), atoi(argv[4]) ? kCFBooleanTrue : kCFBooleanFalse));
-          			return 0;
-          		}
-          		if (argc == 8 && strcmp(argv[1], "place") == 0)	//	place <process> <title> <x> <y> <width> <height>
-          		{
-          			AXUIElementRef	w	= WindowNamed(atoi(argv[2]), @(argv[3]));
-          			CGPoint			p	= CGPointMake(atof(argv[4]), atof(argv[5]));
-          			CGSize			s	= CGSizeMake(atof(argv[6]), atof(argv[7]));
-          			AXValueRef		vp	= AXValueCreate(kAXValueTypeCGPoint, &p),
-          							vs	= AXValueCreate(kAXValueTypeCGSize, &s);
-          			printf("place: %d, %d\n", w == NULL ? -1 : AXUIElementSetAttributeValue(w, kAXPositionAttribute, vp),
-          				w == NULL ? -1 : s.width > 0.0 ? AXUIElementSetAttributeValue(w, kAXSizeAttribute, vs) : 0);
-          			return 0;
-          		}
-          		if (argc == 4 && strcmp(argv[1], "close") == 0)
-          		{
-          			AXUIElementRef	w	= WindowNamed(atoi(argv[2]), @(argv[3]));
-          			id				b	= w == NULL ? nil : Value(w, kAXCloseButtonAttribute);
-          			printf("close: %d\n", b == nil ? -1 : AXUIElementPerformAction((__bridge AXUIElementRef) b, kAXPressAction));
-          			return 0;
-          		}
-          		if (argc == 4 && strcmp(argv[1], "menu") == 0)
-          		{
-          			AXUIElementRef	theProgram	= AXUIElementCreateApplication(atoi(argv[2]));
-          			id				theBar		= Value(theProgram, kAXMenuBarAttribute);
-          			if (theBar == nil || ! PressItem((__bridge AXUIElementRef) theBar, @(argv[3]), 0))
-          				printf("no such item\n");
-          			return 0;
-          		}
-          		if (argc == 4)
-          		{
-          			CGPoint	p	= CGPointMake(atof(argv[2]), atof(argv[3]));
-          			Post(kCGEventMouseMoved, CGPointMake(p.x + 4.0, p.y + 1.0));
-          			usleep(50000);
-          			Post(kCGEventMouseMoved, p);
-          			if (strcmp(argv[1], "click") == 0)
-          			{
-          				usleep(200000);
-          				Post(kCGEventLeftMouseDown, p);
-          				usleep(80000);
-          				Post(kCGEventLeftMouseUp, p);
-          			}
-          			usleep(80000);
-          			return 0;
-          		}
-          	}
-          	return 2;
-          }
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/look/compare.py" <<'END_OF_TOOL'
-          #	compare.py <before> <after>:  what an update has changed in the preferences
-          import plistlib, sys, datetime
-          a = plistlib.load(open(sys.argv[1], "rb"))
-          b = plistlib.load(open(sys.argv[2], "rb"))
-          changed, new, same = [], [], 0
-          def short(v):
-              s = repr(v).replace("\n", "\\n")
-              return s if len(s) < 150 else s[:150] + " ..."
-          def look(x, y, where):
-              global same
-              if isinstance(x, dict) and isinstance(y, dict):
-                  for k in x:
-                      if k not in y:
-                          changed.append(where + "/" + k + ":  gone (was " + short(x[k]) + ")")
-                      else:
-                          look(x[k], y[k], where + "/" + k)
-                  for k in y:
-                      if k not in x:
-                          new.append(where + "/" + k + " = " + short(y[k]))
-              elif isinstance(x, list) and isinstance(y, list) and len(x) == len(y):
-                  for i, (p, q) in enumerate(zip(x, y)):
-                      look(p, q, where + "[%d]" % i)
-              elif isinstance(x, (int, float)) and isinstance(y, (int, float)) and abs(float(x) - float(y)) <= 1e-9 * max(1.0, abs(float(x))):
-                  same += 1
-              elif x == y:
-                  same += 1
-              else:
-                  changed.append(where + ":  " + short(x) + "  ->  " + short(y))
-          look(a, b, "")
-          print("    the same: %d values;  changed: %d;  new: %d" % (same, len(changed), len(new)))
-          for l in changed: print("    CHANGED  " + l)
-          for l in new: print("    new      " + l)
-          END_OF_TOOL
-          cat > "$RUNNER_TEMP/look/from622.py" <<'END_OF_TOOL'
-          #	from622.py <version 6.2.2's program> <this version's> <folder>:  the step from the public version and back
-          import os, subprocess, sys, time
-          old, new, out = sys.argv[1:4]
-          domain = 'org.example.CurvedSpaces-DeepTiling'
-          here = os.path.dirname(os.path.abspath(__file__))
-          place = '/Applications/Curved Spaces Deep Tiling.app'
-          os.makedirs(out, exist_ok=True)
-          def say(t): print('step:  ' + t, flush=True)
-          def run(*a): return subprocess.run(a, capture_output=True, text=True).stdout
-          def tool(*a): return run(here + '/tool', *[str(x) for x in a]).strip('\n')
-          def pid():
-              for l in run('ps', '-axo', 'pid=,comm=').split('\n'):
-                  if l.strip().endswith('/Contents/MacOS/CurvedSpaces-DeepTiling'):
-                      return int(l.split()[0])
-          def windows():
-              w = {}
-              for l in tool('windows', p).split('\n'):
-                  f = l.split('\t')
-                  if len(f) == 7:
-                      w[int(f[1])] = (f[0], int(f[2]), *[float(x) for x in f[3:]])
-              return w
-          def order():
-              return '  >  '.join('“%s” (%d) %g, %g, %g × %g' % w for w in windows().values() if w[5] > 40)
-          count = 0
-          def shot(what):
-              global count
-              count += 1
-              f = '%s/%02d-%s.jpg' % (out, count, what)
-              run('screencapture', '-x', '-t', 'jpg', f)
-              run('sips', '-Z', '900', '-s', 'format', 'jpeg', '-s', 'formatOptions', '40', f)
-              say('%s:  %s' % (what, order()))
-          def start(seconds):
-              global p
-              run('open', '-n', '--stdout', out + '/printed.txt', '--stderr', out + '/printed.txt', place)
-              time.sleep(seconds)
-              p = pid()
-              if p is None:
-                  say('FAILED:  it does not run'); sys.exit(1)
-              say('version %s runs' % run('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleShortVersionString', place + '/Contents/Info.plist').strip())
-          def quit(name):
-              tool('key', 12, 'cmd')
-              for i in range(40):
-                  if pid() is None: break
-                  time.sleep(0.25)
-              if pid() is not None:
-                  say('FAILED:  it does not quit:  ' + order()); shot('does-not-quit'); subprocess.run(['kill', '-9', str(p)]); time.sleep(1)
-              time.sleep(1)
-              run('defaults', 'export', domain, '%s/%s.plist' % (out, name))
-              try:
-                  t = open(out + '/printed.txt', errors='replace').read().strip()
-                  if t: say('it printed:  ' + t[:600])
-                  os.remove(out + '/printed.txt')
-              except OSError:
-                  pass
-          def compare(a, b, what):
-              say(what); print(run('python3', here + '/compare.py', '%s/%s.plist' % (out, a), '%s/%s.plist' % (out, b)), flush=True)
-          def menu(t, wait=1.0):
-              r = tool('menu', p, t); time.sleep(wait); return r
-          def put(app):
-              run('rm', '-rf', place); run('ditto', app, place)
-          run('defaults', 'delete', domain)
-          say('1.  version 6.2.2, started for the first time')
-          put(old); start(14); shot('old-first'); quit('old-1')
-          run('defaults', 'write', domain, 'DeepTilingLastSpace', 'Hyperbolic/Hyperbolic First.gen')
-          run('defaults', 'write', domain, 'DeepTilingPanelMode', '-int', '1')
-          say('2.  again, with Hyperbolic First, the tabs, and choices of its own')
-          start(18)
-          for t in ('Inverse-Square Dimming', 'Fog', 'Legend', 'Elliptical Galaxy'):
-              say(t + ':  ' + menu(t))
-          tool('key', 126); tool('key', 126); time.sleep(3); tool('key', 49); time.sleep(1)
-          say('the main window, ' + tool('place', p, 'Hyperbolic', 30, 60, 700, 560)); say('the panel, ' + tool('place', p, 'Deep Tiling', 470, 90, 0, 0)); time.sleep(1)
-          shot('old-chosen')
-          say('Deep Field:  ' + menu('Deep Field', 3)); shot('old-deep-field'); say('closed:  ' + tool('close', p, 'Deep Field')); time.sleep(1.5)
-          quit('old-2')
-          say('3.  this version in its place, started, and only looked at')
-          put(new); start(18); shot('new-first'); quit('new-1')
-          compare('old-2', 'new-1', 'what the update changed, with nothing pressed:')
-          say('4.  this version again, with its windows')
-          start(14)
-          for what, title, way in (('settings', 'Settings', (43, 'cmd')), ('saved-views', 'Saved Views', (1, 'opt', 'cmd')), ('deep-field', 'Deep Field', (2, 'shift', 'cmd'))):
-              tool('key', *way); time.sleep(2.5); shot('new-' + what); tool('close', p, title); time.sleep(1.5)
-          tool('key', 46, 'shift', 'cmd'); time.sleep(1.5); shot('new-maps'); tool('key', 46, 'shift', 'cmd'); time.sleep(1)
-          tool('key', 1, 'shift', 'cmd'); time.sleep(2); shot('new-save-this-view'); tool('key', 53); time.sleep(1)
-          quit('new-2')
-          compare('new-1', 'new-2', 'what that changed:')
-          say('5.  back to version 6.2.2')
-          put(old); start(18); shot('old-again'); quit('old-3')
-          compare('new-2', 'old-3', 'what the way back changed:')
-          compare('old-2', 'old-3', 'from before the update to after the way back:')
-          r = run('sh', '-c', 'ls ~/Library/Logs/DiagnosticReports | grep -i curved')
-          if r: say('FAILED:  reports of a crash:  ' + r)
-          say('done')
-          END_OF_TOOL
-          for V in before now; do
-            BUILD_DIR="$RUNNER_TEMP/$V" bash "$V/04 Curved Spaces/build-mac.sh" 2>&1 | grep -E 'Building|Done:|error:' | cut -c1-200
-          done
-          cd "$RUNNER_TEMP/look"
-          clang -fobjc-arc -framework Cocoa tool.m -o tool
-          python3 from622.py "$RUNNER_TEMP/before/Curved Spaces Deep Tiling.app" "$RUNNER_TEMP/now/Curved Spaces Deep Tiling.app" "$RUNNER_TEMP/look/pictures" 2>&1
-          for PICTURE in pictures/*.jpg; do
-            echo "PANEL PICTURE $(basename "$PICTURE")"; base64 -b 960 -i "$PICTURE"; echo "END OF PANEL PICTURE"
-          done
+            clang -fobjc-arc -framework Foundation -framework Metal \
+                "$TESTS/support/mac/compile-gpu-functions.m" -o "$RUNNER_TEMP/compile-gpu-functions" \
+            && "$RUNNER_TEMP/compile-gpu-functions" \
+                "$PROGRAM/Source - common/CurvedSpacesGPUFunctions.metal"       "$PROGRAM/Source - common/CurvedSpacesGPUDefinitions.h" \
+                "$PROGRAM/Source - common/CurvedSpacesGPUFunctions-v2.1.metal"  "$PROGRAM/Source - common/CurvedSpacesGPUDefinitions-v2.1.h" \
+                "Shared/GeometryGamesGPUFunctions.metal"                        "Shared/GeometryGamesGPUDefinitions.h"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "GPU functions on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Metal device|compiled|COMPILED'
+
+      - name: Test the Deep Field window's images opened from files (test 6)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-deep-field-files.m" \
+                -o "$RUNNER_TEMP/test-deep-field-files" \
+            && "$RUNNER_TEMP/test-deep-field-files" \
+            && clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/read-image-tags.m" \
+                -o "$RUNNER_TEMP/read-image-tags" \
+            && "$RUNNER_TEMP/read-image-tags" "$PROGRAM/Source - common/CurvedSpacesImages.xcassets/AppIcon.appiconset/Galaxy-120.png"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Deep Field files on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'deep field files:|ALL OF THE CHECKS PASSED|"/px|refused:|XMP parser|Galaxy-120|pixels|tags not used'
+
+      - name: Test the Deep Field window's sky cutouts (test 7)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-sky-cutouts.m" \
+                -o "$RUNNER_TEMP/test-sky-cutouts" \
+            && "$RUNNER_TEMP/test-sky-cutouts" --live
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          #   Status 3:  some of CDS's services were away, so not all of the checks with the network were made.
+          WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Sky cutouts on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'sky cutouts:|ALL OF THE CHECKS PASSED|a place by its name:|CDS/P/|obs_|hips_|moc_|prov_|bib_|cutout:|moved|scale is|FITS header|warning:'
+
+      - name: Test the Deep Field window's redshift marks (test 8)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-redshift-marks.m" \
+                -o "$RUNNER_TEMP/test-redshift-marks" \
+            && "$RUNNER_TEMP/test-redshift-marks" --live
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          #   Status 3:  NED or hips2fits didn't answer as it should, so not all of the checks with the network were made.
+          WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Redshift marks on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'redshift marks:|ALL OF THE CHECKS PASSED|NED:|NED, |header:|row [0-9]|marks:|hips2fits, |blink:|warning:'
+
+      - name: Test the Deep Field window's brightness and log stretch (test 9)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-deep-field-brightness.m" \
+                -o "$RUNNER_TEMP/test-deep-field-brightness" \
+            && "$RUNNER_TEMP/test-deep-field-brightness"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Brightness on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'brightness:|ALL OF THE CHECKS PASSED|warning:'
+
+      - name: Test the Deep Field window's downloads (test 10)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          T="$TESTS/support/mac"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                -Wl,-sectcreate,__TEXT,__info_plist,"$T/test-deep-field-downloads-Info.plist" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$T/test-deep-field-downloads.m" \
+                -o "$RUNNER_TEMP/test-deep-field-downloads" \
+            && "$RUNNER_TEMP/test-deep-field-downloads" --server "$T/download-test-server.py" --live
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          #   Status 3:  NASA's server couldn't be reached, so only the checks without the network were made.
+          WARN_STATUS=3 bash "$TESTS/support/ci/report.sh" "Downloads on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'deep field downloads:|ALL OF THE CHECKS PASSED|fields, |free on|Roman.s deep field|this Mac:|test server|a whole download|broken:|resumed:|changed on the server|a whole part|a wrong byte|speed noted|MB a second notes|speed test measured|bytes, ETag|GitHub.s releases|not reached|note:|warning:'
+
+      - name: Test the Deep Field window's opening field and the program's icon (test 11)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-program-icon.m" \
+                -o "$RUNNER_TEMP/test-program-icon" \
+            && "$RUNNER_TEMP/test-program-icon" "$PROGRAM/Read Me - Deep Tiling.txt"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Opening field and icon on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'program icon:|ALL OF THE CHECKS PASSED|warning:'
+
+      - name: Test the Deep Field window's viewer mode, its card for a missing field and that it comes to the front (test 12)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          S="$PROGRAM/Source - iOS & macOS"
+          {
+            clang -fobjc-arc -framework Cocoa -framework ImageIO -framework UniformTypeIdentifiers \
+                -I "$PROGRAM/Source - common" -I "$PROGRAM/Source - common/C code" \
+                -I "$S/Classes - iOS-macOS" -I "$S/Classes - macOS" \
+                -I "Shared" -I "Shared/Geometry Games Classes - iOS-macOS" -I "Shared/Geometry Games Classes - macOS" \
+                -I "Shared/Geometry Games Utilities" \
+                "$S/Classes - macOS/CurvedSpacesDeepField.m" "$S/Classes - macOS/CurvedSpacesExplained.m" \
+                "$S/Classes - macOS/CurvedSpacesRoundControls.m" "$PROGRAM/Source - common/C code/CurvedSpacesLook.c" "$TESTS/support/mac/test-viewer-mode.m" \
+                -o "$RUNNER_TEMP/test-viewer-mode" \
+            && "$RUNNER_TEMP/test-viewer-mode" --pictures "$RUNNER_TEMP/card-pictures"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          #   Since version 6.3.8:  the pictures of the window's card for a field that isn't on the Mac,
+          #   into the log only, to look at (they check nothing;  the test checks that they're written).
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/card-pictures" "card pictures"
+          #   Since version 6.3.9 its notes too:  a check of the window in front that this runner couldn't make.
+          bash "$TESTS/support/ci/report.sh" "Viewer mode on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'viewer mode:|note:|ALL OF THE CHECKS PASSED|warning:'
+
+      - name: Test the keys, the game controller and the printed cheat sheet (test 15)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-controls-mac.sh" "$RUNNER_TEMP/test-controls-mac" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Keys, controller and cheat sheet on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'keys and controller on a Mac:| keys$| actions$|stand-in controller|paper, |the type is|ALL OF THE CHECKS PASSED|warning:'
+
+      #   Version 6.3.15.  Its pictures go into the log only, to look at, as test 12's do.
+      - name: Test the hover explanations with the Mac's pointer (test 26)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          KEYBOARD_NAVIGATION=1 \
+            bash "$TESTS/support/mac/test-explainer.sh" "$RUNNER_TEMP/test-explainer" "$RUNNER_TEMP/explanation-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/explanation-pictures" "explanation pictures"
+          bash "$TESTS/support/ci/report.sh" "Hover explanations on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'hover explanations on a Mac:|ALL OF THE CHECKS PASSED|a screen|shown after|the box is|processor core|Tab key reaches|come to the front|note:|warning:'
+
+      #   Version 6.3.16.  Its pictures go into the log only, to look at.
+      - name: Test how the program looks for a newer version, and how it tells of one (test 29)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-version-watcher.sh" "$RUNNER_TEMP/test-version-watcher" "$RUNNER_TEMP/version-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/version-pictures" "version pictures"
+          bash "$TESTS/support/ci/report.sh" "Newer version on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'whether a newer version is out, on a Mac:|ALL OF THE CHECKS PASSED|to version 1.0|warning:'
+
+      #   Version 6.3.17.  Its pictures go into the log only, to look at.
+      - name: Test the notes' windows, files and keys (test 31)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-notebook.sh" "$RUNNER_TEMP/test-notebook" "$RUNNER_TEMP/note-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/note-pictures" "note pictures"
+          bash "$TESTS/support/ci/report.sh" "Notes on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'notes on a Mac:|ALL OF THE CHECKS PASSED|note:|warning:'
+
+      #   Version 6.3.18.  Its pictures go into the log only, to look at.
+      - name: Test the plain round look's buttons, lists, boxes and sliders (test 33)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bash "$TESTS/support/mac/test-round-controls.sh" "$RUNNER_TEMP/test-round-controls" "$RUNNER_TEMP/round-pictures" \
+              2>&1 | tee "$RUNNER_TEMP/output.txt"
+          STATUS="${PIPESTATUS[0]}"
+          bash "$TESTS/support/ci/print-pictures.sh" "$RUNNER_TEMP/round-pictures" "round pictures"
+          bash "$TESTS/support/ci/report.sh" "The round look's controls on macOS" "$STATUS" "$RUNNER_TEMP/output.txt" \
+              'the round controls on a Mac:|ALL OF THE CHECKS PASSED|note:|warning:'
+
+      - name: Make the release files, with stand-ins for the fields' images
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          {
+            mkdir -p "$RUNNER_TEMP/stand-ins"
+            for i in 01 02 03 04 05 06 07 08 09 10 11; do
+              cp "$PROGRAM/Source - common/CurvedSpacesImages.xcassets/AppIcon.appiconset/Galaxy-120.png" \
+                 "$RUNNER_TEMP/stand-ins/stand-in-$i.png"
+            done
+            DEEP_FIELDS_DIR="$RUNNER_TEMP/stand-ins" BUILD_DIR="$RUNNER_TEMP/release-build" \
+                bash "$PROGRAM/make-release-files.sh" \
+            && bash "$TESTS/support/ci/check-release-files.sh" "$RUNNER_TEMP/release-build/Release files"
+          } 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Release files on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building version|deep fields:|MB  |release files:'
+
+  #   Version 6.3.15.  This test takes about twenty minutes in the program itself, so it has a
+  #   Mac of its own, and can be run again alone.  Its pictures go into the log only, to look at.
+  #   Since version 6.3.18 a second Mac does the same on a larger screen with finer pixels, as
+  #   most people have one, two more do both on macOS 27, and a fifth has macOS 15 and the small
+  #   screen.
+  explanations:
+    name: Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || matrix.system == 'macos-15' && ' 15' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        system: ${{ fromJSON(inputs.what == 'only macOS 27' && '["xcode-27"]' || inputs.what == 'only macOS 15' && '["macos-15"]' || '["macos-latest", "xcode-27", "macos-15"]') }}
+        screen: ["", larger]
+        exclude:
+          - system: macos-15
+            screen: larger
+    timeout-minutes: 75
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make this Mac dark, with scroll bars that show only while one scrolls
+        if: matrix.system == 'xcode-27'
+        run: |
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+          defaults write -g AppleShowScrollBars -string WhenScrolling
+
+      - name: Build the program
+        run: |
+          set +e
+          BUILD_DIR="$RUNNER_TEMP/build" bash "$PROGRAM/build-mac.sh" 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Build for test 27 on macOS" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'Building|compiler:|SDK:|Done:'
+
+      - name: Rest the pointer on every button, press every on/off button twice, and make every choice on the Preferences page (test 27)
+        run: |
+          set +e
+          bash "$TESTS/support/ci/explanations.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/explanations" ${{ matrix.screen }} 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "Every button in the program on macOS${{ matrix.system == 'xcode-27' && ' 27' || matrix.system == 'macos-15' && ' 15' || '' }}${{ matrix.screen == 'larger' && ', on a larger screen' || '' }}" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'explanations:  [0-9]+ checks|explanations:  FAILED|the pointer rested on|ran for about|pictures written|larger screen|warning:'
+
+      - name: Move the windows between two screens, and take one screen away (test 27)
+        if: ${{ !cancelled() && matrix.screen == 'larger' }}
+        run: |
+          set +e
+          bash "$TESTS/support/ci/explanations.sh" "$RUNNER_TEMP/build/Curved Spaces Deep Tiling.app" \
+              "$RUNNER_TEMP/two-screens" two-screens 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          bash "$TESTS/support/ci/report.sh" "The windows on two screens, on macOS${{ matrix.system == 'xcode-27' && ' 27' || '' }}" "${PIPESTATUS[0]}" "$RUNNER_TEMP/output.txt" \
+              'explanations:  [0-9]+ checks|explanations:  FAILED|the pointer rested on|ran for about|pictures written|larger screen|warning:'
+
+  breakages:
+    name: Deliberate breakages (part ${{ matrix.part }} of 6)
+    if: ${{ !startsWith(inputs.what, 'only') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-24.04
+    #   The 111 breakages, four at a time, took 34 to 37 minutes on 21 December
+    #   2026, and the 212 of version 6.3.12 took 93.  The 279 of version 6.3.13, with
+    #   a longer test, took three computers 50 to 94 minutes each.  Version 6.3.14
+    #   made them 338, which took four computers 47 to 76 minutes each, and version
+    #   6.3.15 made them 385, which took 54 to 81.  Version 6.3.18 makes them 480,
+    #   for six computers.  The limit only ends a run that hangs.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 120
+    steps:
+      - name: Get the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang and the blocks runtime
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends clang libblocksruntime-dev
+
+      - name: Break the program on purpose, one change at a time
+        run: |
+          set +e
+          python3 "$TESTS/support/breakages.py" --part ${{ matrix.part }}/6 2>&1 | tee "$RUNNER_TEMP/output.txt"
+          theStatus="${PIPESTATUS[0]}"
+          #   The report gets one line for each breakage, without the tests' own lines.
+          grep -v '^        ' "$RUNNER_TEMP/output.txt" > "$RUNNER_TEMP/verdicts.txt"
+          bash "$TESTS/support/ci/report.sh" "Deliberate breakages, part ${{ matrix.part }} of 6" "$theStatus" "$RUNNER_TEMP/verdicts.txt" \
+              'Deliberate breakages:|BREAKAGES WERE NOTICED'
