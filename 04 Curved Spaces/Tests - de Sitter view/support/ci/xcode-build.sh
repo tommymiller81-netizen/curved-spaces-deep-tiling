@@ -86,7 +86,6 @@ while IFS= read -r FILE
 do
 	case "$FILE" in
 		./Shaders/*|./Textures/*|"./Deep Fields/"*|"./Program Icons/"*) ;;	#	see above
-		./ca.lproj/*) ;;	#	Weeks' project doesn't have the Catalan name
 		*)	NUM_FILES=$((NUM_FILES + 1))
 			[ -f "$THIS/Contents/Resources/$FILE" ] || fail "it has no file $FILE" ;;
 	esac

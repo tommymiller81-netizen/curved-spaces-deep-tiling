@@ -2420,8 +2420,10 @@ Mac's own setting, for all programs.)
 The explanations start on.  The key \, above Return on an American keyboard,
 turns them off and on again from anywhere in the program, and a short message
 says which way it went.  Help > Hover Explanations and the Preferences page do
-the same.  While you type in a box, \ types as usual.  The Settings window's
-Keys tab can give the command another key, or none.
+the same.  While you type in a box, \ types as usual.  Where a keyboard has no
+key of its own for \, type it as you would in a text:  on a German one, for
+instance, with Option-Shift-7.  The Settings window's Keys tab can give the
+command another key, or none.
 
 On/off buttons.  Since version 6.3.15 a button that turns something on turns
 it off when it's pressed again, and what it changed goes back to what it was.
@@ -5925,7 +5927,9 @@ Version 6.3.18 (not yet released):
     on by itself for a second or two.  A button that you point at meanwhile now
     explains itself as always.  Before, each step of that zoom counted as a
     scroll by hand, which hides an explanation.  Fingers that only rest on the
-    trackpad no longer hide one either.
+    trackpad no longer hide one either.  The key \ turns the explanations on or
+    off on keyboards too that type it with the Option key, where it did nothing
+    before, and the Help menu shows it as it is there.
 -   CurvedSpacesDeepField.m (and .h):  the place of a sky cutout is found by
     its name again.  CDS tells in its notice of 7 December 2026 of a
     cybersecurity incident, and on 1 January 2027 its name service, Sesame,
@@ -6000,7 +6004,10 @@ Version 6.3.18 (not yet released):
     older one.  Small changes without effect leave six of the warnings that
     Xcode's stricter settings gave:  four about lines of Weeks', and two about
     values in CurvedSpacesDirichlet.c that are set before they are used, which
-    the compiler can't see.
+    the compiler can't see.  build-mac.sh no longer copies Weeks' name of the
+    program in Catalan, a language that has no texts here:  on a Mac set to
+    Catalan every menu read "<text not found>", in the earlier versions too.
+    Such a Mac shows them in its owner's next language now, or in English.
 -   Cheat Sheet - Deep Tiling.html and Cheat Sheet - Deep Tiling.pdf:  the
     version, and the page's colors on a screen.
 -   Tests - de Sitter view:  test-look.c (new, test 32);

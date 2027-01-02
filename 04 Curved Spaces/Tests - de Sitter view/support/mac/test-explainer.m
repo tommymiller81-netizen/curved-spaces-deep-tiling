@@ -149,6 +149,20 @@ static void Click(NSWindow *aWindow, NSPoint aScreenPoint)
 	RunFor(0.1);
 }
 
+static NSEvent *KeyEventThatTypes(NSString *someCharacters, NSString *someCharactersWithoutModifiers, unsigned short aKeyCode, NSEventModifierFlags someFlags)
+{
+	return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:someFlags timestamp:Now()
+						windowNumber:[[NSApp keyWindow] windowNumber] context:nil
+						  characters:someCharacters charactersIgnoringModifiers:someCharactersWithoutModifiers
+						   isARepeat:NO keyCode:aKeyCode];
+}
+
+static void PressGermanBackslash(void)	//	Option-Shift-7
+{
+	[NSApp postEvent:KeyEventThatTypes(@"\\", @"/", 26, NSEventModifierFlagOption | NSEventModifierFlagShift) atStart:NO];
+	RunFor(0.1);
+}
+
 static NSEvent *KeyEvent(unichar aCharacter, unsigned short aKeyCode, NSEventModifierFlags someFlags, bool aRepeatFlag)
 {
 	NSString	*theCharacters	= [NSString stringWithCharacters:&aCharacter length:1];
@@ -790,12 +804,26 @@ static void TestKey(void)
 	PressKey('\\', 42, NSEventModifierFlagCommand);
 	CHECK([Explainer() isOn], @"Command-\\ is another key");
 
+	//	Version 6.3.18.  A German keyboard types \ with Option-Shift-7.
+	gStep = "the key on a keyboard that types it with Option";
+	PressGermanBackslash();
+	CHECK( ! [Explainer() isOn], @"\\ typed with Option and Shift turns them off");
+	PressGermanBackslash();
+	CHECK([Explainer() isOn], @"and on");
+	[NSApp postEvent:KeyEventThatTypes(@"«", @"\\", 42, NSEventModifierFlagOption) atStart:NO];
+	RunFor(0.1);
+	CHECK([Explainer() isOn], @"Option-\\ on an American keyboard is another key");
+
 	gStep = "the key in a box that is being typed in";
 	CHECK([gWindow makeFirstResponder:gField], @"the box takes the keys");
 	[[gField currentEditor] setSelectedRange:NSMakeRange([[gField stringValue] length], 0)];
 	PRESS_BACKSLASH();
 	CHECK([[[gField currentEditor] string] isEqualToString:@"typed\\"], @"in a box that is being typed in, \\ types itself (“%@”)", [[gField currentEditor] string]);
 	CHECK([Explainer() isOn], @"and leaves the explanations on");
+	PressGermanBackslash();
+	//	(This Mac's own keyboard gives another character for Option-Shift-7, and the box may take that one.)
+	CHECK([[[gField currentEditor] string] length] == [@"typed\\" length] + 1, @"the other way types a character too (“%@”)", [[gField currentEditor] string]);
+	CHECK([Explainer() isOn], @"and leaves them on");
 	[gWindow makeFirstResponder:nil];
 
 	gStep = "the key while Settings waits for a command's key";

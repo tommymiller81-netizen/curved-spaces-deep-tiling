@@ -2235,7 +2235,8 @@ What the tests check
     Right after a press of a key a name in a list must still show its own
     explanation, and not the list's.
     (4) \ must turn the explanations off and on, with a message that goes by
-    itself, and type a \ in a box.
+    itself, and type a \ in a box.  Since version 6.3.18 the same goes for a \
+    typed with Option and Shift, as on a German keyboard.
     (5) The Tab key must bring up the explanation of the control that it
     reaches:  of boxes and lists, and in a second run, with the Mac's Keyboard
     navigation on, of every control.
@@ -2855,8 +2856,8 @@ What the tests check
     build-mac.sh's, and all of that one's files but those that Xcode has in a
     form of its own (the GPU functions, the textures and the icon) and those
     that the main Read Me names as missing (the deep fields' images and the
-    folder Program Icons).  The program's name in Catalan may be missing too,
-    as in Weeks' project.  Then it must pass test 17, the saved views.
+    folder Program Icons).  So both have the program's name in the same
+    languages.  Then it must pass test 17, the saved views.
 
     The first runs, on 2 January 2027, built it on GitHub's Macs with Xcode
     16.4, 26.6 and 27.1, in 30 to 48 seconds.  The versions agreed, none of the

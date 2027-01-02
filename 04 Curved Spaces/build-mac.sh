@@ -192,7 +192,21 @@ done
 #	and Finder show the full name "Curved Spaces Deep Tiling" in every
 #	language, so each copy's CFBundleName and CFBundleDisplayName are
 #	replaced (the source files keep Weeks' localized names).
+#
+#	Changed January 2027 (version 6.3.18):  a name whose language has no texts in the folder
+#	Languages isn't copied.  Weeks' Catalan name is such a one, and his Xcode project leaves
+#	it out too.  With it in the program, a Mac set to Catalan asked for the texts in Catalan,
+#	and each menu read "<text not found>".  Without it the Mac takes the next language that
+#	its owner has chosen, or else English.  (The codes are those of GetPreferredLanguage()
+#	in GeometryGamesUtilities-Mac-iOS.m.)
 for theLproj in "$MAC_SUPPORT/Localized Bundle Names - macOS/"*.lproj; do
+	theLanguage="$(basename "$theLproj" .lproj)"
+	case "$theLanguage" in
+		zh-Hans*)	theCode="zs" ;;
+		zh-Hant*)	theCode="zt" ;;
+		*)			theCode="${theLanguage:0:2}" ;;
+	esac
+	[ -f "$COMMON/Resources/Languages/CurvedSpaces-$theCode.txt" ] || continue
 	mkdir -p "$RES/$(basename "$theLproj")"
 	sed -E 's/^("CFBundle(Display)?Name"[[:space:]]*=[[:space:]]*)"[^"]*"/\1"'"$APP_NAME"'"/' \
 		"$theLproj/InfoPlist.strings" > "$RES/$(basename "$theLproj")/InfoPlist.strings"

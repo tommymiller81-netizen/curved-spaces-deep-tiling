@@ -681,8 +681,28 @@ static NSSize TextSize(
 	return thePlace;
 }
 
+static KeyShortcut KeyTypedWithOption(
+	NSEvent	*anEvent)
+{
+	//	Added January 2027 (version 6.3.18):  an American keyboard has a key \ of its own, but a German one types
+	//	that character with Option-Shift-7, where ShortcutFromEvent() finds "/" with Option.  This function gives the
+	//	character typed, as a key without Option.
+	NSString	*theCharacters	= [anEvent characters];
+
+	if (([anEvent modifierFlags] & (NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagCommand)) != NSEventModifierFlagOption
+	 || [theCharacters length] != 1
+	 || [theCharacters characterAtIndex:0] <= ' '
+	 || [theCharacters characterAtIndex:0] >= 0x7F)
+	{
+		return NO_SHORTCUT;
+	}
+
+	return ShortcutFromKeyPress([theCharacters characterAtIndex:0], false, 0);
+}
+
 - (NSEvent *)eventArrives:(NSEvent *)anEvent
 {
+	const KeySettings		*theKeys	= [[CurvedSpacesControlSettings sharedSettings] keys];
 	ExplanationPressKind	theKind		= PressClick;
 	ExplanationKeyPlace		thePlace;
 	KeyShortcut				theKey		= NO_SHORTCUT;
@@ -697,7 +717,8 @@ static NSSize TextSize(
 		{
 			thePlace.itsTypingFlag = true;
 		}
-		if (KeySwitchesExplanations([[CurvedSpacesControlSettings sharedSettings] keys], theKey, thePlace))
+		if (KeySwitchesExplanations(theKeys, theKey, thePlace)
+		 || KeySwitchesExplanations(theKeys, KeyTypedWithOption(anEvent), thePlace))
 		{
 			if ( ! [anEvent isARepeat])
 				[self switchOnOrOff];
@@ -898,6 +919,11 @@ static NSSize TextSize(
 {
 	itsHelpMenuItem = aMenuItem;
 	[[aMenuItem menu] setDelegate:self];
+
+	//	The menu shows the key that the explainer watches for, and not one that the Mac would take in its place on a
+	//	keyboard without a key for that character.  (Version 6.3.18.)
+	if (@available(macOS 12.0, *))
+		[aMenuItem setAllowsAutomaticKeyEquivalentLocalization:NO];
 }
 
 - (void)menuWillOpen:(NSMenu *)aMenu
