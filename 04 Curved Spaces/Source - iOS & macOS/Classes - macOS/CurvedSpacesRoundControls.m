@@ -549,11 +549,17 @@ static void FillPressed(
 		}
 
 		if (theOnFlag || [self tinted])
-			theColor = LookChosen,	theTextColor = LookChosenText;
+		{
+			theColor		= LookChosen;
+			theTextColor	= LookChosenText;
+		}
 		else if ([self roundKind] == RoundButtonTab)
 			theTextColor = LookQuietText;
 		else if ([self isMain])
-			theColor = LookMain,	theTextColor = LookMainText;
+		{
+			theColor		= LookMain;
+			theTextColor	= LookMainText;
+		}
 		if ([self roundKind] == RoundButtonTab && ! theOnFlag)
 		{
 			if ([self isHighlighted])

@@ -88,6 +88,19 @@
 - (bool)openSavedView:(NSDictionary *)aContents named:(NSString *)aName;
 - (bool)motionIsHeld;
 @end
+@interface GeometryGamesAppDelegate (ExplanationsTestNeeds)	//	the commands in CurvedSpacesAppDelegate-Mac.m
+- (void)commandSettings:(id)sender;
+- (void)commandCheatSheet:(id)sender;
+- (void)commandHoverExplanations:(id)sender;
+- (void)commandWriteNote:(id)sender;
+- (void)commandMyNotes:(id)sender;
+- (void)commandAboutDeepTiling:(id)sender;
+- (void)commandNewerVersion:(id)sender;
+@end
+@interface DeepFieldDownloadsController (ExplanationsTestNeeds)	//	what two kinds of its buttons do
+- (void)download:(id)sender;
+- (void)downloadSet:(id)sender;
+@end
 @interface DeepFieldWindowController (ExplanationsTestNeeds)
 - (void)changeScaleAndNorth;
 - (void)removeOpenedImage;
@@ -5735,9 +5748,11 @@ static void AskScript(NSString *aRequest)	//	explanations.sh looks for it five t
 static void TestFullScreen(void)
 {
 	//	The main window fills the screen, with the Deep Tiling panel, the maps and How to Fly in front of it.  Another program
-	//	comes to the front, as with Command-Tab, and then this one again:  with its view, and the keyboard where it was.  Then
-	//	the same with a sheet, which must lie in front of them all.
+	//	comes to the front, and then this one again, as when you open its icon:  with its view, and the keyboard where it was.
+	//	Then the same after a click in How to Fly, when the Mac doesn't bring the view by itself;  and with a sheet, which must
+	//	lie in front of them all.
 	NSWindow				*theMain		= MainWindow(),
+							*theHelp,
 							*theSheet		= nil,
 							*theKeyWindow;
 	const NSRect			theOldFrame		= [theMain frame];
@@ -5758,11 +5773,21 @@ static void TestFullScreen(void)
 	theFloatingOnes = FloatingWindows();
 	CHECK([theFloatingOnes count] == 3 && LieInThisOrder([theFloatingOnes arrayByAddingObject:theMain]), @"the three float in front of it (%@)", OrderOfWindows());
 
-	for (i = 0; i < 2; i++)
+	theHelp = [(GeometryGamesAppDelegate *) [NSApp delegate] helpWindow];
+	for (i = 0; i < 3; i++)
 	{
-		gWhere = (i == 0 ? @"the view that fills the screen" : @"the view that fills the screen, with a sheet");
+		gWhere = (i == 0 ? @"the view that fills the screen" : i == 1 ? @"the view that fills the screen, with How to Fly in use"
+					: @"the view that fills the screen, with a sheet");
 		if (i == 1)
 		{
+			const NSRect	thePage	= [theHelp contentRectForFrameRect:[theHelp frame]];
+
+			PostClick(theHelp, NSMakePoint(NSMidX(thePage), NSMidY(thePage)));
+			CHECK(WaitUntil(5.0, ^bool(void) { return [theHelp isKeyWindow]; }), @"a click in its page gives it the keyboard (“%@”)", [[NSApp keyWindow] title]);
+		}
+		if (i == 2)
+		{
+			[theMain makeKeyAndOrderFront:nil];
 			gSheetExpected = true;
 			ChooseCommand(@selector(commandSaveView:));
 			CHECK(WaitUntil(15.0, ^bool(void) { return [[theMain attachedSheet] isVisible]; }), @"it comes");
@@ -5777,14 +5802,15 @@ static void TestFullScreen(void)
 		RunFor(2.0);
 		AskScript(@"program.front");
 		CHECK(WaitUntil(20.0, ^bool(void) { return [NSApp isActive]; }), @"this one comes back");
-		CHECK(WaitUntil(10.0, ^bool(void) { return [theMain isOnActiveSpace] && [NSApp keyWindow] == theKeyWindow; }),
-			@"with its view, and the keyboard is where it was (“%@”, %@)", [[NSApp keyWindow] title], ([theMain isOnActiveSpace] ? @"with the view" : @"without the view"));
+		CHECK(WaitUntil(10.0, ^bool(void) { return [theMain isOnActiveSpace] && (i == 1 || [NSApp keyWindow] == theKeyWindow); }),
+			@"with its view%@ (“%@”, %@)", (i == 1 ? @"" : @", and the keyboard is where it was"), [[NSApp keyWindow] title],
+			([theMain isOnActiveSpace] ? @"with the view" : @"without the view"));
 		RunFor(1.0);
 		theFloatingOnes = FloatingWindows();
 		CHECK([theFloatingOnes count] == 3, @"the three float (%@)", OrderOfWindows());
 		CHECK(LieInThisOrder([(theSheet != nil ? [@[theSheet] arrayByAddingObjectsFromArray:theFloatingOnes] : theFloatingOnes) arrayByAddingObject:theMain]),
 			@"in front of the view, and behind the sheet if there is one (%@)", OrderOfWindows());
-		if (i == 1)
+		if (i == 2)
 			WritePicture(@"explanation-full-screen.jpg", nil);
 	}
 	if (theSheet != nil)

@@ -8493,6 +8493,9 @@ static bool DeepFieldWindowWasUsed(void)
 @implementation DeepFieldPreparerRun
 @end
 
+@interface DeepFieldPreparer ()
+- (void)powerStateChanged:(NSNotification *)aNotification;
+@end
 @implementation DeepFieldPreparer
 {
 	NSTimer						*itsTimer;

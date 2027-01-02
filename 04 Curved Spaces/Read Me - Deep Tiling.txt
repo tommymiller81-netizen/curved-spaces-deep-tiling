@@ -5947,6 +5947,11 @@ Version 6.3.18 (not yet released):
     window.  Before, these covered a part of it where they lay over the middle
     of that window too:  in full screen and on a small screen even the button
     Save.  (CurvedSpacesRoundControls.m and .h, CurvedSpacesAppDelegate-Mac.m.)
+-   CurvedSpacesAppDelegate-Mac.m:  when the main window fills the screen and
+    you go to another program and come back, the view comes back while How to
+    Fly is open too.  Before, one saw How to Fly and the panels on the desktop
+    then, and no view.  How to Fly now takes the keyboard only by a click in
+    its page, as the panels do.
 -   The graphics processor makes the small picture of the view that each note
     and each saved view keeps (CurvedSpacesSavedViews.m;  in Shared
     GeometryGamesRenderer.m and .h and GeometryGamesGraphicsViewMac.m and .h).

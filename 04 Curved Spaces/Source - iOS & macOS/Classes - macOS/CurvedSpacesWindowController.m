@@ -12376,12 +12376,12 @@ static NSString *FillPopoverTitle(
 								theSliderLabel = AddLabel(theView, @(gVarietySliders[aSlider].itsLabel),
 													LabelInRow(X2 + FILL_POPOVER_MARGIN + 16.0, y2, FILL_POPOVER_LABEL_W - 16.0, FILL_POPOVER_LINE_ROW), false);
 								AttachRestoreDefaultMenu(theSliderLabel, theKey, self);
-								itsVarietySliders[aSlider] = AddSlider(theView, InRow(x2, y2, theSliderW, DTP_LINE_HEIGHT, FILL_POPOVER_LINE_ROW),
+								self->itsVarietySliders[aSlider] = AddSlider(theView, InRow(x2, y2, theSliderW, DTP_LINE_HEIGHT, FILL_POPOVER_LINE_ROW),
 													gVarietySliders[aSlider].itsMin, gVarietySliders[aSlider].itsMax,
 													self, @selector(deepTilingVarietySliderChanged:), theKey);
-								[itsVarietySliders[aSlider] setTag:(NSInteger) aSlider];
-								[itsVarietySliders[aSlider] setExplanation:@(gVarietySliders[aSlider].itsExplanation)];
-								itsVarietyValues[aSlider] = AddLabel(theView, @"", NoteInRow(x2 + theSliderW + 4.0, y2, FILL_POPOVER_VALUE_W + 8.0, FILL_POPOVER_LINE_ROW), true);
+								[self->itsVarietySliders[aSlider] setTag:(NSInteger) aSlider];
+								[self->itsVarietySliders[aSlider] setExplanation:@(gVarietySliders[aSlider].itsExplanation)];
+								self->itsVarietyValues[aSlider] = AddLabel(theView, @"", NoteInRow(x2 + theSliderW + 4.0, y2, FILL_POPOVER_VALUE_W + 8.0, FILL_POPOVER_LINE_ROW), true);
 							};
 
 		theHeading = AddLabel(theView, @"Variety of the row's objects",
@@ -13325,6 +13325,7 @@ static NSString *FillPopoverTitle(
 //	top first; in a strip above or below it, in rows, left first.  If no strip
 //	holds the panel, it goes where it covers the least of the main window.
 //	Not static, so the tests can call it.
+extern NSRect PlacePanelBesideWindow(NSRect, NSRect, NSSize, const NSRect *, unsigned int, char *);
 NSRect PlacePanelBesideWindow(
 	NSRect			aScreen,		//	the screen's visible frame
 	NSRect			aWindow,		//	the main window's frame

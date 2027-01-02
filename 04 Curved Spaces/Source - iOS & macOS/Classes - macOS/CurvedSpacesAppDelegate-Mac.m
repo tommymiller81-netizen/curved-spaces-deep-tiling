@@ -39,6 +39,7 @@
 #define HELP_PANEL_WIDTH	320
 #define HELP_PANEL_HEIGHT	744	//	the whole of How to Fly (768 up to version 6.3.17)
 #define HELP_PANEL_MIN_HEIGHT	300	//	on a small screen, where its page scrolls (version 6.3.15)
+#define VIEW_COMES_BACK_IN	1.0	//	seconds (version 6.3.18):  see -applicationDidBecomeActive:
 
 //	HelpType serves to index gHelpInfo,
 //	so its zero-based indexing is essential.
@@ -179,22 +180,23 @@ static bool IsTestLaunch(void)
 {
 	//	Added January 2027 (version 6.3.18).
 	//
-	//	A window that fills the screen has a Space of its own.  When the program comes back from behind another one, the Mac
-	//	goes to the Space of the window that gets the keyboard.  But How to Fly and the panels, which hide while the program
-	//	is behind, show again in the Space that is in sight, and when one of them gets the keyboard, the Mac stays there:
-	//	up to version 6.3.17 one saw How to Fly, and no view.  Now the view's window takes the keyboard then.
+	//	A window that fills the screen has a Space of its own, and the Mac goes there when the program comes back from behind
+	//	another one.  But How to Fly and the panels, which hide while the program is behind, show again in the Space that is
+	//	in sight.  If one of them had the keyboard, and you open the program's icon again, the Mac stays there, and you see
+	//	them and no view.  Then the program goes to its view.  (After Command-Tab or a click in the Dock the Mac gets there by
+	//	itself in less than this second, and the keyboard stays where it was.)
 	UNUSED_PARAMETER(aNotification);
 
-	[[NSRunLoop mainRunLoop] performInModes:@[NSRunLoopCommonModes] block:^	//	(once the Mac has made its choice)
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(VIEW_COMES_BACK_IN * NSEC_PER_SEC)), dispatch_get_main_queue(), ^
 	{
 		NSWindow	*theWindow	= self->itsWindowInUse;
 
-		if ([NSApp isActive] && [[NSApp keyWindow] hidesOnDeactivate]	//	(so that one wasn't there to be clicked)
+		if ([NSApp isActive] && [[NSApp keyWindow] hidesOnDeactivate]	//	(one that stays wasn't shown again:  you clicked on it)
 		 && ([theWindow styleMask] & NSWindowStyleMaskFullScreen) && [theWindow isVisible] && ! [theWindow isOnActiveSpace])
 		{
 			[theWindow makeKeyAndOrderFront:nil];
 		}
-	}];
+	});
 }
 
 - (void)addPreferences
@@ -361,7 +363,9 @@ static bool IsTestLaunch(void)
 	theWindow = [self helpWindow];
 	if (theNewFlag && theWindow != nil)	//	version 6.3.18:  in the plain round look
 	{
-		[(NSPanel *)theWindow setBecomesKeyOnlyIfNeeded:YES];	//	as the other panels:  only a click in its page gives it the keyboard
+		//	Only a click in its page gives it the keyboard, as with the other panels.  Before, the Mac gave it the keyboard when
+		//	the program came back to a view that fills the screen, so that the keys no longer flew;  or it didn't show the view.
+		[(NSPanel *)theWindow setBecomesKeyOnlyIfNeeded:YES];
 		SetPlainLook(theWindow);
 		for (NSView *theView in [[theWindow contentView] subviews])
 			if ([theView isKindOfClass:[WKWebView class]])

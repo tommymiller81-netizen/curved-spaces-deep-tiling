@@ -37,7 +37,7 @@ fi
 
 APP="$1"
 FOLDER="$2"
-EXECUTABLE="$APP/Contents/MacOS/CurvedSpaces-DeepTiling"
+EXECUTABLE="$APP/Contents/MacOS/$(plutil -extract CFBundleExecutable raw -o - "$APP/Contents/Info.plist" 2> /dev/null)"	#	(Xcode gives it another name:  test 34)
 LIMIT=300	#	seconds
 
 if [ -e "$FOLDER" ]
@@ -46,7 +46,7 @@ then
 	exit 2
 fi
 mkdir -p "$FOLDER" || exit 2
-if [ ! -x "$EXECUTABLE" ]
+if [ ! -x "$EXECUTABLE" ] || [ -d "$EXECUTABLE" ]
 then
 	echo "saved views:  no program at $EXECUTABLE"
 	exit 1

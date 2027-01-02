@@ -2490,8 +2490,16 @@ What the tests check
     views, notes and unfinished words;  the key must work, and the saved view
     must open from another space.
 
+    The full screen (since version 6.3.18).  At the end of the second launch
+    the main window fills the screen, with the Deep Tiling panel, the maps and
+    How to Fly in front of it.  The script brings the Finder to the front and
+    then the program again, as Command-Tab does.  The view must come back, with
+    the three in front of it, and the keyboard must be where it was.  Then the
+    same with Save This View, which must lie in front of them all.  At last the
+    window must go back to its place.
+
     Besides the pictures in dark and in light, and the five in which it looks
-    for the text of the web pages, it writes 14 into the job's log, as the
+    for the text of the web pages, it writes 15 into the job's log, as the
     panel's are (see "Tests on GitHub").  Its first run, on 1 January 2027,
     failed 207 of 4,911 checks, all but one by faults of the test itself.  The
     second failed 19 of 6,699 and found four small mistakes of the program:

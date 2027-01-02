@@ -61,6 +61,12 @@
 - (void)commandSyntheticField:(id)sender;		//	added December 2026 (version 6.3.13)
 - (void)commandBesideRealField:(id)sender;		//	added December 2026 (version 6.3.13)
 - (void)commandMaps:(id)sender;					//	added December 2026 (version 6.3.14)
+- (void)commandLegend:(id)sender;				//	declared here since January 2027 (version 6.3.18), as the next five,
+- (void)commandWireframes:(id)sender;			//		for the menus that CurvedSpacesAppDelegate-Mac.m makes
+- (void)commandDeepField:(id)sender;
+- (void)commandDeepFieldDownloads:(id)sender;
+- (void)commandOpenImageInDeepField:(id)sender;
+- (void)commandSkyCutoutInDeepField:(id)sender;
 
 - (void)languageDidChange;
 
@@ -69,4 +75,10 @@
 - (id)outlineView:(NSOutlineView *)outlineView child:(NSInteger)index ofItem:(id)item;
 - (id)outlineView:(NSOutlineView *)outlineView objectValueForTableColumn:(NSTableColumn *)tableColumn byItem:(id)item;
 
+@end
+
+
+//	Added January 2027 (version 6.3.18)
+@interface CurvedSpacesWindowController (ExplanationsTest)	//	in CurvedSpacesExplanationsTest.m
+- (void)runExplanationsTest;
 @end

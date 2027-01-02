@@ -17,6 +17,9 @@
 #	The next launch is made with -ExplanationsTestStage 2, as after an update, by a copy of
 #	the program that says it is a later version (since version 6.3.16).  It must find the
 #	work and the choices as they were left, and tries the page's Back to the Usual Settings.
+#	Then its main window fills the screen, and it asks this script, by the files
+#	"finder.front" and "program.front", for the Finder in front and then for itself again
+#	(since version 6.3.18).
 #
 #	With "larger", the script makes one launch in place of these two, on a larger screen
 #	(since version 6.3.18).  GitHub's Macs have a small one, and most people a larger one
