@@ -1103,7 +1103,8 @@ What the tests check
     bring back the field that the window always opened on before, or none.
     Last, whatever the window has done meanwhile, it must come back as Side by
     Side found it:  its field, place, size and mode, or closed.  On 1 January
-    2027 test 12 passed its 323 checks on GitHub's Mac.
+    2027 test 12 passed its 323 checks on GitHub's Mac, and all 370 with
+    version 6.3.18.
 
     The ninth part also makes the window 480 to 1,200 points wide (420 to
     1,000 up to version 6.3.17), in steps of 5.  In each width every control
@@ -2258,10 +2259,10 @@ What the tests check
     hides every explanation, and so did fingers that only rested.  In a list
     the Mac makes those steps by itself, and the program sees only the first.)
 
-    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,431 checks passed,
-    and all 32 of the second run.  The explanations came 0.53 to 0.60 seconds
-    after the pointer, half of them within 0.55, and took about 1% of one
-    processor core.
+    On GitHub's Mac (macOS 26.7.3) on 1 January 2027 all 1,431 checks passed
+    (1,468 with version 6.3.18), and all 32 of the second run.  The
+    explanations came 0.53 to 0.60 seconds after the pointer, half of them
+    within 0.55, and took about 1% of one processor core.
 
 27. Every button, list and box in the program itself on GitHub's Mac
     (support/ci/explanations.sh;  since version 6.3.15).
@@ -2453,7 +2454,27 @@ What the tests check
     explanation in place of its own.  The seventh, with that mended, passed all
     8,975.  With version 6.3.17's notes the first run there failed 2 of 9,515,
     both of one fault of the program's:  Return, pressed in the box From of a
-    note, left the note as it was.  The second passed all 9,518.
+    note, left the note as it was.  The second passed all 9,518.  With version
+    6.3.18's look the first three runs failed 195 of 10,567 checks, 39 of
+    10,454 and 3 of 10,539, and found most of the faults that the main Read Me
+    names.  In the fourth the Mac ended the program after 9,367 checks, since
+    it had laid out the Settings window more often in a row than the window has
+    views;  on the larger screen 8 of 10,547 failed.  The fifth run passed.
+    Then the test got harder, with sizes, tabs and scrolled places at random,
+    and 3 of 10,805 checks failed on the larger screen, by the columns of the
+    list of saved views.  In the next, on macOS 27 too for the first time, up
+    to 7 of 10,821 failed on each screen, since the mouse could draw some edges
+    only to the left, and by a guard against endless layouts that gave in too
+    soon.  In the one after it a list on the larger screens was 0.6 points
+    wider than its place, and once the test pressed a button before the Mac
+    knew that the window over it had been moved aside.  In the next, one check
+    of 10,878 failed on the smaller screen, since the test looked before the
+    Mac had drawn a window in its new size, then 2 of 10,899 on macOS 27, where
+    the Mac had stayed light though the test had made its setting say dark, and
+    then one of 10,908 on macOS 27 and the larger screen, since the test gave a
+    menu's item less than half a second to explain itself.  The last run passed
+    10,956 checks, 76 at the next start, and 10,956 on the larger screen, and
+    on macOS 27 10,975, 76 and 10,983.
 
 28. Whether a newer version is out (test-versions.c;  since version 6.3.16).
 
@@ -2743,6 +2764,12 @@ What the tests check
     program's:  a button that springs back looked as if it were on after every
     other press, and the letters of plain labels weren't drawn sharp in the
     larger sizes.  The rest were the test's own.  The second passed all 650.
+    With the parts (8) to (10) the first two runs failed 71 of 3,585 checks and
+    5 of 4,814, by faults of the program's in lists and in what scrolls, a
+    later one 16 of 4,888, by the edges that the mouse could draw only to the
+    left, and the next 16 of 4,920, by lists up to two thirds of a point wider
+    than their place.  Later 1 of 5,091 failed once, by a flick that ran to the
+    end of the page (see (12)).  The last run passed all 5,456.
 
 
 What the tests cannot check
@@ -3229,7 +3256,8 @@ computers share the list.  On 27 December 2026 the 335 that it had then took
 81.  All were noticed.  Later that day two of the four computers noticed all
 of their share of version 6.3.17's 441, in 73 and 74 minutes;  on another the
 script stopped at T03, whose broken copy prints half a character, which the
-script takes now.  Since version 6.3.18 six computers share the list.
+script takes now.  Since version 6.3.18 six computers share the list, and on 1
+January 2027 all 480 took up to 75 minutes there.  All were noticed.
 
 If the script says that a text to replace was not found, the program's
 source has changed, and that entry of the list must be brought up to date

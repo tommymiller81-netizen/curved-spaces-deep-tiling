@@ -2719,12 +2719,11 @@ longer floats over them, and no longer hides while another program is active.
 The window Write a Note (since version 6.3.17) stays in front of the program's
 others while the program is in front, and My Notes is a window like the others.
 
-    Settings, Saved Views, Cheat Sheet and My Notes open the first time in the
-    middle of the screen, and since version 6.3.18, where the Deep Tiling
-    panel, the maps or the How to Fly window would cover a part of them there,
-    beside those, or where they cover the least.  Deep Field Downloads and
-    About do so each time.
-
+Settings, Saved Views, Cheat Sheet and My Notes open the first time in the
+middle of the screen.  Since version 6.3.18 they open beside the Deep Tiling
+panel, the maps and the How to Fly window where those would cover a part of
+them there, or, without room for that, where the least is covered.  Deep Field
+Downloads and About do so each time.
 
 Since version 6.3.15 the windows fit a small screen, such as a MacBook's set to
 larger text in System Settings > Displays.  Each opens wholly on the screen,
@@ -4483,6 +4482,58 @@ The modifications were made on an Apple M1 Mac.
     releases, so test 10 left out its look at them (two warnings).  How the
     notes read where they are pasted is still to be seen (check 28 in the
     tests' Read Me).
+-   Version 6.3.18 (not yet released).  On 1 January 2027 the full set of tests
+    passed on Linux (7 minutes on GitHub's computer), and so did the quick set
+    (3 minutes), with the new test 32 (1,995,085 checks in the full set) of the
+    look's colors and their contrast, its sizes, the size that a window takes,
+    and the widths of a list's columns.  The 39 new deliberate breakages, U01
+    to U39, were all noticed.  On GitHub's Mac (macOS 26.7.3) the same day the
+    program built with Apple's compiler with no new warning.  The new test 33
+    drew and used each of the round controls in dark and in light and in the
+    three sizes, and made a window larger and smaller in 480 steps (5,456
+    checks).  Test 27 laid out every window in each size, and rested the real
+    pointer on 1,125 places, 221 of them dimmed (10,956 checks, and 76 at the
+    next start).  On a second Mac it did so on a screen as large and as fine as
+    a 24-inch iMac's (10,956 checks).  Every one of the Mac's tests passed on
+    macOS 27.0.1 too, where the Macs were dark and their scroll bars showed
+    only while one scrolled.  For the first time the tests 26 (1,468 checks)
+    and 33 also scrolled as two fingers on a trackpad do.  The earlier runs
+    there and their pictures found these faults of the program, which are
+    mended:  in the size Large many buttons and letters lay between two of the
+    screen's pixels, where they look soft;  what is in a window crept along by
+    parts of a point while its corner was drawn;  some lists had no room for
+    their longest names, or were a little wider than their place;  the Deep
+    Tiling panel didn't go back to its size when a button was pressed twice;
+    the names of the tabs moved when another one was chosen;  the headings of a
+    list's columns began left of the texts below them;  an explanation in sight
+    kept its colors when the windows turned dark;  the cheat sheet, and a page
+    of Help before it had loaded, were white in a dark window;  the arrows in
+    the list of spaces stood too high;  a window stayed a little smaller after
+    the largest letters were tried;  two lists showed no words, one of them
+    since version 6.3.3;  the command for My Notes, chosen twice in a row, left
+    the window open;  a button that one pointed at while the view's zoom still
+    ran on, after a flick on a trackpad, explained itself only once the pointer
+    had moved again;  once the Mac laid out the Settings window again and
+    again, since a list in it went to and fro by less than a trillionth of a
+    point, and ended the program at last;  the names in the list of saved views
+    got too little room after many sizes of its window;  and the mouse could
+    draw some of the edges between a list's headings only to the left.  Two
+    more showed in other ways:  the Deep Tiling panel stayed away when the Deep
+    Field window closed behind another window, until the main window was
+    clicked;  and the panel would have lain over a part of the other windows,
+    which are wider now, where they opened for the first time.  All 480
+    deliberate breakages took up to 75 minutes on six of GitHub's computers,
+    and every one was noticed.  Test 7 showed that a place could no longer be
+    found by its name, since CDS's service sent every question round in a
+    circle;  its mirror in South Africa and NED, which the program now asks
+    too, both found M 51 (297 checks).  The step from version 6.3.12 to this
+    one was tried on macOS 26 and 27, and the way back too:  each of the 754
+    values that version 6.3.12 had saved, such as its last space, view,
+    settings and windows, stayed as it was.  How the windows look on a Mac's
+    own screen is still to be seen, and so is the text of How to Fly and of the
+    Cheat Sheet on macOS 27, where the screen of GitHub's Macs, which are
+    virtual ones, shows the text of web pages only now and then, that of
+    version 6.3.12 too (check 29 in the tests' Read Me).
 
 
 Changes from Weeks' code
