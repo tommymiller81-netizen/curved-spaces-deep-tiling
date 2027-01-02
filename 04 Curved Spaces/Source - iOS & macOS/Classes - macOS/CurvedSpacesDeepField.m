@@ -1228,9 +1228,9 @@ static const struct
 	bool		itsNEDFlag;		//	It answers as NED does, not as Sesame.
 }					gNameServices[NUM_NAME_SERVICES]	=
 {
-	{"https://cds.unistra.fr/cgi-bin/nph-sesame/SNV?",			"Sesame",							false},
-	{"https://vizier.idia.ac.za/viz-bin/nph-sesame/SNV?",		"Sesame's mirror in South Africa",	false},
-	{"https://ned.ipac.caltech.edu/srs/ObjectLookup?name=",		"NED",								true}
+	{"https://cds.unistra.fr/cgi-bin/nph-sesame/SNV?",			"Sesame",			false},
+	{"https://vizier.idia.ac.za/viz-bin/nph-sesame/SNV?",		"Sesame's mirror",	false},	//	(the one in South Africa)
+	{"https://ned.ipac.caltech.edu/srs/ObjectLookup?name=",		"NED",				true}
 };
 static unsigned int	gNameService	= 0;	//	the one of Sesame's that found a place last, which is asked first
 
