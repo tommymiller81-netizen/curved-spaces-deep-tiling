@@ -29,6 +29,7 @@
 #define LIST_ROW_STEP		 4.0	//	from one row to the next is a multiple of this, which is a whole number of pixels in every size
 #define MAX_COVERS			 8		//	more than the program has windows that float over the others
 #define COVER_GAP			 8.0	//	between such a window and one that opens beside it
+#define OTHER_SCREEN_LOOK_INTERVAL	0.1	//	seconds between two looks whether the user still holds a window that came to another screen
 
 
 NSColor *LookNSColor(
@@ -80,6 +81,41 @@ void ChooseLookFactor(
 		return;
 	[[NSUserDefaults standardUserDefaults] setDouble:theFactor forKey:PREF_LOOK_FACTOR];
 	[[NSNotificationCenter defaultCenter] postNotificationName:LookFactorDidChangeNotification object:nil];
+}
+
+NSString * const				WindowCameToOtherScreenNotification	= @"CurvedSpacesWindowCameToOtherScreen";
+static NSHashTable<NSWindow *>	*gWindowsToTell	= nil;	//	that have come to another screen, and haven't had the notification yet
+static NSTimer					*gTellingTimer	= nil;
+
+void FollowWindowsToOtherScreens(void)
+{
+	//	The user drags a window there, or the Mac moves it, as it does when a screen is unplugged.
+	if (gWindowsToTell != nil)
+		return;
+	gWindowsToTell = [NSHashTable weakObjectsHashTable];
+	[[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidChangeScreenNotification object:nil queue:nil usingBlock:^(NSNotification *aNotification)
+	{
+		[gWindowsToTell addObject:[aNotification object]];
+		if (gTellingTimer != nil)
+			return;
+		gTellingTimer = [NSTimer timerWithTimeInterval:OTHER_SCREEN_LOOK_INTERVAL repeats:YES block:^(NSTimer *aTimer)
+		{
+			@autoreleasepool	//	(see -timerFired: in CurvedSpacesExplainer.m)
+			{
+				NSArray<NSWindow *>	*theWindows	= [gWindowsToTell allObjects];
+
+				if ([NSEvent pressedMouseButtons] != 0)	//	A window doesn't change its size in the user's hand.
+					return;
+				[aTimer invalidate];
+				gTellingTimer = nil;
+				[gWindowsToTell removeAllObjects];
+				for (NSWindow *theWindow in theWindows)
+					if ([theWindow isVisible] && [theWindow screen] != nil)	//	(a window that closes leaves its screen, too)
+						[[NSNotificationCenter defaultCenter] postNotificationName:WindowCameToOtherScreenNotification object:theWindow];
+			}
+		}];
+		[[NSRunLoop mainRunLoop] addTimer:gTellingTimer forMode:NSRunLoopCommonModes];
+	}];
 }
 
 CGFloat ScaleOfView(
@@ -2126,6 +2162,7 @@ static void GiveWindowRoom(
 
 	for (NSNotificationName theName in @[LookFactorDidChangeNotification, NSApplicationDidChangeScreenParametersNotification])
 		[[NSNotificationCenter defaultCenter] addObserver:theContents selector:@selector(sizeMayHaveChanged:) name:theName object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:theContents selector:@selector(sizeMayHaveChanged:) name:WindowCameToOtherScreenNotification object:aWindow];
 
 	return theContents;
 }
@@ -2200,6 +2237,7 @@ static void GiveWindowRoom(
 
 	for (NSNotificationName theName in @[LookFactorDidChangeNotification, NSApplicationDidChangeScreenParametersNotification])
 		[[NSNotificationCenter defaultCenter] addObserver:theContents selector:@selector(sizeMayHaveChanged:) name:theName object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:theContents selector:@selector(sizeMayHaveChanged:) name:WindowCameToOtherScreenNotification object:aWindow];
 
 	return theContents;
 }

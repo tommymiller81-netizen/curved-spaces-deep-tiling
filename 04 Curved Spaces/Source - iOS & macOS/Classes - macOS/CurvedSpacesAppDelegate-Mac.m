@@ -144,6 +144,9 @@ static bool IsTestLaunch(void)
 	[[CurvedSpacesExplainer sharedExplainer] start];
 	[self addPreferences];
 
+	//	Added January 2027 (version 6.3.18):  a window that comes to another screen takes the size that has room there.
+	FollowWindowsToOtherScreens();
+
 	//	Added January 2027 (version 6.3.17):  notes, about what the main window shows.
 	if ([[itsWindowControllers lastObject] conformsToProtocol:@protocol(CurvedSpacesNotesOwner)])
 		[[CurvedSpacesNotebook sharedNotebook] startWithOwner:(id<CurvedSpacesNotesOwner>)[itsWindowControllers lastObject]];
@@ -330,6 +333,7 @@ static bool IsTestLaunch(void)
 		[self giveHelpWindowItsSize:nil];
 		for (NSNotificationName theName in @[LookFactorDidChangeNotification, NSApplicationDidChangeScreenParametersNotification])
 			[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(giveHelpWindowItsSize:) name:theName object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(giveHelpWindowItsSize:) name:WindowCameToOtherScreenNotification object:theWindow];
 	}
 
 	theController = [[self geometryGamesWindowControllers] firstObject];
@@ -349,19 +353,20 @@ static bool IsTestLaunch(void)
 	NSRect			theFrame	= [theWindow frame];
 	const CGFloat	theTop		= NSMaxY(theFrame);
 	CGFloat			theFactor;
-	UNUSED_PARAMETER(aNotification);
 
 	if (theWindow == nil || theScreen == nil)
 		return;
-	theFactor = LookFactorInSteps(HELP_PANEL_WIDTH, HELP_PANEL_MIN_HEIGHT, theRoom.width - theBorder.width, theRoom.height - theBorder.height, ChosenLookFactor());
+	theFactor			= LookFactorInSteps(HELP_PANEL_WIDTH, HELP_PANEL_MIN_HEIGHT, theRoom.width - theBorder.width, theRoom.height - theBorder.height, ChosenLookFactor());
+	theFrame.size		= [theWindow frameRectForContentRect:NSMakeRect(0.0, 0.0, theFactor*HELP_PANEL_WIDTH, theFactor*HELP_PANEL_HEIGHT)].size;
+	theFrame.origin.y	= theTop - NSHeight(theFrame);
+	theFrame			= FrameInRoom(theFrame, [theWindow frameRectForContentRect:NSMakeRect(0.0, 0.0, theFactor*HELP_PANEL_WIDTH, theFactor*HELP_PANEL_MIN_HEIGHT)].size,
+										[theScreen visibleFrame]);
+	if ([[aNotification name] isEqualToString:WindowCameToOtherScreenNotification] && NSEqualSizes(theFrame.size, [theWindow frame].size))
+		return;	//	The user has put it there, and it has room.
 	for (NSView *theView in [[theWindow contentView] subviews])
 		if ([theView isKindOfClass:[WKWebView class]])
 			[(WKWebView *) theView setPageZoom:theFactor];
-	theFrame.size		= [theWindow frameRectForContentRect:NSMakeRect(0.0, 0.0, theFactor*HELP_PANEL_WIDTH, theFactor*HELP_PANEL_HEIGHT)].size;
-	theFrame.origin.y	= theTop - NSHeight(theFrame);
-	[theWindow setFrame:FrameInRoom(theFrame, [theWindow frameRectForContentRect:NSMakeRect(0.0, 0.0, theFactor*HELP_PANEL_WIDTH, theFactor*HELP_PANEL_MIN_HEIGHT)].size,
-										[theScreen visibleFrame])
-				display:YES];
+	[theWindow setFrame:theFrame display:YES];
 }
 
 - (void)commandAboutDeepTiling:(id)sender

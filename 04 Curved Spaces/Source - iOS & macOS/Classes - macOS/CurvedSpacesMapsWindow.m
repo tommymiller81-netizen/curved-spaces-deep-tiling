@@ -38,6 +38,7 @@ typedef struct
 } MapsTexts;
 
 static NSColor	*ColorOfMaps(MapColor aColor);
+static bool		SameColors(MapColor aColor, MapColor anotherColor);
 static CGFloat	HeightOfText(NSString *aText, NSFont *aFont, CGFloat aWidth);
 static bool		SetText(NSTextField *aTextField, const char *aText);
 
@@ -46,6 +47,14 @@ static NSColor *ColorOfMaps(
 	MapColor	aColor)
 {
 	return [NSColor colorWithSRGBRed:aColor.itsRed green:aColor.itsGreen blue:aColor.itsBlue alpha:aColor.itsAlpha];
+}
+
+static bool SameColors(
+	MapColor	aColor,
+	MapColor	anotherColor)
+{
+	return aColor.itsRed == anotherColor.itsRed && aColor.itsGreen == anotherColor.itsGreen
+		&& aColor.itsBlue == anotherColor.itsBlue && aColor.itsAlpha == anotherColor.itsAlpha;
 }
 
 static CGFloat HeightOfText(
@@ -120,6 +129,24 @@ static bool SetText(	//	returns true if the text has changed
 @end
 
 
+//	A name in the maps or above them, as it was last drawn.  (Version 6.3.18:  while you fly, the maps are drawn 30 times
+//	a second, and half of that time went into making and measuring their names, which hardly ever change.)
+@interface CurvedSpacesMapsName : NSObject
+{
+	@public
+	const char			*itsWords;	//	a MapShape's itsText, which never changes
+	float				itsSize;
+	MapColor			itsColor;
+	bool				itsTitleFlag;
+	NSAttributedString	*itsText;
+	NSSize				itsRoom;
+}
+@end
+
+@implementation CurvedSpacesMapsName
+@end
+
+
 //	The whole of the window's content:  the maps, drawn from their list of shapes,
 //	with the texts and the buttons in a part of their own.
 @interface CurvedSpacesMapsView : NSView
@@ -128,6 +155,7 @@ static bool SetText(	//	returns true if the text has changed
 
 @implementation CurvedSpacesMapsView
 {
+	NSMutableArray<CurvedSpacesMapsName *>	*itsNames;	//	in the order in which they're drawn
 	__weak CurvedSpacesMapsWindowController	*itsOwner;
 	MapKind			itsDragMap,			//	the map on which a drag began, NUM_MAPS for none
 					itsScrollMap;		//		or a scroll
@@ -140,6 +168,7 @@ static bool SetText(	//	returns true if the text has changed
 	if (self != nil)
 	{
 		itsOwner			= anOwner;
+		itsNames			= [NSMutableArray array];
 		itsDragMap			= NUM_MAPS;
 		itsScrollMap		= NUM_MAPS;
 		itsLastWheelTime	= - INFINITY;
@@ -164,19 +193,52 @@ static bool SetText(	//	returns true if the text has changed
 	[self updateTrackingAreas];
 }
 
+- (CurvedSpacesMapsName *)nameOfShape:(const MapShape *)aShape atIndex:(NSUInteger)anIndex	//	the one of the last drawing, if it's the same
+{
+	CurvedSpacesMapsName	*theName	= (anIndex < [itsNames count] ? [itsNames objectAtIndex:anIndex] : nil);
+	const bool				theFlag		= (aShape->itsMap < 0);	//	a title is bold
+
+	if (theName != nil
+	 && strcmp(theName->itsWords, aShape->itsText) == 0
+	 && theName->itsSize == aShape->itsSize
+	 && theName->itsTitleFlag == theFlag
+	 && SameColors(theName->itsColor, aShape->itsColor))
+	{
+		return theName;
+	}
+
+	theName					= [[CurvedSpacesMapsName alloc] init];
+	theName->itsWords		= aShape->itsText;
+	theName->itsSize		= aShape->itsSize;
+	theName->itsColor		= aShape->itsColor;
+	theName->itsTitleFlag	= theFlag;
+	theName->itsText		= [[NSAttributedString alloc]
+								initWithString:	[NSString stringWithUTF8String:aShape->itsText]
+								attributes:		@{	NSFontAttributeName:			(theFlag ?
+																					 [NSFont boldSystemFontOfSize:aShape->itsSize] :
+																					 [NSFont systemFontOfSize:aShape->itsSize]),
+													NSForegroundColorAttributeName:	ColorOfMaps(aShape->itsColor)}];
+	theName->itsRoom		= [theName->itsText size];
+	if (anIndex < [itsNames count])
+		[itsNames replaceObjectAtIndex:anIndex withObject:theName];
+	else
+		[itsNames addObject:theName];
+	return theName;
+}
+
 - (void)drawRect:(NSRect)aDirtyRect
 {
-	const MapsPicture	*thePicture	= [itsOwner picture];
-	const MapsLayout	*theLayout	= [itsOwner layout];
-	const MapShape		*theShape;
-	const float			(*thePoints)[2];
-	CGContextRef		theContext	= [[NSGraphicsContext currentContext] CGContext];
-	NSAttributedString	*theText;
-	NSSize				theTextSize;
-	NSRect				theMap;
-	CGFloat				theCorner;
-	unsigned int		i,
-						j;
+	const MapsPicture		*thePicture	= [itsOwner picture];
+	const MapsLayout		*theLayout	= [itsOwner layout];
+	const MapShape			*theShape;
+	const float				(*thePoints)[2];
+	CGContextRef			theContext	= [[NSGraphicsContext currentContext] CGContext];
+	CurvedSpacesMapsName	*theName;
+	NSUInteger				theNumNames	= 0;
+	NSRect					theMap;
+	CGFloat					theCorner;
+	unsigned int			i,
+							j;
 
 	if (thePicture == NULL)
 		return;
@@ -189,8 +251,7 @@ static bool SetText(	//	returns true if the text has changed
 		theShape	= &thePicture->itsShapes[i];
 		thePoints	= &thePicture->itsPoints[theShape->itsFirstPoint];
 
-		//	Each map's shapes come one after another and share one clip:  a clip with round corners
-		//	costs more time than most shapes.  (Every shape sets its own color, width and ends.)
+		//	Each map's shapes come one after another and share one clip.  (Every shape sets its own color, width and ends.)
 		if (i == 0 || theShape->itsMap != theShape[-1].itsMap)
 		{
 			if (i > 0)
@@ -235,16 +296,10 @@ static bool SetText(	//	returns true if the text has changed
 				break;
 
 			case MapShapeText:
-				theText = [[NSAttributedString alloc]
-							initWithString:	[NSString stringWithUTF8String:theShape->itsText]
-							attributes:		@{	NSFontAttributeName:			(theShape->itsMap < 0 ?
-																				 [NSFont boldSystemFontOfSize:theShape->itsSize] :
-																				 [NSFont systemFontOfSize:theShape->itsSize]),
-												NSForegroundColorAttributeName:	ColorOfMaps(theShape->itsColor)}];
-				theTextSize = [theText size];
-				[theText drawAtPoint:NSMakePoint(
-					thePoints[0][0] - (theShape->itsAlign == MapTextLeft ? 0.0 : (theShape->itsAlign == MapTextRight ? 1.0 : 0.5)) * theTextSize.width,
-					thePoints[0][1] - 0.5 * theTextSize.height)];
+				theName = [self nameOfShape:theShape atIndex:theNumNames++];
+				[theName->itsText drawAtPoint:NSMakePoint(
+					thePoints[0][0] - (theShape->itsAlign == MapTextLeft ? 0.0 : (theShape->itsAlign == MapTextRight ? 1.0 : 0.5)) * theName->itsRoom.width,
+					thePoints[0][1] - 0.5 * theName->itsRoom.height)];
 				break;
 		}
 	}

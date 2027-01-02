@@ -9407,6 +9407,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	NSScrollView				*itsScroll;			//	the fields' rows (since December 2026), or the whole window on a small screen
 	double						itsScrolledDown;	//	how far, in points, kept from one refresh to the next
 	bool						itsWholeFlag;		//	since version 6.3.15:  the whole window scrolls
+	NSSize						itsScreenRoom;		//	since version 6.3.18:  of the screen that it was laid out for
 	NSMutableArray<NSString *>	*itsQueue;			//	the fields of a set still to download, by key, in order
 	NSString					*itsSetName,		//	the set being downloaded, nil when none
 								*itsSetKey,			//	its field being downloaded
@@ -9464,6 +9465,10 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 		SetPlainLook(_panel);	//	since version 6.3.18
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(lookFactorChanged:)
 													 name:LookFactorDidChangeNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(screenChanged:)
+													 name:NSApplicationDidChangeScreenParametersNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(screenChanged:)
+													 name:WindowCameToOtherScreenNotification object:_panel];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(libraryChanged:)
 													 name:DeepFieldLibraryChangedNotification object:nil];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(preparerChanged:)
@@ -9622,6 +9627,12 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 - (void)lookFactorChanged:(NSNotification *)aNotification	//	since version 6.3.18
 {
 	[self refreshIfShown];
+}
+
+- (void)screenChanged:(NSNotification *)aNotification	//	since version 6.3.18:  another screen, or other room on the same one
+{
+	if ([_panel screen] != nil && ! NSEqualSizes([[_panel screen] visibleFrame].size, itsScreenRoom))
+		[self refreshIfShown];
 }
 
 - (CurvedSpacesButton *)button:(NSString *)aTitle action:(SEL)anAction key:(NSString *)aKey
@@ -9902,6 +9913,7 @@ static unsigned int CountPreparedFields(unsigned int *aPresent)
 	//	the fields, one to a row, in a view that scrolls when the screen can't show every row
 	//	(Since version 6.3.18 the window shows in the size that the user chose for buttons and letters, or the largest
 	//	smaller one with which all but DL_MIN_ROWS of the rows has room.  The heights here are in its own measures.)
+	itsScreenRoom	= (theScreen != nil ? [theScreen visibleFrame].size : NSZeroSize);
 	theScreenHeight	= (_roomHeight > 0.0 ? _roomHeight : theScreen != nil ? NSHeight([theScreen visibleFrame]) : 900.0) - DL_SCREEN_MARGIN;
 	theFactor		= LookFactorInSteps(DL_WIDTH, y + DL_MIN_ROWS * DL_ROW_HEIGHT + theFooterHeight,
 						(theScreen != nil ? NSWidth([theScreen visibleFrame]) : 1440.0), theScreenHeight, ChosenLookFactor());

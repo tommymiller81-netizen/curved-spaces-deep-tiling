@@ -24,6 +24,12 @@
 #	support/mac/larger-screen.m, makes that screen, which nobody sees, for as long as the
 #	launch takes.  The program does there what it does at the first launch.
 #
+#	With "two-screens" it makes one launch too, with that larger screen beside the Mac's own,
+#	whose pixels are coarser (since version 6.3.18).  The program takes every window from the
+#	one to the other and back.  Then it opens all of them on the larger one and asks this
+#	script, by the file "screen.away", to take that screen away, as if it were unplugged.
+#	A second tool of the tests, support/mac/trackpad.m, drags a window with the pointer.
+#
 #	Meanwhile the program's requests of the internet stay in the test, which answers only
 #	the question for the latest version.  At each launch the program prints each failed
 #	check, then the line
@@ -33,7 +39,8 @@
 #	This script prints what the program printed, then the pictures (of its windows with an
 #	explanation, of each window in dark and in light, and of the web pages, which this
 #	script takes of the screen itself when the program asks for them;  those of the larger
-#	screen have names that begin with "large-") in base64, between the lines
+#	screen have names that begin with "large-", and those of two screens with "two-") in
+#	base64, between the lines
 #
 #		PANEL PICTURE <name>.jpg
 #		END OF PANEL PICTURE
@@ -45,25 +52,26 @@
 #	not come to the front.  The test needs the usual settings, so the program's preferences
 #	are set aside before it and put back after it.  For about twenty-five minutes the test
 #	moves the pointer and shows its windows in front of the others:  on a Mac that somebody
-#	uses, leave it alone meanwhile.  And there, don't ask for the larger screen, which takes
-#	the menu bar and every window along to where nobody sees them.
+#	uses, leave it alone meanwhile.  And there, don't ask for the larger screen or for two,
+#	which take the menu bar and every window along to where nobody sees them.
 #
 #	Usage:
 #
-#		bash explanations.sh <the built program (.app)> <a new folder> [larger]
+#		bash explanations.sh <the built program (.app)> <a new folder> [larger | two-screens]
 #
 #	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.15).
 
 set -u
 
-if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || [ "${3:-larger}" != "larger" ]
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || { [ "${3:-larger}" != "larger" ] && [ "${3:-}" != "two-screens" ]; }
 then
-	echo "usage:  bash explanations.sh <program.app> <new folder> [larger]"
+	echo "usage:  bash explanations.sh <program.app> <new folder> [larger | two-screens]"
 	exit 2
 fi
 
 APP="$1"
 FOLDER="$2"
+SCREEN=""	#	the process that keeps the larger screen
 EXECUTABLE="$APP/Contents/MacOS/CurvedSpaces-DeepTiling"
 
 if [ -e "$FOLDER" ]
@@ -140,6 +148,12 @@ launch()	#	<its number> <the most seconds that it may take> <the program>
 	while kill -0 "$theOpener" 2> /dev/null && [ "$theSeconds" -lt "$theLimit" ]
 	do
 		take_pictures
+		if [ -f "$FOLDER/screen.away" ]	#	(the program has all its pictures of that screen by then)
+		then
+			rm -f "$FOLDER/screen.away"
+			take_screen_away
+			echo "explanations:  the larger screen is gone after $theSeconds seconds"
+		fi
 		sleep 0.2
 		theSeconds=$((SECONDS - theStart))
 	done
@@ -171,9 +185,10 @@ passed()	#	<the number of a launch>
 	grep -Eq '^explanations:  [0-9]+ checks, 0 failed$' "$FOLDER/program-output-$1.txt"
 }
 
-if [ "${3:-}" = "larger" ]
-then
-	#	As many points as a 24-inch iMac's screen, with four pixels each
+make_larger_screen()
+{
+	#	As many points as a 24-inch iMac's screen, with four pixels each.  It becomes the first screen, with the menu bar.
+	local TRY
 	if ! clang -fobjc-arc -Wall -Wextra -framework Cocoa -o "$FOLDER/larger-screen" "$(dirname "$0")/../mac/larger-screen.m"
 	then
 		echo "explanations:  FAILED (support/mac/larger-screen.m doesn't build)"
@@ -194,16 +209,52 @@ then
 		exit 1
 	fi
 	echo "explanations:  the larger screen has $(cat "$FOLDER/larger-screen.txt")"
+}
 
-	launch 3 2400 "$APP"
+take_screen_away()
+{
+	[ -n "$SCREEN" ] || return
 	kill "$SCREEN" 2> /dev/null
 	wait "$SCREEN" 2> /dev/null
-	for PICTURE in "$FOLDER"/explanation-*.jpg "$FOLDER"/look-*.jpg		#	(four pixels to a point make large files)
+	SCREEN=""
+}
+
+make_pictures_smaller()	#	(four pixels to a point make large files)
+{
+	local thePicture
+	for thePicture in "$FOLDER"/explanation-*.jpg "$FOLDER"/look-*.jpg
 	do
-		[ -f "$PICTURE" ] && sips -s format jpeg -s formatOptions 60 "$PICTURE" > /dev/null
+		[ -f "$thePicture" ] && sips -s format jpeg -s formatOptions 60 "$thePicture" > /dev/null
 	done
+}
+
+if [ "${3:-}" = "larger" ]
+then
+	make_larger_screen
+	launch 3 2400 "$APP"
+	take_screen_away
+	make_pictures_smaller
 	print_pictures "large-"
 	passed 3 && exit 0
+elif [ "${3:-}" = "two-screens" ]
+then
+	make_larger_screen
+	if ! clang -fobjc-arc -framework Cocoa -o "$FOLDER/trackpad" "$(dirname "$0")/../mac/trackpad.m"
+	then
+		echo "explanations:  FAILED (support/mac/trackpad.m doesn't build)"
+		take_screen_away
+		exit 1
+	fi
+	mkdir -p "$FOLDER/fingers"
+	"$FOLDER/trackpad" "$FOLDER/fingers" &
+	TRACKPAD=$!
+	launch 4 1200 "$APP"
+	kill "$TRACKPAD" 2> /dev/null
+	wait "$TRACKPAD" 2> /dev/null
+	take_screen_away
+	make_pictures_smaller
+	print_pictures "two-"
+	passed 4 && exit 0
 else
 	launch 1 1800 "$APP"
 

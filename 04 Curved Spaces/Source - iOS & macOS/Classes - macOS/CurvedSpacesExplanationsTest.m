@@ -39,6 +39,10 @@
 //	With -ExplanationsTestStage 3, on a larger screen with finer pixels, it does the same as at the first launch, and
 //	writes pictures of the whole screen and of each of the Deep Tiling panel's tabs as well (version 6.3.18).
 //
+//	With -ExplanationsTestStage 4, on such a screen and a smaller one with coarser pixels beside it, it takes every window
+//	from the one to the other and back.  Then the first screen goes away, as if it were unplugged, with all the windows
+//	open on it (version 6.3.18).
+//
 //	It knows the controls from the windows themselves, not from a list, so that it finds a button that was
 //	added without an explanation.  At the end it looks for controls that the pointer never touched.
 
@@ -172,9 +176,16 @@ static bool IsBusy(void)	//	a tiling is being built
 	return [[gController valueForKey:@"itsBusyFlag"] boolValue];
 }
 
-static NSRect ScreenRoom(void)	//	the first screen without its menu bar and the Dock
+static NSUInteger	gScreen	= 0;	//	the one on which the test works:  the first, which has the menu bar, or the second
+
+static NSScreen *TestScreen(void)
 {
-	return [[[NSScreen screens] objectAtIndex:0] visibleFrame];
+	return [[NSScreen screens] objectAtIndex:(gScreen < [[NSScreen screens] count] ? gScreen : 0)];
+}
+
+static NSRect ScreenRoom(void)	//	that screen without its menu bar and the Dock
+{
+	return [TestScreen() visibleFrame];
 }
 
 static void PutPointer(NSPoint aPoint)	//	a point of the screen, with y upwards
@@ -4266,6 +4277,373 @@ static void TestLargerScreen(void)
 	RunFor(1.0);
 }
 
+#pragma mark -
+#pragma mark two screens (version 6.3.18)
+
+static bool IsOnTestScreen(NSWindow *aWindow)	//	most of it, and it's drawn in that screen's pixels
+{
+	return [aWindow screen] != nil && NSEqualRects([[aWindow screen] frame], [TestScreen() frame])
+		&& fabs([aWindow backingScaleFactor] - [TestScreen() backingScaleFactor]) < 1.0e-6;
+}
+
+static void PutOnScreen(NSWindow *aWindow, NSUInteger aScreen)	//	in its upper left corner.  From then on the test works there
+{
+	gScreen = aScreen;
+	[aWindow setFrameTopLeftPoint:NSMakePoint(NSMinX(ScreenRoom()), NSMaxY(ScreenRoom()))];
+	CHECK(WaitUntil(3.0, ^bool(void) { return IsOnTestScreen(aWindow); }), @"it's on the %s screen, in that one's pixels (%@ at %g to a point)", (aScreen == 0 ? "first" : "second"),
+		NSStringFromRect([aWindow frame]), [aWindow backingScaleFactor]);
+	RunFor(0.6);	//	(every tenth of a second the program looks whether the user has let go of the window)
+}
+
+static void CheckMainView(void)
+{
+	//	The main view has as many pixels as its screen gives it, and the flight goes on.
+	NSView			*theView	= [gController valueForKey:@"itsCurvedSpacesView"];
+	const NSSize	thePixels	= [theView convertSizeToBacking:[theView bounds].size];
+	double			theFlight;
+
+	SetSpeed(0.05);
+	RunFor(0.2);
+	theFlight = Flight(1.0);
+	CHECK(theFlight > 1.0e-4, @"the view flies (by %g in a second)", theFlight);
+	SetSpeed(0.0);
+	RunFor(0.2);
+	CHECK(NSEqualSizes([[[theView layer] valueForKey:@"drawableSize"] sizeValue], thePixels), @"it's drawn with %@ pixels, and has %@ on its screen",
+		NSStringFromSize([[[theView layer] valueForKey:@"drawableSize"] sizeValue]), NSStringFromSize(thePixels));
+}
+
+static void TestOnBothScreens(NSWindow *aWindow, NSTabView *aTabView, NSString *aName, NSString *aPicture)	//	aTabView:  its tabs, or nil
+{
+	//	To the second screen and back.  On each its controls have the largest size that has room there, up to the chosen one.
+	const NSRect								theOldFrame		= [aWindow frame];
+	const CGFloat								theOldFactor	= FactorIn([aWindow contentView]);
+	const NSInteger								theTab			= (aTabView != nil ? [aTabView indexOfTabViewItem:[aTabView selectedTabViewItem]] : 0);
+	NSMutableDictionary<NSString *, NSValue *>	*theOldPlaces	= [NSMutableDictionary dictionary],
+												*theNewPlaces	= [NSMutableDictionary dictionary];
+	NSSize										theSize;
+	bool										theCutFlag		= false;	//	the window itself was larger than the second screen
+	NSButton									*theButton;
+	NSUInteger									s;
+	NSInteger									i;
+
+	NotePlaces([aWindow contentView], @"", theOldPlaces);
+	for (s = 1; s <= 2; s++)
+	{
+		gWhere = [NSString stringWithFormat:@"%@, %s", aName, (s == 1 ? "on the second screen" : "back on the first screen")];
+		PutOnScreen(aWindow, 2 - s);
+		theSize = [aWindow frame].size;
+		if (s == 1)
+		{
+			FitOnScreen(aWindow);	//	(as its user would.  The program leaves a window as large as the user made it)
+			theCutFlag = ! NSEqualSizes([aWindow frame].size, theSize);
+		}
+		else
+		{
+			CHECK(fabs(FactorIn([aWindow contentView]) - theOldFactor) < 1.0e-6, @"its controls have the size of before (%g percent, was %g)", 100.0*FactorIn([aWindow contentView]), 100.0*theOldFactor);
+			CHECK(theCutFlag || (fabs(theSize.width - NSWidth(theOldFrame)) < 1.01 && fabs(theSize.height - NSHeight(theOldFrame)) < 1.01),
+				@"it's as large as before (%@, was %@)", NSStringFromSize(theSize), NSStringFromSize(theOldFrame.size));
+			[aWindow setFrame:theOldFrame display:YES];
+		}
+		RunFor(0.2);
+		if (HasRoundLook([aWindow contentView]))
+			CheckFactorOf(aWindow);
+		else
+			CheckOnScreen(aWindow);
+		for (i = 0; i < (aTabView != nil ? [aTabView numberOfTabViewItems] : 1); i++)
+		{
+			if (aTabView != nil)
+			{
+				[aTabView selectTabViewItemAtIndex:i];
+				RunFor(0.2);
+			}
+			CheckLayoutOf([aWindow contentView], @"");
+		}
+		if (aTabView != nil)
+		{
+			[aTabView selectTabViewItemAtIndex:theTab];
+			RunFor(0.2);
+		}
+		PutPointerAway();
+		theButton = PlainButtonAt(aWindow, 0);
+		if (theButton != nil)
+			(void) RestOn(theButton);
+		if (s == 1)
+			WritePicture([NSString stringWithFormat:@"look-second-screen-%@.jpg", aPicture], aWindow);
+		fprintf(stderr, "explanations:  note:  %s:  %g percent, %s\n", [gWhere UTF8String], 100.0 * FactorIn([aWindow contentView]), [NSStringFromRect([aWindow frame]) UTF8String]);
+	}
+	NotePlaces([aWindow contentView], @"", theNewPlaces);
+	CheckPlaces(theOldPlaces, theNewPlaces, @"back on the first screen");
+}
+
+static void TestPanelOnBothScreens(void)
+{
+	//	Each form and tab of the Deep Tiling panel, which scrolls where a screen hasn't the room for it
+	NSTabView		*theTabs	= [gController valueForKey:@"itsTabView"];
+	NSString		*theName,
+					*theLabel;
+	NSRect			theOldFrame;
+	CGFloat			theOldFactor;
+	NSButton		*theButton;
+	NSInteger		theForm,
+					i;
+	NSUInteger		s;
+
+	for (theForm = 0; theForm < 3; theForm++)
+	{
+		[gController setDeepTilingPanelForm:theForm];
+		for (i = 0; i < (theForm == 1 ? [theTabs numberOfTabViewItems] : 1); i++)
+		{
+			if (theForm == 1)
+				[theTabs selectTabViewItemAtIndex:i];
+			RunFor(0.3);
+			theLabel		= (theForm == 0 ? @"simple" : theForm == 2 ? @"all-tabs" : [[[theTabs selectedTabViewItem] label] lowercaseString]);
+			theName			= [@"the panel, " stringByAppendingString:theLabel];
+			theOldFrame		= [PanelNow() frame];
+			theOldFactor	= FactorIn([PanelNow() contentView]);
+			for (s = 1; s <= 2; s++)
+			{
+				gWhere = [NSString stringWithFormat:@"%@, %s", theName, (s == 1 ? "on the second screen" : "back on the first screen")];
+				PutOnScreen(PanelNow(), 2 - s);
+				CheckPanelPlace(@"there");
+				CHECK(fabs(FactorIn([PanelNow() contentView]) - [gController panelFactor]) < 1.0e-6, @"it shows at %g percent, and %g would have room", 100.0*FactorIn([PanelNow() contentView]),
+					100.0*[gController panelFactor]);
+				CheckLayoutOf([PanelNow() contentView], @"");
+				PutPointerAway();
+				theButton = PlainButtonAt(PanelNow(), 0);
+				if (theButton != nil)
+					(void) RestOn(theButton);
+				if (s == 1)
+					WritePicture([NSString stringWithFormat:@"look-second-screen-panel-%@.jpg", theLabel], PanelNow());
+				fprintf(stderr, "explanations:  note:  %s:  %g percent, %s\n", [gWhere UTF8String], 100.0 * FactorIn([PanelNow() contentView]), [NSStringFromRect([PanelNow() frame]) UTF8String]);
+			}
+			CHECK(fabs(FactorIn([PanelNow() contentView]) - theOldFactor) < 1.0e-6 && NSEqualSizes([PanelNow() frame].size, theOldFrame.size),
+				@"it's as it was before (%@ at %g percent, was %@ at %g)", NSStringFromSize([PanelNow() frame].size), 100.0*FactorIn([PanelNow() contentView]),
+				NSStringFromSize(theOldFrame.size), 100.0*theOldFactor);
+			[PanelNow() setFrameOrigin:theOldFrame.origin];
+			RunFor(0.1);
+		}
+	}
+	[gController setDeepTilingPanelForm:1];
+	[theTabs selectTabViewItemAtIndex:0];
+	RunFor(0.3);
+}
+
+static void TestDragToOtherScreen(void)
+{
+	//	The Mac's own pointer drags the panel there by its title bar.  The panel keeps its size as long as the button is down.
+	//	(The Mac doesn't let this program drag the pointer.  On GitHub's computers the tool trackpad.m may, which the script
+	//	has started.  It waits for a file with four numbers, and answers with another.)
+	NSString		*theFolder	= [gFolder stringByAppendingPathComponent:@"fingers"],
+					*theAnswer	= [theFolder stringByAppendingPathComponent:@"mouse.done"];
+	const CGFloat	theTop		= NSMaxY([[[NSScreen screens] objectAtIndex:0] frame]);
+	const NSRect	theOldFrame	= [PanelNow() frame];
+	const NSPoint	theStart	= NSMakePoint(NSMidX(theOldFrame), NSMaxY(theOldFrame) - 10.0);
+	NSPoint			theEnd;
+	__block bool	theDownFlag		= false,
+					theOtherFlag	= false,
+					theChangedFlag	= false;
+	int				theStatus		= -1;
+
+	gWhere	= @"the panel, dragged to the second screen";
+	gScreen	= 1;
+	theEnd	= NSMakePoint(NSMinX(ScreenRoom()) + 400.0, NSMaxY(ScreenRoom()) - 30.0);
+	[[NSFileManager defaultManager] removeItemAtPath:theAnswer error:NULL];
+	[[NSString stringWithFormat:@"%.2f %.2f %.2f %.2f\n", theStart.x, theTop - theStart.y, theEnd.x, theTop - theEnd.y]
+		writeToFile:[theFolder stringByAppendingPathComponent:@"mouse.drag"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	if (WaitUntil(20.0, ^bool(void)
+		{
+			if ([NSEvent pressedMouseButtons] != 0)
+			{
+				theDownFlag		= true;
+				theOtherFlag	= theOtherFlag || IsOnTestScreen(PanelNow());
+				theChangedFlag	= theChangedFlag || ! NSEqualSizes([PanelNow() frame].size, theOldFrame.size);
+			}
+			return [[NSFileManager defaultManager] fileExistsAtPath:theAnswer];
+		}))
+	{
+		theStatus = [[NSString stringWithContentsOfFile:theAnswer encoding:NSUTF8StringEncoding error:NULL] intValue];
+	}
+	CHECK(theStatus == 0 || theStatus == 3, @"the tool that drags the pointer answers (%d)", theStatus);
+	fprintf(stderr, "explanations:  note:  the panel dragged with the pointer:  status %d, the button was seen down:  %s, the panel on the other screen meanwhile:  %s, then at %s\n", theStatus,
+		(theDownFlag ? "yes" : "no"), (theOtherFlag ? "yes" : "no"), [NSStringFromRect([PanelNow() frame]) UTF8String]);
+	if (theStatus == 0)
+	{
+		CHECK( ! theChangedFlag, @"it keeps its size in the user's hand");
+		CHECK(WaitUntil(3.0, ^bool(void) { return IsOnTestScreen(PanelNow()); }), @"it's on the second screen");
+		RunFor(0.6);
+		CHECK(fabs(FactorIn([PanelNow() contentView]) - [gController panelFactor]) < 1.0e-6, @"it shows at %g percent, and %g would have room", 100.0*FactorIn([PanelNow() contentView]),
+			100.0*[gController panelFactor]);
+		CheckPanelPlace(@"there");
+		CheckLayoutOf([PanelNow() contentView], @"");
+	}
+	PutOnScreen(PanelNow(), 0);
+	[PanelNow() setFrameOrigin:theOldFrame.origin];
+	RunFor(0.1);
+}
+
+static const struct { const char *itsAction, *itsName, *itsPicture; }	gWindowsToMove[]	=
+{
+	{"commandDeepField:",			"the Deep Field window",	"deep-field"},
+	{"commandDeepFieldDownloads:",	"the Downloads window",		"downloads"},
+	{"commandSavedViews:",			"Saved Views",				"saved-views"},
+	{"commandMaps:",				"the Maps window",			"maps"},
+	{"commandSettings:",			"the Settings window",		"settings"},
+	{"commandCheatSheet:",			"the cheat sheet",			"cheat-sheet"},
+	{"commandHelp:",				"How to Fly",				"how-to-fly"},
+	{"commandAboutDeepTiling:",		"the About window",			"about"},
+	{"commandWriteNote:",			"Write a Note",				"note"},
+	{"commandMyNotes:",				"My Notes",					"my-notes"}
+};
+enum { NUM_WINDOWS_TO_MOVE = sizeof(gWindowsToMove) / sizeof(gWindowsToMove[0]) };
+
+static NSWindow *OpenWindowToMove(size_t aWindow)	//	with its command in the menu, or nil
+{
+	return WindowOpenedBy(ItemWithAction([NSApp mainMenu], sel_registerName(gWindowsToMove[aWindow].itsAction), -1));
+}
+
+static void TestTwoScreens(void)
+{
+	//	The first screen is large and has fine pixels.  The second has neither, like an older display beside a new Mac.
+	const NSRect	theOldFrame	= [MainWindow() frame];
+	NSWindow		*theWindow;
+	NSUInteger		s;
+	size_t			w;
+
+	gWhere = @"two screens";
+	CHECK([[NSScreen screens] count] == 2, @"there are %lu screens", (unsigned long) [[NSScreen screens] count]);
+	if ([[NSScreen screens] count] != 2)
+		return;
+	gScreen = 1;
+	fprintf(stderr, "explanations:  note:  the second screen has %g pixels to a point and room for %s\n", [TestScreen() backingScaleFactor], [NSStringFromRect(ScreenRoom()) UTF8String]);
+	CHECK([TestScreen() backingScaleFactor] < 1.5 && NSHeight(ScreenRoom()) < 800.0, @"the second one is smaller, with coarser pixels");
+
+	//	the main window, whose view draws in the new screen's pixels and goes on
+	HidePanels(true);
+	for (s = 1; s <= 2; s++)
+	{
+		gWhere = (s == 1 ? @"the main window, on the second screen" : @"the main window, back on the first screen");
+		PutOnScreen(MainWindow(), 2 - s);
+		CheckMainView();
+		if (s == 1)
+			WritePicture(@"look-second-screen-main-window.jpg", MainWindow());
+	}
+	[MainWindow() setFrame:theOldFrame display:YES];
+	HidePanels(false);
+
+	TestPanelOnBothScreens();
+	TestDragToOtherScreen();
+
+	HidePanels(true);
+	for (w = 0; w < NUM_WINDOWS_TO_MOVE; w++)
+	{
+		gWhere		= @(gWindowsToMove[w].itsName);
+		theWindow	= OpenWindowToMove(w);
+		CHECK(theWindow != nil, @"it opens");
+		if (theWindow == nil)
+			continue;
+		if (strcmp(gWindowsToMove[w].itsPicture, "deep-field") == 0)
+			ShowField(@"HUDF_2004");
+		if (strcmp(gWindowsToMove[w].itsPicture, "how-to-fly") == 0)
+			RunFor(1.0);	//	(its page loads)
+		FitOnScreen(theWindow);
+		TestOnBothScreens(theWindow, (strcmp(gWindowsToMove[w].itsPicture, "settings") == 0 ? [[CurvedSpacesSettingsWindowController sharedController] valueForKey:@"itsTabView"] : nil),
+			gWhere, @(gWindowsToMove[w].itsPicture));
+		[theWindow close];
+		RunFor(0.3);
+	}
+	HidePanels(false);
+	gScreen = 0;
+}
+
+static void TestScreenGoes(void)
+{
+	//	All the windows are open on the first screen, which has the menu bar, as it's unplugged.  The script takes it away
+	//	once a file asks for that.  Then the Mac moves the windows to the one that's left.
+	NSWindow		*theWindow;
+	NSButton		*theButton;
+	unsigned int	theNumWindows	= 0;
+	size_t			w;
+	NSRect			theBar;
+
+	gWhere	= @"a screen goes away";
+	gScreen	= 0;
+	if ([[NSScreen screens] count] != 2)
+		return;
+	for (w = 0; w < NUM_WINDOWS_TO_MOVE; w++)
+		CHECK(OpenWindowToMove(w) != nil, @"%s opens", gWindowsToMove[w].itsName);
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.5);
+	WritePicture(@"look-before-the-screen-goes.jpg", nil);
+	[@"" writeToFile:[gFolder stringByAppendingPathComponent:@"screen.away"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	CHECK(WaitUntil(30.0, ^bool(void) { return [[NSScreen screens] count] == 1; }), @"it's gone");
+	RunFor(3.0);	//	(the Mac moves the windows)
+	CHECK([[NSScreen screens] count] == 1 && [TestScreen() backingScaleFactor] < 1.5, @"the smaller one is left");
+	WritePicture(@"look-after-the-screen-went.jpg", nil);
+
+	gWhere = @"the main window, once its screen is gone";
+	CHECK(IsOnTestScreen(MainWindow()), @"it's on the other one (%@)", NSStringFromRect([MainWindow() frame]));
+	CheckMainView();
+	for (NSWindow *theOther in [NSArray arrayWithArray:[NSApp windows]])
+	{
+		if ( ! [theOther isVisible] || [theOther ignoresMouseEvents] || [theOther level] >= NSMainMenuWindowLevel )
+			continue;
+		theNumWindows++;
+		gWhere	= [NSString stringWithFormat:@"“%@”, once its screen is gone", [theOther title]];
+		theBar	= [theOther frame];
+		theBar	= NSMakeRect(NSMinX(theBar), NSMaxY(theBar) - 20.0, NSWidth(theBar), 20.0);
+		fprintf(stderr, "explanations:  note:  %s:  %g percent, %s\n", [gWhere UTF8String], 100.0 * FactorIn([theOther contentView]), [NSStringFromRect([theOther frame]) UTF8String]);
+		CHECK(NSWidth(NSIntersectionRect(theBar, ScreenRoom())) > 100.0 && NSHeight(NSIntersectionRect(theBar, ScreenRoom())) > 19.0, @"its title bar is in reach (%@ of %@)",
+			NSStringFromRect([theOther frame]), NSStringFromRect(ScreenRoom()));
+		if (theOther == PanelNow())
+		{
+			CheckPanelPlace(@"there");
+			CheckLayoutOf([theOther contentView], @"");
+			CHECK(fabs(FactorIn([theOther contentView]) - [gController panelFactor]) < 1.0e-6, @"it shows at %g percent, and %g would have room", 100.0*FactorIn([theOther contentView]),
+				100.0*[gController panelFactor]);
+		}
+		else
+		if (HasRoundLook([theOther contentView]))
+		{
+			CheckFactorOf(theOther);
+			CheckLayoutOf([theOther contentView], @"");
+		}
+	}
+	CHECK(theNumWindows >= NUM_WINDOWS_TO_MOVE, @"%u windows are in sight", theNumWindows);
+
+	//	They still do what they did.
+	gWhere = @"the panel, once its screen is gone";
+	HidePanels(true);
+	for (NSWindow *theOther in [NSArray arrayWithArray:[NSApp windows]])
+		if ([theOther isVisible] && theOther != MainWindow() && ! [theOther ignoresMouseEvents] && [theOther level] < NSMainMenuWindowLevel)
+			[theOther close];
+	HidePanels(false);
+	[MainWindow() makeKeyAndOrderFront:nil];
+	RunFor(0.3);
+	theButton = PlainButtonAt(PanelNow(), 0);
+	if (theButton != nil)
+		(void) RestOn(theButton);
+	for (w = 0; w < NUM_WINDOWS_TO_MOVE; w++)
+	{
+		gWhere		= [NSString stringWithFormat:@"%s, opened again after that", gWindowsToMove[w].itsName];
+		theWindow	= OpenWindowToMove(w);
+		CHECK(theWindow != nil, @"it opens");
+		if (theWindow == nil)
+			continue;
+		CheckOnScreen(theWindow);
+		if (HasRoundLook([theWindow contentView]))
+		{
+			CheckFactorOf(theWindow);
+			CheckLayoutOf([theWindow contentView], @"");
+		}
+		[theWindow close];
+		RunFor(0.3);
+	}
+}
+
+
+#pragma mark -
+#pragma mark the sizes and the looks (version 6.3.18)
+
 static void TestPanelLooks(void)
 {
 	//	On a larger screen each form and tab of the panel has room in the size that the program starts with.  A picture of each,
@@ -5336,32 +5714,35 @@ static void WatchLayouts(void)
 
 - (void)runExplanationsTest
 {
-	enum { theFirst = 1, theNext = 2, theLarger = 4 };	//	launches:  the last one is on a larger screen
+	enum { theFirst = 1, theNext = 2, theLarger = 4, theTwo = 8, theLong = theFirst + theLarger, theStarts = theLong + theTwo };
+		//	launches:  the third is on a larger screen, and the fourth on two screens
 	const struct { int itsLaunches; const char *itsName; void (*itsPart)(void); }	theParts[]	=
 	{
-		{theLarger,				"the larger screen",		TestLargerScreen},
-		{theFirst + theLarger,	"the start",				TestStart},
-		{theFirst + theLarger,	"the stand-in field",		MakeStandInField},
-		{theFirst + theLarger,	"the windows, once",		OpenEachOnce},
+		{theLarger + theTwo,	"the larger screen",		TestLargerScreen},
+		{theStarts,				"the start",				TestStart},
+		{theStarts,				"the stand-in field",		MakeStandInField},
+		{theStarts,				"the windows, once",		OpenEachOnce},
+		{theTwo,				"two screens",				TestTwoScreens},
+		{theTwo,				"a screen that goes away",	TestScreenGoes},
 		{theLarger,				"the panel's looks",		TestPanelLooks},
-		{theFirst + theLarger,	"the panel",				TestPanel},
-		{theFirst + theLarger,	"the panel on low screens",	TestPanelOnLowScreens},
-		{theFirst + theLarger,	"the panel's sizes",		TestPanelSizes},
-		{theFirst + theLarger,	"the panel stays put",		TestPanelStaysPut},
-		{theFirst + theLarger,	"the Deep Field window",	TestDeepField},
-		{theFirst + theLarger,	"the downloads",			TestDownloads},
-		{theFirst + theLarger,	"the saved views",			TestSavedViews},
-		{theFirst + theLarger,	"the maps",					TestMaps},
-		{theFirst + theLarger,	"the notes",				TestNotes},
-		{theFirst + theLarger,	"the settings",				TestSettings},
-		{theFirst + theLarger,	"the sheets",				TestSheets},
-		{theFirst + theLarger,	"the About window",			TestAbout},
-		{theFirst + theLarger,	"the sizes and the looks",	TestSizes},
-		{theFirst + theLarger,	"the synthetic field",		TestSyntheticField},
-		{theFirst + theLarger,	"the menus",				TestMenus},
-		{theFirst + theLarger,	"what was left out",		TestNothingLeftOut},
-		{theFirst + theLarger,	"the Preferences page",		TestPreferences},
-		{theFirst + theLarger,	"the save panels",			TestSavePanels},
+		{theLong,				"the panel",				TestPanel},
+		{theLong,				"the panel on low screens",	TestPanelOnLowScreens},
+		{theLong,				"the panel's sizes",		TestPanelSizes},
+		{theLong,				"the panel stays put",		TestPanelStaysPut},
+		{theLong,				"the Deep Field window",	TestDeepField},
+		{theLong,				"the downloads",			TestDownloads},
+		{theLong,				"the saved views",			TestSavedViews},
+		{theLong,				"the maps",					TestMaps},
+		{theLong,				"the notes",				TestNotes},
+		{theLong,				"the settings",				TestSettings},
+		{theLong,				"the sheets",				TestSheets},
+		{theLong,				"the About window",			TestAbout},
+		{theLong,				"the sizes and the looks",	TestSizes},
+		{theLong,				"the synthetic field",		TestSyntheticField},
+		{theLong,				"the menus",				TestMenus},
+		{theLong,				"what was left out",		TestNothingLeftOut},
+		{theLong,				"the Preferences page",		TestPreferences},
+		{theLong,				"the save panels",			TestSavePanels},
 		{theFirst,				"the user's work",			TestLeaveWork},		//	(the last one, so that nothing changes after it)
 		{theNext,				"the user's work",			TestWorkIsThere},	//	(the first one)
 		{theNext,				"the next launch",			TestSecondLaunch}
@@ -5372,7 +5753,7 @@ static void WatchLayouts(void)
 	double			theStart		= Now(),
 					thePartStart;
 	ModelData		*md				= NULL;
-	const int		theLaunch		= (theStage == 2 || theStage == 3 ? (int) theStage : 1);
+	const int		theLaunch		= (theStage >= 2 && theStage <= 4 ? (int) theStage : 1);
 	size_t			i;
 
 	if ( ! [theFolder isKindOfClass:[NSString class]] )
@@ -5395,7 +5776,7 @@ static void WatchLayouts(void)
 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] lockModelData:&md];
 	md->itsUserSpeed = 0.0;	//	the test's views stand still
 	[(GeometryGamesModel *) [self valueForKey:@"itsModel"] unlockModelData:&md];
-	gPlainPicturesFlag = (theLaunch == 3);
+	gPlainPicturesFlag = (theLaunch >= 3);
 	fprintf(stderr, "explanations:  launch %d, on a screen with room for %.0f × %.0f points, %g pixels to a point;  the Mac is %s, and its scroll bars show %s\n", theLaunch,
 		NSWidth(ScreenRoom()), NSHeight(ScreenRoom()), [[[NSScreen screens] objectAtIndex:0] backingScaleFactor], (MacIsDark() ? "dark" : "light"),
 		([NSScroller preferredScrollerStyle] == NSScrollerStyleLegacy ? "always" : "only while one scrolls"));

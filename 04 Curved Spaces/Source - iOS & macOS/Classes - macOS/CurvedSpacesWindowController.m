@@ -6936,6 +6936,8 @@ CleanUpOpenSpace:
 	[itsDeepTilingPanel setReleasedWhenClosed:NO];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(deepTilingPanelWillClose:)
 		name:NSWindowWillCloseNotification object:itsDeepTilingPanel];	//	version 6.3.1
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(panelRoomDidChange:)
+		name:WindowCameToOtherScreenNotification object:itsDeepTilingPanel];	//	version 6.3.18
 	[itsDeepTilingPanel setHidesOnDeactivate:YES];
 	[itsDeepTilingPanel setBecomesKeyOnlyIfNeeded:YES];	//	leave keyboard input with the main window
 	SetPlainLook(itsDeepTilingPanel);	//	version 6.3.18
@@ -8209,7 +8211,8 @@ static bool WantsOtherHeight(
 	//	Added January 2027 (version 6.3.15):  the screen has changed (another resolution, a display unplugged, a Dock
 	//	that stays in sight now), or the scroll bars always show from now on.  The panel is laid out again if its
 	//	contents have to scroll now, or no longer have to.  Version 6.3.18:  or if they have another size now,
-	//	which the user can choose as well (see LookFactorDidChangeNotification).
+	//	which the user can choose as well (see LookFactorDidChangeNotification), or the panel has come to a screen
+	//	with other room (see FollowWindowsToOtherScreens()).
 	if (itsDeepTilingPanel != nil && itsPanelScale != nil && itsPanelWholeSize.height > 0.0
 	 && (fabs([self panelFactor] - [itsPanelScale factor]) > 1.0e-6
 	  || ! NSEqualSizes([self panelSize], [[itsDeepTilingPanel contentView] frame].size)))

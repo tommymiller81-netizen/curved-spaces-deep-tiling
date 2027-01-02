@@ -29,6 +29,12 @@ extern void					ChooseLookFactor(CGFloat aFactor);
 extern NSString * const		LookFactorDidChangeNotification;
 #define PREF_LOOK_FACTOR	@"ButtonSize"
 
+//	With two screens a window may come to one that has less room, or more, than the one that it was laid out for.  The
+//	program calls this function once.  From then on each window that has come to another screen gets the notification
+//	(as its object), after the user has let go of it.
+extern void					FollowWindowsToOtherScreens(void);
+extern NSString * const		WindowCameToOtherScreenNotification;
+
 //	A button, a checkbox, a radio button, one of a tab bar's tabs, or a link to a page on the web
 typedef NS_ENUM(NSInteger, RoundButtonKind)
 {
