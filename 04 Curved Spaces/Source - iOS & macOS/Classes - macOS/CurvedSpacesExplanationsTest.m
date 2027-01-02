@@ -4340,6 +4340,38 @@ static void CheckMainView(void)
 		NSStringFromSize([[[theView layer] valueForKey:@"drawableSize"] sizeValue]), NSStringFromSize(thePixels));
 }
 
+static void CheckWaits(void)
+{
+	//	While the view flies, the main thread mustn't wait long for the model, which it needs at each step of the mouse.
+	//	The view's own thread keeps the model while it draws.  If that one keeps time with a quicker screen than the one that
+	//	shows the window, it waits for the slower one in there.  (So it was before version 6.3.18:  on a screen with 60
+	//	pictures a second beside one with 120, this thread waited 10 milliseconds nearly each time.)
+	GeometryGamesModel	*theModel	= [gController valueForKey:@"itsModel"];
+	ModelData			*md			= NULL;
+	double				theWait,
+						theSum		= 0.0;
+	unsigned int		i,
+						theNumLong	= 0;
+
+	SetSpeed(0.05);
+	RunFor(0.3);
+	for (i = 0; i < 200; i++)
+	{
+		RunFor(0.005);
+		theWait = Now();
+		[theModel lockModelData:&md];
+		[theModel unlockModelData:&md];
+		theWait = Now() - theWait;
+		theSum += theWait;
+		if (theWait > 0.004)
+			theNumLong++;
+	}
+	SetSpeed(0.0);
+	RunFor(0.2);
+	CHECK(theNumLong < 100, @"the main thread waited for the model longer than 4 milliseconds in %u of 200 times", theNumLong);
+	fprintf(stderr, "explanations:  note:  %s:  the main thread waits %.2f ms for the model, longer than 4 ms in %u of 200 times\n", [gWhere UTF8String], 1000.0 * theSum / 200.0, theNumLong);
+}
+
 static void TestOnBothScreens(NSWindow *aWindow, NSTabView *aTabView, NSString *aName, NSString *aPicture)	//	aTabView:  its tabs, or nil
 {
 	//	To the second screen and back.  On each its controls have the largest size that has room there, up to the chosen one.
@@ -4557,6 +4589,7 @@ static void TestTwoScreens(void)
 		gWhere = (s == 1 ? @"the main window, on the second screen" : @"the main window, back on the first screen");
 		PutOnScreen(MainWindow(), 2 - s);
 		CheckMainView();
+		CheckWaits();
 		if (s == 1)
 			WritePicture(@"look-second-screen-main-window.jpg", MainWindow());
 	}

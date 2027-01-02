@@ -21,6 +21,7 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 //	Privately-declared methods
 @interface GeometryGamesGraphicsViewMac()
 - (void)updateRendererWithViewSize:(NSSize)aNewSizePt;
+- (CGDirectDisplayID)screenForDisplayLink;
 @end
 
 
@@ -182,6 +183,19 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 			selector:		@selector(handleWindowDidDeminiaturizeNotification:)
 			name:			NSWindowDidDeminiaturizeNotification
 			object:			nil];	//	See comment in -handleWindowDidDeminiaturizeNotification: .
+
+		//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+		[[NSNotificationCenter defaultCenter]
+			addObserver:	self
+			selector:		@selector(handlePossibleScreenChangeNotification:)
+			name:			NSWindowDidChangeScreenNotification
+			object:			nil];
+
+		[[NSNotificationCenter defaultCenter]
+			addObserver:	self
+			selector:		@selector(handlePossibleScreenChangeNotification:)
+			name:			NSApplicationDidChangeScreenParametersNotification
+			object:			nil];
 	}
 	return self;
 }
@@ -415,6 +429,45 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 #pragma mark -
 #pragma mark animation
 
+- (CGDirectDisplayID)screenForDisplayLink
+{
+	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+	//	The screen that most of the window is on, or the main one if the window is on none (yet).
+	NSNumber	*theNumber	= [[[[self window] screen] deviceDescription] objectForKey:@"NSScreenNumber"];
+
+	return (theNumber != nil ? (CGDirectDisplayID) [theNumber unsignedIntValue] : CGMainDisplayID());
+}
+
+//	ModelData must not be locked, to avoid deadlock
+//	when waiting for a possible CVDisplayLink callback to complete.
+- (void)handlePossibleScreenChangeNotification:(NSNotification *)aNotification
+{
+	//	Added January 2027 (Curved Spaces Deep Tiling, version 6.3.18).
+	//	A display link keeps time with one screen.  This one used to stay with the screen that was the main one
+	//	when the program started, also while the window was on another screen, or after that one was unplugged.
+	//	With a window on a slower screen than that one, -updateAnimation then had to wait for the next drawable
+	//	nearly each time, with the ModelData locked, so the main thread had to wait as well.
+	bool	theRunningFlag;
+	UNUSED_PARAMETER(aNotification);
+
+	if (itsDisplayLink == NULL
+	 || [[self window] screen] == nil
+	 || CVDisplayLinkGetCurrentCGDisplay(itsDisplayLink) == [self screenForDisplayLink])
+	{
+		return;
+	}
+
+	if (CVDisplayLinkSetCurrentCGDisplay(itsDisplayLink, [self screenForDisplayLink]) != kCVReturnSuccess)
+	{
+		//	Perhaps the screen wasn't there yet when the display link was made.
+		theRunningFlag = CVDisplayLinkIsRunning(itsDisplayLink);
+		[self shutDownDisplayLink];
+		[self setUpDisplayLink];
+		if (theRunningFlag)
+			[self resumeAnimation];
+	}
+}
+
 - (void)setUpDisplayLink
 {
 	if (itsDisplayLink == NULL)	//	unnecessary but safe
@@ -425,8 +478,9 @@ static CVReturn WrapperForDrawOneFrame(CVDisplayLinkRef displayLink,
 		//	Set the renderer output callback function.
 		CVDisplayLinkSetOutputCallback(itsDisplayLink, &WrapperForDrawOneFrame, (__bridge void *)self);
 
-		//	Set the display link for the main display.
-		CVDisplayLinkSetCurrentCGDisplay(itsDisplayLink, CGMainDisplayID());
+		//	Set the display link for the window's display (Curved Spaces Deep Tiling,
+		//	version 6.3.18;  before, for the main display wherever the window was).
+		CVDisplayLinkSetCurrentCGDisplay(itsDisplayLink, [self screenForDisplayLink]);
 
 		//	Let the subclass start the display link running
 		//	once the model data is in place.

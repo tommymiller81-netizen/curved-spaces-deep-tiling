@@ -5923,6 +5923,10 @@ Version 6.3.18 (not yet released):
     time it begins with the one of Sesame's that found a place.  It also asks
     for SIMBAD's answer alone when SIMBAD knows the name, which is quicker than
     those of all three databases.
+-   CurvedSpacesDeepField.m:  when NED, which knows the galaxies' redshifts,
+    has so much to do that it stops a question after the minute that it allows,
+    the program says so in plain words.  Before, it gave NED's own, which
+    advise a mode that nobody can choose here.
 -   The Deep Tiling panel and the maps, which step aside for the Deep Field
     window, come back whenever that window closes or goes into the Dock.
     Before, when another window, such as Settings, was in front of it then,
@@ -5938,7 +5942,21 @@ Version 6.3.18 (not yet released):
     needed the room:  62 MB for a view that fills a 16-inch MacBook Pro's
     screen.
 -   CurvedSpacesMapsWindow.m:  the maps take less of the processor while you
-    fly.
+    fly.  Before, they made and measured the names in them anew at each
+    drawing.  Now they keep them.
+-   With two screens, a window that you take to the smaller one now gets the
+    size of buttons and letters that has room there, as soon as you let go of
+    it, and its own size again once it's back.  Before, it kept its size until
+    something else laid it out.  (CurvedSpacesRoundControls.m and .h,
+    CurvedSpacesWindowController.m, CurvedSpacesAppDelegate-Mac.m,
+    CurvedSpacesDeepField.m.)
+-   GeometryGamesGraphicsViewMac.m:  the view keeps time with the screen that
+    its window is on.  Before, it kept time with the one that was the main
+    screen when the program started.  Where that one shows 120 pictures a
+    second, as a MacBook Pro's does, and the window was on an external display
+    with 60, the view kept the rest of the program waiting while it flew:  10
+    milliseconds at every step of the mouse on one of GitHub's Macs, where it
+    now waits for half a millisecond.
 -   CurvedSpacesWindowController.m, CurvedSpacesMapsWindow.m,
     CurvedSpacesDeepField.m, CurvedSpacesExplainer.m and CurvedSpacesGamepad.m:
     what their timers make is cleared away at once on each macOS.  The newest
@@ -5967,8 +5985,9 @@ Version 6.3.18 (not yet released):
     test-redshift-marks.m (test 8), which ask a server again when it has a
     fault of its own;  support/ci/explanations.sh;  run-tests.sh (test 32);
     support/breakages.py (U01 to U39);  .github/workflows/tests.yml (test 33,
-    test 27 on a larger screen, and all of the Mac's tests on macOS 27 and
-    macOS 15 too);  the tests' Read Me.  They are not part of the program.
+    test 27 on a larger screen and on two, and all of the Mac's tests on macOS
+    27 and macOS 15 too);  the tests' Read Me.  They are not part of the
+    program.
 
 
 Timings and memory
@@ -6080,7 +6099,10 @@ off.
 The maps (since version 6.3.14) cost little.  In two runs on GitHub's Mac,
 working them out took 0.05 and 0.09 thousandths of a second, and drawing them
 0.6 and 1.4 thousandths.  The window works them out 30 times a second at most
-and draws them only if they have changed.
+and draws them only if they have changed.  While one flew through the 3-torus
+on 2 January 2027, on GitHub's Macs with macOS 26 and 27, the open maps added 7
+to 8 percent of one core to what the program takes, and 10 to 11 percent while
+they still made their names anew at each drawing.
 
 
 Computer requirements

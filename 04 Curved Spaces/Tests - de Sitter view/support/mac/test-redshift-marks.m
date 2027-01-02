@@ -440,6 +440,13 @@ static void TestRequests(void)
 	theError = RunRequest(r, 200, Text(@"<VOTABLE><INFO name=\"QUERY_STATUS\" value=\"ERROR\">Query timed out</INFO></VOTABLE>"));
 	Check([theError isEqualToString:@"NED couldn't answer:  Query timed out"], [NSString stringWithFormat:@"an error with status 200:  %@", theError]);
 
+	//	version 6.3.18:  a question that takes NED longer than it allows, in its words of January 2, 2027
+	r = [[DeepFieldRedshiftRequest alloc] initWithRA:53.1625 dec:-27.7914 radius:0.05 all:false];
+	theError = RunRequest(r, 202, Text(@"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<VOTABLE version=\"1.3\"><RESOURCE type=\"results\"><INFO name=\"QUERY_STATUS\" value=\"ERROR\">"
+										@"Time out! The execution of this synchronous TAP query was limited to 60 seconds.  You should try again but in asynchronous mode.</INFO></RESOURCE></VOTABLE>"));
+	Check([theError isEqualToString:@"NED is busy:  it stops a question after a minute, and this one took longer.  Try again later."] && [r marks] == nil,
+		[NSString stringWithFormat:@"a question stopped after a minute:  %@", theError]);
+
 	//	more rows than the program marks:  DEEP_FIELD_MAX_MARKS + 1, as asked
 	theMany = [NSMutableString stringWithString:@"prefname,ra,dec,prefphytype,z,zflag\n"];
 	for (i = 0; i < DEEP_FIELD_MAX_MARKS + 1; i++)
@@ -492,15 +499,25 @@ static NSData *FetchOnce(NSURL *aURL, NSInteger *aStatus, NSString **anError)
 #define MAX_TRIES		3	//	for one answer
 #define MAX_MORE_TRIES	6	//	in the whole test
 
+static bool IsServersFault(NSData *aData, NSInteger aStatus)	//	which says nothing of the program
+{
+	//	A status of 500 or more, no answer, or NED's word that it stopped a question after the 60 seconds that it allows.
+	//	(Version 6.3.18:  on January 2, 2027, hips2fits answered one of two like questions with the status 500, and NED
+	//	stopped two of three.)
+	NSString	*theText	= (aData != nil && [aData length] < 5000 ? [[NSString alloc] initWithData:aData encoding:NSUTF8StringEncoding] : nil);
+
+	return aData == nil || aStatus == 0 || aStatus >= 500
+		|| (theText != nil && [theText rangeOfString:@"Time out!"].location != NSNotFound);
+}
+
 static NSData *Fetch(NSURL *aURL, NSInteger *aStatus, NSString **anError)
 {
-	//	A server's own fault (a status of 500 or more, or no answer) may pass in a moment.  So this asks up to three times,
-	//	ten seconds apart.  (Version 6.3.18:  on January 2, 2027, hips2fits answered one of two like questions with the status 500.)
+	//	Such a fault may pass in a moment, so this asks up to three times, ten seconds apart.
 	static unsigned int	theNumMore	= 0;
 	NSData				*theData	= FetchOnce(aURL, aStatus, anError);
 	unsigned int		i;
 
-	for (i = 1; i < MAX_TRIES && theNumMore < MAX_MORE_TRIES && (theData == nil || *aStatus == 0 || *aStatus >= 500); i++)
+	for (i = 1; i < MAX_TRIES && theNumMore < MAX_MORE_TRIES && IsServersFault(theData, *aStatus); i++)
 	{
 		printf("    warning:  %s didn't answer as it should (status %ld, %s);  asking once more in 10 seconds\n", [[aURL host] UTF8String], (long) *aStatus,
 			(*anError != nil ? [*anError UTF8String] : "no error"));
@@ -511,9 +528,9 @@ static NSData *Fetch(NSURL *aURL, NSInteger *aStatus, NSString **anError)
 	return theData;
 }
 
-static bool ServersFault(NSData *aData, NSInteger aStatus, NSString *anError, NSString *aWhat)	//	which says nothing of the program
+static bool ServersFault(NSData *aData, NSInteger aStatus, NSString *anError, NSString *aWhat)
 {
-	if (aData != nil && aStatus != 0 && aStatus < 500)
+	if ( ! IsServersFault(aData, aStatus) )
 		return false;
 	printf("    warning:  %s wasn't checked, since the server didn't answer as it should (status %ld, %s)\n", [aWhat UTF8String], (long) aStatus,
 		(anError != nil ? [anError UTF8String] : "no error"));

@@ -2124,6 +2124,22 @@ static NSString *TAPErrorText(NSString *anAnswer)
 	return [theText length] > 300 ? [[theText substringToIndex:300] stringByAppendingString:@"…"] : theText;
 }
 
+static NSString *NEDErrorText(	//	what the user reads when NED answers with an error
+	NSString	*anAnswer,
+	NSInteger	aStatus)
+{
+	NSString	*theText	= TAPErrorText(anAnswer);
+
+	//	Version 6.3.18:  while NED has much to do it may need longer for a question than the 60 seconds that it allows.
+	//	Its own words advise the "asynchronous mode" then, which nobody can choose here.
+	if ([theText rangeOfString:@"Time out" options:NSCaseInsensitiveSearch].location != NSNotFound)
+		return @"NED is busy:  it stops a question after a minute, and this one took longer.  Try again later.";
+
+	return (aStatus == 200 ?
+		[NSString stringWithFormat:@"NED couldn't answer:  %@", theText] :
+		[NSString stringWithFormat:@"NED couldn't answer (HTTP status %ld).  %@", (long) aStatus, theText]);
+}
+
 static bool ReadStrictNumber(NSString *aText, double *aNumber)
 {
 	NSScanner	*theScanner	= [NSScanner scannerWithString:aText];
@@ -2181,7 +2197,7 @@ NSArray<DeepFieldMark *> *DeepFieldReadRedshiftTable(
 	}
 	if ([[theText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] hasPrefix:@"<"])
 	{
-		*anError = [NSString stringWithFormat:@"NED couldn't answer:  %@", TAPErrorText(theText)];
+		*anError = NEDErrorText(theText, 200);
 		return nil;
 	}
 
@@ -2302,7 +2318,7 @@ NSArray<DeepFieldMark *> *DeepFieldFarthestMarks(
 		return;
 	}
 	theConfiguration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-	[theConfiguration setTimeoutIntervalForRequest:300.0];	//	NED stops a query after 300 seconds
+	[theConfiguration setTimeoutIntervalForRequest:300.0];	//	NED stops a query after 300 seconds (in 2026;  after 60 in January 2027)
 	itsSession	= [NSURLSession sessionWithConfiguration:theConfiguration];
 	itsTask		= [itsSession dataTaskWithURL:theURL completionHandler:^(NSData *aData, NSURLResponse *aResponse, NSError *anError)
 	{
@@ -2322,8 +2338,7 @@ NSArray<DeepFieldMark *> *DeepFieldFarthestMarks(
 		theError = [NSString stringWithFormat:@"NED, the NASA/IPAC Extragalactic Database, couldn't be reached (%@).  Try again later.", anError];
 	else
 	if (aStatus != 200)
-		theError = [NSString stringWithFormat:@"NED couldn't answer (HTTP status %ld).  %@", (long) aStatus,
-						TAPErrorText([[NSString alloc] initWithData:(aData != nil ? aData : [NSData data]) encoding:NSUTF8StringEncoding] ?: @"")];
+		theError = NEDErrorText([[NSString alloc] initWithData:(aData != nil ? aData : [NSData data]) encoding:NSUTF8StringEncoding] ?: @"", aStatus);
 	else
 	{
 		theMarks = DeepFieldReadRedshiftTable(aData, &theStars, &theError);
