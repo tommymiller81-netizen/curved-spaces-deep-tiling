@@ -5978,6 +5978,9 @@ static void TestOutOfSight(void)
 	unsigned int						theOldNumber,
 										i;
 	uint64_t							theOldSteps;
+	const NSRect						theRoom			= ScreenRoom(),
+										theMainFrame	= [theMain frame];
+	const NSSize						theSize			= NSMakeSize(fmin(NSWidth(theMainFrame), NSWidth(theRoom) - 120.0), fmin(NSHeight(theMainFrame), NSHeight(theRoom) - 120.0));
 	NSRect								theOldFrame;
 	double								theStart,
 										theWait,
@@ -5998,6 +6001,8 @@ static void TestOutOfSight(void)
 	method_setImplementation(theMethod, theNew);
 
 	HidePanels(true);
+	[theMain setFrame:NSMakeRect(round(NSMidX(theRoom) - 0.5 * theSize.width), round(NSMidY(theRoom) - 0.5 * theSize.height), theSize.width, theSize.height)
+		display:YES];	//	(in a corner of the screen, a little of it would show beside the other window's round corner)
 	SetSpeed(0.05);
 	RunFor(0.5);
 	theOldNumber	= theNumDrawn;
@@ -6009,7 +6014,7 @@ static void TestOutOfSight(void)
 	ChooseCommand(@selector(commandDeepField:));
 	theWindow	= [Field() window];
 	theOldFrame	= [theWindow frame];
-	[theWindow setFrame:ScreenRoom() display:YES];
+	[theWindow setFrame:theRoom display:YES];
 	CHECK([theWindow isVisible] && WaitUntil(10.0, ^bool(void) { return ([theMain occlusionState] & NSWindowOcclusionStateVisible) == 0; }),
 		@"the Deep Field window covers it (%@, and the view's window %@)", NSStringFromRect([theWindow frame]), NSStringFromRect([theMain frame]));
 	RunFor(2.5);	//	(the first picture that it has to wait for may take a second)
@@ -6050,6 +6055,7 @@ static void TestOutOfSight(void)
 	SetSpeed(0.0);
 	RunFor(0.2);
 	[theWindow setFrame:theOldFrame display:NO];
+	[theMain setFrame:theMainFrame display:YES];
 	HidePanels(false);
 	method_setImplementation(theMethod, (IMP) theOld);
 	RunFor(0.2);	//	(the view's thread may still be in the block)
