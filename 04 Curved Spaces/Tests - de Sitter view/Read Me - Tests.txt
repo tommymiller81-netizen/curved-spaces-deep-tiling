@@ -2517,9 +2517,11 @@ What the tests check
     Mac had drawn a window in its new size, then 2 of 10,899 on macOS 27, where
     the Mac had stayed light though the test had made its setting say dark, and
     then one of 10,908 on macOS 27 and the larger screen, since the test gave a
-    menu's item less than half a second to explain itself.  The last run passed
-    10,956 checks, 76 at the next start, and 10,956 on the larger screen, and
-    on macOS 27 10,975, 76 and 10,983.
+    menu's item less than half a second to explain itself.  The last run, on 2
+    January 2027, passed 10,956 checks, 76 at the next start, and 10,956 on the
+    larger screen, on macOS 27 10,974, 76 and 10,981, and on macOS 15 10,956
+    and 76.  With two screens it passed 621 checks, and 64 at the next start
+    without the second one, and on macOS 27 627 and 64.
 
 28. Whether a newer version is out (test-versions.c;  since version 6.3.16).
 
@@ -2818,7 +2820,8 @@ What the tests check
     later one 16 of 4,888, by the edges that the mouse could draw only to the
     left, and the next 16 of 4,920, by lists up to two thirds of a point wider
     than their place.  Later 1 of 5,091 failed once, by a flick that ran to the
-    end of the page (see (12)).  The last run passed all 5,456.
+    end of the page (see (12)).  The last run passed all 5,459, on macOS 15, 26
+    and 27.
 
 
 What the tests cannot check
